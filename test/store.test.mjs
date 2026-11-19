@@ -139,3 +139,12 @@ test('a claim taken in Inbox is checked again when the ticket goes live', () => 
   assert.throws(() => s.move(t1.key, 'ready', 'manager'), code('claimed'));
   assert.equal(s.get(t1.key).status, 'inbox');
 });
+
+test('a change that would break a ticket is refused with a reason, not a crash', () => {
+  const s = fresh(); const t = s.createTicket(ask(), 'manager');
+  for (const patch of [{ priority: null }, { priority: '' }, { name: '' }, { name: '   ' }, { name: 7 }, { prompt: { x: 1 } }, { fields: 'pr' }, { fields: [1] }])
+    assert.throws(() => s.update(t.key, patch, 'manager'), (e) => e.code === 'bad_value', JSON.stringify(patch));
+  assert.throws(() => s.createTicket(ask({ priority: 5 }), 'manager'), code('bad_value'));
+  assert.equal(s.get(t.key).name, 'Slab pieces read from the drawing');
+  assert.equal(s.update(t.key, { prompt: null, priority: 'high' }, 'manager').priority, 'high');
+});

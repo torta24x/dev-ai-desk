@@ -134,3 +134,9 @@ test('a page on another site cannot act through the local listener, even with a 
   const page = await raw(port, 'GET', '/api/board', { host: `localhost:${port}`, origin: `http://localhost:${port}`, 'x-desk-user': 'owner' });
   assert.equal(page.status, 200);
 });
+
+test('a broken change over the API is a 409 with a reason', async (t) => {
+  const d = await desk(); t.after(d.close); await d.call('POST', '/api/tickets', ASK);
+  const r = await d.call('PATCH', '/api/tickets/T-0001', { priority: null });
+  assert.deepEqual([r.status, r.body.error], [409, 'bad_value']);
+});

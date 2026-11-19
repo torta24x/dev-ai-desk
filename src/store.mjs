@@ -27,6 +27,17 @@ export class DeskError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 const fail = (code, message) => { throw new DeskError(code, message); };
+// Shapes a ticket's values must have; anything else is refused before it reaches the database.
+const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+function checkValues(input) {
+  const bad = (k, why) => fail('bad_value', `${k} ${why}`);
+  for (const k of CORE) {
+    if (!(k in input) || k === 'duplicateOf') continue; const v = input[k];
+    if (k === 'name' || k === 'priority') { if (typeof v !== 'string' || !v.trim()) bad(k, 'must be some text'); }
+    else if (v !== null && typeof v !== 'string') bad(k, 'must be text or null');
+  }
+  if (input.fields != null && !plainObject(input.fields)) bad('fields', 'must be an object');
+}
 const now = () => new Date().toISOString();
 const words = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
 
@@ -102,8 +113,9 @@ export function openStore(file, config) {
     close: () => db.close(),
 
     createTicket(input, who) {
-      known(who); ownerFields(who, { fields: input.fields });
+      known(who);
       if (!String(input.name ?? '').trim()) fail('missing_name', 'a ticket needs a name');
+      checkValues(Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined))); ownerFields(who, { fields: input.fields });
       return tx(() => {
         const v = level('version', input.version), c = level('category', input.category, v), f = level('feature', input.feature, c);
         const at = now();
@@ -132,10 +144,10 @@ export function openStore(file, config) {
 
     // Core columns and free-form fields (blocker, pr, commits, screenshots, snippet, artifact, tokens, retries ...).
     update(key, patch, who) {
-      known(who); ownerFields(who, patch);
+      known(who); checkValues(patch); ownerFields(who, patch);
       return tx(() => {
         const row = getRow(key); const sets = []; const vals = []; const changed = {};
-        for (const k of CORE) if (k in patch && k !== 'duplicateOf') { sets.push(`${col(k)}=?`); vals.push(patch[k]); changed[k] = patch[k]; }
+        for (const k of CORE) if (k in patch && k !== 'duplicateOf') { const v = k === 'name' ? patch[k].trim() : patch[k]; sets.push(`${col(k)}=?`); vals.push(v); changed[k] = v; }
         if (patch.fields) {
           const merged = { ...JSON.parse(row.fields) };
           for (const [k, v] of Object.entries(patch.fields)) { if (v === null) delete merged[k]; else merged[k] = v; }
