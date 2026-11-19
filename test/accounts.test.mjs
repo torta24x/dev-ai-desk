@@ -206,14 +206,17 @@ test('a routine refresh of the current account stays with it even though .claude
   assert.deepEqual([token(join(slots, 'a.json')), token(join(slots, 'b.json')), token(live)], ['tok-a', 'tok-b-refreshed', 'tok-a']);
 });
 
-test('history keeps the last five replaced copies of an account', async () => {
+test('history drops old copies beyond five only when their tokens are kept elsewhere', async () => {
   const { acc, live, slots } = fresh();
   await add(acc, 'a'); await add(acc, 'b'); acc.use('a');
-  for (let i = 0; i < 14; i++) {                                                   // seven refreshed switches away from each
-    writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: `tok-${acc.list().find((x) => x.active).name}-r${i}`, refreshToken: `ref-r${i}` } }));
-    acc.use(i % 2 ? 'a' : 'b');
-  }
-  for (const n of ['a', 'b']) assert.equal(readdirSync(slots).filter((f) => f.startsWith(`${n}.json.prev-`)).length, 5, n);
+  const same = readFileSync(join(slots, 'a.json'));
+  for (let i = 0; i < 7; i++) writeFileSync(join(slots, `a.json.prev-2026010100000000${i}-dup`), same);       // seven old copies of what a.json holds
+  writeFileSync(join(slots, 'a.json.prev-20250101000000000-only'), JSON.stringify({ claudeAiOauth: { accessToken: 'tok-a-ancient' } }));
+  writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: 'tok-a-refreshed', refreshToken: 'ref-x' } }));
+  acc.use('b');                                                                                              // a guess: keeps a's copy
+  const prev = readdirSync(slots).filter((f) => f.startsWith('a.json.prev-'));
+  assert.ok(prev.some((f) => f.endsWith('-only')), 'the only copy of tok-a-ancient was dropped');
+  assert.equal(prev.length, 6); // five newest, plus the oldest because nothing else holds it
 });
 
 test('a kept sign-in with no usable tokens is not put live again, and a kept hand sign-in keeps its plan', async () => {
@@ -226,4 +229,16 @@ test('a kept sign-in with no usable tokens is not put live again, and a kept han
   writeFileSync(liveAccount, JSON.stringify({ oauthAccount: { emailAddress: 'd@example.com', planDisplayName: 'Max 20x' } }));
   writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: 'tok-d', refreshToken: 'ref-d' } })); acc.use('a');
   assert.deepEqual(acc.list().filter((x) => x.email === 'd***@example.com').map((x) => x.plan), ['Max 20x']);
+});
+
+test('the history cap never drops the only copy of some tokens', async () => {
+  const { acc, live, slots, liveAccount } = fresh();
+  await add(acc, 'a'); await add(acc, 'b');
+  writeFileSync(liveAccount, JSON.stringify({ oauthAccount: { emailAddress: 'a@example.com' } }));
+  acc.use('a'); acc.use('b');
+  writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: 'tok-a-hand', refreshToken: 'ref-a-hand' } })); acc.use('a');
+  acc.use('b');
+  for (let i = 0; i < 6; i++) { writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: `tok-ref${i}`, refreshToken: `ref-ref${i}` } })); acc.use('a'); acc.use('b'); }
+  const files = readdirSync(slots).filter((f) => f.includes('.json')).map((f) => token(join(slots, f))).concat(token(live));
+  for (const tok of ['tok-b', 'tok-a-hand', ...Array.from({ length: 6 }, (_, i) => `tok-ref${i}`)]) assert.ok(files.includes(tok), `${tok} in no file`);
 });
