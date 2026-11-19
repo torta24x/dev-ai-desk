@@ -129,3 +129,13 @@ test('only an owner records the final branch and the pull request', () => {
   assert.deepEqual([o.finalBranch, o.fields.pr], ['dev', 'https://github.com/x/y/pull/1']);
   assert.equal(s.update(t.key, { prompt: 'still fine', fields: { tokens: 1 } }, 'manager').prompt, 'still fine');
 });
+
+test('a claim taken in Inbox is checked again when the ticket goes live', () => {
+  const s = fresh();
+  const t1 = s.createTicket(ask({ name: 'One' }), 'manager');
+  s.update(t1.key, { prompt: 'Build it test first.', fields: { repeatCheck: 'clear' } }, 'manager');
+  s.claim(t1.key, ['a.js'], 'manager');                                           // Inbox claims are not live yet
+  const t2 = readied(s, { name: 'Two' }); s.claim(t2.key, ['a.js'], 'manager');
+  assert.throws(() => s.move(t1.key, 'ready', 'manager'), code('claimed'));
+  assert.equal(s.get(t1.key).status, 'inbox');
+});

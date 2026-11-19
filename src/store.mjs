@@ -68,6 +68,17 @@ export function openStore(file, config) {
       .run(id, now(), who, action, JSON.stringify(detail));
   const tx = (fn) => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
+  // A path held by another live ticket cannot be held by this one too.
+  const refuseClashes = (id, paths) => {
+    const clash = [];
+    for (const p of paths) {
+      const other = db.prepare(`SELECT c.ticket_id AS id FROM claims c JOIN tickets t ON t.id=c.ticket_id
+        WHERE c.path=? AND c.ticket_id<>? AND t.status IN (${ACTIVE.map(() => '?').join(',')})`).get(p, id, ...ACTIVE);
+      if (other) clash.push(`${p} (held by ${keyOf(other.id)})`);
+    }
+    if (clash.length) fail('claimed', `already claimed: ${clash.join(', ')}`);
+  };
+
   function level(kind, name, parentId) {
     const n = String(name ?? '').trim(); if (!n) fail('missing_level', `${kind} is required`);
     const row = db.prepare('SELECT id FROM levels WHERE kind=? AND name=? AND parent_id IS ?').get(kind, n, parentId ?? null);
@@ -167,6 +178,8 @@ export function openStore(file, config) {
           if (!t.finalBranch && !t.fields.pr) fail('no_proof', `${t.key} has no final branch or pull request recorded`);
           set.ended_at = now();
         }
+        if (ACTIVE.includes(to) && !ACTIVE.includes(t.status)) // claims taken outside live work become live now
+          refuseClashes(row.id, db.prepare('SELECT path FROM claims WHERE ticket_id=?').all(row.id).map((r) => r.path));
         const keys = Object.keys(set);
         db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
           .run(...keys.map((k) => set[k]), now(), row.id);
@@ -181,13 +194,7 @@ export function openStore(file, config) {
       known(who);
       return tx(() => {
         const row = getRow(key);
-        const clash = [];
-        for (const p of paths) {
-          const other = db.prepare(`SELECT c.ticket_id AS id FROM claims c JOIN tickets t ON t.id=c.ticket_id
-            WHERE c.path=? AND c.ticket_id<>? AND t.status IN (${ACTIVE.map(() => '?').join(',')})`).get(p, row.id, ...ACTIVE);
-          if (other) clash.push(`${p} (held by ${keyOf(other.id)})`);
-        }
-        if (clash.length) fail('claimed', `already claimed: ${clash.join(', ')}`);
+        refuseClashes(row.id, paths);
         for (const p of paths) db.prepare('INSERT OR IGNORE INTO claims (ticket_id, path) VALUES (?,?)').run(row.id, p);
         log(row.id, who, 'claimed', { paths });
         return this.get(key);
