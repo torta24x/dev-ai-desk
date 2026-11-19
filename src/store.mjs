@@ -1,6 +1,7 @@
 // Ticket store: the one place every rule of the board lives. The API, the CLI and the manager
 // agent all go through these functions, so a rule enforced here cannot be skipped from the UI.
 import { DatabaseSync } from 'node:sqlite';
+import { posix } from 'node:path';
 
 // Who may move a ticket where. Blocked is a flag on a ticket, not a column.
 export const STATUSES = ['inbox', 'ready', 'building', 'review', 'waiting_owner', 'done', 'duplicate'];
@@ -21,7 +22,20 @@ const COL = { ownerWords: 'owner_words', receivedFrom: 'received_from', received
 const col = (k) => COL[k] ?? k;
 // What a builder must leave on a ticket before the owner is asked to look. The pull request is the owner's to record.
 const PROOF = ['checks', 'review', 'commits', 'snippet'];
-const present = (v) => v != null && v !== '' && v !== false && !(Array.isArray(v) && !v.length) && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
+// Proof is text that says something: a non-blank string, or a non-empty list or object whose every entry is
+// proof (numbers allowed inside, such as a test count). true, 3, [] and {x: null} are not proof.
+const filled = (v) => (typeof v === 'string' ? v.trim() !== '' : typeof v === 'number' ? Number.isFinite(v)
+  : v !== null && typeof v === 'object' && Object.keys(v).length > 0 && Object.values(v).every(filled));
+const present = (v) => typeof v !== 'number' && filled(v);
+const SHOWN = ['waiting_owner', 'done']; // statuses whose proof the owner relies on
+
+// One spelling per file, so ./a.js, a//a.js and x/../a.js are the same claim. Case is kept: Linux tells A.js from a.js.
+const claimPath = (p) => {
+  if (typeof p !== 'string' || !p.trim()) fail('bad_value', 'each claimed path must be a file name');
+  const n = posix.normalize(p).replace(/\/+$/, '');
+  if (posix.isAbsolute(n) || n === '.' || n === '..' || n.startsWith('../')) fail('bad_value', `${p} is not a path inside the repo`);
+  return n;
+};
 
 // A person signs in and picks themselves on the board; an agent on the user list acts only through the desk command.
 export const isPerson = (config, u) => config.users.includes(u) && !(config.agents ?? []).includes(u);
@@ -86,12 +100,11 @@ export function openStore(file, config) {
 
   // A path held by another live ticket cannot be held by this one too.
   const refuseClashes = (id, paths) => {
-    const clash = [];
-    for (const p of paths) {
-      const other = db.prepare(`SELECT c.ticket_id AS id FROM claims c JOIN tickets t ON t.id=c.ticket_id
-        WHERE c.path=? AND c.ticket_id<>? AND t.status IN (${ACTIVE.map(() => '?').join(',')})`).get(p, id, ...ACTIVE);
-      if (other) clash.push(`${p} (held by ${keyOf(other.id)})`);
-    }
+    // Compared in their one spelling, so claims stored before spellings were made one still count.
+    const held = db.prepare(`SELECT c.ticket_id AS id, c.path FROM claims c JOIN tickets t ON t.id=c.ticket_id
+      WHERE c.ticket_id<>? AND t.status IN (${ACTIVE.map(() => '?').join(',')})`).all(id, ...ACTIVE);
+    const holder = new Map(); for (const h of held) { try { holder.set(claimPath(h.path), h.id); } catch { holder.set(h.path, h.id); } }
+    const clash = paths.filter((p) => holder.has(claimPath(p))).map((p) => `${p} (held by ${keyOf(holder.get(claimPath(p)))})`);
     if (clash.length) fail('claimed', `already claimed: ${clash.join(', ')}`);
   };
 
@@ -157,6 +170,10 @@ export function openStore(file, config) {
         if (patch.fields) {
           const merged = { ...JSON.parse(row.fields) };
           for (const [k, v] of Object.entries(patch.fields)) { if (v === null) delete merged[k]; else merged[k] = v; }
+          if (SHOWN.includes(row.status)) { // the owner is looking at this proof: it cannot be taken off or blanked
+            const before = JSON.parse(row.fields); const lost = PROOF.filter((k) => present(before[k]) && !present(merged[k])); // older tickets may lack some
+            if (lost.length) fail('no_proof', `${keyOf(row.id)} is ${row.status}; ${lost.map((k) => 'fields.' + k).join(', ')} cannot be removed or blanked`);
+          }
           sets.push('fields=?'); vals.push(JSON.stringify(merged)); changed.fields = Object.keys(patch.fields);
         }
         if (!sets.length) return shape(row);
@@ -212,6 +229,8 @@ export function openStore(file, config) {
       known(who);
       return tx(() => {
         const row = getRow(key);
+        if (!Array.isArray(paths) || !paths.length) fail('bad_value', 'paths must be a list of file names');
+        paths = [...new Set(paths.map(claimPath))];
         refuseClashes(row.id, paths);
         for (const p of paths) db.prepare('INSERT OR IGNORE INTO claims (ticket_id, path) VALUES (?,?)').run(row.id, p);
         log(row.id, who, 'claimed', { paths });

@@ -161,3 +161,33 @@ test('empty proof is no proof', () => {
   s.update(t.key, { fields: { ...PROOF, checks: {}, review: false } }, 'manager');
   assert.throws(() => s.move(t.key, 'waiting_owner', 'manager'), code('no_proof'));
 });
+
+test('blank proof is no proof, and proof cannot be taken off while the owner looks', () => {
+  const s = fresh(); const t = building(s); s.move(t.key, 'review', 'builder-1');
+  for (const blank of [{ checks: ' ' }, { review: [null] }, { commits: { x: null } }, { snippet: true }, { commits: [] }, { snippet: 3 }]) {
+    s.update(t.key, { fields: { ...PROOF, ...blank } }, 'manager');
+    assert.throws(() => s.move(t.key, 'waiting_owner', 'manager'), code('no_proof'), JSON.stringify(blank));
+  }
+  s.update(t.key, { fields: { ...PROOF, checks: { tests: '57 pass', gate: 'green' } } }, 'manager');
+  s.move(t.key, 'waiting_owner', 'manager');
+  for (const strip of [{ checks: null }, { review: '  ' }, { commits: [] }])
+    assert.throws(() => s.update(t.key, { fields: strip }, 'manager'), code('no_proof'), JSON.stringify(strip));
+  assert.deepEqual(s.get(t.key).fields.commits, PROOF.commits);
+  assert.equal(s.update(t.key, { fields: { tokens: { opus: 1 } } }, 'manager').fields.tokens.opus, 1);
+});
+
+test('one file spelled two ways is still one claim', () => {
+  const s = fresh(); const a = readied(s, { name: 'A' }); const b = readied(s, { name: 'B' });
+  s.claim(a.key, ['src/store.mjs'], 'manager');
+  for (const p of ['./src/store.mjs', 'src//store.mjs', 'src/x/../store.mjs', 'src/store.mjs/'])
+    assert.throws(() => s.claim(b.key, [p], 'manager'), code('claimed'), p);
+  assert.deepEqual(s.claim(b.key, ['SRC/store.mjs', './lib/a.js'], 'manager').claims, ['SRC/store.mjs', 'lib/a.js']); // Linux: case is a different file
+  for (const p of ['/etc/passwd', '../other/x.js', 'src/../../x.js', '', '.'])
+    assert.throws(() => s.claim(b.key, [p], 'manager'), code('bad_value'), p);
+});
+
+test('claim paths must be a list of file names', () => {
+  const s = fresh(); const a = readied(s);
+  for (const paths of ['abc', [{}], [], null, [1]]) assert.throws(() => s.claim(a.key, paths, 'manager'), code('bad_value'), JSON.stringify(paths));
+  assert.deepEqual(s.get(a.key).claims, []);
+});
