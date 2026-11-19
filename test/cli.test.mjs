@@ -26,3 +26,14 @@ test('desk board shows a refusal and exits 1 instead of crashing', async (t) => 
   const ok = await desk(['board'], { ...env, DESK_USER: 'manager' });
   assert.deepEqual([ok.status, JSON.parse(ok.out)], [0, []]);
 });
+
+test('desk says the desk is down or answered oddly, instead of a stack trace', async (t) => {
+  const { createServer } = await import('node:http');
+  const proxy = createServer((req, res) => { res.writeHead(502, { 'content-type': 'text/html' }); res.end('<h1>Bad gateway</h1>'); });
+  await new Promise((r) => proxy.listen(0, '127.0.0.1', r)); t.after(() => proxy.close());
+  for (const [url, args] of [[`http://127.0.0.1:${proxy.address().port}`, ['board']], [`http://127.0.0.1:${proxy.address().port}`, ['show', 'T-0001']], ['http://127.0.0.1:1', ['board']]]) {
+    const r = await desk(args, { DESK_URL: url, DESK_USER: 'manager' });
+    assert.equal(r.status, 1, `${url} ${args}: ${r.err}`);
+    assert.ok(['desk_down', 'bad_reply'].includes(JSON.parse(r.out).error), r.out);
+  }
+});

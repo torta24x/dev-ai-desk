@@ -12,18 +12,20 @@ const BASE = process.env.DESK_URL ?? 'http://127.0.0.1:4780';
 const USER = process.env.DESK_USER ?? '';
 const [cmd, ...a] = process.argv.slice(2);
 
-async function call(method, path, body) {
-  const res = await fetch(BASE + path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': USER }, body: body && JSON.stringify(body) });
-  const out = await res.json();
-  console.log(JSON.stringify(out, null, 1));
-  if (!res.ok) process.exit(1);
+// Every reply is JSON. A refusal, a desk that is down or an odd reply is printed as {error, message} and exits 1.
+const refuse = (out) => { console.log(JSON.stringify(out, null, 1)); process.exit(1); };
+async function ask(method, path, body) {
+  let res; try { res = await fetch(BASE + path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': USER }, body: body && JSON.stringify(body) }); }
+  catch (e) { refuse({ error: 'desk_down', message: `cannot reach ${BASE}: ${e.cause?.code ?? e.message}` }); }
+  let out; try { out = await res.json(); } catch { refuse({ error: 'bad_reply', message: `${BASE} answered ${res.status} with something that is not JSON` }); }
+  if (!res.ok) refuse(out);
   return out;
 }
+async function call(method, path, body) { const out = await ask(method, path, body); console.log(JSON.stringify(out, null, 1)); return out; }
 const json = (s) => { try { return JSON.parse(s); } catch { console.error('not JSON: ' + s); process.exit(2); } };
 
 switch (cmd) {
-  case 'board': { const res = await fetch(BASE + '/api/board', { headers: { 'x-desk-user': USER } }); const b = await res.json();
-    if (!res.ok) { console.log(JSON.stringify(b, null, 1)); process.exit(1); } // a refusal, shown like call() shows one
+  case 'board': { const b = await ask('GET', '/api/board');
     console.log(JSON.stringify(b.tickets.filter((t) => !a[0] || t.status === a[0]).map((t) => ({ key: t.key, status: t.status, name: t.name, feature: t.feature, agent: t.agent, blocker: t.fields.blocker?.what })), null, 1)); break; }
   case 'show': await call('GET', `/api/tickets/${a[0]}`); break;
   case 'similar': await call('GET', '/api/similar?q=' + encodeURIComponent(a.join(' '))); break;
