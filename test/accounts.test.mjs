@@ -242,3 +242,19 @@ test('the history cap never drops the only copy of some tokens', async () => {
   const files = readdirSync(slots).filter((f) => f.includes('.json')).map((f) => token(join(slots, f))).concat(token(live));
   for (const tok of ['tok-b', 'tok-a-hand', ...Array.from({ length: 6 }, (_, i) => `tok-ref${i}`)]) assert.ok(files.includes(tok), `${tok} in no file`);
 });
+
+test('a copy counts as kept only when another history copy holds the same tokens', async () => {
+  const { acc, live, slots } = fresh();
+  await add(acc, 'a'); await add(acc, 'b'); await add(acc, 'c'); acc.use('a');
+  const cred = (t, exp) => JSON.stringify({ claudeAiOauth: { accessToken: t, refreshToken: `ref-${t}`, expiresAt: exp } });
+  for (let i = 0; i < 5; i++) writeFileSync(join(slots, `a.json.prev-2099010100000000${i}-ahead`), cred(`tok-future${i}`, 1));   // clock behind these
+  writeFileSync(join(slots, 'a.json.prev-20250101000000000-inc'), readFileSync(join(slots, 'c.json')));                          // same tokens as slot c only
+  writeFileSync(join(slots, 'a.json.prev-20250101000000001-dup1'), cred('tok-twice', 1));
+  writeFileSync(join(slots, 'a.json.prev-20250101000000002-dup2'), cred('tok-twice', 2));                                         // same tokens, other expiry
+  writeFileSync(join(slots, 'a.json'), cred('tok-only', 1));
+  writeFileSync(live, cred('tok-a-refreshed', 1));
+  acc.use('b');
+  const all = readdirSync(slots).filter((f) => f.includes('.json')).map((f) => token(join(slots, f)));
+  for (const t of ['tok-only', 'tok-c', 'tok-twice', 'tok-future0']) assert.ok(all.includes(t), `${t} in no file`);
+  assert.equal(all.filter((t) => t === 'tok-twice').length, 1);  // one of the two copies of the same tokens went
+});

@@ -41,18 +41,20 @@ export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirnam
   };
   // Time plus a random tail: names that never collide, so no history or kept sign-in is ever written over.
   const when = () => `${new Date().toISOString().replace(/\D/g, '').slice(0, 17)}-${randomUUID().slice(0, 8)}`;
-  // Keeps the copy a guess replaces. Beyond five per account the oldest go, but only a copy whose tokens also sit
-  // in another file (a slot, the live file or another copy): the only copy of some tokens is never dropped.
-  const tokensOf = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
+  // Keeps the copy a guess replaces. Beyond five per account the oldest copies go, but only one whose tokens
+  // another history copy also holds: slots and the live file are rewritten in place, so they do not count, and
+  // the only copy of some tokens is never dropped. Until the desk can tell whose tokens are live, history of
+  // tokens seen nowhere else grows; it is small, owner-only, and kept so nothing is lost.
+  const tokensOf = (file) => { const o = readJson(file)?.claudeAiOauth;
+    return o?.accessToken || o?.refreshToken ? `${o.accessToken ?? ''} ${o.refreshToken ?? ''}` : (() => { try { return readFileSync(file, 'utf8'); } catch { return null; } })(); };
   const keepHistory = (name) => {
-    if (!existsSync(slot(name))) return; putSecret(slot(name), join(slotsDir, `${name}.json.prev-${when()}`));
-    const old = readdirSync(slotsDir).filter((f) => f.startsWith(`${name}.json.prev-`)).sort(); // names sort by time
-    const copies = new Map(); const count = (t, by) => t !== null && copies.set(t, (copies.get(t) ?? 0) + by);
-    for (const f of readdirSync(slotsDir).filter((x) => x.includes('.json'))) count(tokensOf(join(slotsDir, f)), 1);
-    count(tokensOf(liveFile), 1);
-    for (const f of old.slice(0, -5)) {
-      const t = tokensOf(join(slotsDir, f)); if ((copies.get(t) ?? 0) < 2) continue;
-      rmSync(join(slotsDir, f), { force: true }); count(t, -1);
+    if (!existsSync(slot(name))) return; const kept = `${name}.json.prev-${when()}`; putSecret(slot(name), join(slotsDir, kept));
+    const history = readdirSync(slotsDir).filter((f) => /\.json\.prev-/.test(f));
+    const copies = new Map(); for (const f of history) { const t = tokensOf(join(slotsDir, f)); copies.set(t, (copies.get(t) ?? 0) + 1); }
+    const old = history.filter((f) => f.startsWith(`${name}.json.prev-`) && f !== kept).sort(); // names sort by time
+    for (const f of old.slice(0, Math.max(0, old.length + 1 - 5))) {
+      const t = tokensOf(join(slotsDir, f)); if (t === null || copies.get(t) < 2) continue;
+      rmSync(join(slotsDir, f), { force: true }); copies.set(t, copies.get(t) - 1);
     }
   };
   const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
