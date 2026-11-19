@@ -223,7 +223,7 @@ test('invisible text is no proof, before the move or after it', () => {
 
 test('a prompt, name, level, path or pull request that shows nothing is refused', () => {
   const s = fresh(); const z = '\u200b\u2060';
-  assert.throws(() => s.createTicket(ask({ name: z }), 'manager'), (e) => ['missing_name', 'bad_value'].includes(e.code));
+  assert.throws(() => s.createTicket(ask({ name: z }), 'manager'), code('bad_value'));
   assert.throws(() => s.createTicket(ask({ feature: z }), 'manager'), code('missing_level'));
   const t = s.createTicket(ask(), 'manager');
   assert.throws(() => s.update(t.key, { priority: z }, 'manager'), code('bad_value'));
@@ -234,4 +234,22 @@ test('a prompt, name, level, path or pull request that shows nothing is refused'
   const b = building(s, { name: 'B' }, 2); s.move(b.key, 'review', 'builder-1'); s.update(b.key, { fields: PROOF }, 'manager'); s.move(b.key, 'waiting_owner', 'manager');
   s.update(b.key, { fields: { pr: z } }, 'owner');
   assert.throws(() => s.move(b.key, 'done', 'owner'), code('no_proof'));
+});
+
+test('text that only looks the same is the same, and agent, model and branch must show something', () => {
+  const s = fresh(); const z = '\u200b';
+  const a = readied(s, { name: 'A', category: 'Estimation' }); const b = readied(s, { name: 'B', category: `Estimation${z}` });
+  assert.equal(s.levels().filter((l) => l.kind === 'category').length, 1);
+  s.claim(a.key, ['src/store.mjs'], 'manager');
+  assert.throws(() => s.claim(b.key, [`src/store.mjs${z}`], 'manager'), code('claimed'));
+  s.update(b.key, { agent: 'builder-1', model: 'opus', branch: z }, 'manager');
+  assert.throws(() => s.move(b.key, 'building', 'manager'), code('not_assigned'));
+  for (const v of ['\u{1d159}', '\u2800']) assert.throws(() => s.update(b.key, { priority: v }, 'manager'), code('bad_value'), v);
+  assert.equal(s.update(b.key, { priority: '\ue0a0' }, 'manager').priority, '\ue0a0');   // an icon-font glyph shows something
+});
+
+test('a pull request recorded as a number closes a ticket', () => {
+  const s = fresh(); const t = building(s); s.move(t.key, 'review', 'builder-1'); s.update(t.key, { fields: PROOF }, 'manager');
+  s.move(t.key, 'waiting_owner', 'manager'); s.update(t.key, { fields: { pr: 42 } }, 'owner');
+  assert.equal(s.move(t.key, 'done', 'owner').status, 'done');
 });

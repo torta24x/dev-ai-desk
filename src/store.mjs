@@ -24,11 +24,13 @@ const col = (k) => COL[k] ?? k;
 const PROOF = ['checks', 'review', 'commits', 'snippet'];
 // Proof is text that says something: a non-blank string, or a non-empty list or object whose every entry is
 // proof (numbers allowed inside, such as a test count). true, 3, [] and {x: null} are not proof.
-// Text shows something only if it has a letter, digit, punctuation or symbol. Everything else (spaces of
-// every kind, zero-width and format marks, variation selectors, combining marks with no base) is blank, and so
-// are the few letters and symbols that draw nothing: Hangul fillers, Khmer inherent vowels, Braille blank.
-const DRAWS_NOTHING = /[\u115f\u1160\u3164\uffa0\u17b4\u17b5\u2800]/gu;
-const blank = (s) => !/[\p{L}\p{N}\p{P}\p{S}]/u.test(String(s ?? '').replace(DRAWS_NOTHING, ''));
+// Text shows something only if it has a letter, digit, punctuation, symbol or private-use (icon font) glyph
+// once the marks Unicode says draw nothing (Default_Ignorable_Code_Point: zero-width, joiners, variation
+// selectors, Hangul fillers ...) and the two blank glyphs it leaves out (Braille blank, null notehead) are gone.
+// unseen() removes those marks, so text that only looks the same is stored the same.
+const DRAWS_NOTHING = /[\p{Default_Ignorable_Code_Point}\u2800\u{1d159}]/gu;
+const unseen = (s) => String(s ?? '').replace(DRAWS_NOTHING, '');
+const blank = (s) => !/[\p{L}\p{N}\p{P}\p{S}\p{Co}]/u.test(unseen(s));
 const filled = (v) => (typeof v === 'string' ? !blank(v) : typeof v === 'number' ? Number.isFinite(v)
   : typeof v === 'boolean' ? true // inside a table: lint: true
   : v !== null && typeof v === 'object' && Object.keys(v).length > 0 && Object.values(v).every(filled));
@@ -38,7 +40,7 @@ const SHOWN = ['waiting_owner', 'done']; // statuses whose proof the owner relie
 // One spelling per file, so ./a.js, a//a.js and x/../a.js are the same claim. Case is kept: Linux tells A.js from a.js.
 const claimPath = (p) => {
   if (typeof p !== 'string' || blank(p)) fail('bad_value', 'each claimed path must be a file name');
-  const n = posix.normalize(p.trim()).replace(/\/+$/, '');
+  const n = posix.normalize(unseen(p).trim()).replace(/\/+$/, '');
   if (!n || posix.isAbsolute(n) || n === '.' || n === '..' || n.startsWith('../')) fail('bad_value', `${p} is not a path inside the repo`);
   return n;
 };
@@ -117,7 +119,7 @@ export function openStore(file, config) {
   };
 
   function level(kind, name, parentId) {
-    const n = String(name ?? '').trim(); if (blank(n)) fail('missing_level', `${kind} is required`);
+    const n = unseen(name).trim(); if (blank(n)) fail('missing_level', `${kind} is required`);
     const row = db.prepare('SELECT id FROM levels WHERE kind=? AND name=? AND parent_id IS ?').get(kind, n, parentId ?? null);
     return row ? row.id : Number(db.prepare('INSERT INTO levels (kind, name, parent_id) VALUES (?,?,?)').run(kind, n, parentId ?? null).lastInsertRowid);
   }
@@ -207,7 +209,7 @@ export function openStore(file, config) {
           set.duplicate_of = of.id;
         }
         if (to === 'building') {
-          if (!t.agent || !t.model || !t.branch) fail('not_assigned', `${t.key} needs an agent, a model and a branch first`);
+          if (blank(t.agent) || blank(t.model) || blank(t.branch)) fail('not_assigned', `${t.key} needs an agent, a model and a branch first`);
           const busy = db.prepare("SELECT count(*) AS n FROM tickets WHERE status='building'").get().n;
           if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
           if (!row.started_at) set.started_at = now();
@@ -218,7 +220,8 @@ export function openStore(file, config) {
         }
         if (to === 'done') {
           if (!config.owners.includes(who)) fail('owner_only', `only an owner closes a ticket, not ${who}`);
-          if (!present(t.finalBranch) && !present(t.fields.pr)) fail('no_proof', `${t.key} has no final branch or pull request recorded`);
+          const prSet = typeof t.fields.pr === 'number' ? Number.isInteger(t.fields.pr) && t.fields.pr > 0 : present(t.fields.pr); // PR 42 or its link
+          if (!present(t.finalBranch) && !prSet) fail('no_proof', `${t.key} has no final branch or pull request recorded`);
           set.ended_at = now();
         }
         if (ACTIVE.includes(to) && !ACTIVE.includes(t.status)) // claims taken outside live work become live now
