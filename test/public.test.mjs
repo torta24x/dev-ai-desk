@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from '../src/store.mjs';
 import { createDeskServer } from '../src/server.mjs';
+import { request } from 'node:http';
 import { openPasscodes } from '../src/auth.mjs';
 
 const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
@@ -18,7 +19,7 @@ async function publicDesk(t) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const go = (path, opts = {}) => fetch(base + path, { redirect: 'manual', ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) } });
   const login = (user, passcode) => go('/login', { method: 'POST', body: JSON.stringify({ user, passcode }) });
-  return { go, login };
+  return { go, login, port: server.address().port };
 }
 
 test('without signing in, the public board shows only the sign-in page and its data is refused', async (t) => {
@@ -76,4 +77,28 @@ test('each board shows its own name on the sign-in page, made safe for the page'
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
   const html = await (await fetch(`http://127.0.0.1:${server.address().port}/login`)).text();
   assert.match(html, /<title>Personal &lt;Desk&gt; - sign in/); assert.match(html, /<h1>Personal &lt;Desk&gt;<\/h1>/);
+});
+
+test('wrong tries sent all at once are still counted, so the lockout holds', async (t) => {
+  const d = await publicDesk(t);
+  // Every try's headers reach the desk before any body does, the way a scripted attacker would send them.
+  const tries = Array.from({ length: 20 }, () => {
+    const req = request({ host: '127.0.0.1', port: d.port, method: 'POST', path: '/login', headers: { 'content-type': 'application/json', 'content-length': 40 } });
+    const done = new Promise((resolve, reject) => { req.on('response', (res) => { res.resume(); resolve(res.statusCode); }); req.on('error', reject); });
+    req.flushHeaders(); return { req, done };
+  });
+  await new Promise((r) => setTimeout(r, 200));
+  for (const { req } of tries) req.end(JSON.stringify({ user: 'owner', passcode: 'nope-nope' }));
+  const locked = (await Promise.all(tries.map((x) => x.done))).filter((s) => s === 429).length;
+  assert.ok(locked >= 15, `only ${locked} of 20 were locked out`);
+});
+
+test('an unknown name costs the same passcode work as a known one', async (t) => {
+  const checked = [];
+  const passcodes = { check: (user) => { checked.push(user); return false; }, has: () => false };
+  const server = createDeskServer(openStore(':memory:', CONFIG), { publicMode: true, passcodes });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/login`, { method: 'POST', body: JSON.stringify({ user: 'nobody', passcode: 'x' }) });
+  assert.equal(res.status, 401);
+  assert.deepEqual(checked, ['nobody']);
 });

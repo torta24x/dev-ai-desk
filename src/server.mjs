@@ -51,10 +51,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', 'desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); return send(res, 200, { ok: true }); }
         if (path === '/login' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(named(await readFile(join(publicDir, 'login.html'), 'utf8'))); }
         if (path === '/login' && req.method === 'POST') {
-          if (sessions.locked(ip)) return send(res, 429, { error: 'locked', message: 'too many wrong tries; wait 15 minutes' });
           const b = await readBody(req);
-          if (!passcodes || !store.config.users.includes(b.user) || (store.config.agents ?? []).includes(b.user) || !passcodes.check(b.user, b.passcode)) {
-            sessions.failed(ip); return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' }); }
+          // Checked after the body is in and counted before the passcode work, so tries sent together are each counted.
+          if (sessions.locked(ip)) return send(res, 429, { error: 'locked', message: 'too many wrong tries; wait 15 minutes' });
+          sessions.failed(ip); // a right passcode clears it below
+          const right = Boolean(passcodes) && passcodes.check(String(b.user ?? ''), b.passcode); // same work for any name
+          if (!right || !store.config.users.includes(b.user) || (store.config.agents ?? []).includes(b.user))
+            return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' });
           const token = sessions.start(b.user, ip);
           res.setHeader('set-cookie', `desk_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secureCookie ? '; Secure' : ''}`);
           return send(res, 200, { user: b.user });
