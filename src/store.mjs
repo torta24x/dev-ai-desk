@@ -23,16 +23,20 @@ const col = (k) => COL[k] ?? k;
 const PROOF = ['checks', 'review', 'commits', 'snippet'];
 const present = (v) => v != null && v !== '' && !(Array.isArray(v) && !v.length);
 
+// A person signs in and picks themselves on the board; an agent on the user list acts only through the desk command.
+export const isPerson = (config, u) => config.users.includes(u) && !(config.agents ?? []).includes(u);
+
 export class DeskError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 const fail = (code, message) => { throw new DeskError(code, message); };
 // Shapes a ticket's values must have; anything else is refused before it reaches the database.
+const OWNER_ONLY = { core: ['finalBranch'], fields: ['pr'] }; // owner decision 2026-11-19
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 function checkValues(input) {
   const bad = (k, why) => fail('bad_value', `${k} ${why}`);
   for (const k of CORE) {
-    if (!(k in input) || k === 'duplicateOf') continue; const v = input[k];
+    if (input[k] === undefined || k === 'duplicateOf') continue; const v = input[k];
     if (k === 'name' || k === 'priority') { if (typeof v !== 'string' || !v.trim()) bad(k, 'must be some text'); }
     else if (v !== null && typeof v !== 'string') bad(k, 'must be text or null');
   }
@@ -70,7 +74,7 @@ export function openStore(file, config) {
   };
   // Owner decision 2026-11-19: the final branch and the pull request are the owner's record, never an agent's.
   const ownerFields = (who, patch) => {
-    const touched = ['finalBranch'].filter((k) => k in patch).concat(patch.fields && 'pr' in patch.fields ? ['fields.pr'] : []);
+    const touched = [...OWNER_ONLY.core.filter((k) => k in patch), ...OWNER_ONLY.fields.filter((k) => plainObject(patch.fields) && k in patch.fields).map((k) => 'fields.' + k)];
     if (touched.length && !config.owners.includes(who)) fail('owner_only', `only an owner sets ${touched.join(' and ')}, not ${who}`);
   };
   const known = (who) => { if (!config.users.includes(who)) fail('unknown_user', `unknown user: ${who}`); };
@@ -114,8 +118,7 @@ export function openStore(file, config) {
 
     createTicket(input, who) {
       known(who);
-      if (!String(input.name ?? '').trim()) fail('missing_name', 'a ticket needs a name');
-      checkValues(Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined))); ownerFields(who, { fields: input.fields });
+      checkValues({ ...input, name: input.name ?? '' }); ownerFields(who, { fields: input.fields });
       return tx(() => {
         const v = level('version', input.version), c = level('category', input.category, v), f = level('feature', input.feature, c);
         const at = now();

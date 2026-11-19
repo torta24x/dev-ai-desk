@@ -28,7 +28,10 @@ async function runPage(t, server) {
     fetch: (path, opts = {}) => { sent.push([path, opts.headers?.['x-desk-user'] ?? null]); return fetch(base + path, opts); },
     document: { createElement: (tag) => node(tag), getElementById: (id) => byId.get(id) ?? byId.set(id, node(id === 'me' ? 'select' : 'div')).get(id) } };
   vm.runInNewContext(SCRIPT, page);
-  for (let i = 0; i < 50 && location.href === '/' && !byId.get('count')?.textContent; i++) await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; location.href === '/' && !byId.get('count')?.textContent; i++) {
+    if (i === 100) throw new Error('the page neither showed a board nor left for /login');
+    await new Promise((r) => setTimeout(r, 20));
+  }
   return { location, sent, byId };
 }
 

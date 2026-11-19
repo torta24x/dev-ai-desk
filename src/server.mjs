@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { DeskError, STATUSES, openStore } from './store.mjs';
+import { DeskError, STATUSES, openStore, isPerson } from './store.mjs';
 import { openAccounts } from './accounts.mjs';
 import { scanActivity } from './activity.mjs';
 import { openPasscodes, openSessions } from './auth.mjs';
@@ -14,7 +14,8 @@ const HTTP_FOR = { bad_host: 403, unknown_user: 403, owner_only: 403, not_found:
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null } = {}) {
-  const sessions = openSessions();
+  // A session lives while its person may still sign in and their passcode is the one it started under.
+  const sessions = openSessions({ stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
   // A page elsewhere that rebinds its own name to 127.0.0.1 still sends its own Host and Origin, and is refused.
   const LOCAL = new Set(['127.0.0.1', 'localhost', '[::1]', store.config.host, ...(store.config.allowedHosts ?? [])].filter((h) => h && h !== '0.0.0.0' && h !== '::'));
@@ -30,7 +31,6 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const named = (html) => (store.config.title ? html.replaceAll('Maple Dev Desk', esc(store.config.title)) : html);
   const activity = () => (activityDir ? scanActivity(activityDir, { repos: activityRepos }) : { summary: { sessions: 0, agentsRunning: 0, byRepo: {}, byModel: {}, cacheRead: 0, total: 0 }, sessions: [], byBranch: {} });
   const ownerOnly = (who) => { if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner manages accounts'); };
-  const mayStillSignIn = (u) => store.config.users.includes(u) && !(store.config.agents ?? []).includes(u);
   const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
   const send = (res, status, body) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -58,13 +58,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
           if (sessions.locked(ip)) return send(res, 429, { error: 'locked', message: 'too many wrong tries; wait 15 minutes' });
           sessions.failed(ip); // a right passcode clears it below
           const right = Boolean(passcodes) && passcodes.check(String(b.user ?? ''), b.passcode); // same work for any name
-          if (!right || !mayStillSignIn(b.user))
+          if (!right || !isPerson(store.config, b.user))
             return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' });
-          const token = sessions.start(b.user, ip, passcodes.stamp(b.user));
+          const token = sessions.start(b.user, ip);
           res.setHeader('set-cookie', `desk_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secureCookie ? '; Secure' : ''}`);
           return send(res, 200, { user: b.user });
         }
-        who = sessions.user(req.headers.cookie, (u) => (mayStillSignIn(u) ? passcodes.stamp(u) : null)) ?? '';
+        who = sessions.user(req.headers.cookie) ?? '';
         if (!who) { if (path.startsWith('/api/')) return send(res, 401, { error: 'not_signed_in', message: 'sign in first' }); res.writeHead(302, { location: '/login' }); return res.end(); }
       }
       if (req.method === 'GET' && (path === '/' || path === '/index.html')) {
@@ -75,22 +75,22 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
 
       // The local board page asks who may pick themselves before it has a name; agents act through the desk command.
       if (req.method === 'GET' && path === '/api/people' && !publicMode)
-        return send(res, 200, { users: store.config.users.filter((u) => !(store.config.agents ?? []).includes(u)) });
+        return send(res, 200, { users: store.config.users.filter((u) => isPerson(store.config, u)) });
+      knownUser(who); // every other API call names someone on the user list
       if (req.method === 'GET' && path === '/api/board') {
-        knownUser(who);
         const { summary, byBranch } = activity();
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: (t.branch && byBranch[t.branch]?.total) || 0 }));
         return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, config: store.config, activity: summary, me: publicMode ? who : null });
       }
-      if (req.method === 'GET' && path === '/api/activity') { knownUser(who); return send(res, 200, activity()); }
-      if (req.method === 'GET' && path === '/api/similar') {
-        knownUser(who); return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined)); }
+      if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
+      if (req.method === 'GET' && path === '/api/similar')
+        return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined));
       if (req.method === 'POST' && path === '/api/tickets')
         return send(res, 201, store.createTicket(await readBody(req), who));
 
       // Accounts page: anyone on the user list may see names and plans; only an owner adds or switches.
       if (accounts && path.startsWith('/api/accounts')) {
-        if (req.method === 'GET' && path === '/api/accounts') { knownUser(who); return send(res, 200, accounts.list()); }
+        if (req.method === 'GET' && path === '/api/accounts') return send(res, 200, accounts.list());
         ownerOnly(who);
         if (req.method === 'POST' && path === '/api/accounts/login') return send(res, 200, await accounts.startLogin((await readBody(req)).name));
         const lg = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path);
@@ -103,7 +103,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|claim))?$/.exec(path);
       if (m) {
         const [, key, verb] = m;
-        if (req.method === 'GET' && !verb) { knownUser(who); return send(res, 200, store.get(key)); }
+        if (req.method === 'GET' && !verb) return send(res, 200, store.get(key));
         if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await readBody(req), who));
         if (req.method === 'POST' && verb === 'move') { const b = await readBody(req); return send(res, 200, store.move(key, b.to, who, b)); }
         if (req.method === 'POST' && verb === 'claim') { const b = await readBody(req); return send(res, 200, store.claim(key, b.paths ?? [], who)); }

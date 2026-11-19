@@ -115,9 +115,6 @@ async function load() {
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
-  else if (!$('me').options.length) { const people = data.config.users.filter((u) => !(data.config.agents || []).includes(u)); // agents act through the desk command, not this page
-    $('me').replaceChildren(...people.map((u) => el('option', { value: u, textContent: u })));
-    try { const u = localStorage.getItem('desk-user'); if (data.config.users.includes(u)) $('me').value = u; } catch {} }
   const uniq = (k) => [...new Set(data.tickets.map((t) => t[k]).filter(Boolean))].sort();
   fillSelect($('fVersion'), 'versions', uniq('version')); fillSelect($('fCategory'), 'categories', uniq('category'));
   fillSelect($('fFeature'), 'features', uniq('feature')); fillSelect($('fRepo'), 'repos', uniq('repo'));

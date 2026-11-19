@@ -86,8 +86,6 @@ test('a sign-in command that stops reading does not take the desk down', async (
   const dir = mkdtempSync(join(tmpdir(), 'desk-acc-'));
   const acc = openAccounts({ slotsDir: join(dir, 'slots'), liveFile: join(dir, 'live.json'), finishTimeoutMs: 300,
     loginCommand: ['sh', '-c', 'exec 0<&-; echo "visit https://claude.example/oauth?state=abc"; sleep 2'] });
-  const { id } = await acc.startLogin('work');
-  await new Promise((r) => setTimeout(r, 100));
-  await assert.rejects(acc.finishLogin(id, 'good-code'), code('login_failed'));
-  await new Promise((r) => setTimeout(r, 200));                                    // a late pipe error would land here
+  const { id } = await acc.startLogin('work');                                     // the link comes after input is closed
+  await assert.rejects(acc.finishLogin(id, 'good-code'), code('login_failed'));     // the pipe error lands while it waits for tokens
 });

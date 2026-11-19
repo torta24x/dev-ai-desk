@@ -26,7 +26,8 @@ export function openPasscodes(file) {
   };
 }
 
-export function openSessions({ ttlMs = 12 * 3600_000, maxFails = 5, lockMs = 15 * 60_000 } = {}) {
+// stampOf(user): the person's passcode stamp now, or null when they may no longer sign in at all.
+export function openSessions({ ttlMs = 12 * 3600_000, maxFails = 5, lockMs = 15 * 60_000, stampOf = () => '' } = {}) {
   const sessions = new Map(); const fails = new Map();
   const sweep = (now) => { // forget ended sessions and old wrong tries, so neither map only grows
     for (const [k, s] of sessions) if (now > s.until) sessions.delete(k);
@@ -36,13 +37,13 @@ export function openSessions({ ttlMs = 12 * 3600_000, maxFails = 5, lockMs = 15 
   return {
     locked(ip, now = Date.now()) { const f = fails.get(ip); return Boolean(f && f.count >= maxFails && now - f.since < lockMs); },
     failed(ip, now = Date.now()) { sweep(now); const f = fails.get(ip); if (!f || now - f.since >= lockMs) fails.set(ip, { count: 1, since: now }); else f.count++; },
-    // stamp: the person's passcode stamp at sign-in. A session lives only while the stamp still matches.
-    start(user, ip, stamp = null) { sweep(Date.now()); fails.delete(ip); const token = randomBytes(32).toString('hex'); sessions.set(token, { user, stamp, until: Date.now() + ttlMs }); return token; },
+    // A session lives only while its person's stamp is still the one it started under.
+    start(user, ip) { sweep(Date.now()); fails.delete(ip); const token = randomBytes(32).toString('hex'); sessions.set(token, { user, stamp: stampOf(user), until: Date.now() + ttlMs }); return token; },
     end(cookieHeader) { const token = tokenOf(cookieHeader); if (token) sessions.delete(token); },
-    // stampNow(user): the stamp the person has now, or null when they may no longer sign in at all.
-    user(cookieHeader, stampNow = () => null) {
+    user(cookieHeader) {
       const token = tokenOf(cookieHeader); const s = token && sessions.get(token); if (!s) return null;
-      if (Date.now() > s.until || stampNow(s.user) !== s.stamp) { sessions.delete(token); return null; }
+      const stamp = stampOf(s.user);
+      if (Date.now() > s.until || stamp === null || stamp !== s.stamp) { sessions.delete(token); return null; }
       return s.user;
     },
   };

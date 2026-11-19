@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openStore } from '../src/store.mjs';
 import { createDeskServer } from '../src/server.mjs';
+import { request } from 'node:http';
 
 const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], maxBuilding: 8, similarAt: 0.5, models: {} };
 async function desk() {
@@ -113,7 +114,6 @@ test('the activity view and the board read the session logs; a ticket shows the 
 });
 
 // Raw requests: fetch will not let a test pick the Host header a rebinding page would send.
-import { request } from 'node:http';
 const raw = (port, method, path, headers = {}) => new Promise((resolve, reject) => {
   const req = request({ host: '127.0.0.1', port, method, path, headers }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, body: b ? JSON.parse(b) : null })); });
   req.on('error', reject); req.end();
