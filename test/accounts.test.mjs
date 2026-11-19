@@ -89,3 +89,39 @@ test('a sign-in command that stops reading does not take the desk down', async (
   const { id } = await acc.startLogin('work');                                     // the link comes after input is closed
   await assert.rejects(acc.finishLogin(id, 'good-code'), code('login_failed'));     // the pipe error lands while it waits for tokens
 });
+
+test('a hand sign-in to an account the desk never saved is kept apart, not filed under the current one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'desk-acc-')); const live = join(dir, 'live.json'); const liveAccount = join(dir, 'claude.json'); const slots = join(dir, 'slots');
+  const acc = openAccounts({ slotsDir: slots, liveFile: live, liveAccountFile: liveAccount, loginCommand: ['sh', STUB] });
+  await add(acc, 'a'); await add(acc, 'c');
+  acc.use('a');
+  writeFileSync(liveAccount, JSON.stringify({ oauthAccount: { emailAddress: 'd@example.com', accountUuid: 'uuid-d' } }));
+  writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: 'tok-d', refreshToken: 'ref-d' } }));  // `claude auth login` as D by hand
+  acc.use('c');
+  assert.equal(token(join(slots, 'a.json')), 'tok-a');
+  const kept = readdirSync(slots).filter((f) => f.startsWith('before-desk-') && f.endsWith('.json')).map((f) => token(join(slots, f)));
+  assert.deepEqual(kept, ['tok-d']);
+  assert.equal(token(live), 'tok-c');
+});
+
+test('a refreshed sign-in of the current account still goes back to it when the account file has not changed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'desk-acc-')); const live = join(dir, 'live.json'); const liveAccount = join(dir, 'claude.json'); const slots = join(dir, 'slots');
+  writeFileSync(liveAccount, JSON.stringify({ oauthAccount: { emailAddress: 'old@example.com', accountUuid: 'uuid-old' } })); // stale: not rewritten on a switch
+  const acc = openAccounts({ slotsDir: slots, liveFile: live, liveAccountFile: liveAccount, loginCommand: ['sh', STUB] });
+  await add(acc, 'a'); await add(acc, 'c');
+  acc.use('a');
+  writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: 'tok-a-refreshed', refreshToken: 'ref-a-rotated' } }));
+  acc.use('c');
+  assert.equal(token(join(slots, 'a.json')), 'tok-a-refreshed');
+});
+
+test('a hand sign-in to a saved account goes back to that account', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'desk-acc-')); const live = join(dir, 'live.json'); const liveAccount = join(dir, 'claude.json'); const slots = join(dir, 'slots');
+  const acc = openAccounts({ slotsDir: slots, liveFile: live, liveAccountFile: liveAccount, loginCommand: ['sh', STUB] });
+  await add(acc, 'a'); await add(acc, 'b'); await add(acc, 'c');
+  acc.use('a');
+  writeFileSync(liveAccount, JSON.stringify({ oauthAccount: { emailAddress: 'b@example.com' } }));
+  writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: 'tok-b-new', refreshToken: 'ref-b-new' } }));
+  acc.use('c');
+  assert.deepEqual([token(join(slots, 'a.json')), token(join(slots, 'b.json'))], ['tok-a', 'tok-b-new']);
+});
