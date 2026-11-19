@@ -41,7 +41,11 @@ export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirnam
   };
   // Time plus a random tail: names that never collide, so no history or kept sign-in is ever written over.
   const when = () => `${new Date().toISOString().replace(/\D/g, '').slice(0, 17)}-${randomUUID().slice(0, 8)}`;
-  const keepHistory = (name) => { if (existsSync(slot(name))) putSecret(slot(name), join(slotsDir, `${name}.json.prev-${when()}`)); };
+  const keepHistory = (name) => { // the last five replaced copies of each account; names sort by time
+    if (!existsSync(slot(name))) return; putSecret(slot(name), join(slotsDir, `${name}.json.prev-${when()}`));
+    const old = readdirSync(slotsDir).filter((f) => f.startsWith(`${name}.json.prev-`)).sort();
+    for (const f of old.slice(0, -5)) rmSync(join(slotsDir, f), { force: true });
+  };
   const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
 
   return {
@@ -89,12 +93,13 @@ export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirnam
     // Make an account the one new Claude sessions use. Running sessions keep theirs until restarted.
     use(name) {
       check(name); if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
+      if (!hasTokens(slot(name))) fail('no_account', `${name} holds no usable sign-in; it is kept only so nothing is lost`);
       // Before the live sign-in is replaced, file it under the account it belongs to:
       // 1. the saved account with the same tokens;
-      // 2. the saved account the live .claude.json names (by account id or email);
-      // 3. the current account, unless .claude.json changed since the last switch to name an account never saved
-      //    (a sign-in by hand), which, like a file the desk cannot read, goes to a new before-desk slot.
-      // 2 and 3 are guesses (.claude.json is not rewritten on a switch), so the copy they replace is kept as history.
+      // 2. after a sign-in by hand (.claude.json names another account than at the last switch), the saved account
+      //    it names (by account id or email), else a new before-desk slot, like a file the desk cannot read;
+      // 3. otherwise the current account: tokens refresh, and .claude.json, never rewritten on a switch, may still
+      //    name the account before. A repeat hand sign-in looks the same, so 2 and 3 keep the copy they replace.
       if (existsSync(liveFile)) {
         const live = hasTokens(liveFile) ? readJson(liveFile).claudeAiOauth : null;
         const liveIds = live ? accountIds(liveAccountFile) : [];
@@ -106,12 +111,12 @@ export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirnam
           const seen = existsSync(seenFile) ? readFileSync(seenFile, 'utf8').trim() : null;
           const byHand = liveIds.length > 0 && seen !== null && liveIds.join(',') !== seen; // no record yet (first switch after an upgrade): not by hand
           const byTokens = saved.find((n) => same(readJson(slot(n))?.claudeAiOauth));
-          home = byTokens ?? saved.find((n) => ids(n).some((i) => liveIds.includes(i))) ?? (!byHand ? current() : '');
+          home = byTokens ?? (byHand ? saved.find((n) => ids(n).some((i) => liveIds.includes(i))) : current());
           if (home && !byTokens) keepHistory(home);
         }
         if (!home) {
           home = `before-desk-${when()}`; const who = readJson(liveAccountFile)?.oauthAccount ?? {};
-          writeFileSync(meta(home), JSON.stringify({ ids: liveIds, email: live ? maskEmail(who.emailAddress) : null, plan: null, addedAt: new Date().toISOString() }), { mode: 0o600 });
+          writeFileSync(meta(home), JSON.stringify({ ids: liveIds, email: live ? maskEmail(who.emailAddress) : null, plan: live ? who.planDisplayName ?? null : null, addedAt: new Date().toISOString() }), { mode: 0o600 });
         }
         putSecret(liveFile, slot(home));
       }

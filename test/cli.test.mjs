@@ -37,3 +37,8 @@ test('desk says the desk is down or answered oddly, instead of a stack trace', a
     assert.ok(['desk_down', 'bad_reply'].includes(JSON.parse(r.out).error), r.out);
   }
 });
+
+test('desk claim with no paths prints its usage', async () => {
+  const r = await desk(['claim', 'T-0001'], { DESK_URL: 'http://127.0.0.1:1', DESK_USER: 'manager' });
+  assert.equal(r.status, 2); assert.match(r.err, /usage: desk claim T-n <path>/);
+});

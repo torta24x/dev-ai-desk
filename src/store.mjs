@@ -25,15 +25,16 @@ const PROOF = ['checks', 'review', 'commits', 'snippet'];
 // Proof is text that says something: a non-blank string, or a non-empty list or object whose every entry is
 // proof (numbers allowed inside, such as a test count). true, 3, [] and {x: null} are not proof.
 const filled = (v) => (typeof v === 'string' ? v.trim() !== '' : typeof v === 'number' ? Number.isFinite(v)
+  : typeof v === 'boolean' ? true // inside a table: lint: true
   : v !== null && typeof v === 'object' && Object.keys(v).length > 0 && Object.values(v).every(filled));
-const present = (v) => typeof v !== 'number' && filled(v);
+const present = (v) => typeof v !== 'number' && typeof v !== 'boolean' && filled(v);
 const SHOWN = ['waiting_owner', 'done']; // statuses whose proof the owner relies on
 
 // One spelling per file, so ./a.js, a//a.js and x/../a.js are the same claim. Case is kept: Linux tells A.js from a.js.
 const claimPath = (p) => {
   if (typeof p !== 'string' || !p.trim()) fail('bad_value', 'each claimed path must be a file name');
-  const n = posix.normalize(p).replace(/\/+$/, '');
-  if (posix.isAbsolute(n) || n === '.' || n === '..' || n.startsWith('../')) fail('bad_value', `${p} is not a path inside the repo`);
+  const n = posix.normalize(p.trim()).replace(/\/+$/, '');
+  if (!n || posix.isAbsolute(n) || n === '.' || n === '..' || n.startsWith('../')) fail('bad_value', `${p} is not a path inside the repo`);
   return n;
 };
 
@@ -98,13 +99,15 @@ export function openStore(file, config) {
       .run(id, now(), who, action, JSON.stringify(detail));
   const tx = (fn) => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
+  // Rows saved before paths had one spelling are read in it where they can be, else as written.
+  const storedPath = (p) => { try { return claimPath(p); } catch { return p; } };
   // A path held by another live ticket cannot be held by this one too.
   const refuseClashes = (id, paths) => {
     // Compared in their one spelling, so claims stored before spellings were made one still count.
     const held = db.prepare(`SELECT c.ticket_id AS id, c.path FROM claims c JOIN tickets t ON t.id=c.ticket_id
       WHERE c.ticket_id<>? AND t.status IN (${ACTIVE.map(() => '?').join(',')})`).all(id, ...ACTIVE);
-    const holder = new Map(); for (const h of held) { try { holder.set(claimPath(h.path), h.id); } catch { holder.set(h.path, h.id); } }
-    const clash = paths.filter((p) => holder.has(claimPath(p))).map((p) => `${p} (held by ${keyOf(holder.get(claimPath(p)))})`);
+    const holder = new Map(); for (const h of held) holder.set(storedPath(h.path), h.id);
+    const clash = paths.map(storedPath).filter((p) => holder.has(p)).map((p) => `${p} (held by ${keyOf(holder.get(p))})`);
     if (clash.length) fail('claimed', `already claimed: ${clash.join(', ')}`);
   };
 
@@ -230,7 +233,8 @@ export function openStore(file, config) {
       return tx(() => {
         const row = getRow(key);
         if (!Array.isArray(paths) || !paths.length) fail('bad_value', 'paths must be a list of file names');
-        paths = [...new Set(paths.map(claimPath))];
+        const mine = new Set(db.prepare('SELECT path FROM claims WHERE ticket_id=?').all(row.id).map((r) => storedPath(r.path)));
+        paths = [...new Set(paths.map(claimPath))].filter((p) => !mine.has(p)); // already held, however it was spelled then
         refuseClashes(row.id, paths);
         for (const p of paths) db.prepare('INSERT OR IGNORE INTO claims (ticket_id, path) VALUES (?,?)').run(row.id, p);
         log(row.id, who, 'claimed', { paths });

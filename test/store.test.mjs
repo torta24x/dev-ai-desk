@@ -191,3 +191,17 @@ test('claim paths must be a list of file names', () => {
   for (const paths of ['abc', [{}], [], null, [1]]) assert.throws(() => s.claim(a.key, paths, 'manager'), code('bad_value'), JSON.stringify(paths));
   assert.deepEqual(s.get(a.key).claims, []);
 });
+
+test('claim edge spellings: root, spaces, and old rows of this ticket', () => {
+  const s = fresh(); const a = readied(s, { name: 'A' }); const b = readied(s, { name: 'B' });
+  for (const p of ['/', '//']) assert.throws(() => s.claim(a.key, [p], 'manager'), code('bad_value'), p);
+  s.claim(a.key, ['src/store.mjs'], 'manager');
+  assert.throws(() => s.claim(b.key, ['src/store.mjs '], 'manager'), code('claimed'));
+  assert.deepEqual(s.claim(a.key, ['./src/store.mjs'], 'manager').claims, ['src/store.mjs']);
+});
+
+test('a gate table may say yes with true inside it', () => {
+  const s = fresh(); const t = building(s); s.move(t.key, 'review', 'builder-1');
+  s.update(t.key, { fields: { ...PROOF, checks: { lint: true, unit: true, gate: 'green' } } }, 'manager');
+  assert.equal(s.move(t.key, 'waiting_owner', 'manager').status, 'waiting_owner');
+});

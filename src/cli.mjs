@@ -32,6 +32,7 @@ switch (cmd) {
   case 'new': await call('POST', '/api/tickets', json(a[0])); break;
   case 'set': await call('PATCH', `/api/tickets/${a[0]}`, json(a[1])); break;
   case 'move': await call('POST', `/api/tickets/${a[0]}/move`, { to: a[1], duplicateOf: a[2] }); break;
-  case 'claim': await call('POST', `/api/tickets/${a[0]}/claim`, { paths: a.slice(1) }); break;
+  case 'claim': if (a.length < 2) { console.error('usage: desk claim T-n <path> [path ...]'); process.exit(2); }
+    await call('POST', `/api/tickets/${a[0]}/claim`, { paths: a.slice(1) }); break;
   default: console.error('usage: desk board|show|similar|new|set|move|claim (see the top of src/cli.mjs)'); process.exit(2);
 }
