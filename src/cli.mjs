@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// desk: the manager agent's hands. Talks to the running Dev Desk over HTTP, prints JSON.
+//   desk board [status]                     tickets, optionally one column
+//   desk show T-0001                        one ticket with history and claims
+//   desk similar "<the ask in words>"       earlier tickets that may be the same ask
+//   desk new '<json>'                       file a ticket (version, category, feature, name, ownerWords ...)
+//   desk set T-0001 '<json>'                change fields (prompt, agent, model, branch, fields: {...})
+//   desk move T-0001 <status> [T-original]  move a column; a repeat names its original
+//   desk claim T-0001 <path> [path ...]     claim the files this ticket will edit
+// DESK_USER says who you are (must be on the user list). DESK_URL defaults to http://127.0.0.1:4780.
+const BASE = process.env.DESK_URL ?? 'http://127.0.0.1:4780';
+const USER = process.env.DESK_USER ?? '';
+const [cmd, ...a] = process.argv.slice(2);
+
+async function call(method, path, body) {
+  const res = await fetch(BASE + path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': USER }, body: body && JSON.stringify(body) });
+  const out = await res.json();
+  console.log(JSON.stringify(out, null, 1));
+  if (!res.ok) process.exit(1);
+  return out;
+}
+const json = (s) => { try { return JSON.parse(s); } catch { console.error('not JSON: ' + s); process.exit(2); } };
+
+switch (cmd) {
+  case 'board': { const res = await fetch(BASE + '/api/board', { headers: { 'x-desk-user': USER } }); const b = await res.json();
+    console.log(JSON.stringify(b.tickets.filter((t) => !a[0] || t.status === a[0]).map((t) => ({ key: t.key, status: t.status, name: t.name, feature: t.feature, agent: t.agent, blocker: t.fields.blocker?.what })), null, 1)); break; }
+  case 'show': await call('GET', `/api/tickets/${a[0]}`); break;
+  case 'similar': await call('GET', '/api/similar?q=' + encodeURIComponent(a.join(' '))); break;
+  case 'new': await call('POST', '/api/tickets', json(a[0])); break;
+  case 'set': await call('PATCH', `/api/tickets/${a[0]}`, json(a[1])); break;
+  case 'move': await call('POST', `/api/tickets/${a[0]}/move`, { to: a[1], duplicateOf: a[2] }); break;
+  case 'claim': await call('POST', `/api/tickets/${a[0]}/claim`, { paths: a.slice(1) }); break;
+  default: console.error('usage: desk board|show|similar|new|set|move|claim (see the top of src/cli.mjs)'); process.exit(2);
+}

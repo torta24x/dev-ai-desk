@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dev Desk</title>
+<style>
+:root{--bg:#f3f6f9;--surface:#fff;--ink:#16202e;--muted:#5b6878;--line:#d2dae4;--qs:#0f766e;--mac:#4353c9;--star:#b98200;--warn:#b91c1c;
+  --f:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--m:ui-monospace,"IBM Plex Mono",Menlo,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0e131a;--surface:#161d27;--ink:#e6ebf2;--muted:#96a3b4;--line:#2b3644;--qs:#2dd4bf;--mac:#93a2ff;--star:#f2c14e;--warn:#f87171;color-scheme:dark}}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--f)}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:2}
+h1{font-size:17px;margin:0 8px 0 0} select,input,textarea,button{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:5px 8px}
+button{cursor:pointer} button.go{background:var(--qs);border-color:var(--qs);color:var(--surface);font-weight:600}
+:focus-visible{outline:2px solid var(--qs);outline-offset:1px}
+.spacer{flex:1} .count{color:var(--muted);font:12px var(--m)}
+main{padding:14px 16px;overflow-x:auto} .board{display:grid;grid-template-columns:repeat(6,minmax(190px,1fr));gap:10px;min-width:1180px;align-items:start}
+.col{border:1px solid var(--line);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:8px;min-height:120px}
+.col h2{font-size:13px;margin:0;display:flex;justify-content:space-between} .col h2 span{font:11px var(--m);color:var(--muted);font-weight:400}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:8px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;text-align:left;width:100%}
+.card.blocked{border-color:var(--warn)} .card.you{border-color:var(--star)}
+.id,.path{font:10.5px var(--m);color:var(--muted)} .path{font-family:var(--f)}
+.chips{display:flex;flex-wrap:wrap;gap:4px} .chip{font:10.5px var(--m);border:1px solid var(--line);border-radius:999px;padding:1px 7px;color:var(--muted)}
+.chip.b{border-color:var(--warn);color:var(--warn)} .chip.o{border-color:var(--mac);color:var(--mac)} .chip.y{border-color:var(--star);color:var(--star)}
+.empty{color:var(--muted);font-size:12px;padding:6px 2px}
+dialog{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);width:min(760px,94vw);max-height:90vh;padding:0}
+dialog::backdrop{background:rgba(10,14,20,.5)} .dlg{padding:16px;display:flex;flex-direction:column;gap:12px}
+.dlg h3{margin:0;font-size:16px} dl{display:grid;grid-template-columns:130px 1fr;gap:4px 10px;margin:0;font-size:13px} dt{color:var(--muted)} dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.grp{border-top:1px solid var(--line);padding-top:10px} .grp b{font:11px var(--m);letter-spacing:.06em;color:var(--muted)}
+.hist{font:11.5px var(--m);color:var(--muted);max-height:150px;overflow:auto;margin:6px 0 0;padding:0;list-style:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center} form.new{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px} form.new .wide{grid-column:1/-1}
+.bars{display:flex;flex-direction:column;gap:6px} .bar{display:grid;grid-template-columns:minmax(90px,170px) 1fr 70px;gap:8px;align-items:center;font-size:12.5px}
+.bar i{display:block;height:10px;border-radius:2px;background:var(--qs)} .bar span:last-child{font:11px var(--m);color:var(--muted);text-align:right}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--line);margin-right:6px} .dot.on{background:var(--qs)}
+table.act{border-collapse:collapse;width:100%;font-size:12.5px} table.act td,table.act th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left} table.act th{font:10.5px var(--m);color:var(--muted)}
+.err{color:var(--warn);font-size:12.5px;min-height:1.2em} a{color:var(--qs)} img.shot{max-width:100%;border:1px solid var(--line);border-radius:4px}
+@media (max-width:640px){form.new{grid-template-columns:1fr} dl{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Dev Desk</h1>
+  <label>I am <select id="me"></select></label>
+  <select id="fVersion" aria-label="Version"></select>
+  <select id="fCategory" aria-label="Category"></select>
+  <select id="fFeature" aria-label="Feature"></select>
+  <select id="fRepo" aria-label="Repo"></select>
+  <span class="spacer"></span><span class="count" id="count"></span>
+  <button id="actBtn">Activity</button>
+  <button id="accBtn">Accounts</button>
+  <button class="go" id="newBtn">New ticket</button>
+  <button id="outBtn" hidden>Sign out</button>
+</header>
+<main><div class="board" id="board"></div></main>
+<dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
+<script>
+// All ticket text is placed with textContent, never as markup.
+const COLS = [['inbox','Inbox'],['ready','Ready'],['building','Building'],['review','Testing, review'],['waiting_owner','Waiting on you'],['done','Done']];
+const NEXT = { inbox:['ready'], ready:['building','inbox'], building:['review','ready'], review:['waiting_owner','building'], waiting_owner:['done','building'], done:[], duplicate:[] };
+const LABEL = Object.fromEntries(COLS); LABEL.duplicate = 'Repeat';
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); for (const k of kids) n.append(k); return n; };
+let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
+const me = () => $('me').value;
+const api = async (method, path, body) => {
+  const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
+  const out = await res.json(); if (!res.ok) throw new Error(out.message || out.error); return out;
+};
+const fmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
+const when = (iso) => iso ? new Date(iso).toLocaleString() : '';
+
+function fillSelect(sel, label, values) {
+  const keep = sel.value; sel.replaceChildren(el('option', { value: '', textContent: 'All ' + label }), ...values.map((v) => el('option', { value: v, textContent: v })));
+  if (values.includes(keep)) sel.value = keep;
+}
+function render() {
+  const f = { version: $('fVersion').value, category: $('fCategory').value, feature: $('fFeature').value, repo: $('fRepo').value };
+  const shown = data.tickets.filter((t) => Object.entries(f).every(([k, v]) => !v || t[k] === v));
+  const done = shown.filter((t) => t.status === 'done').length; const a = data.activity || {};
+  $('count').textContent = `Agents running: ${a.agentsRunning ?? 0} | Tasks done: ${done} of ${shown.length}`;
+  $('board').replaceChildren(...COLS.map(([status, title]) => {
+    const mine = shown.filter((t) => t.status === status);
+    const cap = status === 'building' ? mine.length + ' of ' + data.config.maxBuilding : String(mine.length);
+    const col = el('section', { className: 'col' }, el('h2', {}, title, el('span', { textContent: cap })));
+    if (!mine.length) col.append(el('div', { className: 'empty', textContent: 'Nothing here.' }));
+    for (const t of mine) {
+      const chips = el('div', { className: 'chips' });
+      if (t.model) chips.append(el('span', { className: 'chip o', textContent: t.model }));
+      if (t.repo) chips.append(el('span', { className: 'chip', textContent: t.repo }));
+      if (t.priority !== 'normal') chips.append(el('span', { className: 'chip', textContent: t.priority }));
+      if (t.fields.blocker) chips.append(el('span', { className: 'chip b', textContent: 'blocked' }));
+      if (t.tokensSpent) chips.append(el('span', { className: 'chip', textContent: fmt(t.tokensSpent) + ' tokens' }));
+      if (status === 'waiting_owner') chips.append(el('span', { className: 'chip y', textContent: 'your word' }));
+      const card = el('button', { className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : ''), onclick: () => openTicket(t.key) },
+        el('span', { className: 'id', textContent: t.key }), el('span', { textContent: t.name }),
+        el('span', { className: 'path', textContent: t.category + ' / ' + t.feature }), chips);
+      col.append(card);
+    }
+    return col;
+  }));
+}
+async function load() {
+  try { data = await (await fetch('/api/board')).json(); } catch { return; }
+  if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
+  if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
+    $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
+  else if (!$('me').options.length) { const people = data.config.users.filter((u) => !(data.config.agents || []).includes(u)); // agents act through the desk command, not this page
+    $('me').replaceChildren(...people.map((u) => el('option', { value: u, textContent: u })));
+    try { const u = localStorage.getItem('desk-user'); if (data.config.users.includes(u)) $('me').value = u; } catch {} }
+  const uniq = (k) => [...new Set(data.tickets.map((t) => t[k]).filter(Boolean))].sort();
+  fillSelect($('fVersion'), 'versions', uniq('version')); fillSelect($('fCategory'), 'categories', uniq('category'));
+  fillSelect($('fFeature'), 'features', uniq('feature')); fillSelect($('fRepo'), 'repos', uniq('repo'));
+  render();
+}
+const pair = (dl, k, v) => { if (v == null || v === '') return; dl.append(el('dt', { textContent: k }));
+  const dd = el('dd'); if (/^https?:\/\//.test(String(v))) dd.append(el('a', { href: v, textContent: v, target: '_blank', rel: 'noopener' })); else dd.textContent = typeof v === 'string' ? v : JSON.stringify(v); dl.append(dd); };
+const group = (title, rows) => { const dl = el('dl'); for (const [k, v] of rows) pair(dl, k, v); return dl.children.length ? el('div', { className: 'grp' }, el('b', { textContent: title }), dl) : ''; };
+
+async function openTicket(key) {
+  const t = await api('GET', '/api/tickets/' + key); const f = t.fields; const err = el('div', { className: 'err' });
+  const moves = el('div', { className: 'row' }, ...NEXT[t.status].map((to) => el('button', { textContent: 'Move to ' + LABEL[to], onclick: async () => {
+    try { await api('POST', `/api/tickets/${key}/move`, { to }); await load(); openTicket(key); } catch (e) { err.textContent = e.message; } } })),
+    el('button', { textContent: 'Close', onclick: () => $('dlg').close() }));
+  const shots = el('div'); for (const s of [].concat(f.screenshots || [])) if (/^(https?:|data:image\/)/.test(s)) shots.append(el('img', { className: 'shot', src: s, alt: 'screenshot for ' + key }));
+  $('dlgBody').replaceChildren(
+    el('span', { className: 'id', textContent: [t.key, t.version, t.category, t.feature].join(' / ') + '   ' + LABEL[t.status] }),
+    el('h3', { textContent: t.name }),
+    group('ASK', [['Received from', [t.receivedFrom, t.receivedVia, when(t.createdAt)].filter(Boolean).join(', ')], ['Your words', t.ownerWords], ['Prompt', t.prompt], ['Acceptance', t.acceptance], ['Priority', t.priority], ['Repeat check', f.repeatCheck], ['Repeats', t.duplicateOf]]),
+    group('WORK', [['Repo, machine', [t.repo, f.machine].filter(Boolean).join(' on ')], ['Branch', t.branch], ['Agent, model', [t.agent, t.model, f.account].filter(Boolean).join(', ')], ['Start', when(t.startedAt)], ['End', when(t.endedAt)],
+      ['Blocker', f.blocker && [f.blocker.what, f.blocker.evidence, f.blocker.solution, f.blocker.word && 'Say: ' + f.blocker.word].filter(Boolean).join('\n')], ['Files claimed', t.claims.join('\n')], ['Sensitive', f.sensitive ? 'touches money, stock or rights: second checker required' : '']]),
+    group('PROOF', [['Pull request', f.pr], ['Commits', [].concat(f.commits || []).join('\n')], ['Final branch', t.finalBranch], ['Artifact', f.artifact], ['Checks', f.checks], ['Review', f.review], ['Code', f.snippet]]), shots,
+    group('COST', [['Tokens', f.tokens], ['Retries', f.retries]]),
+    el('div', { className: 'grp' }, el('b', { textContent: 'HISTORY' }), el('ul', { className: 'hist' }, ...t.history.map((h) => el('li', { textContent: `${when(h.at)}  ${h.who}  ${h.action}  ${h.detail.to ? h.detail.from + ' to ' + h.detail.to : ''}` })))),
+    err, moves);
+  if (!$('dlg').open) $('dlg').showModal();
+}
+function newTicket() {
+  const err = el('div', { className: 'err' }); const inp = (id, ph, wide) => el('input', { id, placeholder: ph, className: wide ? 'wide' : '', required: true });
+  const form = el('form', { className: 'new' }, inp('nVersion', 'Version'), inp('nCategory', 'Category'), inp('nFeature', 'Feature'), inp('nName', 'Task name', true),
+    el('textarea', { id: 'nWords', className: 'wide', rows: 4, placeholder: 'What you want, in your own words' }),
+    el('input', { id: 'nRepo', placeholder: 'Repo' }), el('select', { id: 'nPriority' }, ...['normal', 'high', 'low'].map((p) => el('option', { value: p, textContent: p }))),
+    el('div', { className: 'row' }, el('button', { className: 'go', type: 'submit', textContent: 'File ticket' }), el('button', { type: 'button', textContent: 'Cancel', onclick: () => $('dlg').close() })));
+  form.onsubmit = async (ev) => { ev.preventDefault();
+    try { const t = await api('POST', '/api/tickets', { version: $('nVersion').value, category: $('nCategory').value, feature: $('nFeature').value, name: $('nName').value, ownerWords: $('nWords').value, repo: $('nRepo').value, priority: $('nPriority').value, receivedFrom: me(), receivedVia: 'board' });
+      await load(); openTicket(t.key); } catch (e) { err.textContent = e.message; } };
+  $('dlgBody').replaceChildren(el('h3', { textContent: 'New ticket' }), el('div', { className: 'path', textContent: 'It lands in Inbox. The manager runs the repeat check and writes the prompt.' }), form, err);
+  $('dlg').showModal();
+}
+async function accountsPage(note) {
+  const err = el('div', { className: 'err', textContent: note || '' }); let list = [];
+  try { list = await api('GET', '/api/accounts'); } catch (e) { err.textContent = e.message; }
+  const rows = el('div', { style: 'display:flex;flex-direction:column;gap:6px' });
+  if (!list.length) rows.append(el('div', { className: 'empty', textContent: 'No accounts saved yet. Add the first one below.' }));
+  for (const a of list) rows.append(el('div', { className: 'row card' + (a.active ? ' you' : '') },
+    el('b', { textContent: a.name }), el('span', { className: 'path', textContent: [a.plan, a.email].filter(Boolean).join('  ') }),
+    a.active ? el('span', { className: 'chip y', textContent: 'in use for new sessions' })
+             : el('button', { textContent: 'Use this account', onclick: async () => { try { await api('POST', `/api/accounts/${a.name}/use`, {}); accountsPage('Now using ' + a.name + '. Running sessions keep their sign-in until restarted; they carry on with: claude --continue'); } catch (e) { err.textContent = e.message; } } })));
+  const name = el('input', { id: 'accName', placeholder: 'Short name, for example work' });
+  const step = el('div', { style: 'display:flex;flex-direction:column;gap:8px' });
+  const start = el('button', { className: 'go', textContent: 'Add account', onclick: async () => {
+    err.textContent = ''; start.disabled = true;
+    try { const { id, url } = await api('POST', '/api/accounts/login', { name: name.value.trim() });
+      const code = el('input', { id: 'accCode', placeholder: 'Paste the code shown after signing in' });
+      step.replaceChildren(el('div', { textContent: '1. Open this link on any device and sign in to the Claude account:' }),
+        el('a', { href: url, textContent: 'Sign in to Claude', target: '_blank', rel: 'noopener' }),
+        el('div', { textContent: '2. Paste the code it gives you:' }),
+        el('div', { className: 'row' }, code, el('button', { className: 'go', textContent: 'Save account', onclick: async () => {
+          try { const a = await api('POST', `/api/accounts/login/${id}/code`, { code: code.value }); accountsPage('Saved ' + a.name + '.'); } catch (e) { err.textContent = e.message; start.disabled = false; } } })));
+    } catch (e) { err.textContent = e.message; start.disabled = false; } } });
+  $('dlgBody').replaceChildren(el('h3', { textContent: 'Claude accounts on this machine' }),
+    el('div', { className: 'path', textContent: 'Switching changes only the sign-in. Conversations, memory and rules stay, so work continues where it stopped. Only an owner can add or switch.' }),
+    rows, el('div', { className: 'grp' }, el('b', { textContent: 'ADD' }), el('div', { className: 'row', style: 'margin-top:6px' }, name, start), step),
+    err, el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
+  if (!$('dlg').open) $('dlg').showModal();
+}
+async function activityPage() {
+  let a; try { a = await api('GET', '/api/activity'); } catch (e) { $('dlgBody').replaceChildren(el('div', { className: 'err', textContent: e.message })); $('dlg').showModal(); return; }
+  const bars = (title, obj) => { const rows = Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, 8); const max = Math.max(1, ...rows.map((r) => r[1]));
+    return el('div', { className: 'grp' }, el('b', { textContent: title }), el('div', { className: 'bars', style: 'margin-top:8px' },
+      ...rows.map(([k, v]) => el('div', { className: 'bar' }, el('span', { textContent: k }), el('i', { style: `width:${Math.max(2, (v / max) * 100)}%` }), el('span', { textContent: fmt(v) }))))); };
+  const recent = a.sessions.slice(0, 15);
+  const table = el('table', { className: 'act' }, el('tr', {}, ...['', 'Repo', 'Branch', 'Model', 'Agents', 'Last active', 'Tokens'].map((h) => el('th', { textContent: h }))),
+    ...recent.map((s) => el('tr', {}, el('td', {}, el('span', { className: 'dot' + (s.running ? ' on' : ''), title: s.running ? 'running' : 'idle' })), el('td', { textContent: s.repo }), el('td', { textContent: s.branch || '' }),
+      el('td', { textContent: Object.keys(s.tokens).map((m) => m.replace(/^claude-/, '')).join(', ') }), el('td', { textContent: String(1 + s.subagents) }), el('td', { textContent: when(s.lastAt) }), el('td', { textContent: fmt(s.total) }))));
+  $('dlgBody').replaceChildren(el('h3', { textContent: 'Activity on this machine' }),
+    el('div', { className: 'path', textContent: `Agents running: ${a.summary.agentsRunning} | Sessions: ${a.summary.sessions} | Tokens: ${fmt(a.summary.total)} fresh, ${fmt(a.summary.cacheRead)} cache reads` }),
+    bars('TOKENS BY REPO', a.summary.byRepo), bars('TOKENS BY MODEL', a.summary.byModel),
+    el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), el('div', { style: 'overflow-x:auto;margin-top:6px' }, table)),
+    el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
+  if (!$('dlg').open) $('dlg').showModal();
+}
+$('actBtn').onclick = activityPage;
+$('accBtn').onclick = () => accountsPage();
+$('newBtn').onclick = newTicket;
+$('me').onchange = () => { try { localStorage.setItem('desk-user', me()); } catch {} };
+for (const id of ['fVersion', 'fCategory', 'fFeature', 'fRepo']) $(id).onchange = render;
+load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
+</script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+// HTTP API and board page. Thin on purpose: every rule lives in store.mjs.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { DeskError, STATUSES, openStore } from './store.mjs';
+import { openAccounts } from './accounts.mjs';
+import { scanActivity } from './activity.mjs';
+import { openPasscodes, openSessions } from './auth.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const HTTP_FOR = { unknown_user: 403, owner_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
+
+// publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
+export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null } = {}) {
+  const sessions = openSessions();
+  // Each board's own name (config.title) replaces the default one on the sign-in page.
+  const ENT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ENT[c]);
+  const named = (html) => (store.config.title ? html.replaceAll('Maple Dev Desk', esc(store.config.title)) : html);
+  const activity = () => (activityDir ? scanActivity(activityDir, { repos: activityRepos }) : { summary: { sessions: 0, agentsRunning: 0, byRepo: {}, byModel: {}, cacheRead: 0, total: 0 }, sessions: [], byBranch: {} });
+  const ownerOnly = (who) => { if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner manages accounts'); };
+  const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
+  const send = (res, status, body) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+  const readBody = async (req) => {
+    let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 2_000_000) throw new DeskError('too_big', 'request too large'); }
+    if (!raw) return {};
+    try { return JSON.parse(raw); } catch { throw new DeskError('bad_json', 'body is not JSON'); }
+  };
+
+  return createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://desk'); const path = url.pathname; let who = req.headers['x-desk-user'] ?? '';
+    try {
+      if (publicMode) {
+        // The tunnel connects from this machine; only then is its report of the visitor's address believed.
+        const near = req.socket.remoteAddress ?? ''; const loop = near === '127.0.0.1' || near === '::1' || near === '::ffff:127.0.0.1';
+        const ip = (loop && req.headers['cf-connecting-ip']) || near;
+        if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', 'desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); return send(res, 200, { ok: true }); }
+        if (path === '/login' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(named(await readFile(join(publicDir, 'login.html'), 'utf8'))); }
+        if (path === '/login' && req.method === 'POST') {
+          if (sessions.locked(ip)) return send(res, 429, { error: 'locked', message: 'too many wrong tries; wait 15 minutes' });
+          const b = await readBody(req);
+          if (!passcodes || !store.config.users.includes(b.user) || (store.config.agents ?? []).includes(b.user) || !passcodes.check(b.user, b.passcode)) {
+            sessions.failed(ip); return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' }); }
+          const token = sessions.start(b.user, ip);
+          res.setHeader('set-cookie', `desk_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secureCookie ? '; Secure' : ''}`);
+          return send(res, 200, { user: b.user });
+        }
+        who = sessions.user(req.headers.cookie) ?? '';
+        if (!who) { if (path.startsWith('/api/')) return send(res, 401, { error: 'not_signed_in', message: 'sign in first' }); res.writeHead(302, { location: '/login' }); return res.end(); }
+      }
+      if (req.method === 'GET' && (path === '/' || path === '/index.html')) {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        return res.end(await readFile(join(publicDir, 'index.html')));
+      }
+      if (!path.startsWith('/api/')) return send(res, 404, { error: 'not_found' });
+
+      if (req.method === 'GET' && path === '/api/board') {
+        const { summary, byBranch } = activity();
+        const tickets = store.list().map((t) => ({ ...t, tokensSpent: (t.branch && byBranch[t.branch]?.total) || 0 }));
+        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, config: store.config, activity: summary, me: publicMode ? who : null });
+      }
+      if (req.method === 'GET' && path === '/api/activity') { knownUser(who); return send(res, 200, activity()); }
+      if (req.method === 'GET' && path === '/api/similar')
+        return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined));
+      if (req.method === 'POST' && path === '/api/tickets')
+        return send(res, 201, store.createTicket(await readBody(req), who));
+
+      // Accounts page: anyone on the user list may see names and plans; only an owner adds or switches.
+      if (accounts && path.startsWith('/api/accounts')) {
+        if (req.method === 'GET' && path === '/api/accounts') { knownUser(who); return send(res, 200, accounts.list()); }
+        ownerOnly(who);
+        if (req.method === 'POST' && path === '/api/accounts/login') return send(res, 200, await accounts.startLogin((await readBody(req)).name));
+        const lg = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path);
+        if (req.method === 'POST' && lg) return send(res, 200, await accounts.finishLogin(lg[1], (await readBody(req)).code));
+        const us = /^\/api\/accounts\/([A-Za-z0-9_-]+)\/use$/.exec(path);
+        if (req.method === 'POST' && us) return send(res, 200, accounts.use(us[1]));
+        return send(res, 404, { error: 'not_found' });
+      }
+
+      const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|claim))?$/.exec(path);
+      if (m) {
+        const [, key, verb] = m;
+        if (req.method === 'GET' && !verb) return send(res, 200, store.get(key));
+        if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await readBody(req), who));
+        if (req.method === 'POST' && verb === 'move') { const b = await readBody(req); return send(res, 200, store.move(key, b.to, who, b)); }
+        if (req.method === 'POST' && verb === 'claim') { const b = await readBody(req); return send(res, 200, store.claim(key, b.paths ?? [], who)); }
+      }
+      return send(res, 404, { error: 'not_found' });
+    } catch (e) {
+      if (e instanceof DeskError) return send(res, HTTP_FOR[e.code] ?? (e.code === 'bad_json' ? 400 : 409), { error: e.code, message: e.message });
+      console.error(e); return send(res, 500, { error: 'server_error' });
+    }
+  });
+}
+
+// Started directly: `node src/server.mjs`. Config and data sit beside the code, outside git.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // One code copy, many boards: DESK_HOME is a board's own folder (config.json, desk.sqlite, passcodes.json).
+  // Without it the first board keeps its old layout beside the code.
+  const H = process.env.DESK_HOME;
+  const config = JSON.parse(await readFile(process.env.DESK_CONFIG ?? (H ? join(H, 'config.json') : join(ROOT, 'config.json')), 'utf8'));
+  const store = openStore(process.env.DESK_DB ?? join(H ?? join(ROOT, 'data'), 'desk.sqlite'), config);
+  const host = config.host ?? '127.0.0.1'; const port = Number(process.env.DESK_PORT ?? config.port ?? 4780);
+  // Sign-in files live in the Claude folder of the user running this server; the command comes from config.
+  const home = process.env.HOME;
+  const accounts = config.loginCommand && openAccounts({ slotsDir: join(home, '.claude-accounts'),
+    liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand });
+  const activityDir = config.activityDir ?? join(home, '.claude', 'projects');
+  // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
+  if (config.public) {
+    const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
+    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie) })
+      .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
+  }
+  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+}

@@ -1,0 +1,12 @@
+{
+  "name": "dev-desk",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "One manager, one board, every repo: ticket store, API and board for agent-run development.",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "test": "node --no-warnings --test",
+    "start": "node --no-warnings src/server.mjs"
+  }
+}

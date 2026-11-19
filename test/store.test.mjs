@@ -1,0 +1,108 @@
+// Seam: the store's public functions. Every rule the board relies on is asserted here.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { openStore } from '../src/store.mjs';
+
+const CONFIG = { users: ['owner', 'manager', 'builder-1'], owners: ['owner'], maxBuilding: 2, similarAt: 0.5,
+  models: { build: 'opus-5.5 medium', light: 'sonnet-5.5' } };
+const fresh = () => openStore(':memory:', CONFIG);
+const ask = (over = {}) => ({ version: 'Release 2026-11', category: 'Estimation', feature: 'Building Models',
+  name: 'Slab pieces read from the drawing', ownerWords: 'read slab pieces from the autocad drawing',
+  receivedFrom: 'owner', receivedVia: 'phone', repo: 'AC_ERP', ...over });
+
+test('a new ask becomes ticket T-0001 in Inbox under its three levels', () => {
+  const s = fresh();
+  const t = s.createTicket(ask(), 'manager');
+  assert.equal(t.key, 'T-0001');
+  assert.equal(t.status, 'inbox');
+  assert.deepEqual([t.version, t.category, t.feature], ['Release 2026-11', 'Estimation', 'Building Models']);
+  assert.equal(t.ownerWords, 'read slab pieces from the autocad drawing');
+  assert.equal(s.createTicket(ask({ name: 'Stair reading' }), 'manager').key, 'T-0002');
+});
+
+const code = (c) => (e) => e.code === c;
+const readied = (s, over = {}) => {
+  const t = s.createTicket(ask(over), 'manager');
+  s.update(t.key, { prompt: 'Build it test first.', fields: { repeatCheck: 'clear' } }, 'manager');
+  return s.move(t.key, 'ready', 'manager');
+};
+const building = (s, over = {}, n = 1) => {
+  const t = readied(s, over);
+  s.update(t.key, { agent: `builder-${n}`, model: CONFIG.models.build, branch: `feature/${t.key.toLowerCase()}` }, 'manager');
+  return s.move(t.key, 'building', 'manager');
+};
+
+test('a ticket leaves Inbox only with a clear repeat check and a prompt', () => {
+  const s = fresh(); const t = s.createTicket(ask(), 'manager');
+  assert.throws(() => s.move(t.key, 'ready', 'manager'), code('no_repeat_check'));
+  s.update(t.key, { fields: { repeatCheck: 'clear' } }, 'manager');
+  assert.throws(() => s.move(t.key, 'ready', 'manager'), code('no_prompt'));
+  s.update(t.key, { prompt: 'Build it test first.' }, 'manager');
+  assert.equal(s.move(t.key, 'ready', 'manager').status, 'ready');
+});
+
+test('a repeat is linked to the original and can never be built', () => {
+  const s = fresh(); const a = s.createTicket(ask(), 'manager'); const b = s.createTicket(ask(), 'manager');
+  assert.throws(() => s.move(b.key, 'duplicate', 'manager'), code('no_original'));
+  assert.throws(() => s.move(b.key, 'duplicate', 'manager', { duplicateOf: b.key }), code('no_original'));
+  const d = s.move(b.key, 'duplicate', 'manager', { duplicateOf: a.key });
+  assert.deepEqual([d.status, d.duplicateOf], ['duplicate', 'T-0001']);
+  assert.throws(() => s.move(b.key, 'ready', 'manager'), code('bad_move'));
+});
+
+test('the repeat check is offered the earlier ticket that asks for the same thing', () => {
+  const s = fresh(); s.createTicket(ask(), 'manager'); s.createTicket(ask({ name: 'Vendor rate import', ownerWords: 'import vendor rates from excel' }), 'manager');
+  const found = s.similar('Read the slab pieces from the AutoCAD drawing');
+  assert.deepEqual(found.map((c) => c.key), ['T-0001']);
+  assert.deepEqual(s.similar('payroll run for site staff'), []);
+});
+
+test('building needs an agent, a model and a branch, and stops at the cap', () => {
+  const s = fresh(); const t = readied(s);
+  assert.throws(() => s.move(t.key, 'building', 'manager'), code('not_assigned'));
+  building(s, { name: 'Two' }, 1); building(s, { name: 'Three' }, 2);            // cap is 2
+  s.update(t.key, { agent: 'builder-3', model: CONFIG.models.build, branch: 'feature/t-0001' }, 'manager');
+  assert.throws(() => s.move(t.key, 'building', 'manager'), code('at_capacity'));
+  assert.equal(s.get(t.key).status, 'ready');
+});
+
+test('two live tickets cannot claim the same file; a finished one lets go', () => {
+  const s = fresh(); const a = building(s, { name: 'A' }, 1); const b = building(s, { name: 'B' }, 2);
+  s.claim(a.key, ['apps/web/src/a.ts', 'apps/web/src/shared.ts'], 'builder-1');
+  assert.throws(() => s.claim(b.key, ['apps/web/src/b.ts', 'apps/web/src/shared.ts'], 'builder-1'), code('claimed'));
+  assert.deepEqual(s.get(b.key).claims, []);                                      // all or nothing
+  s.move(a.key, 'ready', 'manager'); s.move(a.key, 'inbox', 'manager');           // back out of live work
+  assert.deepEqual(s.get(a.key).claims, []);                                      // its claims are dropped
+  assert.deepEqual(s.claim(b.key, ['apps/web/src/shared.ts'], 'builder-1').claims, ['apps/web/src/shared.ts']);
+});
+
+test('only an owner closes a ticket, and only with proof', () => {
+  const s = fresh(); const t = building(s);
+  s.move(t.key, 'review', 'builder-1'); s.move(t.key, 'waiting_owner', 'manager');
+  assert.throws(() => s.move(t.key, 'done', 'manager'), code('owner_only'));
+  assert.throws(() => s.move(t.key, 'done', 'owner'), code('no_proof'));
+  s.update(t.key, { finalBranch: 'dev', fields: { pr: 'https://github.com/x/y/pull/14' } }, 'manager');
+  const d = s.move(t.key, 'done', 'owner');
+  assert.equal(d.status, 'done'); assert.ok(d.startedAt && d.endedAt);
+});
+
+test('skipping a column is refused and nothing changes', () => {
+  const s = fresh(); const t = readied(s);
+  assert.throws(() => s.move(t.key, 'done', 'owner'), code('bad_move'));
+  assert.throws(() => s.move(t.key, 'review', 'manager'), code('bad_move'));
+  assert.equal(s.get(t.key).status, 'ready');
+});
+
+test('every change is written to the ticket history with who did it', () => {
+  const s = fresh(); const t = readied(s);
+  assert.deepEqual(s.get(t.key).history.map((h) => `${h.who}:${h.action}`), ['manager:created', 'manager:updated', 'manager:moved']);
+  assert.deepEqual(s.get(t.key).history[2].detail, { from: 'inbox', to: 'ready' });
+});
+
+test('a person who is not on the user list can do nothing', () => {
+  const s = fresh();
+  assert.throws(() => s.createTicket(ask(), 'stranger'), code('unknown_user'));
+  const t = s.createTicket(ask(), 'manager');
+  assert.throws(() => s.update(t.key, { prompt: 'x' }, 'stranger'), code('unknown_user'));
+  assert.throws(() => s.move(t.key, 'duplicate', 'stranger'), code('unknown_user'));
+});

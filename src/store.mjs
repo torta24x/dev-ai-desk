@@ -1,0 +1,199 @@
+// Ticket store: the one place every rule of the board lives. The API, the CLI and the manager
+// agent all go through these functions, so a rule enforced here cannot be skipped from the UI.
+import { DatabaseSync } from 'node:sqlite';
+
+// Who may move a ticket where. Blocked is a flag on a ticket, not a column.
+export const STATUSES = ['inbox', 'ready', 'building', 'review', 'waiting_owner', 'done', 'duplicate'];
+const MOVES = {
+  inbox: ['ready', 'duplicate'],
+  ready: ['building', 'inbox'],
+  building: ['review', 'ready'],
+  review: ['building', 'waiting_owner'],
+  waiting_owner: ['done', 'building'],
+  done: [],
+  duplicate: [],
+};
+const ACTIVE = ['ready', 'building', 'review', 'waiting_owner']; // statuses whose file claims are live
+const CORE = ['name', 'ownerWords', 'prompt', 'acceptance', 'priority', 'repo', 'receivedFrom', 'receivedVia',
+  'agent', 'model', 'branch', 'finalBranch', 'duplicateOf'];
+const COL = { ownerWords: 'owner_words', receivedFrom: 'received_from', receivedVia: 'received_via',
+  finalBranch: 'final_branch', duplicateOf: 'duplicate_of' };
+const col = (k) => COL[k] ?? k;
+
+export class DeskError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+const fail = (code, message) => { throw new DeskError(code, message); };
+const now = () => new Date().toISOString();
+const words = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
+
+export function openStore(file, config) {
+  const db = new DatabaseSync(file);
+  db.exec(`
+    PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS levels (
+      id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('version','category','feature')),
+      name TEXT NOT NULL, parent_id INTEGER REFERENCES levels(id), UNIQUE (kind, name, parent_id));
+    CREATE TABLE IF NOT EXISTS tickets (
+      id INTEGER PRIMARY KEY, version_id INTEGER NOT NULL REFERENCES levels(id),
+      category_id INTEGER NOT NULL REFERENCES levels(id), feature_id INTEGER NOT NULL REFERENCES levels(id),
+      name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'inbox', priority TEXT NOT NULL DEFAULT 'normal',
+      repo TEXT, owner_words TEXT, prompt TEXT, acceptance TEXT, received_from TEXT, received_via TEXT,
+      agent TEXT, model TEXT, branch TEXT, final_branch TEXT, duplicate_of INTEGER REFERENCES tickets(id),
+      started_at TEXT, ended_at TEXT, fields TEXT NOT NULL DEFAULT '{}',
+      created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS history (
+      id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets(id),
+      at TEXT NOT NULL, who TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}');
+    CREATE TABLE IF NOT EXISTS claims (
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id), path TEXT NOT NULL, PRIMARY KEY (ticket_id, path));
+  `);
+
+  const keyOf = (id) => 'T-' + String(id).padStart(4, '0');
+  const idOf = (key) => {
+    const m = /^T-(\d+)$/.exec(String(key)); if (!m) fail('bad_key', `not a ticket key: ${key}`);
+    return Number(m[1]);
+  };
+  const known = (who) => { if (!config.users.includes(who)) fail('unknown_user', `unknown user: ${who}`); };
+  const log = (id, who, action, detail = {}) =>
+    db.prepare('INSERT INTO history (ticket_id, at, who, action, detail) VALUES (?,?,?,?,?)')
+      .run(id, now(), who, action, JSON.stringify(detail));
+  const tx = (fn) => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+
+  function level(kind, name, parentId) {
+    const n = String(name ?? '').trim(); if (!n) fail('missing_level', `${kind} is required`);
+    const row = db.prepare('SELECT id FROM levels WHERE kind=? AND name=? AND parent_id IS ?').get(kind, n, parentId ?? null);
+    return row ? row.id : Number(db.prepare('INSERT INTO levels (kind, name, parent_id) VALUES (?,?,?)').run(kind, n, parentId ?? null).lastInsertRowid);
+  }
+
+  const SELECT = `SELECT t.*, v.name AS version, c.name AS category, f.name AS feature
+    FROM tickets t JOIN levels v ON v.id=t.version_id JOIN levels c ON c.id=t.category_id JOIN levels f ON f.id=t.feature_id`;
+  const shape = (r) => r && ({
+    key: keyOf(r.id), version: r.version, category: r.category, feature: r.feature, name: r.name,
+    status: r.status, priority: r.priority, repo: r.repo, ownerWords: r.owner_words, prompt: r.prompt,
+    acceptance: r.acceptance, receivedFrom: r.received_from, receivedVia: r.received_via, agent: r.agent,
+    model: r.model, branch: r.branch, finalBranch: r.final_branch,
+    duplicateOf: r.duplicate_of ? keyOf(r.duplicate_of) : null, startedAt: r.started_at, endedAt: r.ended_at,
+    fields: JSON.parse(r.fields), createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at,
+  });
+  const getRow = (key) => db.prepare(`${SELECT} WHERE t.id=?`).get(idOf(key)) ?? fail('not_found', `no ticket ${key}`);
+
+  return {
+    config,
+    close: () => db.close(),
+
+    createTicket(input, who) {
+      known(who);
+      if (!String(input.name ?? '').trim()) fail('missing_name', 'a ticket needs a name');
+      return tx(() => {
+        const v = level('version', input.version), c = level('category', input.category, v), f = level('feature', input.feature, c);
+        const at = now();
+        const id = Number(db.prepare(`INSERT INTO tickets (version_id, category_id, feature_id, name, priority, repo,
+            owner_words, prompt, acceptance, received_from, received_via, fields, created_by, created_at, updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(v, c, f, input.name.trim(), input.priority ?? 'normal',
+          input.repo ?? null, input.ownerWords ?? null, input.prompt ?? null, input.acceptance ?? null,
+          input.receivedFrom ?? who, input.receivedVia ?? null, JSON.stringify(input.fields ?? {}), who, at, at).lastInsertRowid);
+        log(id, who, 'created', { name: input.name });
+        return shape(getRow(keyOf(id)));
+      });
+    },
+
+    get(key) {
+      const t = shape(getRow(key)); const id = idOf(key);
+      t.history = db.prepare('SELECT at, who, action, detail FROM history WHERE ticket_id=? ORDER BY id').all(id)
+        .map((h) => ({ ...h, detail: JSON.parse(h.detail) }));
+      t.claims = db.prepare('SELECT path FROM claims WHERE ticket_id=? ORDER BY path').all(id).map((r) => r.path);
+      return t;
+    },
+
+    list(filter = {}) {
+      return db.prepare(`${SELECT} ORDER BY t.id`).all().map(shape).filter((t) =>
+        Object.entries(filter).every(([k, v]) => v == null || v === '' || t[k] === v));
+    },
+
+    // Core columns and free-form fields (blocker, pr, commits, screenshots, snippet, artifact, tokens, retries ...).
+    update(key, patch, who) {
+      known(who);
+      return tx(() => {
+        const row = getRow(key); const sets = []; const vals = []; const changed = {};
+        for (const k of CORE) if (k in patch && k !== 'duplicateOf') { sets.push(`${col(k)}=?`); vals.push(patch[k]); changed[k] = patch[k]; }
+        if (patch.fields) {
+          const merged = { ...JSON.parse(row.fields) };
+          for (const [k, v] of Object.entries(patch.fields)) { if (v === null) delete merged[k]; else merged[k] = v; }
+          sets.push('fields=?'); vals.push(JSON.stringify(merged)); changed.fields = Object.keys(patch.fields);
+        }
+        if (!sets.length) return shape(row);
+        db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at=? WHERE id=?`).run(...vals, now(), row.id);
+        log(row.id, who, 'updated', changed);
+        return shape(getRow(key));
+      });
+    },
+
+    move(key, to, who, extra = {}) {
+      known(who);
+      return tx(() => {
+        const row = getRow(key); const t = shape(row);
+        if (!MOVES[t.status]?.includes(to)) fail('bad_move', `${t.key} cannot go from ${t.status} to ${to}`);
+        const set = { status: to };
+        if (to === 'ready' && t.status === 'inbox') {
+          if (t.fields.repeatCheck !== 'clear') fail('no_repeat_check', `${t.key} has no clear repeat check yet`);
+          if (!String(t.prompt ?? '').trim()) fail('no_prompt', `${t.key} has no prompt yet`);
+        }
+        if (to === 'duplicate') {
+          const of = extra.duplicateOf ? getRow(extra.duplicateOf) : fail('no_original', 'say which ticket this repeats');
+          if (of.id === row.id) fail('no_original', 'a ticket cannot repeat itself');
+          set.duplicate_of = of.id;
+        }
+        if (to === 'building') {
+          if (!t.agent || !t.model || !t.branch) fail('not_assigned', `${t.key} needs an agent, a model and a branch first`);
+          const busy = db.prepare("SELECT count(*) AS n FROM tickets WHERE status='building'").get().n;
+          if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
+          if (!row.started_at) set.started_at = now();
+        }
+        if (to === 'done') {
+          if (!config.owners.includes(who)) fail('owner_only', `only an owner closes a ticket, not ${who}`);
+          if (!t.finalBranch && !t.fields.pr) fail('no_proof', `${t.key} has no final branch or pull request recorded`);
+          set.ended_at = now();
+        }
+        const keys = Object.keys(set);
+        db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
+          .run(...keys.map((k) => set[k]), now(), row.id);
+        if (!ACTIVE.includes(to)) db.prepare('DELETE FROM claims WHERE ticket_id=?').run(row.id);
+        log(row.id, who, 'moved', { from: t.status, to, ...(extra.note ? { note: extra.note } : {}) });
+        return shape(getRow(key));
+      });
+    },
+
+    // A ticket claims the files it will edit. A path held by another live ticket is refused, all or nothing.
+    claim(key, paths, who) {
+      known(who);
+      return tx(() => {
+        const row = getRow(key);
+        const clash = [];
+        for (const p of paths) {
+          const other = db.prepare(`SELECT c.ticket_id AS id FROM claims c JOIN tickets t ON t.id=c.ticket_id
+            WHERE c.path=? AND c.ticket_id<>? AND t.status IN (${ACTIVE.map(() => '?').join(',')})`).get(p, row.id, ...ACTIVE);
+          if (other) clash.push(`${p} (held by ${keyOf(other.id)})`);
+        }
+        if (clash.length) fail('claimed', `already claimed: ${clash.join(', ')}`);
+        for (const p of paths) db.prepare('INSERT OR IGNORE INTO claims (ticket_id, path) VALUES (?,?)').run(row.id, p);
+        log(row.id, who, 'claimed', { paths });
+        return this.get(key);
+      });
+    },
+
+    // Candidates for the repeat check: tickets whose name and owner words share enough words with the ask.
+    // The manager's Sonnet pass reads these and decides; this only finds them.
+    similar(text, exceptKey) {
+      const a = words(text); if (!a.size) return [];
+      return this.list().filter((t) => t.key !== exceptKey && t.status !== 'duplicate').map((t) => {
+        const b = words(`${t.name} ${t.ownerWords ?? ''}`); let both = 0; for (const w of a) if (b.has(w)) both++;
+        return { key: t.key, name: t.name, status: t.status, feature: t.feature, score: both / (a.size + b.size - both || 1) };
+      }).filter((c) => c.score >= config.similarAt).sort((x, y) => y.score - x.score);
+    },
+
+    levels() {
+      return db.prepare('SELECT id, kind, name, parent_id AS parentId FROM levels ORDER BY kind, name').all();
+    },
+  };
+}

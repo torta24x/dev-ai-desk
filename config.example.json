@@ -1,0 +1,27 @@
+{
+  "host": "127.0.0.1",
+  "port": 4780,
+  "users": [
+    "owner",
+    "manager"
+  ],
+  "owners": [
+    "owner"
+  ],
+  "maxBuilding": 8,
+  "similarAt": 0.25,
+  "loginCommand": [
+    "script",
+    "-qfc",
+    "claude auth login",
+    "/dev/null"
+  ],
+  "models": {
+    "manager": "opus-5.5 medium",
+    "build": "opus-5.5 medium",
+    "light": "sonnet-5.5"
+  },
+  "agents": [
+    "manager"
+  ]
+}

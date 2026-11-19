@@ -1,0 +1,79 @@
+// Seam: the public listener. Everything on it needs a signed-in person; the x-desk-user header the
+// private listener trusts is ignored here, so nobody can claim to be someone else from outside.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openStore } from '../src/store.mjs';
+import { createDeskServer } from '../src/server.mjs';
+import { openPasscodes } from '../src/auth.mjs';
+
+const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
+async function publicDesk(t) {
+  const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'desk-pass-')), 'passcodes.json'));
+  passcodes.set('owner', 'correct horse battery');
+  const server = createDeskServer(openStore(':memory:', CONFIG), { publicMode: true, passcodes });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const go = (path, opts = {}) => fetch(base + path, { redirect: 'manual', ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) } });
+  const login = (user, passcode) => go('/login', { method: 'POST', body: JSON.stringify({ user, passcode }) });
+  return { go, login };
+}
+
+test('without signing in, the public board shows only the sign-in page and its data is refused', async (t) => {
+  const d = await publicDesk(t);
+  assert.equal((await d.go('/api/board')).status, 401);
+  assert.equal((await d.go('/api/board', { headers: { 'x-desk-user': 'owner' } })).status, 401);
+  const page = await d.go('/'); assert.equal(page.status, 302); assert.equal(page.headers.get('location'), '/login');
+  assert.match(await (await d.go('/login')).text(), /<form/);
+});
+
+test('a wrong passcode is refused, and five wrong tries lock the address out for a while', async (t) => {
+  const d = await publicDesk(t);
+  assert.equal((await d.login('owner', 'nope')).status, 401);
+  assert.equal((await d.login('manager', 'anything')).status, 401);
+  for (let i = 0; i < 3; i++) await d.login('owner', 'nope');
+  assert.equal((await d.login('owner', 'correct horse battery')).status, 429);
+});
+
+test('through the tunnel every visitor arrives from this machine, so the lockout follows the address the tunnel reports', async (t) => {
+  const d = await publicDesk(t);
+  const from = (ip) => ({ method: 'POST', headers: { 'cf-connecting-ip': ip }, body: JSON.stringify({ user: 'owner', passcode: 'nope' }) });
+  for (let i = 0; i < 5; i++) await d.go('/login', from('198.51.100.7'));
+  assert.equal((await d.go('/login', from('198.51.100.7'))).status, 429);
+  const other = await d.go('/login', { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.9' }, body: JSON.stringify({ user: 'owner', passcode: 'correct horse battery' }) });
+  assert.equal(other.status, 200);
+});
+
+test('the sign-in page names the board and logs out', async (t) => {
+  const d = await publicDesk(t);
+  const html = await (await d.go('/login')).text();
+  assert.match(html, /<title>Maple Dev Desk/);
+  const ok = await d.login('owner', 'correct horse battery'); const cookie = ok.headers.get('set-cookie').split(';')[0];
+  const out = await d.go('/logout', { method: 'POST', headers: { cookie } });
+  assert.equal(out.status, 200);
+  assert.equal((await d.go('/api/board', { headers: { cookie } })).status, 401);
+});
+
+test('the right passcode gives a session cookie that opens the board as that person', async (t) => {
+  const d = await publicDesk(t);
+  const ok = await d.login('owner', 'correct horse battery');
+  assert.equal(ok.status, 200);
+  const cookie = ok.headers.get('set-cookie');
+  assert.match(cookie, /HttpOnly/); assert.match(cookie, /SameSite=Strict/);
+  const board = await d.go('/api/board', { headers: { cookie: cookie.split(';')[0], 'x-desk-user': 'manager' } });
+  assert.equal(board.status, 200); assert.equal((await board.json()).me, 'owner');
+  const made = await d.go('/api/tickets', { method: 'POST', headers: { cookie: cookie.split(';')[0], 'x-desk-user': 'manager' },
+    body: JSON.stringify({ version: 'V', category: 'C', feature: 'F', name: 'From the phone' }) });
+  assert.equal((await made.json()).createdBy, 'owner');
+  assert.equal((await d.go('/', { headers: { cookie: cookie.split(';')[0] } })).status, 200);
+});
+
+test('each board shows its own name on the sign-in page, made safe for the page', async (t) => {
+  const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'desk-pass-')), 'passcodes.json'));
+  const server = createDeskServer(openStore(':memory:', { ...CONFIG, title: 'Personal <Desk>' }), { publicMode: true, passcodes });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const html = await (await fetch(`http://127.0.0.1:${server.address().port}/login`)).text();
+  assert.match(html, /<title>Personal &lt;Desk&gt; - sign in/); assert.match(html, /<h1>Personal &lt;Desk&gt;<\/h1>/);
+});
