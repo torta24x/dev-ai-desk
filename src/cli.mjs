@@ -23,6 +23,7 @@ const json = (s) => { try { return JSON.parse(s); } catch { console.error('not J
 
 switch (cmd) {
   case 'board': { const res = await fetch(BASE + '/api/board', { headers: { 'x-desk-user': USER } }); const b = await res.json();
+    if (!res.ok) { console.log(JSON.stringify(b, null, 1)); process.exit(1); } // a refusal, shown like call() shows one
     console.log(JSON.stringify(b.tickets.filter((t) => !a[0] || t.status === a[0]).map((t) => ({ key: t.key, status: t.status, name: t.name, feature: t.feature, agent: t.agent, blocker: t.fields.blocker?.what })), null, 1)); break; }
   case 'show': await call('GET', `/api/tickets/${a[0]}`); break;
   case 'similar': await call('GET', '/api/similar?q=' + encodeURIComponent(a.join(' '))); break;

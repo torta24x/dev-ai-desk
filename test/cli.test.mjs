@@ -1,0 +1,28 @@
+// Seam: the desk command as the manager runs it, against a real desk.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openStore } from '../src/store.mjs';
+import { createDeskServer } from '../src/server.mjs';
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli.mjs');
+const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
+const desk = (args, env) => new Promise((resolve) => {
+  const child = spawn(process.execPath, ['--no-warnings', CLI, ...args], { env: { ...process.env, ...env } });
+  let out = '', err = ''; child.stdout.on('data', (c) => (out += c)); child.stderr.on('data', (c) => (err += c));
+  child.on('exit', (status) => resolve({ status, out, err }));
+});
+
+test('desk board shows a refusal and exits 1 instead of crashing', async (t) => {
+  const server = createDeskServer(openStore(':memory:', CONFIG));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const env = { DESK_URL: `http://127.0.0.1:${server.address().port}` };
+  const refused = await desk(['board'], { ...env, DESK_USER: 'stranger' });
+  assert.equal(refused.status, 1, refused.err);
+  assert.equal(JSON.parse(refused.out).error, 'unknown_user');
+  assert.doesNotMatch(refused.err, /TypeError/);
+  const ok = await desk(['board'], { ...env, DESK_USER: 'manager' });
+  assert.deepEqual([ok.status, JSON.parse(ok.out)], [0, []]);
+});
