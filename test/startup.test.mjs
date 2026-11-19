@@ -50,3 +50,10 @@ test('desk-passcode says so and stops when the input ends before the second answ
   assert.equal(r.status, 1, r.out);
   assert.match(r.out, /no passcode given/);
 });
+
+test('the example config names allowedHosts, empty by default, and the README says what it is', () => {
+  const root = join(SRC, '..');
+  const example = JSON.parse(readFileSync(join(root, 'config.example.json'), 'utf8'));
+  assert.deepEqual([example.host, example.allowedHosts], ['127.0.0.1', []]);
+  assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /`allowedHosts`[^\n]*127\.0\.0\.1/);
+});
