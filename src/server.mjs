@@ -9,11 +9,20 @@ import { scanActivity } from './activity.mjs';
 import { openPasscodes, openSessions } from './auth.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const HTTP_FOR = { unknown_user: 403, owner_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
+const HTTP_FOR = { bad_host: 403, unknown_user: 403, owner_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null } = {}) {
   const sessions = openSessions();
+  // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
+  // A page elsewhere that rebinds its own name to 127.0.0.1 still sends its own Host and Origin, and is refused.
+  const LOCAL = new Set(['127.0.0.1', 'localhost', '[::1]', store.config.host, ...(store.config.allowedHosts ?? [])].filter((h) => h && h !== '0.0.0.0' && h !== '::'));
+  const hostName = (h) => /^(\[[^\]]*\]|[^:]*)(?::\d+)?$/.exec(String(h ?? '').toLowerCase())?.[1] ?? '';
+  const addressedHere = (req) => {
+    if (!LOCAL.has(hostName(req.headers.host))) return false;
+    const origin = req.headers.origin; if (origin === undefined) return true; // the desk command sends none
+    try { return LOCAL.has(hostName(new URL(origin).host)); } catch { return false; }
+  };
   // Each board's own name (config.title) replaces the default one on the sign-in page.
   const ENT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ENT[c]);
@@ -34,6 +43,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   return createServer(async (req, res) => {
     const url = new URL(req.url, 'http://desk'); const path = url.pathname; let who = req.headers['x-desk-user'] ?? '';
     try {
+      if (!publicMode && !addressedHere(req)) throw new DeskError('bad_host', 'this listener answers only requests addressed to this machine');
       if (publicMode) {
         // The tunnel connects from this machine; only then is its report of the visitor's address believed.
         const near = req.socket.remoteAddress ?? ''; const loop = near === '127.0.0.1' || near === '::1' || near === '::ffff:127.0.0.1';

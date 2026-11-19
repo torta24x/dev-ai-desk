@@ -110,3 +110,26 @@ test('the activity view and the board read the session logs; a ticket shows the 
   assert.equal(board.tickets[0].tokensSpent, 15);
   assert.equal((await fetch(base + '/api/activity', { headers: { 'x-desk-user': 'stranger' } })).status, 403);
 });
+
+// Raw requests: fetch will not let a test pick the Host header a rebinding page would send.
+import { request } from 'node:http';
+const raw = (port, method, path, headers = {}) => new Promise((resolve, reject) => {
+  const req = request({ host: '127.0.0.1', port, method, path, headers }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, body: b ? JSON.parse(b) : null })); });
+  req.on('error', reject); req.end();
+});
+
+test('a page on another site cannot act through the local listener, even with a trusted name', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'desk-api-host-'));
+  const accounts = openAccounts({ slotsDir: join(dir, 'slots'), liveFile: join(dir, 'live.json'), loginCommand: ['true'] });
+  const server = createDeskServer(openStore(':memory:', CONFIG), { accounts });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const port = server.address().port;
+  const rebound = await raw(port, 'POST', '/api/accounts/x/use', { host: `evil.example:${port}`, 'x-desk-user': 'owner' });
+  assert.deepEqual([rebound.status, rebound.body.error], [403, 'bad_host']);
+  const foreign = await raw(port, 'GET', '/api/board', { host: `127.0.0.1:${port}`, origin: 'http://evil.example', 'x-desk-user': 'owner' });
+  assert.equal(foreign.status, 403);
+  const cli = await raw(port, 'GET', '/api/board', { host: `127.0.0.1:${port}`, 'x-desk-user': 'manager' }); // what src/cli.mjs sends
+  assert.equal(cli.status, 200);
+  const page = await raw(port, 'GET', '/api/board', { host: `localhost:${port}`, origin: `http://localhost:${port}`, 'x-desk-user': 'owner' });
+  assert.equal(page.status, 200);
+});
