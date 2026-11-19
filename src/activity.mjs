@@ -2,12 +2,18 @@
 // (~/.claude/projects/<project>/<session>.jsonl, subagents in <session>/subagents/*.jsonl).
 // Nothing here reads message text; only timestamps, model, folder, branch and token counts.
 // "Total" means fresh tokens (input, output, cache writes). Cache reads are cheap and reported apart.
-import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
 
 const cache = new Map(); // file -> { key, parsed } so an unchanged log is not read twice
+// Claude writes and deletes these logs while we read them: a file gone between listing and reading is skipped.
+const gone = (e) => { if (e.code !== 'ENOENT') throw e; return null; };
+const names = (d) => { try { return readdirSync(d); } catch (e) { gone(e); return []; } };
 
 function parseFile(file) {
+  try { return readLog(file); } catch (e) { cache.delete(file); return gone(e); }
+}
+function readLog(file) {
   const st = statSync(file); const key = `${st.size}:${st.mtimeMs}`;
   const hit = cache.get(file); if (hit?.key === key) return hit.parsed;
   const parsed = { replies: new Map(), first: null, last: null, cwd: null, branch: null };
@@ -29,12 +35,13 @@ const add = (into, r) => { for (const k of ['input', 'output', 'cacheRead', 'cac
 export function scanActivity(dir, { now = Date.now(), activeMinutes = 5, repos = null } = {}) {
   const sessions = [];
   const mine = (cwd) => !repos || Boolean(cwd && repos.some((r) => cwd === r || cwd.startsWith(r.replace(/\/$/, '') + '/')));
-  for (const project of existsSync(dir) ? readdirSync(dir) : []) {
-    const pdir = join(dir, project); if (!statSync(pdir).isDirectory()) continue;
-    for (const f of readdirSync(pdir).filter((x) => x.endsWith('.jsonl'))) {
-      const id = f.slice(0, -6); const main = parseFile(join(pdir, f));
+  for (const project of names(dir)) {
+    const pdir = join(dir, project); let isDir; try { isDir = statSync(pdir).isDirectory(); } catch (e) { gone(e); continue; }
+    if (!isDir) continue;
+    for (const f of names(pdir).filter((x) => x.endsWith('.jsonl'))) {
+      const id = f.slice(0, -6); const main = parseFile(join(pdir, f)); if (!main) continue;
       const subDir = join(pdir, id, 'subagents');
-      const subs = existsSync(subDir) ? readdirSync(subDir).filter((x) => x.endsWith('.jsonl')).map((x) => parseFile(join(subDir, x))) : [];
+      const subs = names(subDir).filter((x) => x.endsWith('.jsonl')).map((x) => parseFile(join(subDir, x))).filter(Boolean);
       const tokens = {}; let last = main.last ?? 0; let subsRunning = 0;
       for (const part of [main, ...subs]) for (const r of part.replies.values()) add(tokens[r.model] ??= {}, r);
       for (const s of subs) { last = Math.max(last, s.last ?? 0); if (now - (s.last ?? 0) <= activeMinutes * 60_000) subsRunning++; }

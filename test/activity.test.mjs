@@ -2,7 +2,7 @@
 // subagents in <session>/subagents/) and answers: who is working where, on which branch, with how many tokens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scanActivity } from '../src/activity.mjs';
@@ -57,4 +57,14 @@ test('a board for one company sees only the sessions of its own repo folders', (
   assert.deepEqual(a.sessions.map((s) => s.id), ['s2']);
   assert.deepEqual(a.summary.byRepo, { my_llm: 20 });
   assert.equal(scanActivity(logs(), { now: NOW, repos: ['/home/person/code/AG'] }).sessions.length, 0); // a prefix of a name is not its folder
+});
+
+test('a log that disappears while the folder is read is skipped, not a crash', () => {
+  const dir = logs(); const p = join(dir, '-home-person-code-AC-ERP');
+  symlinkSync(join(p, 'gone.jsonl.deleted'), join(p, 'gone.jsonl'));               // listed, but stat finds nothing
+  symlinkSync(join(p, 'gone-sub.deleted'), join(p, 's1', 'subagents', 'agent-gone.jsonl'));
+  symlinkSync(join(dir, 'gone-project.deleted'), join(dir, '-home-person-code-gone'));
+  const a = scanActivity(dir, { now: NOW });
+  assert.deepEqual(a.sessions.map((s) => s.id).sort(), ['s1', 's2']);
+  assert.equal(a.sessions.find((s) => s.id === 's1').subagents, 1);
 });
