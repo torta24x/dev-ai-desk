@@ -78,8 +78,16 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     // Make an account the one new Claude sessions use. Running sessions keep theirs until restarted.
     use(name) {
       check(name); if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
-      const was = current();
-      if (was && was !== name && existsSync(liveFile) && hasTokens(liveFile)) putSecret(liveFile, slot(was)); // tokens refresh; the live copy is newest
+      // Before the live sign-in is replaced, file it under the account it belongs to: the saved account with the
+      // same tokens; else the current one (tokens refresh, so the live copy is newest); else, never seen before, a new slot.
+      const live = existsSync(liveFile) && hasTokens(liveFile) ? readJson(liveFile).claudeAiOauth : null;
+      if (live) {
+        const same = (c) => Boolean(c) && (c.accessToken === live.accessToken || (Boolean(live.refreshToken) && c.refreshToken === live.refreshToken));
+        const saved = readdirSync(slotsDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
+        const owner = saved.find((n) => same(readJson(slot(n))?.claudeAiOauth));
+        const home = owner ?? (current() || `before-desk-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`);
+        putSecret(liveFile, slot(home));
+      }
       mkdirSync(dirname(liveFile), { recursive: true }); putSecret(slot(name), liveFile);
       writeFileSync(currentFile, name + '\n');
       return summary(name);

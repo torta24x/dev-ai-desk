@@ -2,7 +2,7 @@
 // by a stand-in script that behaves the same way: prints a link, waits for a code, writes the sign-in files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,4 +58,26 @@ test('odd names and unknown accounts are refused', async () => {
   await assert.rejects(acc.startLogin('../etc'), code('bad_name'));
   assert.throws(() => acc.use('nobody'), code('no_account'));
   assert.equal(existsSync(live), false);
+});
+
+const creds = (tok) => JSON.stringify({ claudeAiOauth: { accessToken: `tok-${tok}`, refreshToken: `ref-${tok}`, subscriptionType: 'max' } });
+
+test('the first switch keeps the sign-in that was live before the desk knew any account', async () => {
+  const { acc, live, slots } = fresh();
+  await add(acc, 'work');
+  writeFileSync(live, creds('before'));                                           // signed in by hand, no .current yet
+  acc.use('work');
+  assert.equal(token(live), 'tok-work');
+  const kept = readdirSync(slots).filter((f) => f.endsWith('.json')).map((f) => token(join(slots, f)));
+  assert.ok(kept.includes('tok-before'), `old tokens lost; slots hold ${kept}`);
+});
+
+test('a switch never files the live sign-in under an account it does not belong to', async () => {
+  const { acc, live, slots } = fresh();
+  await add(acc, 'a'); await add(acc, 'b'); await add(acc, 'c');
+  acc.use('a');
+  writeFileSync(live, readFileSync(join(slots, 'b.json')));                       // someone signed in as B by hand
+  acc.use('c');
+  assert.equal(token(join(slots, 'a.json')), 'tok-a');
+  assert.equal(token(live), 'tok-c');
 });
