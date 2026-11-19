@@ -152,3 +152,12 @@ test('reading tickets on the local listener needs a name from the user list', as
   const people = await (await fetch(d.base + '/api/people')).json();               // the page needs names before it has one
   assert.deepEqual(people, { users: ['owner', 'manager'] });
 });
+
+test('hosts named in config are matched however they are written', async (t) => {
+  const server = createDeskServer(openStore(':memory:', { ...CONFIG, host: 'fe80::1', allowedHosts: ['QServer'] }));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const port = server.address().port;
+  for (const host of [`qserver:${port}`, `[fe80::1]:${port}`])
+    assert.equal((await raw(port, 'GET', '/api/board', { host, 'x-desk-user': 'manager' })).status, 200, host);
+  assert.equal((await raw(port, 'GET', '/api/board', { host: `other:${port}`, 'x-desk-user': 'manager' })).status, 403);
+});

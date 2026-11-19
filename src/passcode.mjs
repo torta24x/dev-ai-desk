@@ -14,10 +14,10 @@ if (!isPerson(config, who)) { console.error(`${who} is not a person on this boar
 // One reader, lines queued: piped input arrives all at once, before the second question is asked.
 const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
 rl._writeToOutput = () => {}; // typed characters are never echoed
-const lines = []; const waiting = [];
+const lines = []; const waiting = []; let ended = false;
 rl.on('line', (l) => (waiting.length ? waiting.shift()(l) : lines.push(l)));
-rl.on('close', () => { for (const w of waiting.splice(0)) w(null); });
-const ask = (q) => { process.stdout.write(q); return new Promise((r) => (lines.length ? r(lines.shift()) : waiting.push(r))).then((a) => { process.stdout.write('\n'); return a; }); };
+rl.on('close', () => { ended = true; for (const w of waiting.splice(0)) w(null); });
+const ask = (q) => { process.stdout.write(q); return new Promise((r) => (lines.length ? r(lines.shift()) : ended ? r(null) : waiting.push(r))).then((a) => { process.stdout.write('\n'); return a; }); };
 const a = await ask('Passcode (12+ characters): '); const b = await ask('Again: '); rl.close();
 if (a === null || b === null) { console.error('no passcode given, nothing saved'); process.exit(1); }
 if (a !== b) { console.error('they differ, nothing saved'); process.exit(1); }

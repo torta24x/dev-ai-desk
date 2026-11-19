@@ -68,3 +68,8 @@ test('a log that disappears while the folder is read is skipped, not a crash', (
   assert.deepEqual(a.sessions.map((s) => s.id).sort(), ['s1', 's2']);
   assert.equal(a.sessions.find((s) => s.id === 's1').subagents, 1);
 });
+
+test('a plain file where a session folder would be is not read as one', () => {
+  const dir = logs(); writeFileSync(join(dir, '-home-person-code-personal-my-llm', 's2'), 'not a folder');
+  assert.deepEqual(scanActivity(dir, { now: NOW }).sessions.map((s) => s.id).sort(), ['s1', 's2']);
+});

@@ -15,14 +15,14 @@ export function openPasscodes(file) {
       writeFileSync(file + '.tmp', JSON.stringify(all, null, 1), { mode: 0o600 }); renameSync(file + '.tmp', file);
     },
     check(user, passcode) {
-      const rec = read()[user]; const fake = '00'.repeat(16) + ':' + '00'.repeat(64);
+      const all = read(); const rec = Object.hasOwn(all, user) ? all[user] : null; const fake = '00'.repeat(16) + ':' + '00'.repeat(64);
       const [salt, hash] = (rec ?? fake).split(':'); // same work whether or not the person exists
       const got = scryptSync(String(passcode ?? ''), Buffer.from(salt, 'hex'), 64);
       return Boolean(rec) && timingSafeEqual(got, Buffer.from(hash, 'hex'));
     },
-    has: (user) => Boolean(read()[user]),
+    has: (user) => Object.hasOwn(read(), user),
     // Changes whenever the passcode does, so a session can tell it was started under an old one.
-    stamp: (user) => { const rec = read()[user]; return rec ? createHash('sha256').update(rec).digest('hex') : null; },
+    stamp: (user) => { const all = read(); const rec = Object.hasOwn(all, user) ? all[user] : null; return rec ? createHash('sha256').update(rec).digest('hex') : null; },
   };
 }
 

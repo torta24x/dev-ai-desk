@@ -43,3 +43,10 @@ test('desk-passcode refuses a name that is not a person on the user list', async
   assert.equal(ok.status, 0, ok.out);
   assert.ok('owner' in JSON.parse(readFileSync(file, 'utf8')));
 });
+
+test('desk-passcode says so and stops when the input ends before the second answer', async () => {
+  const { env } = board();
+  const r = await passcode('owner', env, 'long enough passcode');                // no newline, no second line
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /no passcode given/);
+});

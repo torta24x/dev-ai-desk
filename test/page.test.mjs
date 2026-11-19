@@ -47,3 +47,8 @@ test('the local board page picks a person first, then loads the board as that pe
   assert.deepEqual(p.sent.at(-1), ['/api/board', 'owner']);
   assert.match(p.byId.get('count').textContent, /Tasks done: 0 of 0/);
 });
+
+test('when the desk refuses the page, the page says why instead of staying blank', async (t) => {
+  const p = await runPage(t, createDeskServer(openStore(':memory:', { ...CONFIG, users: ['manager'] })));  // nobody to pick
+  assert.match(p.byId.get('count').textContent, /no person/i);
+});

@@ -109,8 +109,8 @@ function render() {
 async function load() {
   let res; try { res = await fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; }
   if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
-  if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); return; }
-  if (!res.ok) return; // keep the last board on screen
+  if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
+  if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').textContent = 'The desk refused: ' + (why || res.status); return; } // keep the last board on screen
   try { data = await res.json(); } catch { return; }
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;

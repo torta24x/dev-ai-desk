@@ -148,3 +148,16 @@ test('a change that would break a ticket is refused with a reason, not a crash',
   assert.equal(s.get(t.key).name, 'Slab pieces read from the drawing');
   assert.equal(s.update(t.key, { prompt: null, priority: 'high' }, 'manager').priority, 'high');
 });
+
+test('a change that is not an object is refused, and a ticket filed with no priority gets normal', () => {
+  const s = fresh(); const t = s.createTicket(ask({ priority: null }), 'manager');
+  assert.equal(t.priority, 'normal');
+  for (const patch of [null, 7, 'name', [1]]) assert.throws(() => s.update(t.key, patch, 'manager'), code('bad_value'), JSON.stringify(patch));
+  assert.throws(() => s.createTicket(null, 'manager'), code('bad_value'));
+});
+
+test('empty proof is no proof', () => {
+  const s = fresh(); const t = building(s); s.move(t.key, 'review', 'builder-1');
+  s.update(t.key, { fields: { ...PROOF, checks: {}, review: false } }, 'manager');
+  assert.throws(() => s.move(t.key, 'waiting_owner', 'manager'), code('no_proof'));
+});

@@ -18,8 +18,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const sessions = openSessions({ stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
   // A page elsewhere that rebinds its own name to 127.0.0.1 still sends its own Host and Origin, and is refused.
-  const LOCAL = new Set(['127.0.0.1', 'localhost', '[::1]', store.config.host, ...(store.config.allowedHosts ?? [])].filter((h) => h && h !== '0.0.0.0' && h !== '::'));
   const hostName = (h) => /^(\[[^\]]*\]|[^:]*)(?::\d+)?$/.exec(String(h ?? '').toLowerCase())?.[1] ?? '';
+  const asHost = (h) => { const s = String(h).toLowerCase(); return s.includes(':') && !s.startsWith('[') ? `[${s}]` : s; }; // config names, written as a Host header would
+  const LOCAL = new Set(['127.0.0.1', 'localhost', '::1', store.config.host, ...(store.config.allowedHosts ?? [])]
+    .filter((h) => h && h !== '0.0.0.0' && h !== '::').map(asHost));
   const addressedHere = (req) => {
     if (!LOCAL.has(hostName(req.headers.host))) return false;
     const origin = req.headers.origin; if (origin === undefined) return true; // the desk command sends none
@@ -53,7 +55,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', 'desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); return send(res, 200, { ok: true }); }
         if (path === '/login' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(named(await readFile(join(publicDir, 'login.html'), 'utf8'))); }
         if (path === '/login' && req.method === 'POST') {
-          const b = await readBody(req);
+          const got = await readBody(req); const b = got !== null && typeof got === 'object' ? got : {};
           // Checked after the body is in and counted before the passcode work, so tries sent together are each counted.
           if (sessions.locked(ip)) return send(res, 429, { error: 'locked', message: 'too many wrong tries; wait 15 minutes' });
           sessions.failed(ip); // a right passcode clears it below
@@ -126,6 +128,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   mkdirSync(dirname(dbFile), { recursive: true, mode: 0o700 }); // a fresh clone has no data folder yet
   const store = openStore(dbFile, config);
   const host = config.host ?? '127.0.0.1'; const port = Number(process.env.DESK_PORT ?? config.port ?? 4780);
+  if ((host === '0.0.0.0' || host === '::') && !config.allowedHosts?.length)
+    console.warn(`Dev Desk listens on ${host} but answers only requests addressed to 127.0.0.1 or localhost; list other names in config.allowedHosts`);
   // Sign-in files live in the Claude folder of the user running this server; the command comes from config.
   const home = process.env.HOME;
   const accounts = config.loginCommand && openAccounts({ slotsDir: join(home, '.claude-accounts'),

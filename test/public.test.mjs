@@ -119,3 +119,13 @@ test('a session ends when its person is taken off the user list or their passcod
   passcodes.set('owner', 'a brand new passcode');
   assert.equal(await board(owner), 401);
 });
+
+test('a sign-in body that is not an object is refused, not a crash', async (t) => {
+  const d = await publicDesk(t);
+  for (const body of ['null', '7', '"x"']) assert.equal((await d.go('/login', { method: 'POST', body })).status, 401, body);
+});
+
+test('a name that is a property of every object signs nobody in and breaks nothing', async (t) => {
+  const d = await publicDesk(t);
+  for (const user of ['__proto__', 'constructor', 'toString']) assert.equal((await d.login(user, 'x')).status, 401, user);
+});

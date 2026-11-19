@@ -6,8 +6,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
 
 const cache = new Map(); // file -> { key, parsed } so an unchanged log is not read twice
-// Claude writes and deletes these logs while we read them: a file gone between listing and reading is skipped.
-const gone = (e) => { if (e.code !== 'ENOENT') throw e; return null; };
+// Claude writes and deletes these logs while we read them: a file gone between listing and reading is skipped,
+// and so is a folder that turns out to be a plain file.
+const gone = (e) => { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e; return null; };
 const names = (d) => { try { return readdirSync(d); } catch (e) { gone(e); return []; } };
 
 function parseFile(file) {

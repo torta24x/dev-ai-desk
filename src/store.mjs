@@ -21,7 +21,7 @@ const COL = { ownerWords: 'owner_words', receivedFrom: 'received_from', received
 const col = (k) => COL[k] ?? k;
 // What a builder must leave on a ticket before the owner is asked to look. The pull request is the owner's to record.
 const PROOF = ['checks', 'review', 'commits', 'snippet'];
-const present = (v) => v != null && v !== '' && !(Array.isArray(v) && !v.length);
+const present = (v) => v != null && v !== '' && v !== false && !(Array.isArray(v) && !v.length) && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
 
 // A person signs in and picks themselves on the board; an agent on the user list acts only through the desk command.
 export const isPerson = (config, u) => config.users.includes(u) && !(config.agents ?? []).includes(u);
@@ -35,6 +35,7 @@ const OWNER_ONLY = { core: ['finalBranch'], fields: ['pr'] }; // owner decision 
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 function checkValues(input) {
   const bad = (k, why) => fail('bad_value', `${k} ${why}`);
+  if (!plainObject(input)) bad('the change', 'must be an object');
   for (const k of CORE) {
     if (input[k] === undefined || k === 'duplicateOf') continue; const v = input[k];
     if (k === 'name' || k === 'priority') { if (typeof v !== 'string' || !v.trim()) bad(k, 'must be some text'); }
@@ -118,6 +119,8 @@ export function openStore(file, config) {
 
     createTicket(input, who) {
       known(who);
+      if (!plainObject(input)) checkValues(input); // refuses it
+      input = { ...input, priority: input.priority ?? undefined }; // no priority given: normal
       checkValues({ ...input, name: input.name ?? '' }); ownerFields(who, { fields: input.fields });
       return tx(() => {
         const v = level('version', input.version), c = level('category', input.category, v), f = level('feature', input.feature, c);
