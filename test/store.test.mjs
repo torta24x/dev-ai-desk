@@ -208,12 +208,30 @@ test('a gate table may say yes with true inside it', () => {
 
 test('invisible text is no proof, before the move or after it', () => {
   const s = fresh(); const t = building(s); s.move(t.key, 'review', 'builder-1');
-  const blanks = ['​', ' ', '⁠﻿', '‎ 　', '᠎', '­'];
+  const blanks = ['\u200b', '\u00a0', '\u2060\ufeff', '\u200e \u3000', '\u180e', '\u00ad', '\u3164\uffa0\u115f\u1160',
+    '\ufe0f', '\u034f', '\u2800', '\u17b4\u17b5', '\u{e0100}', '\u180b'];
+  const forms = (z) => [z, [z], { c: z }];
   for (const z of blanks) {
     s.update(t.key, { fields: { checks: z, review: [z], commits: { c: z }, snippet: z } }, 'manager');
     assert.throws(() => s.move(t.key, 'waiting_owner', 'manager'), code('no_proof'), JSON.stringify(z));
   }
   s.update(t.key, { fields: PROOF }, 'manager'); s.move(t.key, 'waiting_owner', 'manager');
-  for (const z of blanks) assert.throws(() => s.update(t.key, { fields: { checks: z } }, 'manager'), code('no_proof'), JSON.stringify(z));
-  assert.equal(s.update(t.key, { fields: { checks: '​gate green' } }, 'manager').status, 'waiting_owner');
+  for (const z of blanks) for (const k of Object.keys(PROOF)) for (const v of forms(z))
+    assert.throws(() => s.update(t.key, { fields: { [k]: v } }, 'manager'), code('no_proof'), `${k} ${JSON.stringify(v)}`);
+  assert.equal(s.update(t.key, { fields: { checks: '\u200bgate green' } }, 'manager').fields.checks, '\u200bgate green'); // kept as typed
+});
+
+test('a prompt, name, level, path or pull request that shows nothing is refused', () => {
+  const s = fresh(); const z = '\u200b\u2060';
+  assert.throws(() => s.createTicket(ask({ name: z }), 'manager'), (e) => ['missing_name', 'bad_value'].includes(e.code));
+  assert.throws(() => s.createTicket(ask({ feature: z }), 'manager'), code('missing_level'));
+  const t = s.createTicket(ask(), 'manager');
+  assert.throws(() => s.update(t.key, { priority: z }, 'manager'), code('bad_value'));
+  s.update(t.key, { prompt: z, fields: { repeatCheck: 'clear' } }, 'manager');
+  assert.throws(() => s.move(t.key, 'ready', 'manager'), code('no_prompt'));
+  s.update(t.key, { prompt: 'Build it.' }, 'manager'); s.move(t.key, 'ready', 'manager');
+  assert.throws(() => s.claim(t.key, [z], 'manager'), code('bad_value'));
+  const b = building(s, { name: 'B' }, 2); s.move(b.key, 'review', 'builder-1'); s.update(b.key, { fields: PROOF }, 'manager'); s.move(b.key, 'waiting_owner', 'manager');
+  s.update(b.key, { fields: { pr: z } }, 'owner');
+  assert.throws(() => s.move(b.key, 'done', 'owner'), code('no_proof'));
 });

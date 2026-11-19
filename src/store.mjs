@@ -24,10 +24,12 @@ const col = (k) => COL[k] ?? k;
 const PROOF = ['checks', 'review', 'commits', 'snippet'];
 // Proof is text that says something: a non-blank string, or a non-empty list or object whose every entry is
 // proof (numbers allowed inside, such as a test count). true, 3, [] and {x: null} are not proof.
-// Text that shows nothing is blank: spaces of every kind (\p{Z}, \s), format marks such as zero-width space,
-// joiners, BOM and soft hyphen (\p{Cf}), other controls (\p{Cc}) and the Mongolian vowel separator.
-const INVISIBLE = /[\p{Z}\p{Cf}\p{Cc}\s\u180e\u115f\u1160\u3164\uffa0]/gu;
-const filled = (v) => (typeof v === 'string' ? v.replace(INVISIBLE, '') !== '' : typeof v === 'number' ? Number.isFinite(v)
+// Text shows something only if it has a letter, digit, punctuation or symbol. Everything else (spaces of
+// every kind, zero-width and format marks, variation selectors, combining marks with no base) is blank, and so
+// are the few letters and symbols that draw nothing: Hangul fillers, Khmer inherent vowels, Braille blank.
+const DRAWS_NOTHING = /[\u115f\u1160\u3164\uffa0\u17b4\u17b5\u2800]/gu;
+const blank = (s) => !/[\p{L}\p{N}\p{P}\p{S}]/u.test(String(s ?? '').replace(DRAWS_NOTHING, ''));
+const filled = (v) => (typeof v === 'string' ? !blank(v) : typeof v === 'number' ? Number.isFinite(v)
   : typeof v === 'boolean' ? true // inside a table: lint: true
   : v !== null && typeof v === 'object' && Object.keys(v).length > 0 && Object.values(v).every(filled));
 const present = (v) => typeof v !== 'number' && typeof v !== 'boolean' && filled(v);
@@ -35,7 +37,7 @@ const SHOWN = ['waiting_owner', 'done']; // statuses whose proof the owner relie
 
 // One spelling per file, so ./a.js, a//a.js and x/../a.js are the same claim. Case is kept: Linux tells A.js from a.js.
 const claimPath = (p) => {
-  if (typeof p !== 'string' || !p.trim()) fail('bad_value', 'each claimed path must be a file name');
+  if (typeof p !== 'string' || blank(p)) fail('bad_value', 'each claimed path must be a file name');
   const n = posix.normalize(p.trim()).replace(/\/+$/, '');
   if (!n || posix.isAbsolute(n) || n === '.' || n === '..' || n.startsWith('../')) fail('bad_value', `${p} is not a path inside the repo`);
   return n;
@@ -56,7 +58,7 @@ function checkValues(input) {
   if (!plainObject(input)) bad('the change', 'must be an object');
   for (const k of CORE) {
     if (input[k] === undefined || k === 'duplicateOf') continue; const v = input[k];
-    if (k === 'name' || k === 'priority') { if (typeof v !== 'string' || !v.trim()) bad(k, 'must be some text'); }
+    if (k === 'name' || k === 'priority') { if (typeof v !== 'string' || blank(v)) bad(k, 'must be some text'); }
     else if (v !== null && typeof v !== 'string') bad(k, 'must be text or null');
   }
   if (input.fields != null && !plainObject(input.fields)) bad('fields', 'must be an object');
@@ -115,7 +117,7 @@ export function openStore(file, config) {
   };
 
   function level(kind, name, parentId) {
-    const n = String(name ?? '').trim(); if (!n) fail('missing_level', `${kind} is required`);
+    const n = String(name ?? '').trim(); if (blank(n)) fail('missing_level', `${kind} is required`);
     const row = db.prepare('SELECT id FROM levels WHERE kind=? AND name=? AND parent_id IS ?').get(kind, n, parentId ?? null);
     return row ? row.id : Number(db.prepare('INSERT INTO levels (kind, name, parent_id) VALUES (?,?,?)').run(kind, n, parentId ?? null).lastInsertRowid);
   }
@@ -197,7 +199,7 @@ export function openStore(file, config) {
         const set = { status: to };
         if (to === 'ready' && t.status === 'inbox') {
           if (t.fields.repeatCheck !== 'clear') fail('no_repeat_check', `${t.key} has no clear repeat check yet`);
-          if (!String(t.prompt ?? '').trim()) fail('no_prompt', `${t.key} has no prompt yet`);
+          if (blank(t.prompt)) fail('no_prompt', `${t.key} has no prompt yet`);
         }
         if (to === 'duplicate') {
           const of = extra.duplicateOf ? getRow(extra.duplicateOf) : fail('no_original', 'say which ticket this repeats');
@@ -216,7 +218,7 @@ export function openStore(file, config) {
         }
         if (to === 'done') {
           if (!config.owners.includes(who)) fail('owner_only', `only an owner closes a ticket, not ${who}`);
-          if (!t.finalBranch && !t.fields.pr) fail('no_proof', `${t.key} has no final branch or pull request recorded`);
+          if (!present(t.finalBranch) && !present(t.fields.pr)) fail('no_proof', `${t.key} has no final branch or pull request recorded`);
           set.ended_at = now();
         }
         if (ACTIVE.includes(to) && !ACTIVE.includes(t.status)) // claims taken outside live work become live now
