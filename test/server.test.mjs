@@ -40,7 +40,7 @@ test('the API refuses strangers, broken rules and unknown tickets with a reason'
 
 test('a ticket walks the whole board over the API and keeps its proof', async () => {
   const d = await desk(); await d.call('POST', '/api/tickets', ASK);
-  await d.call('PATCH', '/api/tickets/T-0001', { prompt: 'Start a named session.', agent: 'builder-1', model: 'opus-5.5 medium', branch: 'feature/t-0001', fields: { repeatCheck: 'clear' } });
+  await d.call('PATCH', '/api/tickets/T-0001', { prompt: 'Start a named session.', agent: 'builder-1', model: 'opus-5.5 medium', branch: 'feature/t-0001', fields: { repeatCheck: 'clear', checks: 'gate green', review: 'fixed', commits: ['abc123'], snippet: 'x' } });
   for (const to of ['ready', 'building', 'review', 'waiting_owner']) assert.equal((await d.call('POST', '/api/tickets/T-0001/move', { to })).status, 200, to);
   await d.call('POST', '/api/tickets/T-0001/claim', { paths: ['bin/cc-run'] });
   await d.call('PATCH', '/api/tickets/T-0001', { finalBranch: 'dev', fields: { pr: 'https://github.com/x/y/pull/14', tokens: { opus: 180000 } } });

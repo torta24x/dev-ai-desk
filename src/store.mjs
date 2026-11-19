@@ -19,6 +19,9 @@ const CORE = ['name', 'ownerWords', 'prompt', 'acceptance', 'priority', 'repo', 
 const COL = { ownerWords: 'owner_words', receivedFrom: 'received_from', receivedVia: 'received_via',
   finalBranch: 'final_branch', duplicateOf: 'duplicate_of' };
 const col = (k) => COL[k] ?? k;
+// What a builder must leave on a ticket before the owner is asked to look. The pull request is the owner's to record.
+const PROOF = ['checks', 'review', 'commits', 'snippet'];
+const present = (v) => v != null && v !== '' && !(Array.isArray(v) && !v.length);
 
 export class DeskError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -149,6 +152,10 @@ export function openStore(file, config) {
           const busy = db.prepare("SELECT count(*) AS n FROM tickets WHERE status='building'").get().n;
           if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
           if (!row.started_at) set.started_at = now();
+        }
+        if (to === 'waiting_owner') {
+          const missing = PROOF.filter((k) => !present(t.fields[k]));
+          if (missing.length) fail('no_proof', `${t.key} needs ${missing.map((k) => 'fields.' + k).join(', ')} before it waits on the owner`);
         }
         if (to === 'done') {
           if (!config.owners.includes(who)) fail('owner_only', `only an owner closes a ticket, not ${who}`);

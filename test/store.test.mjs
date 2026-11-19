@@ -21,6 +21,7 @@ test('a new ask becomes ticket T-0001 in Inbox under its three levels', () => {
 });
 
 const code = (c) => (e) => e.code === c;
+const PROOF = { checks: 'gate: 34 pass', review: 'no findings left', commits: ['abc123'], snippet: 'if (x) fail()' };
 const readied = (s, over = {}) => {
   const t = s.createTicket(ask(over), 'manager');
   s.update(t.key, { prompt: 'Build it test first.', fields: { repeatCheck: 'clear' } }, 'manager');
@@ -78,7 +79,7 @@ test('two live tickets cannot claim the same file; a finished one lets go', () =
 
 test('only an owner closes a ticket, and only with proof', () => {
   const s = fresh(); const t = building(s);
-  s.move(t.key, 'review', 'builder-1'); s.move(t.key, 'waiting_owner', 'manager');
+  s.move(t.key, 'review', 'builder-1'); s.update(t.key, { fields: PROOF }, 'manager'); s.move(t.key, 'waiting_owner', 'manager');
   assert.throws(() => s.move(t.key, 'done', 'manager'), code('owner_only'));
   assert.throws(() => s.move(t.key, 'done', 'owner'), code('no_proof'));
   s.update(t.key, { finalBranch: 'dev', fields: { pr: 'https://github.com/x/y/pull/14' } }, 'manager');
@@ -105,4 +106,14 @@ test('a person who is not on the user list can do nothing', () => {
   const t = s.createTicket(ask(), 'manager');
   assert.throws(() => s.update(t.key, { prompt: 'x' }, 'stranger'), code('unknown_user'));
   assert.throws(() => s.move(t.key, 'duplicate', 'stranger'), code('unknown_user'));
+});
+
+
+test('a ticket waits on the owner only with its proof on it', () => {
+  const s = fresh(); const t = building(s); s.move(t.key, 'review', 'builder-1');
+  assert.throws(() => s.move(t.key, 'waiting_owner', 'manager'), code('no_proof'));
+  s.update(t.key, { fields: { checks: PROOF.checks, review: PROOF.review, commits: PROOF.commits } }, 'manager');
+  assert.throws(() => s.move(t.key, 'waiting_owner', 'manager'), code('no_proof')); // snippet still missing
+  s.update(t.key, { fields: { snippet: PROOF.snippet } }, 'manager');
+  assert.equal(s.move(t.key, 'waiting_owner', 'manager').status, 'waiting_owner');
 });
