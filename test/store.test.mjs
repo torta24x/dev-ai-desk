@@ -82,7 +82,7 @@ test('only an owner closes a ticket, and only with proof', () => {
   s.move(t.key, 'review', 'builder-1'); s.update(t.key, { fields: PROOF }, 'manager'); s.move(t.key, 'waiting_owner', 'manager');
   assert.throws(() => s.move(t.key, 'done', 'manager'), code('owner_only'));
   assert.throws(() => s.move(t.key, 'done', 'owner'), code('no_proof'));
-  s.update(t.key, { finalBranch: 'dev', fields: { pr: 'https://github.com/x/y/pull/14' } }, 'manager');
+  s.update(t.key, { finalBranch: 'dev', fields: { pr: 'https://github.com/x/y/pull/14' } }, 'owner');
   const d = s.move(t.key, 'done', 'owner');
   assert.equal(d.status, 'done'); assert.ok(d.startedAt && d.endedAt);
 });
@@ -116,4 +116,16 @@ test('a ticket waits on the owner only with its proof on it', () => {
   assert.throws(() => s.move(t.key, 'waiting_owner', 'manager'), code('no_proof')); // snippet still missing
   s.update(t.key, { fields: { snippet: PROOF.snippet } }, 'manager');
   assert.equal(s.move(t.key, 'waiting_owner', 'manager').status, 'waiting_owner');
+});
+
+test('only an owner records the final branch and the pull request', () => {
+  const s = fresh(); const t = s.createTicket(ask(), 'manager');
+  assert.throws(() => s.update(t.key, { finalBranch: 'dev' }, 'manager'), code('owner_only'));
+  assert.throws(() => s.update(t.key, { fields: { pr: 'https://github.com/x/y/pull/1' } }, 'manager'), code('owner_only'));
+  assert.throws(() => s.update(t.key, { fields: { pr: null } }, 'manager'), code('owner_only'));
+  assert.throws(() => s.createTicket(ask({ fields: { pr: 'https://github.com/x/y/pull/1' } }), 'manager'), code('owner_only'));
+  assert.equal(s.get(t.key).finalBranch, null);
+  const o = s.update(t.key, { finalBranch: 'dev', fields: { pr: 'https://github.com/x/y/pull/1' } }, 'owner');
+  assert.deepEqual([o.finalBranch, o.fields.pr], ['dev', 'https://github.com/x/y/pull/1']);
+  assert.equal(s.update(t.key, { prompt: 'still fine', fields: { tokens: 1 } }, 'manager').prompt, 'still fine');
 });

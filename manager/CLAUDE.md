@@ -33,9 +33,9 @@ For each ticket in Building or Testing, review:
 ## Proof, then the owner
 
 Move to `review` when building ends, to `waiting_owner` only when all of these are on the ticket:
-`fields.checks` (gate table), `fields.review` (findings and that they are fixed), `fields.pr`, `fields.commits`, `fields.snippet` (the key changed lines), `fields.screenshots` for screen work or test output for other work, `fields.tokens` per model, `fields.artifact` if a report page exists.
+`fields.checks` (gate table), `fields.review` (findings and that they are fixed), `fields.commits`, `fields.snippet` (the key changed lines), `fields.screenshots` for screen work or test output for other work, `fields.tokens` per model, `fields.artifact` if a report page exists.
 
-You never push, merge, or move a ticket to Done. The owner's own word does each of those. After the owner merges, set `finalBranch`; the owner closes the ticket.
+You never push, merge, or move a ticket to Done. The owner's own word does each of those. The owner records the pull request (`fields.pr`) and the final branch (`finalBranch`), and closes the ticket; the desk refuses either from you.
 
 ## Reporting
 

@@ -43,7 +43,8 @@ test('a ticket walks the whole board over the API and keeps its proof', async ()
   await d.call('PATCH', '/api/tickets/T-0001', { prompt: 'Start a named session.', agent: 'builder-1', model: 'opus-5.5 medium', branch: 'feature/t-0001', fields: { repeatCheck: 'clear', checks: 'gate green', review: 'fixed', commits: ['abc123'], snippet: 'x' } });
   for (const to of ['ready', 'building', 'review', 'waiting_owner']) assert.equal((await d.call('POST', '/api/tickets/T-0001/move', { to })).status, 200, to);
   await d.call('POST', '/api/tickets/T-0001/claim', { paths: ['bin/cc-run'] });
-  await d.call('PATCH', '/api/tickets/T-0001', { finalBranch: 'dev', fields: { pr: 'https://github.com/x/y/pull/14', tokens: { opus: 180000 } } });
+  assert.equal((await d.call('PATCH', '/api/tickets/T-0001', { finalBranch: 'dev' })).body.error, 'owner_only');
+  await d.call('PATCH', '/api/tickets/T-0001', { finalBranch: 'dev', fields: { pr: 'https://github.com/x/y/pull/14', tokens: { opus: 180000 } } }, 'owner');
   assert.equal((await d.call('POST', '/api/tickets/T-0001/move', { to: 'done' })).body.error, 'owner_only');
   const done = await d.call('POST', '/api/tickets/T-0001/move', { to: 'done' }, 'owner');
   assert.deepEqual([done.status, done.body.status, done.body.fields.tokens.opus], [200, 'done', 180000]);

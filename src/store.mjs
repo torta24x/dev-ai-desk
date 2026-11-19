@@ -57,6 +57,11 @@ export function openStore(file, config) {
     const m = /^T-(\d+)$/.exec(String(key)); if (!m) fail('bad_key', `not a ticket key: ${key}`);
     return Number(m[1]);
   };
+  // Owner decision 2026-11-19: the final branch and the pull request are the owner's record, never an agent's.
+  const ownerFields = (who, patch) => {
+    const touched = ['finalBranch'].filter((k) => k in patch).concat(patch.fields && 'pr' in patch.fields ? ['fields.pr'] : []);
+    if (touched.length && !config.owners.includes(who)) fail('owner_only', `only an owner sets ${touched.join(' and ')}, not ${who}`);
+  };
   const known = (who) => { if (!config.users.includes(who)) fail('unknown_user', `unknown user: ${who}`); };
   const log = (id, who, action, detail = {}) =>
     db.prepare('INSERT INTO history (ticket_id, at, who, action, detail) VALUES (?,?,?,?,?)')
@@ -86,7 +91,7 @@ export function openStore(file, config) {
     close: () => db.close(),
 
     createTicket(input, who) {
-      known(who);
+      known(who); ownerFields(who, { fields: input.fields });
       if (!String(input.name ?? '').trim()) fail('missing_name', 'a ticket needs a name');
       return tx(() => {
         const v = level('version', input.version), c = level('category', input.category, v), f = level('feature', input.feature, c);
@@ -116,7 +121,7 @@ export function openStore(file, config) {
 
     // Core columns and free-form fields (blocker, pr, commits, screenshots, snippet, artifact, tokens, retries ...).
     update(key, patch, who) {
-      known(who);
+      known(who); ownerFields(who, patch);
       return tx(() => {
         const row = getRow(key); const sets = []; const vals = []; const changed = {};
         for (const k of CORE) if (k in patch && k !== 'duplicateOf') { sets.push(`${col(k)}=?`); vals.push(patch[k]); changed[k] = patch[k]; }
