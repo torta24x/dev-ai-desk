@@ -2,7 +2,7 @@
 // by a stand-in script that behaves the same way: prints a link, waits for a code, writes the sign-in files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,8 @@ const code = (c) => (e) => e.code === c;
 function fresh() {
   const dir = mkdtempSync(join(tmpdir(), 'desk-acc-'));
   const live = join(dir, 'live.credentials.json');
-  return { live, slots: join(dir, 'slots'), acc: openAccounts({ slotsDir: join(dir, 'slots'), liveFile: live, loginCommand: ['sh', STUB] }) };
+  return { live, slots: join(dir, 'slots'), liveAccount: join(dir, 'claude.json'),
+    acc: openAccounts({ slotsDir: join(dir, 'slots'), liveFile: live, liveAccountFile: join(dir, 'claude.json'), loginCommand: ['sh', STUB] }) };
 }
 async function add(acc, name) {
   process.env.STUB_WHO = name;
@@ -84,7 +85,7 @@ test('a switch never files the live sign-in under an account it does not belong 
 
 test('a sign-in command that stops reading does not take the desk down', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'desk-acc-'));
-  const acc = openAccounts({ slotsDir: join(dir, 'slots'), liveFile: join(dir, 'live.json'), finishTimeoutMs: 300,
+  const acc = openAccounts({ slotsDir: join(dir, 'slots'), liveFile: join(dir, 'live.json'), liveAccountFile: join(dir, 'claude.json'), finishTimeoutMs: 300,
     loginCommand: ['sh', '-c', 'exec 0<&-; echo "visit https://claude.example/oauth?state=abc"; sleep 2'] });
   const { id } = await acc.startLogin('work');                                     // the link comes after input is closed
   await assert.rejects(acc.finishLogin(id, 'good-code'), code('login_failed'));     // the pipe error lands while it waits for tokens
@@ -124,4 +125,49 @@ test('a hand sign-in to a saved account goes back to that account', async () => 
   writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: 'tok-b-new', refreshToken: 'ref-b-new' } }));
   acc.use('c');
   assert.deepEqual([token(join(slots, 'a.json')), token(join(slots, 'b.json'))], ['tok-a', 'tok-b-new']);
+});
+
+const slotTokens = (slots) => readdirSync(slots).filter((f) => /\.json(\.prev)?$/.test(f)).map((f) => token(join(slots, f)));
+const handSignIn = (liveAccount, live, who, tok, uuid) => {
+  writeFileSync(liveAccount, JSON.stringify({ oauthAccount: { emailAddress: `${who}@example.com`, ...(uuid ? { accountUuid: uuid } : {}) } }));
+  writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: tok, refreshToken: `ref-${tok}` } }));
+};
+
+test('the first switch after an upgrade still gives a refreshed sign-in back to the current account', async () => {
+  const { acc, live, slots, liveAccount } = fresh();
+  await add(acc, 'a'); await add(acc, 'c'); acc.use('a');
+  for (const n of ['a', 'c']) writeFileSync(join(slots, `${n}.meta`), JSON.stringify({ email: `${n[0]}***@example.com` })); // saved by the old version: no ids
+  rmSync(join(slots, '.current-seen'), { force: true });
+  writeFileSync(liveAccount, JSON.stringify({ oauthAccount: { emailAddress: 'a@example.com' } }));
+  writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: 'tok-a-refreshed', refreshToken: 'ref-a-rotated' } }));
+  acc.use('c');
+  assert.equal(token(join(slots, 'a.json')), 'tok-a-refreshed');
+});
+
+test('a second hand sign-in to the same unsaved account loses no saved tokens', async () => {
+  const { acc, live, slots, liveAccount } = fresh();
+  await add(acc, 'a'); await add(acc, 'c'); acc.use('a');
+  handSignIn(liveAccount, live, 'd', 'tok-d'); acc.use('c');
+  handSignIn(liveAccount, live, 'd', 'tok-d2'); acc.use('a');
+  const all = slotTokens(slots);
+  for (const tok of ['tok-a', 'tok-c', 'tok-d', 'tok-d2']) assert.ok(all.includes(tok), `${tok} lost; slots hold ${all}`);
+});
+
+test('a hand sign-in is matched to its saved account by email even when only one side has an account id', async () => {
+  const { acc, live, slots, liveAccount } = fresh();
+  await add(acc, 'a'); await add(acc, 'b'); await add(acc, 'c'); acc.use('a');
+  handSignIn(liveAccount, live, 'b', 'tok-b-new', 'uuid-b'); acc.use('c');
+  assert.deepEqual([token(join(slots, 'a.json')), token(join(slots, 'b.json'))], ['tok-a', 'tok-b-new']);
+});
+
+test('a hand sign-in kept apart is labelled, and the next one to that account joins it', async () => {
+  const { acc, live, slots, liveAccount } = fresh();
+  await add(acc, 'a'); await add(acc, 'c'); acc.use('a');
+  handSignIn(liveAccount, live, 'd', 'tok-d'); acc.use('c');
+  const kept = acc.list().filter((x) => x.name.startsWith('before-desk-'));
+  assert.deepEqual(kept.map((x) => x.email), ['d***@example.com']);
+  writeFileSync(liveAccount, JSON.stringify({ oauthAccount: { emailAddress: 'c@example.com' } })); acc.use('a'); // Claude named c again
+  handSignIn(liveAccount, live, 'd', 'tok-d3'); acc.use('c');
+  assert.equal(acc.list().filter((x) => x.name.startsWith('before-desk-')).length, 1);
+  assert.equal(token(join(slots, `${kept[0].name}.json`)), 'tok-d3');
 });
