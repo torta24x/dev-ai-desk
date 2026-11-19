@@ -51,6 +51,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         // once the link is out, an unused sign-in is dropped after pendingTtlMs
         const seen = (chunk) => { p.out += chunk; const m = LINK.exec(p.out); if (m && !told) { told = true; clearTimeout(p.timer); p.timer = setTimeout(() => drop(id), pendingTtlMs); p.timer.unref?.(); resolve({ id, url: m[0] }); } };
         child.stdout.on('data', seen); child.stderr.on('data', seen);
+        child.stdin.on('error', () => {}); // a command that stopped reading: finishLogin sees no tokens and says login_failed
         child.on('error', (e) => giveUp(`cannot start the sign-in command: ${e.message}`));
         child.on('exit', (status) => { p.exited = status ?? 1; giveUp('the sign-in command ended before giving a link'); });
       });
