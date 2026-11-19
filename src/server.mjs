@@ -1,6 +1,7 @@
 // HTTP API and board page. Thin on purpose: every rule lives in store.mjs.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { DeskError, STATUSES, openStore } from './store.mjs';
@@ -121,7 +122,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Without it the first board keeps its old layout beside the code.
   const H = process.env.DESK_HOME;
   const config = JSON.parse(await readFile(process.env.DESK_CONFIG ?? (H ? join(H, 'config.json') : join(ROOT, 'config.json')), 'utf8'));
-  const store = openStore(process.env.DESK_DB ?? join(H ?? join(ROOT, 'data'), 'desk.sqlite'), config);
+  const dbFile = process.env.DESK_DB ?? join(H ?? join(ROOT, 'data'), 'desk.sqlite');
+  mkdirSync(dirname(dbFile), { recursive: true, mode: 0o700 }); // a fresh clone has no data folder yet
+  const store = openStore(dbFile, config);
   const host = config.host ?? '127.0.0.1'; const port = Number(process.env.DESK_PORT ?? config.port ?? 4780);
   // Sign-in files live in the Claude folder of the user running this server; the command comes from config.
   const home = process.env.HOME;

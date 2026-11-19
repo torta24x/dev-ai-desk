@@ -1,13 +1,15 @@
 // Sign-in for the public listener: per-person passcodes (scrypt, salted, never stored in clear),
 // short-lived sessions held in memory, and a lockout after repeated wrong tries from one address.
 import { scryptSync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 export function openPasscodes(file) {
   const read = () => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {});
   return {
     set(user, passcode) {
       if (String(passcode ?? '').length < 12) throw new Error('a passcode needs at least 12 characters');
+      mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); // a fresh board has no folder yet
       const salt = randomBytes(16); const all = read();
       all[user] = `${salt.toString('hex')}:${scryptSync(passcode, salt, 64).toString('hex')}`;
       writeFileSync(file + '.tmp', JSON.stringify(all, null, 1), { mode: 0o600 }); renameSync(file + '.tmp', file);
