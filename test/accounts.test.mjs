@@ -127,7 +127,7 @@ test('a hand sign-in to a saved account goes back to that account', async () => 
   assert.deepEqual([token(join(slots, 'a.json')), token(join(slots, 'b.json'))], ['tok-a', 'tok-b-new']);
 });
 
-const slotTokens = (slots) => readdirSync(slots).filter((f) => /\.json(\.prev)?$/.test(f)).map((f) => token(join(slots, f)));
+const slotTokens = (slots) => readdirSync(slots).filter((f) => /\.json(\.prev-.*)?$/.test(f)).map((f) => token(join(slots, f)));
 const handSignIn = (liveAccount, live, who, tok, uuid) => {
   writeFileSync(liveAccount, JSON.stringify({ oauthAccount: { emailAddress: `${who}@example.com`, ...(uuid ? { accountUuid: uuid } : {}) } }));
   writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: tok, refreshToken: `ref-${tok}` } }));
@@ -170,4 +170,29 @@ test('a hand sign-in kept apart is labelled, and the next one to that account jo
   handSignIn(liveAccount, live, 'd', 'tok-d3'); acc.use('c');
   assert.equal(acc.list().filter((x) => x.name.startsWith('before-desk-')).length, 1);
   assert.equal(token(join(slots, `${kept[0].name}.json`)), 'tok-d3');
+});
+
+test('a hand sign-in to a saved account while another is current never costs that other account its tokens', async () => {
+  const { acc, live, slots, liveAccount } = fresh();
+  await add(acc, 'a'); await add(acc, 'b');
+  writeFileSync(liveAccount, JSON.stringify({ oauthAccount: { emailAddress: 'a@example.com' } }));   // .claude.json says a, and stays so
+  acc.use('a'); acc.use('b');
+  writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: 'tok-a-hand', refreshToken: 'ref-a-hand' } })); // signed in by hand as a
+  acc.use('a');
+  assert.equal(token(join(slots, 'b.json')), 'tok-b');
+  acc.use('b');
+  writeFileSync(live, JSON.stringify({ claudeAiOauth: { accessToken: 'tok-b-refreshed', refreshToken: 'ref-b-rotated' } }));
+  acc.use('a');
+  const all = readdirSync(slots).filter((f) => f.includes('.json')).map((f) => token(join(slots, f)));
+  assert.ok(all.includes('tok-b') || all.includes('tok-b-refreshed'), `b's tokens gone; slots hold ${all}`);
+});
+
+test('a live sign-in file the desk cannot read is kept, not overwritten', async () => {
+  for (const content of ['{broken', JSON.stringify({ claudeAiOauth: { refreshToken: 'ref-only' } })]) {
+    const { acc, live, slots } = fresh(); await add(acc, 'a');
+    writeFileSync(live, content);
+    acc.use('a');
+    const kept = readdirSync(slots).filter((f) => f.startsWith('before-desk-') && f.endsWith('.json')).map((f) => readFileSync(join(slots, f), 'utf8'));
+    assert.deepEqual(kept, [content]);
+  }
 });

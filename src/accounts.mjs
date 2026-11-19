@@ -39,6 +39,9 @@ export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirnam
     return { name, active: current() === name, plan: m.plan ?? c.subscriptionType ?? null, email: m.email ?? null,
       addedAt: m.addedAt ?? null, signedIn: Boolean(c.accessToken) };
   };
+  // Time plus a random tail: names that never collide, so no history or kept sign-in is ever written over.
+  const when = () => `${new Date().toISOString().replace(/\D/g, '').slice(0, 17)}-${randomUUID().slice(0, 8)}`;
+  const keepHistory = (name) => { if (existsSync(slot(name))) putSecret(slot(name), join(slotsDir, `${name}.json.prev-${when()}`)); };
   const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
 
   return {
@@ -88,25 +91,28 @@ export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirnam
       check(name); if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
       // Before the live sign-in is replaced, file it under the account it belongs to:
       // 1. the saved account with the same tokens;
-      // 2. after a sign-in by hand (the live .claude.json names another account than at the last switch), the saved
-      //    account with that id, else a new before-desk slot labelled with it, so no saved account is overwritten;
-      // 3. otherwise the current account (tokens refresh, so the live copy is newest). This is a guess: .claude.json
-      //    is not rewritten on a switch, so a repeat hand sign-in looks the same. The replaced copy is kept as .prev.
-      const live = existsSync(liveFile) && hasTokens(liveFile) ? readJson(liveFile).claudeAiOauth : null;
-      if (live) {
-        const same = (c) => Boolean(c) && (c.accessToken === live.accessToken || (Boolean(live.refreshToken) && c.refreshToken === live.refreshToken));
-        const ids = (n) => readJson(meta(n))?.ids ?? [];
-        const saved = readdirSync(slotsDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
-        const liveIds = accountIds(liveAccountFile); const seen = existsSync(seenFile) ? readFileSync(seenFile, 'utf8').trim() : null;
-        const byHand = liveIds.length > 0 && seen !== null && liveIds.join(',') !== seen; // no record yet (first switch after an upgrade): not by hand
-        const owner = saved.find((n) => same(readJson(slot(n))?.claudeAiOauth)) ?? (byHand ? saved.find((n) => ids(n).some((i) => liveIds.includes(i))) : undefined);
-        let home = owner ?? (!byHand && current());
-        if (!home) {
-          home = `before-desk-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`;
-          const who = readJson(liveAccountFile)?.oauthAccount ?? {};
-          writeFileSync(meta(home), JSON.stringify({ ids: liveIds, email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }), { mode: 0o600 });
+      // 2. the saved account the live .claude.json names (by account id or email);
+      // 3. the current account, unless .claude.json changed since the last switch to name an account never saved
+      //    (a sign-in by hand), which, like a file the desk cannot read, goes to a new before-desk slot.
+      // 2 and 3 are guesses (.claude.json is not rewritten on a switch), so the copy they replace is kept as history.
+      if (existsSync(liveFile)) {
+        const live = hasTokens(liveFile) ? readJson(liveFile).claudeAiOauth : null;
+        const liveIds = live ? accountIds(liveAccountFile) : [];
+        let home;
+        if (live) {
+          const same = (c) => Boolean(c) && (c.accessToken === live.accessToken || (Boolean(live.refreshToken) && c.refreshToken === live.refreshToken));
+          const ids = (n) => readJson(meta(n))?.ids ?? [];
+          const saved = readdirSync(slotsDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
+          const seen = existsSync(seenFile) ? readFileSync(seenFile, 'utf8').trim() : null;
+          const byHand = liveIds.length > 0 && seen !== null && liveIds.join(',') !== seen; // no record yet (first switch after an upgrade): not by hand
+          const byTokens = saved.find((n) => same(readJson(slot(n))?.claudeAiOauth));
+          home = byTokens ?? saved.find((n) => ids(n).some((i) => liveIds.includes(i))) ?? (!byHand ? current() : '');
+          if (home && !byTokens) keepHistory(home);
         }
-        if (!owner && existsSync(slot(home))) putSecret(slot(home), slot(home) + '.prev');
+        if (!home) {
+          home = `before-desk-${when()}`; const who = readJson(liveAccountFile)?.oauthAccount ?? {};
+          writeFileSync(meta(home), JSON.stringify({ ids: liveIds, email: live ? maskEmail(who.emailAddress) : null, plan: null, addedAt: new Date().toISOString() }), { mode: 0o600 });
+        }
         putSecret(liveFile, slot(home));
       }
       mkdirSync(dirname(liveFile), { recursive: true }); putSecret(slot(name), liveFile);
