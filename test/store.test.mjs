@@ -205,3 +205,15 @@ test('a gate table may say yes with true inside it', () => {
   s.update(t.key, { fields: { ...PROOF, checks: { lint: true, unit: true, gate: 'green' } } }, 'manager');
   assert.equal(s.move(t.key, 'waiting_owner', 'manager').status, 'waiting_owner');
 });
+
+test('invisible text is no proof, before the move or after it', () => {
+  const s = fresh(); const t = building(s); s.move(t.key, 'review', 'builder-1');
+  const blanks = ['​', ' ', '⁠﻿', '‎ 　', '᠎', '­'];
+  for (const z of blanks) {
+    s.update(t.key, { fields: { checks: z, review: [z], commits: { c: z }, snippet: z } }, 'manager');
+    assert.throws(() => s.move(t.key, 'waiting_owner', 'manager'), code('no_proof'), JSON.stringify(z));
+  }
+  s.update(t.key, { fields: PROOF }, 'manager'); s.move(t.key, 'waiting_owner', 'manager');
+  for (const z of blanks) assert.throws(() => s.update(t.key, { fields: { checks: z } }, 'manager'), code('no_proof'), JSON.stringify(z));
+  assert.equal(s.update(t.key, { fields: { checks: '​gate green' } }, 'manager').status, 'waiting_owner');
+});

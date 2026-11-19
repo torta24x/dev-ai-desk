@@ -24,7 +24,10 @@ const col = (k) => COL[k] ?? k;
 const PROOF = ['checks', 'review', 'commits', 'snippet'];
 // Proof is text that says something: a non-blank string, or a non-empty list or object whose every entry is
 // proof (numbers allowed inside, such as a test count). true, 3, [] and {x: null} are not proof.
-const filled = (v) => (typeof v === 'string' ? v.trim() !== '' : typeof v === 'number' ? Number.isFinite(v)
+// Text that shows nothing is blank: spaces of every kind (\p{Z}, \s), format marks such as zero-width space,
+// joiners, BOM and soft hyphen (\p{Cf}), other controls (\p{Cc}) and the Mongolian vowel separator.
+const INVISIBLE = /[\p{Z}\p{Cf}\p{Cc}\s\u180e\u115f\u1160\u3164\uffa0]/gu;
+const filled = (v) => (typeof v === 'string' ? v.replace(INVISIBLE, '') !== '' : typeof v === 'number' ? Number.isFinite(v)
   : typeof v === 'boolean' ? true // inside a table: lint: true
   : v !== null && typeof v === 'object' && Object.keys(v).length > 0 && Object.values(v).every(filled));
 const present = (v) => typeof v !== 'number' && typeof v !== 'boolean' && filled(v);
