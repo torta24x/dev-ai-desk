@@ -161,3 +161,9 @@ test('hosts named in config are matched however they are written', async (t) => 
     assert.equal((await raw(port, 'GET', '/api/board', { host, 'x-desk-user': 'manager' })).status, 200, host);
   assert.equal((await raw(port, 'GET', '/api/board', { host: `other:${port}`, 'x-desk-user': 'manager' })).status, 403);
 });
+
+test('allowedHosts must be a list of names without ports', () => {
+  for (const allowedHosts of ['devbox', [7], ['devbox:4780']])
+    assert.throws(() => createDeskServer(openStore(':memory:', { ...CONFIG, allowedHosts })), /allowedHosts/, JSON.stringify(allowedHosts));
+  assert.doesNotThrow(() => createDeskServer(openStore(':memory:', { ...CONFIG, allowedHosts: ['devbox', 'fe80::1', '[fe80::2]'] })));
+});

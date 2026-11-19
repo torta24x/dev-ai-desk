@@ -18,9 +18,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const sessions = openSessions({ stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
   // A page elsewhere that rebinds its own name to 127.0.0.1 still sends its own Host and Origin, and is refused.
+  const extra = store.config.allowedHosts ?? [];
+  const withPort = (h) => /^[^:]+:\d+$/.test(h) || /\]:\d+$/.test(h);
+  if (!Array.isArray(extra) || !extra.every((h) => typeof h === 'string' && h && !withPort(h)))
+    throw new Error('config.allowedHosts must be a list of host names without ports, for example ["devbox"]');
   const hostName = (h) => /^(\[[^\]]*\]|[^:]*)(?::\d+)?$/.exec(String(h ?? '').toLowerCase())?.[1] ?? '';
   const asHost = (h) => { const s = String(h).toLowerCase(); return s.includes(':') && !s.startsWith('[') ? `[${s}]` : s; }; // config names, written as a Host header would
-  const LOCAL = new Set(['127.0.0.1', 'localhost', '::1', store.config.host, ...(store.config.allowedHosts ?? [])]
+  const LOCAL = new Set(['127.0.0.1', 'localhost', '::1', store.config.host, ...extra]
     .filter((h) => h && h !== '0.0.0.0' && h !== '::').map(asHost));
   const addressedHere = (req) => {
     if (!LOCAL.has(hostName(req.headers.host))) return false;
@@ -129,7 +133,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const store = openStore(dbFile, config);
   const host = config.host ?? '127.0.0.1'; const port = Number(process.env.DESK_PORT ?? config.port ?? 4780);
   if ((host === '0.0.0.0' || host === '::') && !config.allowedHosts?.length)
-    console.warn(`Dev Desk listens on ${host} but answers only requests addressed to 127.0.0.1 or localhost; list other names in config.allowedHosts`);
+    console.warn(`Dev Desk listens on ${host}, but the local listener trusts x-desk-user and is not for the network: set host to 127.0.0.1 and use the SSH tunnel or the public listener`);
   // Sign-in files live in the Claude folder of the user running this server; the command comes from config.
   const home = process.env.HOME;
   const accounts = config.loginCommand && openAccounts({ slotsDir: join(home, '.claude-accounts'),

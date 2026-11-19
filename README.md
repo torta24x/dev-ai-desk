@@ -8,7 +8,6 @@ One manager agent, one ticket board, every repo.
 - `public/index.html` the board
 - `manager/CLAUDE.md` the manager's rules
 - `config.json` users, owners, agent cap, model names, port (copy of `config.example.json`, not in git)
-
-- `allowedHosts` (in `config.json`, default `[]`) extra host names the local listener answers to. It trusts the `x-desk-user` header, so it answers only requests whose Host (and Origin, when sent) is 127.0.0.1, localhost, [::1] or `host`, which stops a web page that rebinds its own name to this machine. Keep `host` on 127.0.0.1: the local listener is never for the network; reach it through the SSH tunnel below, or use the `public` listener, which needs a sign-in. A name added here (case-insensitive, IPv6 without brackets is fine) is one more name this machine is reached by locally.
+- `allowedHosts` (in `config.json`, default `[]`) extra host names the local listener answers to. It trusts the `x-desk-user` header, so it answers only requests whose Host (and Origin, when sent) is 127.0.0.1, localhost, [::1] or `host`, which stops a web page that rebinds its own name to this machine. Keep `host` on 127.0.0.1: the local listener is never for the network; reach it through the SSH tunnel below, or use the `public` listener, which needs a sign-in. A name added here (case-insensitive, IPv6 with or without brackets, no port) is one more name this machine is reached by locally, never a network name.
 
 Run: `npm start`. Test: `npm test`. Reach from another machine through an SSH tunnel: `ssh -L 4780:127.0.0.1:4780 Qserver_IP`.
