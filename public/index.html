@@ -64,8 +64,15 @@ let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
 const me = () => $('me').value;
 const api = async (method, path, body) => {
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
+  if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
   const out = await res.json(); if (!res.ok) throw new Error(out.message || out.error); return out;
 };
+// The local desk needs a name on every request; before one is picked, offer the people it knows (agents use the desk command).
+async function pickPerson() {
+  let people = []; try { people = (await (await fetch('/api/people')).json()).users || []; } catch { return; }
+  $('me').replaceChildren(...people.map((u) => el('option', { value: u, textContent: u })));
+  try { const u = localStorage.getItem('desk-user'); if (people.includes(u)) $('me').value = u; } catch {}
+}
 const fmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
 const when = (iso) => iso ? new Date(iso).toLocaleString() : '';
 
@@ -100,7 +107,11 @@ function render() {
   }));
 }
 async function load() {
-  try { data = await (await fetch('/api/board')).json(); } catch { return; }
+  let res; try { res = await fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; }
+  if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
+  if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); return; }
+  if (!res.ok) return; // keep the last board on screen
+  try { data = await res.json(); } catch { return; }
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
