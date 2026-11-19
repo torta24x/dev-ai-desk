@@ -71,14 +71,18 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       }
       if (!path.startsWith('/api/')) return send(res, 404, { error: 'not_found' });
 
+      // The local board page asks who may pick themselves before it has a name; agents act through the desk command.
+      if (req.method === 'GET' && path === '/api/people' && !publicMode)
+        return send(res, 200, { users: store.config.users.filter((u) => !(store.config.agents ?? []).includes(u)) });
       if (req.method === 'GET' && path === '/api/board') {
+        knownUser(who);
         const { summary, byBranch } = activity();
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: (t.branch && byBranch[t.branch]?.total) || 0 }));
         return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, config: store.config, activity: summary, me: publicMode ? who : null });
       }
       if (req.method === 'GET' && path === '/api/activity') { knownUser(who); return send(res, 200, activity()); }
-      if (req.method === 'GET' && path === '/api/similar')
-        return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined));
+      if (req.method === 'GET' && path === '/api/similar') {
+        knownUser(who); return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined)); }
       if (req.method === 'POST' && path === '/api/tickets')
         return send(res, 201, store.createTicket(await readBody(req), who));
 
@@ -97,7 +101,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|claim))?$/.exec(path);
       if (m) {
         const [, key, verb] = m;
-        if (req.method === 'GET' && !verb) return send(res, 200, store.get(key));
+        if (req.method === 'GET' && !verb) { knownUser(who); return send(res, 200, store.get(key)); }
         if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await readBody(req), who));
         if (req.method === 'POST' && verb === 'move') { const b = await readBody(req); return send(res, 200, store.move(key, b.to, who, b)); }
         if (req.method === 'POST' && verb === 'claim') { const b = await readBody(req); return send(res, 200, store.claim(key, b.paths ?? [], who)); }

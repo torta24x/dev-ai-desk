@@ -140,3 +140,15 @@ test('a broken change over the API is a 409 with a reason', async (t) => {
   const r = await d.call('PATCH', '/api/tickets/T-0001', { priority: null });
   assert.deepEqual([r.status, r.body.error], [409, 'bad_value']);
 });
+
+test('reading tickets on the local listener needs a name from the user list', async (t) => {
+  const d = await desk(); t.after(d.close); await d.call('POST', '/api/tickets', ASK);
+  for (const path of ['/api/board', '/api/similar?q=phone', '/api/tickets/T-0001']) {
+    const res = await fetch(d.base + path);
+    assert.equal(res.status, 403, path);
+    assert.equal((await d.call('GET', path, undefined, 'stranger')).status, 403, path);
+    assert.equal((await d.call('GET', path)).status, 200, path);
+  }
+  const people = await (await fetch(d.base + '/api/people')).json();               // the page needs names before it has one
+  assert.deepEqual(people, { users: ['owner', 'manager'] });
+});
