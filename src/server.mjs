@@ -29,6 +29,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const named = (html) => (store.config.title ? html.replaceAll('Maple Dev Desk', esc(store.config.title)) : html);
   const activity = () => (activityDir ? scanActivity(activityDir, { repos: activityRepos }) : { summary: { sessions: 0, agentsRunning: 0, byRepo: {}, byModel: {}, cacheRead: 0, total: 0 }, sessions: [], byBranch: {} });
   const ownerOnly = (who) => { if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner manages accounts'); };
+  const mayStillSignIn = (u) => store.config.users.includes(u) && !(store.config.agents ?? []).includes(u);
   const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
   const send = (res, status, body) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -56,13 +57,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
           if (sessions.locked(ip)) return send(res, 429, { error: 'locked', message: 'too many wrong tries; wait 15 minutes' });
           sessions.failed(ip); // a right passcode clears it below
           const right = Boolean(passcodes) && passcodes.check(String(b.user ?? ''), b.passcode); // same work for any name
-          if (!right || !store.config.users.includes(b.user) || (store.config.agents ?? []).includes(b.user))
+          if (!right || !mayStillSignIn(b.user))
             return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' });
-          const token = sessions.start(b.user, ip);
+          const token = sessions.start(b.user, ip, passcodes.stamp(b.user));
           res.setHeader('set-cookie', `desk_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secureCookie ? '; Secure' : ''}`);
           return send(res, 200, { user: b.user });
         }
-        who = sessions.user(req.headers.cookie) ?? '';
+        who = sessions.user(req.headers.cookie, (u) => (mayStillSignIn(u) ? passcodes.stamp(u) : null)) ?? '';
         if (!who) { if (path.startsWith('/api/')) return send(res, 401, { error: 'not_signed_in', message: 'sign in first' }); res.writeHead(302, { location: '/login' }); return res.end(); }
       }
       if (req.method === 'GET' && (path === '/' || path === '/index.html')) {

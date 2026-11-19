@@ -102,3 +102,20 @@ test('an unknown name costs the same passcode work as a known one', async (t) =>
   assert.equal(res.status, 401);
   assert.deepEqual(checked, ['nobody']);
 });
+
+test('a session ends when its person is taken off the user list or their passcode is changed', async (t) => {
+  const config = { ...CONFIG, users: [...CONFIG.users, 'asha'] };
+  const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'desk-pass-')), 'passcodes.json'));
+  passcodes.set('owner', 'correct horse battery'); passcodes.set('asha', 'another long passcode');
+  const server = createDeskServer(openStore(':memory:', config), { publicMode: true, passcodes });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const cookieOf = async (user, passcode) => (await fetch(base + '/login', { method: 'POST', body: JSON.stringify({ user, passcode }) })).headers.get('set-cookie').split(';')[0];
+  const board = async (cookie) => (await fetch(base + '/api/board', { headers: { cookie } })).status;
+  const asha = await cookieOf('asha', 'another long passcode'); const owner = await cookieOf('owner', 'correct horse battery');
+  assert.deepEqual([await board(asha), await board(owner)], [200, 200]);
+  config.users.splice(config.users.indexOf('asha'), 1);
+  assert.equal(await board(asha), 401);
+  passcodes.set('owner', 'a brand new passcode');
+  assert.equal(await board(owner), 401);
+});
