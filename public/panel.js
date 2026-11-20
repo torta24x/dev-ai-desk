@@ -76,6 +76,12 @@
       el('div', { className: 'row' }, el('button', { className: 'go', textContent: 'Ask the manager to pause', onclick: confirm }), el('button', { textContent: 'Cancel', onclick: cancel })));
   }
 
+  // An answer that started before a later asks save must not bring back the older asks.
+  const mergeNewer = (had, saved) => {
+    const keep = (had.fields?.asksRev ?? 0) > (saved.fields?.asksRev ?? 0);
+    return { ...had, ...saved, fields: keep ? { ...saved.fields, asks: had.fields.asks, asksRev: had.fields.asksRev } : saved.fields };
+  };
+
   function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q), requestPause = null }) {
     const el = (tag, props = {}, ...kids) => {
       const n = document.createElement(tag); const { dataset, ...rest } = props; Object.assign(n, rest);
@@ -94,7 +100,7 @@
         try {
           const saved = await api('PATCH', `/api/tickets/${forKey}`, patchFor(e.f, v));
           editing.delete(key); if (ticket?.key !== forKey) return true; // the panel moved on: never mix tickets
-          ticket = { ...ticket, ...saved }; onChange(ticket); render(); return true;
+          ticket = mergeNewer(ticket, saved); onChange(ticket); render(); return true;
         } catch (err) { e.pending = null; const box = panel_find(key); if (box) box.err.textContent = err.message; return false; }
       })();
       return e.pending;
@@ -156,10 +162,10 @@
       const run = asksQueue.then(async () => {
         if (ticket?.key !== forKey || !asksDraft) return;
         try {
-          // asksBase: the version this list was made from; the desk refuses it if someone changed the asks since.
-          const saved = await api('PATCH', `/api/tickets/${forKey}`, { fields: { asks: asksDraft.map((a) => ({ ...a })) }, asksBase: ticket.updatedAt });
+          // asksBase: the asks version this list was made from; the desk refuses it if someone changed the asks since.
+          const saved = await api('PATCH', `/api/tickets/${forKey}`, { fields: { asks: asksDraft.map((a) => ({ ...a })) }, asksBase: ticket.fields?.asksRev ?? 0 });
           if (ticket?.key !== forKey) return; // the panel moved on: never mix tickets
-          asksRefused = false; ticket = { ...ticket, ...saved }; onChange(ticket);
+          asksRefused = false; ticket = mergeNewer(ticket, saved); onChange(ticket);
           if (run === asksQueue) { asksDraft = null; render(); } // the last save in line redraws
         } catch (e) {
           if (e.code === 'stale_asks' || e.reason === 'Asks changed, reload') { // someone else changed them: show theirs, drop ours

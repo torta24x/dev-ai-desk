@@ -248,7 +248,7 @@ test('the panel lists the sub-asks as T-00xx.n and edits them through the API, r
   for (const s of ['T-0007.1', 'Chips', 'T-0007.3', 'needs a word']) assert.ok(card.textContent.includes(s) || all(card, (n) => n.value === s).length, `missing ${s}`);
   const state = one(card, (n) => n.dataset?.ask === '1' && n.dataset?.part === 'state'); state.value = 'done';
   await p.fire(state, 'change');
-  assert.deepEqual(p.calls.at(-1), ['PATCH', '/api/tickets/T-0007', { fields: { asks: [{ ...asks[0], state: 'done' }, asks[1]] } }]);
+  assert.deepEqual(p.calls.at(-1), ['PATCH', '/api/tickets/T-0007', { fields: { asks: [{ ...asks[0], state: 'done' }, asks[1]] }, asksBase: 0 }]);
   const card2 = one(p.el, (n) => n.dataset?.role === 'asks');
   const add = one(card2, (n) => n.dataset?.part === 'new-item'); add.value = 'Quick look';
   await p.fire(one(card2, (n) => n.textContent === 'Add ask' && n.tagName === 'BUTTON'), 'click');
@@ -292,12 +292,24 @@ test('round 10: asks are saved from the version the panel loaded, and a stale on
   const asks = [{ n: 1, item: 'Chips', who: 'agent', state: 'doing', note: '' }];
   const p = panel(); const stale = Object.assign(new Error('T-0007\'s asks changed since you loaded it'), { reason: 'Asks changed, reload' });
   p.setAnswer('PATCH /api/tickets/T-0007', stale);
-  p.setAnswer('GET /api/tickets/T-0007', { ...TICKET, updatedAt: 'v3', fields: { asks: [{ ...asks[0], state: 'done' }] } });
-  p.p.open({ ...TICKET, updatedAt: 'v2', fields: { asks } });
+  p.setAnswer('GET /api/tickets/T-0007', { ...TICKET, fields: { asksRev: 3, asks: [{ ...asks[0], state: 'done' }] } });
+  p.p.open({ ...TICKET, fields: { asksRev: 2, asks } });
   const st = one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.dataset?.ask === '1' && n.dataset?.part === 'state'); st.value = 'stuck';
   await p.fire(st, 'change'); await new Promise((r) => setTimeout(r, 10));
-  assert.equal(p.calls.find(([m]) => m === 'PATCH')[2].asksBase, 'v2');
+  assert.equal(p.calls.find(([m]) => m === 'PATCH')[2].asksBase, 2);
   assert.deepEqual(p.calls.at(-1).slice(0, 2), ['GET', '/api/tickets/T-0007']);
   assert.equal(one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.dataset?.ask === '1' && n.dataset?.part === 'state').value, 'done');
   assert.match(one(p.el, (n) => n.dataset?.role === 'asks-error').textContent, /changed.*reloaded/i);
+});
+
+test('round 10 review: a late field answer never rolls back the asks the panel already saved', async () => {
+  let release; const gate = new Promise((r) => (release = r));
+  const p = panel(); p.p.open({ ...TICKET, fields: { asksRev: 1, asks: [{ n: 1, item: 'A', who: 'agent', state: 'next', note: '' }] } });
+  p.setAnswer('PATCH /api/tickets/T-0007', (body) => (body.fields?.asks ? { ...TICKET, fields: { asksRev: 2, asks: body.fields.asks } } : gate.then(() => ({ ...TICKET, agent: 'b9', fields: { asksRev: 1, asks: [{ n: 1, item: 'A', who: 'agent', state: 'next', note: '' }] } }))));
+  await p.fire(one(field(p.el, 'agent'), (n) => n.dataset?.role === 'value'), 'click');
+  one(field(p.el, 'agent'), (n) => n.tagName === 'INPUT').value = 'b9';
+  const fieldSave = p.fire(one(field(p.el, 'agent'), (n) => n.tagName === 'INPUT'), 'keydown', { key: 'Enter' });
+  const st = one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.dataset?.ask === '1' && n.dataset?.part === 'state'); st.value = 'done';
+  await p.fire(st, 'change'); release(); await fieldSave;
+  assert.deepEqual([p.p.ticket.fields.asksRev, p.p.ticket.fields.asks[0].state, p.p.ticket.agent], [2, 'done', 'b9']);
 });

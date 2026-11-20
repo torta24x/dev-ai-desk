@@ -83,17 +83,22 @@ const OWNER_ONLY = { core: ['finalBranch'], fields: ['pr'] }; // owner decision 
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // Sub-asks of one owner message, shown as T-00xx.n: { n, item, who, state, note }.
 const ASK_KEYS = ['n', 'item', 'who', 'state', 'note'];
-function checkAsks(asks) {
+// stored: the asks already on the ticket. A row left exactly as it was is not re-checked against rules added
+// later, so an old ask can never lock every later edit of the list.
+function checkAsks(asks, stored = []) {
   const bad = (why) => fail('bad_value', `fields.asks ${why}`);
   if (!Array.isArray(asks)) bad('must be a list');
   if (asks.length > 30) bad('holds at most 30 asks');
   const seen = new Set();
   for (const a of asks) {
     if (!plainObject(a) || Object.keys(a).some((k) => !ASK_KEYS.includes(k))) bad('rows are {n, item, who, state, note}');
-    if (!Number.isInteger(a.n) || a.n < 1 || a.n > 999 || seen.has(a.n)) bad('numbers must be whole, 1 to 999, and not repeat'); seen.add(a.n);
+    const kept = stored.some((o) => JSON.stringify(o) === JSON.stringify(a));
+    if (!Number.isInteger(a.n) || a.n < 1 || seen.has(a.n) || (a.n > 999 && !kept)) bad('numbers must be whole, 1 to 999, and not repeat'); seen.add(a.n);
+    if (kept) continue;
     if (typeof a.item !== 'string' || blank(a.item) || a.item.length > 200) bad('item must be some text, at most 200 characters');
-    // One plain line: no controls (newlines, escapes) and no invisible format marks (bidi overrides, zero-width).
-    for (const part of ['item', 'note']) if (typeof a[part] === 'string' && /[\p{Cc}\p{Cf}]/u.test(a[part])) bad(`${part} must be one plain line of text`);
+    // One plain line: no controls (newlines, escapes) and no invisible format marks (bidi overrides, zero-width
+    // space), except the joiners emoji and some scripts need (U+200C, U+200D).
+    for (const part of ['item', 'note']) if (typeof a[part] === 'string' && /\p{Cc}|(?![\u200C\u200D])\p{Cf}/u.test(a[part])) bad(`${part} must be one plain line of text`);
     if (!['agent', 'owner'].includes(a.who)) bad('who is agent or owner');
     if (!['next', 'doing', 'stuck', 'done'].includes(a.state)) bad('state is next, doing, stuck or done');
     if (a.note != null && (typeof a.note !== 'string' || a.note.length > 200)) bad('note must be text, at most 200 characters');
@@ -111,13 +116,13 @@ function checkValues(input) {
     if (input[k] !== undefined && typeof input[k] !== 'string') bad(k, 'must be text');
     if (typeof input[k] === 'string' && input[k].trim().length > 120) bad(k, 'is longer than 120 characters');
   }
-  if (plainObject(input.fields) && input.fields.asks != null) checkAsks(input.fields.asks);
   if (input.fields != null && !plainObject(input.fields)) bad('fields', 'must be an object');
 }
-const PAUSE_KEYS = ['pauseFile', 'pauseRequested', 'lastPauseFile', 'pauseFiles'];
+// Fields the desk itself keeps: asksRev counts asks writes, so an asks write names the version it started from.
+const PAUSE_KEYS = ['pauseFile', 'pauseRequested', 'lastPauseFile', 'pauseFiles', 'asksRev'];
 const isPauseKey = (k) => PAUSE_KEYS.includes(k);
 const now = () => new Date().toISOString();
-// A ticket's updatedAt is its version (asksBase compares it), so each write moves it forward, even within one millisecond.
+// Each write moves updatedAt forward, even within one millisecond, so it always orders the writes.
 const nextStamp = (prev) => { const t = now(); return t > String(prev ?? '') ? t : new Date(Date.parse(prev) + 1).toISOString(); };
 const words = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
 
@@ -209,7 +214,7 @@ export function openStore(file, config) {
         if (row.status !== 'building') fail('bad_value', `${key} is not building, so there is nothing to pause`, 'Only while building');
         out[k] = { by: who, at: now() }; continue;
       }
-      if (k !== 'pauseFile') fail('bad_value', `fields.${k} is set by the desk`, 'Set by the desk');
+      if (k !== 'pauseFile') fail('bad_value', `fields.${k} is set by the desk`, 'Set by the desk'); // lastPauseFile, pauseFiles, asksRev
       const v = out[k];
       if (v === null || (typeof v === 'string' && blank(v))) { if (paused) fail('no_pause_file', `${key} is paused; its pause file stays until it resumes`, 'Pause file required'); out[k] = null; continue; }
       if (!(config.agents ?? []).includes(who) && !config.owners.includes(who)) fail('owner_only', `only the manager or an owner sets a pause file, not ${who}`, 'Manager sets pause file');
@@ -242,6 +247,7 @@ export function openStore(file, config) {
       if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
       if (!row.started_at) set.started_at = now();
     }
+    if (to === 'paused' && (t.fields.pauseFiles ?? []).length >= 50) fail('no_pause_file', `${t.key} has been paused 50 times; split the work into a new ticket`, 'Too many pauses');
     if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile || (t.fields.pauseFiles ?? []).includes(t.fields.pauseFile) || !pauseFileOk(t.fields.pauseFile))) // a second pause saves the work again
       fail('no_pause_file', `${t.key} has no pause file yet: the manager has the agent save its work first`);
     if (t.status === 'paused' && to === 'building' && !pauseFileOk(t.fields.pauseFile))
@@ -269,7 +275,7 @@ export function openStore(file, config) {
     const f = { ...t.fields }; let fieldsChanged = false;
     if (t.status === 'building' && 'pauseRequested' in f) { delete f.pauseRequested; fieldsChanged = true; }
     if (t.status === 'paused' && 'pauseFile' in f) { // every file used stays on record, so none can be used twice
-      f.lastPauseFile = f.pauseFile; f.pauseFiles = [...(f.pauseFiles ?? []), f.pauseFile].slice(-50); delete f.pauseFile; fieldsChanged = true; }
+      f.lastPauseFile = f.pauseFile; f.pauseFiles = [...(f.pauseFiles ?? []), f.pauseFile]; delete f.pauseFile; fieldsChanged = true; }
     if (fieldsChanged) set.fields = JSON.stringify(f);
     const keys = Object.keys(set);
     db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
@@ -290,6 +296,7 @@ export function openStore(file, config) {
       if (!plainObject(input)) checkValues(input); // refuses it
       input = { ...input, priority: input.priority ?? undefined }; // no priority given: normal
       checkValues({ ...input, name: input.name ?? '' }); ownerFields(who, { fields: input.fields });
+      if (plainObject(input.fields) && input.fields.asks != null) checkAsks(input.fields.asks);
       return tx(() => {
         const v = level('version', input.version), c = level('category', input.category, v), f = level('feature', input.feature, c);
         const at = now();
@@ -331,10 +338,16 @@ export function openStore(file, config) {
         }
         if (patch.fields) {
           // The asks list is written whole, so a write must start from the ticket as it is now (its updatedAt).
-          if ('asks' in patch.fields && patch.asksBase !== row.updated_at)
-            fail('stale_asks', `${keyOf(row.id)}'s asks changed since you loaded it; reload and make the change again`, 'Asks changed, reload');
+          // The asks list is written whole, so a write names the asks version it started from (fields.asksRev, 0 at first).
+          const asksRev = JSON.parse(row.fields).asksRev ?? 0; const asksWrite = 'asks' in patch.fields;
+          if (asksWrite) {
+            if (!Number.isInteger(patch.asksBase)) fail('bad_value', 'an asks write needs asksBase: the ticket\'s fields.asksRev, or 0 when it has none', 'Asks need asksBase');
+            if (patch.asksBase !== asksRev) fail('stale_asks', `${keyOf(row.id)}'s asks changed since you loaded them; reload and make the change again`, 'Asks changed, reload');
+            if (patch.fields.asks !== null) checkAsks(patch.fields.asks, JSON.parse(row.fields).asks ?? []);
+          }
           const merged = { ...JSON.parse(row.fields) }; const incoming = pauseFields(row, patch.fields, who);
           for (const [k, v] of Object.entries(incoming)) { if (v === null) delete merged[k]; else merged[k] = v; }
+          if (asksWrite) merged.asksRev = asksRev + 1;
           if (SHOWN.includes(row.status)) { // the owner is looking at this proof: it cannot be taken off or blanked
             const before = JSON.parse(row.fields); const lost = PROOF.filter((k) => present(before[k]) && !present(merged[k])); // older tickets may lack some
             if (lost.length) fail('no_proof', `${keyOf(row.id)} is ${row.status}; ${lost.map((k) => 'fields.' + k).join(', ')} cannot be removed or blanked`);

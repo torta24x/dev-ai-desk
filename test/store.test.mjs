@@ -280,7 +280,7 @@ test('round 7: a version, category or feature name is at most 120 characters', (
 test('sub-asks on a ticket: numbered, short, with who and state, at most 30', () => {
   const s = fresh(); const t = s.createTicket(ask(), 'manager');
   const a = (n, o = {}) => ({ n, item: `Ask ${n}`, who: 'agent', state: 'next', note: '', ...o });
-  const base = () => s.get(t.key).updatedAt;
+  const base = () => s.get(t.key).fields.asksRev ?? 0;
   const ok = s.update(t.key, { fields: { asks: [a(1), a(2, { who: 'owner', state: 'stuck', note: 'needs a sample' })] }, asksBase: base() }, 'manager');
   assert.equal(ok.fields.asks.length, 2);
   for (const bad of [[a(0)], [a(1.5)], [a(1), a(1)], [a(1, { item: '​' })], [a(1, { item: 'x'.repeat(201) })], [a(1, { who: 'manager' })],
@@ -294,15 +294,28 @@ test('round 10: ask text has no control, bidi or invisible format characters, an
   const s = fresh(); const t = s.createTicket(ask(), 'manager');
   const a = (o) => ({ n: 1, item: 'Ask', who: 'agent', state: 'next', note: '', ...o });
   for (const o of [{ item: 'a\u0000b' }, { item: 'a\u001b[31mb' }, { item: 'a\nb' }, { item: 'abc‮def' }, { note: 'x⁦y' }, { note: 'x​y' }, { n: 1000 }, { n: 1e21 }])
-    assert.throws(() => s.update(t.key, { fields: { asks: [a(o)] }, asksBase: s.get(t.key).updatedAt }, 'manager'), code('bad_value'), JSON.stringify(o));
+    assert.throws(() => s.update(t.key, { fields: { asks: [a(o)] }, asksBase: s.get(t.key).fields.asksRev ?? 0 }, 'manager'), code('bad_value'), JSON.stringify(o));
 });
 
 test('round 10: an asks write must name the version it started from, so two writers never lose an edit', () => {
   const s = fresh(); const t = s.createTicket(ask(), 'manager');
   const a = (n, o = {}) => ({ n, item: `Ask ${n}`, who: 'agent', state: 'next', note: '', ...o });
-  const base = s.update(t.key, { fields: { asks: [a(1), a(2)] }, asksBase: t.updatedAt }, 'manager').updatedAt;
-  assert.throws(() => s.update(t.key, { fields: { asks: [a(1)] } }, 'manager'), (e) => e.code === 'stale_asks');
+  const base = s.update(t.key, { fields: { asks: [a(1), a(2)] }, asksBase: 0 }, 'manager').fields.asksRev;
+  assert.throws(() => s.update(t.key, { fields: { asks: [a(1)] } }, 'manager'), (e) => e.code === 'bad_value' && e.reason === 'Asks need asksBase');
   s.update(t.key, { fields: { asks: [a(1, { state: 'done' }), a(2)] }, asksBase: base }, 'owner');
   assert.throws(() => s.update(t.key, { fields: { asks: [a(1), a(2), a(3)] }, asksBase: base }, 'manager'), (e) => e.code === 'stale_asks' && e.reason === 'Asks changed, reload');
   assert.equal(s.get(t.key).fields.asks[0].state, 'done');
+});
+
+test('round 10 review: only asks writes move the asks version; old asks never lock later edits; ZWJ text is fine', async () => {
+  const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path'); const { DatabaseSync } = await import('node:sqlite');
+  const file = join(mkdtempSync(join(tmpdir(), 'desk-legacy-')), 'desk.sqlite'); const s = openStore(file, CONFIG); const t = s.createTicket(ask(), 'manager');
+  const legacy = [{ n: 1, item: 'old\nline', who: 'agent', state: 'next' }, { n: 1500, item: 'big n', who: 'agent', state: 'next' }];
+  const raw = new DatabaseSync(file); raw.prepare('UPDATE tickets SET fields=? WHERE id=1').run(JSON.stringify({ asks: legacy })); raw.close(); // saved before the stricter rules
+  s.update(t.key, { prompt: 'unrelated change', fields: { retries: 1 } }, 'manager');
+  const rev = s.get(t.key).fields.asksRev ?? 0; assert.equal(rev, 0);                 // only asks writes move it
+  const asks = [...legacy, { n: 2, item: '\u{1F468}\u200D\u{1F4BB} review chips', who: 'owner', state: 'next', note: '' }];
+  const out = s.update(t.key, { fields: { asks }, asksBase: rev }, 'owner');
+  assert.deepEqual([out.fields.asks.length, out.fields.asksRev], [3, 1]);
+  assert.throws(() => s.update(t.key, { fields: { asksRev: 9 } }, 'owner'), (e) => e.reason === 'Set by the desk');
 });

@@ -219,3 +219,11 @@ test('round 10: a pause file used before is never accepted again, and an empty o
   writeFileSync(join(PAUSE_DIR, `${t.key}-r3.md`), '');                              // emptied after it was linked
   assert.throws(() => s.move(t.key, 'building', 'manager'), (e) => e.code === 'no_pause_file');
 });
+
+test('round 10 review: a ticket pauses at most 50 times, so its record of pause files is never cut', () => {
+  const s = fresh(); const t = building(s);
+  for (let i = 0; i < 50; i++) { s.update(t.key, { fields: { pauseFile: pf(t.key, `n${i}`) } }, 'manager'); s.move(t.key, 'paused', 'manager'); s.move(t.key, 'building', 'manager'); }
+  assert.equal(s.get(t.key).fields.pauseFiles.length, 50);
+  s.update(t.key, { fields: { pauseFile: pf(t.key, 'n50') } }, 'manager');
+  assert.throws(() => s.move(t.key, 'paused', 'manager'), (e) => e.code === 'no_pause_file' && e.reason === 'Too many pauses');
+});

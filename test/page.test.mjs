@@ -23,12 +23,13 @@ function node(tag) {
   own.children = own.kids; // the same list, as the page reads it
   return new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
 }
-async function runPage(t, server, { slowTicket = 0 } = {}) {
+async function runPage(t, server, { slowTicket = 0, slowActivity = 0 } = {}) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}`; const sent = []; const byId = new Map(); const location = { href: '/' };
   const page = { location, console, sent, setInterval: () => 0, setTimeout, clearTimeout, localStorage: { getItem: () => null, setItem: () => {} },
     fetch: async (path, opts = {}) => { sent.push([path, opts.headers?.['x-desk-user'] ?? null]);
-      if (slowTicket && path.startsWith('/api/tickets/')) await new Promise((r) => setTimeout(r, slowTicket)); return fetch(base + path, opts); },
+      if (slowTicket && path.startsWith('/api/tickets/')) await new Promise((r) => setTimeout(r, slowTicket));
+      if (slowActivity && path === '/api/activity') await new Promise((r) => setTimeout(r, slowActivity)); return fetch(base + path, opts); },
     document: { createElement: (tag) => node(tag), body: node('body'), addEventListener: () => {},
       getElementById: (id) => byId.get(id) ?? byId.set(id, node(id === 'me' ? 'select' : 'div')).get(id) } };
   vm.createContext(page);
@@ -229,4 +230,15 @@ test('round 10: the activity refresh never redraws over a New ticket form opened
   p.byId.get('dlg').open = true;
   await p.page.refreshActivity(); await new Promise((r) => setTimeout(r, 50));
   assert.equal(walk(p.byId.get('dlgBody'), (n) => n.tag === 'form')[0], form);
+});
+
+test('round 10 review: the activity refresh updates the sessions too, and a slow Activity never draws over a form opened meanwhile', async (t) => {
+  const store = openStore(':memory:', CONFIG); store.createTicket({ version: 'V', category: 'C', feature: 'Board', name: 'One', ownerWords: 'one' }, 'owner');
+  const p = await runPage(t, createDeskServer(store), { slowActivity: 200 });
+  await p.byId.get('actBtn').onclick(); await new Promise((r) => setTimeout(r, 20));
+  p.byId.get('dlg').open = true; const n = p.sent.filter(([x]) => x === '/api/activity').length;
+  await p.page.refreshActivity();
+  assert.equal(p.sent.filter(([x]) => x === '/api/activity').length, n + 1);
+  const slow = p.byId.get('actBtn').onclick(); await p.byId.get('newBtn').onclick(); await slow;
+  assert.ok(walk(p.byId.get('dlgBody'), (x) => x.tag === 'form')[0], 'the form was drawn over');
 });
