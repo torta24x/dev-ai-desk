@@ -253,3 +253,13 @@ test('a pull request recorded as a number closes a ticket', () => {
   s.move(t.key, 'waiting_owner', 'manager'); s.update(t.key, { fields: { pr: 42 } }, 'owner');
   assert.equal(s.move(t.key, 'done', 'owner').status, 'done');
 });
+
+test('a ticket moves to another version, category or feature by name', () => {
+  const s = fresh(); const t = s.createTicket(ask(), 'manager');
+  const moved = s.update(t.key, { feature: 'Stairs' }, 'manager');
+  assert.deepEqual([moved.version, moved.category, moved.feature], ['Release 2026-11', 'Estimation', 'Stairs']);
+  const again = s.update(t.key, { version: 'Release 2026-12' }, 'manager');
+  assert.deepEqual([again.version, again.category, again.feature], ['Release 2026-12', 'Estimation', 'Stairs']);
+  assert.throws(() => s.update(t.key, { category: '  ' }, 'manager'), code('missing_level'));
+  assert.equal(s.get(t.key).history.at(-1).detail.version, 'Release 2026-12');
+});

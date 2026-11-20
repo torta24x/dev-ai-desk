@@ -177,6 +177,13 @@ export function openStore(file, config) {
       return tx(() => {
         const row = getRow(key); const sets = []; const vals = []; const changed = {};
         for (const k of CORE) if (k in patch && k !== 'duplicateOf') { const v = k === 'name' ? patch[k].trim() : patch[k]; sets.push(`${col(k)}=?`); vals.push(v); changed[k] = v; }
+        // Version, category and feature are levels: a new name re-files the ticket, the chain below follows by name.
+        if (['version', 'category', 'feature'].some((k) => k in patch)) {
+          const t = shape(row); const pick = (k) => (k in patch ? patch[k] : t[k]);
+          const v = level('version', pick('version')), c = level('category', pick('category'), v), f = level('feature', pick('feature'), c);
+          sets.push('version_id=?', 'category_id=?', 'feature_id=?'); vals.push(v, c, f);
+          for (const k of ['version', 'category', 'feature']) if (k in patch) changed[k] = unseen(patch[k]).trim();
+        }
         if (patch.fields) {
           const merged = { ...JSON.parse(row.fields) };
           for (const [k, v] of Object.entries(patch.fields)) { if (v === null) delete merged[k]; else merged[k] = v; }
