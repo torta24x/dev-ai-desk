@@ -250,7 +250,8 @@ export function openStore(file, config) {
       if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
       if (!row.started_at) set.started_at = now();
     }
-    if (to === 'paused' && (t.fields.pauseFiles ?? []).filter((f) => f !== t.fields.pauseFile).length >= 50) // earlier pauses fail('no_pause_file', `${t.key} has been paused 50 times; split the work into a new ticket`, 'Too many pauses');
+    // Earlier pauses: every file on record except the one linked for this pause.
+    if (to === 'paused' && (t.fields.pauseFiles ?? []).filter((f) => f !== t.fields.pauseFile).length >= 50) fail('no_pause_file', `${t.key} has been paused 50 times; split the work into a new ticket`, 'Too many pauses');
     if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile || !pauseFileOk(t.fields.pauseFile))) // a second pause saves the work again
       fail('no_pause_file', `${t.key} has no pause file yet: the manager has the agent save its work first`);
     if (t.status === 'paused' && (to === 'building' || to === 'ready') && !pauseFileOk(t.fields.pauseFile)) // both prompts name it
