@@ -171,3 +171,31 @@ test('history drops old copies beyond five only when their tokens are kept elsew
   assert.ok(everywhere(slots, live).includes('tok-a-mid'));
   assert.ok(prev.length <= 6, `${prev.length} copies kept`);
 });
+
+test('two switches at once run one after the other, so no slot takes another account\'s tokens', async () => {
+  const { acc, live, slots } = fresh();
+  await add(acc, 'a'); await add(acc, 'b'); await add(acc, 'x'); await acc.use('x');
+  writeFileSync(live, cred('tok-x-refreshed'));
+  await Promise.all([acc.use('a'), acc.use('b')]);
+  assert.deepEqual([token(join(slots, 'x.json')), token(join(slots, 'a.json')), token(join(slots, 'b.json')), token(live)], ['tok-x-refreshed', 'tok-a', 'tok-b', 'tok-b']);
+});
+
+test('a slot saved without account ids still gets its refreshed tokens back, and learns its ids', async () => {
+  const { acc, live, slots } = fresh();
+  await add(acc, 'work'); await add(acc, 'home');
+  writeFileSync(join(slots, 'work.meta'), JSON.stringify({ email: 'w***@example.com' }));   // saved by the cc-account command: no ids
+  await acc.use('work'); writeFileSync(live, cred('tok-work-refreshed'));
+  await acc.use('home');
+  assert.equal(token(join(slots, 'work.json')), 'tok-work-refreshed');
+  assert.equal(files(slots).filter((f) => f.startsWith('before-desk-')).length, 0);
+  assert.ok(JSON.parse(readFileSync(join(slots, 'work.meta'), 'utf8')).ids.length > 0);
+});
+
+test('when a kept slot and a named one share an account, the named one gets the fresh tokens', async () => {
+  const { acc, live, slots } = fresh();
+  await add(acc, 'home');
+  writeFileSync(live, cred('tok-zed-hand')); await acc.use('home');               // kept as before-desk-..., ids of zed
+  await add(acc, 'zed'); await acc.use('zed');
+  writeFileSync(live, cred('tok-zed-refreshed')); await acc.use('home');
+  assert.equal(token(join(slots, 'zed.json')), 'tok-zed-refreshed');
+});

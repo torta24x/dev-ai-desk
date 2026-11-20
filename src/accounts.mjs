@@ -78,6 +78,19 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     if (!ids.length) unavailable('the answer named no account');
     return { ids, email: a.email ?? null };
   }
+  // Where the live sign-in belongs: a slot of the same account (the current one first, then named slots, then kept
+  // before-desk ones); else, for slots saved without ids (by cc-account), the one already holding these tokens,
+  // or the current one. Never a guess between two accounts the desk can tell apart.
+  function homeOf(who) {
+    const names = slotNames().sort((a, b) => a.startsWith('before-desk-') - b.startsWith('before-desk-') || a.localeCompare(b));
+    const cur = current(); const same = (n) => idsOf(n).some((i) => who.ids.includes(i));
+    if (cur && existsSync(slot(cur)) && same(cur)) return cur;
+    const byIds = names.find(same); if (byIds) return byIds;
+    const live = tokenHash(liveFile);
+    const byTokens = names.find((n) => !idsOf(n).length && (readJson(meta(n))?.token === live || tokenHash(slot(n)) === live)); if (byTokens) return byTokens;
+    return cur && existsSync(slot(cur)) && !idsOf(cur).length ? cur : null;
+  }
+  let queue = Promise.resolve();
   const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
 
   return {
@@ -125,7 +138,10 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     // Make an account the one new Claude sessions use. Running sessions keep theirs until restarted.
     // The live sign-in is first filed under the account the profile says it belongs to (a new before-desk slot
     // when the desk never saved that account). If that cannot be known, nothing changes.
-    async use(name) {
+    // Switches run one after the other: each reads the live sign-in and rewrites slots across an await.
+    use(name) { const run = queue.then(() => switchTo(name)); queue = run.catch(() => {}); return run; },
+  };
+  async function switchTo(name) {
       check(name); if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
       if (!hasTokens(slot(name))) fail('no_account', `${name} holds no usable sign-in; it is kept only so nothing is lost`);
       // A slot whose tokens were filed for another account is never put live under this name.
@@ -137,7 +153,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
       if (existsSync(liveFile)) {
         if (hasTokens(liveFile)) {
           const who = await whoIsLive(); // may refuse; nothing has been changed yet
-          let home = slotNames().find((n) => idsOf(n).some((i) => who.ids.includes(i)));
+          let home = homeOf(who);
           if (!home) { home = `before-desk-${when()}`; setMeta(home, { ids: who.ids, email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() }); }
           if (existsSync(slot(home)) && tokenHash(slot(home)) !== tokenHash(liveFile)) keepHistory(home);
           putSecret(liveFile, slot(home)); setMeta(home, { ids: [...new Set([...idsOf(home), ...who.ids])], token: tokenHash(liveFile) });
@@ -148,6 +164,5 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
       mkdirSync(dirname(liveFile), { recursive: true }); putSecret(slot(name), liveFile);
       writeFileSync(currentFile, name + '\n');
       return summary(name);
-    },
-  };
+  }
 }

@@ -263,3 +263,9 @@ test('a ticket moves to another version, category or feature by name', () => {
   assert.throws(() => s.update(t.key, { category: '  ' }, 'manager'), code('missing_level'));
   assert.equal(s.get(t.key).history.at(-1).detail.version, 'Release 2026-12');
 });
+
+test('a version, category or feature must be text', () => {
+  const s = fresh(); const t = s.createTicket(ask(), 'manager');
+  for (const patch of [{ version: {} }, { category: [1] }, { feature: 7 }]) assert.throws(() => s.update(t.key, patch, 'manager'), code('bad_value'), JSON.stringify(patch));
+  assert.equal(s.get(t.key).version, 'Release 2026-11');
+});
