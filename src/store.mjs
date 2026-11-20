@@ -1,7 +1,8 @@
 // Ticket store: the one place every rule of the board lives. The API, the CLI and the manager
 // agent all go through these functions, so a rule enforced here cannot be skipped from the UI.
 import { DatabaseSync } from 'node:sqlite';
-import { posix } from 'node:path';
+import { posix, join as joinPath, dirname as dirOf } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
 
 // Who may move a ticket where. Blocked is a flag on a ticket, not a column.
 export const STATUSES = ['inbox', 'ready', 'building', 'paused', 'review', 'waiting_owner', 'done', 'duplicate'];
@@ -109,13 +110,14 @@ function checkValues(input) {
   if (plainObject(input.fields) && input.fields.asks != null) checkAsks(input.fields.asks);
   if (input.fields != null && !plainObject(input.fields)) bad('fields', 'must be an object');
 }
+const isPauseKey = (k) => /^(pause|lastPause)/.test(k);
 const now = () => new Date().toISOString();
 const words = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
 
 export function openStore(file, config) {
   const db = new DatabaseSync(file);
   db.exec(`
-    PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
+    PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS levels (
       id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('version','category','feature')),
       name TEXT NOT NULL, parent_id INTEGER REFERENCES levels(id), UNIQUE (kind, name, parent_id));
@@ -180,6 +182,28 @@ export function openStore(file, config) {
   });
   const getRow = (key) => db.prepare(`${SELECT} WHERE t.id=?`).get(idOf(key)) ?? fail('not_found', `no ticket ${key}`);
 
+  // The pause fields reach an agent's prompt, so they are the desk's to shape. pauseFile: only the manager (an agent on
+  // the user list) or an owner sets it, to this ticket's saved file data/pause/<key>-<time>.md, which must exist in the
+  // pause folder as a plain file; while Paused it cannot be removed. pauseRequested: anyone on the list asks; the desk
+  // records who and when. lastPauseFile and any other pause field: set by the desk only.
+  function pauseFields(row, fields, who) {
+    const out = { ...fields }; const key = keyOf(row.id); const paused = row.status === 'paused';
+    for (const k of Object.keys(out).filter(isPauseKey)) {
+      if (k === 'pauseRequested') { out[k] = out[k] === null ? null : { by: who, at: now() }; continue; }
+      if (k !== 'pauseFile') fail('bad_value', `fields.${k} is set by the desk`, 'Set by the desk');
+      const v = out[k];
+      if (v === null || (typeof v === 'string' && blank(v))) { if (paused) fail('no_pause_file', `${key} is paused; its pause file stays until it resumes`, 'Pause file required'); out[k] = null; continue; }
+      if (!(config.agents ?? []).includes(who) && !config.owners.includes(who)) fail('owner_only', `only the manager or an owner sets a pause file, not ${who}`, 'Manager sets pause file');
+      const m = typeof v === 'string' && v.length <= 200 && !/[\u0000-\u001f\u007f]/.test(v) ? /^data\/pause\/(T-\d+)-([A-Za-z0-9_-]{1,60})\.md$/.exec(v) : null;
+      if (!m || m[1] !== key) fail('bad_value', `fields.pauseFile must be data/pause/${key}-<time>.md`, 'Not a pause file');
+      if (!config.pauseDir) fail('bad_value', 'this desk has no pause folder', 'Not a pause file');
+      const file = joinPath(config.pauseDir, `${m[1]}-${m[2]}.md`); let ok = false;
+      try { ok = !lstatSync(file).isSymbolicLink() && lstatSync(file).isFile() && dirOf(realpathSync(file)) === realpathSync(config.pauseDir); } catch {}
+      if (!ok) fail('bad_value', `${v} is not a saved pause file in the pause folder`, 'Pause file not found');
+    }
+    return out;
+  }
+
   // Every rule a move must pass, read-only: throws the refusal, or returns the columns to set. moveIn() writes them;
   // movesFor() only asks, so asking never writes or takes the database's write lock.
   function checkMove(row, t, to, who, extra) {
@@ -200,7 +224,7 @@ export function openStore(file, config) {
       if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
       if (!row.started_at) set.started_at = now();
     }
-    if (to === 'paused' && !present(t.fields.pauseFile))
+    if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile)) // a second pause saves the work again
       fail('no_pause_file', `${t.key} has no pause file yet: the manager has the agent save its work first`);
     if (to === 'waiting_owner') {
       const missing = PROOF.filter((k) => !present(t.fields[k]));
@@ -252,7 +276,7 @@ export function openStore(file, config) {
             owner_words, prompt, acceptance, received_from, received_via, fields, created_by, created_at, updated_at)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(v, c, f, input.name.trim(), input.priority ?? 'normal',
           input.repo ?? null, input.ownerWords ?? null, input.prompt ?? null, input.acceptance ?? null,
-          input.receivedFrom ?? who, input.receivedVia ?? null, JSON.stringify(input.fields ?? {}), who, at, at).lastInsertRowid);
+          input.receivedFrom ?? who, input.receivedVia ?? null, JSON.stringify(Object.fromEntries(Object.entries(input.fields ?? {}).filter(([k]) => !isPauseKey(k)))), who, at, at).lastInsertRowid); // a new ticket starts with no pause
         log(id, who, 'created', { name: input.name });
         return shape(getRow(keyOf(id)));
       });
@@ -285,8 +309,8 @@ export function openStore(file, config) {
           for (const k of ['version', 'category', 'feature']) if (k in patch) changed[k] = unseen(patch[k]).trim();
         }
         if (patch.fields) {
-          const merged = { ...JSON.parse(row.fields) };
-          for (const [k, v] of Object.entries(patch.fields)) { if (v === null) delete merged[k]; else merged[k] = v; }
+          const merged = { ...JSON.parse(row.fields) }; const incoming = pauseFields(row, patch.fields, who);
+          for (const [k, v] of Object.entries(incoming)) { if (v === null) delete merged[k]; else merged[k] = v; }
           if (SHOWN.includes(row.status)) { // the owner is looking at this proof: it cannot be taken off or blanked
             const before = JSON.parse(row.fields); const lost = PROOF.filter((k) => present(before[k]) && !present(merged[k])); // older tickets may lack some
             if (lost.length) fail('no_proof', `${keyOf(row.id)} is ${row.status}; ${lost.map((k) => 'fields.' + k).join(', ')} cannot be removed or blanked`);

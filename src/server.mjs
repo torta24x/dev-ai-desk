@@ -138,6 +138,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const example = JSON.parse(await readFile(join(ROOT, 'config.example.json'), 'utf8'));
   const config = withTransitions(JSON.parse(await readFile(process.env.DESK_CONFIG ?? (H ? join(H, 'config.json') : join(ROOT, 'config.json')), 'utf8')), example.transitions ?? []);
   console.log(`Dev Desk transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
+  // Pause files (data/pause/<key>-<time>.md) sit in the board's own data folder; the store checks a linked file is there.
+  config.pauseDir = join(H ?? join(ROOT, 'data'), 'pause'); mkdirSync(config.pauseDir, { recursive: true, mode: 0o700 });
   const dbFile = process.env.DESK_DB ?? join(H ?? join(ROOT, 'data'), 'desk.sqlite');
   mkdirSync(dirname(dbFile), { recursive: true, mode: 0o700 }); // a fresh clone has no data folder yet
   const store = openStore(dbFile, config);
