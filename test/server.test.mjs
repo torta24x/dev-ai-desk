@@ -186,6 +186,6 @@ test('a refusal says why in a few words, and the board can ask where a card may 
   assert.deepEqual([r.status, r.body.error, r.body.reason], [409, 'no_repeat_check', 'Needs repeat check']);
   const where = await d.call('GET', '/api/tickets/T-0001/moves');
   assert.equal(where.status, 200);
-  assert.deepEqual([where.body.ready, where.body.building], [{ ok: false, reason: 'Needs repeat check' }, { ok: false, reason: 'Not a next step' }]);
+  assert.deepEqual([where.body.ready, where.body.building], [{ ok: false, reason: 'Needs repeat check', code: 'no_repeat_check' }, { ok: false, reason: 'Not a next step', code: 'bad_move' }]);
   assert.equal((await d.call('GET', '/api/tickets/T-0001/moves', undefined, 'stranger')).status, 403);
 });

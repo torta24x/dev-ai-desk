@@ -7,6 +7,7 @@ const TRANSITIONS = [
   { from: 'building', to: 'paused', label: 'Pause', shows: 'The agent saves its work to a pause file, then stops.', prompt: 'Pause {key}. Save your work to data/pause/{key}-<time>.md and stop.' },
   { from: 'paused', to: 'building', label: 'Resume', shows: 'The agent restarts with its pause file.', prompt: 'Resume {key} on {branch}. Read {pauseFile} first.\n{prompt}' },
   { from: 'inbox', to: 'ready', label: 'Ready', shows: 'Prompt checked.', prompt: '{prompt}' },
+  { from: 'ready', to: 'building', label: 'In progress', shows: 'Agent starts.', prompt: 'You are {agent} on {key}.{pauseLine}\n{prompt}' },
 ];
 const CONFIG = { users: ['owner', 'manager', 'builder-1'], owners: ['owner'], maxBuilding: 2, similarAt: 0.5, models: {}, transitions: TRANSITIONS };
 const fresh = () => openStore(':memory:', CONFIG);
@@ -25,9 +26,32 @@ test('a building ticket pauses only once its pause file is linked, and resumes o
   s.update(t.key, { fields: { pauseRequested: { by: 'owner' }, pauseFile: 'data/pause/T-0001-20261120.md' } }, 'manager');
   const p = s.move(t.key, 'paused', 'manager');
   assert.equal(p.status, 'paused'); assert.equal(p.fields.pauseRequested, undefined); assert.equal(p.fields.pauseFile, 'data/pause/T-0001-20261120.md');
-  assert.equal(s.move(t.key, 'building', 'manager').status, 'building');
-  s.move(t.key, 'paused', 'manager');
+  const resumed = s.move(t.key, 'building', 'manager');
+  assert.deepEqual([resumed.status, resumed.fields.pauseFile, resumed.fields.lastPauseFile], ['building', undefined, 'data/pause/T-0001-20261120.md']);
+  assert.throws(() => s.move(t.key, 'paused', 'manager'), refusal('no_pause_file', 'Pause file not saved')); // a second pause saves the work again
+  s.update(t.key, { fields: { pauseFile: 'data/pause/T-0001-20261121.md' } }, 'manager'); s.move(t.key, 'paused', 'manager');
   assert.equal(s.move(t.key, 'ready', 'manager').status, 'ready');
+});
+
+test('a pause request ends with any move out of Building, and the next builder hears of the last pause file', () => {
+  const s = fresh(); const t = building(s);
+  s.update(t.key, { fields: { pauseRequested: { by: 'owner' } } }, 'manager');
+  assert.equal(s.move(t.key, 'review', 'manager').fields.pauseRequested, undefined);
+  s.move(t.key, 'building', 'manager');
+  s.update(t.key, { fields: { pauseFile: 'data/pause/p1.md' } }, 'manager'); s.move(t.key, 'paused', 'manager'); s.move(t.key, 'ready', 'manager');
+  const again = s.move(t.key, 'building', 'manager');
+  assert.equal(again.action.prompt, 'You are builder-1 on T-0001. Read the pause file data/pause/p1.md first.\nBuild it test first.');
+});
+
+test('asking where a card may go never writes, even while another process holds the write lock', async () => {
+  const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path'); const { DatabaseSync } = await import('node:sqlite');
+  const file = join(mkdtempSync(join(tmpdir(), 'desk-lock-')), 'desk.sqlite'); const s = openStore(file, CONFIG); const t = building(s);
+  const other = new DatabaseSync(file); other.exec('PRAGMA busy_timeout = 0'); other.exec('BEGIN IMMEDIATE');
+  try {
+    const where = s.movesFor(t.key, 'manager');
+    assert.deepEqual(JSON.parse(JSON.stringify(where.paused)), { ok: false, reason: 'Pause file not saved', code: 'no_pause_file' });
+    assert.equal(where.review.ok, true);
+  } finally { other.exec('ROLLBACK'); other.close(); }
 });
 
 test('paused keeps its file claims, never goes straight to done or review, and resuming still respects the cap', () => {
@@ -60,9 +84,9 @@ test('the board can ask where a card may go without moving it, with the same rul
   const s = fresh(); const t = building(s);
   const where = s.movesFor(t.key, 'manager');
   assert.deepEqual(JSON.parse(JSON.stringify(where)), {
-    inbox: { ok: false, reason: 'Not a next step' }, ready: { ok: true }, building: { ok: false, reason: 'Already here' },
-    paused: { ok: false, reason: 'Pause file not saved' }, review: { ok: true }, waiting_owner: { ok: false, reason: 'Not a next step' },
-    done: { ok: false, reason: 'Not a next step' }, duplicate: { ok: false, reason: 'Not a next step' } });
+    inbox: { ok: false, reason: 'Not a next step', code: 'bad_move' }, ready: { ok: true }, building: { ok: false, reason: 'Already here', code: 'same' },
+    paused: { ok: false, reason: 'Pause file not saved', code: 'no_pause_file' }, review: { ok: true }, waiting_owner: { ok: false, reason: 'Not a next step', code: 'bad_move' },
+    done: { ok: false, reason: 'Not a next step', code: 'bad_move' }, duplicate: { ok: false, reason: 'Not a next step', code: 'bad_move' } });
   assert.equal(s.get(t.key).status, 'building'); assert.equal(s.get(t.key).history.length, 4); // nothing written
 });
 
@@ -91,5 +115,5 @@ test('with Paused in place, owner-only fields and the close rule hold for a paus
   assert.throws(() => s.update(t.key, { finalBranch: 'dev' }, 'manager'), (e) => e.code === 'owner_only');
   assert.throws(() => s.update(t.key, { fields: { pr: 'https://x/pull/1' } }, 'manager'), (e) => e.code === 'owner_only');
   assert.throws(() => s.move(t.key, 'done', 'owner'), refusal('bad_move', 'Not a next step'));
-  assert.deepEqual(JSON.parse(JSON.stringify(s.movesFor(t.key, 'owner').done)), { ok: false, reason: 'Not a next step' });
+  assert.deepEqual(JSON.parse(JSON.stringify(s.movesFor(t.key, 'owner').done)), { ok: false, reason: 'Not a next step', code: 'bad_move' });
 });

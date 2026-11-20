@@ -38,7 +38,7 @@
       "to": "building",
       "label": "In progress",
       "shows": "Needs an agent, a model and a branch. The manager starts the agent with the ticket prompt.",
-      "prompt": "You are {agent} on {key}, branch {branch}.\n{prompt}"
+      "prompt": "You are {agent} on {key}, branch {branch}.{pauseLine}\n{prompt}"
     },
     {
       "from": "building",
@@ -59,7 +59,7 @@
       "to": "ready",
       "label": "Back to Ready",
       "shows": "The ticket waits for a builder again; its pause file stays linked.",
-      "prompt": "{key} is back in Ready. Its pause file {pauseFile} holds the work so far."
+      "prompt": "{key} is back in Ready. Its pause file {pauseFile} holds the work so far; the next builder is told to read it."
     }
   ]
 }

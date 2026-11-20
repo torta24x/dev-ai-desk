@@ -69,7 +69,12 @@ export function withTransitions(config, defaults = []) {
   for (const r of rows) merged.set(`${r.from}>${r.to}`, r);
   return { ...config, transitions: [...merged.values()] };
 }
-const fill = (template, t) => String(template ?? '').replace(/\{(key|name|prompt|branch|agent|model|pauseFile)\}/g, (_, k) => String((k === 'pauseFile' ? t.fields.pauseFile : t[k]) ?? ''));
+// {pauseFile} is the ticket's pause file, or the last one once it has resumed; {pauseLine} is a sentence naming it, or nothing.
+const fill = (template, t) => {
+  const file = t.fields.pauseFile ?? t.fields.lastPauseFile ?? '';
+  return String(template ?? '').replace(/\{(key|name|prompt|branch|agent|model|pauseFile|pauseLine)\}/g, (_, k) =>
+    String(k === 'pauseFile' ? file : k === 'pauseLine' ? (file ? ` Read the pause file ${file} first.` : '') : t[k] ?? ''));
+};
 // Shapes a ticket's values must have; anything else is refused before it reaches the database.
 const OWNER_ONLY = { core: ['finalBranch'], fields: ['pr'] }; // owner decision 2026-11-19
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -158,9 +163,9 @@ export function openStore(file, config) {
   });
   const getRow = (key) => db.prepare(`${SELECT} WHERE t.id=?`).get(idOf(key)) ?? fail('not_found', `no ticket ${key}`);
 
-  // One move, inside a transaction the caller holds: move() commits it, movesFor() rolls it back.
-  function moveIn(key, to, who, extra) {
-    const row = getRow(key); const t = shape(row);
+  // Every rule a move must pass, read-only: throws the refusal, or returns the columns to set. moveIn() writes them;
+  // movesFor() only asks, so asking never writes or takes the database's write lock.
+  function checkMove(row, t, to, who, extra) {
     if (!MOVES[t.status]?.includes(to)) fail('bad_move', `${t.key} cannot go from ${t.status} to ${to}`);
     const set = { status: to };
     if (to === 'ready' && t.status === 'inbox') {
@@ -192,7 +197,18 @@ export function openStore(file, config) {
     }
     if (ACTIVE.includes(to) && !ACTIVE.includes(t.status)) // claims taken outside live work become live now
       refuseClashes(row.id, db.prepare('SELECT path FROM claims WHERE ticket_id=?').all(row.id).map((r) => r.path));
-    if (to === 'paused' && 'pauseRequested' in t.fields) { const f = { ...t.fields }; delete f.pauseRequested; set.fields = JSON.stringify(f); } // the request is met
+    return set;
+  }
+
+  // One move, inside a transaction the caller holds.
+  function moveIn(key, to, who, extra) {
+    const row = getRow(key); const t = shape(row); const set = checkMove(row, t, to, who, extra);
+    // A pause request ends with any move out of Building. Leaving Paused files the pause file as the last one,
+    // so the next pause has to save the work again.
+    const f = { ...t.fields }; let fieldsChanged = false;
+    if (t.status === 'building' && 'pauseRequested' in f) { delete f.pauseRequested; fieldsChanged = true; }
+    if (t.status === 'paused' && 'pauseFile' in f) { f.lastPauseFile = f.pauseFile; delete f.pauseFile; fieldsChanged = true; }
+    if (fieldsChanged) set.fields = JSON.stringify(f);
     const keys = Object.keys(set);
     db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
       .run(...keys.map((k) => set[k]), now(), row.id);
@@ -272,15 +288,14 @@ export function openStore(file, config) {
       return tx(() => moveIn(key, to, who, extra));
     },
 
-    // Where a ticket could go now, by the same rules as move(): each move is tried and rolled back. Nothing is written.
+    // Where a ticket could go now, by the same rules as move() (checkMove). Nothing is written.
     movesFor(key, who) {
       known(who); const from = shape(getRow(key)).status; const out = {};
       for (const to of STATUSES) {
-        if (to === from) { out[to] = { ok: false, reason: 'Already here' }; continue; }
-        db.exec('BEGIN');
-        try { moveIn(key, to, who, {}); out[to] = { ok: true }; }
-        catch (e) { if (!(e instanceof DeskError)) throw e; out[to] = { ok: false, reason: e.reason }; }
-        finally { db.exec('ROLLBACK'); }
+        if (to === from) { out[to] = { ok: false, reason: 'Already here', code: 'same' }; continue; }
+        const row = getRow(key);
+        try { checkMove(row, shape(row), to, who, {}); out[to] = { ok: true }; }
+        catch (e) { if (!(e instanceof DeskError)) throw e; out[to] = { ok: false, reason: e.reason, code: e.code }; }
       }
       return out;
     },
