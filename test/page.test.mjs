@@ -22,11 +22,12 @@ function node(tag) {
     append(...k) { own.kids.push(...k); } };
   return new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
 }
-async function runPage(t, server) {
+async function runPage(t, server, { slowTicket = 0 } = {}) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}`; const sent = []; const byId = new Map(); const location = { href: '/' };
-  const page = { location, console, sent, setInterval: () => 0, localStorage: { getItem: () => null, setItem: () => {} },
-    fetch: (path, opts = {}) => { sent.push([path, opts.headers?.['x-desk-user'] ?? null]); return fetch(base + path, opts); },
+  const page = { location, console, sent, setInterval: () => 0, setTimeout, clearTimeout, localStorage: { getItem: () => null, setItem: () => {} },
+    fetch: async (path, opts = {}) => { sent.push([path, opts.headers?.['x-desk-user'] ?? null]);
+      if (slowTicket && path.startsWith('/api/tickets/')) await new Promise((r) => setTimeout(r, slowTicket)); return fetch(base + path, opts); },
     document: { createElement: (tag) => node(tag), body: node('body'), addEventListener: () => {},
       getElementById: (id) => byId.get(id) ?? byId.set(id, node(id === 'me' ? 'select' : 'div')).get(id) } };
   vm.createContext(page);
@@ -94,4 +95,15 @@ test('cards read plainly, and Space on a card shows a quick look without opening
   assert.ok(look, 'no quick look'); assert.match(textOf(look), /first line here/); assert.doesNotMatch(textOf(look), /second line/);
   const panel = walk(p.page.document.body, (n) => /\bpanel\b/.test(n.className ?? ''))[0];
   assert.doesNotMatch(panel.className, /open/);
+});
+
+test('a quick look asked by hover never opens once the pointer has left the card', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'Hover me', ownerWords: 'hello', repo: 'AC_ERP' }, 'owner');
+  const p = await runPage(t, createDeskServer(store), { slowTicket: 900 });
+  const card = walk(p.byId.get('board'), (n) => /\bcard\b/.test(n.className ?? ''))[0];
+  card.onmouseenter(); await new Promise((r) => setTimeout(r, 550));             // the hover timer fired, the ticket is still loading
+  card.onmouseleave(); await new Promise((r) => setTimeout(r, 1100));
+  const pop = walk(p.page.document.body, (n) => /\bquickpop\b/.test(n.className ?? ''))[0];
+  assert.equal(pop.hidden, true);
 });

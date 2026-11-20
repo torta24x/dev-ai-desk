@@ -52,12 +52,20 @@
     const panel = el('aside', { className: 'panel', dataset: { role: 'panel' } });
     let ticket = null; const editing = new Map(); // field key -> { f, input, original }
 
-    async function save(key) {
-      const e = editing.get(key); if (!e) return true; editing.delete(key);
+    // An edit stays pending until the desk answers, so Close or another ticket waits for it (and asks if refused).
+    function save(key) {
+      const e = editing.get(key); if (!e) return Promise.resolve(true); if (e.pending) return e.pending;
       const raw = e.input.value; const v = !e.f.required && raw.trim() === '' ? null : raw;
-      if (raw === e.original) { render(); return true; }
-      try { ticket = { ...ticket, ...(await api('PATCH', `/api/tickets/${ticket.key}`, patchFor(e.f, v))) }; onChange(ticket); render(); return true; }
-      catch (err) { editing.set(key, e); const box = panel_find(key); if (box) box.err.textContent = err.message; return false; }
+      if (raw === e.original) { editing.delete(key); render(); return Promise.resolve(true); }
+      const forKey = ticket.key;
+      e.pending = (async () => {
+        try {
+          const saved = await api('PATCH', `/api/tickets/${forKey}`, patchFor(e.f, v));
+          editing.delete(key); if (ticket?.key !== forKey) return true; // the panel moved on: never mix tickets
+          ticket = { ...ticket, ...saved }; onChange(ticket); render(); return true;
+        } catch (err) { e.pending = null; const box = panel_find(key); if (box) box.err.textContent = err.message; return false; }
+      })();
+      return e.pending;
     }
     const boxes = new Map(); const panel_find = (key) => boxes.get(key);
 
@@ -92,7 +100,8 @@
       let menu = null;
       pill.onclick = () => {
         if (menu && root.DeskOverlay.isOpen(menu)) { root.DeskOverlay.close(menu); return; }
-        const next = (typeof moves === 'function' ? moves() : moves)[ticket.status] ?? []; // the board's latest copy of the store's moves
+        // The board's latest copy of the store's moves, less Repeat: that needs the original ticket (desk move T-n duplicate T-original).
+        const next = ((typeof moves === 'function' ? moves() : moves)[ticket.status] ?? []).filter((to) => to !== 'duplicate');
         menu = el('div', { className: 'menu', dataset: { role: 'moves' } },
           ...(next.length ? next.map((to) => el('button', { textContent: LABEL[to] ?? to, onclick: async () => {
             root.DeskOverlay.forget(menu); menu.remove();
@@ -132,6 +141,14 @@
           card('Checks and test output', ...[['Checks', f.checks], ['Review', f.review], ['Test output', f.testOutput], ['Commits', f.commits], ['Code', f.snippet]]
             .filter(([, v]) => v != null && v !== '').map(([k, v]) => el('div', { className: 'kv' }, el('b', { textContent: k }), textBlock(v, k === 'Code' || k === 'Test output' ? 'code' : 'text'))),
             f.checks == null && f.review == null && f.testOutput == null ? el('div', { className: 'muted', textContent: 'No checks recorded yet' }) : ''),
+          card('Proof and cost', ...[
+            ['Repeats', t.duplicateOf && `Repeats ${t.duplicateOf}`], ['Received', [t.receivedFrom, t.receivedVia, when(t.createdAt)].filter(Boolean).join(', ')],
+            ['Machine, account', [f.machine, f.account].filter(Boolean).join(', ')], ['Started', when(t.startedAt)], ['Ended', when(t.endedAt)],
+            ['Tokens', f.tokens], ['Retries', f.retries], ['Artifact', f.artifact],
+            ['Sensitive', f.sensitive ? 'Touches money, stock or rights: a second checker is required' : ''],
+          ].filter(([, v]) => v != null && v !== '').map(([k, v]) => el('div', { className: 'kv' }, el('b', { textContent: k }),
+            /^https?:\/\//.test(String(v)) ? el('a', { href: String(v), target: '_blank', rel: 'noopener', textContent: String(v) }) : textBlock(v))),
+            ...[].concat(f.screenshots ?? []).filter((x) => /^(https?:|data:image\/)/.test(String(x))).map((x) => el('img', { className: 'shot', src: x, alt: `screenshot for ${t.key}` }))),
           card('File claims', (t.claims ?? []).length ? el('ul', { className: 'claims' }, ...t.claims.map((c) => el('li', { textContent: c }))) : el('div', { className: 'muted', textContent: 'No files claimed' })),
           card('History', el('ol', { className: 'timeline' }, ...history))));
     }
@@ -145,8 +162,10 @@
     }
     const api_ = {
       el: panel,
-      open(t) { ticket = t; editing.clear(); render(); panel.className = 'panel open';
-        root.DeskOverlay.open(panel, { close: () => { panel.className = 'panel'; ticket = null; editing.clear(); }, beforeClose }); },
+      async open(t) {
+        if (ticket && ticket.key !== t.key && editing.size && !(await beforeClose())) return false; // keep edits the owner chose to keep
+        ticket = t; editing.clear(); render(); panel.className = 'panel open';
+        root.DeskOverlay.open(panel, { close: () => { panel.className = 'panel'; ticket = null; editing.clear(); }, beforeClose }); return true; },
       close: () => root.DeskOverlay.close(panel),
       get ticket() { return ticket; },
     };

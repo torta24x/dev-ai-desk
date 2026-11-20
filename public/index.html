@@ -122,7 +122,8 @@ function render() {
         chips);
       card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); } };
       card.onmouseenter = () => { clearTimeout(hover); hover = setTimeout(() => quickLook(t.key, card, true), 450); };
-      card.onmouseleave = () => { clearTimeout(hover); hover = setTimeout(() => { if (lookHover) return; DeskOverlay.close(lookBox); }, 250); };
+      card.onmouseleave = () => { clearTimeout(hover); if (lookBox.hidden) lookFor = null; // a hover look still loading is dropped
+        hover = setTimeout(() => { if (lookHover) return; DeskOverlay.close(lookBox); }, 250); };
       col.append(card);
     }
     return col;

@@ -46,10 +46,10 @@ function panel({ owner = false, answers = {}, confirm = () => false } = {}) {
   vm.runInNewContext(readFileSync(join(DIR, 'overlay.js'), 'utf8'), box);
   vm.runInNewContext(readFileSync(join(DIR, 'panel.js'), 'utf8'), box);
   const api = async (method, path, body) => { calls.push([method, path, JSON.parse(JSON.stringify(body ?? null))]); const a = answers[`${method} ${path}`];
-    if (a instanceof Error) throw a; return a ?? { ...TICKET, ...(body?.to ? { status: body.to } : {}) }; };
+    if (a instanceof Error) throw a; if (a && typeof a.then === 'function') return a; return a ?? { ...TICKET, ...(body?.to ? { status: body.to } : {}) }; };
   const p = box.DeskPanel.create({ document, api, moves: MOVES, isOwner: () => owner, onChange: () => {}, confirm: (q) => box.confirm(q) });
   document.body.append(p.el);
-  return { p, el: p.el, calls, fire, document, overlay: box.DeskOverlay };
+  return { p, el: p.el, calls, fire, document, overlay: box.DeskOverlay, setAnswer: (k, v) => { answers[k] = v; } };
 }
 const field = (el, key) => one(el, (n) => n.dataset?.field === key);
 
@@ -134,4 +134,47 @@ test('the quick look shows the first line of the owner words, a short prompt, th
   assert.ok(text.includes('x'.repeat(150)) && !text.includes('x'.repeat(200)), 'prompt: a summary');
   assert.ok(text.includes('needs DWG sample'));
   assert.ok(text.includes('Building to Testing, review') && text.includes('claimed') && text.includes('updated') && !text.includes('created'));
+});
+
+test('Close while a refused save is still on its way still asks before dropping the edit', async () => {
+  let release; const slow = new Promise((r) => (release = r)); let asked = 0;
+  const p = panel({ confirm: () => { asked++; return false; } });
+  p.p.open(TICKET);
+  await p.fire(one(field(p.el, 'version'), (n) => n.dataset?.role === 'value'), 'click');
+  const input = one(field(p.el, 'version'), (n) => n.tagName === 'INPUT'); input.value = '';
+  p.setAnswer('PATCH /api/tickets/T-0007', slow.then(() => { throw new Error('version is required'); }));
+  const blur = p.fire(input, 'blur');                                             // pressing Close blurs the input first
+  const closing = p.fire(one(p.el, (n) => n.textContent === 'Close' && n.tagName === 'BUTTON'), 'click');
+  release(); await blur; await closing;
+  assert.equal(asked, 1); assert.match(p.el.className, /open/);
+});
+
+test('opening another ticket keeps a refused edit when the owner says so, and a late answer never mixes tickets', async () => {
+  const p = panel({ confirm: () => false, answers: { 'PATCH /api/tickets/T-0007': new Error('agent must be some text') } });
+  p.p.open(TICKET);
+  await p.fire(one(field(p.el, 'agent'), (n) => n.dataset?.role === 'value'), 'click');
+  one(field(p.el, 'agent'), (n) => n.tagName === 'INPUT').value = ' x';
+  await p.p.open({ ...TICKET, key: 'T-0008', name: 'Other' });
+  assert.equal(p.p.ticket.key, 'T-0007');
+  let release; p.setAnswer('PATCH /api/tickets/T-0007', new Promise((r) => (release = r)).then(() => ({ ...TICKET, name: 'Late' })));
+  const saving = p.fire(one(field(p.el, 'agent'), (n) => n.tagName === 'INPUT'), 'keydown', { key: 'Enter' });
+  await new Promise((r) => setTimeout(r, 0));
+  release(); await saving;
+  assert.equal(p.p.ticket.key, 'T-0007');
+});
+
+test('the status menu never offers Repeat, which needs the original ticket', async () => {
+  const { p, el, fire } = panel(); p.open({ ...TICKET, status: 'inbox', fields: {} });
+  await fire(one(el, (n) => n.dataset?.role === 'status'), 'click');
+  assert.deepEqual(one(el, (n) => n.dataset?.role === 'moves').children.map((b) => b.textContent), ['Ready']);
+});
+
+test('the panel shows the proof and cost the owner decides on', () => {
+  const { p, el } = panel();
+  p.open({ ...TICKET, duplicateOf: 'T-0002', receivedFrom: 'owner', receivedVia: 'phone', createdAt: '2026-11-19T10:00:00Z', startedAt: '2026-11-19T11:00:00Z', endedAt: null,
+    fields: { ...TICKET.fields, screenshots: ['https://x.example/a.png'], tokens: { opus: 1200 }, artifact: 'https://claude.ai/artifact/abc', retries: 2, sensitive: true, machine: 'QServer', account: 'work' } });
+  const text = el.textContent;
+  for (const s of ['Repeats T-0002', 'owner', 'phone', 'QServer', 'work', 'opus', '1200', 'https://claude.ai/artifact/abc', 'Retries', '2', 'second checker'])
+    assert.ok(text.includes(s), `missing ${s}`);
+  assert.ok(all(el, (n) => n.tagName === 'IMG' && n.src === 'https://x.example/a.png').length === 1, 'screenshot not shown');
 });
