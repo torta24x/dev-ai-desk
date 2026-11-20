@@ -174,7 +174,7 @@ test('the panel shows the proof and cost the owner decides on', () => {
   p.open({ ...TICKET, duplicateOf: 'T-0002', receivedFrom: 'owner', receivedVia: 'phone', createdAt: '2026-11-19T10:00:00Z', startedAt: '2026-11-19T11:00:00Z', endedAt: null,
     fields: { ...TICKET.fields, screenshots: ['https://x.example/a.png'], tokens: { opus: 1200 }, artifact: 'https://claude.ai/artifact/abc', retries: 2, sensitive: true, machine: 'QServer', account: 'work' } });
   const text = el.textContent;
-  for (const s of ['Repeats T-0002', 'owner', 'phone', 'QServer', 'work', 'opus', '1200', 'https://claude.ai/artifact/abc', 'Retries', '2', 'second checker'])
+  for (const s of ['Repeats T-0002', 'owner', 'phone', 'QServer', 'work', 'opus: 1200', 'https://claude.ai/artifact/abc', 'Retries', '2', 'second checker'])
     assert.ok(text.includes(s), `missing ${s}`);
   assert.ok(all(el, (n) => n.tagName === 'IMG' && n.src === 'https://x.example/a.png').length === 1, 'screenshot not shown');
 });

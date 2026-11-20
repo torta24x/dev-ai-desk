@@ -14,7 +14,10 @@
   const valueOf = (t, f) => (f.inFields ? t.fields?.[f.key] : t[f.key]);
   const patchFor = (f, v) => (f.inFields ? { fields: { [f.key]: v } } : { [f.key]: v });
   const when = (iso) => (iso ? new Date(iso).toLocaleString() : '');
-  const say = (v) => (v == null ? '' : typeof v === 'string' ? v : Array.isArray(v) && v.every((x) => typeof x !== 'object') ? v.join('\n') : JSON.stringify(v, null, 1));
+  const scalar = (x) => x === null || typeof x !== 'object';
+  const say = (v) => (v == null ? '' : typeof v === 'string' ? v : Array.isArray(v) && v.every(scalar) ? v.join('\n')
+    : !Array.isArray(v) && typeof v === 'object' && Object.values(v).every(scalar) ? Object.entries(v).map(([k, x]) => `${k}: ${x}`).join('\n') // a small table, one line each
+    : JSON.stringify(v, null, 1));
 
   const historyLine = (h) => (h.detail?.to ? `${LABEL[h.detail.from] ?? h.detail.from ?? ''} to ${LABEL[h.detail.to] ?? h.detail.to}`
     : `${h.action}${h.detail && Object.keys(h.detail).length ? ': ' + Object.keys(h.detail).join(', ') : ''}`);
