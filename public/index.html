@@ -105,16 +105,24 @@ function render() {
     const col = el('section', { className: 'col' }, el('h2', {}, title, el('span', { textContent: cap })));
     if (!mine.length) col.append(el('div', { className: 'empty', textContent: 'Nothing here.' }));
     for (const t of mine) {
-      const chips = el('div', { className: 'chips' });
-      if (t.model) chips.append(el('span', { className: 'chip o', textContent: t.model }));
+      const v = DeskPanel.cardView(t);
+      const chips = el('div', { className: 'chips' }, el('span', { className: 'chip s', textContent: v.status }));
+      if (v.model) chips.append(el('span', { className: 'chip o', textContent: v.model }));
       if (t.repo) chips.append(el('span', { className: 'chip', textContent: t.repo }));
-      if (t.priority !== 'normal') chips.append(el('span', { className: 'chip', textContent: t.priority }));
-      if (t.fields.blocker) chips.append(el('span', { className: 'chip b', textContent: 'blocked' }));
+      if (t.priority !== 'normal') chips.append(el('span', { className: 'chip' + (t.priority === 'high' ? ' y' : ''), textContent: t.priority + ' priority' }));
+      if (v.eta) chips.append(el('span', { className: 'chip', textContent: v.eta }));
       if (t.tokensSpent) chips.append(el('span', { className: 'chip', textContent: fmt(t.tokensSpent) + ' tokens' }));
-      if (status === 'waiting_owner') chips.append(el('span', { className: 'chip y', textContent: 'your word' }));
-      const card = el('button', { className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : ''), onclick: () => openTicket(t.key) },
-        el('span', { className: 'id', textContent: t.key }), el('span', { textContent: t.name }),
-        el('span', { className: 'path', textContent: t.category + ' / ' + t.feature }), chips);
+      const card = el('button', { className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : ''), onclick: () => openTicket(t.key),
+          title: 'Click to open. Hover or press Space for a quick look.' },
+        el('span', { className: 'ctop' }, el('span', { className: 'id', textContent: v.key }), el('span', { className: 'cage', textContent: v.age })),
+        el('span', { className: 'ctitle', textContent: v.title }),
+        el('span', { className: 'path', textContent: v.where }),
+        v.blocker ? el('span', { className: 'cblock', textContent: v.blocker }) : '',
+        v.next ? el('span', { className: 'cnext' + (v.next.startsWith('Next: you') ? ' you' : ''), textContent: v.next }) : '',
+        chips);
+      card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); } };
+      card.onmouseenter = () => { clearTimeout(hover); hover = setTimeout(() => quickLook(t.key, card, true), 450); };
+      card.onmouseleave = () => { clearTimeout(hover); hover = setTimeout(() => { if (lookHover) return; DeskOverlay.close(lookBox); }, 250); };
       col.append(card);
     }
     return col;
@@ -137,6 +145,20 @@ const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, i
 document.body.append(panel.el);
 async function openTicket(key) {
   try { panel.open(await api('GET', '/api/tickets/' + key)); } catch (e) { $('count').textContent = e.message; }
+}
+// Quick look: hover a card for a moment, or press Space on it. Closes on Esc, a click outside, or moving away.
+const lookBox = el('div', { className: 'quickpop' }); lookBox.hidden = true; document.body.append(lookBox);
+let lookFor = null; let hover = null; let lookHover = false;
+lookBox.onmouseenter = () => { lookHover = true; clearTimeout(hover); };
+lookBox.onmouseleave = () => { lookHover = false; DeskOverlay.close(lookBox); };
+async function quickLook(key, anchor, byHover = false) {
+  if (lookFor === key && !lookBox.hidden) { if (!byHover) DeskOverlay.close(lookBox); return; }
+  lookFor = key; let t; try { t = await api('GET', '/api/tickets/' + key); } catch { return; }
+  if (lookFor !== key) return;
+  lookBox.replaceChildren(DeskPanel.quickLook(document, t)); lookBox.hidden = false;
+  const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
+  if (r) { const left = Math.min(r.right + 8, window.innerWidth - 340); lookBox.style.left = Math.max(8, left) + 'px'; lookBox.style.top = Math.max(8, Math.min(r.top, window.innerHeight - 320)) + 'px'; }
+  DeskOverlay.open(lookBox, { close: () => { lookBox.hidden = true; lookFor = null; lookHover = false; }, anchor });
 }
 // The one dialog (new ticket, accounts, activity) closes on Esc or a mousedown outside it, like every overlay.
 function showDlg() {

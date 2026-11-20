@@ -81,3 +81,17 @@ test('clicking a card opens the side panel on that ticket', async (t) => {
   const panel = walk(p.page.document.body, (n) => /\bpanel\b/.test(n.className ?? ''))[0];
   assert.match(panel.className, /open/); assert.match(textOf(panel), /Open me/);
 });
+
+test('cards read plainly, and Space on a card shows a quick look without opening anything', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'Look at me', ownerWords: 'first line here\nsecond line', repo: 'AC_ERP' }, 'owner');
+  const p = await runPage(t, createDeskServer(store));
+  const card = walk(p.byId.get('board'), (n) => /\bcard\b/.test(n.className ?? ''))[0];
+  assert.match(textOf(card), /T-0001.*Look at me.*Next: manager/);
+  let prevented = false; await card.onkeydown({ key: ' ', preventDefault: () => { prevented = true; } }); await new Promise((r) => setTimeout(r, 50));
+  assert.ok(prevented, 'Space must not also click the card');
+  const look = walk(p.page.document.body, (n) => /\bquick\b/.test(n.className ?? ''))[0];
+  assert.ok(look, 'no quick look'); assert.match(textOf(look), /first line here/); assert.doesNotMatch(textOf(look), /second line/);
+  const panel = walk(p.page.document.body, (n) => /\bpanel\b/.test(n.className ?? ''))[0];
+  assert.doesNotMatch(panel.className, /open/);
+});
