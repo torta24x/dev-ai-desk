@@ -270,7 +270,7 @@ async function accountsPage(note) {
 // A block whose rows are all done folds into the Done list; a click there shows it again (nothing is deleted).
 const reopened = new Set(); let activityOpen = false; let redrawThreads = null; let redrawSessions = null;
 function threadsView(redraw) {
-  const th = DeskFilters.threads(DeskFilters.visible(data.tickets, off));
+  const th = DeskFilters.threads(DeskFilters.visible(data.tickets, off), data.tickets);
   const head = () => el('tr', {}, ...['ID', 'Item', 'Who', 'State', 'Note'].map((h) => el('th', { textContent: h })));
   const block = (b) => el('section', { className: 'thread' + (b.open ? '' : ' closed') },
     el('div', { className: 'thead' }, el('b', { textContent: b.feature }), el('span', { className: 'ids', textContent: b.ids.join(', ') }), el('span', { className: 'ids', textContent: b.where })),

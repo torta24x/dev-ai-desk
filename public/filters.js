@@ -44,7 +44,9 @@
       state: closed ? 'done' : b ? 'stuck' : ['building', 'review'].includes(t.status) ? 'doing' : 'next',
       note: b?.word ? `Say: ${b.word}` : STATUS_LABEL[t.status] ?? t.status };
   };
-  function threads(tickets) {
+  // tickets: the ones shown (after the chips); everything: all tickets. A thread counts as done only when every
+  // ticket of it, shown or filtered out, is done: a hidden open ticket keeps its thread open.
+  function threads(tickets, everything = tickets) {
     const byFeature = new Map();
     // A feature is its name under its version and category: the same name elsewhere is another thread.
     // Keyed by JSON of the three names, which may hold ' / ' themselves; the header shows them separately.
@@ -52,11 +54,14 @@
     const blocks = [...byFeature].map(([id, list]) => {
       list = [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.key).localeCompare(String(a.key)));
       // A closed ticket's asks count as done (a repeat's live on its original), so a closed ticket never keeps a thread open.
-      const rows = list.flatMap((t) => [ticketRow(t), ...[].concat(t.fields?.asks ?? []).map((a) => ({ id: `${t.key}.${a.n}`, key: t.key, item: a.item, who: a.who,
+      const rows = list.flatMap((t) => [ticketRow(t), ...[].concat(t.fields?.asks ?? []).filter((a) => a && typeof a === 'object').map((a) => ({ id: `${t.key}.${a.n}`, key: t.key, item: a.item, who: a.who,
         state: t.status === 'duplicate' || t.status === 'done' ? 'done' : a.state, note: a.note ?? '' }))]);
       return { id, feature: list[0].feature || 'No feature', where: [list[0].version, list[0].category].filter(Boolean).join(' / '), ids: list.map((t) => t.key), words: list.map((t) => String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? '').filter(Boolean),
         rows, newest: list[0]?.createdAt ?? '', open: rows.some((r) => r.state !== 'done') };
     }).sort((a, b) => String(b.newest).localeCompare(String(a.newest)) || String(b.ids[0]).localeCompare(String(a.ids[0])));
+    const keyOf = (t) => JSON.stringify([t.version ?? '', t.category ?? '', t.feature || 'No feature']);
+    const hiddenOpen = new Set(everything.filter((t) => !tickets.includes(t) && t.status !== 'done' && t.status !== 'duplicate').map(keyOf));
+    for (const b of blocks) if (hiddenOpen.has(b.id)) b.open = true;
     return { open: blocks.filter((b) => b.open), done: blocks.filter((b) => !b.open) };
   }
 

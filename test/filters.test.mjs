@@ -94,3 +94,12 @@ test('round 10: level names with " / " in them never merge two threads; a done t
   const closed = plain(F.threads([TK('T-0003', { status: 'done', fields: { asks: [{ n: 1, item: 'x', who: 'agent', state: 'doing' }] } })]));
   assert.deepEqual([closed.open.length, closed.done.length], [0, 1]);
 });
+
+test('round 11: odd ask rows are skipped, and a thread stays open while any of its tickets is open, shown or filtered out', () => {
+  const th = plain(F.threads([TK('T-0001', { fields: { asks: [null, 7, { n: 1, item: 'ok', who: 'agent', state: 'next' }] } })]));
+  assert.deepEqual(th.open[0].rows.map((r) => r.id), ['T-0001', 'T-0001.1']);
+  const all = [TK('T-0001', { status: 'done', repo: 'a' }), TK('T-0002', { status: 'building', repo: 'b' })];
+  const shown = all.filter((t) => t.repo === 'a');                                    // a chip hides the building ticket
+  const view = plain(F.threads(shown, all));
+  assert.deepEqual([view.open.length, view.done.length, view.open[0]?.ids], [1, 0, ['T-0001']]);
+});
