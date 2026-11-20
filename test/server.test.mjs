@@ -167,3 +167,15 @@ test('allowedHosts must be a list of names without ports', () => {
     assert.throws(() => createDeskServer(openStore(':memory:', { ...CONFIG, allowedHosts })), /allowedHosts/, JSON.stringify(allowedHosts));
   assert.doesNotThrow(() => createDeskServer(openStore(':memory:', { ...CONFIG, allowedHosts: ['devbox', 'fe80::1', '[fe80::2]'] })));
 });
+
+test('the board page gets its scripts and styles, and the moves the store allows', async (t) => {
+  const d = await desk(); t.after(d.close);
+  for (const [file, type] of [['filters.js', /javascript/], ['overlay.js', /javascript/], ['panel.js', /javascript/], ['board.css', /text\/css/]]) {
+    const res = await fetch(`${d.base}/${file}`);
+    assert.equal(res.status, 200, file); assert.match(res.headers.get('content-type'), type, file);
+  }
+  assert.equal((await fetch(`${d.base}/login.html.bak`)).status, 404);
+  assert.equal((await fetch(`${d.base}/..%2fsrc%2fstore.mjs`)).status, 404);
+  const board = await d.call('GET', '/api/board');
+  assert.deepEqual(board.body.moves.review, ['building', 'waiting_owner']);
+});

@@ -4,12 +4,14 @@ import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { DeskError, STATUSES, openStore, isPerson } from './store.mjs';
+import { DeskError, STATUSES, MOVES, openStore, isPerson } from './store.mjs';
 import { openAccounts } from './accounts.mjs';
 import { scanActivity } from './activity.mjs';
 import { openPasscodes, openSessions } from './auth.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+// The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
+const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascript', '/panel.js': 'text/javascript', '/board.css': 'text/css' };
 const HTTP_FOR = { bad_host: 403, unknown_user: 403, owner_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
@@ -77,6 +79,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         return res.end(await readFile(join(publicDir, 'index.html')));
       }
+      if (req.method === 'GET' && Object.hasOwn(ASSETS, path)) {
+        res.writeHead(200, { 'content-type': `${ASSETS[path]}; charset=utf-8`, 'cache-control': 'no-store' });
+        return res.end(await readFile(join(publicDir, path.slice(1))));
+      }
       if (!path.startsWith('/api/')) return send(res, 404, { error: 'not_found' });
 
       // The local board page asks who may pick themselves before it has a name; agents act through the desk command.
@@ -86,7 +92,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (req.method === 'GET' && path === '/api/board') {
         const { summary, byBranch } = activity();
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: (t.branch && byBranch[t.branch]?.total) || 0 }));
-        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, config: store.config, activity: summary, me: publicMode ? who : null });
+        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: store.config, activity: summary, me: publicMode ? who : null });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
       if (req.method === 'GET' && path === '/api/similar')

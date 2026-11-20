@@ -5,7 +5,7 @@ import { posix } from 'node:path';
 
 // Who may move a ticket where. Blocked is a flag on a ticket, not a column.
 export const STATUSES = ['inbox', 'ready', 'building', 'review', 'waiting_owner', 'done', 'duplicate'];
-const MOVES = {
+export const MOVES = {
   inbox: ['ready', 'duplicate'],
   ready: ['building', 'inbox'],
   building: ['review', 'ready'],
