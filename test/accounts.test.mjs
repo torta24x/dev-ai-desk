@@ -2,7 +2,7 @@
 // by a stand-in script that behaves the same way: prints a link, waits for a code, writes the sign-in files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync, symlinkSync, lstatSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync, symlinkSync, lstatSync, rmSync, mkdirSync, chmodSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -307,4 +307,31 @@ test('review: a sign-in cancelled while it waits its turn fails plainly', async 
   const finishing = acc.finishLogin(id, 'good-code');
   await new Promise((r) => setTimeout(r, 150)); acc.cancelLogin(id);
   await assert.rejects(finishing, code('login_failed')); await slow;
+});
+
+test('round 8: a live folder that is a link into the accounts folder is refused before anything changes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'desk-acc-')); const slots = join(dir, 'acc'); mkdirSync(slots); symlinkSync(slots, join(dir, 'claude'));
+  const live = join(dir, 'claude', '.credentials.json');
+  const acc = openAccounts({ slotsDir: slots, liveFile: live, loginCommand: ['sh', STUB], profileUrl: PROFILE_URL });
+  await add(acc, 'b'); writeFileSync(live, cred('tok-c-hand'));
+  await assert.rejects(acc.use('b'), code('bad_live'));
+  assert.equal(token(live), 'tok-c-hand');
+});
+
+test('round 8: a slot file that is a link is never trusted', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b'); await acc.use('a');
+  rmSync(join(slots, 'b.json')); symlinkSync(live, join(slots, 'b.json'));
+  await assert.rejects(acc.use('b'), code('bad_slot'));
+  assert.equal(acc.list().find((x) => x.active).name, 'a');
+});
+
+test('round 8: a live file that links to a folder is refused plainly, leaves nothing behind, and rewritten metas are owner-only', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a');
+  mkdirSync(live + '.dir'); symlinkSync(live + '.dir', live);
+  await assert.rejects(acc.use('a'), code('bad_live'));
+  assert.deepEqual(files(slots).filter((f) => f.startsWith('before-desk-')), []);
+  assert.deepEqual(readdirSync(slots).filter((f) => f.endsWith('.meta') && f.startsWith('before-desk-')), []);
+  const fresh2 = fresh(); await add(fresh2.acc, 'a'); await add(fresh2.acc, 'b'); chmodSync(join(fresh2.slots, 'a.meta'), 0o644);
+  await fresh2.acc.use('a'); writeFileSync(fresh2.live, cred('tok-a-r')); await fresh2.acc.use('b');
+  assert.equal(statSync(join(fresh2.slots, 'a.meta')).mode & 0o777, 0o600);
 });

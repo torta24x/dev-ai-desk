@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, rmSync, chmodSync, copyFileSync, lstatSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { DeskError } from './store.mjs';
 
@@ -61,7 +61,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     return o?.accessToken || o?.refreshToken ? `${o.accessToken ?? ''} ${o.refreshToken ?? ''}` : (() => { try { return readFileSync(file, 'utf8'); } catch { return null; } })(); };
   const keepHistory = (name) => {
     if (!existsSync(slot(name))) return; const kept = `${name}.json.prev-${when()}`; putSecret(slot(name), join(slotsDir, kept));
-    const history = readdirSync(slotsDir).filter((f) => /\.json\.prev-/.test(f));
+    const history = readdirSync(slotsDir).filter((f) => /\.json\.prev-/.test(f) && !isLink(join(slotsDir, f))); // links are neither counted nor removed
     const copies = new Map(); for (const f of history) { const t = tokensOf(join(slotsDir, f)); copies.set(t, (copies.get(t) ?? 0) + 1); }
     const old = history.filter((f) => f.startsWith(`${name}.json.prev-`) && f !== kept).sort(); // names sort by time
     for (const f of old.slice(0, Math.max(0, old.length + 1 - 5))) {
@@ -71,8 +71,10 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   };
   const tokenHash = (file) => { const t = readJson(file)?.claudeAiOauth?.accessToken; return t ? hash('token:' + t) : null; };
   const idsOf = (name) => readJson(meta(name))?.ids ?? [];
-  const setMeta = (name, more) => writeFileSync(meta(name), JSON.stringify({ ...(readJson(meta(name)) ?? {}), ...more }), { mode: 0o600 });
-  const slotNames = () => readdirSync(slotsDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
+  const setMeta = (name, more) => { writeFileSync(meta(name), JSON.stringify({ ...(readJson(meta(name)) ?? {}), ...more }), { mode: 0o600 }); chmodSync(meta(name), 0o600); };
+  const isLink = (file) => { try { return lstatSync(file).isSymbolicLink(); } catch { return false; } };
+  // A slot or its meta that is a link is never read or written: it could point at another account's file.
+  const slotNames = () => readdirSync(slotsDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).filter((n) => !isLink(slot(n)) && !isLink(meta(n)));
   const unavailable = (why) => fail('profile_unavailable', `cannot tell whose sign-in is live: ${why}; nothing was changed`);
 
   // Who the live sign-in belongs to, from one profile call with its access token. The token is sent only there,
@@ -106,11 +108,18 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   // Switches and finished sign-ins run one after the other: each reads and rewrites slots and their ids.
   let queue = Promise.resolve();
   const inTurn = (fn) => { const run = queue.then(fn); queue = run.catch(() => {}); return run; };
-  // Where the live sign-in is written: through a link to the file it points to, so the link stays.
+  // Where the live sign-in really is: through any link, in the file or in its folders. It must be a plain file
+  // outside the accounts folder, or a switch could write one account's tokens over another's slot.
+  const badLive = (why) => fail('bad_live', `the live sign-in file ${why}; fix it, then switch`);
   const liveTarget = () => {
-    let st; try { st = lstatSync(liveFile); } catch { return liveFile; }
-    if (!st.isSymbolicLink()) return liveFile;
-    try { return realpathSync(liveFile); } catch { fail('bad_live', 'the live sign-in file is a link to nothing; fix or remove it, then switch'); }
+    let folder; try { folder = realpathSync(dirname(liveFile)); } catch { return liveFile; } // no folder yet: created on first switch
+    let real = join(folder, basename(liveFile));
+    if (isLink(liveFile)) { try { real = realpathSync(liveFile); } catch { badLive('is a link to nothing'); } }
+    let st = null; try { st = lstatSync(real); } catch {}
+    if (st && !st.isFile()) badLive('is not a plain file');
+    const home = realpathSync(slotsDir);
+    if (real === home || real.startsWith(home + '/')) badLive('is inside the accounts folder');
+    return real;
   };
   const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
 
@@ -168,9 +177,9 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   };
   async function switchTo(name) {
       check(name);
-      // A live file linked into this folder would make the switch write one account's tokens over another's slot.
-      try { if (lstatSync(liveFile).isSymbolicLink() && realpathSync(liveFile).startsWith(realpathSync(slotsDir) + '/'))
-        fail('bad_live', 'the live sign-in file is a link into the accounts folder; make it a plain file, then switch'); } catch (e) { if (e instanceof DeskError) throw e; } if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
+      const target = liveTarget(); // checked before anything changes
+      if (isLink(slot(name)) || isLink(meta(name))) fail('bad_slot', `${name} is a link, not a saved sign-in; remove it and sign in to ${name} again`);
+      if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
       if (!hasTokens(slot(name))) fail('no_account', `${name} holds no usable sign-in; it is kept only so nothing is lost`);
       // A slot whose tokens were filed for another account is never put live under this name.
       const mine = tokenHash(slot(name)); const ids = idsOf(name);
@@ -182,14 +191,15 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         if (hasTokens(liveFile)) {
           const who = await whoIsLive(); // may refuse; nothing has been changed yet
           let home = homeOf(who);
-          if (!home) { home = `before-desk-${when()}`; setMeta(home, { ids: who.ids, email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() }); }
-          if (existsSync(slot(home)) && tokenHash(slot(home)) !== tokenHash(liveFile)) keepHistory(home);
-          putSecret(liveFile, slot(home)); setMeta(home, { ids: [...new Set([...idsOf(home), ...who.ids])], token: tokenHash(liveFile) });
+          const fresh = !home; if (fresh) home = `before-desk-${when()}`;
+          if (!fresh && tokenHash(slot(home)) !== tokenHash(liveFile)) keepHistory(home);
+          putSecret(liveFile, slot(home)); // the meta is written only once the copy is safe
+          setMeta(home, { ...(fresh ? { email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() } : {}), ids: [...new Set([...idsOf(home), ...who.ids])], token: tokenHash(liveFile) });
         } else { // a file the desk cannot read: kept as it is, never put live again
-          const home = `before-desk-${when()}`; setMeta(home, { ids: [], email: null, plan: null, addedAt: new Date().toISOString() }); putSecret(liveFile, slot(home));
+          const home = `before-desk-${when()}`; putSecret(liveFile, slot(home)); setMeta(home, { ids: [], email: null, plan: null, addedAt: new Date().toISOString() });
         }
       }
-      const target = liveTarget(); mkdirSync(dirname(target), { recursive: true }); putSecret(slot(name), target);
+      mkdirSync(dirname(target), { recursive: true }); putSecret(slot(name), target);
       writeFileSync(currentFile, name + '\n');
       return summary(name);
   }
