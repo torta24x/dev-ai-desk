@@ -36,21 +36,23 @@ table.act{border-collapse:collapse;width:100%;font-size:12.5px} table.act td,tab
 .err{color:var(--warn);font-size:12.5px;min-height:1.2em} a{color:var(--qs)} img.shot{max-width:100%;border:1px solid var(--line);border-radius:4px}
 @media (max-width:640px){form.new{grid-template-columns:1fr} dl{grid-template-columns:1fr}}
 </style>
+<link rel="stylesheet" href="/board.css">
+<script src="/filters.js"></script>
+<script src="/overlay.js"></script>
+<script src="/panel.js"></script>
 </head>
 <body>
 <header>
   <h1 id="title">Dev Desk</h1>
   <label>I am <select id="me"></select></label>
-  <select id="fVersion" aria-label="Version"></select>
-  <select id="fCategory" aria-label="Category"></select>
-  <select id="fFeature" aria-label="Feature"></select>
-  <select id="fRepo" aria-label="Repo"></select>
+  <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
   <span class="spacer"></span><span class="count" id="count"></span>
   <button id="actBtn">Activity</button>
   <button id="accBtn">Accounts</button>
   <button class="go" id="newBtn">New ticket</button>
   <button id="outBtn" hidden>Sign out</button>
 </header>
+<section class="filters" id="filters" aria-label="Filters"></section>
 <main><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 <script>
@@ -76,13 +78,25 @@ async function pickPerson() {
 const fmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
 const when = (iso) => iso ? new Date(iso).toLocaleString() : '';
 
-function fillSelect(sel, label, values) {
-  const keep = sel.value; sel.replaceChildren(el('option', { value: '', textContent: 'All ' + label }), ...values.map((v) => el('option', { value: v, textContent: v })));
-  if (values.includes(keep)) sel.value = keep;
+// Chip filters: what each viewer turned off, remembered in this browser.
+let off = {}; let offFor = null;
+const viewer = () => data.me || me() || '';
+function renderFilters() {
+  const F = DeskFilters; const save = () => { try { F.save(localStorage, viewer(), off); } catch {} render(); };
+  $('filters').replaceChildren(...F.facets(data.tickets, off).map((sec) => el('div', { className: 'fsec' },
+    el('div', { className: 'fhead' }, el('b', { textContent: sec.label }),
+      el('button', { className: 'link', textContent: 'All', onclick: () => { off = F.all(off, sec.dim); save(); } }),
+      el('button', { className: 'link', textContent: 'None', onclick: () => { off = F.none(off, sec.dim, data.tickets); save(); } })),
+    el('div', { className: 'fchips' }, ...(sec.chips.length ? sec.chips.map((c) => {
+      const b = el('button', { className: 'fchip' + (c.on ? ' on' : ''), title: (c.on ? 'Hide ' : 'Show ') + c.label, onclick: () => { off = F.toggle(off, sec.dim, c.value); save(); } },
+        el('span', { textContent: sec.dim === 'status' ? (LABEL[c.value] || c.label) : c.label }), el('span', { className: 'n', textContent: String(c.count) }));
+      b.dataset.chip = sec.dim + ':' + c.value; b.setAttribute('aria-pressed', String(c.on)); return b;
+    }) : [el('span', { className: 'empty', textContent: 'Nothing yet' })])))));
 }
 function render() {
-  const f = { version: $('fVersion').value, category: $('fCategory').value, feature: $('fFeature').value, repo: $('fRepo').value };
-  const shown = data.tickets.filter((t) => Object.entries(f).every(([k, v]) => !v || t[k] === v));
+  if (offFor !== viewer()) { offFor = viewer(); try { off = DeskFilters.load(localStorage, offFor); } catch { off = {}; } }
+  renderFilters();
+  const shown = DeskFilters.visible(data.tickets, off);
   const done = shown.filter((t) => t.status === 'done').length; const a = data.activity || {};
   $('count').textContent = `Agents running: ${a.agentsRunning ?? 0} | Tasks done: ${done} of ${shown.length}`;
   $('board').replaceChildren(...COLS.map(([status, title]) => {
@@ -115,32 +129,19 @@ async function load() {
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
-  const uniq = (k) => [...new Set(data.tickets.map((t) => t[k]).filter(Boolean))].sort();
-  fillSelect($('fVersion'), 'versions', uniq('version')); fillSelect($('fCategory'), 'categories', uniq('category'));
-  fillSelect($('fFeature'), 'features', uniq('feature')); fillSelect($('fRepo'), 'repos', uniq('repo'));
   render();
 }
-const pair = (dl, k, v) => { if (v == null || v === '') return; dl.append(el('dt', { textContent: k }));
-  const dd = el('dd'); if (/^https?:\/\//.test(String(v))) dd.append(el('a', { href: v, textContent: v, target: '_blank', rel: 'noopener' })); else dd.textContent = typeof v === 'string' ? v : JSON.stringify(v); dl.append(dd); };
-const group = (title, rows) => { const dl = el('dl'); for (const [k, v] of rows) pair(dl, k, v); return dl.children.length ? el('div', { className: 'grp' }, el('b', { textContent: title }), dl) : ''; };
-
+// The side panel on the left; the board stays in view behind it.
+const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),
+  onChange: () => load(), confirm: (q) => confirm(q) });
+document.body.append(panel.el);
 async function openTicket(key) {
-  const t = await api('GET', '/api/tickets/' + key); const f = t.fields; const err = el('div', { className: 'err' });
-  const moves = el('div', { className: 'row' }, ...NEXT[t.status].map((to) => el('button', { textContent: 'Move to ' + LABEL[to], onclick: async () => {
-    try { await api('POST', `/api/tickets/${key}/move`, { to }); await load(); openTicket(key); } catch (e) { err.textContent = e.message; } } })),
-    el('button', { textContent: 'Close', onclick: () => $('dlg').close() }));
-  const shots = el('div'); for (const s of [].concat(f.screenshots || [])) if (/^(https?:|data:image\/)/.test(s)) shots.append(el('img', { className: 'shot', src: s, alt: 'screenshot for ' + key }));
-  $('dlgBody').replaceChildren(
-    el('span', { className: 'id', textContent: [t.key, t.version, t.category, t.feature].join(' / ') + '   ' + LABEL[t.status] }),
-    el('h3', { textContent: t.name }),
-    group('ASK', [['Received from', [t.receivedFrom, t.receivedVia, when(t.createdAt)].filter(Boolean).join(', ')], ['Your words', t.ownerWords], ['Prompt', t.prompt], ['Acceptance', t.acceptance], ['Priority', t.priority], ['Repeat check', f.repeatCheck], ['Repeats', t.duplicateOf]]),
-    group('WORK', [['Repo, machine', [t.repo, f.machine].filter(Boolean).join(' on ')], ['Branch', t.branch], ['Agent, model', [t.agent, t.model, f.account].filter(Boolean).join(', ')], ['Start', when(t.startedAt)], ['End', when(t.endedAt)],
-      ['Blocker', f.blocker && [f.blocker.what, f.blocker.evidence, f.blocker.solution, f.blocker.word && 'Say: ' + f.blocker.word].filter(Boolean).join('\n')], ['Files claimed', t.claims.join('\n')], ['Sensitive', f.sensitive ? 'touches money, stock or rights: second checker required' : '']]),
-    group('PROOF', [['Pull request', f.pr], ['Commits', [].concat(f.commits || []).join('\n')], ['Final branch', t.finalBranch], ['Artifact', f.artifact], ['Checks', f.checks], ['Review', f.review], ['Code', f.snippet]]), shots,
-    group('COST', [['Tokens', f.tokens], ['Retries', f.retries]]),
-    el('div', { className: 'grp' }, el('b', { textContent: 'HISTORY' }), el('ul', { className: 'hist' }, ...t.history.map((h) => el('li', { textContent: `${when(h.at)}  ${h.who}  ${h.action}  ${h.detail.to ? h.detail.from + ' to ' + h.detail.to : ''}` })))),
-    err, moves);
+  try { panel.open(await api('GET', '/api/tickets/' + key)); } catch (e) { $('count').textContent = e.message; }
+}
+// The one dialog (new ticket, accounts, activity) closes on Esc or a mousedown outside it, like every overlay.
+function showDlg() {
   if (!$('dlg').open) $('dlg').showModal();
+  DeskOverlay.open($('dlgBody'), { close: () => $('dlg').close() });
 }
 function newTicket() {
   const err = el('div', { className: 'err' }); const inp = (id, ph, wide) => el('input', { id, placeholder: ph, className: wide ? 'wide' : '', required: true });
@@ -152,7 +153,7 @@ function newTicket() {
     try { const t = await api('POST', '/api/tickets', { version: $('nVersion').value, category: $('nCategory').value, feature: $('nFeature').value, name: $('nName').value, ownerWords: $('nWords').value, repo: $('nRepo').value, priority: $('nPriority').value, receivedFrom: me(), receivedVia: 'board' });
       await load(); openTicket(t.key); } catch (e) { err.textContent = e.message; } };
   $('dlgBody').replaceChildren(el('h3', { textContent: 'New ticket' }), el('div', { className: 'path', textContent: 'It lands in Inbox. The manager runs the repeat check and writes the prompt.' }), form, err);
-  $('dlg').showModal();
+  showDlg();
 }
 async function accountsPage(note) {
   const err = el('div', { className: 'err', textContent: note || '' }); let list = [];
@@ -179,10 +180,10 @@ async function accountsPage(note) {
     el('div', { className: 'path', textContent: 'Switching changes only the sign-in. Conversations, memory and rules stay, so work continues where it stopped. Only an owner can add or switch.' }),
     rows, el('div', { className: 'grp' }, el('b', { textContent: 'ADD' }), el('div', { className: 'row', style: 'margin-top:6px' }, name, start), step),
     err, el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
-  if (!$('dlg').open) $('dlg').showModal();
+  showDlg();
 }
 async function activityPage() {
-  let a; try { a = await api('GET', '/api/activity'); } catch (e) { $('dlgBody').replaceChildren(el('div', { className: 'err', textContent: e.message })); $('dlg').showModal(); return; }
+  let a; try { a = await api('GET', '/api/activity'); } catch (e) { $('dlgBody').replaceChildren(el('div', { className: 'err', textContent: e.message })); showDlg(); return; }
   const bars = (title, obj) => { const rows = Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, 8); const max = Math.max(1, ...rows.map((r) => r[1]));
     return el('div', { className: 'grp' }, el('b', { textContent: title }), el('div', { className: 'bars', style: 'margin-top:8px' },
       ...rows.map(([k, v]) => el('div', { className: 'bar' }, el('span', { textContent: k }), el('i', { style: `width:${Math.max(2, (v / max) * 100)}%` }), el('span', { textContent: fmt(v) }))))); };
@@ -195,13 +196,14 @@ async function activityPage() {
     bars('TOKENS BY REPO', a.summary.byRepo), bars('TOKENS BY MODEL', a.summary.byModel),
     el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), el('div', { style: 'overflow-x:auto;margin-top:6px' }, table)),
     el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
-  if (!$('dlg').open) $('dlg').showModal();
+  showDlg();
 }
 $('actBtn').onclick = activityPage;
 $('accBtn').onclick = () => accountsPage();
 $('newBtn').onclick = newTicket;
 $('me').onchange = () => { try { localStorage.setItem('desk-user', me()); } catch {} };
-for (const id of ['fVersion', 'fCategory', 'fFeature', 'fRepo']) $(id).onchange = render;
+$('dlg').addEventListener('close', () => DeskOverlay.forget($('dlgBody')));
+$('filtBtn').onclick = () => { const hide = !$('filters').hidden; $('filters').hidden = hide; $('filtBtn').setAttribute('aria-expanded', String(!hide)); };
 load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 </script>
 </body>

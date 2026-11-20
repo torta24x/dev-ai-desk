@@ -10,13 +10,14 @@ import { openStore } from '../src/store.mjs';
 import { createDeskServer } from '../src/server.mjs';
 import { openPasscodes } from '../src/auth.mjs';
 
-const HTML = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'index.html'), 'utf8');
-const SCRIPT = /<script>([\s\S]*)<\/script>/.exec(HTML)[1];
+const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const HTML = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
+const SCRIPT = /<script>([\s\S]*?)<\/script>/.exec(HTML)[1];
 const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
 
 // An element that takes any property and ignores any call it does not need to answer.
 function node(tag) {
-  const own = { tag, value: '', options: [], open: false, textContent: '', kids: [],
+  const own = { tag, value: '', options: [], open: false, textContent: '', kids: [], dataset: {}, style: {}, className: '',
     replaceChildren(...k) { own.kids = k; if (tag === 'select') { own.options = k; own.value = k[0]?.value ?? ''; } },
     append(...k) { own.kids.push(...k); } };
   return new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
@@ -26,13 +27,16 @@ async function runPage(t, server) {
   const base = `http://127.0.0.1:${server.address().port}`; const sent = []; const byId = new Map(); const location = { href: '/' };
   const page = { location, console, sent, setInterval: () => 0, localStorage: { getItem: () => null, setItem: () => {} },
     fetch: (path, opts = {}) => { sent.push([path, opts.headers?.['x-desk-user'] ?? null]); return fetch(base + path, opts); },
-    document: { createElement: (tag) => node(tag), getElementById: (id) => byId.get(id) ?? byId.set(id, node(id === 'me' ? 'select' : 'div')).get(id) } };
-  vm.runInNewContext(SCRIPT, page);
+    document: { createElement: (tag) => node(tag), body: node('body'), addEventListener: () => {},
+      getElementById: (id) => byId.get(id) ?? byId.set(id, node(id === 'me' ? 'select' : 'div')).get(id) } };
+  vm.createContext(page);
+  for (const f of ['filters.js', 'overlay.js', 'panel.js']) vm.runInContext(readFileSync(join(PUBLIC, f), 'utf8'), page); // the page's own scripts, as its script tags load them
+  vm.runInContext(SCRIPT, page);
   for (let i = 0; location.href === '/' && !byId.get('count')?.textContent; i++) {
     if (i === 100) throw new Error('the page neither showed a board nor left for /login');
     await new Promise((r) => setTimeout(r, 20));
   }
-  return { location, sent, byId };
+  return { location, sent, byId, page };
 }
 
 test('a signed-out visitor on the public board is sent to the sign-in page, not left on a frozen board', async (t) => {
@@ -51,4 +55,29 @@ test('the local board page picks a person first, then loads the board as that pe
 test('when the desk refuses the page, the page says why instead of staying blank', async (t) => {
   const p = await runPage(t, createDeskServer(openStore(':memory:', { ...CONFIG, users: ['manager'] })));  // nobody to pick
   assert.match(p.byId.get('count').textContent, /no person/i);
+});
+
+const walk = (n, pred, out = []) => { if (n && typeof n === 'object') { if (pred(n)) out.push(n); for (const k of n.kids ?? []) walk(k, pred, out); } return out; };
+const textOf = (n) => (typeof n !== 'object' ? String(n) : (n.textContent || '') + (n.kids ?? []).map(textOf).join(''));
+
+test('the board filters with chips: turning a repo off hides its cards at once', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'One', repo: 'AC_ERP' }, 'owner');
+  store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'Two', repo: 'dev-desk' }, 'owner');
+  const p = await runPage(t, createDeskServer(store));
+  assert.match(p.byId.get('count').textContent, /of 2/);
+  const chip = walk(p.byId.get('filters'), (n) => n.dataset?.chip === 'repo:dev-desk')[0];
+  assert.ok(chip, 'no chip for repo dev-desk'); assert.match(textOf(chip), /dev-desk.*1/);
+  chip.onclick();
+  assert.match(p.byId.get('count').textContent, /of 1/);
+});
+
+test('clicking a card opens the side panel on that ticket', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'Open me', repo: 'AC_ERP' }, 'owner');
+  const p = await runPage(t, createDeskServer(store));
+  const card = walk(p.byId.get('board'), (n) => n.className === 'card' || /\bcard\b/.test(n.className ?? ''))[0];
+  await card.onclick(); await new Promise((r) => setTimeout(r, 50));
+  const panel = walk(p.page.document.body, (n) => /\bpanel\b/.test(n.className ?? ''))[0];
+  assert.match(panel.className, /open/); assert.match(textOf(panel), /Open me/);
 });

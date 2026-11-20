@@ -64,7 +64,7 @@
       let menu = null;
       pill.onclick = () => {
         if (menu && root.DeskOverlay.isOpen(menu)) { root.DeskOverlay.close(menu); return; }
-        const next = moves[ticket.status] ?? [];
+        const next = (typeof moves === 'function' ? moves() : moves)[ticket.status] ?? []; // the board's latest copy of the store's moves
         menu = el('div', { className: 'menu', dataset: { role: 'moves' } },
           ...(next.length ? next.map((to) => el('button', { textContent: LABEL[to] ?? to, onclick: async () => {
             root.DeskOverlay.forget(menu); menu.remove();
