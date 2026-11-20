@@ -189,3 +189,13 @@ test('a refusal says why in a few words, and the board can ask where a card may 
   assert.deepEqual([where.body.ready, where.body.building], [{ ok: false, reason: 'Needs repeat check', code: 'no_repeat_check' }, { ok: false, reason: 'Not a next step', code: 'bad_move' }]);
   assert.equal((await d.call('GET', '/api/tickets/T-0001/moves', undefined, 'stranger')).status, 403);
 });
+
+test('round 10: two clients writing asks from the same base over the API: the second is refused, the first edit stays', async (t) => {
+  const d = await desk(); t.after(d.close); const made = (await d.call('POST', '/api/tickets', ASK)).body;
+  const a = (n, o = {}) => ({ n, item: `Ask ${n}`, who: 'agent', state: 'next', note: '', ...o });
+  const base = (await d.call('PATCH', '/api/tickets/T-0001', { fields: { asks: [a(1), a(2)] }, asksBase: made.updatedAt })).body.updatedAt;
+  assert.equal((await d.call('PATCH', '/api/tickets/T-0001', { fields: { asks: [a(1, { state: 'done' }), a(2)] }, asksBase: base }, 'owner')).status, 200);
+  const late = await d.call('PATCH', '/api/tickets/T-0001', { fields: { asks: [a(1), a(2), a(3)] }, asksBase: base });
+  assert.deepEqual([late.status, late.body.error, late.body.reason], [409, 'stale_asks', 'Asks changed, reload']);
+  assert.equal((await d.call('GET', '/api/tickets/T-0001')).body.fields.asks[0].state, 'done');
+});

@@ -90,8 +90,10 @@ function checkAsks(asks) {
   const seen = new Set();
   for (const a of asks) {
     if (!plainObject(a) || Object.keys(a).some((k) => !ASK_KEYS.includes(k))) bad('rows are {n, item, who, state, note}');
-    if (!Number.isInteger(a.n) || a.n < 1 || seen.has(a.n)) bad('numbers must be whole, from 1, and not repeat'); seen.add(a.n);
+    if (!Number.isInteger(a.n) || a.n < 1 || a.n > 999 || seen.has(a.n)) bad('numbers must be whole, 1 to 999, and not repeat'); seen.add(a.n);
     if (typeof a.item !== 'string' || blank(a.item) || a.item.length > 200) bad('item must be some text, at most 200 characters');
+    // One plain line: no controls (newlines, escapes) and no invisible format marks (bidi overrides, zero-width).
+    for (const part of ['item', 'note']) if (typeof a[part] === 'string' && /[\p{Cc}\p{Cf}]/u.test(a[part])) bad(`${part} must be one plain line of text`);
     if (!['agent', 'owner'].includes(a.who)) bad('who is agent or owner');
     if (!['next', 'doing', 'stuck', 'done'].includes(a.state)) bad('state is next, doing, stuck or done');
     if (a.note != null && (typeof a.note !== 'string' || a.note.length > 200)) bad('note must be text, at most 200 characters');
@@ -112,9 +114,11 @@ function checkValues(input) {
   if (plainObject(input.fields) && input.fields.asks != null) checkAsks(input.fields.asks);
   if (input.fields != null && !plainObject(input.fields)) bad('fields', 'must be an object');
 }
-const PAUSE_KEYS = ['pauseFile', 'pauseRequested', 'lastPauseFile'];
+const PAUSE_KEYS = ['pauseFile', 'pauseRequested', 'lastPauseFile', 'pauseFiles'];
 const isPauseKey = (k) => PAUSE_KEYS.includes(k);
 const now = () => new Date().toISOString();
+// A ticket's updatedAt is its version (asksBase compares it), so each write moves it forward, even within one millisecond.
+const nextStamp = (prev) => { const t = now(); return t > String(prev ?? '') ? t : new Date(Date.parse(prev) + 1).toISOString(); };
 const words = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
 
 export function openStore(file, config) {
@@ -193,7 +197,8 @@ export function openStore(file, config) {
   const pausePath = (v) => joinPath(config.pauseDir ?? '', posix.basename(String(v)));
   function pauseFileOk(v) {
     if (!config.pauseDir) return false;
-    try { const st = lstatSync(pausePath(v)); return st.isFile() && !st.isSymbolicLink() && st.nlink === 1 && dirOf(realpathSync(pausePath(v))) === realpathSync(config.pauseDir); } catch { return false; }
+    try { const st = lstatSync(pausePath(v)); return st.isFile() && !st.isSymbolicLink() && st.nlink === 1 && st.size > 0 && // saved work has content
+       dirOf(realpathSync(pausePath(v))) === realpathSync(config.pauseDir); } catch { return false; }
   }
   function pauseFields(row, fields, who) {
     const out = { ...fields }; const key = keyOf(row.id); const paused = row.status === 'paused';
@@ -210,6 +215,8 @@ export function openStore(file, config) {
       if (!(config.agents ?? []).includes(who) && !config.owners.includes(who)) fail('owner_only', `only the manager or an owner sets a pause file, not ${who}`, 'Manager sets pause file');
       const m = typeof v === 'string' && v.length <= 200 && !/[\u0000-\u001f\u007f]/.test(v) ? /^data\/pause\/(T-\d+)-([A-Za-z0-9_-]{1,60})\.md$/.exec(v) : null;
       if (!m || m[1] !== key) fail('bad_value', `fields.pauseFile must be data/pause/${key}-<time>.md`, 'Not a pause file');
+      const before = JSON.parse(row.fields);
+      if (v === before.lastPauseFile || (before.pauseFiles ?? []).includes(v)) fail('bad_value', `${v} was used for an earlier pause; save the work to a new file`, 'Pause file used before');
       if (!pauseFileOk(v)) fail('bad_value', `${v} is not a saved pause file in the pause folder`, 'Pause file not found');
     }
     return out;
@@ -235,7 +242,7 @@ export function openStore(file, config) {
       if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
       if (!row.started_at) set.started_at = now();
     }
-    if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile || !pauseFileOk(t.fields.pauseFile))) // a second pause saves the work again
+    if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile || (t.fields.pauseFiles ?? []).includes(t.fields.pauseFile) || !pauseFileOk(t.fields.pauseFile))) // a second pause saves the work again
       fail('no_pause_file', `${t.key} has no pause file yet: the manager has the agent save its work first`);
     if (t.status === 'paused' && to === 'building' && !pauseFileOk(t.fields.pauseFile))
       fail('no_pause_file', `${t.key}'s pause file is gone or was replaced; save the work again before resuming`, 'Pause file missing');
@@ -261,11 +268,12 @@ export function openStore(file, config) {
     // so the next pause has to save the work again.
     const f = { ...t.fields }; let fieldsChanged = false;
     if (t.status === 'building' && 'pauseRequested' in f) { delete f.pauseRequested; fieldsChanged = true; }
-    if (t.status === 'paused' && 'pauseFile' in f) { f.lastPauseFile = f.pauseFile; delete f.pauseFile; fieldsChanged = true; }
+    if (t.status === 'paused' && 'pauseFile' in f) { // every file used stays on record, so none can be used twice
+      f.lastPauseFile = f.pauseFile; f.pauseFiles = [...(f.pauseFiles ?? []), f.pauseFile].slice(-50); delete f.pauseFile; fieldsChanged = true; }
     if (fieldsChanged) set.fields = JSON.stringify(f);
     const keys = Object.keys(set);
     db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
-      .run(...keys.map((k) => set[k]), now(), row.id);
+      .run(...keys.map((k) => set[k]), nextStamp(row.updated_at), row.id);
     if (!ACTIVE.includes(to)) db.prepare('DELETE FROM claims WHERE ticket_id=?').run(row.id);
     const after = shape(getRow(key)); const rule = (config.transitions ?? []).find((r) => r.from === t.status && r.to === to);
     const action = rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', prompt: fill(rule.prompt, after, config.pauseDir) } : null;
@@ -322,6 +330,9 @@ export function openStore(file, config) {
           for (const k of ['version', 'category', 'feature']) if (k in patch) changed[k] = unseen(patch[k]).trim();
         }
         if (patch.fields) {
+          // The asks list is written whole, so a write must start from the ticket as it is now (its updatedAt).
+          if ('asks' in patch.fields && patch.asksBase !== row.updated_at)
+            fail('stale_asks', `${keyOf(row.id)}'s asks changed since you loaded it; reload and make the change again`, 'Asks changed, reload');
           const merged = { ...JSON.parse(row.fields) }; const incoming = pauseFields(row, patch.fields, who);
           for (const [k, v] of Object.entries(incoming)) { if (v === null) delete merged[k]; else merged[k] = v; }
           if (SHOWN.includes(row.status)) { // the owner is looking at this proof: it cannot be taken off or blanked
@@ -331,7 +342,7 @@ export function openStore(file, config) {
           sets.push('fields=?'); vals.push(JSON.stringify(merged)); changed.fields = Object.keys(patch.fields);
         }
         if (!sets.length) return shape(row);
-        db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at=? WHERE id=?`).run(...vals, now(), row.id);
+        db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at=? WHERE id=?`).run(...vals, nextStamp(row.updated_at), row.id);
         log(row.id, who, 'updated', changed);
         return shape(getRow(key));
       });

@@ -153,7 +153,7 @@ test('round 9: while Paused the pause file stays, and a second pause needs a new
   s.update(t.key, { fields: { pauseFile: first } }, 'manager'); s.move(t.key, 'paused', 'manager');
   for (const v of [null, '', '  ']) assert.throws(() => s.update(t.key, { fields: { pauseFile: v } }, 'manager'), (e) => ['no_pause_file', 'bad_value'].includes(e.code), JSON.stringify(v));
   s.move(t.key, 'building', 'manager');
-  s.update(t.key, { fields: { pauseFile: first } }, 'manager');
+  assert.throws(() => s.update(t.key, { fields: { pauseFile: first } }, 'manager'), (e) => e.code === 'bad_value' && e.reason === 'Pause file used before');
   assert.throws(() => s.move(t.key, 'paused', 'manager'), refusal('no_pause_file', 'Pause file not saved'));
 });
 
@@ -204,4 +204,18 @@ test('round 9 review: opening the store waits for another writer too', async () 
   let r = 'opened'; try { openStore(file, CONFIG); } catch (e) { r = e.message; }
   await new Promise((done) => other.on('exit', done));
   assert.equal(r, 'opened');
+});
+
+test('round 10: a pause file used before is never accepted again, and an empty one is not saved work', () => {
+  const s = fresh(); const t = building(s); const one = pf(t.key, 'r1'); const two = pf(t.key, 'r2');
+  s.update(t.key, { fields: { pauseFile: one } }, 'manager'); s.move(t.key, 'paused', 'manager'); s.move(t.key, 'building', 'manager');
+  s.update(t.key, { fields: { pauseFile: two } }, 'manager'); s.move(t.key, 'paused', 'manager'); s.move(t.key, 'building', 'manager');
+  assert.throws(() => s.update(t.key, { fields: { pauseFile: one } }, 'manager'), (e) => e.code === 'bad_value' && e.reason === 'Pause file used before');
+  assert.deepEqual(s.get(t.key).fields.pauseFiles, [one, two]);
+  assert.throws(() => s.update(t.key, { fields: { pauseFiles: [] } }, 'owner'), (e) => e.reason === 'Set by the desk');
+  writeFileSync(join(PAUSE_DIR, `${t.key}-empty.md`), '');
+  assert.throws(() => s.update(t.key, { fields: { pauseFile: `data/pause/${t.key}-empty.md` } }, 'manager'), (e) => e.reason === 'Pause file not found');
+  const three = pf(t.key, 'r3'); s.update(t.key, { fields: { pauseFile: three } }, 'manager'); s.move(t.key, 'paused', 'manager');
+  writeFileSync(join(PAUSE_DIR, `${t.key}-r3.md`), '');                              // emptied after it was linked
+  assert.throws(() => s.move(t.key, 'building', 'manager'), (e) => e.code === 'no_pause_file');
 });

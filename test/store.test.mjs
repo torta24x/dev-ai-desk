@@ -280,11 +280,29 @@ test('round 7: a version, category or feature name is at most 120 characters', (
 test('sub-asks on a ticket: numbered, short, with who and state, at most 30', () => {
   const s = fresh(); const t = s.createTicket(ask(), 'manager');
   const a = (n, o = {}) => ({ n, item: `Ask ${n}`, who: 'agent', state: 'next', note: '', ...o });
-  const ok = s.update(t.key, { fields: { asks: [a(1), a(2, { who: 'owner', state: 'stuck', note: 'needs a sample' })] } }, 'manager');
+  const base = () => s.get(t.key).updatedAt;
+  const ok = s.update(t.key, { fields: { asks: [a(1), a(2, { who: 'owner', state: 'stuck', note: 'needs a sample' })] }, asksBase: base() }, 'manager');
   assert.equal(ok.fields.asks.length, 2);
   for (const bad of [[a(0)], [a(1.5)], [a(1), a(1)], [a(1, { item: '​' })], [a(1, { item: 'x'.repeat(201) })], [a(1, { who: 'manager' })],
     [a(1, { state: 'later' })], [a(1, { note: 'y'.repeat(201) })], [a(1, { note: 7 })], Array.from({ length: 31 }, (_, i) => a(i + 1)), 'asks', [null], [a(1, { extra: 1 })]])
-    assert.throws(() => s.update(t.key, { fields: { asks: bad } }, 'manager'), code('bad_value'), JSON.stringify(bad).slice(0, 60));
+    assert.throws(() => s.update(t.key, { fields: { asks: bad }, asksBase: base() }, 'manager'), code('bad_value'), JSON.stringify(bad).slice(0, 60));
   assert.throws(() => s.createTicket(ask({ fields: { asks: [a(0)] } }), 'manager'), code('bad_value'));
-  assert.equal(s.update(t.key, { fields: { asks: null } }, 'manager').fields.asks, undefined);
+  assert.equal(s.update(t.key, { fields: { asks: null }, asksBase: base() }, 'manager').fields.asks, undefined);
+});
+
+test('round 10: ask text has no control, bidi or invisible format characters, and n is at most 999', () => {
+  const s = fresh(); const t = s.createTicket(ask(), 'manager');
+  const a = (o) => ({ n: 1, item: 'Ask', who: 'agent', state: 'next', note: '', ...o });
+  for (const o of [{ item: 'a\u0000b' }, { item: 'a\u001b[31mb' }, { item: 'a\nb' }, { item: 'abc‮def' }, { note: 'x⁦y' }, { note: 'x​y' }, { n: 1000 }, { n: 1e21 }])
+    assert.throws(() => s.update(t.key, { fields: { asks: [a(o)] }, asksBase: s.get(t.key).updatedAt }, 'manager'), code('bad_value'), JSON.stringify(o));
+});
+
+test('round 10: an asks write must name the version it started from, so two writers never lose an edit', () => {
+  const s = fresh(); const t = s.createTicket(ask(), 'manager');
+  const a = (n, o = {}) => ({ n, item: `Ask ${n}`, who: 'agent', state: 'next', note: '', ...o });
+  const base = s.update(t.key, { fields: { asks: [a(1), a(2)] }, asksBase: t.updatedAt }, 'manager').updatedAt;
+  assert.throws(() => s.update(t.key, { fields: { asks: [a(1)] } }, 'manager'), (e) => e.code === 'stale_asks');
+  s.update(t.key, { fields: { asks: [a(1, { state: 'done' }), a(2)] }, asksBase: base }, 'owner');
+  assert.throws(() => s.update(t.key, { fields: { asks: [a(1), a(2), a(3)] }, asksBase: base }, 'manager'), (e) => e.code === 'stale_asks' && e.reason === 'Asks changed, reload');
+  assert.equal(s.get(t.key).fields.asks[0].state, 'done');
 });
