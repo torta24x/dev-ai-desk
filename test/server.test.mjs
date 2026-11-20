@@ -74,7 +74,7 @@ import { openAccounts } from '../src/accounts.mjs';
 
 test('accounts are added and switched from the board by an owner only, and no token is ever sent out', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'desk-api-acc-'));
-  const accounts = openAccounts({ slotsDir: join(dir, 'slots'), liveFile: join(dir, 'live.json'), liveAccountFile: join(dir, 'claude.json'),
+  const accounts = openAccounts({ slotsDir: join(dir, 'slots'), liveFile: join(dir, 'live.json'), profileUrl: 'http://127.0.0.1:9/never-used',
     loginCommand: ['sh', join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-login.sh')] });
   const server = createDeskServer(openStore(':memory:', CONFIG), { accounts });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -121,7 +121,7 @@ const raw = (port, method, path, headers = {}) => new Promise((resolve, reject) 
 
 test('a page on another site cannot act through the local listener, even with a trusted name', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'desk-api-host-'));
-  const accounts = openAccounts({ slotsDir: join(dir, 'slots'), liveFile: join(dir, 'live.json'), liveAccountFile: join(dir, 'claude.json'), loginCommand: ['true'] });
+  const accounts = openAccounts({ slotsDir: join(dir, 'slots'), liveFile: join(dir, 'live.json'), profileUrl: 'http://127.0.0.1:9/never-used', loginCommand: ['true'] });
   const server = createDeskServer(openStore(':memory:', CONFIG), { accounts });
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
   const port = server.address().port;

@@ -147,7 +147,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Sign-in files live in the Claude folder of the user running this server; the command comes from config.
   const home = process.env.HOME;
   const accounts = config.loginCommand && openAccounts({ slotsDir: join(home, '.claude-accounts'),
-    liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand });
+    liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' });
   const activityDir = config.activityDir ?? join(home, '.claude', 'projects');
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   if (config.public) {

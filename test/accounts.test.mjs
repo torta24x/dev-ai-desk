@@ -2,7 +2,7 @@
 // by a stand-in script that behaves the same way: prints a link, waits for a code, writes the sign-in files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync, symlinkSync, lstatSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -18,11 +18,17 @@ const profile = createServer((req, res) => {
   const tok = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? ''; asked.push(tok);
   if (req.url !== '/api/oauth/profile') { res.writeHead(404); return res.end(); }
   if (tok.startsWith('tok-slow')) return;
+  if (tok.startsWith('tok-redirect')) { res.writeHead(302, { location: `http://127.0.0.1:${elsewhere.address().port}/steal` }); return res.end(); }
+  if (tok.startsWith('tok-weird')) { res.writeHead(200); return res.end(JSON.stringify({ account: { uuid: ['u'], email: { a: 1 } } })); }
+  const uu = /-u([a-z0-9]+)$/.exec(tok)?.[1]; // tok-<name>-u<uuid>: same email, another account id
   if (tok.startsWith('tok-down')) { res.writeHead(500); return res.end('{}'); }
   const who = /^tok-([a-z0-9]+)/.exec(tok)?.[1]; if (!who) { res.writeHead(401); return res.end('{}'); }
   res.writeHead(200, { 'content-type': 'application/json' });
-  res.end(JSON.stringify({ account: { uuid: `uuid-${who}`, email: `${who}@example.com` }, organization: { uuid: 'org-1' } }));
+  res.end(JSON.stringify({ account: { uuid: uu ? `uuid-${uu}` : `uuid-${who}`, email: `${who}@example.com` }, organization: { uuid: 'org-1' } }));
 });
+const stolen = []; // what a second host would see if a redirect were followed
+const elsewhere = createServer((req, res) => { stolen.push(req.headers.authorization ?? 'none'); res.end(JSON.stringify({ account: { uuid: 'uuid-b', email: 'b@example.com' } })); });
+await new Promise((r) => elsewhere.listen(0, '127.0.0.1', r)); elsewhere.unref();
 await new Promise((r) => profile.listen(0, '127.0.0.1', r)); profile.unref();
 const PROFILE_URL = `http://127.0.0.1:${profile.address().port}/api/oauth/profile`;
 function fresh() {
@@ -31,7 +37,7 @@ function fresh() {
   return { live, slots: join(dir, 'slots'),
     acc: openAccounts({ slotsDir: join(dir, 'slots'), liveFile: live, loginCommand: ['sh', STUB], profileUrl: PROFILE_URL, profileTimeoutMs: 300 }) };
 }
-const cred = (t, extra = {}) => JSON.stringify({ claudeAiOauth: { accessToken: t, refreshToken: `ref-${t}`, ...extra } });
+const cred = (t, extra = {}) => JSON.stringify({ claudeAiOauth: { accessToken: t, refreshToken: `ref-${t}`, expiresAt: Date.now() + 3_600_000, ...extra } });
 const files = (slots) => readdirSync(slots).filter((f) => f.includes('.json'));
 const everywhere = (slots, live) => files(slots).map((f) => readJson(join(slots, f))?.claudeAiOauth?.accessToken).concat(readJson(live)?.claudeAiOauth?.accessToken);
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
@@ -180,15 +186,16 @@ test('two switches at once run one after the other, so no slot takes another acc
   assert.deepEqual([token(join(slots, 'x.json')), token(join(slots, 'a.json')), token(join(slots, 'b.json')), token(live)], ['tok-x-refreshed', 'tok-a', 'tok-b', 'tok-b']);
 });
 
-test('a slot saved without account ids still gets its refreshed tokens back, and learns its ids', async () => {
+test('a slot saved without account ids is never guessed: refreshed tokens it does not hold go to a labelled kept slot', async () => {
   const { acc, live, slots } = fresh();
   await add(acc, 'work'); await add(acc, 'home');
   writeFileSync(join(slots, 'work.meta'), JSON.stringify({ email: 'w***@example.com' }));   // saved by the cc-account command: no ids
   await acc.use('work'); writeFileSync(live, cred('tok-work-refreshed'));
   await acc.use('home');
-  assert.equal(token(join(slots, 'work.json')), 'tok-work-refreshed');
-  assert.equal(files(slots).filter((f) => f.startsWith('before-desk-')).length, 0);
-  assert.ok(JSON.parse(readFileSync(join(slots, 'work.meta'), 'utf8')).ids.length > 0);
+  assert.equal(token(join(slots, 'work.json')), 'tok-work');
+  const kept = acc.list().filter((x) => x.name.startsWith('before-desk-'));
+  assert.deepEqual(kept.map((x) => x.email), ['w***@example.com']);
+  assert.equal(token(join(slots, `${kept[0].name}.json`)), 'tok-work-refreshed');
 });
 
 test('when a kept slot and a named one share an account, the named one gets the fresh tokens', async () => {
@@ -198,4 +205,69 @@ test('when a kept slot and a named one share an account, the named one gets the 
   await add(acc, 'zed'); await acc.use('zed');
   writeFileSync(live, cred('tok-zed-refreshed')); await acc.use('home');
   assert.equal(token(join(slots, 'zed.json')), 'tok-zed-refreshed');
+});
+
+test('round 7 B1: signing in again over a saved account keeps its old tokens', async () => {
+  const { acc, slots, live } = fresh(); await add(acc, 'a'); await add(acc, 'b');
+  process.env.STUB_WHO = 'b'; const { id } = await acc.startLogin('b');
+  writeFileSync(join(slots, 'b.json'), cred('tok-b-only'));                         // the only copy of these tokens
+  await acc.finishLogin(id, 'good-code');
+  assert.equal(token(join(slots, 'b.json')), 'tok-b');
+  assert.ok(everywhere(slots, live).includes('tok-b-only'), 'old tokens of b lost');
+});
+
+test('round 7 B2: a hand sign-in to an account with no slot is never filed into a slot saved without ids', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b');
+  writeFileSync(join(slots, 'a.meta'), JSON.stringify({ email: 'a***@example.com' }));    // saved by cc-account: no ids
+  await acc.use('a'); writeFileSync(live, cred('tok-c-hand'));
+  await acc.use('b');
+  assert.equal(token(join(slots, 'a.json')), 'tok-a');
+  await acc.use('a'); assert.equal(token(live), 'tok-a');
+  assert.ok(acc.list().some((x) => x.name.startsWith('before-desk-') && x.email === 'c***@example.com'));
+});
+
+test('round 7 B3: a redirect from the profile endpoint is refused and the token never reaches a second host', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b'); await acc.use('a');
+  writeFileSync(live, cred('tok-redirect-1')); stolen.length = 0;
+  await assert.rejects(acc.use('b'), code('profile_unavailable'));
+  assert.deepEqual([stolen, token(live)], [[], 'tok-redirect-1']);
+});
+
+test('round 7: an expiry that is not a number, or an odd profile answer, refuses without sending or crashing', async () => {
+  for (const [tok, extra] of [['tok-a-s', { expiresAt: String(Date.now() + 3_600_000) }], ['tok-a-n', { expiresAt: null }], ['tok-a-x', { expiresAt: undefined }], ['tok-weird-1', {}]]) {
+    const { acc, live } = fresh(); await add(acc, 'a'); await add(acc, 'b'); await acc.use('a');
+    writeFileSync(live, cred(tok, extra)); asked.length = 0;
+    await assert.rejects(acc.use('b'), code('profile_unavailable'), tok);
+    if (!tok.startsWith('tok-weird')) assert.deepEqual(asked, [], tok);
+  }
+});
+
+test('round 7: the same email under another account id is another account', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b'); await acc.use('a');
+  await acc.use('b'); await acc.use('a'); await acc.use('b');                      // b's slot has learnt b's account id
+  writeFileSync(live, cred('tok-b-uzzz'));                                         // b's email, a different account id
+  await acc.use('a');
+  assert.equal(token(join(slots, 'b.json')), 'tok-b');
+  assert.ok(acc.list().some((x) => x.name.startsWith('before-desk-')));
+});
+
+test('round 7: a sign-in and a switch never interleave', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b'); await acc.use('a');
+  writeFileSync(live, cred('tok-a-r1'));
+  process.env.STUB_WHO = 'b'; const { id } = await acc.startLogin('b');
+  await Promise.all([acc.use('b'), acc.finishLogin(id, 'good-code')]);
+  const ids = JSON.parse(readFileSync(join(slots, 'b.meta'), 'utf8')).ids; const aIds = JSON.parse(readFileSync(join(slots, 'a.meta'), 'utf8')).ids;
+  assert.ok(!ids.some((i) => aIds.includes(i)), 'b picked up a\'s ids');
+});
+
+test('round 7: a live sign-in file that is a link stays a link, and the file it points to is updated', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b');
+  const real = live + '.real'; writeFileSync(real, readFileSync(join(slots, 'a.json'))); symlinkSync(real, live);
+  await acc.use('b');
+  assert.equal(lstatSync(live).isSymbolicLink(), true);
+  assert.deepEqual([token(real), token(join(slots, 'a.json'))], ['tok-b', 'tok-a']);
+});
+
+test('round 7: openAccounts needs a profile URL, so a test can never reach the real one by mistake', () => {
+  assert.throws(() => openAccounts({ slotsDir: mkdtempSync(join(tmpdir(), 'desk-acc-')), liveFile: '/nonexistent/x', loginCommand: ['true'] }), /profileUrl/);
 });

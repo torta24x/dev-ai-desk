@@ -3,7 +3,7 @@
 // Same folder layout as the `cc-account` shell command, so either can be used.
 // Tokens are written to files readable by this user only and are never returned by any function here.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, rmSync, chmodSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, rmSync, chmodSync, copyFileSync, lstatSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -14,17 +14,27 @@ const NAME = /^[A-Za-z0-9_-]{1,40}$/;
 const LINK = /https:\/\/[^\s\x07\x1b]+/;
 const maskEmail = (e) => (e && e.includes('@') ? `${e[0]}***@${e.split('@')[1]}` : null);
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
-// Which Claude account a .claude.json is signed in as: hashes of its account id and of its email, so either
-// one matches and no address is kept in clear. [] when it does not say.
+// An account is known by hashes of its account id (u:) and of its email (e:), so no address is kept in clear.
 const hash = (s) => createHash('sha256').update(s).digest('hex');
-const accountIds = (file) => { const a = readJson(file)?.oauthAccount ?? {};
-  return [a.accountUuid && hash('uuid:' + a.accountUuid), a.emailAddress && hash('email:' + String(a.emailAddress).toLowerCase())].filter(Boolean); };
+const idsFor = (uuid, email) => [typeof uuid === 'string' && uuid && 'u:' + hash('uuid:' + uuid), typeof email === 'string' && email && 'e:' + hash('email:' + email.toLowerCase())].filter(Boolean);
+const accountIds = (file) => { const a = readJson(file)?.oauthAccount ?? {}; return idsFor(a.accountUuid, a.emailAddress); };
+// Two id lists name the same account when their account ids match; the email decides only when one side has no
+// account id (the same email can belong to two accounts). Ids saved before the prefixes match either way.
+const bare = (i) => i.replace(/^[ue]:/, '');
+function sameAccount(a, b) {
+  const ua = a.filter((i) => i.startsWith('u:')); const ub = b.filter((i) => i.startsWith('u:'));
+  if (ua.length && ub.length) return ua.some((i) => ub.includes(i));
+  const old = (x) => x.filter((i) => !/^[ue]:/.test(i));
+  if (old(a).some((i) => b.map(bare).includes(i)) || old(b).some((i) => a.map(bare).includes(i))) return true;
+  const ea = a.filter((i) => i.startsWith('e:')); return ea.some((i) => b.includes(i));
+}
 const hasTokens = (file) => Boolean(readJson(file)?.claudeAiOauth?.accessToken);
 
 // profileUrl: Anthropic's profile endpoint, the one Claude Code itself asks. It says which account an access
 // token belongs to, so the desk never has to guess whose sign-in is live.
 export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs = 20_000, finishTimeoutMs = 90_000, pendingTtlMs = 15 * 60_000,
-  profileUrl = 'https://api.anthropic.com/api/oauth/profile', profileTimeoutMs = 10_000 }) {
+  profileUrl, profileTimeoutMs = 10_000 }) {
+  if (!profileUrl) throw new Error('openAccounts needs profileUrl: the server passes Anthropic\'s; tests pass a stub on 127.0.0.1');
   mkdirSync(slotsDir, { recursive: true, mode: 0o700 });
   const pending = new Map(); // sign-ins waiting for their code
   const slot = (name) => join(slotsDir, `${name}.json`);
@@ -67,30 +77,39 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   // never logged or refreshed: an expired one is refused, so its tokens never rotate behind anyone's back.
   async function whoIsLive() {
     const o = readJson(liveFile)?.claudeAiOauth;
-    if (typeof o.expiresAt === 'number' && o.expiresAt <= Date.now()) unavailable('the live sign-in has expired; open Claude once so it signs in again, then switch');
+    // An expiry that is not a plain future time counts as expired: the token is not sent.
+    if (!(typeof o.expiresAt === 'number' && Number.isFinite(o.expiresAt) && o.expiresAt > Date.now())) unavailable('the live sign-in has expired or has no expiry; open Claude once so it signs in again, then switch');
     let res; try {
       res = await fetch(profileUrl, { headers: { Authorization: `Bearer ${o.accessToken}`, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
-        signal: AbortSignal.timeout(profileTimeoutMs) });
-    } catch (e) { unavailable(e?.name === 'TimeoutError' ? 'Anthropic did not answer in time' : `Anthropic could not be reached (${e?.cause?.code ?? e?.name ?? 'error'})`); }
+        redirect: 'error', signal: AbortSignal.timeout(profileTimeoutMs) }); // a redirect is refused, so the token never reaches another host
+    } catch (e) { unavailable(e?.name === 'TimeoutError' ? 'Anthropic did not answer in time' : `Anthropic could not be reached or redirected (${e?.cause?.code ?? e?.name ?? 'error'})`); }
     if (!res.ok) unavailable(`Anthropic answered ${res.status}`);
     const a = (await res.json().catch(() => null))?.account;
-    const ids = [a?.uuid && hash('uuid:' + a.uuid), a?.email && hash('email:' + String(a.email).toLowerCase())].filter(Boolean);
+    if (!a || (a.uuid != null && typeof a.uuid !== 'string') || (a.email != null && typeof a.email !== 'string')) unavailable('the answer named no account');
+    const ids = idsFor(a.uuid, a.email);
     if (!ids.length) unavailable('the answer named no account');
     return { ids, email: a.email ?? null };
   }
   // Where the live sign-in belongs: a slot of the same account (the current one first, then named slots, then kept
-  // before-desk ones); else, for slots saved without ids (by cc-account), the one already holding these tokens,
-  // or the current one. Never a guess between two accounts the desk can tell apart.
+  // before-desk ones); else a slot saved without ids (by cc-account) that holds these very tokens. Never a guess:
+  // an account with no slot gets a new before-desk slot.
   function homeOf(who) {
     const names = slotNames().sort((a, b) => a.startsWith('before-desk-') - b.startsWith('before-desk-') || a.localeCompare(b));
-    const cur = current(); const same = (n) => idsOf(n).some((i) => who.ids.includes(i));
+    const cur = current(); const same = (n) => sameAccount(idsOf(n), who.ids);
     if (cur && existsSync(slot(cur)) && same(cur)) return cur;
     const byIds = names.find(same); if (byIds) return byIds;
     const live = tokenHash(liveFile);
-    const byTokens = names.find((n) => !idsOf(n).length && (readJson(meta(n))?.token === live || tokenHash(slot(n)) === live)); if (byTokens) return byTokens;
-    return cur && existsSync(slot(cur)) && !idsOf(cur).length ? cur : null;
+    return names.find((n) => !idsOf(n).length && (readJson(meta(n))?.token === live || tokenHash(slot(n)) === live)) ?? null;
   }
+  // Switches and finished sign-ins run one after the other: each reads and rewrites slots and their ids.
   let queue = Promise.resolve();
+  const inTurn = (fn) => { const run = queue.then(fn); queue = run.catch(() => {}); return run; };
+  // Where the live sign-in is written: through a link to the file it points to, so the link stays.
+  const liveTarget = () => {
+    let st; try { st = lstatSync(liveFile); } catch { return liveFile; }
+    if (!st.isSymbolicLink()) return liveFile;
+    try { return realpathSync(liveFile); } catch { fail('bad_live', 'the live sign-in file is a link to nothing; fix or remove it, then switch'); }
+  };
   const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
 
   return {
@@ -126,10 +145,13 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         while (!hasTokens(cred) && p.exited === null && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
         if (!hasTokens(cred)) await new Promise((r) => setTimeout(r, 150)); // let a just-exited command flush its file
         if (!hasTokens(cred)) fail('login_failed', 'sign-in did not complete; check the code and start again');
-        putSecret(cred, slot(p.name));
-        const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
-        writeFileSync(meta(p.name), JSON.stringify({ ids: accountIds(join(p.dir, '.claude.json')), token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }), { mode: 0o600 });
-        return summary(p.name);
+        return await inTurn(() => {
+          if (existsSync(slot(p.name)) && tokenHash(slot(p.name)) !== tokenHash(cred)) keepHistory(p.name); // signing in again keeps the old copy
+          putSecret(cred, slot(p.name));
+          const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
+          writeFileSync(meta(p.name), JSON.stringify({ ids: accountIds(join(p.dir, '.claude.json')), token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }), { mode: 0o600 });
+          return summary(p.name);
+        });
       } finally { drop(id); }
     },
 
@@ -139,7 +161,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     // The live sign-in is first filed under the account the profile says it belongs to (a new before-desk slot
     // when the desk never saved that account). If that cannot be known, nothing changes.
     // Switches run one after the other: each reads the live sign-in and rewrites slots across an await.
-    use(name) { const run = queue.then(() => switchTo(name)); queue = run.catch(() => {}); return run; },
+    use: (name) => inTurn(() => switchTo(name)),
   };
   async function switchTo(name) {
       check(name); if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
@@ -161,7 +183,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
           const home = `before-desk-${when()}`; setMeta(home, { ids: [], email: null, plan: null, addedAt: new Date().toISOString() }); putSecret(liveFile, slot(home));
         }
       }
-      mkdirSync(dirname(liveFile), { recursive: true }); putSecret(slot(name), liveFile);
+      const target = liveTarget(); mkdirSync(dirname(target), { recursive: true }); putSecret(slot(name), target);
       writeFileSync(currentFile, name + '\n');
       return summary(name);
   }
