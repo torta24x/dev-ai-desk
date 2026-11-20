@@ -71,10 +71,12 @@ export function withTransitions(config, defaults = []) {
   return { ...config, transitions: [...merged.values()] };
 }
 // {pauseFile} is the ticket's pause file, or the last one once it has resumed; {pauseLine} is a sentence naming it, or nothing.
-const fill = (template, t) => {
-  const file = t.fields.pauseFile ?? t.fields.lastPauseFile ?? '';
-  return String(template ?? '').replace(/\{(key|name|prompt|branch|agent|model|pauseFile|pauseLine)\}/g, (_, k) =>
-    String(k === 'pauseFile' ? file : k === 'pauseLine' ? (file ? ` Read the pause file ${file} first.` : '') : t[k] ?? ''));
+// Prompts name the pause file by its full path in the board's pause folder, so an agent in any folder finds it.
+const fill = (template, t, pauseDir) => {
+  const name = t.fields.pauseFile ?? t.fields.lastPauseFile ?? '';
+  const file = name && pauseDir ? joinPath(pauseDir, posix.basename(name)) : name;
+  return String(template ?? '').replace(/\{(key|name|prompt|branch|agent|model|pauseFile|pauseLine|pauseDir)\}/g, (_, k) =>
+    String(k === 'pauseFile' ? file : k === 'pauseLine' ? (file ? ` Read the pause file ${file} first.` : '') : k === 'pauseDir' ? pauseDir ?? 'data/pause' : t[k] ?? ''));
 };
 // Shapes a ticket's values must have; anything else is refused before it reaches the database.
 const OWNER_ONLY = { core: ['finalBranch'], fields: ['pr'] }; // owner decision 2026-11-19
@@ -110,14 +112,15 @@ function checkValues(input) {
   if (plainObject(input.fields) && input.fields.asks != null) checkAsks(input.fields.asks);
   if (input.fields != null && !plainObject(input.fields)) bad('fields', 'must be an object');
 }
-const isPauseKey = (k) => /^(pause|lastPause)/.test(k);
+const PAUSE_KEYS = ['pauseFile', 'pauseRequested', 'lastPauseFile'];
+const isPauseKey = (k) => PAUSE_KEYS.includes(k);
 const now = () => new Date().toISOString();
 const words = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
 
 export function openStore(file, config) {
-  const db = new DatabaseSync(file);
+  const db = new DatabaseSync(file, { timeout: 5000 }); // waits for another writer, from the first statement on
   db.exec(`
-    PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;
+    PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS levels (
       id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('version','category','feature')),
       name TEXT NOT NULL, parent_id INTEGER REFERENCES levels(id), UNIQUE (kind, name, parent_id));
@@ -186,20 +189,28 @@ export function openStore(file, config) {
   // the user list) or an owner sets it, to this ticket's saved file data/pause/<key>-<time>.md, which must exist in the
   // pause folder as a plain file; while Paused it cannot be removed. pauseRequested: anyone on the list asks; the desk
   // records who and when. lastPauseFile and any other pause field: set by the desk only.
+  // A linked pause file must still be there, a plain file of its own in the pause folder, whenever it is used.
+  const pausePath = (v) => joinPath(config.pauseDir ?? '', posix.basename(String(v)));
+  function pauseFileOk(v) {
+    if (!config.pauseDir) return false;
+    try { const st = lstatSync(pausePath(v)); return st.isFile() && !st.isSymbolicLink() && st.nlink === 1 && dirOf(realpathSync(pausePath(v))) === realpathSync(config.pauseDir); } catch { return false; }
+  }
   function pauseFields(row, fields, who) {
     const out = { ...fields }; const key = keyOf(row.id); const paused = row.status === 'paused';
     for (const k of Object.keys(out).filter(isPauseKey)) {
-      if (k === 'pauseRequested') { out[k] = out[k] === null ? null : { by: who, at: now() }; continue; }
+      if (k === 'pauseRequested') {
+        const v = out[k]; if (v === null || v === false) { out[k] = null; continue; }
+        if (v !== true && !plainObject(v)) fail('bad_value', 'fields.pauseRequested is true, or null to withdraw it');
+        if (row.status !== 'building') fail('bad_value', `${key} is not building, so there is nothing to pause`, 'Only while building');
+        out[k] = { by: who, at: now() }; continue;
+      }
       if (k !== 'pauseFile') fail('bad_value', `fields.${k} is set by the desk`, 'Set by the desk');
       const v = out[k];
       if (v === null || (typeof v === 'string' && blank(v))) { if (paused) fail('no_pause_file', `${key} is paused; its pause file stays until it resumes`, 'Pause file required'); out[k] = null; continue; }
       if (!(config.agents ?? []).includes(who) && !config.owners.includes(who)) fail('owner_only', `only the manager or an owner sets a pause file, not ${who}`, 'Manager sets pause file');
       const m = typeof v === 'string' && v.length <= 200 && !/[\u0000-\u001f\u007f]/.test(v) ? /^data\/pause\/(T-\d+)-([A-Za-z0-9_-]{1,60})\.md$/.exec(v) : null;
       if (!m || m[1] !== key) fail('bad_value', `fields.pauseFile must be data/pause/${key}-<time>.md`, 'Not a pause file');
-      if (!config.pauseDir) fail('bad_value', 'this desk has no pause folder', 'Not a pause file');
-      const file = joinPath(config.pauseDir, `${m[1]}-${m[2]}.md`); let ok = false;
-      try { ok = !lstatSync(file).isSymbolicLink() && lstatSync(file).isFile() && dirOf(realpathSync(file)) === realpathSync(config.pauseDir); } catch {}
-      if (!ok) fail('bad_value', `${v} is not a saved pause file in the pause folder`, 'Pause file not found');
+      if (!pauseFileOk(v)) fail('bad_value', `${v} is not a saved pause file in the pause folder`, 'Pause file not found');
     }
     return out;
   }
@@ -224,8 +235,10 @@ export function openStore(file, config) {
       if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
       if (!row.started_at) set.started_at = now();
     }
-    if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile)) // a second pause saves the work again
+    if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile || !pauseFileOk(t.fields.pauseFile))) // a second pause saves the work again
       fail('no_pause_file', `${t.key} has no pause file yet: the manager has the agent save its work first`);
+    if (t.status === 'paused' && to === 'building' && !pauseFileOk(t.fields.pauseFile))
+      fail('no_pause_file', `${t.key}'s pause file is gone or was replaced; save the work again before resuming`, 'Pause file missing');
     if (to === 'waiting_owner') {
       const missing = PROOF.filter((k) => !present(t.fields[k]));
       if (missing.length) fail('no_proof', `${t.key} needs ${missing.map((k) => 'fields.' + k).join(', ')} before it waits on the owner`);
@@ -255,7 +268,7 @@ export function openStore(file, config) {
       .run(...keys.map((k) => set[k]), now(), row.id);
     if (!ACTIVE.includes(to)) db.prepare('DELETE FROM claims WHERE ticket_id=?').run(row.id);
     const after = shape(getRow(key)); const rule = (config.transitions ?? []).find((r) => r.from === t.status && r.to === to);
-    const action = rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', prompt: fill(rule.prompt, after) } : null;
+    const action = rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', prompt: fill(rule.prompt, after, config.pauseDir) } : null;
     log(row.id, who, 'moved', { from: t.status, to, ...(action ? { action: action.label, prompt: action.prompt } : {}), ...(extra.note ? { note: extra.note } : {}) });
     return { ...after, action };
   }

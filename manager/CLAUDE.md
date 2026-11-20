@@ -32,8 +32,8 @@ For each ticket in Building or Testing, review:
 
 ## Pause and resume
 
-- Pause: have the agent save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to `data/pause/<key>-<time>.md`, `desk set T-n '{"fields": {"pauseFile": "data/pause/<key>-<time>.md"}}'`, then `desk move T-n paused` and stop the agent. Nothing is deleted. A drag to Paused on the board only sets `fields.pauseRequested`; carry it out the same way.
-- Resume: `desk move T-n building` and restart the SAME agent with the pause file injected into its prompt (the move returns the prompt).
+- Pause: have the agent save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to the board's pause folder, `~/code/my-ops/dev-desk/data/pause/<key>-<time>.md`, and stop the agent as soon as it has saved. Then `desk set T-n '{"fields": {"pauseFile": "data/pause/<key>-<time>.md"}}'` and `desk move T-n paused`. Nothing is deleted. A drag to Paused on the board only sets `fields.pauseRequested`; carry it out the same way.
+- Resume: `desk move T-n building` (`at_capacity` means wait, as in Assigning) and restart the SAME agent with the prompt the move returns; it names the pause file by its full path.
 
 ## Proof, then the owner
 

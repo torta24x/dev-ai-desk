@@ -69,7 +69,9 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
       rmSync(join(slotsDir, f), { force: true }); copies.set(t, copies.get(t) - 1);
     }
   };
-  const tokenHash = (file) => { const t = readJson(file)?.claudeAiOauth?.accessToken; return t ? hash('token:' + t) : null; };
+  const hashOfText = (text) => { let t; try { t = JSON.parse(String(text))?.claudeAiOauth?.accessToken; } catch {} return t ? hash('token:' + t) : null; };
+  const tokenHash = (file) => { try { return hashOfText(readFileSync(file)); } catch { return null; } };
+  const putBytes = (bytes, to) => { const tmp = join(dirname(to), `.tmp-${randomUUID()}`); writeFileSync(tmp, bytes, { mode: 0o600 }); chmodSync(tmp, 0o600); renameSync(tmp, to); };
   const idsOf = (name) => readJson(meta(name))?.ids ?? [];
   // Small owner-only files (metas, .current) are written to a 0600 temp file and renamed over: never in place,
   // never through a link, never readable by others for a moment.
@@ -202,12 +204,14 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         if (hasTokens(liveFile)) {
           const asked = tokenHash(liveFile); const who = await whoIsLive(); // may refuse; nothing has been changed yet
           if (liveTarget() !== target) badLive('changed while Anthropic was asked; switch again'); // a running Claude replaced it meanwhile
-          if (tokenHash(liveFile) !== asked) unavailable('the live sign-in changed while Anthropic was asked; switch again'); // the answer is about other tokens
+          // Read the live file once: the copy that is checked is the copy that is filed, whatever writes the file next.
+          const liveBytes = readFileSync(liveFile); const liveHash = hashOfText(liveBytes);
+          if (liveHash !== asked) unavailable('the live sign-in changed while Anthropic was asked; switch again'); // the answer is about other tokens
           let home = homeOf(who);
           const fresh = !home; if (fresh) home = `before-desk-${when()}`;
-          if (!fresh && tokenHash(slot(home)) !== tokenHash(liveFile)) keepHistory(home);
-          putSecret(liveFile, slot(home)); // the meta is written only once the copy is safe
-          setMeta(home, { ...(fresh ? { email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() } : {}), ids: [...new Set([...idsOf(home), ...who.ids])], token: tokenHash(liveFile) });
+          if (!fresh && tokenHash(slot(home)) !== liveHash) keepHistory(home);
+          putBytes(liveBytes, slot(home)); // the meta is written only once the copy is safe
+          setMeta(home, { ...(fresh ? { email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() } : {}), ids: [...new Set([...idsOf(home), ...who.ids])], token: liveHash });
         } else { // a file the desk cannot read: kept as it is, never put live again
           const home = `before-desk-${when()}`; putSecret(liveFile, slot(home)); setMeta(home, { ids: [], email: null, plan: null, addedAt: new Date().toISOString() });
         }

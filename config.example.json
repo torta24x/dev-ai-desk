@@ -44,8 +44,8 @@
       "from": "building",
       "to": "paused",
       "label": "Pause",
-      "shows": "The manager asks the agent to save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to data/pause/{key}-<time>.md, links that file on the ticket, then stops the agent. Nothing is deleted.",
-      "prompt": "Pause {key} now. Save to data/pause/{key}-<time>.md: what is done, files touched, the uncommitted diff as a patch, the next step and context notes. Do not delete or reset anything. Say the file path when saved, then stop."
+      "shows": "The manager asks the agent to save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to data/pause/{key}-<time>.md, stops the agent, links that file on the ticket and moves it to Paused. Nothing is deleted.",
+      "prompt": "Pause {key} now. Save to {pauseDir}/{key}-<time>.md: what is done, files touched, the uncommitted diff as a patch, the next step and context notes. Do not delete or reset anything. Say the file path when saved, then stop making changes."
     },
     {
       "from": "paused",

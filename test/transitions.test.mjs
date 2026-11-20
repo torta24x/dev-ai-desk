@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openStore, withTransitions } from '../src/store.mjs';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -47,7 +47,7 @@ test('a pause request ends with any move out of Building, and the next builder h
   s.move(t.key, 'building', 'manager');
   s.update(t.key, { fields: { pauseFile: pf(t.key, 'p1') } }, 'manager'); s.move(t.key, 'paused', 'manager'); s.move(t.key, 'ready', 'manager');
   const again = s.move(t.key, 'building', 'manager');
-  assert.equal(again.action.prompt, 'You are builder-1 on T-0001. Read the pause file data/pause/T-0001-p1.md first.\nBuild it test first.');
+  assert.equal(again.action.prompt, `You are builder-1 on T-0001. Read the pause file ${join(PAUSE_DIR, 'T-0001-p1.md')} first.\nBuild it test first.`);
 });
 
 test('asking where a card may go never writes, even while another process holds the write lock', async () => {
@@ -103,7 +103,7 @@ test('each move records its action and the prompt from the transition table', ()
   const paused = s.move(t.key, 'paused', 'manager');
   assert.equal(paused.action.label, 'Pause'); assert.match(paused.action.prompt, /Save your work to data\/pause\/T-0001-<time>\.md/);
   const resumed = s.move(t.key, 'building', 'manager');
-  assert.equal(resumed.action.prompt, 'Resume T-0001 on feature/t1. Read data/pause/T-0001-1.md first.\nBuild it test first.');
+  assert.equal(resumed.action.prompt, `Resume T-0001 on feature/t1. Read ${join(PAUSE_DIR, 'T-0001-1.md')} first.\nBuild it test first.`);
   const h = s.get(t.key).history.at(-1).detail;
   assert.deepEqual([h.from, h.to, h.action, h.prompt], ['paused', 'building', 'Resume', resumed.action.prompt]);
   assert.equal(s.move(t.key, 'review', 'manager').action, null); // no row for this move: no action
@@ -142,11 +142,10 @@ test('round 9: a pause file must be this ticket\'s saved file under data/pause, 
 test('round 9: lastPauseFile is the desk\'s, pauseRequested records the caller, and a new ticket starts with no pause fields', () => {
   const s = fresh(); const t = building(s);
   assert.throws(() => s.update(t.key, { fields: { lastPauseFile: pf(t.key, 'old') } }, 'owner'), (e) => e.code === 'bad_value' && e.reason === 'Set by the desk');
-  assert.throws(() => s.update(t.key, { fields: { pauseSomething: 1 } }, 'owner'), (e) => e.code === 'bad_value');
   const asked = s.update(t.key, { fields: { pauseRequested: { by: 'owner-of-everything', at: '1999-01-01' } } }, 'manager').fields.pauseRequested;
   assert.equal(asked.by, 'manager'); assert.notEqual(asked.at, '1999-01-01');
   const made = s.createTicket(ask({ fields: { pauseRequested: { by: 'x' }, pauseFile: 'data/pause/T-0099-1.md', lastPauseFile: 'a', pauseNote: 'b', keep: 1 } }), 'manager');
-  assert.deepEqual(made.fields, { keep: 1 });
+  assert.deepEqual(made.fields, { keep: 1, pauseNote: 'b' }); // only the desk's own pause fields are dropped
 });
 
 test('round 9: while Paused the pause file stays, and a second pause needs a new file, not the old one again', () => {
@@ -168,4 +167,41 @@ test('round 9: two writers at once wait for each other instead of failing busy',
   let r; try { r = s.update('T-0001', { prompt: 'x' }, 'manager').prompt; } catch (e) { r = e.code ?? e.message; }
   await new Promise((done) => other.on('exit', done));
   assert.equal(r, 'x');
+});
+
+test('round 9 review: prompts name the pause file where the desk keeps it, as a full path', () => {
+  const s = fresh(); const t = building(s); s.update(t.key, { fields: { pauseFile: pf(t.key, 'full') } }, 'manager');
+  s.move(t.key, 'paused', 'manager');
+  assert.equal(s.move(t.key, 'building', 'manager').action.prompt, `Resume T-0001 on feature/t1. Read ${join(PAUSE_DIR, 'T-0001-full.md')} first.\nBuild it test first.`);
+});
+
+test('round 9 review: pauseRequested is a yes while building, false clears it, other names are free fields', () => {
+  const s = fresh(); const t = building(s);
+  assert.equal(s.update(t.key, { fields: { pauseRequested: true } }, 'owner').fields.pauseRequested.by, 'owner');
+  assert.equal(s.update(t.key, { fields: { pauseRequested: false } }, 'owner').fields.pauseRequested, undefined);
+  for (const v of [0, '', 'yes', [1]]) assert.throws(() => s.update(t.key, { fields: { pauseRequested: v } }, 'owner'), (e) => e.code === 'bad_value', JSON.stringify(v));
+  const r = s.createTicket(ask({ name: 'R' }), 'manager');
+  assert.throws(() => s.update(r.key, { fields: { pauseRequested: true } }, 'owner'), (e) => e.code === 'bad_value' && e.reason === 'Only while building');
+  assert.equal(s.update(t.key, { fields: { paused: true, pauseReason: 'x' } }, 'manager').fields.pauseReason, 'x');
+});
+
+test('round 9 review: a pause file removed or replaced after it was linked stops the pause and the resume', () => {
+  const s = fresh(); const t = building(s); const f = pf(t.key, 'gone');
+  s.update(t.key, { fields: { pauseFile: f } }, 'manager');
+  rmSync(join(PAUSE_DIR, `${t.key}-gone.md`));
+  assert.throws(() => s.move(t.key, 'paused', 'manager'), (e) => e.code === 'no_pause_file');
+  const g = pf(t.key, 'swap'); s.update(t.key, { fields: { pauseFile: g } }, 'manager'); s.move(t.key, 'paused', 'manager');
+  rmSync(join(PAUSE_DIR, `${t.key}-swap.md`)); symlinkSync('/etc/hostname', join(PAUSE_DIR, `${t.key}-swap.md`));
+  assert.throws(() => s.move(t.key, 'building', 'manager'), (e) => e.code === 'no_pause_file');
+});
+
+test('round 9 review: opening the store waits for another writer too', async () => {
+  const { spawn } = await import('node:child_process'); const { DatabaseSync } = await import('node:sqlite');
+  const file = join(mkdtempSync(join(tmpdir(), 'desk-open-')), 'desk.sqlite'); new DatabaseSync(file).close();
+  const other = spawn(process.execPath, ['--no-warnings', '-e', `const { DatabaseSync } = require('node:sqlite'); const d = new DatabaseSync(${JSON.stringify(file)});
+    d.exec('BEGIN EXCLUSIVE'); d.exec('CREATE TABLE x (a)'); console.log('locked'); setTimeout(() => { d.exec('COMMIT'); d.close(); }, 300);`]);
+  await new Promise((r) => other.stdout.once('data', r));
+  let r = 'opened'; try { openStore(file, CONFIG); } catch (e) { r = e.message; }
+  await new Promise((done) => other.on('exit', done));
+  assert.equal(r, 'opened');
 });
