@@ -72,8 +72,8 @@ export function withTransitions(config, defaults = []) {
 }
 // {pauseFile} is the ticket's pause file, or the last one once it has resumed; {pauseLine} is a sentence naming it, or nothing.
 // Prompts name the pause file by its full path in the board's pause folder, so an agent in any folder finds it.
-const fill = (template, t, pauseDir) => {
-  const name = t.fields.pauseFile ?? t.fields.lastPauseFile ?? '';
+const fill = (template, t, pauseDir, usable = () => true) => {
+  const found = t.fields.pauseFile ?? t.fields.lastPauseFile ?? ''; const name = found && usable(found) ? found : ''; // a missing file is never named
   const file = name && pauseDir ? joinPath(pauseDir, posix.basename(name)) : name;
   return String(template ?? '').replace(/\{(key|name|prompt|branch|agent|model|pauseFile|pauseLine|pauseDir)\}/g, (_, k) =>
     String(k === 'pauseFile' ? file : k === 'pauseLine' ? (file ? ` Read the pause file ${file} first.` : '') : k === 'pauseDir' ? pauseDir ?? 'data/pause' : t[k] ?? ''));
@@ -119,7 +119,7 @@ function checkValues(input) {
   if (input.fields != null && !plainObject(input.fields)) bad('fields', 'must be an object');
 }
 // Fields the desk itself keeps: asksRev counts asks writes, so an asks write names the version it started from.
-const PAUSE_KEYS = ['pauseFile', 'pauseRequested', 'lastPauseFile', 'pauseFiles', 'asksRev'];
+const PAUSE_KEYS = ['pauseFile', 'pauseRequested', 'lastPauseFile', 'pauseFiles', 'pauseCount', 'asksRev'];
 const isPauseKey = (k) => PAUSE_KEYS.includes(k);
 const now = () => new Date().toISOString();
 // Each write moves updatedAt forward, even within one millisecond, so it always orders the writes.
@@ -224,8 +224,12 @@ export function openStore(file, config) {
       if (v !== before.pauseFile && (v === before.lastPauseFile || (before.pauseFiles ?? []).includes(v)))
         fail('bad_value', `${v} was used for an earlier pause; save the work to a new file`, 'Pause file used before');
       if (!pauseFileOk(v)) fail('bad_value', `${v} is not a saved pause file in the pause folder`, 'Pause file not found');
-      // On record the moment it is linked, whatever happens next, so no file is ever used for two pauses.
-      if (!(before.pauseFiles ?? []).includes(v)) out.pauseFiles = [...(before.pauseFiles ?? []), v];
+      // A file linked while Paused is in use at once: it goes on record now, so swapping it cannot free it. A file
+      // linked while Building goes on record when the ticket pauses with it.
+      if (paused && !(before.pauseFiles ?? []).includes(v)) {
+        if ((before.pauseFiles ?? []).length >= 100) fail('bad_value', `${key} has 100 pause files on record; split the work into a new ticket`, 'Too many pause files');
+        out.pauseFiles = [...(before.pauseFiles ?? []), v];
+      }
     }
     return out;
   }
@@ -250,8 +254,7 @@ export function openStore(file, config) {
       if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
       if (!row.started_at) set.started_at = now();
     }
-    // Earlier pauses: every file on record except the one linked for this pause.
-    if (to === 'paused' && (t.fields.pauseFiles ?? []).filter((f) => f !== t.fields.pauseFile).length >= 50) fail('no_pause_file', `${t.key} has been paused 50 times; split the work into a new ticket`, 'Too many pauses');
+    if (to === 'paused' && (t.fields.pauseCount ?? 0) >= 50) fail('no_pause_file', `${t.key} has been paused 50 times; split the work into a new ticket`, 'Too many pauses');
     if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile || !pauseFileOk(t.fields.pauseFile))) // a second pause saves the work again
       fail('no_pause_file', `${t.key} has no pause file yet: the manager has the agent save its work first`);
     if (t.status === 'paused' && (to === 'building' || to === 'ready') && !pauseFileOk(t.fields.pauseFile)) // both prompts name it
@@ -278,15 +281,16 @@ export function openStore(file, config) {
     // so the next pause has to save the work again.
     const f = { ...t.fields }; let fieldsChanged = false;
     if (t.status === 'building' && 'pauseRequested' in f) { delete f.pauseRequested; fieldsChanged = true; }
-    if (t.status === 'paused' && 'pauseFile' in f) { // every file used stays on record, so none can be used twice
-      f.lastPauseFile = f.pauseFile; f.pauseFiles = (f.pauseFiles ?? []).includes(f.pauseFile) ? f.pauseFiles : [...(f.pauseFiles ?? []), f.pauseFile]; delete f.pauseFile; fieldsChanged = true; }
+    if (to === 'paused') { // each pause is counted, and its file goes on record so it is never used for another
+      f.pauseCount = (f.pauseCount ?? 0) + 1; if (!(f.pauseFiles ?? []).includes(f.pauseFile)) f.pauseFiles = [...(f.pauseFiles ?? []), f.pauseFile]; fieldsChanged = true; }
+    if (t.status === 'paused' && 'pauseFile' in f) { f.lastPauseFile = f.pauseFile; delete f.pauseFile; fieldsChanged = true; }
     if (fieldsChanged) set.fields = JSON.stringify(f);
     const keys = Object.keys(set);
     db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
       .run(...keys.map((k) => set[k]), nextStamp(row.updated_at), row.id);
     if (!ACTIVE.includes(to)) db.prepare('DELETE FROM claims WHERE ticket_id=?').run(row.id);
     const after = shape(getRow(key)); const rule = (config.transitions ?? []).find((r) => r.from === t.status && r.to === to);
-    const action = rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', prompt: fill(rule.prompt, after, config.pauseDir) } : null;
+    const action = rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', prompt: fill(rule.prompt, after, config.pauseDir, pauseFileOk) } : null;
     log(row.id, who, 'moved', { from: t.status, to, ...(action ? { action: action.label, prompt: action.prompt } : {}), ...(extra.note ? { note: extra.note } : {}) });
     return { ...after, action };
   }

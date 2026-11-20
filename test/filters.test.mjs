@@ -103,3 +103,11 @@ test('round 11: odd ask rows are skipped, and a thread stays open while any of i
   const view = plain(F.threads(shown, all));
   assert.deepEqual([view.open.length, view.done.length, view.open[0]?.ids], [1, 0, ['T-0001']]);
 });
+
+test('round 11 review: rows that are not asks are skipped, and a thread kept open by hidden tickets says so', () => {
+  const th = plain(F.threads([TK('T-0001', { fields: { asks: [[], {}, { n: 1, item: 'ok', who: 'agent', state: 'done' }] } })]));
+  assert.deepEqual(th.open[0].rows.map((r) => r.id), ['T-0001', 'T-0001.1']);
+  const all = [TK('T-0001', { status: 'done', repo: 'a' }), TK('T-0002', { status: 'building', repo: 'b' })];
+  const view = plain(F.threads(all.filter((t) => t.repo === 'a'), all));
+  assert.match(view.open[0].rows.at(-1).item, /1 open ticket hidden by filters/);
+});

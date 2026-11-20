@@ -54,14 +54,15 @@
     const blocks = [...byFeature].map(([id, list]) => {
       list = [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.key).localeCompare(String(a.key)));
       // A closed ticket's asks count as done (a repeat's live on its original), so a closed ticket never keeps a thread open.
-      const rows = list.flatMap((t) => [ticketRow(t), ...[].concat(t.fields?.asks ?? []).filter((a) => a && typeof a === 'object').map((a) => ({ id: `${t.key}.${a.n}`, key: t.key, item: a.item, who: a.who,
+      const rows = list.flatMap((t) => [ticketRow(t), ...[].concat(t.fields?.asks ?? []).filter((a) => a && typeof a === 'object' && !Array.isArray(a) && Number.isInteger(a.n) && typeof a.state === 'string').map((a) => ({ id: `${t.key}.${a.n}`, key: t.key, item: a.item, who: a.who,
         state: t.status === 'duplicate' || t.status === 'done' ? 'done' : a.state, note: a.note ?? '' }))]);
       return { id, feature: list[0].feature || 'No feature', where: [list[0].version, list[0].category].filter(Boolean).join(' / '), ids: list.map((t) => t.key), words: list.map((t) => String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? '').filter(Boolean),
         rows, newest: list[0]?.createdAt ?? '', open: rows.some((r) => r.state !== 'done') };
     }).sort((a, b) => String(b.newest).localeCompare(String(a.newest)) || String(b.ids[0]).localeCompare(String(a.ids[0])));
     const keyOf = (t) => JSON.stringify([t.version ?? '', t.category ?? '', t.feature || 'No feature']);
-    const hiddenOpen = new Set(everything.filter((t) => !tickets.includes(t) && t.status !== 'done' && t.status !== 'duplicate').map(keyOf));
-    for (const b of blocks) if (hiddenOpen.has(b.id)) b.open = true;
+    const hidden = new Map(); for (const t of everything) if (!tickets.includes(t) && t.status !== 'done' && t.status !== 'duplicate') hidden.set(keyOf(t), (hidden.get(keyOf(t)) ?? 0) + 1);
+    for (const b of blocks) if (hidden.has(b.id)) { const n = hidden.get(b.id); b.open = true; // say why the thread is still open
+      b.rows.push({ id: '', key: '', item: `${n} open ticket${n === 1 ? '' : 's'} hidden by filters`, who: '', state: 'hidden', note: '' }); }
     return { open: blocks.filter((b) => b.open), done: blocks.filter((b) => !b.open) };
   }
 

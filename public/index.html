@@ -276,7 +276,7 @@ function threadsView(redraw) {
     el('div', { className: 'thead' }, el('b', { textContent: b.feature }), el('span', { className: 'ids', textContent: b.ids.join(', ') }), el('span', { className: 'ids', textContent: b.where })),
     ...b.words.slice(0, 3).map((w) => el('div', { className: 'tword', textContent: w })),
     el('table', { className: 'asks' }, head(), ...b.rows.map((r) => {
-      const tr = el('tr', { className: 'trow s-' + r.state, title: 'Open ' + r.key, onclick: () => openFromActivity(r.key) },
+      const tr = el('tr', { className: 'trow s-' + r.state, title: r.key ? 'Open ' + r.key : '', onclick: () => (r.key ? openFromActivity(r.key) : null) }, // the hidden-by-filters line opens nothing
         el('td', { className: 'key', textContent: r.id }), el('td', { textContent: r.item }), el('td', { textContent: r.who }),
         el('td', {}, el('span', { className: 'state s-' + r.state, textContent: r.state })), el('td', { textContent: r.note }));
       tr.dataset.key = r.key; return tr; })));

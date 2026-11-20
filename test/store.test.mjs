@@ -322,6 +322,6 @@ test('round 10 review: only asks writes move the asks version; old asks never lo
 
 test('round 11: line and paragraph separators are not one plain line either', () => {
   const s = fresh(); const t = s.createTicket(ask(), 'manager');
-  for (const item of ['line1 line2', 'para1 para2', 'next\u0085line'])
+  for (const item of ['line1\u2028line2', 'para1\u2029para2', 'next\u0085line'])
     assert.throws(() => s.update(t.key, { fields: { asks: [{ n: 1, item, who: 'agent', state: 'next', note: '' }] }, asksBase: 0 }, 'manager'), code('bad_value'), JSON.stringify(item));
 });

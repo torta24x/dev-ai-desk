@@ -242,3 +242,16 @@ test('round 11: Paused to Ready checks the pause file too, since its prompt name
   writeFileSync(join(PAUSE_DIR, `${t.key}-rd.md`), '');
   assert.throws(() => s.move(t.key, 'ready', 'manager'), (e) => e.code === 'no_pause_file');
 });
+
+test('round 11 review: the cap counts pauses, a file linked but never paused may be linked again, and a missing last file is not named', () => {
+  const s = fresh(); const t = building(s);
+  for (let i = 0; i < 60; i++) s.update(t.key, { fields: { pauseFile: pf(t.key, `l${i}`) } }, 'manager');       // links only, no pause
+  assert.equal(s.move(t.key, 'paused', 'manager').status, 'paused');
+  s.move(t.key, 'building', 'manager');
+  const p = pf(t.key, 'relink'); s.update(t.key, { fields: { pauseFile: p } }, 'manager'); s.update(t.key, { fields: { pauseFile: null } }, 'manager');
+  assert.equal(s.update(t.key, { fields: { pauseFile: p } }, 'manager').fields.pauseFile, p);           // never used for a pause
+  s.move(t.key, 'paused', 'manager'); s.move(t.key, 'ready', 'manager');
+  rmSync(join(PAUSE_DIR, `${t.key}-relink.md`));
+  const again = s.move(t.key, 'building', 'manager');
+  assert.doesNotMatch(again.action.prompt, /relink/); assert.match(again.action.prompt, /^You are builder-1 on T-0001\./);
+});
