@@ -69,3 +69,7 @@ test('threads: a block whose last row goes done folds into the Done list', () =>
   one[0].fields.asks[0].state = 'done';
   assert.deepEqual([plain(F.threads(one)).open.length, plain(F.threads(one)).done.length], [0, 1]);
 });
+
+test('threads: a paused ticket waits (next), it is not being worked on', () => {
+  assert.equal(plain(F.threads([TK('T-0001', { status: 'paused' })])).open[0].rows[0].state, 'next');
+});

@@ -40,7 +40,7 @@
   const ticketRow = (t) => {
     const b = t.fields?.blocker; const closed = t.status === 'done' || t.status === 'duplicate';
     return { id: t.key, key: t.key, item: t.name, who: !closed && (b || t.status === 'waiting_owner') ? 'owner' : 'agent',
-      state: closed ? 'done' : b ? 'stuck' : ['building', 'review', 'paused'].includes(t.status) ? 'doing' : 'next',
+      state: closed ? 'done' : b ? 'stuck' : ['building', 'review'].includes(t.status) ? 'doing' : 'next',
       note: b?.word ? `Say: ${b.word}` : STATUS_LABEL[t.status] ?? t.status };
   };
   function threads(tickets) {
