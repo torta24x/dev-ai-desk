@@ -151,21 +151,29 @@
 
     // Sub-asks of the owner's message, shown as T-00xx.n and edited in place. Edits go into one draft list and are
     // saved one after the other, each with every edit so far; Close and another ticket wait for them, and ask if refused.
-    let asksDraft = null; let asksQueue = Promise.resolve(); let asksRefused = false;
+    let asksDraft = null; let asksQueue = Promise.resolve(); let asksRefused = false; let asksErr = null;
     function saveAsks(forKey, errBox) {
       const run = asksQueue.then(async () => {
         if (ticket?.key !== forKey || !asksDraft) return;
         try {
-          const saved = await api('PATCH', `/api/tickets/${forKey}`, { fields: { asks: asksDraft.map((a) => ({ ...a })) } });
+          // asksBase: the version this list was made from; the desk refuses it if someone changed the asks since.
+          const saved = await api('PATCH', `/api/tickets/${forKey}`, { fields: { asks: asksDraft.map((a) => ({ ...a })) }, asksBase: ticket.updatedAt });
           if (ticket?.key !== forKey) return; // the panel moved on: never mix tickets
           asksRefused = false; ticket = { ...ticket, ...saved }; onChange(ticket);
           if (run === asksQueue) { asksDraft = null; render(); } // the last save in line redraws
-        } catch (e) { asksRefused = true; errBox.textContent = e.message; }
+        } catch (e) {
+          if (e.code === 'stale_asks' || e.reason === 'Asks changed, reload') { // someone else changed them: show theirs, drop ours
+            let fresh = null; try { fresh = await api('GET', `/api/tickets/${forKey}`); } catch {}
+            if (fresh && ticket?.key === forKey) { ticket = fresh; asksDraft = null; asksRefused = false; onChange(ticket); render();
+              if (asksErr) asksErr.textContent = 'Someone else changed these asks; reloaded. Make your change again.'; return; }
+          }
+          asksRefused = true; errBox.textContent = e.message;
+        }
       });
       asksQueue = run; return run;
     }
     function asksCard(t) {
-      const asks = [].concat(t.fields?.asks ?? []); const err = el('div', { className: 'err', dataset: { role: 'asks-error' } });
+      const asks = [].concat(t.fields?.asks ?? []); const err = el('div', { className: 'err', dataset: { role: 'asks-error' } }); asksErr = err;
       const draft = () => (asksDraft ??= asks.map((a) => ({ ...a })));
       const change = (n, part) => (ev) => { const v = ev?.target?.value ?? ''; const a = draft().find((x) => x.n === n); if (a) a[part] = v; return saveAsks(t.key, err); };
       const keys = (input, n, part) => input.addEventListener('keydown', (k) => {

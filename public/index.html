@@ -66,7 +66,7 @@ const me = () => $('me').value;
 const api = async (method, path, body) => {
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
   if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
-  const out = await res.json(); if (!res.ok) { const err = new Error(out.message || out.error); err.reason = out.reason; throw err; } return out;
+  const out = await res.json(); if (!res.ok) { const err = new Error(out.message || out.error); err.reason = out.reason; err.code = out.error; throw err; } return out;
 };
 // The local desk needs a name on every request; before one is picked, offer the people it knows (agents use the desk command).
 async function pickPerson() {
@@ -226,6 +226,7 @@ function showDlg() {
   DeskOverlay.open($('dlgBody'), { close: () => $('dlg').close() });
 }
 function newTicket() {
+  activityOpen = false; // the dialog shows the form now
   const err = el('div', { className: 'err' }); const inp = (id, ph, wide) => el('input', { id, placeholder: ph, className: wide ? 'wide' : '', required: true });
   const form = el('form', { className: 'new' }, inp('nVersion', 'Version'), inp('nCategory', 'Category'), inp('nFeature', 'Feature'), inp('nName', 'Task name', true),
     el('textarea', { id: 'nWords', className: 'wide', rows: 4, placeholder: 'What you want, in your own words' }),
@@ -238,6 +239,7 @@ function newTicket() {
   showDlg();
 }
 async function accountsPage(note) {
+  activityOpen = false;
   const err = el('div', { className: 'err', textContent: note || '' }); let list = [];
   try { list = await api('GET', '/api/accounts'); } catch (e) { err.textContent = e.message; }
   const rows = el('div', { style: 'display:flex;flex-direction:column;gap:6px' });
@@ -266,7 +268,7 @@ async function accountsPage(note) {
 }
 // Open threads: one block per feature with its ask IDs, newest owner words first, and a row per ticket and sub-ask.
 // A block whose rows are all done folds into the Done list; a click there shows it again (nothing is deleted).
-const reopened = new Set(); let activityOpen = false;
+const reopened = new Set(); let activityOpen = false; let redrawThreads = null;
 function threadsView(redraw) {
   const th = DeskFilters.threads(DeskFilters.visible(data.tickets, off));
   const head = () => el('tr', {}, ...['ID', 'Item', 'Who', 'State', 'Note'].map((h) => el('th', { textContent: h })));
@@ -287,12 +289,10 @@ function threadsView(redraw) {
         onclick: () => { if (reopened.has(b.id)) reopened.delete(b.id); else reopened.add(b.id); redraw(); } }))) : ''); // only the threads are redrawn
 }
 async function openFromActivity(key) { DeskOverlay.close($('dlgBody')); await openTicket(key); }
-async function activityPage(refresh = false) {
+async function activityPage() {
   activityOpen = true;
-  let a; try { a = await api('GET', '/api/activity'); } catch (e) {
-    if (refresh) { const note = $('dlgBody').querySelector?.('.actnote'); if (note) note.textContent = 'Could not refresh: ' + e.message; return; } // keep the last view
-    $('dlgBody').replaceChildren(el('div', { className: 'err', textContent: e.message })); showDlg(); return; }
-  const holder = el('div', { className: 'threadsholder' }); const redraw = () => holder.replaceChildren(threadsView(redraw)); redraw();
+  let a; try { a = await api('GET', '/api/activity'); } catch (e) { $('dlgBody').replaceChildren(el('div', { className: 'err', textContent: e.message })); showDlg(); return; }
+  const holder = el('div', { className: 'threadsholder' }); const redraw = () => holder.replaceChildren(threadsView(redraw)); redraw(); redrawThreads = redraw;
   const bars = (title, obj) => { const rows = Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, 8); const max = Math.max(1, ...rows.map((r) => r[1]));
     return el('div', { className: 'grp' }, el('b', { textContent: title }), el('div', { className: 'bars', style: 'margin-top:8px' },
       ...rows.map(([k, v]) => el('div', { className: 'bar' }, el('span', { textContent: k }), el('i', { style: `width:${Math.max(2, (v / max) * 100)}%` }), el('span', { textContent: fmt(v) }))))); };
@@ -300,7 +300,7 @@ async function activityPage(refresh = false) {
   const table = el('table', { className: 'act' }, el('tr', {}, ...['', 'Repo', 'Branch', 'Model', 'Agents', 'Last active', 'Tokens'].map((h) => el('th', { textContent: h }))),
     ...recent.map((s) => el('tr', {}, el('td', {}, el('span', { className: 'dot' + (s.running ? ' on' : ''), title: s.running ? 'running' : 'idle' })), el('td', { textContent: s.repo }), el('td', { textContent: s.branch || '' }),
       el('td', { textContent: Object.keys(s.tokens).map((m) => m.replace(/^claude-/, '')).join(', ') }), el('td', { textContent: String(1 + s.subagents) }), el('td', { textContent: when(s.lastAt) }), el('td', { textContent: fmt(s.total) }))));
-  $('dlgBody').replaceChildren(el('h3', { textContent: 'Activity' }), el('div', { className: 'actnote muted' }), holder, el('h3', { textContent: 'Sessions on this machine' }),
+  $('dlgBody').replaceChildren(el('h3', { textContent: 'Activity' }), holder, el('h3', { textContent: 'Sessions on this machine' }),
     el('div', { className: 'path', textContent: `Agents running: ${a.summary.agentsRunning} | Sessions: ${a.summary.sessions} | Tokens: ${fmt(a.summary.total)} fresh, ${fmt(a.summary.cacheRead)} cache reads` }),
     bars('TOKENS BY REPO', a.summary.byRepo), bars('TOKENS BY MODEL', a.summary.byModel),
     el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), el('div', { style: 'overflow-x:auto;margin-top:6px' }, table)),
@@ -312,7 +312,12 @@ $('accBtn').onclick = () => accountsPage();
 $('newBtn').onclick = newTicket;
 $('me').onchange = () => { try { localStorage.setItem('desk-user', me()); } catch {} };
 $('dlg').addEventListener('close', () => { DeskOverlay.forget($('dlgBody')); activityOpen = false; });
-setInterval(async () => { if (activityOpen && $('dlg').open) { await load(); if (activityOpen) activityPage(true); } }, 30000); // the activity view's live update
+// The activity view's live update: only while it is the page shown, and only its threads are redrawn.
+async function refreshActivity() {
+  if (!activityOpen || !$('dlg').open) return;
+  await load(); if (activityOpen && redrawThreads) redrawThreads();
+}
+setInterval(refreshActivity, 30000);
 $('filtBtn').onclick = () => { const hide = !$('filters').hidden; $('filters').hidden = hide; $('filtBtn').setAttribute('aria-expanded', String(!hide)); };
 load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 </script>

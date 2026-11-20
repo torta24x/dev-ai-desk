@@ -219,3 +219,14 @@ test('activity review: unfolding a Done thread redraws only the threads, without
   assert.equal(p.sent.filter(([path]) => path === '/api/activity').length, before);
   assert.ok(walk(p.byId.get('dlgBody'), (n) => /\bthread\b/.test(n.className ?? '') && /closed/.test(n.className)).length === 1);
 });
+
+test('round 10: the activity refresh never redraws over a New ticket form opened after it', async (t) => {
+  const store = openStore(':memory:', CONFIG); store.createTicket({ version: 'V', category: 'C', feature: 'Board', name: 'One', ownerWords: 'one' }, 'owner');
+  const p = await runPage(t, createDeskServer(store));
+  await p.byId.get('actBtn').onclick(); await new Promise((r) => setTimeout(r, 50));
+  await p.byId.get('newBtn').onclick(); await new Promise((r) => setTimeout(r, 20));
+  const form = walk(p.byId.get('dlgBody'), (n) => n.tag === 'form')[0]; assert.ok(form, 'no New ticket form');
+  p.byId.get('dlg').open = true;
+  await p.page.refreshActivity(); await new Promise((r) => setTimeout(r, 50));
+  assert.equal(walk(p.byId.get('dlgBody'), (n) => n.tag === 'form')[0], form);
+});

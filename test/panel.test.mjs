@@ -287,3 +287,17 @@ test('asks review: quick edits build on each other, a late answer never lands on
   await p.fire(p.document.body, 'keydown', { key: 'Escape' });
   assert.match(p.el.className, /open/); // the refused ask was not dropped without asking
 });
+
+test('round 10: asks are saved from the version the panel loaded, and a stale one reloads the ticket and says so', async () => {
+  const asks = [{ n: 1, item: 'Chips', who: 'agent', state: 'doing', note: '' }];
+  const p = panel(); const stale = Object.assign(new Error('T-0007\'s asks changed since you loaded it'), { reason: 'Asks changed, reload' });
+  p.setAnswer('PATCH /api/tickets/T-0007', stale);
+  p.setAnswer('GET /api/tickets/T-0007', { ...TICKET, updatedAt: 'v3', fields: { asks: [{ ...asks[0], state: 'done' }] } });
+  p.p.open({ ...TICKET, updatedAt: 'v2', fields: { asks } });
+  const st = one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.dataset?.ask === '1' && n.dataset?.part === 'state'); st.value = 'stuck';
+  await p.fire(st, 'change'); await new Promise((r) => setTimeout(r, 10));
+  assert.equal(p.calls.find(([m]) => m === 'PATCH')[2].asksBase, 'v2');
+  assert.deepEqual(p.calls.at(-1).slice(0, 2), ['GET', '/api/tickets/T-0007']);
+  assert.equal(one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.dataset?.ask === '1' && n.dataset?.part === 'state').value, 'done');
+  assert.match(one(p.el, (n) => n.dataset?.role === 'asks-error').textContent, /changed.*reloaded/i);
+});

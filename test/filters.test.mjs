@@ -64,9 +64,10 @@ test('threads: one block per feature, newest owner words first, ticket rows and 
 });
 
 test('threads: a block whose last row goes done folds into the Done list', () => {
-  const one = [TK('T-0001', { status: 'done', fields: { asks: [{ n: 1, item: 'x', who: 'agent', state: 'doing' }] } })];
+  const one = [TK('T-0001', { status: 'done' }), TK('T-0002', { status: 'duplicate', fields: { asks: [{ n: 1, item: 'x', who: 'agent', state: 'doing' }] } }),
+    TK('T-0003', { status: 'review', fields: { asks: [{ n: 1, item: 'x', who: 'agent', state: 'doing' }] } })];
   assert.deepEqual([plain(F.threads(one)).open.length, plain(F.threads(one)).done.length], [1, 0]);
-  one[0].fields.asks[0].state = 'done';
+  one[2].status = 'done';                                                        // the last open row: a closed ticket's asks count as done
   assert.deepEqual([plain(F.threads(one)).open.length, plain(F.threads(one)).done.length], [0, 1]);
 });
 
@@ -85,4 +86,11 @@ test('threads review: same feature name under another category is another thread
   assert.deepEqual(th.done.map((b) => [b.feature, b.ids]).sort(), [['Board', ['T-0001']], ['Rates', ['T-0003']]]);
   assert.notEqual(th.open.find((b) => b.feature === 'Board').id, th.done.find((b) => b.feature === 'Board').id);
   assert.deepEqual(th.open.find((b) => b.feature === 'Inbox things').rows.map((r) => r.who), ['manager', 'manager']);
+});
+
+test('round 10: level names with " / " in them never merge two threads; a done ticket\'s asks count as done', () => {
+  const th = plain(F.threads([TK('T-0001', { version: 'v1 / web', category: 'ui', feature: 'f' }), TK('T-0002', { version: 'v1', category: 'web / ui', feature: 'f' })]));
+  assert.equal(th.open.length, 2);
+  const closed = plain(F.threads([TK('T-0003', { status: 'done', fields: { asks: [{ n: 1, item: 'x', who: 'agent', state: 'doing' }] } })]));
+  assert.deepEqual([closed.open.length, closed.done.length], [0, 1]);
 });

@@ -47,12 +47,13 @@
   function threads(tickets) {
     const byFeature = new Map();
     // A feature is its name under its version and category: the same name elsewhere is another thread.
-    for (const t of tickets) { const id = [t.version, t.category, t.feature || 'No feature'].join(' / '); if (!byFeature.has(id)) byFeature.set(id, []); byFeature.get(id).push(t); }
+    // Keyed by JSON of the three names, which may hold ' / ' themselves; the header shows them separately.
+    for (const t of tickets) { const id = JSON.stringify([t.version ?? '', t.category ?? '', t.feature || 'No feature']); if (!byFeature.has(id)) byFeature.set(id, []); byFeature.get(id).push(t); }
     const blocks = [...byFeature].map(([id, list]) => {
       list = [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.key).localeCompare(String(a.key)));
-      // A repeat's asks live on its original, so here they count as done.
+      // A closed ticket's asks count as done (a repeat's live on its original), so a closed ticket never keeps a thread open.
       const rows = list.flatMap((t) => [ticketRow(t), ...[].concat(t.fields?.asks ?? []).map((a) => ({ id: `${t.key}.${a.n}`, key: t.key, item: a.item, who: a.who,
-        state: t.status === 'duplicate' ? 'done' : a.state, note: a.note ?? '' }))]);
+        state: t.status === 'duplicate' || t.status === 'done' ? 'done' : a.state, note: a.note ?? '' }))]);
       return { id, feature: list[0].feature || 'No feature', where: [list[0].version, list[0].category].filter(Boolean).join(' / '), ids: list.map((t) => t.key), words: list.map((t) => String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? '').filter(Boolean),
         rows, newest: list[0]?.createdAt ?? '', open: rows.some((r) => r.state !== 'done') };
     }).sort((a, b) => String(b.newest).localeCompare(String(a.newest)) || String(b.ids[0]).localeCompare(String(a.ids[0])));
