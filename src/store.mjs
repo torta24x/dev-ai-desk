@@ -4,17 +4,18 @@ import { DatabaseSync } from 'node:sqlite';
 import { posix } from 'node:path';
 
 // Who may move a ticket where. Blocked is a flag on a ticket, not a column.
-export const STATUSES = ['inbox', 'ready', 'building', 'review', 'waiting_owner', 'done', 'duplicate'];
+export const STATUSES = ['inbox', 'ready', 'building', 'paused', 'review', 'waiting_owner', 'done', 'duplicate'];
 export const MOVES = {
   inbox: ['ready', 'duplicate'],
   ready: ['building', 'inbox'],
-  building: ['review', 'ready'],
+  building: ['review', 'ready', 'paused'],
+  paused: ['building', 'ready'], // the manager pauses an agent only after its work is saved to a pause file
   review: ['building', 'waiting_owner'],
   waiting_owner: ['done', 'building'],
   done: [],
   duplicate: [],
 };
-const ACTIVE = ['ready', 'building', 'review', 'waiting_owner']; // statuses whose file claims are live
+const ACTIVE = ['ready', 'building', 'paused', 'review', 'waiting_owner']; // statuses whose file claims are live
 const CORE = ['name', 'ownerWords', 'prompt', 'acceptance', 'priority', 'repo', 'receivedFrom', 'receivedVia',
   'agent', 'model', 'branch', 'finalBranch', 'duplicateOf'];
 const COL = { ownerWords: 'owner_words', receivedFrom: 'received_from', receivedVia: 'received_via',
@@ -48,10 +49,27 @@ const claimPath = (p) => {
 // A person signs in and picks themselves on the board; an agent on the user list acts only through the desk command.
 export const isPerson = (config, u) => config.users.includes(u) && !(config.agents ?? []).includes(u);
 
+// Every refusal also carries a reason of a few plain words, which the board shows on a column it cannot drop on.
+const REASONS = { bad_move: 'Not a next step', no_repeat_check: 'Needs repeat check', no_prompt: 'Needs a prompt',
+  not_assigned: 'Needs agent and branch', at_capacity: 'Builders at capacity', no_proof: 'Proof not recorded', owner_only: 'Owner only',
+  no_original: 'Name the original', no_pause_file: 'Pause file not saved', claimed: 'Files held elsewhere', unknown_user: 'Unknown user',
+  not_found: 'No such ticket', bad_key: 'No such ticket', bad_value: 'Value not allowed', missing_level: 'Needs a level' };
 export class DeskError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
+  constructor(code, message, reason) { super(message); this.code = code; this.reason = reason ?? REASONS[code] ?? 'Not allowed'; }
 }
-const fail = (code, message) => { throw new DeskError(code, message); };
+const fail = (code, message, reason) => { throw new DeskError(code, message, reason); };
+
+// The transition table: what each move does (label), what the board says about it (shows) and the prompt the
+// manager gives the agent. Defaults come from config.example.json; rows in config.json replace them by from and to.
+export function withTransitions(config, defaults = []) {
+  const rows = config.transitions ?? [];
+  if (!Array.isArray(rows) || !Array.isArray(defaults) || ![...rows, ...defaults].every((r) => r && typeof r.from === 'string' && typeof r.to === 'string'))
+    throw new Error('config transitions must be a list of {from, to, label, shows, prompt}');
+  const merged = new Map(defaults.map((r) => [`${r.from}>${r.to}`, r]));
+  for (const r of rows) merged.set(`${r.from}>${r.to}`, r);
+  return { ...config, transitions: [...merged.values()] };
+}
+const fill = (template, t) => String(template ?? '').replace(/\{(key|name|prompt|branch|agent|model|pauseFile)\}/g, (_, k) => String((k === 'pauseFile' ? t.fields.pauseFile : t[k]) ?? ''));
 // Shapes a ticket's values must have; anything else is refused before it reaches the database.
 const OWNER_ONLY = { core: ['finalBranch'], fields: ['pr'] }; // owner decision 2026-11-19
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -137,6 +155,51 @@ export function openStore(file, config) {
   });
   const getRow = (key) => db.prepare(`${SELECT} WHERE t.id=?`).get(idOf(key)) ?? fail('not_found', `no ticket ${key}`);
 
+  // One move, inside a transaction the caller holds: move() commits it, movesFor() rolls it back.
+  function moveIn(key, to, who, extra) {
+    const row = getRow(key); const t = shape(row);
+    if (!MOVES[t.status]?.includes(to)) fail('bad_move', `${t.key} cannot go from ${t.status} to ${to}`);
+    const set = { status: to };
+    if (to === 'ready' && t.status === 'inbox') {
+      if (t.fields.repeatCheck !== 'clear') fail('no_repeat_check', `${t.key} has no clear repeat check yet`);
+      if (blank(t.prompt)) fail('no_prompt', `${t.key} has no prompt yet`);
+    }
+    if (to === 'duplicate') {
+      const of = extra.duplicateOf ? getRow(extra.duplicateOf) : fail('no_original', 'say which ticket this repeats');
+      if (of.id === row.id) fail('no_original', 'a ticket cannot repeat itself');
+      set.duplicate_of = of.id;
+    }
+    if (to === 'building') {
+      if (blank(t.agent) || blank(t.model) || blank(t.branch)) fail('not_assigned', `${t.key} needs an agent, a model and a branch first`);
+      const busy = db.prepare("SELECT count(*) AS n FROM tickets WHERE status='building'").get().n;
+      if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
+      if (!row.started_at) set.started_at = now();
+    }
+    if (to === 'paused' && !present(t.fields.pauseFile))
+      fail('no_pause_file', `${t.key} has no pause file yet: the manager has the agent save its work first`);
+    if (to === 'waiting_owner') {
+      const missing = PROOF.filter((k) => !present(t.fields[k]));
+      if (missing.length) fail('no_proof', `${t.key} needs ${missing.map((k) => 'fields.' + k).join(', ')} before it waits on the owner`);
+    }
+    if (to === 'done') {
+      if (!config.owners.includes(who)) fail('owner_only', `only an owner closes a ticket, not ${who}`, 'Owner closes tickets');
+      const prSet = typeof t.fields.pr === 'number' ? Number.isInteger(t.fields.pr) && t.fields.pr > 0 : present(t.fields.pr); // PR 42 or its link
+      if (!present(t.finalBranch) && !prSet) fail('no_proof', `${t.key} has no final branch or pull request recorded`, 'No PR or branch');
+      set.ended_at = now();
+    }
+    if (ACTIVE.includes(to) && !ACTIVE.includes(t.status)) // claims taken outside live work become live now
+      refuseClashes(row.id, db.prepare('SELECT path FROM claims WHERE ticket_id=?').all(row.id).map((r) => r.path));
+    if (to === 'paused' && 'pauseRequested' in t.fields) { const f = { ...t.fields }; delete f.pauseRequested; set.fields = JSON.stringify(f); } // the request is met
+    const keys = Object.keys(set);
+    db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
+      .run(...keys.map((k) => set[k]), now(), row.id);
+    if (!ACTIVE.includes(to)) db.prepare('DELETE FROM claims WHERE ticket_id=?').run(row.id);
+    const after = shape(getRow(key)); const rule = (config.transitions ?? []).find((r) => r.from === t.status && r.to === to);
+    const action = rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', prompt: fill(rule.prompt, after) } : null;
+    log(row.id, who, 'moved', { from: t.status, to, ...(action ? { action: action.label, prompt: action.prompt } : {}), ...(extra.note ? { note: extra.note } : {}) });
+    return { ...after, action };
+  }
+
   return {
     config,
     close: () => db.close(),
@@ -203,44 +266,20 @@ export function openStore(file, config) {
 
     move(key, to, who, extra = {}) {
       known(who);
-      return tx(() => {
-        const row = getRow(key); const t = shape(row);
-        if (!MOVES[t.status]?.includes(to)) fail('bad_move', `${t.key} cannot go from ${t.status} to ${to}`);
-        const set = { status: to };
-        if (to === 'ready' && t.status === 'inbox') {
-          if (t.fields.repeatCheck !== 'clear') fail('no_repeat_check', `${t.key} has no clear repeat check yet`);
-          if (blank(t.prompt)) fail('no_prompt', `${t.key} has no prompt yet`);
-        }
-        if (to === 'duplicate') {
-          const of = extra.duplicateOf ? getRow(extra.duplicateOf) : fail('no_original', 'say which ticket this repeats');
-          if (of.id === row.id) fail('no_original', 'a ticket cannot repeat itself');
-          set.duplicate_of = of.id;
-        }
-        if (to === 'building') {
-          if (blank(t.agent) || blank(t.model) || blank(t.branch)) fail('not_assigned', `${t.key} needs an agent, a model and a branch first`);
-          const busy = db.prepare("SELECT count(*) AS n FROM tickets WHERE status='building'").get().n;
-          if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
-          if (!row.started_at) set.started_at = now();
-        }
-        if (to === 'waiting_owner') {
-          const missing = PROOF.filter((k) => !present(t.fields[k]));
-          if (missing.length) fail('no_proof', `${t.key} needs ${missing.map((k) => 'fields.' + k).join(', ')} before it waits on the owner`);
-        }
-        if (to === 'done') {
-          if (!config.owners.includes(who)) fail('owner_only', `only an owner closes a ticket, not ${who}`);
-          const prSet = typeof t.fields.pr === 'number' ? Number.isInteger(t.fields.pr) && t.fields.pr > 0 : present(t.fields.pr); // PR 42 or its link
-          if (!present(t.finalBranch) && !prSet) fail('no_proof', `${t.key} has no final branch or pull request recorded`);
-          set.ended_at = now();
-        }
-        if (ACTIVE.includes(to) && !ACTIVE.includes(t.status)) // claims taken outside live work become live now
-          refuseClashes(row.id, db.prepare('SELECT path FROM claims WHERE ticket_id=?').all(row.id).map((r) => r.path));
-        const keys = Object.keys(set);
-        db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
-          .run(...keys.map((k) => set[k]), now(), row.id);
-        if (!ACTIVE.includes(to)) db.prepare('DELETE FROM claims WHERE ticket_id=?').run(row.id);
-        log(row.id, who, 'moved', { from: t.status, to, ...(extra.note ? { note: extra.note } : {}) });
-        return shape(getRow(key));
-      });
+      return tx(() => moveIn(key, to, who, extra));
+    },
+
+    // Where a ticket could go now, by the same rules as move(): each move is tried and rolled back. Nothing is written.
+    movesFor(key, who) {
+      known(who); const from = shape(getRow(key)).status; const out = {};
+      for (const to of STATUSES) {
+        if (to === from) { out[to] = { ok: false, reason: 'Already here' }; continue; }
+        db.exec('BEGIN');
+        try { moveIn(key, to, who, {}); out[to] = { ok: true }; }
+        catch (e) { if (!(e instanceof DeskError)) throw e; out[to] = { ok: false, reason: e.reason }; }
+        finally { db.exec('ROLLBACK'); }
+      }
+      return out;
     },
 
     // A ticket claims the files it will edit. A path held by another live ticket is refused, all or nothing.
