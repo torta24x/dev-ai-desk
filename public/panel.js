@@ -14,7 +14,7 @@
   const valueOf = (t, f) => (f.inFields ? t.fields?.[f.key] : t[f.key]);
   const patchFor = (f, v) => (f.inFields ? { fields: { [f.key]: v } } : { [f.key]: v });
   const when = (iso) => (iso ? new Date(iso).toLocaleString() : '');
-  const say = (v) => (v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v, null, 1));
+  const say = (v) => (v == null ? '' : typeof v === 'string' ? v : Array.isArray(v) && v.every((x) => typeof x !== 'object') ? v.join('\n') : JSON.stringify(v, null, 1));
 
   function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q) }) {
     const el = (tag, props = {}, ...kids) => {
@@ -60,7 +60,7 @@
     function statusPill() {
       const err = el('div', { className: 'err', dataset: { role: 'error-status' } });
       const pill = el('button', { className: `pill s-${ticket.status}`, dataset: { role: 'status' }, textContent: LABEL[ticket.status] ?? ticket.status, title: 'Move this ticket' });
-      const wrap = el('div', { className: 'statuswrap' }, pill, err);
+      const wrap = el('div', { className: 'statuswrap' }, pill);
       let menu = null;
       pill.onclick = () => {
         if (menu && root.DeskOverlay.isOpen(menu)) { root.DeskOverlay.close(menu); return; }
@@ -73,7 +73,7 @@
           } })) : [el('span', { className: 'muted', textContent: 'No moves from here' })]));
         wrap.append(menu); root.DeskOverlay.open(menu, { close: () => menu.remove(), anchor: pill });
       };
-      return wrap;
+      return [wrap, err]; // the refusal goes on its own line under the header row
     }
 
     const card = (title, ...body) => el('section', { className: 'pcard' }, el('h4', { textContent: title }), ...body);
@@ -85,11 +85,13 @@
       const history = (t.history ?? []).slice().reverse().map((h) => el('li', {},
         el('span', { className: 'who', textContent: h.who }), ' ', el('span', { className: 'muted', textContent: when(h.at) }), el('br'),
         h.detail?.to ? `${LABEL[h.detail.from] ?? h.detail.from ?? ''} to ${LABEL[h.detail.to] ?? h.detail.to}` : `${h.action}${h.detail && Object.keys(h.detail).length ? ': ' + Object.keys(h.detail).join(', ') : ''}`));
+      const status = statusPill();
       panel.replaceChildren(
         el('header', { className: 'phead' },
-          el('div', { className: 'prow' }, el('span', { className: 'key', textContent: t.key }), statusPill(),
+          el('div', { className: 'prow' }, el('span', { className: 'key', textContent: t.key }), status[0],
             el('span', { className: 'plabel', textContent: 'Priority' }), editable(HEAD.priority),
             el('button', { className: 'x', textContent: 'Close', ariaLabel: 'Close panel', onclick: () => root.DeskOverlay.close(panel) })),
+          status[1],
           el('h2', { className: 'ptitle' }, editable(HEAD.name))),
         el('div', { className: 'pbody' },
           el('div', { className: 'grid' }, ...FIELDS.flatMap((x) => [el('span', { className: 'fl', textContent: x.label }), editable(x)])),
