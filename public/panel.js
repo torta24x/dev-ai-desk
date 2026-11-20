@@ -16,6 +16,34 @@
   const when = (iso) => (iso ? new Date(iso).toLocaleString() : '');
   const say = (v) => (v == null ? '' : typeof v === 'string' ? v : Array.isArray(v) && v.every((x) => typeof x !== 'object') ? v.join('\n') : JSON.stringify(v, null, 1));
 
+  const historyLine = (h) => (h.detail?.to ? `${LABEL[h.detail.from] ?? h.detail.from ?? ''} to ${LABEL[h.detail.to] ?? h.detail.to}`
+    : `${h.action}${h.detail && Object.keys(h.detail).length ? ': ' + Object.keys(h.detail).join(', ') : ''}`);
+
+  // What a card says, in plain words: whose move is next, how old it is, and the blocker when there is one.
+  function cardView(t, now = Date.now()) {
+    const b = t.fields?.blocker; const hours = Math.max(0, Math.floor((now - Date.parse(t.createdAt)) / 3_600_000));
+    const age = !Number.isFinite(hours) ? '' : hours < 1 ? 'new' : hours < 24 ? `${hours} hour${hours === 1 ? '' : 's'} old` : `${Math.floor(hours / 24)} day${hours < 48 ? '' : 's'} old`;
+    const next = ['done', 'duplicate'].includes(t.status) ? ''
+      : b ? (b.word ? `Next: you, say "${b.word}"` : 'Next: you')
+      : t.status === 'waiting_owner' ? 'Next: you'
+      : ['building', 'review'].includes(t.status) ? `Next: ${t.agent || 'the builder'}` : 'Next: manager';
+    return { key: t.key, title: t.name, status: LABEL[t.status] ?? t.status, next, model: t.model ?? '', blocker: b ? `Blocked: ${b.what || 'yes'}` : '',
+      eta: t.fields?.eta ? `ETA ${t.fields.eta}` : '', age, where: [t.category, t.feature].filter(Boolean).join(' / ') };
+  }
+
+  // The quick look: enough to know a ticket without opening it.
+  function quickLook(document, t) {
+    const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); Object.assign(n, props); for (const k of kids) if (k !== '' && k != null) n.append(k); return n; };
+    const first = String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? '';
+    const prompt = String(t.prompt ?? ''); const b = t.fields?.blocker;
+    return el('div', { className: 'quick' },
+      el('div', { className: 'qhead' }, el('span', { className: 'key', textContent: t.key }), ' ', el('b', { textContent: t.name })),
+      first ? el('div', { className: 'quote', textContent: first }) : '',
+      prompt ? el('div', { className: 'qtext', textContent: prompt.length > 160 ? prompt.slice(0, 157).trimEnd() + '...' : prompt }) : el('div', { className: 'muted', textContent: 'No prompt yet' }),
+      b ? el('div', { className: 'qblock', textContent: `Blocked: ${b.what ?? ''}${b.word ? `. Say: ${b.word}` : ''}` }) : '',
+      el('ol', { className: 'timeline' }, ...(t.history ?? []).slice(-3).reverse().map((h) => el('li', {}, el('span', { className: 'who', textContent: h.who }), ' ', historyLine(h)))));
+  }
+
   function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q) }) {
     const el = (tag, props = {}, ...kids) => {
       const n = document.createElement(tag); const { dataset, ...rest } = props; Object.assign(n, rest);
@@ -84,7 +112,7 @@
       const b = f.blocker;
       const history = (t.history ?? []).slice().reverse().map((h) => el('li', {},
         el('span', { className: 'who', textContent: h.who }), ' ', el('span', { className: 'muted', textContent: when(h.at) }), el('br'),
-        h.detail?.to ? `${LABEL[h.detail.from] ?? h.detail.from ?? ''} to ${LABEL[h.detail.to] ?? h.detail.to}` : `${h.action}${h.detail && Object.keys(h.detail).length ? ': ' + Object.keys(h.detail).join(', ') : ''}`));
+        historyLine(h)));
       const status = statusPill();
       panel.replaceChildren(
         el('header', { className: 'phead' },
@@ -124,5 +152,5 @@
     };
     return api_;
   }
-  root.DeskPanel = { create, LABEL, FIELDS };
+  root.DeskPanel = { create, cardView, quickLook, LABEL, FIELDS };
 })(globalThis);

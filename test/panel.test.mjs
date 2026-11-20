@@ -108,3 +108,30 @@ test('closing with an unsaved edit saves it first, and asks before dropping one 
   await bad.fire(bad.document.body, 'keydown', { key: 'Escape' });
   assert.equal(asked, 1); assert.match(bad.el.className, /open/);
 });
+
+const NOW = Date.parse('2026-11-20T12:00:00Z');
+const loadPanel = () => { const { document } = dom(); const box = { document }; vm.runInNewContext(readFileSync(join(DIR, 'overlay.js'), 'utf8'), box); vm.runInNewContext(readFileSync(join(DIR, 'panel.js'), 'utf8'), box); return { P: box.DeskPanel, document }; };
+
+test('a card says what it is, where it is, whose move is next, and how old it is, in plain words', () => {
+  const { P } = loadPanel(); const card = (o) => JSON.parse(JSON.stringify(P.cardView({ ...TICKET, createdAt: '2026-11-17T12:00:00Z', ...o }, NOW)));
+  assert.deepEqual(card({}), { key: 'T-0007', title: 'Slab pieces', status: 'Testing, review', next: 'Next: you, say "sample sent"', model: 'opus',
+    blocker: 'Blocked: needs DWG sample', eta: '', age: '3 days old', where: 'Estimation / Slabs' });
+  const free = { fields: {} };
+  assert.equal(card({ ...free, status: 'building' }).next, 'Next: builder-1');
+  assert.equal(card({ ...free, status: 'waiting_owner' }).next, 'Next: you');
+  assert.equal(card({ ...free, status: 'inbox', agent: null }).next, 'Next: manager');
+  assert.equal(card({ ...free, status: 'done' }).next, '');
+  assert.equal(card({ ...free, fields: { eta: '2026-11-21' }, createdAt: '2026-11-20T09:00:00Z' }).age, '3 hours old');
+  assert.equal(card({ ...free, fields: { eta: '2026-11-21' } }).eta, 'ETA 2026-11-21');
+});
+
+test('the quick look shows the first line of the owner words, a short prompt, the blocker and the last three history lines', () => {
+  const { P, document } = loadPanel();
+  const hist = ['created', 'updated', 'claimed', 'moved'].map((action, i) => ({ at: `2026-11-20T0${i}:00:00Z`, who: i === 3 ? 'builder-1' : 'manager', action, detail: action === 'moved' ? { from: 'building', to: 'review' } : {} }));
+  const look = P.quickLook(document, { ...TICKET, prompt: 'x'.repeat(400), history: hist });
+  const text = look.textContent;
+  assert.ok(text.includes('read slabs') && !text.includes('from the drawing'), 'owner words: first line only');
+  assert.ok(text.includes('x'.repeat(150)) && !text.includes('x'.repeat(200)), 'prompt: a summary');
+  assert.ok(text.includes('needs DWG sample'));
+  assert.ok(text.includes('Building to Testing, review') && text.includes('claimed') && text.includes('updated') && !text.includes('created'));
+});
