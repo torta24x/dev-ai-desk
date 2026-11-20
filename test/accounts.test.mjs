@@ -382,3 +382,14 @@ test('round 8 review: a missing accounts folder and a linked .current give coded
   const gone = fresh(); await add(gone.acc, 'a'); rmSync(gone.slots, { recursive: true });
   await assert.rejects(gone.acc.use('a'), (e) => e instanceof Error && typeof e.code === 'string' && !e.code.startsWith('E'));
 });
+
+test('round 9: a live sign-in rewritten to another account during the profile call is not filed under the first', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b'); await acc.use('a');
+  writeFileSync(live, cred('tok-lag-1'));                                          // the stub answers for this token after 250 ms
+  const switching = acc.use('b');
+  await new Promise((r) => setTimeout(r, 80)); writeFileSync(live, cred('tok-c-swapped'));   // same file, another account's tokens
+  await assert.rejects(switching, code('profile_unavailable'));
+  assert.equal(token(live), 'tok-c-swapped');
+  assert.ok(!everywhere(slots, live).filter((t, i, a) => a.indexOf(t) !== i).includes('tok-c-swapped'), 'swapped tokens filed somewhere');
+  assert.equal(acc.list().find((x) => x.active).name, 'a');
+});

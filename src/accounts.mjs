@@ -200,8 +200,9 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
 
       if (existsSync(liveFile)) {
         if (hasTokens(liveFile)) {
-          const who = await whoIsLive(); // may refuse; nothing has been changed yet
+          const asked = tokenHash(liveFile); const who = await whoIsLive(); // may refuse; nothing has been changed yet
           if (liveTarget() !== target) badLive('changed while Anthropic was asked; switch again'); // a running Claude replaced it meanwhile
+          if (tokenHash(liveFile) !== asked) unavailable('the live sign-in changed while Anthropic was asked; switch again'); // the answer is about other tokens
           let home = homeOf(who);
           const fresh = !home; if (fresh) home = `before-desk-${when()}`;
           if (!fresh && tokenHash(slot(home)) !== tokenHash(liveFile)) keepHistory(home);
