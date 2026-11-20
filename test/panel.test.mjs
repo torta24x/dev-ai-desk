@@ -35,7 +35,7 @@ function dom() {
 }
 const all = (n, pred, out = []) => { if (pred(n)) out.push(n); for (const c of n.children ?? []) all(c, pred, out); return out; };
 const one = (n, pred) => all(n, pred)[0];
-const MOVES = { inbox: ['ready', 'duplicate'], ready: ['building', 'inbox'], building: ['review', 'ready'], review: ['building', 'waiting_owner'], waiting_owner: ['done', 'building'], done: [], duplicate: [] };
+const MOVES = { inbox: ['ready', 'duplicate'], ready: ['building', 'inbox'], building: ['review', 'ready', 'paused'], paused: ['building', 'ready'], review: ['building', 'waiting_owner'], waiting_owner: ['done', 'building'], done: [], duplicate: [] };
 const TICKET = { key: 'T-0007', name: 'Slab pieces', status: 'review', priority: 'normal', version: 'R1', category: 'Estimation', feature: 'Slabs', repo: 'AC_ERP',
   agent: 'builder-1', model: 'opus', branch: 'feature/t-0007', finalBranch: null, ownerWords: 'read slabs\nfrom the drawing', prompt: 'Build it test first.',
   acceptance: 'tests green', fields: { blocker: { what: 'needs DWG sample', evidence: 'no file', solution: 'send one', word: 'sample sent' }, checks: 'gate 57 pass', commits: ['abc123'] },
@@ -47,9 +47,10 @@ function panel({ owner = false, answers = {}, confirm = () => false } = {}) {
   vm.runInNewContext(readFileSync(join(DIR, 'panel.js'), 'utf8'), box);
   const api = async (method, path, body) => { calls.push([method, path, JSON.parse(JSON.stringify(body ?? null))]); const a = answers[`${method} ${path}`];
     if (a instanceof Error) throw a; if (a && typeof a.then === 'function') return a; return a ?? { ...TICKET, ...(body?.to ? { status: body.to } : {}) }; };
-  const p = box.DeskPanel.create({ document, api, moves: MOVES, isOwner: () => owner, onChange: () => {}, confirm: (q) => box.confirm(q) });
+  const pauses = [];
+  const p = box.DeskPanel.create({ document, api, moves: MOVES, isOwner: () => owner, onChange: () => {}, confirm: (q) => box.confirm(q), requestPause: (t) => pauses.push(t.key) });
   document.body.append(p.el);
-  return { p, el: p.el, calls, fire, document, overlay: box.DeskOverlay, setAnswer: (k, v) => { answers[k] = v; } };
+  return { p, el: p.el, calls, fire, document, pauses, overlay: box.DeskOverlay, setAnswer: (k, v) => { answers[k] = v; } };
 }
 const field = (el, key) => one(el, (n) => n.dataset?.field === key);
 
@@ -115,7 +116,7 @@ const loadPanel = () => { const { document } = dom(); const box = { document }; 
 test('a card says what it is, where it is, whose move is next, and how old it is, in plain words', () => {
   const { P } = loadPanel(); const card = (o) => JSON.parse(JSON.stringify(P.cardView({ ...TICKET, createdAt: '2026-11-17T12:00:00Z', ...o }, NOW)));
   assert.deepEqual(card({}), { key: 'T-0007', title: 'Slab pieces', status: 'Testing, review', next: 'Next: you, say "sample sent"', model: 'opus',
-    blocker: 'Blocked: needs DWG sample', eta: '', age: '3 days old', where: 'Estimation / Slabs' });
+    blocker: 'Blocked: needs DWG sample', eta: '', age: '3 days old', pause: '', where: 'Estimation / Slabs' });
   const free = { fields: {} };
   assert.equal(card({ ...free, status: 'building' }).next, 'Next: builder-1');
   assert.equal(card({ ...free, status: 'waiting_owner' }).next, 'Next: you');
@@ -177,4 +178,49 @@ test('the panel shows the proof and cost the owner decides on', () => {
   for (const s of ['Repeats T-0002', 'owner', 'phone', 'QServer', 'work', 'opus: 1200', 'https://claude.ai/artifact/abc', 'Retries', '2', 'second checker'])
     assert.ok(text.includes(s), `missing ${s}`);
   assert.ok(all(el, (n) => n.tagName === 'IMG' && n.src === 'https://x.example/a.png').length === 1, 'screenshot not shown');
+});
+
+test('a paused card and a card waiting to pause say so plainly', () => {
+  const { P } = loadPanel(); const card = (o) => JSON.parse(JSON.stringify(P.cardView({ ...TICKET, createdAt: '2026-11-20T11:00:00Z', fields: {}, ...o }, NOW)));
+  assert.deepEqual([card({ status: 'paused' }).status, card({ status: 'paused' }).next], ['Paused', 'Next: manager, resume or back to Ready']);
+  const asked = card({ status: 'building', fields: { pauseRequested: { by: 'owner', at: '2026-11-20T11:30:00Z' } } });
+  assert.deepEqual([asked.pause, asked.next], ['Pause requested', 'Next: manager, save the work and pause']);
+});
+
+test('the Move to menu lists every column with the store\'s answer, and only allowed ones can be picked', async () => {
+  const { P, document } = loadPanel(); const picked = [];
+  const where = { inbox: { ok: false, reason: 'Not a next step' }, ready: { ok: true }, building: { ok: false, reason: 'Already here' }, paused: { ok: false, reason: 'Pause file not saved' },
+    review: { ok: true }, waiting_owner: { ok: false, reason: 'Not a next step' }, done: { ok: false, reason: 'Not a next step' }, duplicate: { ok: false, reason: 'Not a next step' } };
+  const menu = P.moveMenu(document, { ...TICKET, status: 'building' }, where, (to) => picked.push(to));
+  const items = menu.children.filter((c) => c.tagName === 'BUTTON');
+  assert.deepEqual(items.map((b) => [b.textContent, b.disabled]), [['Inbox: Not a next step', true], ['Ready', false], ['Paused: ask the manager to pause', false],
+    ['Testing, review', false], ['Waiting on you: Not a next step', true], ['Done: Not a next step', true]]);
+  for (const b of items) if (b.onclick) await b.onclick();
+  assert.deepEqual(picked, ['ready', 'paused', 'review']);
+});
+
+test('the Pause sheet says exactly what will happen before anything is asked', async () => {
+  const { P, document } = loadPanel(); const seen = [];
+  const row = { from: 'building', to: 'paused', label: 'Pause', shows: 'The manager asks the agent to save its work to data/pause/{key}-<time>.md, then stops it. Nothing is deleted.' };
+  const sheet = P.pauseSheet(document, TICKET, row, { confirm: () => seen.push('confirm'), cancel: () => seen.push('cancel') });
+  assert.match(sheet.textContent, /Pause T-0007/); assert.match(sheet.textContent, /data\/pause\/T-0007-<time>\.md/); assert.match(sheet.textContent, /Nothing is deleted/);
+  const buttons = all(sheet, (n) => n.tagName === 'BUTTON');
+  assert.deepEqual(buttons.map((b) => b.textContent), ['Ask the manager to pause', 'Cancel']);
+  await buttons[0].onclick(); await buttons[1].onclick(); assert.deepEqual(seen, ['confirm', 'cancel']);
+});
+
+test('the panel shows the pause file link, a pending pause, and each move\'s action and prompt in the history', () => {
+  const { p, el } = panel();
+  p.open({ ...TICKET, status: 'paused', fields: { pauseFile: 'data/pause/T-0007-20261120.md', pauseRequested: { by: 'owner', at: '2026-11-20T11:00:00Z' } },
+    history: [{ at: '2026-11-20T11:05:00Z', who: 'manager', action: 'moved', detail: { from: 'building', to: 'paused', action: 'Pause', prompt: 'Pause T-0007 now. Save to data/pause/...' } }] });
+  const text = el.textContent;
+  for (const s of ['Pause file', 'data/pause/T-0007-20261120.md', 'Pause requested by owner', 'Pause:', 'Building to Paused', 'Pause T-0007 now.']) assert.ok(text.includes(s), `missing ${s}`);
+});
+
+test('Paused in the status menu asks for a pause through the sheet instead of moving', async () => {
+  const { p, el, fire, calls, pauses } = panel(); p.open({ ...TICKET, status: 'building', fields: {} });
+  await fire(one(el, (n) => n.dataset?.role === 'status'), 'click');
+  const item = one(el, (n) => n.dataset?.role === 'moves').children.find((b) => b.textContent === 'Paused');
+  calls.length = 0; await fire(item, 'click');
+  assert.deepEqual([pauses, calls], [['T-0007'], []]);
 });

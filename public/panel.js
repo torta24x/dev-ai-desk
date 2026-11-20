@@ -2,7 +2,7 @@
 // Edits go through the desk's API, so every store rule still applies; a refusal is shown where the edit was made.
 // A plain script (no build step): the page and the tests both read DeskPanel. Uses DeskOverlay to close.
 (function (root) {
-  const LABEL = { inbox: 'Inbox', ready: 'Ready', building: 'Building', review: 'Testing, review', waiting_owner: 'Waiting on you', done: 'Done', duplicate: 'Repeat' };
+  const LABEL = { inbox: 'Inbox', ready: 'Ready', building: 'Building', paused: 'Paused', review: 'Testing, review', waiting_owner: 'Waiting on you', done: 'Done', duplicate: 'Repeat' };
   // Fields grid. owner: only an owner may set it (the store refuses anyone else). link: shown as a link.
   const FIELDS = [
     { key: 'version', label: 'Version', required: true }, { key: 'category', label: 'Category', required: true },
@@ -19,19 +19,22 @@
     : !Array.isArray(v) && typeof v === 'object' && Object.values(v).every(scalar) ? Object.entries(v).map(([k, x]) => `${k}: ${x}`).join('\n') // a small table, one line each
     : JSON.stringify(v, null, 1));
 
-  const historyLine = (h) => (h.detail?.to ? `${LABEL[h.detail.from] ?? h.detail.from ?? ''} to ${LABEL[h.detail.to] ?? h.detail.to}`
+  const historyLine = (h) => (h.detail?.to ? `${h.detail.action ? h.detail.action + ': ' : ''}${LABEL[h.detail.from] ?? h.detail.from ?? ''} to ${LABEL[h.detail.to] ?? h.detail.to}`
     : `${h.action}${h.detail && Object.keys(h.detail).length ? ': ' + Object.keys(h.detail).join(', ') : ''}`);
 
   // What a card says, in plain words: whose move is next, how old it is, and the blocker when there is one.
   function cardView(t, now = Date.now()) {
     const b = t.fields?.blocker; const hours = Math.max(0, Math.floor((now - Date.parse(t.createdAt)) / 3_600_000));
     const age = !Number.isFinite(hours) ? '' : hours < 1 ? 'new' : hours < 24 ? `${hours} hour${hours === 1 ? '' : 's'} old` : `${Math.floor(hours / 24)} day${hours < 48 ? '' : 's'} old`;
+    const pause = t.status === 'building' && t.fields?.pauseRequested ? 'Pause requested' : '';
     const next = ['done', 'duplicate'].includes(t.status) ? ''
+      : t.status === 'paused' ? 'Next: manager, resume or back to Ready'
+      : pause ? 'Next: manager, save the work and pause'
       : b ? (b.word ? `Next: you, say "${b.word}"` : 'Next: you')
       : t.status === 'waiting_owner' ? 'Next: you'
       : ['building', 'review'].includes(t.status) ? `Next: ${t.agent || 'the builder'}` : 'Next: manager';
     return { key: t.key, title: t.name, status: LABEL[t.status] ?? t.status, next, model: t.model ?? '', blocker: b ? `Blocked: ${b.what || 'yes'}` : '',
-      eta: t.fields?.eta ? `ETA ${t.fields.eta}` : '', age, where: [t.category, t.feature].filter(Boolean).join(' / ') };
+      eta: t.fields?.eta ? `ETA ${t.fields.eta}` : '', age, pause, where: [t.category, t.feature].filter(Boolean).join(' / ') };
   }
 
   // The quick look: enough to know a ticket without opening it.
@@ -47,7 +50,33 @@
       el('ol', { className: 'timeline' }, ...(t.history ?? []).slice(-3).reverse().map((h) => el('li', {}, el('span', { className: 'who', textContent: h.who }), ' ', historyLine(h)))));
   }
 
-  function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q) }) {
+  const ORDER = ['inbox', 'ready', 'building', 'paused', 'review', 'waiting_owner', 'done'];
+  const mk = (document) => (tag, props = {}, ...kids) => { const n = document.createElement(tag); Object.assign(n, props); for (const k of kids) if (k !== '' && k != null) n.append(k); return n; };
+  // A move to Paused from Building is a request: the manager saves the agent's work first, then the store allows it.
+  const pauseAsk = (t, to, w) => to === 'paused' && t.status === 'building' && !w.ok && w.reason === 'Pause file not saved';
+
+  // "Move to": every other column with the store's answer; a refused one is shown with its reason and cannot be picked.
+  function moveMenu(document, t, where, onPick) {
+    const el = mk(document);
+    return el('div', { className: 'menu movemenu' }, el('b', { className: 'mhead', textContent: `Move ${t.key} to` }),
+      ...ORDER.filter((to) => to !== t.status).map((to) => {
+        const w = where[to] ?? { ok: false, reason: 'Not a next step' }; const ask = pauseAsk(t, to, w); const ok = w.ok || ask;
+        return el('button', { className: ok ? 'mok' : 'mno', disabled: !ok, title: ok ? '' : w.reason,
+          textContent: ask ? 'Paused: ask the manager to pause' : ok ? LABEL[to] : `${LABEL[to]}: ${w.reason}`, onclick: ok ? () => onPick(to) : null });
+      }));
+  }
+
+  // The Pause sheet: what will happen, in the transition table's own words, before the request is sent.
+  function pauseSheet(document, t, row, { confirm, cancel }) {
+    const el = mk(document); const shows = String(row?.shows ?? 'The manager asks the agent to save its work to a pause file, then stops it. Nothing is deleted.').replaceAll('{key}', t.key);
+    return el('div', { className: 'sheet' },
+      el('h3', { textContent: `Pause ${t.key}: ${t.name}` }),
+      el('p', { textContent: shows }),
+      el('p', { className: 'muted', textContent: 'The card shows Pause requested until the pause file is linked; then it moves to Paused.' }),
+      el('div', { className: 'row' }, el('button', { className: 'go', textContent: 'Ask the manager to pause', onclick: confirm }), el('button', { textContent: 'Cancel', onclick: cancel })));
+  }
+
+  function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q), requestPause = null }) {
     const el = (tag, props = {}, ...kids) => {
       const n = document.createElement(tag); const { dataset, ...rest } = props; Object.assign(n, rest);
       if (dataset) Object.assign(n.dataset, dataset); for (const k of kids) if (k !== '' && k != null) n.append(k); return n;
@@ -108,6 +137,7 @@
         menu = el('div', { className: 'menu', dataset: { role: 'moves' } },
           ...(next.length ? next.map((to) => el('button', { textContent: LABEL[to] ?? to, onclick: async () => {
             root.DeskOverlay.forget(menu); menu.remove();
+            if (to === 'paused' && ticket.status === 'building' && requestPause) return requestPause(ticket); // through the Pause sheet
             try { ticket = { ...ticket, ...(await api('POST', `/api/tickets/${ticket.key}/move`, { to })) }; onChange(ticket); render(); }
             catch (e) { err.textContent = e.message; }
           } })) : [el('span', { className: 'muted', textContent: 'No moves from here' })]));
@@ -124,7 +154,7 @@
       const b = f.blocker;
       const history = (t.history ?? []).slice().reverse().map((h) => el('li', {},
         el('span', { className: 'who', textContent: h.who }), ' ', el('span', { className: 'muted', textContent: when(h.at) }), el('br'),
-        historyLine(h)));
+        historyLine(h), h.detail?.prompt ? el('div', { className: 'code prompt', textContent: h.detail.prompt }) : ''));
       const status = statusPill();
       panel.replaceChildren(
         el('header', { className: 'phead' },
@@ -144,6 +174,10 @@
           card('Checks and test output', ...[['Checks', f.checks], ['Review', f.review], ['Test output', f.testOutput], ['Commits', f.commits], ['Code', f.snippet]]
             .filter(([, v]) => v != null && v !== '').map(([k, v]) => el('div', { className: 'kv' }, el('b', { textContent: k }), textBlock(v, k === 'Code' || k === 'Test output' ? 'code' : 'text'))),
             f.checks == null && f.review == null && f.testOutput == null ? el('div', { className: 'muted', textContent: 'No checks recorded yet' }) : ''),
+          f.pauseFile || f.pauseRequested ? card('Pause',
+            f.pauseFile ? el('div', { className: 'kv' }, el('b', { textContent: 'Pause file' }),
+              /^https?:\/\//.test(String(f.pauseFile)) ? el('a', { href: String(f.pauseFile), target: '_blank', rel: 'noopener', textContent: String(f.pauseFile) }) : el('div', { className: 'code', textContent: String(f.pauseFile) })) : '',
+            f.pauseRequested ? el('div', { className: 'muted', textContent: `Pause requested by ${f.pauseRequested.by ?? 'someone'}${f.pauseRequested.at ? ', ' + when(f.pauseRequested.at) : ''}` }) : '') : '',
           card('Proof and cost', ...[
             ['Repeats', t.duplicateOf && `Repeats ${t.duplicateOf}`], ['Received', [t.receivedFrom, t.receivedVia, when(t.createdAt)].filter(Boolean).join(', ')],
             ['Machine, account', [f.machine, f.account].filter(Boolean).join(', ')], ['Started', when(t.startedAt)], ['Ended', when(t.endedAt)],
@@ -174,5 +208,5 @@
     };
     return api_;
   }
-  root.DeskPanel = { create, cardView, quickLook, LABEL, FIELDS };
+  root.DeskPanel = { create, cardView, quickLook, moveMenu, pauseSheet, LABEL, FIELDS, ORDER };
 })(globalThis);
