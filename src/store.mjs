@@ -78,6 +78,22 @@ const fill = (template, t) => {
 // Shapes a ticket's values must have; anything else is refused before it reaches the database.
 const OWNER_ONLY = { core: ['finalBranch'], fields: ['pr'] }; // owner decision 2026-11-19
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// Sub-asks of one owner message, shown as T-00xx.n: { n, item, who, state, note }.
+const ASK_KEYS = ['n', 'item', 'who', 'state', 'note'];
+function checkAsks(asks) {
+  const bad = (why) => fail('bad_value', `fields.asks ${why}`);
+  if (!Array.isArray(asks)) bad('must be a list');
+  if (asks.length > 30) bad('holds at most 30 asks');
+  const seen = new Set();
+  for (const a of asks) {
+    if (!plainObject(a) || Object.keys(a).some((k) => !ASK_KEYS.includes(k))) bad('rows are {n, item, who, state, note}');
+    if (!Number.isInteger(a.n) || a.n < 1 || seen.has(a.n)) bad('numbers must be whole, from 1, and not repeat'); seen.add(a.n);
+    if (typeof a.item !== 'string' || blank(a.item) || a.item.length > 200) bad('item must be some text, at most 200 characters');
+    if (!['agent', 'owner'].includes(a.who)) bad('who is agent or owner');
+    if (!['next', 'doing', 'stuck', 'done'].includes(a.state)) bad('state is next, doing, stuck or done');
+    if (a.note != null && (typeof a.note !== 'string' || a.note.length > 200)) bad('note must be text, at most 200 characters');
+  }
+}
 function checkValues(input) {
   const bad = (k, why) => fail('bad_value', `${k} ${why}`);
   if (!plainObject(input)) bad('the change', 'must be an object');
@@ -90,6 +106,7 @@ function checkValues(input) {
     if (input[k] !== undefined && typeof input[k] !== 'string') bad(k, 'must be text');
     if (typeof input[k] === 'string' && input[k].trim().length > 120) bad(k, 'is longer than 120 characters');
   }
+  if (plainObject(input.fields) && input.fields.asks != null) checkAsks(input.fields.asks);
   if (input.fields != null && !plainObject(input.fields)) bad('fields', 'must be an object');
 }
 const now = () => new Date().toISOString();

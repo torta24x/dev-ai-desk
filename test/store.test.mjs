@@ -276,3 +276,15 @@ test('round 7: a version, category or feature name is at most 120 characters', (
   assert.throws(() => s.createTicket(ask({ category: 'y'.repeat(121) }), 'manager'), code('bad_value'));
   assert.equal(s.update(t.key, { feature: 'z'.repeat(120) }, 'manager').feature.length, 120);
 });
+
+test('sub-asks on a ticket: numbered, short, with who and state, at most 30', () => {
+  const s = fresh(); const t = s.createTicket(ask(), 'manager');
+  const a = (n, o = {}) => ({ n, item: `Ask ${n}`, who: 'agent', state: 'next', note: '', ...o });
+  const ok = s.update(t.key, { fields: { asks: [a(1), a(2, { who: 'owner', state: 'stuck', note: 'needs a sample' })] } }, 'manager');
+  assert.equal(ok.fields.asks.length, 2);
+  for (const bad of [[a(0)], [a(1.5)], [a(1), a(1)], [a(1, { item: '​' })], [a(1, { item: 'x'.repeat(201) })], [a(1, { who: 'manager' })],
+    [a(1, { state: 'later' })], [a(1, { note: 'y'.repeat(201) })], [a(1, { note: 7 })], Array.from({ length: 31 }, (_, i) => a(i + 1)), 'asks', [null], [a(1, { extra: 1 })]])
+    assert.throws(() => s.update(t.key, { fields: { asks: bad } }, 'manager'), code('bad_value'), JSON.stringify(bad).slice(0, 60));
+  assert.throws(() => s.createTicket(ask({ fields: { asks: [a(0)] } }), 'manager'), code('bad_value'));
+  assert.equal(s.update(t.key, { fields: { asks: null } }, 'manager').fields.asks, undefined);
+});
