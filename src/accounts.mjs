@@ -71,7 +71,10 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   };
   const tokenHash = (file) => { const t = readJson(file)?.claudeAiOauth?.accessToken; return t ? hash('token:' + t) : null; };
   const idsOf = (name) => readJson(meta(name))?.ids ?? [];
-  const setMeta = (name, more) => { writeFileSync(meta(name), JSON.stringify({ ...(readJson(meta(name)) ?? {}), ...more }), { mode: 0o600 }); chmodSync(meta(name), 0o600); };
+  // Small owner-only files (metas, .current) are written to a 0600 temp file and renamed over: never in place,
+  // never through a link, never readable by others for a moment.
+  const putText = (to, text) => { const tmp = join(dirname(to), `.tmp-${randomUUID()}`); writeFileSync(tmp, text, { mode: 0o600 }); chmodSync(tmp, 0o600); renameSync(tmp, to); };
+  const setMeta = (name, more, replace = false) => putText(meta(name), JSON.stringify({ ...(replace ? {} : readJson(meta(name)) ?? {}), ...more }));
   const isLink = (file) => { try { return lstatSync(file).isSymbolicLink(); } catch { return false; } };
   // A slot or its meta that is a link is never read or written: it could point at another account's file.
   const slotNames = () => readdirSync(slotsDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).filter((n) => !isLink(slot(n)) && !isLink(meta(n)));
@@ -100,7 +103,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   function homeOf(who) {
     const names = slotNames().sort((a, b) => a.startsWith('before-desk-') - b.startsWith('before-desk-') || a.localeCompare(b));
     const cur = current(); const same = (n) => sameAccount(idsOf(n), who.ids);
-    if (cur && existsSync(slot(cur)) && same(cur)) return cur;
+    if (cur && names.includes(cur) && same(cur)) return cur; // a linked current slot is not among the names
     const byIds = names.find(same); if (byIds) return byIds;
     const live = tokenHash(liveFile);
     return names.find((n) => !idsOf(n).length && (readJson(meta(n))?.token === live || tokenHash(slot(n)) === live)) ?? null;
@@ -111,20 +114,27 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   // Where the live sign-in really is: through any link, in the file or in its folders. It must be a plain file
   // outside the accounts folder, or a switch could write one account's tokens over another's slot.
   const badLive = (why) => fail('bad_live', `the live sign-in file ${why}; fix it, then switch`);
+  const realOrFail = (path, what) => { try { return realpathSync(path); } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    badLive(`${what} cannot be followed (${e.code === 'ELOOP' ? 'a loop of links' : e.code === 'EACCES' ? 'no permission' : e.code})`);
+  } };
   const liveTarget = () => {
-    let folder; try { folder = realpathSync(dirname(liveFile)); } catch { return liveFile; } // no folder yet: created on first switch
-    let real = join(folder, basename(liveFile));
-    if (isLink(liveFile)) { try { real = realpathSync(liveFile); } catch { badLive('is a link to nothing'); } }
+    let home; try { home = realpathSync(slotsDir); } catch { fail('no_account', 'the accounts folder is missing; nothing was changed'); }
+    // The nearest folder that exists, followed through links: the live file's folders may not be made yet.
+    let dir = dirname(liveFile); const rest = [basename(liveFile)];
+    let folder = realOrFail(dir, 'its folder');
+    while (folder === null && dirname(dir) !== dir) { rest.unshift(basename(dir)); dir = dirname(dir); folder = realOrFail(dir, 'its folder'); }
+    let real = join(folder ?? dir, ...rest);
+    if (isLink(liveFile)) { real = realOrFail(liveFile, 'its link'); if (real === null) badLive('is a link to nothing'); }
     let st = null; try { st = lstatSync(real); } catch {}
     if (st && !st.isFile()) badLive('is not a plain file');
-    const home = realpathSync(slotsDir);
     if (real === home || real.startsWith(home + '/')) badLive('is inside the accounts folder');
     return real;
   };
   const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
 
   return {
-    list: () => readdirSync(slotsDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort().map(summary),
+    list: () => slotNames().sort().map(summary), // a slot that is a link is not an account
 
     // Step 1: start the sign-in in a scratch folder and hand back the link to open.
     startLogin(name) {
@@ -158,10 +168,11 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         if (!hasTokens(cred)) fail('login_failed', 'sign-in did not complete; check the code and start again');
         return await inTurn(() => {
           if (!pending.has(id) || !hasTokens(cred)) fail('login_failed', 'the sign-in was cancelled or ran out of time while waiting; start again');
+          if (isLink(slot(p.name)) || isLink(meta(p.name))) fail('bad_slot', `${p.name} is a link, not a saved sign-in; remove it, then sign in again`);
           if (existsSync(slot(p.name)) && tokenHash(slot(p.name)) !== tokenHash(cred)) keepHistory(p.name); // signing in again keeps the old copy
           putSecret(cred, slot(p.name));
           const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
-          writeFileSync(meta(p.name), JSON.stringify({ ids: accountIds(join(p.dir, '.claude.json')), token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }), { mode: 0o600 });
+          setMeta(p.name, { ids: accountIds(join(p.dir, '.claude.json')), token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }, true);
           return summary(p.name);
         });
       } finally { drop(id); }
@@ -190,6 +201,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
       if (existsSync(liveFile)) {
         if (hasTokens(liveFile)) {
           const who = await whoIsLive(); // may refuse; nothing has been changed yet
+          if (liveTarget() !== target) badLive('changed while Anthropic was asked; switch again'); // a running Claude replaced it meanwhile
           let home = homeOf(who);
           const fresh = !home; if (fresh) home = `before-desk-${when()}`;
           if (!fresh && tokenHash(slot(home)) !== tokenHash(liveFile)) keepHistory(home);
@@ -200,7 +212,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         }
       }
       mkdirSync(dirname(target), { recursive: true }); putSecret(slot(name), target);
-      writeFileSync(currentFile, name + '\n');
+      putText(currentFile, name + '\n');
       return summary(name);
   }
 }

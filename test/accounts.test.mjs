@@ -19,6 +19,7 @@ const profile = createServer((req, res) => {
   const tok = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? ''; asked.push(tok);
   if (req.url !== '/api/oauth/profile') { res.writeHead(404); return res.end(); }
   if (tok.startsWith('tok-slow')) return;
+  if (tok.startsWith('tok-lag')) { setTimeout(() => { res.writeHead(200); res.end(JSON.stringify({ account: { uuid: 'uuid-lag', email: 'lag@example.com' } })); }, 250); return; }
   if (tok.startsWith('tok-redirect')) { res.writeHead(302, { location: `http://127.0.0.1:${elsewhere.address().port}/steal` }); return res.end(); }
   if (tok.startsWith('tok-weird')) { res.writeHead(200); return res.end(JSON.stringify({ account: { uuid: ['u'], email: { a: 1 } } })); }
   const uu = /-u([a-z0-9]+)$/.exec(tok)?.[1]; // tok-<name>-u<uuid>: same email, another account id
@@ -334,4 +335,50 @@ test('round 8: a live file that links to a folder is refused plainly, leaves not
   const fresh2 = fresh(); await add(fresh2.acc, 'a'); await add(fresh2.acc, 'b'); chmodSync(join(fresh2.slots, 'a.meta'), 0o644);
   await fresh2.acc.use('a'); writeFileSync(fresh2.live, cred('tok-a-r')); await fresh2.acc.use('b');
   assert.equal(statSync(join(fresh2.slots, 'a.meta')).mode & 0o777, 0o600);
+});
+
+test('round 8 review: the current slot is never used through a link', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b'); await acc.use('a');
+  rmSync(join(slots, 'a.meta')); symlinkSync(join(slots, 'b.meta'), join(slots, 'a.meta'));
+  const bMeta = readFileSync(join(slots, 'b.meta'), 'utf8');
+  writeFileSync(live, cred('tok-b-hand')); await acc.use('b').catch(() => {});
+  assert.equal(token(join(slots, 'a.json')), 'tok-a'); assert.equal(readFileSync(join(slots, 'b.meta'), 'utf8').length > 0, true);
+  assert.ok(!acc.list().some((x) => x.name === 'a'), 'a linked slot is not listed');
+  assert.equal(JSON.parse(readFileSync(join(slots, 'b.meta'), 'utf8')).email, JSON.parse(bMeta).email);
+});
+
+test('round 8 review: signing in again refuses a linked meta and leaves the meta owner-only', async () => {
+  const { acc, slots } = fresh(); await add(acc, 'a'); chmodSync(join(slots, 'a.meta'), 0o644);
+  await add(acc, 'a'); assert.equal(statSync(join(slots, 'a.meta')).mode & 0o777, 0o600);
+  const other = join(slots, '..', 'elsewhere.json'); writeFileSync(other, '{"keep":1}'); rmSync(join(slots, 'a.meta')); symlinkSync(other, join(slots, 'a.meta'));
+  process.env.STUB_WHO = 'a'; const { id } = await acc.startLogin('a');
+  await assert.rejects(acc.finishLogin(id, 'good-code'), code('bad_slot'));
+  assert.equal(readFileSync(other, 'utf8'), '{"keep":1}');
+});
+
+test('round 8 review: a live file that changes during the profile call stops the switch', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b'); await acc.use('a');
+  const real = live + '.real'; writeFileSync(real, cred('tok-lag-1')); rmSync(live); symlinkSync(real, live);
+  const switching = acc.use('b');
+  await new Promise((r) => setTimeout(r, 80)); rmSync(live); writeFileSync(live, cred('tok-lag-2'));     // Claude replaced the link meanwhile
+  await assert.rejects(switching, code('bad_live'));
+  assert.deepEqual([token(live), token(real)], ['tok-lag-2', 'tok-lag-1']);
+});
+
+test('round 8 review: a live folder not made yet under a link into the accounts folder is refused', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'desk-acc-')); const slots = join(dir, 'acc'); mkdirSync(slots); symlinkSync(slots, join(dir, 'x'));
+  const acc = openAccounts({ slotsDir: slots, liveFile: join(dir, 'x', 'claude', '.credentials.json'), loginCommand: ['sh', STUB], profileUrl: PROFILE_URL });
+  await add(acc, 'b');
+  await assert.rejects(acc.use('b'), code('bad_live'));
+  assert.equal(existsSync(join(slots, 'claude')), false);
+});
+
+test('round 8 review: a missing accounts folder and a linked .current give coded refusals, never a raw error or a write through', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b');
+  const target = join(slots, 'b.json'); const bBefore = readFileSync(target, 'utf8');
+  symlinkSync(target, join(slots, '.current'));
+  await acc.use('a');
+  assert.equal(readFileSync(target, 'utf8'), bBefore);
+  const gone = fresh(); await add(gone.acc, 'a'); rmSync(gone.slots, { recursive: true });
+  await assert.rejects(gone.acc.use('a'), (e) => e instanceof Error && typeof e.code === 'string' && !e.code.startsWith('E'));
 });
