@@ -158,3 +158,10 @@ test('M on a focused card opens the Move to menu with the same answers', async (
   const menu = walk(d.p.page.document.body, (n) => /\bmovemenu\b/.test(n.className ?? ''))[0];
   assert.ok(menu, 'no Move to menu'); assert.match(textOf(menu), /Ready: Needs repeat check/);
 });
+
+test('starting a drag puts away the quick look and stops a pending one', async (t) => {
+  const d = await dragDesk(t);
+  d.card().onmouseenter(); await d.card().ondragstart(dragEvent()); await new Promise((r) => setTimeout(r, 700));
+  const pop = walk(d.p.page.document.body, (n) => /\bquickpop\b/.test(n.className ?? ''))[0];
+  assert.equal(pop.hidden, true);
+});

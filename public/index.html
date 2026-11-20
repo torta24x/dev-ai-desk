@@ -129,7 +129,7 @@ function render() {
       card.ondragstart = (e) => { e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move'; return startDrag(t); };
       card.ondragend = () => endDrag();
       if (v.pause) card.append(el('span', { className: 'cpause', textContent: v.pause }));
-      card.onmouseenter = () => { clearTimeout(hover); hover = setTimeout(() => quickLook(t.key, card, true), 450); };
+      card.onmouseenter = () => { clearTimeout(hover); hover = setTimeout(() => { if (!drag) quickLook(t.key, card, true); }, 450); };
       card.onmouseleave = () => { clearTimeout(hover); if (lookBox.hidden) lookFor = null; // a hover look still loading is dropped
         hover = setTimeout(() => { if (lookHover) return; DeskOverlay.close(lookBox); }, 250); };
       col.append(card);
@@ -159,6 +159,7 @@ const whereFor = (t) => api('GET', `/api/tickets/${t.key}/moves`);
 const pauseAsk = (t, to, w) => to === 'paused' && t.status === 'building' && w && !w.ok && w.reason === 'Pause file not saved';
 const dropOk = (to) => Boolean(drag?.where && (drag.where[to]?.ok || pauseAsk(drag.t, to, drag.where[to])));
 async function startDrag(t) {
+  clearTimeout(hover); lookFor = null; DeskOverlay.close(lookBox); // no quick look while dragging
   drag = { t, where: null }; let where; try { where = await whereFor(t); } catch { return; }
   if (drag?.t !== t) return; drag.where = where;
   for (const col of $('board').children) {

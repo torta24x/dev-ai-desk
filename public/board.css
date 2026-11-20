@@ -85,7 +85,7 @@ input.inline{width:100%}
 .col.droppable{border-color:var(--qs);border-style:dashed;background:color-mix(in srgb,var(--qs) 6%,transparent)}
 .col.nodrop{opacity:.55}
 .col.nodrop > *:not(.stop){filter:grayscale(1)}
-.stop{position:absolute;inset:44px 8px auto 8px;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;
+.stop{position:absolute;inset:36px 8px auto 8px;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;
   background:var(--surface);border:1px solid var(--warn);color:var(--warn);font-weight:600;font-size:12.5px;z-index:1}
 .stop::before{content:"";flex:none;width:14px;height:14px;border:2px solid currentColor;border-radius:50%;
   background:linear-gradient(45deg,transparent calc(50% - 1px),currentColor calc(50% - 1px),currentColor calc(50% + 1px),transparent calc(50% + 1px))}
