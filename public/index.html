@@ -58,7 +58,6 @@ table.act{border-collapse:collapse;width:100%;font-size:12.5px} table.act td,tab
 <script>
 // All ticket text is placed with textContent, never as markup.
 const COLS = [['inbox','Inbox'],['ready','Ready'],['building','Building'],['paused','Paused'],['review','Testing, review'],['waiting_owner','Waiting on you'],['done','Done']];
-const NEXT = { inbox:['ready'], ready:['building','inbox'], building:['review','ready'], review:['waiting_owner','building'], waiting_owner:['done','building'], done:[], duplicate:[] };
 const LABEL = Object.fromEntries(COLS); LABEL.duplicate = 'Repeat';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); for (const k of kids) n.append(k); return n; };
@@ -67,7 +66,7 @@ const me = () => $('me').value;
 const api = async (method, path, body) => {
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
   if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
-  const out = await res.json(); if (!res.ok) throw new Error(out.message || out.error); return out;
+  const out = await res.json(); if (!res.ok) { const err = new Error(out.message || out.error); err.reason = out.reason; throw err; } return out;
 };
 // The local desk needs a name on every request; before one is picked, offer the people it knows (agents use the desk command).
 async function pickPerson() {
@@ -115,7 +114,7 @@ function render() {
       if (t.priority !== 'normal') chips.append(el('span', { className: 'chip' + (t.priority === 'high' ? ' y' : ''), textContent: t.priority + ' priority' }));
       if (v.eta) chips.append(el('span', { className: 'chip', textContent: v.eta }));
       if (t.tokensSpent) chips.append(el('span', { className: 'chip', textContent: fmt(t.tokensSpent) + ' tokens' }));
-      const card = el('button', { className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : ''), onclick: () => openTicket(t.key),
+      const card = el('div', { tabIndex: 0, role: 'button', className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : ''), onclick: () => openTicket(t.key),
           title: 'Click to open. Hover or press Space for a quick look.' },
         el('span', { className: 'ctop' }, el('span', { className: 'id', textContent: v.key }), el('span', { className: 'cage', textContent: v.age })),
         el('span', { className: 'ctitle', textContent: v.title }),
@@ -124,7 +123,8 @@ function render() {
         v.next ? el('span', { className: 'cnext' + (v.next.startsWith('Next: you') ? ' you' : ''), textContent: v.next }) : '',
         chips);
       card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); }
-        if (e.key === 'm' || e.key === 'M') { e.preventDefault(); return moveMenuFor(t, card); } };
+        if (e.key === 'm' || e.key === 'M') { e.preventDefault(); return moveMenuFor(t, card); }
+        if (e.key === 'Enter') { e.preventDefault(); return openTicket(t.key); } };
       card.draggable = true;
       card.ondragstart = (e) => { e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move'; return startDrag(t); };
       card.ondragend = () => endDrag();
@@ -138,6 +138,7 @@ function render() {
   }));
 }
 async function load() {
+  if (drag) return; // never redraw the board under a card being dragged
   let res; try { res = await fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; }
   if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
   if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
@@ -155,8 +156,9 @@ const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, i
 // Moving a card: drag it to a column, or focus it and press M. Both ask the store first (GET .../moves, the same
 // rules as the move itself): a column the card cannot go to dims and shows the store's reason, and a drop there does nothing.
 let drag = null; // { t, where }
+document.addEventListener('dragend', () => { if (drag) endDrag(); }); // a drag that ends anywhere, even after its card was redrawn
 const whereFor = (t) => api('GET', `/api/tickets/${t.key}/moves`);
-const pauseAsk = (t, to, w) => to === 'paused' && t.status === 'building' && w && !w.ok && w.reason === 'Pause file not saved';
+const pauseAsk = (t, to, w) => to === 'paused' && t.status === 'building' && w && !w.ok && w.code === 'no_pause_file';
 const dropOk = (to) => Boolean(drag?.where && (drag.where[to]?.ok || pauseAsk(drag.t, to, drag.where[to])));
 async function startDrag(t) {
   clearTimeout(hover); lookFor = null; DeskOverlay.close(lookBox); // no quick look while dragging
@@ -178,7 +180,7 @@ async function dropOn(to) {
 }
 async function requestMove(t, to) {
   if (to === 'paused' && t.status === 'building') return pauseSheetFor(t);
-  try { await api('POST', `/api/tickets/${t.key}/move`, { to }); await load(); } catch (e) { toast(e.message); }
+  try { await api('POST', `/api/tickets/${t.key}/move`, { to }); await load(); } catch (e) { toast(e.reason || e.message); }
 }
 async function moveMenuFor(t, card) {
   let where; try { where = await whereFor(t); } catch (e) { return toast(e.message); }

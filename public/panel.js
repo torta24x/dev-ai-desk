@@ -28,9 +28,9 @@
     const age = !Number.isFinite(hours) ? '' : hours < 1 ? 'new' : hours < 24 ? `${hours} hour${hours === 1 ? '' : 's'} old` : `${Math.floor(hours / 24)} day${hours < 48 ? '' : 's'} old`;
     const pause = t.status === 'building' && t.fields?.pauseRequested ? 'Pause requested' : '';
     const next = ['done', 'duplicate'].includes(t.status) ? ''
+      : b ? (b.word ? `Next: you, say "${b.word}"` : 'Next: you') // the owner's word comes first, whatever the column
       : t.status === 'paused' ? 'Next: manager, resume or back to Ready'
       : pause ? 'Next: manager, save the work and pause'
-      : b ? (b.word ? `Next: you, say "${b.word}"` : 'Next: you')
       : t.status === 'waiting_owner' ? 'Next: you'
       : ['building', 'review'].includes(t.status) ? `Next: ${t.agent || 'the builder'}` : 'Next: manager';
     return { key: t.key, title: t.name, status: LABEL[t.status] ?? t.status, next, model: t.model ?? '', blocker: b ? `Blocked: ${b.what || 'yes'}` : '',
@@ -53,7 +53,7 @@
   const ORDER = ['inbox', 'ready', 'building', 'paused', 'review', 'waiting_owner', 'done'];
   const mk = (document) => (tag, props = {}, ...kids) => { const n = document.createElement(tag); Object.assign(n, props); for (const k of kids) if (k !== '' && k != null) n.append(k); return n; };
   // A move to Paused from Building is a request: the manager saves the agent's work first, then the store allows it.
-  const pauseAsk = (t, to, w) => to === 'paused' && t.status === 'building' && !w.ok && w.reason === 'Pause file not saved';
+  const pauseAsk = (t, to, w) => to === 'paused' && t.status === 'building' && !w.ok && w.code === 'no_pause_file';
 
   // "Move to": every other column with the store's answer; a refused one is shown with its reason and cannot be picked.
   function moveMenu(document, t, where, onPick) {
@@ -174,9 +174,10 @@
           card('Checks and test output', ...[['Checks', f.checks], ['Review', f.review], ['Test output', f.testOutput], ['Commits', f.commits], ['Code', f.snippet]]
             .filter(([, v]) => v != null && v !== '').map(([k, v]) => el('div', { className: 'kv' }, el('b', { textContent: k }), textBlock(v, k === 'Code' || k === 'Test output' ? 'code' : 'text'))),
             f.checks == null && f.review == null && f.testOutput == null ? el('div', { className: 'muted', textContent: 'No checks recorded yet' }) : ''),
-          f.pauseFile || f.pauseRequested ? card('Pause',
+          f.pauseFile || f.pauseRequested || f.lastPauseFile ? card('Pause',
             f.pauseFile ? el('div', { className: 'kv' }, el('b', { textContent: 'Pause file' }),
               /^https?:\/\//.test(String(f.pauseFile)) ? el('a', { href: String(f.pauseFile), target: '_blank', rel: 'noopener', textContent: String(f.pauseFile) }) : el('div', { className: 'code', textContent: String(f.pauseFile) })) : '',
+            f.lastPauseFile ? el('div', { className: 'kv' }, el('b', { textContent: 'Last pause file' }), el('div', { className: 'code', textContent: String(f.lastPauseFile) })) : '',
             f.pauseRequested ? el('div', { className: 'muted', textContent: `Pause requested by ${f.pauseRequested.by ?? 'someone'}${f.pauseRequested.at ? ', ' + when(f.pauseRequested.at) : ''}` }) : '') : '',
           card('Proof and cost', ...[
             ['Repeats', t.duplicateOf && `Repeats ${t.duplicateOf}`], ['Received', [t.receivedFrom, t.receivedVia, when(t.createdAt)].filter(Boolean).join(', ')],

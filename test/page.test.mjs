@@ -165,3 +165,23 @@ test('starting a drag puts away the quick look and stops a pending one', async (
   const pop = walk(d.p.page.document.body, (n) => /\bquickpop\b/.test(n.className ?? ''))[0];
   assert.equal(pop.hidden, true);
 });
+
+test('review: the board does not redraw under a drag, a drag that ends anywhere is cleared, and cards are focusable divs', async (t) => {
+  const d = await dragDesk(t);
+  assert.equal(d.card().tag, 'div'); assert.equal(d.card().tabIndex, 0); assert.equal(d.card().role, 'button');
+  await d.card().ondragstart(dragEvent()); await new Promise((r) => setTimeout(r, 50));
+  await d.p.page.load();
+  assert.match(d.col('building').className, /nodrop/);
+  d.p.page.endDrag(); await d.p.page.load();
+  assert.equal(d.cols().filter((c) => /nodrop/.test(c.className)).length, 0);
+});
+
+test('review: a refused drop shows the store\'s short reason', async (t) => {
+  const d = await dragDesk(t);
+  d.store.update('T-0001', { prompt: 'p', fields: { repeatCheck: 'clear' } }, 'manager'); await d.p.page.load();
+  await d.card().ondragstart(dragEvent()); await new Promise((r) => setTimeout(r, 50));
+  d.store.update('T-0001', { fields: { repeatCheck: 'later' } }, 'manager');               // the ticket changed since the drag started
+  await d.col('ready').ondrop(dragEvent()); await new Promise((r) => setTimeout(r, 80));
+  const toast = walk(d.p.page.document.body, (n) => /\btoast\b/.test(n.className ?? ''))[0];
+  assert.equal(toast.textContent, 'Needs repeat check');
+});

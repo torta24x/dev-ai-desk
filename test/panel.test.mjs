@@ -189,7 +189,7 @@ test('a paused card and a card waiting to pause say so plainly', () => {
 
 test('the Move to menu lists every column with the store\'s answer, and only allowed ones can be picked', async () => {
   const { P, document } = loadPanel(); const picked = [];
-  const where = { inbox: { ok: false, reason: 'Not a next step' }, ready: { ok: true }, building: { ok: false, reason: 'Already here' }, paused: { ok: false, reason: 'Pause file not saved' },
+  const where = { inbox: { ok: false, reason: 'Not a next step' }, ready: { ok: true }, building: { ok: false, reason: 'Already here' }, paused: { ok: false, reason: 'Pause file not saved', code: 'no_pause_file' },
     review: { ok: true }, waiting_owner: { ok: false, reason: 'Not a next step' }, done: { ok: false, reason: 'Not a next step' }, duplicate: { ok: false, reason: 'Not a next step' } };
   const menu = P.moveMenu(document, { ...TICKET, status: 'building' }, where, (to) => picked.push(to));
   const items = menu.children.filter((c) => c.tagName === 'BUTTON');
@@ -223,4 +223,20 @@ test('Paused in the status menu asks for a pause through the sheet instead of mo
   const item = one(el, (n) => n.dataset?.role === 'moves').children.find((b) => b.textContent === 'Paused');
   calls.length = 0; await fire(item, 'click');
   assert.deepEqual([pauses, calls], [['T-0007'], []]);
+});
+
+test('review: a blocked ticket shows the owner\'s word first, even when paused; the last pause file stays visible', () => {
+  const { P } = loadPanel();
+  const v = JSON.parse(JSON.stringify(P.cardView({ ...TICKET, status: 'paused', createdAt: '2026-11-20T11:00:00Z' }, NOW)));
+  assert.equal(v.next, 'Next: you, say "sample sent"');
+  const { p, el } = panel(); p.open({ ...TICKET, status: 'building', fields: { lastPauseFile: 'data/pause/T-0007-1.md' } });
+  assert.ok(el.textContent.includes('Last pause file') && el.textContent.includes('data/pause/T-0007-1.md'));
+});
+
+test('review: the Move to menu offers a pause request by the refusal code, not its wording', () => {
+  const { P, document } = loadPanel();
+  const where = { inbox: { ok: false, code: 'bad_move', reason: 'x' }, ready: { ok: true }, paused: { ok: false, code: 'no_pause_file', reason: 'Save work first' },
+    review: { ok: true }, waiting_owner: { ok: false, code: 'bad_move', reason: 'x' }, done: { ok: false, code: 'bad_move', reason: 'x' } };
+  const menu = P.moveMenu(document, { ...TICKET, status: 'building' }, where, () => {});
+  assert.ok(menu.children.some((b) => b.textContent === 'Paused: ask the manager to pause' && !b.disabled));
 });
