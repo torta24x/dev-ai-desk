@@ -269,3 +269,10 @@ test('a version, category or feature must be text', () => {
   for (const patch of [{ version: {} }, { category: [1] }, { feature: 7 }]) assert.throws(() => s.update(t.key, patch, 'manager'), code('bad_value'), JSON.stringify(patch));
   assert.equal(s.get(t.key).version, 'Release 2026-11');
 });
+
+test('round 7: a version, category or feature name is at most 120 characters', () => {
+  const s = fresh(); const t = s.createTicket(ask(), 'manager');
+  assert.throws(() => s.update(t.key, { feature: 'x'.repeat(121) }, 'manager'), code('bad_value'));
+  assert.throws(() => s.createTicket(ask({ category: 'y'.repeat(121) }), 'manager'), code('bad_value'));
+  assert.equal(s.update(t.key, { feature: 'z'.repeat(120) }, 'manager').feature.length, 120);
+});

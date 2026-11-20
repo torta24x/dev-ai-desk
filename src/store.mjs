@@ -81,7 +81,10 @@ function checkValues(input) {
     if (k === 'name' || k === 'priority') { if (typeof v !== 'string' || blank(v)) bad(k, 'must be some text'); }
     else if (v !== null && typeof v !== 'string') bad(k, 'must be text or null');
   }
-  for (const k of ['version', 'category', 'feature']) if (input[k] !== undefined && typeof input[k] !== 'string') bad(k, 'must be text');
+  for (const k of ['version', 'category', 'feature']) {
+    if (input[k] !== undefined && typeof input[k] !== 'string') bad(k, 'must be text');
+    if (typeof input[k] === 'string' && input[k].trim().length > 120) bad(k, 'is longer than 120 characters');
+  }
   if (input.fields != null && !plainObject(input.fields)) bad('fields', 'must be an object');
 }
 const now = () => new Date().toISOString();
