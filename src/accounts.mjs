@@ -24,8 +24,10 @@ const bare = (i) => i.replace(/^[ue]:/, '');
 function sameAccount(a, b) {
   const ua = a.filter((i) => i.startsWith('u:')); const ub = b.filter((i) => i.startsWith('u:'));
   if (ua.length && ub.length) return ua.some((i) => ub.includes(i));
+  // Old lists hold both hashes unmarked: an account id on the other side must be among them; else any hash matches.
   const old = (x) => x.filter((i) => !/^[ue]:/.test(i));
-  if (old(a).some((i) => b.map(bare).includes(i)) || old(b).some((i) => a.map(bare).includes(i))) return true;
+  const oldMatch = (o, other) => { const u = other.filter((i) => i.startsWith('u:')).map(bare); return o.length > 0 && (u.length ? u.some((i) => o.includes(i)) : other.map(bare).some((i) => o.includes(i))); };
+  if (old(a).length || old(b).length) return oldMatch(old(a), b) || oldMatch(old(b), a);
   const ea = a.filter((i) => i.startsWith('e:')); return ea.some((i) => b.includes(i));
 }
 const hasTokens = (file) => Boolean(readJson(file)?.claudeAiOauth?.accessToken);
@@ -146,6 +148,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         if (!hasTokens(cred)) await new Promise((r) => setTimeout(r, 150)); // let a just-exited command flush its file
         if (!hasTokens(cred)) fail('login_failed', 'sign-in did not complete; check the code and start again');
         return await inTurn(() => {
+          if (!pending.has(id) || !hasTokens(cred)) fail('login_failed', 'the sign-in was cancelled or ran out of time while waiting; start again');
           if (existsSync(slot(p.name)) && tokenHash(slot(p.name)) !== tokenHash(cred)) keepHistory(p.name); // signing in again keeps the old copy
           putSecret(cred, slot(p.name));
           const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
@@ -164,12 +167,15 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     use: (name) => inTurn(() => switchTo(name)),
   };
   async function switchTo(name) {
-      check(name); if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
+      check(name);
+      // A live file linked into this folder would make the switch write one account's tokens over another's slot.
+      try { if (lstatSync(liveFile).isSymbolicLink() && realpathSync(liveFile).startsWith(realpathSync(slotsDir) + '/'))
+        fail('bad_live', 'the live sign-in file is a link into the accounts folder; make it a plain file, then switch'); } catch (e) { if (e instanceof DeskError) throw e; } if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
       if (!hasTokens(slot(name))) fail('no_account', `${name} holds no usable sign-in; it is kept only so nothing is lost`);
       // A slot whose tokens were filed for another account is never put live under this name.
       const mine = tokenHash(slot(name)); const ids = idsOf(name);
       const holder = slotNames().find((n) => n !== name && readJson(meta(n))?.token === mine);
-      if (holder && readJson(meta(name))?.token !== mine && !idsOf(holder).some((i) => ids.includes(i)))
+      if (holder && readJson(meta(name))?.token !== mine && !sameAccount(idsOf(holder), ids))
         fail('wrong_account', `${name} holds the sign-in of ${holder}, not its own; sign in to ${name} again`);
 
       if (existsSync(liveFile)) {

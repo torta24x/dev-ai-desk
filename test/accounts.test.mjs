@@ -2,7 +2,8 @@
 // by a stand-in script that behaves the same way: prints a link, waits for a code, writes the sign-in files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync, symlinkSync, lstatSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync, symlinkSync, lstatSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -270,4 +271,40 @@ test('round 7: a live sign-in file that is a link stays a link, and the file it 
 
 test('round 7: openAccounts needs a profile URL, so a test can never reach the real one by mistake', () => {
   assert.throws(() => openAccounts({ slotsDir: mkdtempSync(join(tmpdir(), 'desk-acc-')), liveFile: '/nonexistent/x', loginCommand: ['true'] }), /profileUrl/);
+});
+
+test('review: a live sign-in file linked into the accounts folder is refused before anything changes', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b'); await acc.use('a');
+  rmSync(live); symlinkSync(join(slots, 'a.json'), live);
+  await assert.rejects(acc.use('b'), code('bad_live'));
+  assert.equal(token(join(slots, 'a.json')), 'tok-a');
+});
+
+test('review: ids saved before prefixes do not let a same-email account with another id take the slot', async () => {
+  const { acc, live, slots } = fresh(); await add(acc, 'a'); await add(acc, 'b');
+  const h = (x) => createHash('sha256').update(x).digest('hex');
+  writeFileSync(join(slots, 'b.meta'), JSON.stringify({ ids: [h('uuid:uuid-b'), h('email:b@example.com')] }));   // old format
+  await acc.use('a'); await acc.use('b'); writeFileSync(live, cred('tok-b-uzzz'));
+  await acc.use('a');
+  assert.equal(token(join(slots, 'b.json')), 'tok-b');
+  writeFileSync(join(slots, 'b.json'), readFileSync(join(slots, 'b.json'))); await acc.use('b'); writeFileSync(live, cred('tok-b-r2'));
+  await acc.use('a'); assert.equal(token(join(slots, 'b.json')), 'tok-b-r2');   // the same account still matches the old ids
+});
+
+test('review: wrong_account follows the same account rule as filing', async () => {
+  const { acc, slots } = fresh(); await add(acc, 'x'); await add(acc, 'y');
+  writeFileSync(join(slots, 'x.meta'), JSON.stringify({ ids: ['u:' + 'a'.repeat(64), 'e:' + 'c'.repeat(64)], token: JSON.parse(readFileSync(join(slots, 'x.meta'), 'utf8')).token }));
+  writeFileSync(join(slots, 'y.meta'), JSON.stringify({ ids: ['u:' + 'b'.repeat(64), 'e:' + 'c'.repeat(64)] }));
+  writeFileSync(join(slots, 'y.json'), readFileSync(join(slots, 'x.json')));          // y holds x's tokens; same email, other account
+  await assert.rejects(acc.use('y'), code('wrong_account'));
+});
+
+test('review: a sign-in cancelled while it waits its turn fails plainly', async () => {
+  const { acc, live } = fresh(); await add(acc, 'a'); await add(acc, 'b'); await acc.use('a');
+  writeFileSync(live, cred('tok-slow-9'));
+  process.env.STUB_WHO = 'b'; const { id } = await acc.startLogin('b');
+  const slow = acc.use('b').catch(() => {});
+  const finishing = acc.finishLogin(id, 'good-code');
+  await new Promise((r) => setTimeout(r, 150)); acc.cancelLogin(id);
+  await assert.rejects(finishing, code('login_failed')); await slow;
 });
