@@ -21,14 +21,15 @@ const accountIds = (file) => { const a = readJson(file)?.oauthAccount ?? {};
   return [a.accountUuid && hash('uuid:' + a.accountUuid), a.emailAddress && hash('email:' + String(a.emailAddress).toLowerCase())].filter(Boolean); };
 const hasTokens = (file) => Boolean(readJson(file)?.claudeAiOauth?.accessToken);
 
-// liveAccountFile: the .claude.json beside the live sign-in that names its account (~/.claude.json for ~/.claude/.credentials.json).
-export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirname(liveFile), '..', '.claude.json'), loginCommand, linkTimeoutMs = 20_000, finishTimeoutMs = 90_000, pendingTtlMs = 15 * 60_000 }) {
+// profileUrl: Anthropic's profile endpoint, the one Claude Code itself asks. It says which account an access
+// token belongs to, so the desk never has to guess whose sign-in is live.
+export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs = 20_000, finishTimeoutMs = 90_000, pendingTtlMs = 15 * 60_000,
+  profileUrl = 'https://api.anthropic.com/api/oauth/profile', profileTimeoutMs = 10_000 }) {
   mkdirSync(slotsDir, { recursive: true, mode: 0o700 });
   const pending = new Map(); // sign-ins waiting for their code
   const slot = (name) => join(slotsDir, `${name}.json`);
   const meta = (name) => join(slotsDir, `${name}.meta`);
   const currentFile = join(slotsDir, '.current');
-  const seenFile = join(slotsDir, '.current-seen'); // the account the live .claude.json named when the desk last switched
   const current = () => (existsSync(currentFile) ? readFileSync(currentFile, 'utf8').trim() : '');
   const check = (name) => { if (!NAME.test(String(name ?? ''))) fail('bad_name', 'account name: letters, digits, - and _ only'); return name; };
   const putSecret = (from, to) => { // atomic, owner-only
@@ -41,10 +42,9 @@ export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirnam
   };
   // Time plus a random tail: names that never collide, so no history or kept sign-in is ever written over.
   const when = () => `${new Date().toISOString().replace(/\D/g, '').slice(0, 17)}-${randomUUID().slice(0, 8)}`;
-  // Keeps the copy a guess replaces. Beyond five per account the oldest copies go, but only one whose tokens
-  // another history copy also holds: slots and the live file are rewritten in place, so they do not count, and
-  // the only copy of some tokens is never dropped. Until the desk can tell whose tokens are live, history of
-  // tokens seen nowhere else grows; it is small, owner-only, and kept so nothing is lost.
+  // Keeps the copy a newer sign-in of the same account replaces. Beyond five per account the oldest copies go,
+  // but only one whose tokens another history copy also holds: slots and the live file are rewritten in place,
+  // so they do not count, and the only copy of some tokens is never dropped.
   const tokensOf = (file) => { const o = readJson(file)?.claudeAiOauth;
     return o?.accessToken || o?.refreshToken ? `${o.accessToken ?? ''} ${o.refreshToken ?? ''}` : (() => { try { return readFileSync(file, 'utf8'); } catch { return null; } })(); };
   const keepHistory = (name) => {
@@ -57,6 +57,27 @@ export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirnam
       rmSync(join(slotsDir, f), { force: true }); copies.set(t, copies.get(t) - 1);
     }
   };
+  const tokenHash = (file) => { const t = readJson(file)?.claudeAiOauth?.accessToken; return t ? hash('token:' + t) : null; };
+  const idsOf = (name) => readJson(meta(name))?.ids ?? [];
+  const setMeta = (name, more) => writeFileSync(meta(name), JSON.stringify({ ...(readJson(meta(name)) ?? {}), ...more }), { mode: 0o600 });
+  const slotNames = () => readdirSync(slotsDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
+  const unavailable = (why) => fail('profile_unavailable', `cannot tell whose sign-in is live: ${why}; nothing was changed`);
+
+  // Who the live sign-in belongs to, from one profile call with its access token. The token is sent only there,
+  // never logged or refreshed: an expired one is refused, so its tokens never rotate behind anyone's back.
+  async function whoIsLive() {
+    const o = readJson(liveFile)?.claudeAiOauth;
+    if (typeof o.expiresAt === 'number' && o.expiresAt <= Date.now()) unavailable('the live sign-in has expired; open Claude once so it signs in again, then switch');
+    let res; try {
+      res = await fetch(profileUrl, { headers: { Authorization: `Bearer ${o.accessToken}`, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
+        signal: AbortSignal.timeout(profileTimeoutMs) });
+    } catch (e) { unavailable(e?.name === 'TimeoutError' ? 'Anthropic did not answer in time' : `Anthropic could not be reached (${e?.cause?.code ?? e?.name ?? 'error'})`); }
+    if (!res.ok) unavailable(`Anthropic answered ${res.status}`);
+    const a = (await res.json().catch(() => null))?.account;
+    const ids = [a?.uuid && hash('uuid:' + a.uuid), a?.email && hash('email:' + String(a.email).toLowerCase())].filter(Boolean);
+    if (!ids.length) unavailable('the answer named no account');
+    return { ids, email: a.email ?? null };
+  }
   const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
 
   return {
@@ -94,7 +115,7 @@ export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirnam
         if (!hasTokens(cred)) fail('login_failed', 'sign-in did not complete; check the code and start again');
         putSecret(cred, slot(p.name));
         const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
-        writeFileSync(meta(p.name), JSON.stringify({ ids: accountIds(join(p.dir, '.claude.json')), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }), { mode: 0o600 });
+        writeFileSync(meta(p.name), JSON.stringify({ ids: accountIds(join(p.dir, '.claude.json')), token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }), { mode: 0o600 });
         return summary(p.name);
       } finally { drop(id); }
     },
@@ -102,37 +123,30 @@ export function openAccounts({ slotsDir, liveFile, liveAccountFile = join(dirnam
     cancelLogin: drop,
 
     // Make an account the one new Claude sessions use. Running sessions keep theirs until restarted.
-    use(name) {
+    // The live sign-in is first filed under the account the profile says it belongs to (a new before-desk slot
+    // when the desk never saved that account). If that cannot be known, nothing changes.
+    async use(name) {
       check(name); if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
       if (!hasTokens(slot(name))) fail('no_account', `${name} holds no usable sign-in; it is kept only so nothing is lost`);
-      // Before the live sign-in is replaced, file it under the account it belongs to:
-      // 1. the saved account with the same tokens;
-      // 2. after a sign-in by hand (.claude.json names another account than at the last switch), the saved account
-      //    it names (by account id or email), else a new before-desk slot, like a file the desk cannot read;
-      // 3. otherwise the current account: tokens refresh, and .claude.json, never rewritten on a switch, may still
-      //    name the account before. A repeat hand sign-in looks the same, so 2 and 3 keep the copy they replace.
+      // A slot whose tokens were filed for another account is never put live under this name.
+      const mine = tokenHash(slot(name)); const ids = idsOf(name);
+      const holder = slotNames().find((n) => n !== name && readJson(meta(n))?.token === mine);
+      if (holder && readJson(meta(name))?.token !== mine && !idsOf(holder).some((i) => ids.includes(i)))
+        fail('wrong_account', `${name} holds the sign-in of ${holder}, not its own; sign in to ${name} again`);
+
       if (existsSync(liveFile)) {
-        const live = hasTokens(liveFile) ? readJson(liveFile).claudeAiOauth : null;
-        const liveIds = live ? accountIds(liveAccountFile) : [];
-        let home;
-        if (live) {
-          const same = (c) => Boolean(c) && (c.accessToken === live.accessToken || (Boolean(live.refreshToken) && c.refreshToken === live.refreshToken));
-          const ids = (n) => readJson(meta(n))?.ids ?? [];
-          const saved = readdirSync(slotsDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
-          const seen = existsSync(seenFile) ? readFileSync(seenFile, 'utf8').trim() : null;
-          const byHand = liveIds.length > 0 && seen !== null && liveIds.join(',') !== seen; // no record yet (first switch after an upgrade): not by hand
-          const byTokens = saved.find((n) => same(readJson(slot(n))?.claudeAiOauth));
-          home = byTokens ?? (byHand ? saved.find((n) => ids(n).some((i) => liveIds.includes(i))) : current());
-          if (home && !byTokens) keepHistory(home);
+        if (hasTokens(liveFile)) {
+          const who = await whoIsLive(); // may refuse; nothing has been changed yet
+          let home = slotNames().find((n) => idsOf(n).some((i) => who.ids.includes(i)));
+          if (!home) { home = `before-desk-${when()}`; setMeta(home, { ids: who.ids, email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() }); }
+          if (existsSync(slot(home)) && tokenHash(slot(home)) !== tokenHash(liveFile)) keepHistory(home);
+          putSecret(liveFile, slot(home)); setMeta(home, { ids: [...new Set([...idsOf(home), ...who.ids])], token: tokenHash(liveFile) });
+        } else { // a file the desk cannot read: kept as it is, never put live again
+          const home = `before-desk-${when()}`; setMeta(home, { ids: [], email: null, plan: null, addedAt: new Date().toISOString() }); putSecret(liveFile, slot(home));
         }
-        if (!home) {
-          home = `before-desk-${when()}`; const who = readJson(liveAccountFile)?.oauthAccount ?? {};
-          writeFileSync(meta(home), JSON.stringify({ ids: liveIds, email: live ? maskEmail(who.emailAddress) : null, plan: live ? who.planDisplayName ?? null : null, addedAt: new Date().toISOString() }), { mode: 0o600 });
-        }
-        putSecret(liveFile, slot(home));
       }
       mkdirSync(dirname(liveFile), { recursive: true }); putSecret(slot(name), liveFile);
-      writeFileSync(currentFile, name + '\n'); writeFileSync(seenFile, accountIds(liveAccountFile).join(',') + '\n');
+      writeFileSync(currentFile, name + '\n');
       return summary(name);
     },
   };

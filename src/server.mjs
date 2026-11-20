@@ -108,7 +108,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const lg = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path);
         if (req.method === 'POST' && lg) return send(res, 200, await accounts.finishLogin(lg[1], (await readBody(req)).code));
         const us = /^\/api\/accounts\/([A-Za-z0-9_-]+)\/use$/.exec(path);
-        if (req.method === 'POST' && us) return send(res, 200, accounts.use(us[1]));
+        if (req.method === 'POST' && us) return send(res, 200, await accounts.use(us[1]));
         return send(res, 404, { error: 'not_found' });
       }
 
