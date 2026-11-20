@@ -34,5 +34,26 @@
   }
   function save(storage, viewer, off) { try { storage.setItem(keyFor(viewer), JSON.stringify(off)); } catch {} }
 
-  root.DeskFilters = { SECTIONS, facets, visible, toggle, all, none, load, save };
+  // Activity threads: one block per feature, the conversation about it. Rows are each ticket (its key) and its
+  // sub-asks (key.n). A block is open while any row is not done; finished blocks go to the Done list, never deleted.
+  const STATUS_LABEL = { inbox: 'Inbox', ready: 'Ready', building: 'Building', paused: 'Paused', review: 'Testing', waiting_owner: 'Waiting on you', done: 'Done', duplicate: 'Repeat' };
+  const ticketRow = (t) => {
+    const b = t.fields?.blocker; const closed = t.status === 'done' || t.status === 'duplicate';
+    return { id: t.key, key: t.key, item: t.name, who: !closed && (b || t.status === 'waiting_owner') ? 'owner' : 'agent',
+      state: closed ? 'done' : b ? 'stuck' : ['building', 'review', 'paused'].includes(t.status) ? 'doing' : 'next',
+      note: b?.word ? `Say: ${b.word}` : STATUS_LABEL[t.status] ?? t.status };
+  };
+  function threads(tickets) {
+    const byFeature = new Map();
+    for (const t of tickets) { const f = t.feature || 'No feature'; if (!byFeature.has(f)) byFeature.set(f, []); byFeature.get(f).push(t); }
+    const blocks = [...byFeature].map(([feature, list]) => {
+      list = [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const rows = list.flatMap((t) => [ticketRow(t), ...[].concat(t.fields?.asks ?? []).map((a) => ({ id: `${t.key}.${a.n}`, key: t.key, item: a.item, who: a.who, state: a.state, note: a.note ?? '' }))]);
+      return { feature, ids: list.map((t) => t.key), words: list.map((t) => String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? '').filter(Boolean),
+        rows, newest: list[0]?.createdAt ?? '', open: rows.some((r) => r.state !== 'done') };
+    }).sort((a, b) => String(b.newest).localeCompare(String(a.newest)));
+    return { open: blocks.filter((b) => b.open), done: blocks.filter((b) => !b.open) };
+  }
+
+  root.DeskFilters = { SECTIONS, facets, visible, toggle, all, none, load, save, threads };
 })(globalThis);

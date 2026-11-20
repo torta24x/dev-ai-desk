@@ -45,3 +45,27 @@ test('picks are remembered per viewer, and a broken or missing store is no probl
   assert.deepEqual(plain(F.load(broken, 'owner')), {}); F.save(broken, 'owner', {});
   mem.set('desk-filters:owner', '{not json'); assert.deepEqual(plain(F.load(store, 'owner')), {});
 });
+
+// Activity threads: one block per feature, rows for each ticket and its sub-asks.
+const TK = (key, o) => ({ key, name: `Ticket ${key}`, feature: 'Board', status: 'building', agent: 'builder-1', ownerWords: `words of ${key}\nsecond line`, createdAt: '2026-11-20T10:00:00Z', fields: {}, ...o });
+test('threads: one block per feature, newest owner words first, ticket rows and sub-ask rows', () => {
+  const tickets = [
+    TK('T-0001', { createdAt: '2026-11-19T10:00:00Z', fields: { asks: [{ n: 1, item: 'Chips', who: 'agent', state: 'done', note: '' }, { n: 2, item: 'Panel', who: 'owner', state: 'stuck', note: 'needs a word' }] } }),
+    TK('T-0002', { createdAt: '2026-11-20T10:00:00Z', status: 'waiting_owner' }),
+    TK('T-0003', { feature: 'QServer move', status: 'done', createdAt: '2026-11-18T10:00:00Z' }),
+    TK('T-0004', { feature: 'QServer move', status: 'duplicate', createdAt: '2026-11-18T11:00:00Z' }),
+  ];
+  const th = plain(F.threads(tickets));
+  assert.deepEqual(th.open.map((b) => [b.feature, b.ids]), [['Board', ['T-0002', 'T-0001']]]);
+  assert.deepEqual(th.open[0].words, ['words of T-0002', 'words of T-0001']);
+  assert.deepEqual(th.open[0].rows.map((r) => [r.id, r.item, r.who, r.state]), [
+    ['T-0002', 'Ticket T-0002', 'owner', 'next'], ['T-0001', 'Ticket T-0001', 'agent', 'doing'], ['T-0001.1', 'Chips', 'agent', 'done'], ['T-0001.2', 'Panel', 'owner', 'stuck']]);
+  assert.deepEqual(th.done.map((b) => [b.feature, b.ids]), [['QServer move', ['T-0004', 'T-0003']]]);
+});
+
+test('threads: a block whose last row goes done folds into the Done list', () => {
+  const one = [TK('T-0001', { status: 'done', fields: { asks: [{ n: 1, item: 'x', who: 'agent', state: 'doing' }] } })];
+  assert.deepEqual([plain(F.threads(one)).open.length, plain(F.threads(one)).done.length], [1, 0]);
+  one[0].fields.asks[0].state = 'done';
+  assert.deepEqual([plain(F.threads(one)).open.length, plain(F.threads(one)).done.length], [0, 1]);
+});
