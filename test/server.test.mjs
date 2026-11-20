@@ -179,3 +179,13 @@ test('the board page gets its scripts and styles, and the moves the store allows
   const board = await d.call('GET', '/api/board');
   assert.deepEqual(board.body.moves.review, ['building', 'waiting_owner']);
 });
+
+test('a refusal says why in a few words, and the board can ask where a card may go', async (t) => {
+  const d = await desk(); t.after(d.close); await d.call('POST', '/api/tickets', ASK);
+  const r = await d.call('POST', '/api/tickets/T-0001/move', { to: 'ready' });
+  assert.deepEqual([r.status, r.body.error, r.body.reason], [409, 'no_repeat_check', 'Needs repeat check']);
+  const where = await d.call('GET', '/api/tickets/T-0001/moves');
+  assert.equal(where.status, 200);
+  assert.deepEqual([where.body.ready, where.body.building], [{ ok: false, reason: 'Needs repeat check' }, { ok: false, reason: 'Not a next step' }]);
+  assert.equal((await d.call('GET', '/api/tickets/T-0001/moves', undefined, 'stranger')).status, 403);
+});

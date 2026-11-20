@@ -85,3 +85,11 @@ test('the transition table: config rows override the defaults by from and to', (
   assert.deepEqual(withTransitions({ users: [] }, defaults).transitions.map((r) => r.label), ['One', 'Two']);
   assert.throws(() => withTransitions({ transitions: 'x' }, defaults), /transitions/);
 });
+
+test('with Paused in place, owner-only fields and the close rule hold for a paused ticket', () => {
+  const s = fresh(); const t = building(s); s.update(t.key, { fields: { pauseFile: 'data/pause/x.md' } }, 'manager'); s.move(t.key, 'paused', 'manager');
+  assert.throws(() => s.update(t.key, { finalBranch: 'dev' }, 'manager'), (e) => e.code === 'owner_only');
+  assert.throws(() => s.update(t.key, { fields: { pr: 'https://x/pull/1' } }, 'manager'), (e) => e.code === 'owner_only');
+  assert.throws(() => s.move(t.key, 'done', 'owner'), refusal('bad_move', 'Not a next step'));
+  assert.deepEqual(JSON.parse(JSON.stringify(s.movesFor(t.key, 'owner').done)), { ok: false, reason: 'Not a next step' });
+});

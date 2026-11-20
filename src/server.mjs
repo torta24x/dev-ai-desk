@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { DeskError, STATUSES, MOVES, openStore, isPerson } from './store.mjs';
+import { DeskError, STATUSES, MOVES, openStore, isPerson, withTransitions } from './store.mjs';
 import { openAccounts } from './accounts.mjs';
 import { scanActivity } from './activity.mjs';
 import { openPasscodes, openSessions } from './auth.mjs';
@@ -112,17 +112,18 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 404, { error: 'not_found' });
       }
 
-      const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|claim))?$/.exec(path);
+      const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|moves|claim))?$/.exec(path);
       if (m) {
         const [, key, verb] = m;
         if (req.method === 'GET' && !verb) return send(res, 200, store.get(key));
         if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await readBody(req), who));
+        if (req.method === 'GET' && verb === 'moves') return send(res, 200, store.movesFor(key, who));
         if (req.method === 'POST' && verb === 'move') { const b = await readBody(req); return send(res, 200, store.move(key, b.to, who, b)); }
         if (req.method === 'POST' && verb === 'claim') { const b = await readBody(req); return send(res, 200, store.claim(key, b.paths ?? [], who)); }
       }
       return send(res, 404, { error: 'not_found' });
     } catch (e) {
-      if (e instanceof DeskError) return send(res, HTTP_FOR[e.code] ?? (e.code === 'bad_json' ? 400 : 409), { error: e.code, message: e.message });
+      if (e instanceof DeskError) return send(res, HTTP_FOR[e.code] ?? (e.code === 'bad_json' ? 400 : 409), { error: e.code, message: e.message, reason: e.reason });
       console.error(e); return send(res, 500, { error: 'server_error' });
     }
   });
@@ -133,7 +134,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // One code copy, many boards: DESK_HOME is a board's own folder (config.json, desk.sqlite, passcodes.json).
   // Without it the first board keeps its old layout beside the code.
   const H = process.env.DESK_HOME;
-  const config = JSON.parse(await readFile(process.env.DESK_CONFIG ?? (H ? join(H, 'config.json') : join(ROOT, 'config.json')), 'utf8'));
+  // The one place config is loaded: config.json, with the transition table's defaults from config.example.json under it.
+  const example = JSON.parse(await readFile(join(ROOT, 'config.example.json'), 'utf8'));
+  const config = withTransitions(JSON.parse(await readFile(process.env.DESK_CONFIG ?? (H ? join(H, 'config.json') : join(ROOT, 'config.json')), 'utf8')), example.transitions ?? []);
+  console.log(`Dev Desk transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
   const dbFile = process.env.DESK_DB ?? join(H ?? join(ROOT, 'data'), 'desk.sqlite');
   mkdirSync(dirname(dbFile), { recursive: true, mode: 0o700 }); // a fresh clone has no data folder yet
   const store = openStore(dbFile, config);

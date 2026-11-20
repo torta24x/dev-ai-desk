@@ -57,3 +57,19 @@ test('the example config names allowedHosts, empty by default, and the README sa
   assert.deepEqual([example.host, example.allowedHosts], ['127.0.0.1', []]);
   assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /`allowedHosts`[^\n]*127\.0\.0\.1/);
 });
+
+test('the server loads the transition table from the example config, with config.json rows on top', async (t) => {
+  const { env, dir } = board();
+  const cfg = JSON.parse(readFileSync(env.DESK_CONFIG, 'utf8')); cfg.port = 0;
+  cfg.transitions = [{ from: 'building', to: 'paused', label: 'My pause', prompt: 'mine' }];
+  writeFileSync(env.DESK_CONFIG, JSON.stringify(cfg));
+  const child = spawn(process.execPath, ['--no-warnings', join(SRC, 'server.mjs')], { env: { ...env, DESK_PORT: '0' } }); t.after(() => child.kill());
+  let out = ''; child.stdout.on('data', (c) => (out += c)); child.stderr.on('data', (c) => (out += c));
+  await new Promise((resolve) => { const timer = setTimeout(resolve, 5000); child.stdout.on('data', () => { if (/Dev Desk on/.test(out)) { clearTimeout(timer); resolve(); } }); });
+  assert.match(out, /transitions: \d+ rows/, out);
+  const n = Number(/transitions: (\d+) rows/.exec(out)[1]);
+  const example = JSON.parse(readFileSync(join(SRC, '..', 'config.example.json'), 'utf8')).transitions;
+  assert.ok(example.length >= 5 && example.some((r) => r.from === 'building' && r.to === 'paused'));
+  assert.equal(n, example.length); // the building to paused row is replaced, not added
+  assert.match(out, /My pause/);
+});

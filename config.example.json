@@ -24,5 +24,42 @@
   },
   "agents": [
     "manager"
+  ],
+  "transitions": [
+    {
+      "from": "inbox",
+      "to": "ready",
+      "label": "Ready",
+      "shows": "The prompt is checked: a clear repeat check and a prompt. The prompt goes to the agent that picks it up.",
+      "prompt": "{prompt}"
+    },
+    {
+      "from": "ready",
+      "to": "building",
+      "label": "In progress",
+      "shows": "Needs an agent, a model and a branch. The manager starts the agent with the ticket prompt.",
+      "prompt": "You are {agent} on {key}, branch {branch}.\n{prompt}"
+    },
+    {
+      "from": "building",
+      "to": "paused",
+      "label": "Pause",
+      "shows": "The manager asks the agent to save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to data/pause/{key}-<time>.md, links that file on the ticket, then stops the agent. Nothing is deleted.",
+      "prompt": "Pause {key} now. Save to data/pause/{key}-<time>.md: what is done, files touched, the uncommitted diff as a patch, the next step and context notes. Do not delete or reset anything. Say the file path when saved, then stop."
+    },
+    {
+      "from": "paused",
+      "to": "building",
+      "label": "Resume",
+      "shows": "The agent restarts on its branch with its pause file in its prompt.",
+      "prompt": "Resume {key} on branch {branch}. Read your pause file {pauseFile} first and carry on from its next step.\n{prompt}"
+    },
+    {
+      "from": "paused",
+      "to": "ready",
+      "label": "Back to Ready",
+      "shows": "The ticket waits for a builder again; its pause file stays linked.",
+      "prompt": "{key} is back in Ready. Its pause file {pauseFile} holds the work so far."
+    }
   ]
 }
