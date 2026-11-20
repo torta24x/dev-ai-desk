@@ -46,7 +46,7 @@ function panel({ owner = false, answers = {}, confirm = () => false } = {}) {
   vm.runInNewContext(readFileSync(join(DIR, 'overlay.js'), 'utf8'), box);
   vm.runInNewContext(readFileSync(join(DIR, 'panel.js'), 'utf8'), box);
   const api = async (method, path, body) => { calls.push([method, path, JSON.parse(JSON.stringify(body ?? null))]); const a = answers[`${method} ${path}`];
-    if (a instanceof Error) throw a; if (a && typeof a.then === 'function') return a; return a ?? { ...TICKET, ...(body?.to ? { status: body.to } : {}) }; };
+    if (a instanceof Error) throw a; if (typeof a === 'function') return a(body); if (a && typeof a.then === 'function') return a; return a ?? { ...TICKET, ...(body?.to ? { status: body.to } : {}) }; };
   const pauses = [];
   const p = box.DeskPanel.create({ document, api, moves: MOVES, isOwner: () => owner, onChange: () => {}, confirm: (q) => box.confirm(q), requestPause: (t) => pauses.push(t.key) });
   document.body.append(p.el);
@@ -239,4 +239,22 @@ test('review: the Move to menu offers a pause request by the refusal code, not i
     review: { ok: true }, waiting_owner: { ok: false, code: 'bad_move', reason: 'x' }, done: { ok: false, code: 'bad_move', reason: 'x' } };
   const menu = P.moveMenu(document, { ...TICKET, status: 'building' }, where, () => {});
   assert.ok(menu.children.some((b) => b.textContent === 'Paused: ask the manager to pause' && !b.disabled));
+});
+
+test('the panel lists the sub-asks as T-00xx.n and edits them through the API, refusals inline', async () => {
+  const asks = [{ n: 1, item: 'Chips', who: 'agent', state: 'doing', note: '' }, { n: 3, item: 'Panel', who: 'owner', state: 'stuck', note: 'needs a word' }];
+  const p = panel(); p.setAnswer('PATCH /api/tickets/T-0007', (body) => ({ ...TICKET, fields: { ...body.fields } })); p.p.open({ ...TICKET, fields: { asks } });
+  const card = one(p.el, (n) => n.dataset?.role === 'asks');
+  for (const s of ['T-0007.1', 'Chips', 'T-0007.3', 'needs a word']) assert.ok(card.textContent.includes(s) || all(card, (n) => n.value === s).length, `missing ${s}`);
+  const state = one(card, (n) => n.dataset?.ask === '1' && n.dataset?.part === 'state'); state.value = 'done';
+  await p.fire(state, 'change');
+  assert.deepEqual(p.calls.at(-1), ['PATCH', '/api/tickets/T-0007', { fields: { asks: [{ ...asks[0], state: 'done' }, asks[1]] } }]);
+  const card2 = one(p.el, (n) => n.dataset?.role === 'asks');
+  const add = one(card2, (n) => n.dataset?.part === 'new-item'); add.value = 'Quick look';
+  await p.fire(one(card2, (n) => n.textContent === 'Add ask' && n.tagName === 'BUTTON'), 'click');
+  assert.deepEqual(p.calls.at(-1)[2].fields.asks.at(-1), { n: 4, item: 'Quick look', who: 'agent', state: 'next', note: '' });
+  p.setAnswer('PATCH /api/tickets/T-0007', new Error('fields.asks item must be some text, at most 200 characters'));
+  const item = one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.dataset?.ask === '1' && n.dataset?.part === 'item'); item.value = '';
+  await p.fire(item, 'change');
+  assert.match(one(p.el, (n) => n.dataset?.role === 'asks-error').textContent, /item must be some text/);
 });

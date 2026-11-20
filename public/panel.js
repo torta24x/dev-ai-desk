@@ -149,6 +149,28 @@
     const card = (title, ...body) => el('section', { className: 'pcard' }, el('h4', { textContent: title }), ...body);
     const textBlock = (v, cls = 'text') => (v == null || v === '' ? el('div', { className: 'muted', textContent: 'Nothing yet' }) : el('div', { className: cls, textContent: say(v) }));
 
+    // Sub-asks of the owner's message, shown as T-00xx.n and edited in place; the whole list is saved at once.
+    function asksCard(t) {
+      const asks = [].concat(t.fields?.asks ?? []); const err = el('div', { className: 'err', dataset: { role: 'asks-error' } });
+      const save = async (next) => {
+        try { ticket = { ...ticket, ...(await api('PATCH', `/api/tickets/${t.key}`, { fields: { asks: next } })) }; onChange(ticket); render(); }
+        catch (e) { err.textContent = e.message; }
+      };
+      const change = (n, part) => (ev) => { const v = ev?.target?.value ?? ''; return save(asks.map((a) => (a.n === n ? { ...a, [part]: v } : a))); };
+      const pick = (n, part, value, options) => { const s = el('select', { ariaLabel: part, dataset: { ask: String(n), part } }, ...options.map((o) => el('option', { value: o, textContent: o })));
+        s.value = value; s.addEventListener('change', change(n, part)); return s; };
+      const text = (n, part, value) => { const i = el('input', { value: value ?? '', className: 'inline', ariaLabel: part, dataset: { ask: String(n), part } }); i.addEventListener('change', change(n, part)); return i; };
+      const add = el('input', { className: 'inline', placeholder: 'A new ask from the same message', dataset: { part: 'new-item' } });
+      const next = () => asks.reduce((m, a) => Math.max(m, a.n), 0) + 1;
+      return el('section', { className: 'pcard', dataset: { role: 'asks' } }, el('h4', { textContent: 'Asks in this message' }),
+        asks.length ? el('table', { className: 'asks' }, el('tr', {}, ...['ID', 'Item', 'Who', 'State', 'Note'].map((h) => el('th', { textContent: h }))),
+          ...asks.map((a) => el('tr', {}, el('td', { className: 'key', textContent: `${t.key}.${a.n}` }), el('td', {}, text(a.n, 'item', a.item)),
+            el('td', {}, pick(a.n, 'who', a.who, ['agent', 'owner'])), el('td', {}, pick(a.n, 'state', a.state, ['next', 'doing', 'stuck', 'done'])), el('td', {}, text(a.n, 'note', a.note)))))
+          : el('div', { className: 'muted', textContent: 'One ask: this ticket. Add more when one message holds several.' }),
+        el('div', { className: 'row' }, add, el('button', { textContent: 'Add ask', onclick: () => save([...asks, { n: next(), item: add.value, who: 'agent', state: 'next', note: '' }]) })),
+        err);
+    }
+
     function render() {
       boxes.clear(); const t = ticket; const f = t.fields ?? {};
       const b = f.blocker;
@@ -166,6 +188,7 @@
         el('div', { className: 'pbody' },
           el('div', { className: 'grid' }, ...FIELDS.flatMap((x) => [el('span', { className: 'fl', textContent: x.label }), editable(x)])),
           card('Owner words', textBlock(t.ownerWords, 'quote')),
+          asksCard(t),
           card('Prompt', textBlock(t.prompt)),
           card('Acceptance', textBlock(t.acceptance)),
           b ? el('section', { className: 'pcard blocker' }, el('h4', { textContent: 'Blocked' }),
