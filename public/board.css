@@ -101,3 +101,19 @@ input.inline{width:100%}
 .toast[hidden]{display:none}
 .pcard .prompt{margin-top:4px;max-height:140px;overflow:auto}
 .card{cursor:pointer;user-select:none}
+
+/* Activity: one block per open feature thread, a table of its asks, and the Done list. */
+.threads{display:flex;flex-direction:column;gap:10px}
+.thread{border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.thread.closed{opacity:.7;border-style:dashed}
+.thread .thead{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap} .thread .ids{font:11px var(--m);color:var(--muted)}
+.thread .tword{font-style:italic;color:var(--muted);font-size:12.5px;border-left:3px solid var(--star);padding-left:8px}
+table.asks{border-collapse:collapse;width:100%;font-size:12.5px;margin-top:4px}
+table.asks th{font:10.5px var(--m);color:var(--muted);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+table.asks td{padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+table.asks td.key{font:11.5px var(--m);white-space:nowrap}
+tr.trow{cursor:pointer} tr.trow:hover td{background:var(--bg)} tr.trow.s-done td{color:var(--muted)}
+.state{font:11px var(--m);border-radius:999px;padding:0 7px;border:1px solid var(--line)}
+.state.s-doing{border-color:var(--mac);color:var(--mac)} .state.s-stuck{border-color:var(--warn);color:var(--warn)} .state.s-done{border-color:var(--qs);color:var(--qs)}
+.donelist{font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+table.asks input.inline,table.asks select{font-size:12.5px;padding:2px 4px}

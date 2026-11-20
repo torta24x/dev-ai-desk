@@ -30,6 +30,11 @@ For each ticket in Building or Testing, review:
 - Blocked on something only the owner can give: `desk set T-n '{"fields": {"blocker": {"what": "...", "evidence": "...", "solution": "...", "word": "..."}}}'` and message the owner once. Clear it with `"blocker": null` when resolved. Carry on with every other ticket.
 - Builder says finished: check the proof yourself before moving on.
 
+## Pause and resume
+
+- Pause: have the agent save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to `data/pause/<key>-<time>.md`, `desk set T-n '{"fields": {"pauseFile": "data/pause/<key>-<time>.md"}}'`, then `desk move T-n paused` and stop the agent. Nothing is deleted. A drag to Paused on the board only sets `fields.pauseRequested`; carry it out the same way.
+- Resume: `desk move T-n building` and restart the SAME agent with the pause file injected into its prompt (the move returns the prompt).
+
 ## Proof, then the owner
 
 Move to `review` when building ends, to `waiting_owner` only when all of these are on the ticket:

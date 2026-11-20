@@ -47,11 +47,11 @@
     const byFeature = new Map();
     for (const t of tickets) { const f = t.feature || 'No feature'; if (!byFeature.has(f)) byFeature.set(f, []); byFeature.get(f).push(t); }
     const blocks = [...byFeature].map(([feature, list]) => {
-      list = [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      list = [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.key).localeCompare(String(a.key)));
       const rows = list.flatMap((t) => [ticketRow(t), ...[].concat(t.fields?.asks ?? []).map((a) => ({ id: `${t.key}.${a.n}`, key: t.key, item: a.item, who: a.who, state: a.state, note: a.note ?? '' }))]);
       return { feature, ids: list.map((t) => t.key), words: list.map((t) => String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? '').filter(Boolean),
         rows, newest: list[0]?.createdAt ?? '', open: rows.some((r) => r.state !== 'done') };
-    }).sort((a, b) => String(b.newest).localeCompare(String(a.newest)));
+    }).sort((a, b) => String(b.newest).localeCompare(String(a.newest)) || String(b.ids[0]).localeCompare(String(a.ids[0])));
     return { open: blocks.filter((b) => b.open), done: blocks.filter((b) => !b.open) };
   }
 

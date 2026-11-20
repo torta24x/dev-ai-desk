@@ -185,3 +185,23 @@ test('review: a refused drop shows the store\'s short reason', async (t) => {
   const toast = walk(d.p.page.document.body, (n) => /\btoast\b/.test(n.className ?? ''))[0];
   assert.equal(toast.textContent, 'Needs repeat check');
 });
+
+test('the activity view shows one block per open feature thread, a Done list, and rows open the side panel', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  store.createTicket({ version: 'V', category: 'C', feature: 'Board', name: 'Chips', ownerWords: 'make chips\nmore', fields: { asks: [{ n: 1, item: 'Counts on chips', who: 'agent', state: 'doing', note: '' }] } }, 'owner');
+  store.createTicket({ version: 'V', category: 'C', feature: 'QServer move', name: 'Move it', ownerWords: 'move the server' }, 'owner');
+  const old = store.createTicket({ version: 'V', category: 'C', feature: 'Accounts', name: 'Done one', ownerWords: 'old ask' }, 'owner');
+  store.move(old.key, 'duplicate', 'manager', { duplicateOf: 'T-0001' });
+  const p = await runPage(t, createDeskServer(store));
+  await p.byId.get('actBtn').onclick(); await new Promise((r) => setTimeout(r, 80));
+  const body = p.byId.get('dlgBody');
+  const blocks = walk(body, (n) => /\bthread\b/.test(n.className ?? ''));
+  assert.deepEqual(blocks.map((b) => /Board|QServer move/.exec(textOf(b))?.[0]), ['QServer move', 'Board']);
+  assert.match(textOf(blocks[1]), /T-0001\.1.*Counts on chips/);
+  const done = walk(body, (n) => /\bdonelist\b/.test(n.className ?? ''))[0];
+  assert.match(textOf(done), /Accounts.*T-0003/);
+  const row = walk(blocks[1], (n) => n.dataset?.key === 'T-0001')[0];
+  await row.onclick(); await new Promise((r) => setTimeout(r, 80));
+  const panel = walk(p.page.document.body, (n) => /\bpanel\b/.test(n.className ?? ''))[0];
+  assert.match(panel.className, /open/); assert.match(textOf(panel), /Chips/);
+});
