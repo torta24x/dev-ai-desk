@@ -1,1 +1,126 @@
-// Side panel: filled in by its own tests.
+// The side panel: a ticket shown on the left, structured like an issue tracker, every field edited in place.
+// Edits go through the desk's API, so every store rule still applies; a refusal is shown where the edit was made.
+// A plain script (no build step): the page and the tests both read DeskPanel. Uses DeskOverlay to close.
+(function (root) {
+  const LABEL = { inbox: 'Inbox', ready: 'Ready', building: 'Building', review: 'Testing, review', waiting_owner: 'Waiting on you', done: 'Done', duplicate: 'Repeat' };
+  // Fields grid. owner: only an owner may set it (the store refuses anyone else). link: shown as a link.
+  const FIELDS = [
+    { key: 'version', label: 'Version', required: true }, { key: 'category', label: 'Category', required: true },
+    { key: 'feature', label: 'Feature', required: true }, { key: 'repo', label: 'Repo' }, { key: 'agent', label: 'Agent' },
+    { key: 'model', label: 'Model' }, { key: 'branch', label: 'Branch' }, { key: 'finalBranch', label: 'Final branch', owner: true },
+    { key: 'pr', label: 'Pull request', owner: true, link: true, inFields: true },
+  ];
+  const HEAD = { name: { key: 'name', label: 'Title', required: true }, priority: { key: 'priority', label: 'Priority', required: true } };
+  const valueOf = (t, f) => (f.inFields ? t.fields?.[f.key] : t[f.key]);
+  const patchFor = (f, v) => (f.inFields ? { fields: { [f.key]: v } } : { [f.key]: v });
+  const when = (iso) => (iso ? new Date(iso).toLocaleString() : '');
+  const say = (v) => (v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v, null, 1));
+
+  function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q) }) {
+    const el = (tag, props = {}, ...kids) => {
+      const n = document.createElement(tag); const { dataset, ...rest } = props; Object.assign(n, rest);
+      if (dataset) Object.assign(n.dataset, dataset); for (const k of kids) if (k !== '' && k != null) n.append(k); return n;
+    };
+    const panel = el('aside', { className: 'panel', dataset: { role: 'panel' } });
+    let ticket = null; const editing = new Map(); // field key -> { f, input, original }
+
+    async function save(key) {
+      const e = editing.get(key); if (!e) return true; editing.delete(key);
+      const raw = e.input.value; const v = !e.f.required && raw.trim() === '' ? null : raw;
+      if (raw === e.original) { render(); return true; }
+      try { ticket = { ...ticket, ...(await api('PATCH', `/api/tickets/${ticket.key}`, patchFor(e.f, v))) }; onChange(ticket); render(); return true; }
+      catch (err) { editing.set(key, e); const box = panel_find(key); if (box) box.err.textContent = err.message; return false; }
+    }
+    const boxes = new Map(); const panel_find = (key) => boxes.get(key);
+
+    function editable(f, render_as = 'span') {
+      const allowed = !f.owner || isOwner();
+      const v = f.key in HEAD ? ticket[f.key] : valueOf(ticket, f);
+      const shown = v == null || v === '' ? el('span', { className: 'muted', textContent: allowed ? 'Add' : 'Not set' })
+        : f.link && /^https?:\/\//.test(String(v)) ? el('a', { href: String(v), target: '_blank', rel: 'noopener', textContent: String(v) }) : String(v);
+      const value = el(allowed ? 'button' : render_as, { className: 'value' + (allowed ? ' edit' : ''), dataset: { role: 'value' }, title: allowed ? 'Click to edit' : 'Only an owner records this' }, shown);
+      const err = el('div', { className: 'err', dataset: { role: 'error' } });
+      const box = el('div', { className: 'fv', dataset: { field: f.key, editable: allowed ? 'yes' : 'no' } }, value, err);
+      boxes.set(f.key, { box, err });
+      if (allowed) value.onclick = (ev) => {
+        if (ev?.target?.tagName === 'A') return; // a link opens, it does not edit
+        const original = v == null ? '' : String(v);
+        const input = el('input', { value: original, className: 'inline', ariaLabel: f.label });
+        input.addEventListener('keydown', async (k) => {
+          if (k.key === 'Enter') { k.preventDefault?.(); await save(f.key); }
+          if (k.key === 'Escape') { k.stopPropagation(); editing.delete(f.key); render(); } // cancels the edit, keeps the panel
+        });
+        input.addEventListener('blur', () => save(f.key));
+        editing.set(f.key, { f, input, original }); value.replaceWith ? value.replaceWith(input) : box.replaceChildren(input, err);
+        input.focus(); input.select?.();
+      };
+      return box;
+    }
+
+    function statusPill() {
+      const err = el('div', { className: 'err', dataset: { role: 'error-status' } });
+      const pill = el('button', { className: `pill s-${ticket.status}`, dataset: { role: 'status' }, textContent: LABEL[ticket.status] ?? ticket.status, title: 'Move this ticket' });
+      const wrap = el('div', { className: 'statuswrap' }, pill, err);
+      let menu = null;
+      pill.onclick = () => {
+        if (menu && root.DeskOverlay.isOpen(menu)) { root.DeskOverlay.close(menu); return; }
+        const next = moves[ticket.status] ?? [];
+        menu = el('div', { className: 'menu', dataset: { role: 'moves' } },
+          ...(next.length ? next.map((to) => el('button', { textContent: LABEL[to] ?? to, onclick: async () => {
+            root.DeskOverlay.forget(menu); menu.remove();
+            try { ticket = { ...ticket, ...(await api('POST', `/api/tickets/${ticket.key}/move`, { to })) }; onChange(ticket); render(); }
+            catch (e) { err.textContent = e.message; }
+          } })) : [el('span', { className: 'muted', textContent: 'No moves from here' })]));
+        wrap.append(menu); root.DeskOverlay.open(menu, { close: () => menu.remove(), anchor: pill });
+      };
+      return wrap;
+    }
+
+    const card = (title, ...body) => el('section', { className: 'pcard' }, el('h4', { textContent: title }), ...body);
+    const textBlock = (v, cls = 'text') => (v == null || v === '' ? el('div', { className: 'muted', textContent: 'Nothing yet' }) : el('div', { className: cls, textContent: say(v) }));
+
+    function render() {
+      boxes.clear(); const t = ticket; const f = t.fields ?? {};
+      const b = f.blocker;
+      const history = (t.history ?? []).slice().reverse().map((h) => el('li', {},
+        el('span', { className: 'who', textContent: h.who }), ' ', el('span', { className: 'muted', textContent: when(h.at) }), el('br'),
+        h.detail?.to ? `${LABEL[h.detail.from] ?? h.detail.from ?? ''} to ${LABEL[h.detail.to] ?? h.detail.to}` : `${h.action}${h.detail && Object.keys(h.detail).length ? ': ' + Object.keys(h.detail).join(', ') : ''}`));
+      panel.replaceChildren(
+        el('header', { className: 'phead' },
+          el('div', { className: 'prow' }, el('span', { className: 'key', textContent: t.key }), statusPill(),
+            el('span', { className: 'plabel', textContent: 'Priority' }), editable(HEAD.priority),
+            el('button', { className: 'x', textContent: 'Close', ariaLabel: 'Close panel', onclick: () => root.DeskOverlay.close(panel) })),
+          el('h2', { className: 'ptitle' }, editable(HEAD.name))),
+        el('div', { className: 'pbody' },
+          el('div', { className: 'grid' }, ...FIELDS.flatMap((x) => [el('span', { className: 'fl', textContent: x.label }), editable(x)])),
+          card('Owner words', textBlock(t.ownerWords, 'quote')),
+          card('Prompt', textBlock(t.prompt)),
+          card('Acceptance', textBlock(t.acceptance)),
+          b ? el('section', { className: 'pcard blocker' }, el('h4', { textContent: 'Blocked' }),
+            ...[['What', b.what], ['Evidence', b.evidence], ['Solution', b.solution]].filter(([, v]) => v).map(([k, v]) => el('div', {}, el('b', { textContent: k + ': ' }), say(v))),
+            b.word ? el('div', { className: 'word', textContent: 'Say: ' + b.word }) : '') : '',
+          card('Checks and test output', ...[['Checks', f.checks], ['Review', f.review], ['Test output', f.testOutput], ['Commits', f.commits], ['Code', f.snippet]]
+            .filter(([, v]) => v != null && v !== '').map(([k, v]) => el('div', { className: 'kv' }, el('b', { textContent: k }), textBlock(v, k === 'Code' || k === 'Test output' ? 'code' : 'text'))),
+            f.checks == null && f.review == null && f.testOutput == null ? el('div', { className: 'muted', textContent: 'No checks recorded yet' }) : ''),
+          card('File claims', (t.claims ?? []).length ? el('ul', { className: 'claims' }, ...t.claims.map((c) => el('li', { textContent: c }))) : el('div', { className: 'muted', textContent: 'No files claimed' })),
+          card('History', el('ol', { className: 'timeline' }, ...history))));
+    }
+
+    async function beforeClose() {
+      let refused = false;
+      for (const key of [...editing.keys()]) if (!(await save(key))) refused = true;
+      if (!refused) return true;
+      if (!confirm('The desk refused a change. Close the panel and drop it?')) return false;
+      editing.clear(); return true;
+    }
+    const api_ = {
+      el: panel,
+      open(t) { ticket = t; editing.clear(); render(); panel.className = 'panel open';
+        root.DeskOverlay.open(panel, { close: () => { panel.className = 'panel'; ticket = null; editing.clear(); }, beforeClose }); },
+      close: () => root.DeskOverlay.close(panel),
+      get ticket() { return ticket; },
+    };
+    return api_;
+  }
+  root.DeskPanel = { create, LABEL, FIELDS };
+})(globalThis);
