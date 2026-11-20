@@ -57,7 +57,7 @@ table.act{border-collapse:collapse;width:100%;font-size:12.5px} table.act td,tab
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 <script>
 // All ticket text is placed with textContent, never as markup.
-const COLS = [['inbox','Inbox'],['ready','Ready'],['building','Building'],['review','Testing, review'],['waiting_owner','Waiting on you'],['done','Done']];
+const COLS = [['inbox','Inbox'],['ready','Ready'],['building','Building'],['paused','Paused'],['review','Testing, review'],['waiting_owner','Waiting on you'],['done','Done']];
 const NEXT = { inbox:['ready'], ready:['building','inbox'], building:['review','ready'], review:['waiting_owner','building'], waiting_owner:['done','building'], done:[], duplicate:[] };
 const LABEL = Object.fromEntries(COLS); LABEL.duplicate = 'Repeat';
 const $ = (id) => document.getElementById(id);
@@ -103,6 +103,9 @@ function render() {
     const mine = shown.filter((t) => t.status === status);
     const cap = status === 'building' ? mine.length + ' of ' + data.config.maxBuilding : String(mine.length);
     const col = el('section', { className: 'col' }, el('h2', {}, title, el('span', { textContent: cap })));
+    col.dataset.status = status;
+    col.ondragover = (e) => { if (dropOk(status)) e.preventDefault(); };          // only an allowed column takes the drop
+    col.ondrop = (e) => { e.preventDefault(); return dropOn(status); };
     if (!mine.length) col.append(el('div', { className: 'empty', textContent: 'Nothing here.' }));
     for (const t of mine) {
       const v = DeskPanel.cardView(t);
@@ -120,7 +123,12 @@ function render() {
         v.blocker ? el('span', { className: 'cblock', textContent: v.blocker }) : '',
         v.next ? el('span', { className: 'cnext' + (v.next.startsWith('Next: you') ? ' you' : ''), textContent: v.next }) : '',
         chips);
-      card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); } };
+      card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); }
+        if (e.key === 'm' || e.key === 'M') { e.preventDefault(); return moveMenuFor(t, card); } };
+      card.draggable = true;
+      card.ondragstart = (e) => { e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move'; return startDrag(t); };
+      card.ondragend = () => endDrag();
+      if (v.pause) card.append(el('span', { className: 'cpause', textContent: v.pause }));
       card.onmouseenter = () => { clearTimeout(hover); hover = setTimeout(() => quickLook(t.key, card, true), 450); };
       card.onmouseleave = () => { clearTimeout(hover); if (lookBox.hidden) lookFor = null; // a hover look still loading is dropped
         hover = setTimeout(() => { if (lookHover) return; DeskOverlay.close(lookBox); }, 250); };
@@ -142,7 +150,55 @@ async function load() {
 }
 // The side panel on the left; the board stays in view behind it.
 const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),
-  onChange: () => load(), confirm: (q) => confirm(q) });
+  onChange: () => load(), confirm: (q) => confirm(q), requestPause: (t) => pauseSheetFor(t) });
+
+// Moving a card: drag it to a column, or focus it and press M. Both ask the store first (GET .../moves, the same
+// rules as the move itself): a column the card cannot go to dims and shows the store's reason, and a drop there does nothing.
+let drag = null; // { t, where }
+const whereFor = (t) => api('GET', `/api/tickets/${t.key}/moves`);
+const pauseAsk = (t, to, w) => to === 'paused' && t.status === 'building' && w && !w.ok && w.reason === 'Pause file not saved';
+const dropOk = (to) => Boolean(drag?.where && (drag.where[to]?.ok || pauseAsk(drag.t, to, drag.where[to])));
+async function startDrag(t) {
+  drag = { t, where: null }; let where; try { where = await whereFor(t); } catch { return; }
+  if (drag?.t !== t) return; drag.where = where;
+  for (const col of $('board').children) {
+    const to = col.dataset.status; if (!to || to === t.status) continue;
+    if (dropOk(to)) col.className = 'col droppable';
+    else { col.className = 'col nodrop'; col.append(el('div', { className: 'stop', textContent: where[to]?.reason || 'Not a next step' })); }
+  }
+}
+function endDrag() {
+  drag = null;
+  for (const col of $('board').children) { col.className = 'col'; for (const s of [...(col.children || [])]) if (s.className === 'stop') s.remove(); }
+}
+async function dropOn(to) {
+  const d = drag; if (!d || !dropOk(to)) return; endDrag();
+  return requestMove(d.t, to);
+}
+async function requestMove(t, to) {
+  if (to === 'paused' && t.status === 'building') return pauseSheetFor(t);
+  try { await api('POST', `/api/tickets/${t.key}/move`, { to }); await load(); } catch (e) { toast(e.message); }
+}
+async function moveMenuFor(t, card) {
+  let where; try { where = await whereFor(t); } catch (e) { return toast(e.message); }
+  const menu = DeskPanel.moveMenu(document, t, where, (to) => { DeskOverlay.close(menu); return requestMove(t, to); });
+  menu.className += ' floating'; document.body.append(menu);
+  const r = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
+  if (r) { menu.style.left = Math.min(r.left, window.innerWidth - 260) + 'px'; menu.style.top = Math.min(r.bottom + 4, window.innerHeight - 280) + 'px'; }
+  DeskOverlay.open(menu, { close: () => menu.remove(), anchor: card });
+}
+// The Pause sheet: what will happen, from the transition table, then a request the manager carries out.
+function pauseSheetFor(t) {
+  const row = (data.config.transitions || []).find((r) => r.from === 'building' && r.to === 'paused');
+  $('dlgBody').replaceChildren(DeskPanel.pauseSheet(document, t, row, {
+    confirm: async () => { try { await api('PATCH', `/api/tickets/${t.key}`, { fields: { pauseRequested: { by: viewer(), at: new Date().toISOString() } } }); } catch (e) { toast(e.message); }
+      DeskOverlay.close($('dlgBody')); await load(); },
+    cancel: () => DeskOverlay.close($('dlgBody')) }));
+  showDlg();
+}
+const toastBox = el('div', { className: 'toast', role: 'status' }); toastBox.hidden = true; document.body.append(toastBox);
+let toastTimer = null;
+function toast(msg) { toastBox.textContent = msg; toastBox.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.hidden = true; }, 6000); }
 document.body.append(panel.el);
 async function openTicket(key) {
   try { panel.open(await api('GET', '/api/tickets/' + key)); } catch (e) { $('count').textContent = e.message; }

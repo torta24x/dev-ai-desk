@@ -18,8 +18,9 @@ const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manag
 // An element that takes any property and ignores any call it does not need to answer.
 function node(tag) {
   const own = { tag, value: '', options: [], open: false, textContent: '', kids: [], dataset: {}, style: {}, className: '',
-    replaceChildren(...k) { own.kids = k; if (tag === 'select') { own.options = k; own.value = k[0]?.value ?? ''; } },
+    replaceChildren(...k) { own.kids.splice(0, own.kids.length, ...k); if (tag === 'select') { own.options = k; own.value = k[0]?.value ?? ''; } },
     append(...k) { own.kids.push(...k); } };
+  own.children = own.kids; // the same list, as the page reads it
   return new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
 }
 async function runPage(t, server, { slowTicket = 0 } = {}) {
@@ -106,4 +107,54 @@ test('a quick look asked by hover never opens once the pointer has left the card
   card.onmouseleave(); await new Promise((r) => setTimeout(r, 1100));
   const pop = walk(p.page.document.body, (n) => /\bquickpop\b/.test(n.className ?? ''))[0];
   assert.equal(pop.hidden, true);
+});
+
+// Drag and drop: the page's own handlers, called the way the browser calls them.
+const dragEvent = () => ({ preventDefault() {}, dataTransfer: { setData() {}, getData: () => '', effectAllowed: '', dropEffect: '' } });
+async function dragDesk(t) {
+  const store = openStore(':memory:', { ...CONFIG, transitions: [{ from: 'building', to: 'paused', label: 'Pause', shows: 'The agent saves its work to data/pause/{key}-<time>.md, then stops. Nothing is deleted.' }] });
+  store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'Drag me', repo: 'AC_ERP' }, 'owner');
+  const p = await runPage(t, createDeskServer(store));
+  const cols = () => walk(p.byId.get('board'), (n) => /\bcol\b/.test(n.className ?? ''));
+  const col = (status) => cols().find((c) => c.dataset.status === status);
+  const card = () => walk(p.byId.get('board'), (n) => /\bcard\b/.test(n.className ?? ''))[0];
+  return { p, store, col, card, cols };
+}
+
+test('while a card is dragged, columns it cannot go to dim with the reason from the store, and a drop there does nothing', async (t) => {
+  const d = await dragDesk(t);
+  assert.equal(d.card().draggable, true);
+  await d.card().ondragstart(dragEvent()); await new Promise((r) => setTimeout(r, 50));
+  assert.match(d.col('building').className, /nodrop/); assert.match(textOf(d.col('building')), /Not a next step/);
+  assert.match(d.col('ready').className, /nodrop/); assert.match(textOf(d.col('ready')), /Needs repeat check/);
+  assert.doesNotMatch(d.col('inbox').className, /nodrop/);
+  const before = d.p.sent.length; await d.col('building').ondrop(dragEvent()); await new Promise((r) => setTimeout(r, 50));
+  assert.equal(d.p.sent.slice(before).filter(([path]) => path.endsWith('/move')).length, 0);
+  d.card().ondragend(dragEvent());
+  assert.equal(d.cols().filter((c) => /nodrop/.test(c.className)).length, 0);
+});
+
+test('a drop on Paused opens the Pause sheet and only asks; a drop on an allowed column moves the card through the API', async (t) => {
+  const d = await dragDesk(t);
+  d.store.update('T-0001', { prompt: 'p', agent: 'b1', model: 'm', branch: 'b', fields: { repeatCheck: 'clear' } }, 'manager');
+  d.store.move('T-0001', 'ready', 'manager'); d.store.move('T-0001', 'building', 'manager');
+  await d.p.page.load();
+  await d.card().ondragstart(dragEvent()); await new Promise((r) => setTimeout(r, 50));
+  assert.doesNotMatch(d.col('paused').className, /nodrop/);                         // a pause can be asked for
+  await d.col('paused').ondrop(dragEvent()); await new Promise((r) => setTimeout(r, 50));
+  const sheet = walk(d.p.page.document.body, (n) => /\bsheet\b/.test(n.className ?? ''))[0] ?? walk(d.p.byId.get('dlgBody'), (n) => /\bsheet\b/.test(n.className ?? ''))[0];
+  assert.ok(sheet, 'no Pause sheet'); assert.match(textOf(sheet), /data\/pause\/T-0001-<time>\.md/);
+  await walk(sheet, (n) => n.textContent === 'Ask the manager to pause')[0].onclick(); await new Promise((r) => setTimeout(r, 50));
+  const t1 = d.store.get('T-0001');
+  assert.deepEqual([t1.status, t1.fields.pauseRequested?.by], ['building', 'owner']);
+  await d.card().ondragstart(dragEvent()); await new Promise((r) => setTimeout(r, 50));
+  await d.col('review').ondrop(dragEvent()); await new Promise((r) => setTimeout(r, 80));
+  assert.equal(d.store.get('T-0001').status, 'review');
+});
+
+test('M on a focused card opens the Move to menu with the same answers', async (t) => {
+  const d = await dragDesk(t);
+  await d.card().onkeydown({ key: 'm', preventDefault() {} }); await new Promise((r) => setTimeout(r, 50));
+  const menu = walk(d.p.page.document.body, (n) => /\bmovemenu\b/.test(n.className ?? ''))[0];
+  assert.ok(menu, 'no Move to menu'); assert.match(textOf(menu), /Ready: Needs repeat check/);
 });

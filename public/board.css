@@ -76,3 +76,27 @@ input.inline{width:100%}
 .quick .qtext{white-space:pre-wrap;color:var(--ink)}
 .quick .qblock{color:var(--warn);font-weight:600}
 .quick .timeline{font-size:12px}
+
+/* Seven columns now that Paused sits between Building and Testing. */
+.board{grid-template-columns:repeat(7,minmax(165px,1fr));min-width:1220px}
+
+/* Drag and drop: allowed columns light up; a column the card cannot go to dims and says why, with a stop sign. */
+.col{position:relative;transition:opacity .12s,border-color .12s}
+.col.droppable{border-color:var(--qs);border-style:dashed;background:color-mix(in srgb,var(--qs) 6%,transparent)}
+.col.nodrop{opacity:.55}
+.col.nodrop > *:not(.stop){filter:grayscale(1)}
+.stop{position:absolute;inset:44px 8px auto 8px;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;
+  background:var(--surface);border:1px solid var(--warn);color:var(--warn);font-weight:600;font-size:12.5px;z-index:1}
+.stop::before{content:"";flex:none;width:14px;height:14px;border:2px solid currentColor;border-radius:50%;
+  background:linear-gradient(45deg,transparent calc(50% - 1px),currentColor calc(50% - 1px),currentColor calc(50% + 1px),transparent calc(50% + 1px))}
+.card[draggable="true"]{cursor:grab}
+.card .cpause{font-size:12px;font-weight:600;color:var(--mac)}
+
+/* Move to menu (M on a card), the Pause sheet and the short message after a refused move. */
+.menu.floating{position:fixed;z-index:8}
+.movemenu .mhead{font:11px var(--m);color:var(--muted);padding:4px 10px}
+.movemenu button.mno{color:var(--muted);cursor:not-allowed}
+.sheet{display:flex;flex-direction:column;gap:10px} .sheet h3{margin:0}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9;background:var(--ink);color:var(--surface);padding:8px 14px;border-radius:6px;font-size:13px;max-width:90vw}
+.toast[hidden]{display:none}
+.pcard .prompt{margin-top:4px;max-height:140px;overflow:auto}
