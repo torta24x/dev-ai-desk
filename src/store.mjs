@@ -98,7 +98,7 @@ function checkAsks(asks, stored = []) {
     if (typeof a.item !== 'string' || blank(a.item) || a.item.length > 200) bad('item must be some text, at most 200 characters');
     // One plain line: no controls (newlines, escapes) and no invisible format marks (bidi overrides, zero-width
     // space), except the joiners emoji and some scripts need (U+200C, U+200D).
-    for (const part of ['item', 'note']) if (typeof a[part] === 'string' && /\p{Cc}|(?![\u200C\u200D])\p{Cf}/u.test(a[part])) bad(`${part} must be one plain line of text`);
+    for (const part of ['item', 'note']) if (typeof a[part] === 'string' && /\p{Cc}|\p{Zl}|\p{Zp}|(?![\u200C\u200D])\p{Cf}/u.test(a[part])) bad(`${part} must be one plain line of text`);
     if (!['agent', 'owner'].includes(a.who)) bad('who is agent or owner');
     if (!['next', 'doing', 'stuck', 'done'].includes(a.state)) bad('state is next, doing, stuck or done');
     if (a.note != null && (typeof a.note !== 'string' || a.note.length > 200)) bad('note must be text, at most 200 characters');
@@ -221,8 +221,11 @@ export function openStore(file, config) {
       const m = typeof v === 'string' && v.length <= 200 && !/[\u0000-\u001f\u007f]/.test(v) ? /^data\/pause\/(T-\d+)-([A-Za-z0-9_-]{1,60})\.md$/.exec(v) : null;
       if (!m || m[1] !== key) fail('bad_value', `fields.pauseFile must be data/pause/${key}-<time>.md`, 'Not a pause file');
       const before = JSON.parse(row.fields);
-      if (v === before.lastPauseFile || (before.pauseFiles ?? []).includes(v)) fail('bad_value', `${v} was used for an earlier pause; save the work to a new file`, 'Pause file used before');
+      if (v !== before.pauseFile && (v === before.lastPauseFile || (before.pauseFiles ?? []).includes(v)))
+        fail('bad_value', `${v} was used for an earlier pause; save the work to a new file`, 'Pause file used before');
       if (!pauseFileOk(v)) fail('bad_value', `${v} is not a saved pause file in the pause folder`, 'Pause file not found');
+      // On record the moment it is linked, whatever happens next, so no file is ever used for two pauses.
+      if (!(before.pauseFiles ?? []).includes(v)) out.pauseFiles = [...(before.pauseFiles ?? []), v];
     }
     return out;
   }
@@ -247,10 +250,10 @@ export function openStore(file, config) {
       if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
       if (!row.started_at) set.started_at = now();
     }
-    if (to === 'paused' && (t.fields.pauseFiles ?? []).length >= 50) fail('no_pause_file', `${t.key} has been paused 50 times; split the work into a new ticket`, 'Too many pauses');
-    if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile || (t.fields.pauseFiles ?? []).includes(t.fields.pauseFile) || !pauseFileOk(t.fields.pauseFile))) // a second pause saves the work again
+    if (to === 'paused' && (t.fields.pauseFiles ?? []).filter((f) => f !== t.fields.pauseFile).length >= 50) // earlier pauses fail('no_pause_file', `${t.key} has been paused 50 times; split the work into a new ticket`, 'Too many pauses');
+    if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile || !pauseFileOk(t.fields.pauseFile))) // a second pause saves the work again
       fail('no_pause_file', `${t.key} has no pause file yet: the manager has the agent save its work first`);
-    if (t.status === 'paused' && to === 'building' && !pauseFileOk(t.fields.pauseFile))
+    if (t.status === 'paused' && (to === 'building' || to === 'ready') && !pauseFileOk(t.fields.pauseFile)) // both prompts name it
       fail('no_pause_file', `${t.key}'s pause file is gone or was replaced; save the work again before resuming`, 'Pause file missing');
     if (to === 'waiting_owner') {
       const missing = PROOF.filter((k) => !present(t.fields[k]));
@@ -275,7 +278,7 @@ export function openStore(file, config) {
     const f = { ...t.fields }; let fieldsChanged = false;
     if (t.status === 'building' && 'pauseRequested' in f) { delete f.pauseRequested; fieldsChanged = true; }
     if (t.status === 'paused' && 'pauseFile' in f) { // every file used stays on record, so none can be used twice
-      f.lastPauseFile = f.pauseFile; f.pauseFiles = [...(f.pauseFiles ?? []), f.pauseFile]; delete f.pauseFile; fieldsChanged = true; }
+      f.lastPauseFile = f.pauseFile; f.pauseFiles = (f.pauseFiles ?? []).includes(f.pauseFile) ? f.pauseFiles : [...(f.pauseFiles ?? []), f.pauseFile]; delete f.pauseFile; fieldsChanged = true; }
     if (fieldsChanged) set.fields = JSON.stringify(f);
     const keys = Object.keys(set);
     db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)

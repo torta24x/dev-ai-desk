@@ -227,3 +227,18 @@ test('round 10 review: a ticket pauses at most 50 times, so its record of pause 
   s.update(t.key, { fields: { pauseFile: pf(t.key, 'n50') } }, 'manager');
   assert.throws(() => s.move(t.key, 'paused', 'manager'), (e) => e.code === 'no_pause_file' && e.reason === 'Too many pauses');
 });
+
+test('round 11: a pause file is on record the moment it is linked, so swapping it while Paused cannot free it for reuse', () => {
+  const s = fresh(); const t = building(s); const p1 = pf(t.key, 'p1'); const p1b = pf(t.key, 'p1b');
+  s.update(t.key, { fields: { pauseFile: p1 } }, 'manager'); s.move(t.key, 'paused', 'manager');
+  s.update(t.key, { fields: { pauseFile: p1b } }, 'manager'); s.move(t.key, 'building', 'manager');
+  assert.throws(() => s.update(t.key, { fields: { pauseFile: p1 } }, 'manager'), (e) => e.reason === 'Pause file used before');
+  assert.equal(s.update(t.key, { fields: { pauseFile: pf(t.key, 'p2') } }, 'manager').fields.pauseFile, `data/pause/${t.key}-p2.md`);
+  assert.equal(s.update(t.key, { fields: { pauseFile: `data/pause/${t.key}-p2.md` } }, 'manager').status, 'building'); // the current one may be set again
+});
+
+test('round 11: Paused to Ready checks the pause file too, since its prompt names it', () => {
+  const s = fresh(); const t = building(s); s.update(t.key, { fields: { pauseFile: pf(t.key, 'rd') } }, 'manager'); s.move(t.key, 'paused', 'manager');
+  writeFileSync(join(PAUSE_DIR, `${t.key}-rd.md`), '');
+  assert.throws(() => s.move(t.key, 'ready', 'manager'), (e) => e.code === 'no_pause_file');
+});
