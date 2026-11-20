@@ -73,3 +73,16 @@ test('threads: a block whose last row goes done folds into the Done list', () =>
 test('threads: a paused ticket waits (next), it is not being worked on', () => {
   assert.equal(plain(F.threads([TK('T-0001', { status: 'paused' })])).open[0].rows[0].state, 'next');
 });
+
+test('threads review: same feature name under another category is another thread; repeats count as done; manager moves next', () => {
+  const th = plain(F.threads([
+    TK('T-0001', { category: 'UI', version: 'V1', status: 'done' }),
+    TK('T-0002', { category: 'Ops', version: 'V2', status: 'building' }),
+    TK('T-0003', { feature: 'Rates', status: 'duplicate', fields: { asks: [{ n: 1, item: 'x', who: 'agent', state: 'next' }] } }),
+    TK('T-0004', { feature: 'Inbox things', status: 'inbox' }), TK('T-0005', { feature: 'Inbox things', status: 'paused' }),
+  ]));
+  assert.deepEqual(th.open.map((b) => [b.feature, b.ids]).sort(), [['Board', ['T-0002']], ['Inbox things', ['T-0005', 'T-0004']]]);
+  assert.deepEqual(th.done.map((b) => [b.feature, b.ids]).sort(), [['Board', ['T-0001']], ['Rates', ['T-0003']]]);
+  assert.notEqual(th.open.find((b) => b.feature === 'Board').id, th.done.find((b) => b.feature === 'Board').id);
+  assert.deepEqual(th.open.find((b) => b.feature === 'Inbox things').rows.map((r) => r.who), ['manager', 'manager']);
+});

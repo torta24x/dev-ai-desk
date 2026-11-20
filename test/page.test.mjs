@@ -205,3 +205,17 @@ test('the activity view shows one block per open feature thread, a Done list, an
   const panel = walk(p.page.document.body, (n) => /\bpanel\b/.test(n.className ?? ''))[0];
   assert.match(panel.className, /open/); assert.match(textOf(panel), /Chips/);
 });
+
+test('activity review: unfolding a Done thread redraws only the threads, without asking the machine for its sessions again', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  const a = store.createTicket({ version: 'V', category: 'C', feature: 'Accounts', name: 'Old', ownerWords: 'old' }, 'owner');
+  store.createTicket({ version: 'V', category: 'C', feature: 'Board', name: 'New', ownerWords: 'new' }, 'owner');
+  store.move(a.key, 'duplicate', 'manager', { duplicateOf: 'T-0002' });
+  const p = await runPage(t, createDeskServer(store));
+  await p.byId.get('actBtn').onclick(); await new Promise((r) => setTimeout(r, 80));
+  const before = p.sent.filter(([path]) => path === '/api/activity').length;
+  const btn = walk(p.byId.get('dlgBody'), (n) => /Accounts \(T-0001\)/.test(n.textContent ?? ''))[0];
+  await btn.onclick(); await new Promise((r) => setTimeout(r, 50));
+  assert.equal(p.sent.filter(([path]) => path === '/api/activity').length, before);
+  assert.ok(walk(p.byId.get('dlgBody'), (n) => /\bthread\b/.test(n.className ?? '') && /closed/.test(n.className)).length === 1);
+});

@@ -258,3 +258,32 @@ test('the panel lists the sub-asks as T-00xx.n and edits them through the API, r
   await p.fire(item, 'change');
   assert.match(one(p.el, (n) => n.dataset?.role === 'asks-error').textContent, /item must be some text/);
 });
+
+test('asks review: quick edits build on each other, a late answer never lands on another ticket, and closing waits and asks', async () => {
+  const asks = [{ n: 1, item: 'Chips', who: 'agent', state: 'doing', note: '' }];
+  let release; const gate = new Promise((r) => (release = r));
+  const p = panel({ confirm: () => false });
+  p.setAnswer('PATCH /api/tickets/T-0007', (body) => gate.then(() => ({ ...TICKET, fields: { ...body.fields } })));
+  p.p.open({ ...TICKET, fields: { asks } });
+  const card = one(p.el, (n) => n.dataset?.role === 'asks');
+  const item = one(card, (n) => n.dataset?.ask === '1' && n.dataset?.part === 'item'); item.value = 'Chips with counts';
+  const first = p.fire(item, 'change');
+  one(card, (n) => n.dataset?.part === 'new-item').value = 'Quick look';
+  const second = p.fire(one(card, (n) => n.textContent === 'Add ask' && n.tagName === 'BUTTON'), 'click');
+  release(); await first; await second; await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(p.calls.at(-1)[2].fields.asks.map((a) => a.item), ['Chips with counts', 'Quick look']);
+
+  let late; const slow = new Promise((r) => (late = r));
+  p.setAnswer('PATCH /api/tickets/T-0007', () => slow.then(() => ({ ...TICKET, name: 'Late T-0007', fields: { asks } })));
+  const st = one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.dataset?.ask === '1' && n.dataset?.part === 'state'); st.value = 'done';
+  const saving = p.fire(st, 'change');
+  const opening = p.p.open({ ...TICKET, key: 'T-0009', name: 'Other', fields: {} });
+  late(); await saving; await opening;
+  assert.equal(p.p.ticket.key, 'T-0009'); assert.doesNotMatch(p.el.textContent, /Late T-0007/);
+
+  p.setAnswer('PATCH /api/tickets/T-0009', new Error('fields.asks item must be some text, at most 200 characters'));
+  one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.dataset?.part === 'new-item').value = ' ';
+  await p.fire(one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.textContent === 'Add ask' && n.tagName === 'BUTTON'), 'click');
+  await p.fire(p.document.body, 'keydown', { key: 'Escape' });
+  assert.match(p.el.className, /open/); // the refused ask was not dropped without asking
+});

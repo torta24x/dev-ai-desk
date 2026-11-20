@@ -267,29 +267,32 @@ async function accountsPage(note) {
 // Open threads: one block per feature with its ask IDs, newest owner words first, and a row per ticket and sub-ask.
 // A block whose rows are all done folds into the Done list; a click there shows it again (nothing is deleted).
 const reopened = new Set(); let activityOpen = false;
-function threadsView() {
+function threadsView(redraw) {
   const th = DeskFilters.threads(DeskFilters.visible(data.tickets, off));
   const head = () => el('tr', {}, ...['ID', 'Item', 'Who', 'State', 'Note'].map((h) => el('th', { textContent: h })));
   const block = (b) => el('section', { className: 'thread' + (b.open ? '' : ' closed') },
-    el('div', { className: 'thead' }, el('b', { textContent: b.feature }), el('span', { className: 'ids', textContent: b.ids.join(', ') })),
+    el('div', { className: 'thead' }, el('b', { textContent: b.feature }), el('span', { className: 'ids', textContent: b.ids.join(', ') }), el('span', { className: 'ids', textContent: b.where })),
     ...b.words.slice(0, 3).map((w) => el('div', { className: 'tword', textContent: w })),
     el('table', { className: 'asks' }, head(), ...b.rows.map((r) => {
       const tr = el('tr', { className: 'trow s-' + r.state, title: 'Open ' + r.key, onclick: () => openFromActivity(r.key) },
         el('td', { className: 'key', textContent: r.id }), el('td', { textContent: r.item }), el('td', { textContent: r.who }),
         el('td', {}, el('span', { className: 'state s-' + r.state, textContent: r.state })), el('td', { textContent: r.note }));
       tr.dataset.key = r.key; return tr; })));
-  const shown = [...th.open, ...th.done.filter((b) => reopened.has(b.feature))];
+  const shown = [...th.open, ...th.done.filter((b) => reopened.has(b.id))];
   return el('div', { className: 'threads' },
     el('div', { className: 'grp' }, el('b', { textContent: 'OPEN THREADS' })),
     ...(shown.length ? shown.map(block) : [el('div', { className: 'empty', textContent: 'Nothing left to do.' })]),
     th.done.length ? el('div', { className: 'donelist' }, el('b', { textContent: 'Done: ' }),
-      ...th.done.map((b) => el('button', { className: 'link', textContent: `${b.feature} (${b.ids.join(', ')})`, title: reopened.has(b.feature) ? 'Fold it away again' : 'Show this thread',
-        onclick: () => { if (reopened.has(b.feature)) reopened.delete(b.feature); else reopened.add(b.feature); return activityPage(); } }))) : '');
+      ...th.done.map((b) => el('button', { className: 'link', textContent: `${b.feature} (${b.ids.join(', ')})`, title: reopened.has(b.id) ? 'Fold it away again' : 'Show this thread',
+        onclick: () => { if (reopened.has(b.id)) reopened.delete(b.id); else reopened.add(b.id); redraw(); } }))) : ''); // only the threads are redrawn
 }
 async function openFromActivity(key) { DeskOverlay.close($('dlgBody')); await openTicket(key); }
-async function activityPage() {
+async function activityPage(refresh = false) {
   activityOpen = true;
-  let a; try { a = await api('GET', '/api/activity'); } catch (e) { $('dlgBody').replaceChildren(el('div', { className: 'err', textContent: e.message })); showDlg(); return; }
+  let a; try { a = await api('GET', '/api/activity'); } catch (e) {
+    if (refresh) { const note = $('dlgBody').querySelector?.('.actnote'); if (note) note.textContent = 'Could not refresh: ' + e.message; return; } // keep the last view
+    $('dlgBody').replaceChildren(el('div', { className: 'err', textContent: e.message })); showDlg(); return; }
+  const holder = el('div', { className: 'threadsholder' }); const redraw = () => holder.replaceChildren(threadsView(redraw)); redraw();
   const bars = (title, obj) => { const rows = Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, 8); const max = Math.max(1, ...rows.map((r) => r[1]));
     return el('div', { className: 'grp' }, el('b', { textContent: title }), el('div', { className: 'bars', style: 'margin-top:8px' },
       ...rows.map(([k, v]) => el('div', { className: 'bar' }, el('span', { textContent: k }), el('i', { style: `width:${Math.max(2, (v / max) * 100)}%` }), el('span', { textContent: fmt(v) }))))); };
@@ -297,7 +300,7 @@ async function activityPage() {
   const table = el('table', { className: 'act' }, el('tr', {}, ...['', 'Repo', 'Branch', 'Model', 'Agents', 'Last active', 'Tokens'].map((h) => el('th', { textContent: h }))),
     ...recent.map((s) => el('tr', {}, el('td', {}, el('span', { className: 'dot' + (s.running ? ' on' : ''), title: s.running ? 'running' : 'idle' })), el('td', { textContent: s.repo }), el('td', { textContent: s.branch || '' }),
       el('td', { textContent: Object.keys(s.tokens).map((m) => m.replace(/^claude-/, '')).join(', ') }), el('td', { textContent: String(1 + s.subagents) }), el('td', { textContent: when(s.lastAt) }), el('td', { textContent: fmt(s.total) }))));
-  $('dlgBody').replaceChildren(el('h3', { textContent: 'Activity' }), threadsView(), el('h3', { textContent: 'Sessions on this machine' }),
+  $('dlgBody').replaceChildren(el('h3', { textContent: 'Activity' }), el('div', { className: 'actnote muted' }), holder, el('h3', { textContent: 'Sessions on this machine' }),
     el('div', { className: 'path', textContent: `Agents running: ${a.summary.agentsRunning} | Sessions: ${a.summary.sessions} | Tokens: ${fmt(a.summary.total)} fresh, ${fmt(a.summary.cacheRead)} cache reads` }),
     bars('TOKENS BY REPO', a.summary.byRepo), bars('TOKENS BY MODEL', a.summary.byModel),
     el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), el('div', { style: 'overflow-x:auto;margin-top:6px' }, table)),
@@ -309,7 +312,7 @@ $('accBtn').onclick = () => accountsPage();
 $('newBtn').onclick = newTicket;
 $('me').onchange = () => { try { localStorage.setItem('desk-user', me()); } catch {} };
 $('dlg').addEventListener('close', () => { DeskOverlay.forget($('dlgBody')); activityOpen = false; });
-setInterval(async () => { if (activityOpen && $('dlg').open) { await load(); if (activityOpen) activityPage(); } }, 30000); // the activity view's live update
+setInterval(async () => { if (activityOpen && $('dlg').open) { await load(); if (activityOpen) activityPage(true); } }, 30000); // the activity view's live update
 $('filtBtn').onclick = () => { const hide = !$('filters').hidden; $('filters').hidden = hide; $('filtBtn').setAttribute('aria-expanded', String(!hide)); };
 load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 </script>

@@ -149,25 +149,41 @@
     const card = (title, ...body) => el('section', { className: 'pcard' }, el('h4', { textContent: title }), ...body);
     const textBlock = (v, cls = 'text') => (v == null || v === '' ? el('div', { className: 'muted', textContent: 'Nothing yet' }) : el('div', { className: cls, textContent: say(v) }));
 
-    // Sub-asks of the owner's message, shown as T-00xx.n and edited in place; the whole list is saved at once.
+    // Sub-asks of the owner's message, shown as T-00xx.n and edited in place. Edits go into one draft list and are
+    // saved one after the other, each with every edit so far; Close and another ticket wait for them, and ask if refused.
+    let asksDraft = null; let asksQueue = Promise.resolve(); let asksRefused = false;
+    function saveAsks(forKey, errBox) {
+      const run = asksQueue.then(async () => {
+        if (ticket?.key !== forKey || !asksDraft) return;
+        try {
+          const saved = await api('PATCH', `/api/tickets/${forKey}`, { fields: { asks: asksDraft.map((a) => ({ ...a })) } });
+          if (ticket?.key !== forKey) return; // the panel moved on: never mix tickets
+          asksRefused = false; ticket = { ...ticket, ...saved }; onChange(ticket);
+          if (run === asksQueue) { asksDraft = null; render(); } // the last save in line redraws
+        } catch (e) { asksRefused = true; errBox.textContent = e.message; }
+      });
+      asksQueue = run; return run;
+    }
     function asksCard(t) {
       const asks = [].concat(t.fields?.asks ?? []); const err = el('div', { className: 'err', dataset: { role: 'asks-error' } });
-      const save = async (next) => {
-        try { ticket = { ...ticket, ...(await api('PATCH', `/api/tickets/${t.key}`, { fields: { asks: next } })) }; onChange(ticket); render(); }
-        catch (e) { err.textContent = e.message; }
-      };
-      const change = (n, part) => (ev) => { const v = ev?.target?.value ?? ''; return save(asks.map((a) => (a.n === n ? { ...a, [part]: v } : a))); };
+      const draft = () => (asksDraft ??= asks.map((a) => ({ ...a })));
+      const change = (n, part) => (ev) => { const v = ev?.target?.value ?? ''; const a = draft().find((x) => x.n === n); if (a) a[part] = v; return saveAsks(t.key, err); };
+      const keys = (input, n, part) => input.addEventListener('keydown', (k) => {
+        if (k.key === 'Escape') { k.stopPropagation(); input.value = (asks.find((x) => x.n === n) ?? {})[part] ?? ''; } // cancels the edit, keeps the panel
+        if (k.key === 'Enter') { k.preventDefault?.(); input.blur?.(); }
+      });
       const pick = (n, part, value, options) => { const s = el('select', { ariaLabel: part, dataset: { ask: String(n), part } }, ...options.map((o) => el('option', { value: o, textContent: o })));
         s.value = value; s.addEventListener('change', change(n, part)); return s; };
-      const text = (n, part, value) => { const i = el('input', { value: value ?? '', className: 'inline', ariaLabel: part, dataset: { ask: String(n), part } }); i.addEventListener('change', change(n, part)); return i; };
+      const text = (n, part, value) => { const i = el('input', { value: value ?? '', className: 'inline', ariaLabel: part, dataset: { ask: String(n), part } });
+        i.addEventListener('change', change(n, part)); keys(i, n, part); return i; };
       const add = el('input', { className: 'inline', placeholder: 'A new ask from the same message', dataset: { part: 'new-item' } });
-      const next = () => asks.reduce((m, a) => Math.max(m, a.n), 0) + 1;
+      const addAsk = () => { const d = draft(); d.push({ n: d.reduce((m, a) => Math.max(m, a.n), 0) + 1, item: add.value, who: 'agent', state: 'next', note: '' }); add.value = ''; return saveAsks(t.key, err); };
       return el('section', { className: 'pcard', dataset: { role: 'asks' } }, el('h4', { textContent: 'Asks in this message' }),
         asks.length ? el('table', { className: 'asks' }, el('tr', {}, ...['ID', 'Item', 'Who', 'State', 'Note'].map((h) => el('th', { textContent: h }))),
           ...asks.map((a) => el('tr', {}, el('td', { className: 'key', textContent: `${t.key}.${a.n}` }), el('td', {}, text(a.n, 'item', a.item)),
             el('td', {}, pick(a.n, 'who', a.who, ['agent', 'owner'])), el('td', {}, pick(a.n, 'state', a.state, ['next', 'doing', 'stuck', 'done'])), el('td', {}, text(a.n, 'note', a.note)))))
           : el('div', { className: 'muted', textContent: 'One ask: this ticket. Add more when one message holds several.' }),
-        el('div', { className: 'row' }, add, el('button', { textContent: 'Add ask', onclick: () => save([...asks, { n: next(), item: add.value, who: 'agent', state: 'next', note: '' }]) })),
+        el('div', { className: 'row' }, add, el('button', { textContent: 'Add ask', onclick: addAsk })),
         err);
     }
 
@@ -217,16 +233,17 @@
     async function beforeClose() {
       let refused = false;
       for (const key of [...editing.keys()]) if (!(await save(key))) refused = true;
+      await asksQueue; if (asksRefused) refused = true;
       if (!refused) return true;
       if (!confirm('The desk refused a change. Close the panel and drop it?')) return false;
-      editing.clear(); return true;
+      editing.clear(); asksDraft = null; asksRefused = false; return true;
     }
     const api_ = {
       el: panel,
       async open(t) {
-        if (ticket && ticket.key !== t.key && editing.size && !(await beforeClose())) return false; // keep edits the owner chose to keep
-        ticket = t; editing.clear(); render(); panel.className = 'panel open';
-        root.DeskOverlay.open(panel, { close: () => { panel.className = 'panel'; ticket = null; editing.clear(); }, beforeClose }); return true; },
+        if (ticket && ticket.key !== t.key && !(await beforeClose())) return false; // keep edits the owner chose to keep
+        ticket = t; editing.clear(); asksDraft = null; asksRefused = false; render(); panel.className = 'panel open';
+        root.DeskOverlay.open(panel, { close: () => { panel.className = 'panel'; ticket = null; editing.clear(); asksDraft = null; asksRefused = false; }, beforeClose }); return true; },
       close: () => root.DeskOverlay.close(panel),
       get ticket() { return ticket; },
     };

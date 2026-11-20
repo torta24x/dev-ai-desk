@@ -39,17 +39,21 @@
   const STATUS_LABEL = { inbox: 'Inbox', ready: 'Ready', building: 'Building', paused: 'Paused', review: 'Testing', waiting_owner: 'Waiting on you', done: 'Done', duplicate: 'Repeat' };
   const ticketRow = (t) => {
     const b = t.fields?.blocker; const closed = t.status === 'done' || t.status === 'duplicate';
-    return { id: t.key, key: t.key, item: t.name, who: !closed && (b || t.status === 'waiting_owner') ? 'owner' : 'agent',
+    return { id: t.key, key: t.key, item: t.name,
+      who: !closed && (b || t.status === 'waiting_owner') ? 'owner' : ['inbox', 'ready', 'paused'].includes(t.status) ? 'manager' : 'agent',
       state: closed ? 'done' : b ? 'stuck' : ['building', 'review'].includes(t.status) ? 'doing' : 'next',
       note: b?.word ? `Say: ${b.word}` : STATUS_LABEL[t.status] ?? t.status };
   };
   function threads(tickets) {
     const byFeature = new Map();
-    for (const t of tickets) { const f = t.feature || 'No feature'; if (!byFeature.has(f)) byFeature.set(f, []); byFeature.get(f).push(t); }
-    const blocks = [...byFeature].map(([feature, list]) => {
+    // A feature is its name under its version and category: the same name elsewhere is another thread.
+    for (const t of tickets) { const id = [t.version, t.category, t.feature || 'No feature'].join(' / '); if (!byFeature.has(id)) byFeature.set(id, []); byFeature.get(id).push(t); }
+    const blocks = [...byFeature].map(([id, list]) => {
       list = [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.key).localeCompare(String(a.key)));
-      const rows = list.flatMap((t) => [ticketRow(t), ...[].concat(t.fields?.asks ?? []).map((a) => ({ id: `${t.key}.${a.n}`, key: t.key, item: a.item, who: a.who, state: a.state, note: a.note ?? '' }))]);
-      return { feature, ids: list.map((t) => t.key), words: list.map((t) => String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? '').filter(Boolean),
+      // A repeat's asks live on its original, so here they count as done.
+      const rows = list.flatMap((t) => [ticketRow(t), ...[].concat(t.fields?.asks ?? []).map((a) => ({ id: `${t.key}.${a.n}`, key: t.key, item: a.item, who: a.who,
+        state: t.status === 'duplicate' ? 'done' : a.state, note: a.note ?? '' }))]);
+      return { id, feature: list[0].feature || 'No feature', where: [list[0].version, list[0].category].filter(Boolean).join(' / '), ids: list.map((t) => t.key), words: list.map((t) => String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? '').filter(Boolean),
         rows, newest: list[0]?.createdAt ?? '', open: rows.some((r) => r.state !== 'done') };
     }).sort((a, b) => String(b.newest).localeCompare(String(a.newest)) || String(b.ids[0]).localeCompare(String(a.ids[0])));
     return { open: blocks.filter((b) => b.open), done: blocks.filter((b) => !b.open) };
