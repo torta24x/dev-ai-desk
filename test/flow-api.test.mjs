@@ -11,7 +11,7 @@ import { openStore } from '../src/store.mjs';
 import { createDeskServer } from '../src/server.mjs';
 import { openPasscodes } from '../src/auth.mjs';
 import { collect } from '../src/collector.mjs';
-import { flowRefresher, readPlan } from '../src/flowapi.mjs';
+import { flowRefresher, readPlan, flowRoute } from '../src/flowapi.mjs';
 
 const FIX = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'collector');
 const S = '11111111-aaaa-4bbb-8ccc-000000000001';
@@ -150,4 +150,19 @@ test('the collector keeps only agents in the folders this board may see (config.
   const run = (db, repos) => collect({ db, claudeProjectsDir: join(dir, 'projects'), procRoot: join(dir, 'proc'), config: {}, runGit: async () => null, boardTickets: TICKETS, repos });
   const other = new DatabaseSync(':memory:'); assert.equal((await run(other, ['/home/user/code/other'])).agents, 0);
   const mine = new DatabaseSync(':memory:'); assert.equal((await run(mine, ['/home/user/code/desk/'])).agents, 4);
+});
+
+test('adversarial: a long run of word characters in a transcript is masked in linear time, and a huge prompt is cut first', async () => {
+  const { redact } = await import('../src/collector.mjs');
+  const t0 = Date.now(); redact('a'.repeat(40000) + ' ops@example.org'); assert.ok(Date.now() - t0 < 300, `redact took ${Date.now() - t0} ms`);
+  assert.equal(redact('mail ops@example.org now'), 'mail [email] now');
+  const dir = mkdtempSync(join(tmpdir(), 'desk-huge-')); const p = join(dir, '-x'); const { mkdirSync } = await import('node:fs'); mkdirSync(p);
+  const id = '33333333-3333-4333-8333-333333333333';
+  writeFileSync(join(p, id + '.jsonl'), JSON.stringify({ type: 'user', cwd: '/x', timestamp: '2026-11-21T10:00:00Z', message: { role: 'user', content: 'B'.repeat(3_000_000) + ' key ' + FAKE_TOKEN } }) + '\n'
+    + JSON.stringify({ type: 'assistant', timestamp: '2026-11-21T10:01:00Z', message: { id: 'm', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 } } }) + '\n');
+  const db = new DatabaseSync(':memory:'); const t1 = Date.now();
+  await collect({ db, claudeProjectsDir: dir, runGit: async () => null, procRoot: join(dir, 'none') });
+  assert.ok(Date.now() - t1 < 3000, `collect took ${Date.now() - t1} ms`);
+  const body = JSON.stringify(flowRoute({ db, config: {} }, `/api/flow/agents/${id}`, new URLSearchParams()));
+  assert.ok(body.length < 30000); assert.ok(!body.includes('sk-ant'));
 });

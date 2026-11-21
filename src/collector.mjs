@@ -15,13 +15,15 @@ const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'
 const names = (d) => { try { return readdirSync(d); } catch { return []; } };
 const statOf = (p) => { try { return statSync(p); } catch { return null; } };
 const cut = (s, n) => (s && s.length > n ? s.slice(0, n) : s);
+// Cut first (a little over, so a secret on the edge is still seen whole), mask, then cut to size: a huge text costs no more than a short one.
+const clean = (s, n) => cut(redact(cut(s, n + 256)), n);
 
 // Secrets never reach the database: keys, tokens, passwords and emails are masked in every text kept.
 const SECRET = [
   /\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+)/g,
   /\b(bearer)\s+[A-Za-z0-9._~+/=-]{12,}/gi,
   /\b(password|passwd|passcode|secret|token|api[_-]?key)(\s*[:=]\s*)\S+/gi,
-  /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+  /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}/g, // bounded, so a long run of letters is scanned in linear time
 ];
 export function redact(s) {
   if (!s) return s;
@@ -123,10 +125,10 @@ export async function parse(projectsDir, now = Date.now(), { activeMs = 90_000, 
     seen.add(file);
     const { tokens, byModel } = sum(t.replies);
     const lr = t.lastReply;
-    const agent = { ...base, file, mtime: st.mtimeMs, prompt: cut(redact(t.prompt), PROMPT_MAX) ?? null, model: lr?.model ?? null, tokens, byModel,
-      context: lr ? lr.input + lr.cacheRead + lr.cacheWrite : 0, files: t.files, doing: cut(redact(t.doing), DOING_MAX) ?? null,
-      result: cut(redact(t.result), RESULT_MAX) ?? null, started: t.first, last: t.last, cwd: t.cwd, branch: t.branch,
-      blocked: t.lastKind === 'error' ? cut(redact(t.blocked), DOING_MAX) : null };
+    const agent = { ...base, file, mtime: st.mtimeMs, prompt: clean(t.prompt, PROMPT_MAX) ?? null, model: lr?.model ?? null, tokens, byModel,
+      context: lr ? lr.input + lr.cacheRead + lr.cacheWrite : 0, files: t.files, doing: clean(t.doing, DOING_MAX) ?? null,
+      result: clean(t.result, RESULT_MAX) ?? null, started: t.first, last: t.last, cwd: t.cwd, branch: t.branch,
+      blocked: t.lastKind === 'error' ? clean(t.blocked, DOING_MAX) : null };
     agent.state = now - st.mtimeMs <= activeMs ? 'active' : 'ended';
     return { agent, t };
   };
@@ -136,7 +138,7 @@ export async function parse(projectsDir, now = Date.now(), { activeMs = 90_000, 
     for (const f of names(pdir).filter((x) => x.endsWith('.jsonl'))) {
       const session = f.slice(0, -6);
       const lead = await one(join(pdir, f), { id: session, session, project, parent: null, kind: 'lead' });
-      if (lead) { lead.agent.name = cut(redact(lead.t.title ?? lead.t.aiTitle ?? session.slice(0, 8)), DOING_MAX); agents.push(lead.agent); }
+      if (lead) { lead.agent.name = clean(lead.t.title ?? lead.t.aiTitle ?? session.slice(0, 8), DOING_MAX); agents.push(lead.agent); }
       const sub = join(pdir, session, 'subagents'), wf = join(sub, 'workflows');
       const helpers = [sub, ...names(wf).map((w) => join(wf, w))].flatMap((sdir) =>
         names(sdir).filter((x) => x.startsWith('agent-') && x.endsWith('.jsonl')).map((g) => [sdir, g]));
@@ -144,8 +146,8 @@ export async function parse(projectsDir, now = Date.now(), { activeMs = 90_000, 
         const id = g.slice(6, -6); const meta = readMeta(join(sdir, `agent-${id}.meta.json`));
         const h = await one(join(sdir, g), { id, session, project, parent: typeof meta.parentAgentId === 'string' ? meta.parentAgentId : session, kind: 'helper' });
         if (!h) continue;
-        h.agent.name = cut(redact(meta.name ?? meta.description ?? id), DOING_MAX);
-        h.agent.description = cut(redact(meta.description ?? null), DOING_MAX);
+        h.agent.name = clean(meta.name ?? meta.description ?? id, DOING_MAX);
+        h.agent.description = clean(meta.description ?? null, DOING_MAX);
         h.agent.finished = meta.finished === true;
         h.agent.cwd ??= lead?.agent.cwd ?? null;
         agents.push(h.agent);
