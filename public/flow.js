@@ -208,7 +208,7 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : ''), d: e.d, 'marker-end': 'url(#flow-arrow)' }); p.dataset.edge = `${e.from}>${e.to}`;
     return e.label ? [p, mk(doc, 'text', { class: 'felabel', x: e.lx, y: e.ly, 'text-anchor': 'middle' }, e.label)] : [p];
   }));
-  const keep = new Map(nodes.children.map((g) => [g.dataset.node, g]));
+  const keep = new Map(Array.from(nodes.children, (g) => [g.dataset.node, g]));
   const next = layout.nodes.map((n) => {
     let g = keep.get(n.id); keep.delete(n.id);
     if (!g) { g = mk(doc, 'g'); g.dataset.node = n.id; g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); }

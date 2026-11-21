@@ -36,8 +36,8 @@ function setup({ config = { dual: { focused: 0.8 } }, storage = null } = {}) {
     cols: [['inbox', 'Inbox'], ['building', 'Building']], viewer: () => 'owner', busy: () => false, parts: [filters, main], render: () => {} };
   const timers = [];
   const cards = wireCards({ document: doc, root, board, api, storage, now: () => NOW, schedule: (fn, ms) => { timers.push({ fn, ms }); return () => {}; } });
-  const card = (id) => root.children.find((c) => c.dataset.card === id);
-  const body = (id) => card(id).children.find((c) => c.className === 'dbody');
+  const card = (id) => [...root.children].find((c) => c.dataset.card === id);
+  const body = (id) => [...card(id).children].find((c) => c.className === 'dbody');
   const find = (sel) => body('activity').querySelectorAll(sel);
   return { root, cards, card, body, find, asked, timers, filters, main, done: () => { cards.destroy(); root.remove(); } };
 }
@@ -45,7 +45,7 @@ const settle = () => new Promise((r) => setTimeout(r, 10));
 
 test('the page becomes two cards, Board then Activity, the split from config.dual, the board parts inside the Board card', async () => {
   const p = setup(); await settle();
-  assert.deepEqual(p.root.children.map((c) => c.dataset.card), ['board', 'activity']);
+  assert.deepEqual([...p.root.children].map((c) => c.dataset.card), ['board', 'activity']);
   assert.equal(p.card('board').style.getPropertyValue('--share'), '0.8');
   assert.equal(p.card('activity').style.getPropertyValue('--share'), '0.2');
   assert.ok(p.body('board').contains(p.filters) && p.body('board').contains(p.main), 'filters and board sit in the Board card');
@@ -54,7 +54,7 @@ test('the page becomes two cards, Board then Activity, the split from config.dua
 
 test('the narrow cards show live mini views: board column counts with a blocked mark, activity dots per running agent', async () => {
   const p = setup(); await settle();
-  const mini = (id) => p.card(id).children.find((c) => c.className === 'dmini');
+  const mini = (id) => [...p.card(id).children].find((c) => c.className === 'dmini');
   assert.match(mini('activity').textContent, /2 running/); assert.match(mini('activity').textContent, /1 blocked/);
   assert.deepEqual(mini('activity').querySelectorAll('.dmdot').map((d) => d.className), ['dmdot m-opus', 'dmdot m-fable']);
   await p.cards.dual.focus('activity'); await settle();

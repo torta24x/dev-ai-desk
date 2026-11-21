@@ -1,5 +1,6 @@
 // Just enough of a browser page for the card and Flow tests: a node tree with attributes, classes, data attributes,
 // style variables, simple selectors (tag, .class, [data-x], [attr="v"]) and events with capture and bubble.
+const collection = (list) => { const c = { length: list.length, item: (i) => list[i] ?? null, [Symbol.iterator]: () => list[Symbol.iterator]() }; list.forEach((x, i) => { c[i] = x; }); return Object.freeze(c); };
 export function makeDocument() {
   const doc = { listeners: [], activeElement: null };
   const on = (owner) => ({
@@ -23,10 +24,12 @@ export function makeDocument() {
     const cls = () => new Set(String(attrs.get('class') ?? '').split(/\s+/).filter(Boolean));
     const setCls = (set) => attrs.set('class', [...set].join(' '));
     const n = {
-      tagName: ns ? tag : tag.toUpperCase(), namespaceURI: ns, ownerDocument: doc, parentNode: null, children: [], listeners: [], dataset: {}, title: '', hidden: false,
+      tagName: ns ? tag : tag.toUpperCase(), namespaceURI: ns, ownerDocument: doc, parentNode: null, kids: [], listeners: [],
+      // like the browser's HTMLCollection: indexable and iterable, but no array methods
+      get children() { return collection(n.kids); }, dataset: {}, title: '', hidden: false,
       _text: '',
-      get textContent() { return n.children.length ? n.children.map((c) => c.textContent).join('') : n._text; },
-      set textContent(v) { n.children = []; n._text = String(v); },
+      get textContent() { return n.kids.length ? n.kids.map((c) => c.textContent).join('') : n._text; },
+      set textContent(v) { n.kids = []; n._text = String(v); },
       get className() { return attrs.get('class') ?? ''; }, set className(v) { attrs.set('class', String(v)); },
       classList: {
         add: (...c) => { const s = cls(); for (const x of c) s.add(x); setCls(s); }, remove: (...c) => { const s = cls(); for (const x of c) s.delete(x); setCls(s); },
@@ -34,14 +37,14 @@ export function makeDocument() {
       },
       style: { setProperty: (k, v) => vars.set(k, v), getPropertyValue: (k) => vars.get(k) ?? '', removeProperty: (k) => vars.delete(k) },
       setAttribute: (k, v) => attrs.set(k, String(v)), getAttribute: (k) => attrs.get(k) ?? null, removeAttribute: (k) => attrs.delete(k), hasAttribute: (k) => attrs.has(k),
-      append(...kids) { for (let k of kids) { if (k == null || k === '') continue; if (typeof k !== 'object') { const t = make('#text'); t._text = String(k); k = t; } k.remove?.(); k.parentNode = n; n.children.push(k); } },
-      prepend(...kids) { const old = n.children; n.children = []; n.append(...kids); for (const k of old) n.children.push(k); },
+      append(...kids) { for (let k of kids) { if (k == null || k === '') continue; if (typeof k !== 'object') { const t = make('#text'); t._text = String(k); k = t; } k.remove?.(); k.parentNode = n; n.kids.push(k); } },
+      prepend(...kids) { const old = n.kids; n.kids = []; n.append(...kids); for (const k of old) n.kids.push(k); },
       appendChild(k) { n.append(k); return k; },
-      insertBefore(k, ref) { k.remove?.(); k.parentNode = n; const i = ref ? n.children.indexOf(ref) : -1; if (i < 0) n.children.push(k); else n.children.splice(i, 0, k); return k; },
-      replaceChildren(...kids) { for (const k of n.children) k.parentNode = null; n.children = []; n._text = ''; n.append(...kids); },
-      remove() { if (n.parentNode) n.parentNode.children = n.parentNode.children.filter((k) => k !== n); n.parentNode = null; },
+      insertBefore(k, ref) { k.remove?.(); k.parentNode = n; const i = ref ? n.kids.indexOf(ref) : -1; if (i < 0) n.kids.push(k); else n.kids.splice(i, 0, k); return k; },
+      replaceChildren(...kids) { for (const k of n.kids) k.parentNode = null; n.kids = []; n._text = ''; n.append(...kids); },
+      remove() { if (n.parentNode) n.parentNode.kids = n.parentNode.kids.filter((k) => k !== n); n.parentNode = null; },
       contains(x) { for (let y = x; y; y = y.parentNode) if (y === n) return true; return false; },
-      querySelectorAll(sel) { const out = []; const walk = (x) => { for (const c of x.children) { if (c.tagName !== '#TEXT' && matches(c, sel)) out.push(c); walk(c); } }; walk(n); return out; },
+      querySelectorAll(sel) { const out = []; const walk = (x) => { for (const c of x.kids) { if (c.tagName !== '#TEXT' && matches(c, sel)) out.push(c); walk(c); } }; walk(n); return out; },
       querySelector(sel) { return n.querySelectorAll(sel)[0] ?? null; },
       closest(sel) { for (let y = n; y && y !== doc; y = y.parentNode) if (y.tagName && matches(y, sel)) return y; return null; },
       getBoundingClientRect: () => ({ left: 0, top: 0, right: 1000, bottom: 600, width: 1000, height: 600 }),
