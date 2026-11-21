@@ -1,0 +1,379 @@
+// Flow collector: who is working, on what, with which model, how much memory, read every 30 s with no model tokens.
+// Sources: Claude transcripts (~/.claude/projects/<project>/<session>.jsonl and <session>/subagents/agent-*.jsonl
+// with .meta.json), /proc for memory per process tree, git for the branch, the board for tickets.
+// Paths found inside transcripts are data: shown, never opened.
+import { createReadStream, readdirSync, readFileSync, readlinkSync, statSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { join, basename, sep } from 'node:path';
+import { execFile } from 'node:child_process';
+
+const MB = 1024 * 1024;
+const DOING_MAX = 160, RESULT_MAX = 2000, PROMPT_MAX = 20000;
+const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+
+// Claude writes and deletes these files while we read them: a folder or file that cannot be read is skipped.
+const names = (d) => { try { return readdirSync(d); } catch { return []; } };
+const statOf = (p) => { try { return statSync(p); } catch { return null; } };
+const cut = (s, n) => (s && s.length > n ? s.slice(0, n) : s);
+
+// Secrets never reach the database: keys, tokens, passwords and emails are masked in every text kept.
+const SECRET = [
+  /\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+)/g,
+  /\b(bearer)\s+[A-Za-z0-9._~+/=-]{12,}/gi,
+  /\b(password|passwd|passcode|secret|token|api[_-]?key)(\s*[:=]\s*)\S+/gi,
+  /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+];
+export function redact(s) {
+  if (!s) return s;
+  return s.replace(SECRET[0], '[secret]').replace(SECRET[1], '$1 [secret]').replace(SECRET[2], '$1$2[secret]').replace(SECRET[3], '[email]');
+}
+
+const textOf = (content) => (typeof content === 'string' ? content
+  : Array.isArray(content) ? content.filter((c) => c?.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n') : '');
+const firstLine = (s) => String(s ?? '').split('\n')[0];
+function toolDoing(c) {
+  const i = c.input ?? {};
+  const arg = i.file_path ?? i.notebook_path ?? i.command ?? i.pattern ?? i.description ?? i.url ?? i.query ?? '';
+  return `${c.name}${arg ? ' ' + firstLine(arg) : ''}`;
+}
+
+// One transcript file into one agent's facts. Lines that fail to parse are skipped.
+async function readTranscript(file) {
+  const a = { replies: new Map(), lastReply: null, files: [], prompt: null, doing: null, result: null, first: null, last: null,
+    cwd: null, branch: null, title: null, lastKind: null, blocked: null };
+  const seenFiles = new Set();
+  const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+  for await (const line of rl) {
+    if (!line || line.startsWith('{"type":"api-request')) continue;
+    // Speed (most bytes are tool output): a tool result only says "the agent moved on" and when, so it is not parsed
+    // in full once the prompt is known; request dumps and attachments carry nothing used here.
+    const head = line.slice(0, 400);
+    if (head.includes(',"attachment":{')) continue;
+    if (a.prompt && head.includes('"type":"user"') && head.includes('"tool_result"')) {
+      const i = line.indexOf('"timestamp":"'); const t = i < 0 ? NaN : Date.parse(line.slice(i + 13, i + 50).split('"')[0]);
+      if (Number.isFinite(t)) { a.first = Math.min(a.first ?? t, t); a.last = Math.max(a.last ?? t, t); }
+      a.lastKind = 'user'; a.blocked = null;
+      continue;
+    }
+    let d; try { d = JSON.parse(line); } catch { continue; }
+    if (!d || typeof d !== 'object') continue;
+    if (d.type === 'custom-title' && d.customTitle) { a.title = d.customTitle; continue; }
+    if (d.type === 'agent-name' && d.agentName) { a.title ??= d.agentName; continue; }
+    if (d.type === 'ai-title' && d.aiTitle) { a.aiTitle = d.aiTitle; continue; }
+    if (d.type !== 'user' && d.type !== 'assistant' && d.type !== 'system') continue;
+    const t = Date.parse(d.timestamp);
+    if (Number.isFinite(t)) { a.first = Math.min(a.first ?? t, t); a.last = Math.max(a.last ?? t, t); }
+    if (d.cwd) a.cwd = d.cwd;
+    if (d.gitBranch && d.gitBranch !== 'HEAD') a.branch = d.gitBranch;
+    const m = d.message;
+    if (d.type === 'system') {
+      if (d.subtype === 'api_error' || d.level === 'error') { a.lastKind = 'error'; a.blocked = cut(d.error?.formatted ?? d.error?.message ?? 'API error', DOING_MAX); }
+      continue;
+    }
+    if (d.type === 'user') {
+      if (d.isMeta) continue;
+      const text = textOf(m?.content);
+      if (!a.prompt && text) a.prompt = text;
+      a.lastKind = 'user'; a.blocked = null;
+      continue;
+    }
+    // assistant
+    if (d.isApiErrorMessage || d.error) { a.lastKind = 'error'; a.blocked = cut(textOf(m?.content) || String(d.error ?? 'API error'), DOING_MAX); continue; }
+    a.lastKind = 'assistant'; a.blocked = null;
+    const u = m?.usage;
+    if (u && m.model && m.id && m.model !== '<synthetic>') {
+      const r = { model: m.model, input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 };
+      a.replies.set(m.id, r); a.lastReply = r;
+    }
+    for (const c of Array.isArray(m?.content) ? m.content : []) {
+      if (c?.type === 'tool_use' && typeof c.name === 'string') {
+        a.doing = toolDoing(c);
+        const p = FILE_TOOLS.has(c.name) && (c.input?.file_path ?? c.input?.notebook_path);
+        if (typeof p === 'string' && !seenFiles.has(p)) { seenFiles.add(p); a.files.push(p); }
+      } else if (c?.type === 'text' && typeof c.text === 'string' && c.text.trim()) {
+        a.doing = firstLine(c.text.trim()); a.result = c.text.trim();
+      }
+    }
+  }
+  return a;
+}
+
+const cache = new Map(); // transcript file -> { key: size:mtime, t } so an unchanged file is not read again
+const EMPTY = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+function sum(replies) {
+  const tokens = EMPTY(), byModel = {};
+  for (const r of replies.values()) for (const into of [tokens, (byModel[r.model] ??= EMPTY())])
+    for (const k of Object.keys(tokens)) into[k] += r[k];
+  return { tokens, byModel };
+}
+const readMeta = (file) => { try { const m = JSON.parse(readFileSync(file, 'utf8')); return m && typeof m === 'object' ? m : {}; } catch { return {}; } };
+
+// Every agent in every transcript under projectsDir. A file over maxFileBytes is skipped with a warning.
+export async function parse(projectsDir, now = Date.now(), { activeMs = 90_000, maxFileBytes = 50 * MB } = {}) {
+  const agents = [], warnings = [], seen = new Set();
+  const one = async (file, base) => {
+    let st; try { st = statSync(file); } catch (e) { if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
+    if (!st.isFile()) return null;
+    if (st.size > maxFileBytes) { warnings.push(`skipped ${file}: ${Math.round(st.size / MB)} MB is over the ${Math.round(maxFileBytes / MB)} MB limit`); return null; }
+    const key = `${st.size}:${st.mtimeMs}`; let t = cache.get(file)?.key === key ? cache.get(file).t : null;
+    if (!t) {
+      try { t = await readTranscript(file); } catch (e) { cache.delete(file); if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
+      cache.set(file, { key, t });
+    }
+    seen.add(file);
+    const { tokens, byModel } = sum(t.replies);
+    const lr = t.lastReply;
+    const agent = { ...base, file, mtime: st.mtimeMs, prompt: cut(redact(t.prompt), PROMPT_MAX) ?? null, model: lr?.model ?? null, tokens, byModel,
+      context: lr ? lr.input + lr.cacheRead + lr.cacheWrite : 0, files: t.files, doing: cut(redact(t.doing), DOING_MAX) ?? null,
+      result: cut(redact(t.result), RESULT_MAX) ?? null, started: t.first, last: t.last, cwd: t.cwd, branch: t.branch,
+      blocked: t.lastKind === 'error' ? cut(redact(t.blocked), DOING_MAX) : null };
+    agent.state = now - st.mtimeMs <= activeMs ? 'active' : 'ended';
+    return { agent, t };
+  };
+  for (const project of names(projectsDir)) {
+    const pdir = join(projectsDir, project);
+    if (!statOf(pdir)?.isDirectory()) continue;
+    for (const f of names(pdir).filter((x) => x.endsWith('.jsonl'))) {
+      const session = f.slice(0, -6);
+      const lead = await one(join(pdir, f), { id: session, session, project, parent: null, kind: 'lead' });
+      if (lead) { lead.agent.name = cut(redact(lead.t.title ?? lead.t.aiTitle ?? session.slice(0, 8)), DOING_MAX); agents.push(lead.agent); }
+      const sub = join(pdir, session, 'subagents'), wf = join(sub, 'workflows');
+      const helpers = [sub, ...names(wf).map((w) => join(wf, w))].flatMap((sdir) =>
+        names(sdir).filter((x) => x.startsWith('agent-') && x.endsWith('.jsonl')).map((g) => [sdir, g]));
+      for (const [sdir, g] of helpers) {
+        const id = g.slice(6, -6); const meta = readMeta(join(sdir, `agent-${id}.meta.json`));
+        const h = await one(join(sdir, g), { id, session, project, parent: typeof meta.parentAgentId === 'string' ? meta.parentAgentId : session, kind: 'helper' });
+        if (!h) continue;
+        h.agent.name = cut(redact(meta.name ?? meta.description ?? id), DOING_MAX);
+        h.agent.description = cut(redact(meta.description ?? null), DOING_MAX);
+        h.agent.finished = meta.finished === true;
+        h.agent.cwd ??= lead?.agent.cwd ?? null;
+        agents.push(h.agent);
+      }
+    }
+  }
+  for (const f of cache.keys()) if (f.startsWith(join(projectsDir, sep)) && !seen.has(f)) cache.delete(f);
+  return { agents, warnings };
+}
+
+// ---- memory: one Claude process tree per session, from /proc (procRoot so tests use a fake tree) ----
+function readProcs(procRoot) {
+  const procs = new Map();
+  for (const n of names(procRoot)) {
+    if (!/^\d+$/.test(n)) continue;
+    const d = join(procRoot, n);
+    let status, cmd, comm = '';
+    try { status = readFileSync(join(d, 'status'), 'utf8'); cmd = readFileSync(join(d, 'cmdline'), 'utf8'); } catch { continue; }
+    try { comm = readFileSync(join(d, 'comm'), 'utf8').trim(); } catch { /* optional */ }
+    let cwd = null; try { cwd = readlinkSync(join(d, 'cwd')); } catch { /* another user's process, or gone */ }
+    procs.set(Number(n), { pid: Number(n), ppid: Number(/^PPid:\s*(\d+)/m.exec(status)?.[1] ?? 0), rssKb: Number(/^VmRSS:\s*(\d+)/m.exec(status)?.[1] ?? 0),
+      comm, argv: cmd.split('\0').filter(Boolean), cwd });
+  }
+  return procs;
+}
+const isClaude = (p) => p.comm === 'claude' || p.argv.slice(0, 2).some((x) => basename(x) === 'claude');
+
+// session id -> RSS kB of its Claude process tree (a nested Claude process counts for its own session only)
+export function sessionMemory(procRoot, leads) {
+  const procs = readProcs(procRoot), kids = new Map();
+  for (const p of procs.values()) { if (!kids.has(p.ppid)) kids.set(p.ppid, []); kids.get(p.ppid).push(p); }
+  const tree = (root) => { let kb = 0; const stack = [root]; while (stack.length) { const p = stack.pop(); kb += p.rssKb;
+    for (const c of kids.get(p.pid) ?? []) if (!isClaude(c)) stack.push(c); } return kb; };
+  // One process per session: the session id on the command line first; a process without one takes the newest
+  // live session in its folder that no process has claimed yet.
+  const ids = new Set(leads.map((l) => l.id)), out = new Map(), unmatched = [];
+  const tops = [...procs.values()].filter(isClaude).sort((a, b) => a.pid - b.pid);
+  for (const p of tops) { const sid = p.argv.find((x) => ids.has(x)); if (sid && !out.has(sid)) out.set(sid, tree(p)); else if (!sid) unmatched.push(p); }
+  for (const p of unmatched) {
+    const l = p.cwd && leads.filter((x) => x.state === 'active' && x.cwd === p.cwd && !out.has(x.id)).sort((a, b) => b.mtime - a.mtime)[0];
+    if (l) out.set(l.id, tree(p));
+  }
+  return out;
+}
+
+// ---- git and tickets ----
+export const defaultRunGit = (cwd) => new Promise((resolve) => {
+  execFile('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 3000, windowsHide: true }, (err, out) => resolve(err ? null : String(out).trim() || null)); // 'HEAD' (detached) is dropped by the caller
+});
+const KEY = /\bT-(\d{4,})\b/i;
+function ticketFor(a, tickets) {
+  const known = new Map((tickets ?? []).map((t) => [String(t.key).toUpperCase(), t]));
+  const ok = (k) => (k && (!known.size || known.has(k)) ? k : null);
+  for (const s of [a.name, a.branch, a.description, a.prompt]) { // its own name or branch before a ticket its prompt mentions
+    const m = KEY.exec(s ?? ''); const k = ok(m && `T-${m[1]}`); if (k) return k;
+  }
+  return (tickets ?? []).find((t) => (t.agent && t.agent === a.name) || (t.branch && t.branch === a.branch))?.key ?? null;
+}
+
+// ---- store ----
+function ensureTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS flow_agent (id TEXT PRIMARY KEY, session TEXT, parent TEXT, kind TEXT, name TEXT, description TEXT,
+      ticket TEXT, model TEXT, state TEXT, blocked TEXT, doing TEXT, prompt TEXT, result TEXT, cwd TEXT, branch TEXT,
+      files TEXT, tokens TEXT, by_model TEXT, context INTEGER, mem_kb INTEGER, peak_mem_kb INTEGER, started INTEGER, last INTEGER, seen_at INTEGER);
+    CREATE TABLE IF NOT EXISTS flow_snapshot (n INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, at INTEGER NOT NULL, state TEXT,
+      blocked TEXT, doing TEXT, model TEXT, mem_kb INTEGER, tokens TEXT, context INTEGER);
+    CREATE INDEX IF NOT EXISTS flow_snapshot_agent ON flow_snapshot (agent_id, n);
+    CREATE TABLE IF NOT EXISTS flow_task (id TEXT PRIMARY KEY, ticket TEXT, title TEXT, agent TEXT, model TEXT, started INTEGER, finished INTEGER,
+      took_ms INTEGER, tokens TEXT, peak_mem_kb INTEGER, result TEXT, prompt TEXT, saved_at INTEGER);
+    CREATE INDEX IF NOT EXISTS flow_task_finished ON flow_task (finished);`);
+}
+const SNAPSHOTS_KEPT = 200;
+const warned = new Set();
+const QUIET_DONE_MS = 30 * 60_000; // a helper with no finished mark may be waiting on a long tool or a retry until then
+
+// One collection: read, enrich, store. Returns counts; never throws on a bad transcript or a gone process.
+export async function collect({ db, claudeProjectsDir, now = Date.now(), config = {}, procRoot = '/proc', runGit = defaultRunGit, boardTickets = [],
+  activeMs = config.flow?.activeMs ?? 90_000, maxFileBytes } = {}) {
+  const t0 = Date.now();
+  ensureTables(db);
+  const { agents, warnings } = await parse(claudeProjectsDir, now, { activeMs, maxFileBytes });
+  const leads = agents.filter((a) => a.kind === 'lead');
+  let mem = new Map(); try { mem = sessionMemory(procRoot, leads); } catch (e) { warnings.push(`memory not read: ${e.code ?? e.message}`); }
+  const branches = new Map();
+  for (const a of agents) if (a.state === 'active' && a.cwd && !branches.has(a.cwd)) branches.set(a.cwd, null);
+  await Promise.all([...branches.keys()].map(async (cwd) => { try { branches.set(cwd, await runGit(cwd)); } catch { /* no branch */ } }));
+
+  const prev = db.prepare('SELECT state, peak_mem_kb FROM flow_agent WHERE id = ?');
+  const upsert = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, description, ticket, model, state, blocked, doing, prompt, result, cwd, branch,
+      files, tokens, by_model, context, mem_kb, peak_mem_kb, started, last, seen_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET session=excluded.session, parent=excluded.parent, kind=excluded.kind, name=excluded.name, description=excluded.description,
+      ticket=excluded.ticket, model=excluded.model, state=excluded.state, blocked=excluded.blocked, doing=excluded.doing, prompt=excluded.prompt,
+      result=excluded.result, cwd=excluded.cwd, branch=excluded.branch, files=excluded.files, tokens=excluded.tokens, by_model=excluded.by_model,
+      context=excluded.context, mem_kb=excluded.mem_kb, peak_mem_kb=excluded.peak_mem_kb, started=excluded.started, last=excluded.last, seen_at=excluded.seen_at`);
+  const snap = db.prepare('INSERT INTO flow_snapshot (agent_id, at, state, blocked, doing, model, mem_kb, tokens, context) VALUES (?,?,?,?,?,?,?,?,?)');
+  const trim = db.prepare(`DELETE FROM flow_snapshot WHERE agent_id = ? AND n <= (SELECT n FROM flow_snapshot WHERE agent_id = ? ORDER BY n DESC LIMIT 1 OFFSET ${SNAPSHOTS_KEPT})`);
+  const task = db.prepare(`INSERT OR IGNORE INTO flow_task (id, ticket, title, agent, model, started, finished, took_ms, tokens, peak_mem_kb, result, prompt, saved_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  for (const a of agents) if (a.state === 'active') { const b = branches.get(a.cwd); if (b && b !== 'HEAD') a.branch = b; }
+  // ticket: its own key, else the one found on an earlier collection (a live branch is gone once it ends), else its parent's
+  const prevTicket = db.prepare('SELECT ticket FROM flow_agent WHERE id = ?');
+  for (const a of agents) a.ticket = ticketFor(a, boardTickets) ?? prevTicket.get(a.id)?.ticket ?? null;
+  const byId = new Map(agents.map((a) => [a.id, a]));
+  const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
+  for (const a of agents) a.ticket = inherit(a);
+  let saved = 0, active = 0;
+  db.exec('BEGIN');
+  try {
+    for (const a of agents) {
+      if (a.state === 'active') active++;
+      a.memKb = a.kind === 'lead' ? mem.get(a.session) ?? null : null; // helpers share the lead's process: read through getAgent
+      const p = prev.get(a.id);
+      const peak = Math.max(p?.peak_mem_kb ?? 0, a.memKb ?? 0) || null;
+      const tokens = JSON.stringify(a.tokens);
+      upsert.run(a.id, a.session, a.parent, a.kind, a.name, a.description ?? null, a.ticket, a.model, a.state, a.blocked, a.doing, a.prompt, a.result,
+        a.cwd, a.branch, JSON.stringify(a.files), tokens, JSON.stringify(a.byModel), a.context, a.memKb, peak, a.started, a.last, now);
+      if (a.state === 'active' || p?.state !== a.state) {
+        snap.run(a.id, now, a.state, a.blocked, a.doing, a.model, a.memKb, tokens, a.context);
+        trim.run(a.id, a.id);
+      }
+      // A done task is one helper's one job: saved when its meta says finished, or when it has been quiet so long it
+      // must have died. A lead session is a conversation, not a task: it stays in the agents list only.
+      const done = a.kind === 'helper' && a.state === 'ended' && (a.finished || now - a.mtime > QUIET_DONE_MS);
+      if (done) {
+        const took = a.started != null && a.last != null ? a.last - a.started : null;
+        const sessionPeak = prev.get(a.session)?.peak_mem_kb ?? null; // the helper ran inside its session's process
+        saved += Number(task.run(a.id, a.ticket, a.description ?? a.name, a.name, a.model, a.started, a.last, took, tokens, sessionPeak, a.result, a.prompt, now).changes);
+      }
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  for (const w of warnings) { const k = w.split(': ')[0]; if (!warned.has(k)) { warned.add(k); console.warn(`flow collector: ${w}`); } } // once per file
+  return { agents: agents.length, active, saved, warnings, ms: Date.now() - t0 };
+}
+
+// ---- queries for the page ----
+const json = (s, d) => { try { return s == null ? d : JSON.parse(s); } catch { return d; } };
+function contextWindow(model, config) {
+  const f = config?.flow ?? {};
+  for (const [pat, n] of Object.entries(f.windows ?? {})) if (model && model.toLowerCase().includes(pat.toLowerCase())) return n;
+  return f.contextWindow ?? 200_000;
+}
+function agentRow(r, config) {
+  return { id: r.id, session: r.session, parent: r.parent, kind: r.kind, name: r.name, description: r.description, ticket: r.ticket,
+    model: r.model, colour: modelColour(r.model, config), state: r.state, blocked: r.blocked, doing: r.doing, prompt: r.prompt, result: r.result,
+    cwd: r.cwd, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
+    context: { tokens: r.context ?? 0, window: contextWindow(r.model, config) }, memKb: r.mem_kb, peakMemKb: r.peak_mem_kb, started: r.started, last: r.last };
+}
+export function getAgent(db, id, { config = {} } = {}) {
+  ensureTables(db);
+  const r = db.prepare('SELECT * FROM flow_agent WHERE id = ?').get(id);
+  if (!r) return null;
+  const a = agentRow(r, config);
+  if (a.kind === 'lead') return { ...a, memScope: 'process' };
+  const lead = db.prepare('SELECT mem_kb, peak_mem_kb FROM flow_agent WHERE id = ?').get(r.session);
+  return { ...a, memKb: lead?.mem_kb ?? null, peakMemKb: lead?.peak_mem_kb ?? null, memScope: 'session' };
+}
+export function listAgents(db, { state = 'all', ticket = null, model = null, config = {} } = {}) {
+  ensureTables(db);
+  const where = [], args = [];
+  if (state === 'active' || state === 'ended') { where.push('state = ?'); args.push(state); }
+  if (ticket) { where.push('ticket = ?'); args.push(ticket); }
+  if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
+  const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
+  return rows.map((r) => agentRow(r, config));
+}
+export function listTasks(db, { ticket = null, model = null, limit = 500, config = {} } = {}) {
+  ensureTables(db);
+  const where = [], args = [];
+  if (ticket) { where.push('ticket = ?'); args.push(ticket); }
+  if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
+  args.push(limit);
+  return db.prepare(`SELECT * FROM flow_task ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY finished DESC LIMIT ?`).all(...args)
+    .map((r) => ({ ...r, tokens: json(r.tokens, EMPTY()), colour: modelColour(r.model, config) }));
+}
+
+// ---- model colours: from config.flow.colours only; these defaults apply when the config has none ----
+const DEFAULT_COLOURS = { orange: ['fable'], green: ['opus'] };
+export function modelColour(model, config = {}) {
+  const c = config?.flow?.colours ?? {};
+  const m = String(model ?? '').toLowerCase();
+  for (const cls of ['orange', 'green']) if ((c[cls] ?? DEFAULT_COLOURS[cls]).some((p) => m.includes(String(p).toLowerCase()))) return cls;
+  return 'blue';
+}
+
+// ---- flow graph: owner ask -> ticket -> lead agent -> helper agents (under their parent) -> next ----
+// Agents whose last record is within endedWithinMs. An agent with no ticket takes its parent's; with none at all it
+// is grouped by its session. tickets: [{key, name, ownerWords}] from the board, for the ask and ticket labels.
+export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, tickets = [] } = {}) {
+  const all = listAgents(db, { config }).filter((a) => (a.last ?? 0) >= now - endedWithinMs); // by time, so a stopped collector shows nothing stale
+  const byId = new Map(all.map((a) => [a.id, a]));
+  const groupOf = (a, seen = new Set()) => {
+    if (a.ticket) return a.ticket;
+    const p = byId.get(a.parent);
+    if (p && !seen.has(p.id)) { seen.add(a.id); return groupOf(p, seen); }
+    return `session:${a.session}`;
+  };
+  const groups = new Map();
+  for (const a of [...all].sort((x, y) => (x.started ?? 0) - (y.started ?? 0))) {
+    const g = groupOf(a); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(a);
+  }
+  const info = new Map(tickets.map((t) => [t.key, t]));
+  const nodes = [], edges = [];
+  const edge = (from, to) => edges.push({ from, to });
+  for (const [g, members] of groups) {
+    const inGroup = new Set(members.map((a) => a.id));
+    const roots = members.filter((a) => !inGroup.has(a.parent));
+    const kids = (id) => members.filter((a) => a.parent === id);
+    const isTicket = !g.startsWith('session:');
+    const t = info.get(g);
+    const anyBlocked = members.some((a) => a.blocked);
+    nodes.push({ id: `ask:${g}`, kind: 'ask', ticket: isTicket ? g : null, blocked: false, colour: null,
+      label: t?.ownerWords ?? t?.name ?? (isTicket ? g : firstLine(roots[0]?.prompt ?? '').slice(0, 120)) });
+    let head = `ask:${g}`;
+    if (isTicket) { nodes.push({ id: `ticket:${g}`, kind: 'ticket', ticket: g, label: t?.name ? `${g} ${t.name}` : g, blocked: anyBlocked, colour: null }); edge(head, `ticket:${g}`); head = `ticket:${g}`; }
+    const next = `next:${g}`;
+    const visit = (a, kind) => {
+      nodes.push({ id: a.id, kind, ticket: isTicket ? g : null, agentId: a.id, label: a.name, doing: a.doing, model: a.model, colour: a.colour,
+        blocked: Boolean(a.blocked), state: a.state });
+      const c = kids(a.id);
+      for (const k of c) { edge(a.id, k.id); visit(k, 'helper'); }
+      if (!c.length) edge(a.id, next);
+    };
+    for (const r of roots) { edge(head, r.id); visit(r, 'lead'); }
+    const live = members.some((a) => a.state === 'active');
+    nodes.push({ id: next, kind: 'next', ticket: isTicket ? g : null, blocked: anyBlocked, colour: null,
+      label: anyBlocked ? 'blocked: needs a look' : live ? 'running' : 'ended: owner review' });
+  }
+  return { nodes, edges };
+}
