@@ -124,7 +124,9 @@ test('graph: a click on an agent node focuses it and opens its panel, double cli
   assert.match(p.find('.fsum')[0].textContent, /focusbuilder/);
   assert.equal(p.card('activity').querySelectorAll('.apanel').length, 1);
   await doc.fire(doc.body, 'mousedown'); await settle();
-  const before = cam(); await doc.fire(node, 'dblclick'); await settle();
+  const before = cam();
+  await doc.fire(node, 'click', { detail: 1 }); await doc.fire(node, 'click', { detail: 2 }); await doc.fire(node, 'dblclick'); await new Promise((r) => setTimeout(r, 300));
+  assert.equal(p.card('activity').querySelectorAll('.apanel').length, 0, 'a double click zooms and opens no panel');
   assert.notEqual(cam(), before, 'double click zooms in');
   assert.match(p.find('.fcrumbs')[0].textContent, /builder/);
   const menu = await doc.fire(svg, 'contextmenu'); assert.equal(menu.defaultPrevented, true);

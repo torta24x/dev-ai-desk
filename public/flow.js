@@ -78,7 +78,7 @@ const KIND_LABEL = { ask: 'owner asked', ticket: 'ticket', lead: 'lead agent', h
 
 // ---- layout: one band per chain, one column per step ----
 export const COLUMNS = ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)', 'HANDS OFF TO', 'NEXT'];
-const DIM = { nodeW: 200, nodeH: 58, colGap: 46, pitch: 72, top: 34, bandPad: 14, bandGap: 12, left: 16 };
+const DIM = { nodeW: 220, nodeH: 58, colGap: 58, pitch: 72, top: 34, bandPad: 14, bandGap: 12, left: 16 };
 const r1 = (n) => Math.round(n * 10) / 10;
 export function layoutFlow(graph, dim = {}) {
   const D = { ...DIM, ...dim };
@@ -111,7 +111,10 @@ export function layoutFlow(graph, dim = {}) {
     bands.push({ id: root.id, label: root.ticket ?? root.label ?? root.id, y, h, members });
     y += h + D.bandGap;
   }
-  const colX = (c) => D.left + c * (D.nodeW + D.colGap);
+  // a step no chain uses (often HANDS OFF TO) takes no room
+  const used = [...new Set(bands.flatMap((b) => b.members.map((m) => (m.col === 'next' ? maxCol : m.col))))].sort((a, b) => a - b);
+  const slot = new Map(used.map((c, i) => [c, i]));
+  const colX = (c) => D.left + (slot.get(c) ?? c) * (D.nodeW + D.colGap);
   const nodes = [];
   for (const b of bands) for (const { n, col, row } of b.members) {
     const c = col === 'next' ? maxCol : col;
@@ -124,8 +127,8 @@ export function layoutFlow(graph, dim = {}) {
     return { from: e.from, to: e.to, d: `M${r1(x1)} ${r1(y1)} C${r1(mx)} ${r1(y1)} ${r1(mx)} ${r1(y2)} ${r1(x2)} ${r1(y2)}`, live: b.state === 'active' || a.state === 'active',
       label: edgeLabel(a, b), lx: r1(mx), ly: r1((y1 + y2) / 2 - 6) };
   });
-  const width = colX(maxCol) + D.nodeW + D.left; const height = Math.max(y, D.top + D.nodeH);
-  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: Array.from({ length: maxCol + 1 }, (_, c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : COLUMNS[Math.min(c, 4)] })), width, height };
+  const width = (used.length ? colX(used.at(-1)) : D.left) + D.nodeW + D.left; const height = Math.max(y, D.top + D.nodeH);
+  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : COLUMNS[Math.min(c, 4)] })), width, height };
 }
 function edgeLabel(a, b) {
   if (a.kind === 'ticket' && b.kind === 'lead') return 'assigned';
@@ -145,11 +148,14 @@ export function focusOn(node, size, k) {
   const cx = node.x + node.w / 2, cy = node.y + node.h / 2;
   return { x: size.w / 2 - cx * k, y: size.h / 2 - cy * k, k };
 }
+// Fit to the width only, never above full size: the stage grows to the graph's height (stageHeight), so text stays readable.
 export function fitView(layout, size) {
   if (!layout.width || !layout.height) return { x: 0, y: 0, k: 1 };
-  const k = clamp(Math.min(1, size.w / layout.width, size.h / layout.height));
+  const k = clamp(Math.min(1, size.w / layout.width));
   return { x: Math.max(0, (size.w - layout.width * k) / 2), y: 0, k };
 }
+export const stageHeight = (layout, width, { min = 340, max = 860 } = {}) =>
+  Math.round(Math.min(max, Math.max(min, layout.height * fitView(layout, { w: width, h: 0 }).k + 64)));
 
 // ---- drawing: SVG built here, kept by node id so a redraw moves and recolours instead of flashing ----
 const fit = (s, w, px = 7) => { const n = Math.max(4, Math.floor((w - 20) / px)); s = String(s ?? ''); return s.length > n ? s.slice(0, n - 3).trimEnd() + '...' : s; };
@@ -171,25 +177,24 @@ function nodeClass(n) {
 function nodeBody(doc, n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
   const kids = [mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 9 })];
+  // the bottom row: the step in words, or BLOCKED with a drawn warning sign (the non-colour cue besides the red dashed border)
+  const bottom = (word, x) => (n.blocked
+    ? [mk(doc, 'path', { class: 'fwarn', d: `M${x} ${n.h - 6} l7 -12 l7 12 z` }), mk(doc, 'path', { class: 'fwarnmark', d: `M${x + 7} ${n.h - 14} v4 M${x + 7} ${n.h - 8.5} v0.5` }),
+      mk(doc, 'text', { class: 'fblocked', x: x + 19, y: n.h - 7 }, 'BLOCKED')]
+    : word ? [mk(doc, 'text', { class: 'ft3', x, y: n.h - 8 }, word)] : []);
   if (agent) {
     kids.push(mk(doc, 'rect', { class: 'fstrip', width: 5, height: n.h, rx: 2 }));
     const label = modelLabel(n.model); const bw = Math.max(44, label.length * 7 + 14);
-    kids.push(mk(doc, 'rect', { class: 'badge', x: n.w - bw - 8, y: 7, width: bw, height: 17, rx: 8.5 }));
-    kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: 19.5, 'text-anchor': 'middle' }, label));
-    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 20 }, fit(n.label, n.w - bw - 10)));
-    kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 36 }, fit(n.doing || (n.state === 'active' ? 'working' : 'ended'), n.w, 6.4)));
-    kids.push(mk(doc, 'text', { class: 'ft3', x: 14, y: 50 }, n.kind === 'lead' ? 'lead' : 'helper, one task'));
-    if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - 12, cy: n.h - 11, r: 4 }));
+    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 19 }, fit(n.label, n.w - 4, 7.6)));
+    kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 34 }, fit(n.doing || (n.state === 'active' ? 'working' : 'ended'), n.w - 4, 7.3)));
+    kids.push(mk(doc, 'rect', { class: 'badge', x: n.w - bw - 8, y: n.h - 21, width: bw, height: 16, rx: 8 }));
+    kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: n.h - 9, 'text-anchor': 'middle' }, label));
+    if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - bw - 18, cy: n.h - 13, r: 4 }));
+    kids.push(...bottom(n.kind === 'lead' ? 'LEAD' : 'HELPER', 14));
   } else {
-    kids.push(mk(doc, 'text', { class: 'ft3', x: 12, y: 18 }, KIND_LABEL[n.kind]?.toUpperCase() ?? ''));
-    kids.push(mk(doc, 'text', { class: 'ft1', x: 12, y: 35 }, fit(n.label, n.w)));
-    if (n.kind === 'next' && n.blocked) kids.push(mk(doc, 'text', { class: 'ft2', x: 12, y: 50 }, 'owner word needed'));
-  }
-  if (n.blocked) {
-    // the non-colour cue: a drawn warning sign and the word, besides the red dashed border
-    kids.push(mk(doc, 'path', { class: 'fwarn', d: `M${n.w - 70} ${n.h - 6} l7 -12 l7 12 z` }));
-    kids.push(mk(doc, 'path', { class: 'fwarnmark', d: `M${n.w - 63} ${n.h - 14} v4 M${n.w - 63} ${n.h - 8.5} v0.5` }));
-    kids.push(mk(doc, 'text', { class: 'fblocked', x: n.w - 52, y: n.h - 7 }, 'BLOCKED'));
+    kids.push(mk(doc, 'text', { class: 'ft3', x: 12, y: 17 }, KIND_LABEL[n.kind]?.toUpperCase() ?? ''));
+    kids.push(mk(doc, 'text', { class: 'ft1', x: 12, y: 34 }, fit(n.label, n.w, 7.6)));
+    kids.push(...bottom('', 12));
   }
   return kids;
 }
@@ -216,7 +221,9 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     g.setAttribute('aria-label', `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}`);
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
-    g.replaceChildren(...nodeBody(doc, n));
+    // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
+    const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h]);
+    if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...nodeBody(doc, n)); }
     return g;
   });
   for (const g of keep.values()) g.remove();

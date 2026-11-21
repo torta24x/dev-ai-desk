@@ -42,7 +42,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const hint = h('div', { className: 'fhint' }, ...[['Click', 'focus'], ['Double click', 'zoom in'], ['Right click', 'back out'], ['Wheel', 'zoom'], ['Drag', 'move']]
     .map(([k, v]) => h('span', {}, h('b', { text: k }), ' ' + v)));
   const empty = h('div', { className: 'fempty', text: 'No agent ran in the last hour.' }); empty.hidden = true;
-  const stage = h('div', { className: 'fstage' }, svg, zoom, hint, empty);
+  const stage = h('div', { className: 'fstage' }, svg, zoom, empty);
 
   const agentChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Which agents to list' } });
   const agentRows = h('div', { className: 'frows' });
@@ -70,14 +70,18 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('section', { className: 'fpanel' }, h('h2', {}, 'Usage ', h('code', { text: '/usage' })), usageBody));
   const err = h('div', { className: 'err', attrs: { role: 'status' } });
   const top = h('div', { className: 'ftop' }, sum, upd);
-  const bar = h('div', { className: 'fbar' }, crumbs, legend);
+  const bar = h('div', { className: 'fbar' }, crumbs, hint, legend);
   const rootEl = h('div', { className: 'act' }, top, err, bar, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----
   const size = () => { const r = svg.getBoundingClientRect?.(); return { w: r?.width || 1000, h: r?.height || 460, left: r?.left ?? 0, top: r?.top ?? 0 }; };
   const view = () => S.view ?? { x: 0, y: 0, k: 1 };
   const setView = (v, touched = true) => { S.view = v; if (touched) S.touched = true; F.setCamera(svg, v); const cam = svg.querySelector?.('.fcam'); if (cam) cam.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`; };
-  const fit = () => { if (S.layout) setView(F.fitView(S.layout, size()), false); };
+  const fit = () => {
+    if (!S.layout) return;
+    stage.style.setProperty?.('--stage-h', `${F.stageHeight(S.layout, size().w)}px`);
+    setView(F.fitView(S.layout, size()), false);
+  };
   const nodeById = (id) => S.layout?.nodes.find((n) => n.id === id) ?? null;
   function drawCrumbs() {
     const parts = [{ label: 'All chains', depth: 0 }, ...S.crumbs.map((c, i) => ({ label: c.label, depth: i + 1 }))];
@@ -109,6 +113,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     if (!id) { S.focus = null; redraw(); return; }
     S.focus = id; redraw();
     const n = nodeById(id); clearTimeout(clickTimer);
+    if ((ev.detail ?? 1) > 1) return; // the second click of a double click zooms; it never opens a panel
     if (n && (n.kind === 'lead' || n.kind === 'helper')) clickTimer = setTimeout(() => openAgent(n.agentId ?? n.id), CLICK_MS);
   });
   svg.addEventListener('dblclick', (ev) => { clearTimeout(clickTimer); const id = nodeOf(ev.target); if (id) zoomInto(id); else zoomBy(1.5); });
@@ -165,11 +170,11 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       badge(t.model, t.colour), h('span', { className: 'fmono', text: F.ago(t.finished, now()) }), h('span', { className: 'fmono', text: F.took(t.took_ms) })))
       : [h('div', { className: 'fnone', text: 'No done tasks match these filters.' })]));
   }
-  const kv = (k, v) => h('div', { className: 'kv' }, h('span', { text: k }), h('b', { text: v }));
+  const kv = (k, v) => h('div', { className: 'fkv' }, h('span', { text: k }), h('b', { text: v }));
   function drawCli() {
     const rows = F.sessionRows(S.agents, S.tasks).slice(0, 14);
     sessionsBody.replaceChildren(h('div', { className: 'ctable' },
-      h('div', { className: 'crow chdr' }, ...['Session', 'Repo', 'Helpers', 'Running', 'Done', 'Started'].map((t) => h('span', { text: t }))),
+      h('div', { className: 'crow chdr' }, ...['Session', 'Repo', 'Helpers', 'Live', 'Done', 'Started'].map((t) => h('span', { text: t }))),
       ...rows.map((r) => h('button', { className: 'crow', attrs: { type: 'button' }, on: { click: () => openAgent(r.id) } },
         h('span', { className: 'cname' }, dot(r.colour, r.active ? 'live' : ''), h('span', { text: r.name })), h('span', { text: r.repo }), h('span', { text: String(r.helpers) }),
         h('span', { className: r.active ? 'on' : '', text: String(r.active) }), h('span', { text: String(r.done) }), h('span', { text: Number.isFinite(r.started) ? F.ago(r.started, now()) : '' })))),
@@ -227,7 +232,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
         sec('Doing now', h('div', { text: a.doing || (a.state === 'active' ? 'working' : 'ended') })),
         sec('Prompt it was given', a.prompt ? h('pre', { className: 'fprompt', text: a.prompt }) : h('div', { className: 'fnone', text: 'Not kept for this task.' }), a.prompt ? copy : ''),
         sec('Memory', h('div', { text: `${F.fmtMem(a.memKb)} now, peak ${F.fmtMem(a.peakMemKb)}` }), memNote ? h('div', { className: 'fsub', text: memNote }) : ''),
-        sec('Context', h('div', { text: `${F.fmtTokens(ctx.tokens)} of ${F.fmtTokens(ctx.window)} (${pct}%)` }), h('div', { className: 'utrack' }, h('i', { className: F.colourClass(a.colour), style: `width:${Math.max(2, pct)}%` }))),
+        sec('Context', h('div', { text: ctx.tokens > ctx.window ? `${F.fmtTokens(ctx.tokens)}, more than the ${F.fmtTokens(ctx.window)} window set in config.flow` : `${F.fmtTokens(ctx.tokens)} of ${F.fmtTokens(ctx.window)} (${pct}%)` }), h('div', { className: 'utrack' }, h('i', { className: F.colourClass(a.colour), style: `width:${Math.max(2, pct)}%` }))),
         sec('Tokens', h('div', { className: 'fmono', text: `in ${F.fmtTokens(t.input)}, out ${F.fmtTokens(t.output)}, cache read ${F.fmtTokens(t.cacheRead)}, cache write ${F.fmtTokens(t.cacheWrite)}` })),
         h('div', { className: 'agrid' }, kv('Model', a.model ?? 'unknown'), kv('Branch', a.branch ?? ''), kv('Ticket', a.ticket ?? ''), kv('Folder', a.cwd ?? ''),
           kv('Started', a.started ? new Date(a.started).toLocaleString() : ''), kv('Last record', a.last ? F.ago(a.last, now()) : '')),
@@ -254,6 +259,10 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     return inflight;
   }
   let mounted = null;
+  // The card widens over the swap animation and with the window: an untouched view refits to the new width.
+  let lastW = 0;
+  const resized = globalThis.ResizeObserver ? new globalThis.ResizeObserver(() => { const w = size().w; if (Math.abs(w - lastW) > 4) { lastW = w; if (!S.touched) fit(); } }) : null;
+  resized?.observe(stage);
   const cancel = schedule(() => { if (mounted && isFocused() && doc.visibilityState !== 'hidden') refresh(); }, refreshMs);
   drawCrumbs();
 
@@ -267,6 +276,6 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       drawMiniActivity(el, miniActivity(S.agents.map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus' }, fallback: 'm-other' }));
     },
     refresh,
-    destroy() { cancel(); clearTimeout(clickTimer); },
+    destroy() { cancel(); clearTimeout(clickTimer); resized?.disconnect(); },
   };
 }

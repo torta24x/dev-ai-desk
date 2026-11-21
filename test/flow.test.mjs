@@ -134,6 +134,10 @@ test('redrawing keeps the same node elements, so a state change animates instead
   F.drawFlow(svg, F.layoutFlow(changed), { document: doc });
   const after = svg.querySelectorAll('[data-node]').find((n) => n.dataset.node === 'H2');
   assert.equal(after, before); assert.match(after.getAttribute('class'), /active/);
+  const box = after.querySelectorAll('rect')[0];
+  F.drawFlow(svg, F.layoutFlow(changed), { document: doc, focus: 'H2' });
+  assert.equal(after.querySelectorAll('rect')[0], box, 'a focus change keeps the shapes under the pointer');
+  assert.match(after.getAttribute('class'), /focus/);
   const fewer = { nodes: GRAPH.nodes.filter((n) => n.id !== 'H3'), edges: GRAPH.edges.filter((e) => e.to !== 'H3' && e.from !== 'H3') };
   F.drawFlow(svg, F.layoutFlow(fewer), { document: doc });
   assert.equal(svg.querySelectorAll('[data-node]').length, GRAPH.nodes.length - 1);
@@ -148,4 +152,20 @@ test('every text size in the Flow files is driven by --fs-bump, no arrow or dot 
     assert.doesNotMatch(src, /font-size="\d/, `${f} sets an SVG text size in raw units`);
   }
   assert.match(readFileSync(join(PUBLIC, 'flow.css'), 'utf8'), /@media \(prefers-reduced-motion:reduce\)/);
+});
+
+test('fitting the graph keeps text readable: width only, never above full size, and the stage grows to the graph height within limits', () => {
+  const L = { width: 1500, height: 900 };
+  assert.deepEqual(F.fitView(L, { w: 3000, h: 300 }), { x: 750, y: 0, k: 1 });
+  assert.equal(F.fitView(L, { w: 750, h: 300 }).k, 0.5);
+  assert.equal(F.stageHeight(L, 3000), 860); assert.equal(F.stageHeight({ width: 1500, height: 200 }, 3000), 340); assert.equal(F.stageHeight({ width: 1500, height: 500 }, 3000), 564);
+});
+
+test('a step no chain uses takes no room: without hand-offs the next column moves up', () => {
+  const flat = { nodes: GRAPH.nodes.filter((n) => n.id !== 'H3'), edges: GRAPH.edges.filter((e) => e.to !== 'H3' && e.from !== 'H3') };
+  const L = F.layoutFlow(flat); const full = F.layoutFlow(GRAPH);
+  assert.deepEqual(L.columns.map((c) => c.label), ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)', 'NEXT']);
+  assert.ok(L.width < full.width);
+  const x = (lay, id) => lay.nodes.find((n) => n.id === id).x;
+  assert.equal(x(L, 'next:T-0042'), x(full, 'H3'));
 });
