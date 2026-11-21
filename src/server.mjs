@@ -1,19 +1,42 @@
 // HTTP API and board page. Thin on purpose: every rule lives in store.mjs.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { DeskError, STATUSES, openStore } from './store.mjs';
+import { DeskError, STATUSES, MOVES, openStore, isPerson, withTransitions } from './store.mjs';
 import { openAccounts } from './accounts.mjs';
 import { scanActivity } from './activity.mjs';
 import { openPasscodes, openSessions } from './auth.mjs';
+import { flowRefresher, flowRoute } from './flowapi.mjs';
+import { collect } from './collector.mjs';
+import { DatabaseSync } from 'node:sqlite';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const HTTP_FOR = { unknown_user: 403, owner_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
+// The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
+const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascript', '/panel.js': 'text/javascript', '/board.css': 'text/css',
+  '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/cards.js': 'text/javascript' };
+const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
-export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null } = {}) {
-  const sessions = openSessions();
+export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null, flow = null } = {}) {
+  // A session lives while its person may still sign in and their passcode is the one it started under.
+  const sessions = openSessions({ stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
+  // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
+  // A page elsewhere that rebinds its own name to 127.0.0.1 still sends its own Host and Origin, and is refused.
+  const extra = store.config.allowedHosts ?? [];
+  const withPort = (h) => /^[^:]+:\d+$/.test(h) || /\]:\d+$/.test(h);
+  if (!Array.isArray(extra) || !extra.every((h) => typeof h === 'string' && h && !withPort(h)))
+    throw new Error('config.allowedHosts must be a list of host names without ports, for example ["devbox"]');
+  const hostName = (h) => /^(\[[^\]]*\]|[^:]*)(?::\d+)?$/.exec(String(h ?? '').toLowerCase())?.[1] ?? '';
+  const asHost = (h) => { const s = String(h).toLowerCase(); return s.includes(':') && !s.startsWith('[') ? `[${s}]` : s; }; // config names, written as a Host header would
+  const LOCAL = new Set(['127.0.0.1', 'localhost', '::1', store.config.host, ...extra]
+    .filter((h) => h && h !== '0.0.0.0' && h !== '::').map(asHost));
+  const addressedHere = (req) => {
+    if (!LOCAL.has(hostName(req.headers.host))) return false;
+    const origin = req.headers.origin; if (origin === undefined) return true; // the desk command sends none
+    try { return LOCAL.has(hostName(new URL(origin).host)); } catch { return false; }
+  };
   // Each board's own name (config.title) replaces the default one on the sign-in page.
   const ENT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ENT[c]);
@@ -34,6 +57,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   return createServer(async (req, res) => {
     const url = new URL(req.url, 'http://desk'); const path = url.pathname; let who = req.headers['x-desk-user'] ?? '';
     try {
+      if (!publicMode && !addressedHere(req)) throw new DeskError('bad_host', 'this listener answers only requests addressed to this machine');
       if (publicMode) {
         // The tunnel connects from this machine; only then is its report of the visitor's address believed.
         const near = req.socket.remoteAddress ?? ''; const loop = near === '127.0.0.1' || near === '::1' || near === '::ffff:127.0.0.1';
@@ -41,10 +65,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', 'desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); return send(res, 200, { ok: true }); }
         if (path === '/login' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(named(await readFile(join(publicDir, 'login.html'), 'utf8'))); }
         if (path === '/login' && req.method === 'POST') {
+          const got = await readBody(req); const b = got !== null && typeof got === 'object' ? got : {};
+          // Checked after the body is in and counted before the passcode work, so tries sent together are each counted.
           if (sessions.locked(ip)) return send(res, 429, { error: 'locked', message: 'too many wrong tries; wait 15 minutes' });
-          const b = await readBody(req);
-          if (!passcodes || !store.config.users.includes(b.user) || (store.config.agents ?? []).includes(b.user) || !passcodes.check(b.user, b.passcode)) {
-            sessions.failed(ip); return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' }); }
+          sessions.failed(ip); // a right passcode clears it below
+          const right = Boolean(passcodes) && passcodes.check(String(b.user ?? ''), b.passcode); // same work for any name
+          if (!right || !isPerson(store.config, b.user))
+            return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' });
           const token = sessions.start(b.user, ip);
           res.setHeader('set-cookie', `desk_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secureCookie ? '; Secure' : ''}`);
           return send(res, 200, { user: b.user });
@@ -56,14 +83,25 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         return res.end(await readFile(join(publicDir, 'index.html')));
       }
+      if (req.method === 'GET' && Object.hasOwn(ASSETS, path)) {
+        res.writeHead(200, { 'content-type': `${ASSETS[path]}; charset=utf-8`, 'cache-control': 'no-store' });
+        return res.end(await readFile(join(publicDir, path.slice(1))));
+      }
       if (!path.startsWith('/api/')) return send(res, 404, { error: 'not_found' });
 
+      // The local board page asks who may pick themselves before it has a name; agents act through the desk command.
+      if (req.method === 'GET' && path === '/api/people' && !publicMode)
+        return send(res, 200, { users: store.config.users.filter((u) => isPerson(store.config, u)) });
+      knownUser(who); // every other API call names someone on the user list
       if (req.method === 'GET' && path === '/api/board') {
         const { summary, byBranch } = activity();
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: (t.branch && byBranch[t.branch]?.total) || 0 }));
-        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, config: store.config, activity: summary, me: publicMode ? who : null });
+        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: store.config, activity: summary, me: publicMode ? who : null });
       }
-      if (req.method === 'GET' && path === '/api/activity') { knownUser(who); return send(res, 200, activity()); }
+      if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
+      // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
+      if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
+        return send(res, 200, flowRoute(flow && { ...flow, tickets: () => store.list().map(flowTicket) }, path, url.searchParams));
       if (req.method === 'GET' && path === '/api/similar')
         return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined));
       if (req.method === 'POST' && path === '/api/tickets')
@@ -71,50 +109,72 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
 
       // Accounts page: anyone on the user list may see names and plans; only an owner adds or switches.
       if (accounts && path.startsWith('/api/accounts')) {
-        if (req.method === 'GET' && path === '/api/accounts') { knownUser(who); return send(res, 200, accounts.list()); }
+        if (req.method === 'GET' && path === '/api/accounts') return send(res, 200, accounts.list());
         ownerOnly(who);
         if (req.method === 'POST' && path === '/api/accounts/login') return send(res, 200, await accounts.startLogin((await readBody(req)).name));
         const lg = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path);
         if (req.method === 'POST' && lg) return send(res, 200, await accounts.finishLogin(lg[1], (await readBody(req)).code));
         const us = /^\/api\/accounts\/([A-Za-z0-9_-]+)\/use$/.exec(path);
-        if (req.method === 'POST' && us) return send(res, 200, accounts.use(us[1]));
+        if (req.method === 'POST' && us) return send(res, 200, await accounts.use(us[1]));
         return send(res, 404, { error: 'not_found' });
       }
 
-      const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|claim))?$/.exec(path);
+      const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|moves|claim|autofill))?$/.exec(path);
       if (m) {
         const [, key, verb] = m;
         if (req.method === 'GET' && !verb) return send(res, 200, store.get(key));
         if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await readBody(req), who));
+        if (req.method === 'GET' && verb === 'moves') return send(res, 200, store.movesFor(key, who));
         if (req.method === 'POST' && verb === 'move') { const b = await readBody(req); return send(res, 200, store.move(key, b.to, who, b)); }
+        if (req.method === 'POST' && verb === 'autofill') return send(res, 200, store.autofill(key, await readBody(req), who));
         if (req.method === 'POST' && verb === 'claim') { const b = await readBody(req); return send(res, 200, store.claim(key, b.paths ?? [], who)); }
       }
       return send(res, 404, { error: 'not_found' });
     } catch (e) {
-      if (e instanceof DeskError) return send(res, HTTP_FOR[e.code] ?? (e.code === 'bad_json' ? 400 : 409), { error: e.code, message: e.message });
+      if (e instanceof DeskError) return send(res, HTTP_FOR[e.code] ?? (e.code === 'bad_json' ? 400 : 409), { error: e.code, message: e.message, reason: e.reason });
       console.error(e); return send(res, 500, { error: 'server_error' });
     }
   });
 }
+
+// What the Flow card needs of a ticket: its labels, and whether it waits on the owner.
+const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, name: t.name, ownerWords: t.ownerWords, status: t.status, blocker: Boolean(t.fields?.blocker) });
 
 // Started directly: `node src/server.mjs`. Config and data sit beside the code, outside git.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // One code copy, many boards: DESK_HOME is a board's own folder (config.json, desk.sqlite, passcodes.json).
   // Without it the first board keeps its old layout beside the code.
   const H = process.env.DESK_HOME;
-  const config = JSON.parse(await readFile(process.env.DESK_CONFIG ?? (H ? join(H, 'config.json') : join(ROOT, 'config.json')), 'utf8'));
-  const store = openStore(process.env.DESK_DB ?? join(H ?? join(ROOT, 'data'), 'desk.sqlite'), config);
+  // The one place config is loaded: config.json, with the transition table's defaults from config.example.json under it.
+  const example = JSON.parse(await readFile(join(ROOT, 'config.example.json'), 'utf8'));
+  const config = withTransitions(JSON.parse(await readFile(process.env.DESK_CONFIG ?? (H ? join(H, 'config.json') : join(ROOT, 'config.json')), 'utf8')), example.transitions ?? []);
+  console.log(`Dev Desk transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
+  // Pause files (data/pause/<key>-<time>.md) sit in the board's own data folder; the store checks a linked file is there.
+  config.pauseDir = join(H ?? join(ROOT, 'data'), 'pause'); mkdirSync(config.pauseDir, { recursive: true, mode: 0o700 });
+  const dbFile = process.env.DESK_DB ?? join(H ?? join(ROOT, 'data'), 'desk.sqlite');
+  mkdirSync(dirname(dbFile), { recursive: true, mode: 0o700 }); // a fresh clone has no data folder yet
+  const store = openStore(dbFile, config);
   const host = config.host ?? '127.0.0.1'; const port = Number(process.env.DESK_PORT ?? config.port ?? 4780);
+  if ((host === '0.0.0.0' || host === '::') && !config.allowedHosts?.length)
+    console.warn(`Dev Desk listens on ${host}, but the local listener trusts x-desk-user and is not for the network: set host to 127.0.0.1 and use the SSH tunnel or the public listener`);
   // Sign-in files live in the Claude folder of the user running this server; the command comes from config.
   const home = process.env.HOME;
   const accounts = config.loginCommand && openAccounts({ slotsDir: join(home, '.claude-accounts'),
-    liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand });
+    liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' });
   const activityDir = config.activityDir ?? join(home, '.claude', 'projects');
+  // The Flow collector: one run every config.flow.refreshMs (30 s) for both listeners, into its own tables in the board
+  // SQLite, through its own connection. It reads the same folders the activity view may see (config.repos).
+  const flowDb = new DatabaseSync(dbFile, { timeout: 5000 });
+  const flowConfig = { ...config, flow: { ...(example.flow ?? {}), ...(config.flow ?? {}) } };
+  const claudeProjectsDir = config.flow?.projectsDir ?? activityDir;
+  const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
+    run: () => collect({ db: flowDb, claudeProjectsDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }) }).status;
+  const flow = { db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus };
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   if (config.public) {
     const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
-    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie) })
+    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), flow })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

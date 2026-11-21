@@ -1,36 +1,150 @@
 // Ticket store: the one place every rule of the board lives. The API, the CLI and the manager
 // agent all go through these functions, so a rule enforced here cannot be skipped from the UI.
 import { DatabaseSync } from 'node:sqlite';
+import { posix, join as joinPath, dirname as dirOf } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
 
 // Who may move a ticket where. Blocked is a flag on a ticket, not a column.
-export const STATUSES = ['inbox', 'ready', 'building', 'review', 'waiting_owner', 'done', 'duplicate'];
-const MOVES = {
+export const STATUSES = ['inbox', 'ready', 'building', 'paused', 'review', 'waiting_owner', 'done', 'duplicate'];
+export const MOVES = {
   inbox: ['ready', 'duplicate'],
   ready: ['building', 'inbox'],
-  building: ['review', 'ready'],
+  building: ['review', 'ready', 'paused'],
+  paused: ['building', 'ready'], // the manager pauses an agent only after its work is saved to a pause file
   review: ['building', 'waiting_owner'],
   waiting_owner: ['done', 'building'],
   done: [],
   duplicate: [],
 };
-const ACTIVE = ['ready', 'building', 'review', 'waiting_owner']; // statuses whose file claims are live
+const ACTIVE = ['ready', 'building', 'paused', 'review', 'waiting_owner']; // statuses whose file claims are live
 const CORE = ['name', 'ownerWords', 'prompt', 'acceptance', 'priority', 'repo', 'receivedFrom', 'receivedVia',
   'agent', 'model', 'branch', 'finalBranch', 'duplicateOf'];
 const COL = { ownerWords: 'owner_words', receivedFrom: 'received_from', receivedVia: 'received_via',
   finalBranch: 'final_branch', duplicateOf: 'duplicate_of' };
 const col = (k) => COL[k] ?? k;
+// What a builder must leave on a ticket before the owner is asked to look. The pull request is the owner's to record.
+const PROOF = ['checks', 'review', 'commits', 'snippet'];
+// Proof is text that says something: a non-blank string, or a non-empty list or object whose every entry is
+// proof (numbers allowed inside, such as a test count). true, 3, [] and {x: null} are not proof.
+// Text shows something only if it has a letter, digit, punctuation, symbol or private-use (icon font) glyph
+// once the marks Unicode says draw nothing (Default_Ignorable_Code_Point: zero-width, joiners, variation
+// selectors, Hangul fillers ...) and the two blank glyphs it leaves out (Braille blank, null notehead) are gone.
+// unseen() removes those marks, so text that only looks the same is stored the same.
+const DRAWS_NOTHING = /[\p{Default_Ignorable_Code_Point}\u2800\u{1d159}]/gu;
+const unseen = (s) => String(s ?? '').replace(DRAWS_NOTHING, '');
+const blank = (s) => !/[\p{L}\p{N}\p{P}\p{S}\p{Co}]/u.test(unseen(s));
+const filled = (v) => (typeof v === 'string' ? !blank(v) : typeof v === 'number' ? Number.isFinite(v)
+  : typeof v === 'boolean' ? true // inside a table: lint: true
+  : v !== null && typeof v === 'object' && Object.keys(v).length > 0 && Object.values(v).every(filled));
+const present = (v) => typeof v !== 'number' && typeof v !== 'boolean' && filled(v);
+const SHOWN = ['waiting_owner', 'done']; // statuses whose proof the owner relies on
 
+// One spelling per file, so ./a.js, a//a.js and x/../a.js are the same claim. Case is kept: Linux tells A.js from a.js.
+const claimPath = (p) => {
+  if (typeof p !== 'string' || blank(p)) fail('bad_value', 'each claimed path must be a file name');
+  const n = posix.normalize(unseen(p).trim()).replace(/\/+$/, '');
+  if (!n || posix.isAbsolute(n) || n === '.' || n === '..' || n.startsWith('../')) fail('bad_value', `${p} is not a path inside the repo`);
+  return n;
+};
+
+// A person signs in and picks themselves on the board; an agent on the user list acts only through the desk command.
+export const isPerson = (config, u) => config.users.includes(u) && !(config.agents ?? []).includes(u);
+
+// Every refusal also carries a reason of a few plain words, which the board shows on a column it cannot drop on.
+const REASONS = { bad_move: 'Not a next step', no_repeat_check: 'Needs repeat check', no_prompt: 'Needs a prompt',
+  not_assigned: 'Needs agent and branch', at_capacity: 'Builders at capacity', no_proof: 'Proof not recorded', owner_only: 'Owner only',
+  no_original: 'Name the original', no_pause_file: 'Pause file not saved', claimed: 'Files held elsewhere', unknown_user: 'Unknown user',
+  not_found: 'No such ticket', bad_key: 'No such ticket', bad_value: 'Value not allowed', missing_level: 'Needs a level',
+  agent_only: 'Only the manager auto-fills', owner_set: 'Owner set, kept' };
 export class DeskError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
+  constructor(code, message, reason) { super(message); this.code = code; this.reason = reason ?? REASONS[code] ?? 'Not allowed'; }
 }
-const fail = (code, message) => { throw new DeskError(code, message); };
+const fail = (code, message, reason) => { throw new DeskError(code, message, reason); };
+
+// The transition table: what each move does (label), what the board says about it (shows) and the prompt the
+// manager gives the agent. Defaults come from config.example.json; rows in config.json replace them by from and to.
+export function withTransitions(config, defaults = []) {
+  const rows = config.transitions ?? [];
+  if (!Array.isArray(rows) || !Array.isArray(defaults) || ![...rows, ...defaults].every((r) => r && typeof r.from === 'string' && typeof r.to === 'string'))
+    throw new Error('config transitions must be a list of {from, to, label, shows, prompt}');
+  const merged = new Map(defaults.map((r) => [`${r.from}>${r.to}`, r]));
+  for (const r of rows) merged.set(`${r.from}>${r.to}`, r);
+  return { ...config, transitions: [...merged.values()] };
+}
+// {pauseFile} is the ticket's pause file, or the last one once it has resumed; {pauseLine} is a sentence naming it, or nothing.
+// Prompts name the pause file by its full path in the board's pause folder, so an agent in any folder finds it.
+const fill = (template, t, pauseDir, usable = () => true) => {
+  const found = t.fields.pauseFile ?? t.fields.lastPauseFile ?? ''; const name = found && usable(found) ? found : ''; // a missing file is never named
+  const file = name && pauseDir ? joinPath(pauseDir, posix.basename(name)) : name;
+  return String(template ?? '').replace(/\{(key|name|prompt|branch|agent|model|pauseFile|pauseLine|pauseDir)\}/g, (_, k) =>
+    String(k === 'pauseFile' ? file : k === 'pauseLine' ? (file ? ` Read the pause file ${file} first.` : '') : k === 'pauseDir' ? pauseDir ?? 'data/pause' : t[k] ?? ''));
+};
+// Shapes a ticket's values must have; anything else is refused before it reaches the database.
+const OWNER_ONLY = { core: ['finalBranch'], fields: ['pr'] }; // owner decision 2026-11-19
+const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// Sub-asks of one owner message, shown as T-00xx.n: { n, item, who, state, note }.
+const ASK_KEYS = ['n', 'item', 'who', 'state', 'note'];
+// stored: the asks already on the ticket. A row left exactly as it was is not re-checked against rules added
+// later, so an old ask can never lock every later edit of the list.
+function checkAsks(asks, stored = []) {
+  const bad = (why) => fail('bad_value', `fields.asks ${why}`);
+  if (!Array.isArray(asks)) bad('must be a list');
+  if (asks.length > 30) bad('holds at most 30 asks');
+  const seen = new Set();
+  for (const a of asks) {
+    if (!plainObject(a) || Object.keys(a).some((k) => !ASK_KEYS.includes(k))) bad('rows are {n, item, who, state, note}');
+    const kept = stored.some((o) => JSON.stringify(o) === JSON.stringify(a));
+    if (!Number.isInteger(a.n) || a.n < 1 || seen.has(a.n) || (a.n > 999 && !kept)) bad('numbers must be whole, 1 to 999, and not repeat'); seen.add(a.n);
+    if (kept) continue;
+    if (typeof a.item !== 'string' || blank(a.item) || a.item.length > 200) bad('item must be some text, at most 200 characters');
+    // One plain line: no controls (newlines, escapes) and no invisible format marks (bidi overrides, zero-width
+    // space), except the joiners emoji and some scripts need (U+200C, U+200D).
+    for (const part of ['item', 'note']) if (typeof a[part] === 'string' && /\p{Cc}|\p{Zl}|\p{Zp}|(?![\u200C\u200D])\p{Cf}/u.test(a[part])) bad(`${part} must be one plain line of text`);
+    if (!['agent', 'owner'].includes(a.who)) bad('who is agent or owner');
+    if (!['next', 'doing', 'stuck', 'done'].includes(a.state)) bad('state is next, doing, stuck or done');
+    if (a.note != null && (typeof a.note !== 'string' || a.note.length > 200)) bad('note must be text, at most 200 characters');
+  }
+}
+function checkValues(input) {
+  const bad = (k, why) => fail('bad_value', `${k} ${why}`);
+  if (!plainObject(input)) bad('the change', 'must be an object');
+  for (const k of CORE) {
+    if (input[k] === undefined || k === 'duplicateOf') continue; const v = input[k];
+    if (k === 'name' || k === 'priority') { if (typeof v !== 'string' || blank(v)) bad(k, 'must be some text'); }
+    else if (v !== null && typeof v !== 'string') bad(k, 'must be text or null');
+  }
+  for (const k of ['version', 'category', 'feature']) {
+    if (input[k] !== undefined && typeof input[k] !== 'string') bad(k, 'must be text');
+    if (typeof input[k] === 'string' && input[k].trim().length > 120) bad(k, 'is longer than 120 characters');
+  }
+  if (input.fields != null && !plainObject(input.fields)) bad('fields', 'must be an object');
+}
+// Fields the desk itself keeps: asksRev counts asks writes, so an asks write names the version it started from.
+const PAUSE_KEYS = ['pauseFile', 'pauseRequested', 'lastPauseFile', 'pauseFiles', 'pauseCount', 'asksRev'];
+const isPauseKey = (k) => PAUSE_KEYS.includes(k);
+// Auto marks (T-0033): fields.auto names the fields the manager or the desk filled, not the owner; fields.autoPending
+// names those nobody has filled yet. Both are the desk's to keep. A plain edit of a field takes its marks off, and
+// desk autofill writes only a field still marked, or empty and never edited, so a value the owner set (or cleared,
+// or the manager recorded with desk set) is never overwritten.
+const AUTO_MARKS = ['auto', 'autoPending'];
+const AUTO_KEYS = ['version', 'category', 'feature', 'repo', 'name', 'priority', 'taskType'];
+const LEVELS = ['version', 'category', 'feature'];
+const AUTO_CHOICES = { priority: ['high', 'normal', 'low'], taskType: ['feature', 'bug fix', 'chore', 'docs'] }; // the board form's lists
+const AUTOFILL_IN = ['inbox', 'ready']; // once building, the ticket is the builder's and the owner's; autofill stops
+const NOT_SET = ''; // a version, category or feature nobody has picked yet: a level row with an empty name
+const deskKept = (k) => isPauseKey(k) || AUTO_MARKS.includes(k);
+// The ticket's name when only the owner's words are given: their first line that shows something, cut to 80 characters.
+const firstLine = (s) => [...unseen(String(s ?? '').split('\n').find((l) => !blank(l)) ?? '').trim()].slice(0, 80).join('').trimEnd(); // by character, never half an emoji
+const touchedAuto = (patch) => AUTO_KEYS.filter((k) => (k === 'taskType' ? plainObject(patch.fields) && k in patch.fields : k in patch));
 const now = () => new Date().toISOString();
+// Each write moves updatedAt forward, even within one millisecond, so it always orders the writes.
+const nextStamp = (prev) => { const t = now(); return t > String(prev ?? '') ? t : new Date(Date.parse(prev) + 1).toISOString(); };
 const words = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
 
 export function openStore(file, config) {
-  const db = new DatabaseSync(file);
+  const db = new DatabaseSync(file, { timeout: 5000 }); // waits for another writer, from the first statement on
   db.exec(`
-    PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS levels (
       id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('version','category','feature')),
       name TEXT NOT NULL, parent_id INTEGER REFERENCES levels(id), UNIQUE (kind, name, parent_id));
@@ -54,14 +168,32 @@ export function openStore(file, config) {
     const m = /^T-(\d+)$/.exec(String(key)); if (!m) fail('bad_key', `not a ticket key: ${key}`);
     return Number(m[1]);
   };
+  // Owner decision 2026-11-19: the final branch and the pull request are the owner's record, never an agent's.
+  const ownerFields = (who, patch) => {
+    const touched = [...OWNER_ONLY.core.filter((k) => k in patch), ...OWNER_ONLY.fields.filter((k) => plainObject(patch.fields) && k in patch.fields).map((k) => 'fields.' + k)];
+    if (touched.length && !config.owners.includes(who)) fail('owner_only', `only an owner sets ${touched.join(' and ')}, not ${who}`);
+  };
   const known = (who) => { if (!config.users.includes(who)) fail('unknown_user', `unknown user: ${who}`); };
   const log = (id, who, action, detail = {}) =>
     db.prepare('INSERT INTO history (ticket_id, at, who, action, detail) VALUES (?,?,?,?,?)')
       .run(id, now(), who, action, JSON.stringify(detail));
   const tx = (fn) => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
-  function level(kind, name, parentId) {
-    const n = String(name ?? '').trim(); if (!n) fail('missing_level', `${kind} is required`);
+  // Rows saved before paths had one spelling are read in it where they can be, else as written.
+  const storedPath = (p) => { try { return claimPath(p); } catch { return p; } };
+  // A path held by another live ticket cannot be held by this one too.
+  const refuseClashes = (id, paths) => {
+    // Compared in their one spelling, so claims stored before spellings were made one still count.
+    const held = db.prepare(`SELECT c.ticket_id AS id, c.path FROM claims c JOIN tickets t ON t.id=c.ticket_id
+      WHERE c.ticket_id<>? AND t.status IN (${ACTIVE.map(() => '?').join(',')})`).all(id, ...ACTIVE);
+    const holder = new Map(); for (const h of held) holder.set(storedPath(h.path), h.id);
+    const clash = paths.map(storedPath).filter((p) => holder.has(p)).map((p) => `${p} (held by ${keyOf(holder.get(p))})`);
+    if (clash.length) fail('claimed', `already claimed: ${clash.join(', ')}`);
+  };
+
+  // given: the caller named this level, so it must show something; a level not named yet files under NOT_SET.
+  function level(kind, name, parentId, given = true) {
+    const n = given ? unseen(name).trim() : NOT_SET; if (given && blank(n)) fail('missing_level', `${kind} is required`);
     const row = db.prepare('SELECT id FROM levels WHERE kind=? AND name=? AND parent_id IS ?').get(kind, n, parentId ?? null);
     return row ? row.id : Number(db.prepare('INSERT INTO levels (kind, name, parent_id) VALUES (?,?,?)').run(kind, n, parentId ?? null).lastInsertRowid);
   }
@@ -78,21 +210,183 @@ export function openStore(file, config) {
   });
   const getRow = (key) => db.prepare(`${SELECT} WHERE t.id=?`).get(idOf(key)) ?? fail('not_found', `no ticket ${key}`);
 
+  // The pause fields reach an agent's prompt, so they are the desk's to shape. pauseFile: only the manager (an agent on
+  // the user list) or an owner sets it, to this ticket's saved file data/pause/<key>-<time>.md, which must exist in the
+  // pause folder as a plain file; while Paused it cannot be removed. pauseRequested: anyone on the list asks; the desk
+  // records who and when. lastPauseFile and any other pause field: set by the desk only.
+  // A linked pause file must still be there, a plain file of its own in the pause folder, whenever it is used.
+  const pausePath = (v) => joinPath(config.pauseDir ?? '', posix.basename(String(v)));
+  function pauseFileOk(v) {
+    if (!config.pauseDir) return false;
+    try { const st = lstatSync(pausePath(v)); return st.isFile() && !st.isSymbolicLink() && st.nlink === 1 && st.size > 0 && // saved work has content
+       dirOf(realpathSync(pausePath(v))) === realpathSync(config.pauseDir); } catch { return false; }
+  }
+  function pauseFields(row, fields, who) {
+    const out = { ...fields }; const key = keyOf(row.id); const paused = row.status === 'paused';
+    for (const k of Object.keys(out).filter(isPauseKey)) {
+      if (k === 'pauseRequested') {
+        const v = out[k]; if (v === null || v === false) { out[k] = null; continue; }
+        if (v !== true && !plainObject(v)) fail('bad_value', 'fields.pauseRequested is true, or null to withdraw it');
+        if (row.status !== 'building') fail('bad_value', `${key} is not building, so there is nothing to pause`, 'Only while building');
+        out[k] = { by: who, at: now() }; continue;
+      }
+      if (k !== 'pauseFile') fail('bad_value', `fields.${k} is set by the desk`, 'Set by the desk'); // lastPauseFile, pauseFiles, asksRev
+      const v = out[k];
+      if (v === null || (typeof v === 'string' && blank(v))) { if (paused) fail('no_pause_file', `${key} is paused; its pause file stays until it resumes`, 'Pause file required'); out[k] = null; continue; }
+      if (!(config.agents ?? []).includes(who) && !config.owners.includes(who)) fail('owner_only', `only the manager or an owner sets a pause file, not ${who}`, 'Manager sets pause file');
+      const m = typeof v === 'string' && v.length <= 200 && !/[\u0000-\u001f\u007f]/.test(v) ? /^data\/pause\/(T-\d+)-([A-Za-z0-9_-]{1,60})\.md$/.exec(v) : null;
+      if (!m || m[1] !== key) fail('bad_value', `fields.pauseFile must be data/pause/${key}-<time>.md`, 'Not a pause file');
+      const before = JSON.parse(row.fields);
+      if (v !== before.pauseFile && (v === before.lastPauseFile || (before.pauseFiles ?? []).includes(v)))
+        fail('bad_value', `${v} was used for an earlier pause; save the work to a new file`, 'Pause file used before');
+      if (!pauseFileOk(v)) fail('bad_value', `${v} is not a saved pause file in the pause folder`, 'Pause file not found');
+      // A file linked while Paused is in use at once: it goes on record now, so swapping it cannot free it. A file
+      // linked while Building goes on record when the ticket pauses with it.
+      if (paused && !(before.pauseFiles ?? []).includes(v)) {
+        if ((before.pauseFiles ?? []).length >= 100) fail('bad_value', `${key} has 100 pause files on record; split the work into a new ticket`, 'Too many pause files');
+        out.pauseFiles = [...(before.pauseFiles ?? []), v];
+      }
+    }
+    return out;
+  }
+
+  // Every rule a move must pass, read-only: throws the refusal, or returns the columns to set. moveIn() writes them;
+  // movesFor() only asks, so asking never writes or takes the database's write lock.
+  function checkMove(row, t, to, who, extra) {
+    if (!MOVES[t.status]?.includes(to)) fail('bad_move', `${t.key} cannot go from ${t.status} to ${to}`);
+    const set = { status: to };
+    if (to === 'ready' && t.status === 'inbox') {
+      if (t.fields.repeatCheck !== 'clear') fail('no_repeat_check', `${t.key} has no clear repeat check yet`);
+      if (blank(t.prompt)) fail('no_prompt', `${t.key} has no prompt yet`);
+    }
+    if (to === 'duplicate') {
+      const of = extra.duplicateOf ? getRow(extra.duplicateOf) : fail('no_original', 'say which ticket this repeats');
+      if (of.id === row.id) fail('no_original', 'a ticket cannot repeat itself');
+      set.duplicate_of = of.id;
+    }
+    if (to === 'building') {
+      if (blank(t.agent) || blank(t.model) || blank(t.branch)) fail('not_assigned', `${t.key} needs an agent, a model and a branch first`);
+      const busy = db.prepare("SELECT count(*) AS n FROM tickets WHERE status='building'").get().n;
+      if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
+      if (!row.started_at) set.started_at = now();
+    }
+    if (to === 'paused' && (t.fields.pauseCount ?? 0) >= 50) fail('no_pause_file', `${t.key} has been paused 50 times; split the work into a new ticket`, 'Too many pauses');
+    if (to === 'paused' && (!present(t.fields.pauseFile) || t.fields.pauseFile === t.fields.lastPauseFile || !pauseFileOk(t.fields.pauseFile))) // a second pause saves the work again
+      fail('no_pause_file', `${t.key} has no pause file yet: the manager has the agent save its work first`);
+    if (t.status === 'paused' && (to === 'building' || to === 'ready') && !pauseFileOk(t.fields.pauseFile)) // both prompts name it
+      fail('no_pause_file', `${t.key}'s pause file is gone or was replaced; save the work again before resuming`, 'Pause file missing');
+    if (to === 'waiting_owner') {
+      const missing = PROOF.filter((k) => !present(t.fields[k]));
+      if (missing.length) fail('no_proof', `${t.key} needs ${missing.map((k) => 'fields.' + k).join(', ')} before it waits on the owner`);
+    }
+    if (to === 'done') {
+      if (!config.owners.includes(who)) fail('owner_only', `only an owner closes a ticket, not ${who}`, 'Owner closes tickets');
+      const prSet = typeof t.fields.pr === 'number' ? Number.isInteger(t.fields.pr) && t.fields.pr > 0 : present(t.fields.pr); // PR 42 or its link
+      if (!present(t.finalBranch) && !prSet) fail('no_proof', `${t.key} has no final branch or pull request recorded`, 'No PR or branch');
+      set.ended_at = now();
+    }
+    if (ACTIVE.includes(to) && !ACTIVE.includes(t.status)) // claims taken outside live work become live now
+      refuseClashes(row.id, db.prepare('SELECT path FROM claims WHERE ticket_id=?').all(row.id).map((r) => r.path));
+    return set;
+  }
+
+  // One move, inside a transaction the caller holds.
+  function moveIn(key, to, who, extra) {
+    const row = getRow(key); const t = shape(row); const set = checkMove(row, t, to, who, extra);
+    // A pause request ends with any move out of Building. Leaving Paused files the pause file as the last one,
+    // so the next pause has to save the work again.
+    const f = { ...t.fields }; let fieldsChanged = false;
+    if (t.status === 'building' && 'pauseRequested' in f) { delete f.pauseRequested; fieldsChanged = true; }
+    if (to === 'paused') { // each pause is counted, and its file goes on record so it is never used for another
+      f.pauseCount = (f.pauseCount ?? 0) + 1; if (!(f.pauseFiles ?? []).includes(f.pauseFile)) f.pauseFiles = [...(f.pauseFiles ?? []), f.pauseFile]; fieldsChanged = true; }
+    if (t.status === 'paused' && 'pauseFile' in f) { f.lastPauseFile = f.pauseFile; delete f.pauseFile; fieldsChanged = true; }
+    if (fieldsChanged) set.fields = JSON.stringify(f);
+    const keys = Object.keys(set);
+    db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
+      .run(...keys.map((k) => set[k]), nextStamp(row.updated_at), row.id);
+    if (!ACTIVE.includes(to)) db.prepare('DELETE FROM claims WHERE ticket_id=?').run(row.id);
+    const after = shape(getRow(key)); const rule = (config.transitions ?? []).find((r) => r.from === t.status && r.to === to);
+    const action = rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', prompt: fill(rule.prompt, after, config.pauseDir, pauseFileOk) } : null;
+    log(row.id, who, 'moved', { from: t.status, to, ...(action ? { action: action.label, prompt: action.prompt } : {}), ...(extra.note ? { note: extra.note } : {}) });
+    return { ...after, action };
+  }
+
+  // One update, inside a transaction the caller holds. filled: the fields an autofill writes, marked auto.
+  function updateIn(key, patch, who, filled = null) {
+    const row = getRow(key); const sets = []; const vals = []; const changed = {};
+    for (const k of CORE) if (k in patch && k !== 'duplicateOf') { const v = k === 'name' ? patch[k].trim() : patch[k]; sets.push(`${col(k)}=?`); vals.push(v); changed[k] = v; }
+    // Version, category and feature are levels: a new name re-files the ticket, the chain below follows by name.
+    if (['version', 'category', 'feature'].some((k) => k in patch)) {
+      const t = shape(row); const pick = (k) => (k in patch ? patch[k] : t[k]); const named = (k) => k in patch || t[k] !== NOT_SET; // a level not set yet stays not set
+      const v = level('version', pick('version'), null, named('version')), c = level('category', pick('category'), v, named('category')), f = level('feature', pick('feature'), c, named('feature'));
+      sets.push('version_id=?', 'category_id=?', 'feature_id=?'); vals.push(v, c, f);
+      for (const k of ['version', 'category', 'feature']) if (k in patch) changed[k] = unseen(patch[k]).trim();
+    }
+    const before = JSON.parse(row.fields); let merged = null;
+    if (patch.fields) {
+      // The asks list is written whole, so a write names the asks version it started from (fields.asksRev, 0 at first).
+      const asksRev = JSON.parse(row.fields).asksRev ?? 0; const asksWrite = 'asks' in patch.fields;
+      if (asksWrite) {
+        if (!Number.isInteger(patch.asksBase)) fail('bad_value', 'an asks write needs asksBase: the ticket\'s fields.asksRev, or 0 when it has none', 'Asks need asksBase');
+        if (patch.asksBase !== asksRev) fail('stale_asks', `${keyOf(row.id)}'s asks changed since you loaded them; reload and make the change again`, 'Asks changed, reload');
+        if (patch.fields.asks !== null) checkAsks(patch.fields.asks, JSON.parse(row.fields).asks ?? []);
+      }
+      merged = { ...before }; const incoming = pauseFields(row, patch.fields, who);
+      for (const [k, v] of Object.entries(incoming)) { if (v === null) delete merged[k]; else merged[k] = v; }
+      if (asksWrite) merged.asksRev = asksRev + 1;
+      if (SHOWN.includes(row.status)) { // the owner is looking at this proof: it cannot be taken off or blanked
+        const lost = PROOF.filter((k) => present(before[k]) && !present(merged[k])); // older tickets may lack some
+        if (lost.length) fail('no_proof', `${keyOf(row.id)} is ${row.status}; ${lost.map((k) => 'fields.' + k).join(', ')} cannot be removed or blanked`);
+      }
+      changed.fields = Object.keys(patch.fields);
+    }
+    // Auto marks: an autofill marks what it wrote; any plain edit (the owner's, or the manager recording the owner's
+    // word with desk set) takes both marks off the fields it touched, and autofill leaves them from then on.
+    const touched = filled ?? touchedAuto(patch);
+    if (touched.length) {
+      merged ??= { ...before }; const drop = (list) => (list ?? []).filter((k) => !touched.includes(k));
+      const auto = filled ? [...new Set([...(merged.auto ?? []), ...filled])] : drop(merged.auto); const pending = drop(merged.autoPending);
+      if (auto.length) merged.auto = auto; else delete merged.auto;
+      if (pending.length) merged.autoPending = pending; else delete merged.autoPending;
+    }
+    if (merged) { sets.push('fields=?'); vals.push(JSON.stringify(merged)); }
+    if (!sets.length) return shape(row);
+    db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at=? WHERE id=?`).run(...vals, nextStamp(row.updated_at), row.id);
+    log(row.id, who, filled ? 'autofilled' : 'updated', changed);
+    return shape(getRow(key));
+  }
+
   return {
     config,
     close: () => db.close(),
 
     createTicket(input, who) {
       known(who);
-      if (!String(input.name ?? '').trim()) fail('missing_name', 'a ticket needs a name');
+      if (!plainObject(input)) checkValues(input); // refuses it
+      input = { ...input, priority: input.priority ?? undefined }; // no priority given: normal
+      // Only the owner's words (or a prompt) are needed: the name comes from their first line, marked auto, and
+      // every level, repo or priority not given waits for the manager's autofill (autoPending). Empty fields are
+      // autofill's to write either way; autoPending only says which ones nobody has filled yet.
+      const auto = []; const autoPending = [];
+      if (input.name == null) {
+        const named = firstLine(input.ownerWords) || firstLine(input.prompt);
+        if (!named) fail('bad_value', 'a ticket needs the owner words, a prompt or a name', 'Needs a prompt');
+        input.name = named; auto.push('name');
+      }
+      for (const k of [...LEVELS, 'repo', 'priority']) if (input[k] == null) autoPending.push(k);
+      checkValues(input); ownerFields(who, { fields: input.fields });
+      if (plainObject(input.fields) && input.fields.asks != null) checkAsks(input.fields.asks);
+      const fields = Object.fromEntries(Object.entries(input.fields ?? {}).filter(([k]) => !deskKept(k))); // a new ticket starts with no pause and no marks it did not earn
+      if (auto.length) fields.auto = auto; if (autoPending.length) fields.autoPending = autoPending;
       return tx(() => {
-        const v = level('version', input.version), c = level('category', input.category, v), f = level('feature', input.feature, c);
+        const v = level('version', input.version, null, input.version != null), c = level('category', input.category, v, input.category != null),
+          f = level('feature', input.feature, c, input.feature != null);
         const at = now();
         const id = Number(db.prepare(`INSERT INTO tickets (version_id, category_id, feature_id, name, priority, repo,
             owner_words, prompt, acceptance, received_from, received_via, fields, created_by, created_at, updated_at)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(v, c, f, input.name.trim(), input.priority ?? 'normal',
           input.repo ?? null, input.ownerWords ?? null, input.prompt ?? null, input.acceptance ?? null,
-          input.receivedFrom ?? who, input.receivedVia ?? null, JSON.stringify(input.fields ?? {}), who, at, at).lastInsertRowid);
+          input.receivedFrom ?? who, input.receivedVia ?? null, JSON.stringify(fields), who, at, at).lastInsertRowid);
         log(id, who, 'created', { name: input.name });
         return shape(getRow(keyOf(id)));
       });
@@ -113,55 +407,52 @@ export function openStore(file, config) {
 
     // Core columns and free-form fields (blocker, pr, commits, screenshots, snippet, artifact, tokens, retries ...).
     update(key, patch, who) {
+      known(who); checkValues(patch); ownerFields(who, patch);
+      if (plainObject(patch.fields) && Object.keys(patch.fields).some((k) => AUTO_MARKS.includes(k))) fail('bad_value', 'fields.auto and fields.autoPending are set by the desk', 'Set by the desk');
+      return tx(() => updateIn(key, patch, who));
+    },
+
+    // The manager's fill of a prompt-only ticket (desk autofill). All or nothing: a field the owner set is refused,
+    // never overwritten; an empty field or one still marked is written and marked auto.
+    autofill(key, values, who) {
       known(who);
+      if (!(config.agents ?? []).includes(who)) fail('agent_only', `only the manager fills fields as auto, not ${who}; a person edits them`);
+      if (!plainObject(values) || !Object.keys(values).length || Object.keys(values).some((k) => !AUTO_KEYS.includes(k)))
+        fail('bad_value', `autofill takes some of ${AUTO_KEYS.join(', ')}`);
+      for (const [k, v] of Object.entries(values)) {
+        if (typeof v !== 'string' || blank(v)) fail(LEVELS.includes(k) ? 'missing_level' : 'bad_value', `${k} must be some text`);
+        if (AUTO_CHOICES[k] && !AUTO_CHOICES[k].includes(v)) fail('bad_value', `${k} is one of ${AUTO_CHOICES[k].join(', ')}`);
+      }
+      const { taskType, ...core } = values; const patch = { ...core, ...(taskType !== undefined ? { fields: { taskType } } : {}) };
+      checkValues(patch);
       return tx(() => {
-        const row = getRow(key); const sets = []; const vals = []; const changed = {};
-        for (const k of CORE) if (k in patch && k !== 'duplicateOf') { sets.push(`${col(k)}=?`); vals.push(patch[k]); changed[k] = patch[k]; }
-        if (patch.fields) {
-          const merged = { ...JSON.parse(row.fields) };
-          for (const [k, v] of Object.entries(patch.fields)) { if (v === null) delete merged[k]; else merged[k] = v; }
-          sets.push('fields=?'); vals.push(JSON.stringify(merged)); changed.fields = Object.keys(patch.fields);
-        }
-        if (!sets.length) return shape(row);
-        db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at=? WHERE id=?`).run(...vals, now(), row.id);
-        log(row.id, who, 'updated', changed);
-        return shape(getRow(key));
+        const row = getRow(key); const t = shape(row); const marked = [...(t.fields.auto ?? []), ...(t.fields.autoPending ?? [])]; // pending: nobody has written it yet
+        if (!AUTOFILL_IN.includes(t.status)) fail('bad_value', `${t.key} is ${t.status}; autofill is for Inbox and Ready only`, 'Only before building');
+        // Empty and never written by an edit: a field someone cleared on purpose stays cleared.
+        const edited = new Set(db.prepare("SELECT detail FROM history WHERE ticket_id=? AND action='updated'").all(row.id)
+          .flatMap((h) => { const d = JSON.parse(h.detail); return [...Object.keys(d), ...(Array.isArray(d.fields) ? d.fields : [])]; }));
+        const empty = (k) => !edited.has(k) && (LEVELS.includes(k) ? t[k] === NOT_SET : k === 'taskType' ? t.fields.taskType == null : k === 'repo' ? t.repo == null || blank(t.repo) : false);
+        const kept = Object.keys(values).filter((k) => !empty(k) && !marked.includes(k));
+        if (kept.length) fail('owner_set', `${t.key}: ${kept.join(', ')} ${kept.length === 1 ? 'was' : 'were'} set by the owner or the manager; autofill leaves ${kept.length === 1 ? 'it' : 'them'}: send the rest again without ${kept.length === 1 ? 'it' : 'them'}`);
+        return updateIn(key, patch, who, Object.keys(values));
       });
     },
 
     move(key, to, who, extra = {}) {
       known(who);
-      return tx(() => {
-        const row = getRow(key); const t = shape(row);
-        if (!MOVES[t.status]?.includes(to)) fail('bad_move', `${t.key} cannot go from ${t.status} to ${to}`);
-        const set = { status: to };
-        if (to === 'ready' && t.status === 'inbox') {
-          if (t.fields.repeatCheck !== 'clear') fail('no_repeat_check', `${t.key} has no clear repeat check yet`);
-          if (!String(t.prompt ?? '').trim()) fail('no_prompt', `${t.key} has no prompt yet`);
-        }
-        if (to === 'duplicate') {
-          const of = extra.duplicateOf ? getRow(extra.duplicateOf) : fail('no_original', 'say which ticket this repeats');
-          if (of.id === row.id) fail('no_original', 'a ticket cannot repeat itself');
-          set.duplicate_of = of.id;
-        }
-        if (to === 'building') {
-          if (!t.agent || !t.model || !t.branch) fail('not_assigned', `${t.key} needs an agent, a model and a branch first`);
-          const busy = db.prepare("SELECT count(*) AS n FROM tickets WHERE status='building'").get().n;
-          if (busy >= config.maxBuilding) fail('at_capacity', `${busy} tickets are building, the cap is ${config.maxBuilding}`);
-          if (!row.started_at) set.started_at = now();
-        }
-        if (to === 'done') {
-          if (!config.owners.includes(who)) fail('owner_only', `only an owner closes a ticket, not ${who}`);
-          if (!t.finalBranch && !t.fields.pr) fail('no_proof', `${t.key} has no final branch or pull request recorded`);
-          set.ended_at = now();
-        }
-        const keys = Object.keys(set);
-        db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
-          .run(...keys.map((k) => set[k]), now(), row.id);
-        if (!ACTIVE.includes(to)) db.prepare('DELETE FROM claims WHERE ticket_id=?').run(row.id);
-        log(row.id, who, 'moved', { from: t.status, to, ...(extra.note ? { note: extra.note } : {}) });
-        return shape(getRow(key));
-      });
+      return tx(() => moveIn(key, to, who, extra));
+    },
+
+    // Where a ticket could go now, by the same rules as move() (checkMove). Nothing is written.
+    movesFor(key, who) {
+      known(who); const from = shape(getRow(key)).status; const out = {};
+      for (const to of STATUSES) {
+        if (to === from) { out[to] = { ok: false, reason: 'Already here', code: 'same' }; continue; }
+        const row = getRow(key);
+        try { checkMove(row, shape(row), to, who, {}); out[to] = { ok: true }; }
+        catch (e) { if (!(e instanceof DeskError)) throw e; out[to] = { ok: false, reason: e.reason, code: e.code }; }
+      }
+      return out;
     },
 
     // A ticket claims the files it will edit. A path held by another live ticket is refused, all or nothing.
@@ -169,13 +460,10 @@ export function openStore(file, config) {
       known(who);
       return tx(() => {
         const row = getRow(key);
-        const clash = [];
-        for (const p of paths) {
-          const other = db.prepare(`SELECT c.ticket_id AS id FROM claims c JOIN tickets t ON t.id=c.ticket_id
-            WHERE c.path=? AND c.ticket_id<>? AND t.status IN (${ACTIVE.map(() => '?').join(',')})`).get(p, row.id, ...ACTIVE);
-          if (other) clash.push(`${p} (held by ${keyOf(other.id)})`);
-        }
-        if (clash.length) fail('claimed', `already claimed: ${clash.join(', ')}`);
+        if (!Array.isArray(paths) || !paths.length) fail('bad_value', 'paths must be a list of file names');
+        const mine = new Set(db.prepare('SELECT path FROM claims WHERE ticket_id=?').all(row.id).map((r) => storedPath(r.path)));
+        paths = [...new Set(paths.map(claimPath))].filter((p) => !mine.has(p)); // already held, however it was spelled then
+        refuseClashes(row.id, paths);
         for (const p of paths) db.prepare('INSERT OR IGNORE INTO claims (ticket_id, path) VALUES (?,?)').run(row.id, p);
         log(row.id, who, 'claimed', { paths });
         return this.get(key);

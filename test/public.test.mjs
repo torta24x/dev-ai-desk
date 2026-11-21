@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from '../src/store.mjs';
 import { createDeskServer } from '../src/server.mjs';
+import { request } from 'node:http';
 import { openPasscodes } from '../src/auth.mjs';
 
 const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
@@ -18,7 +19,7 @@ async function publicDesk(t) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const go = (path, opts = {}) => fetch(base + path, { redirect: 'manual', ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) } });
   const login = (user, passcode) => go('/login', { method: 'POST', body: JSON.stringify({ user, passcode }) });
-  return { go, login };
+  return { go, login, server, port: server.address().port };
 }
 
 test('without signing in, the public board shows only the sign-in page and its data is refused', async (t) => {
@@ -76,4 +77,68 @@ test('each board shows its own name on the sign-in page, made safe for the page'
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
   const html = await (await fetch(`http://127.0.0.1:${server.address().port}/login`)).text();
   assert.match(html, /<title>Personal &lt;Desk&gt; - sign in/); assert.match(html, /<h1>Personal &lt;Desk&gt;<\/h1>/);
+});
+
+test('wrong tries sent all at once are still counted, so the lockout holds', async (t) => {
+  const d = await publicDesk(t); let arrived = 0; d.server.on('request', () => arrived++);
+  // Every try's headers reach the desk before any body does, the way a scripted attacker would send them.
+  const tries = Array.from({ length: 20 }, () => {
+    const req = request({ host: '127.0.0.1', port: d.port, method: 'POST', path: '/login', headers: { 'content-type': 'application/json', 'content-length': 40 } });
+    const done = new Promise((resolve, reject) => { req.on('response', (res) => { res.resume(); resolve(res.statusCode); }); req.on('error', reject); });
+    req.flushHeaders(); return { req, done };
+  });
+  while (arrived < 20) await new Promise((r) => setTimeout(r, 5));
+  for (const { req } of tries) req.end(JSON.stringify({ user: 'owner', passcode: 'nope-nope' }));
+  const locked = (await Promise.all(tries.map((x) => x.done))).filter((s) => s === 429).length;
+  assert.equal(locked, 15, `${locked} of 20 were locked out; five wrong tries are allowed`);
+});
+
+test('an unknown name costs the same passcode work as a known one', async (t) => {
+  const checked = [];
+  const passcodes = { check: (user) => { checked.push(user); return false; }, has: () => false };
+  const server = createDeskServer(openStore(':memory:', CONFIG), { publicMode: true, passcodes });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/login`, { method: 'POST', body: JSON.stringify({ user: 'nobody', passcode: 'x' }) });
+  assert.equal(res.status, 401);
+  assert.deepEqual(checked, ['nobody']);
+});
+
+test('a session ends when its person is taken off the user list or their passcode is changed', async (t) => {
+  const config = { ...CONFIG, users: [...CONFIG.users, 'asha'] };
+  const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'desk-pass-')), 'passcodes.json'));
+  passcodes.set('owner', 'correct horse battery'); passcodes.set('asha', 'another long passcode');
+  const server = createDeskServer(openStore(':memory:', config), { publicMode: true, passcodes });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const cookieOf = async (user, passcode) => (await fetch(base + '/login', { method: 'POST', body: JSON.stringify({ user, passcode }) })).headers.get('set-cookie').split(';')[0];
+  const board = async (cookie) => (await fetch(base + '/api/board', { headers: { cookie } })).status;
+  const asha = await cookieOf('asha', 'another long passcode'); const owner = await cookieOf('owner', 'correct horse battery');
+  assert.deepEqual([await board(asha), await board(owner)], [200, 200]);
+  config.users.splice(config.users.indexOf('asha'), 1);
+  assert.equal(await board(asha), 401);
+  passcodes.set('owner', 'a brand new passcode');
+  assert.equal(await board(owner), 401);
+});
+
+test('a sign-in body that is not an object is refused, not a crash', async (t) => {
+  const d = await publicDesk(t);
+  for (const body of ['null', '7', '"x"']) assert.equal((await d.go('/login', { method: 'POST', body })).status, 401, body);
+});
+
+test('a name that is a property of every object signs nobody in and breaks nothing', async (t) => {
+  const d = await publicDesk(t);
+  for (const user of ['__proto__', 'constructor', 'toString']) assert.equal((await d.login(user, 'x')).status, 401, user);
+});
+
+test('T-0033 adversarial: on the public listener a forged x-desk-user: manager cannot autofill or forge auto marks', async (t) => {
+  const d = await publicDesk(t);
+  const cookie = (await d.login('owner', 'correct horse battery')).headers.get('set-cookie').split(';')[0];
+  const as = (path, method, body) => d.go(path, { method, body: JSON.stringify(body), headers: { cookie, 'x-desk-user': 'manager' } });
+  const made = await (await as('/api/tickets', 'POST', { ownerWords: 'Simpler form', repo: 'dev-desk', fields: { auto: ['repo'] } })).json();
+  assert.equal(made.createdBy, 'owner'); assert.deepEqual(made.fields.auto, ['name']);   // the header is ignored, the forged mark dropped
+  const fill = await as(`/api/tickets/${made.key}/autofill`, 'POST', { repo: 'qserver' });
+  assert.equal(fill.status, 403); assert.equal((await fill.json()).error, 'agent_only');
+  const mark = await as(`/api/tickets/${made.key}`, 'PATCH', { fields: { auto: ['repo'] } });
+  assert.equal(mark.status, 409);
+  assert.equal((await (await as(`/api/tickets/${made.key}`, 'GET')).json()).repo, 'dev-desk');
 });

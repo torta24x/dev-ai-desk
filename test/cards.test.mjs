@@ -1,0 +1,172 @@
+// Seam: public/cards.js wires the board page into two cards (Board and Activity, dual.js), and public/activity.js
+// fills the Activity card from /api/flow/*: graph, agents list, done tasks, CLI panels and the agent side panel.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeDocument } from './fake-dom.mjs';
+
+const doc = makeDocument();
+globalThis.document = doc; // overlay.js binds to the page it finds, as in the browser
+const { wireCards } = await import('../public/cards.js');
+
+const NOW = Date.parse('2026-11-21T10:00:00Z');
+const AGENTS = [
+  { id: 'L1', session: 's1', kind: 'lead', name: 'manager', model: 'claude-opus-5-5', colour: 'green', state: 'active', doing: 'Bash desk board', memKb: 400000, started: NOW - 3600e3, last: NOW - 5e3, cwd: '/x/dev-desk', ticket: 'T-0042', tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } },
+  { id: 'H1', session: 's1', parent: 'L1', kind: 'helper', name: 'builder', model: 'claude-fable-1', colour: 'orange', state: 'active', blocked: 'API error', doing: 'Edit src/x.mjs', started: NOW - 600e3, last: NOW - 2e3, cwd: '/x/dev-desk', ticket: 'T-0042', tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } },
+  { id: 'H2', session: 's1', parent: 'L1', kind: 'helper', name: 'checker', model: 'claude-sonnet-5-5', colour: 'blue', state: 'ended', doing: 'Read a', started: NOW - 900e3, last: NOW - 800e3, cwd: '/x/dev-desk', ticket: 'T-0042', tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } },
+];
+const TASKS = [{ id: 'H2', ticket: 'T-0042', title: 'check the diff', agent: 'checker', model: 'claude-sonnet-5-5', colour: 'blue', finished: NOW - 800e3, took_ms: 100e3, result: 'all good' },
+  { id: 'H9', ticket: 'T-0007', title: 'older one', agent: 'x', model: 'claude-opus-5-5', colour: 'green', finished: NOW - 9e6, took_ms: 5e3, result: 'done' }];
+const FLOW = { nodes: [{ id: 'ask:T-0042', kind: 'ask', label: 'show me', ticket: 'T-0042' }, { id: 'ticket:T-0042', kind: 'ticket', label: 'T-0042 Flow' },
+  ...AGENTS.map((a) => ({ id: a.id, kind: a.kind, label: a.name, model: a.model, colour: a.colour, state: a.state, blocked: Boolean(a.blocked), doing: a.doing, agentId: a.id })),
+  { id: 'next:T-0042', kind: 'next', label: 'running' }],
+edges: [['ask:T-0042', 'ticket:T-0042'], ['ticket:T-0042', 'L1'], ['L1', 'H1'], ['L1', 'H2'], ['H1', 'next:T-0042'], ['H2', 'next:T-0042']].map(([from, to]) => ({ from, to })),
+summary: { active: 2, chains: 1, blocked: 1, tokens: 20, models: [{ model: 'claude-opus-5-5', colour: 'green', count: 1 }], needYou: 0 } };
+const USAGE = { plan: { type: 'max', tier: 'default_claude_max_20x' }, limits: null, limitsNote: 'not readable on this machine', byModel: { 'claude-opus-5-5': { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 7 } },
+  bySource: { 'dev-desk': 7 }, total: 7, cacheRead: 3, agents: 3, sessions: 1, since: NOW - 3600e3, lastActivity: NOW - 2e3 };
+const FULL = { ...AGENTS[1], prompt: 'You are builder.\nWrite the thing.', files: ['/x/dev-desk/src/x.mjs'], memScope: 'session', memKb: 400000, context: { tokens: 50000, window: 200000 }, branch: 'feature/t-0042' };
+
+function setup({ config = { dual: { focused: 0.8 } }, storage = null } = {}) {
+  const root = doc.createElement('div'); doc.body.append(root);
+  const filters = doc.createElement('section'); filters.className = 'filters'; const main = doc.createElement('main'); doc.body.append(filters, main);
+  const asked = [];
+  const api = async (path) => { asked.push(path);
+    if (path === '/api/flow') return FLOW; if (path.startsWith('/api/flow/agents/')) return FULL; if (path.startsWith('/api/flow/agents')) return AGENTS;
+    if (path.startsWith('/api/flow/tasks')) return TASKS; if (path === '/api/flow/usage') return USAGE; throw new Error('no ' + path); };
+  const board = { config: () => config, tickets: () => [{ status: 'inbox', fields: {} }, { status: 'building', fields: { blocker: { what: 'x' } } }],
+    cols: [['inbox', 'Inbox'], ['building', 'Building']], viewer: () => 'owner', busy: () => false, parts: [filters, main], render: () => {} };
+  const timers = [];
+  const cards = wireCards({ document: doc, root, board, api, storage, now: () => NOW, schedule: (fn, ms) => { timers.push({ fn, ms }); return () => {}; } });
+  const card = (id) => [...root.children].find((c) => c.dataset.card === id);
+  const body = (id) => [...card(id).children].find((c) => c.className === 'dbody');
+  const find = (sel) => body('activity').querySelectorAll(sel);
+  return { root, cards, card, body, find, asked, timers, filters, main, done: () => { cards.destroy(); root.remove(); } };
+}
+const settle = () => new Promise((r) => setTimeout(r, 10));
+
+test('the page becomes two cards, Board then Activity, the split from config.dual, the board parts inside the Board card', async () => {
+  const p = setup(); await settle();
+  assert.deepEqual([...p.root.children].map((c) => c.dataset.card), ['board', 'activity']);
+  assert.equal(p.card('board').style.getPropertyValue('--share'), '0.8');
+  assert.equal(p.card('activity').style.getPropertyValue('--share'), '0.2');
+  assert.ok(p.body('board').contains(p.filters) && p.body('board').contains(p.main), 'filters and board sit in the Board card');
+  p.done();
+});
+
+test('the narrow cards show live mini views: board column counts with a blocked mark, activity dots per running agent', async () => {
+  const p = setup(); await settle();
+  const mini = (id) => [...p.card(id).children].find((c) => c.className === 'dmini');
+  assert.match(mini('activity').textContent, /2 running/); assert.match(mini('activity').textContent, /1 blocked/);
+  assert.deepEqual(mini('activity').querySelectorAll('.dmdot').map((d) => d.className), ['dmdot m-opus', 'dmdot m-fable']);
+  await p.cards.dual.focus('activity'); await settle();
+  assert.deepEqual(mini('board').querySelectorAll('.dmrow').map((r) => [r.textContent, r.classList.contains('blocked')]), [['Inbox1', false], ['Building1', true]]);
+  assert.ok(p.timers.some((t) => t.ms === 30000), 'narrow card refreshes every 30 s');
+  p.done();
+});
+
+test('the Activity card holds the flow graph, the summary points, the agents list, done tasks and the CLI panels', async () => {
+  const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  assert.equal(p.find('svg').length, 1);
+  assert.equal(p.find('[data-node]').length, FLOW.nodes.length);
+  assert.match(p.find('.fsum')[0].textContent, /agents active2/);
+  const heads = p.find('h2').map((h) => h.textContent);
+  for (const h of ['Agents', 'Done tasks', 'Tasks per session', 'Usage']) assert.ok(heads.some((x) => x.startsWith(h)), h);
+  assert.match(p.find('.fusage')[0].textContent, /not readable on this machine/);
+  assert.match(p.find('.fusage')[0].textContent, /max/);
+  p.done();
+});
+
+test('agents list: Active by default, chips switch to Ended and All with counts', async () => {
+  const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  const rows = () => p.find('[data-agent-row]').map((r) => r.dataset.agentRow);
+  const chip = (v) => p.find('[data-agent-chip]').find((c) => c.dataset.agentChip === v);
+  assert.deepEqual(rows(), ['L1', 'H1']);
+  assert.equal(chip('active').getAttribute('aria-pressed'), 'true'); assert.match(chip('ended').textContent, /Ended1/);
+  await chip('ended').click(); assert.deepEqual(rows(), ['H2']);
+  await chip('all').click(); assert.deepEqual(rows(), ['L1', 'H1', 'H2']);
+  p.done();
+});
+
+test('done tasks filter by ticket and by model with counts, newest first', async () => {
+  const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  const rows = () => p.find('[data-task-row]').map((r) => r.dataset.taskRow);
+  assert.deepEqual(rows(), ['H2', 'H9']);
+  const chip = (k, v) => p.find(`[data-task-${k}]`).find((c) => c.dataset[k === 'ticket' ? 'taskTicket' : 'taskModel'] === v);
+  await chip('ticket', 'T-0007').click(); assert.deepEqual(rows(), ['H9']);
+  await chip('ticket', 'all').click(); await chip('model', 'Sonnet 5.5').click(); assert.deepEqual(rows(), ['H2']);
+  assert.match(chip('model', 'Sonnet 5.5').textContent, /1$/);
+  p.done();
+});
+
+test('a click on an agent row opens the side panel in the Activity card with the full prompt, memory and files; outside click and Esc close it', async () => {
+  const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  const row = p.find('[data-agent-row]').find((r) => r.dataset.agentRow === 'H1');
+  await row.click(); await settle();
+  const panel = p.card('activity').querySelectorAll('.apanel')[0];
+  assert.ok(panel, 'the panel opened inside the Activity card');
+  assert.ok(p.asked.includes('/api/flow/agents/H1'));
+  assert.equal(panel.querySelectorAll('pre')[0].textContent, FULL.prompt);
+  assert.match(panel.textContent, /391 MB/); assert.match(panel.textContent, /whole session/);
+  assert.match(panel.textContent, /src\/x\.mjs/); assert.match(panel.textContent, /feature\/t-0042/); assert.match(panel.textContent, /Edit src\/x\.mjs/);
+  await doc.fire(doc.body, 'mousedown'); await settle();
+  assert.equal(p.card('activity').querySelectorAll('.apanel').length, 0, 'outside click closed it');
+  await row.click(); await settle(); assert.equal(p.card('activity').querySelectorAll('.apanel').length, 1);
+  await doc.fire(doc.body, 'keydown', { key: 'Escape' }); await settle();
+  assert.equal(p.card('activity').querySelectorAll('.apanel').length, 0, 'Esc closed it');
+  p.done();
+});
+
+test('graph: a click on an agent node focuses it and opens its panel, double click zooms in, right click backs out without the browser menu', async () => {
+  const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  const svg = p.find('svg')[0]; const node = p.find('[data-node]').find((n) => n.dataset.node === 'H1');
+  const cam = () => p.find('.fcam')[0].getAttribute('transform');
+  await doc.fire(node, 'click'); await new Promise((r) => setTimeout(r, 300));
+  assert.match(node.getAttribute('class'), /focus/);
+  assert.match(p.find('.fsum')[0].textContent, /focusbuilder/);
+  assert.equal(p.card('activity').querySelectorAll('.apanel').length, 1);
+  await doc.fire(doc.body, 'mousedown'); await settle();
+  const before = cam();
+  await doc.fire(node, 'click', { detail: 1 }); await doc.fire(node, 'click', { detail: 2 }); await doc.fire(node, 'dblclick'); await new Promise((r) => setTimeout(r, 300));
+  assert.equal(p.card('activity').querySelectorAll('.apanel').length, 0, 'a double click zooms and opens no panel');
+  assert.notEqual(cam(), before, 'double click zooms in');
+  assert.match(p.find('.fcrumbs')[0].textContent, /builder/);
+  const menu = await doc.fire(svg, 'contextmenu'); assert.equal(menu.defaultPrevented, true);
+  assert.equal(cam(), before, 'right click backs out');
+  const wheel = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10 }); assert.equal(wheel.defaultPrevented, true);
+  assert.notEqual(cam(), before);
+  p.done();
+});
+
+test('the focused card is remembered per viewer', async () => {
+  const m = new Map(); const storage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
+  const p = setup({ storage }); await p.cards.dual.focus('activity'); p.done();
+  const q = setup({ storage }); assert.equal(q.cards.dual.focused(), 'activity'); q.done();
+});
+
+// Review round: findings fixed test first.
+test('review: two quick opens show one agent panel, the later one', async () => {
+  const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  const rows = p.find('[data-agent-row]');
+  rows[0].click(); rows[1].click(); await settle(); await settle();
+  assert.equal(p.card('activity').querySelectorAll('.apanel').length, 1);
+  await doc.fire(doc.body, 'keydown', { key: 'Escape' }); await settle();
+  assert.equal(p.card('activity').querySelectorAll('.apanel').length, 0);
+  p.done();
+});
+
+test('review: the legend follows the colours the server sends, and the narrow card asks only for running agents', async () => {
+  const p = setup(); await settle();
+  assert.ok(p.asked.includes('/api/flow/agents?state=active'), 'mini asks for running agents only');
+  assert.ok(!p.asked.includes('/api/flow/agents?state=all'), 'nothing heavy while narrow');
+  FLOW.legend = [{ colour: 'orange', models: ['sonnet'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }];
+  await p.cards.dual.focus('activity'); await settle();
+  assert.match(p.find('.flegend')[0].textContent, /^Sonnet.*Opus.*Other models.*Blocked$/);
+  delete FLOW.legend; p.done();
+});
+
+test('review: the agent chips count every agent on record, not only the rows sent', async () => {
+  FLOW.summary.counts = { active: 2, ended: 500, all: 502 };
+  const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  const chip = (v) => p.find('[data-agent-chip]').find((c) => c.dataset.agentChip === v);
+  assert.match(chip('ended').textContent, /Ended500/); assert.match(chip('all').textContent, /All502/);
+  delete FLOW.summary.counts; p.done();
+});

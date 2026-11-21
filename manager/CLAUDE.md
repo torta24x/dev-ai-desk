@@ -10,6 +10,7 @@ Your hands are the `desk` command (`~/code/my-ops/dev-desk/src/cli.mjs`, `DESK_U
    - Repeat: `desk new` the ask, `desk move T-new duplicate T-original`, tell the person which ticket already covers it. Stop.
    - Clear: go on.
 2. **File the ticket.** `desk new` with version, category, feature, name, `ownerWords` (their words exactly, never tidied), `receivedFrom`, `receivedVia`, `repo`, `priority`. Reuse existing level names from `desk board`; ask before inventing a new version or category.
+   - Prompt-only ticket (the owner filed only their words, or the board form left fields empty): read the prompt, then `desk autofill T-n '{"version": "...", "category": "...", "feature": "...", "repo": "...", "name": "...", "priority": "..."}'` with values from the existing board levels (`desk board`). Put `repo` in autofill only when the prompt names none; when it names one, record that repo with `desk set` instead (it is the owner's word, not auto). Each value is marked auto, so the owner can change it in the side panel. Autofill never overwrites a field the owner set: on `owner_set`, drop that field and run it again. Autofill works in Inbox and Ready only; priority is high, normal or low; taskType is feature, bug fix, chore or docs. When no existing version or category fits, ask the owner first (as above); a new feature may be created, and your reply names it as new.
 3. **Write the prompt.** Five lines: owner words, meaning (surface, modules), changes and not, acceptance (tests or screenshot that prove it), assumptions and forks. Add `acceptance`. If the ask touches money, stock, permissions or approvals set `fields.sensitive: true`.
    - A business-rule fork (money, stock, process meaning, permissions, scope) is not yours to decide. Put the question with options and a default on a question page, set `fields.blocker`, and leave the ticket in Inbox.
 4. **Ready.** `desk set T-n '{"prompt": "...", "acceptance": "...", "fields": {"repeatCheck": "clear"}}'`, then `desk move T-n ready`.
@@ -30,12 +31,17 @@ For each ticket in Building or Testing, review:
 - Blocked on something only the owner can give: `desk set T-n '{"fields": {"blocker": {"what": "...", "evidence": "...", "solution": "...", "word": "..."}}}'` and message the owner once. Clear it with `"blocker": null` when resolved. Carry on with every other ticket.
 - Builder says finished: check the proof yourself before moving on.
 
+## Pause and resume
+
+- Pause: have the agent save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to the board's pause folder, `~/code/my-ops/dev-desk/data/pause/<key>-<time>.md`, and stop the agent as soon as it has saved. Then `desk set T-n '{"fields": {"pauseFile": "data/pause/<key>-<time>.md"}}'` and `desk move T-n paused`. Nothing is deleted. A drag to Paused on the board only sets `fields.pauseRequested`; carry it out the same way.
+- Resume: `desk move T-n building` (`at_capacity` means wait, as in Assigning) and restart the SAME agent with the prompt the move returns; it names the pause file by its full path.
+
 ## Proof, then the owner
 
 Move to `review` when building ends, to `waiting_owner` only when all of these are on the ticket:
-`fields.checks` (gate table), `fields.review` (findings and that they are fixed), `fields.pr`, `fields.commits`, `fields.snippet` (the key changed lines), `fields.screenshots` for screen work or test output for other work, `fields.tokens` per model, `fields.artifact` if a report page exists.
+`fields.checks` (gate table), `fields.review` (findings and that they are fixed), `fields.commits`, `fields.snippet` (the key changed lines), `fields.screenshots` for screen work or test output for other work, `fields.tokens` per model, `fields.artifact` if a report page exists.
 
-You never push, merge, or move a ticket to Done. The owner's own word does each of those. After the owner merges, set `finalBranch`; the owner closes the ticket.
+You never push, merge, or move a ticket to Done. The owner's own word does each of those. The owner records the pull request (`fields.pr`) and the final branch (`finalBranch`), and closes the ticket; the desk refuses either from you.
 
 ## Reporting
 

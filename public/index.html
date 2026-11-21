@@ -5,148 +5,293 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dev Desk</title>
 <style>
-:root{--bg:#f3f6f9;--surface:#fff;--ink:#16202e;--muted:#5b6878;--line:#d2dae4;--qs:#0f766e;--mac:#4353c9;--star:#b98200;--warn:#b91c1c;
+:root{--fs-bump:2px;--bg:#f3f6f9;--surface:#fff;--ink:#16202e;--muted:#5b6878;--line:#d2dae4;--qs:#0f766e;--mac:#4353c9;--star:#b98200;--warn:#b91c1c;
   --f:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--m:ui-monospace,"IBM Plex Mono",Menlo,monospace}
 @media (prefers-color-scheme:dark){:root{--bg:#0e131a;--surface:#161d27;--ink:#e6ebf2;--muted:#96a3b4;--line:#2b3644;--qs:#2dd4bf;--mac:#93a2ff;--star:#f2c14e;--warn:#f87171;color-scheme:dark}}
-*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--f)}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:calc(14px + var(--fs-bump))/1.45 var(--f)}
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:2}
-h1{font-size:17px;margin:0 8px 0 0} select,input,textarea,button{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:5px 8px}
+h1{font-size:calc(17px + var(--fs-bump));margin:0 8px 0 0} select,input,textarea,button{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:5px 8px}
 button{cursor:pointer} button.go{background:var(--qs);border-color:var(--qs);color:var(--surface);font-weight:600}
 :focus-visible{outline:2px solid var(--qs);outline-offset:1px}
-.spacer{flex:1} .count{color:var(--muted);font:12px var(--m)}
+.spacer{flex:1} .count{color:var(--muted);font:calc(12px + var(--fs-bump)) var(--m)}
 main{padding:14px 16px;overflow-x:auto} .board{display:grid;grid-template-columns:repeat(6,minmax(190px,1fr));gap:10px;min-width:1180px;align-items:start}
 .col{border:1px solid var(--line);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:8px;min-height:120px}
-.col h2{font-size:13px;margin:0;display:flex;justify-content:space-between} .col h2 span{font:11px var(--m);color:var(--muted);font-weight:400}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:8px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;text-align:left;width:100%}
+.col h2{font-size:calc(13px + var(--fs-bump));margin:0;display:flex;justify-content:space-between} .col h2 span{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);font-weight:400}
+.card{min-width:0;overflow-wrap:anywhere;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:8px;display:flex;flex-direction:column;gap:5px;font-size:calc(12.5px + var(--fs-bump));text-align:left;width:100%}
 .card.blocked{border-color:var(--warn)} .card.you{border-color:var(--star)}
-.id,.path{font:10.5px var(--m);color:var(--muted)} .path{font-family:var(--f)}
-.chips{display:flex;flex-wrap:wrap;gap:4px} .chip{font:10.5px var(--m);border:1px solid var(--line);border-radius:999px;padding:1px 7px;color:var(--muted)}
+.id,.path{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted)} .path{font-family:var(--f)}
+.chips{display:flex;flex-wrap:wrap;gap:4px} .chip{max-width:100%;overflow-wrap:anywhere;font:calc(10.5px + var(--fs-bump)) var(--m);border:1px solid var(--line);border-radius:999px;padding:1px 7px;color:var(--muted)}
 .chip.b{border-color:var(--warn);color:var(--warn)} .chip.o{border-color:var(--mac);color:var(--mac)} .chip.y{border-color:var(--star);color:var(--star)}
-.empty{color:var(--muted);font-size:12px;padding:6px 2px}
+.empty{color:var(--muted);font-size:calc(12px + var(--fs-bump));padding:6px 2px}
 dialog{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);width:min(760px,94vw);max-height:90vh;padding:0}
 dialog::backdrop{background:rgba(10,14,20,.5)} .dlg{padding:16px;display:flex;flex-direction:column;gap:12px}
-.dlg h3{margin:0;font-size:16px} dl{display:grid;grid-template-columns:130px 1fr;gap:4px 10px;margin:0;font-size:13px} dt{color:var(--muted)} dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
-.grp{border-top:1px solid var(--line);padding-top:10px} .grp b{font:11px var(--m);letter-spacing:.06em;color:var(--muted)}
-.hist{font:11.5px var(--m);color:var(--muted);max-height:150px;overflow:auto;margin:6px 0 0;padding:0;list-style:none}
+.dlg h3{margin:0;font-size:calc(16px + var(--fs-bump))} dl{display:grid;grid-template-columns:130px 1fr;gap:4px 10px;margin:0;font-size:calc(13px + var(--fs-bump))} dt{color:var(--muted)} dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.grp{border-top:1px solid var(--line);padding-top:10px} .grp b{font:calc(11px + var(--fs-bump)) var(--m);letter-spacing:.06em;color:var(--muted)}
+.hist{font:calc(11.5px + var(--fs-bump)) var(--m);color:var(--muted);max-height:150px;overflow:auto;margin:6px 0 0;padding:0;list-style:none}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center} form.new{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px} form.new .wide{grid-column:1/-1}
-.bars{display:flex;flex-direction:column;gap:6px} .bar{display:grid;grid-template-columns:minmax(90px,170px) 1fr 70px;gap:8px;align-items:center;font-size:12.5px}
-.bar i{display:block;height:10px;border-radius:2px;background:var(--qs)} .bar span:last-child{font:11px var(--m);color:var(--muted);text-align:right}
+.bars{display:flex;flex-direction:column;gap:6px} .bar{display:grid;grid-template-columns:minmax(90px,170px) 1fr 70px;gap:8px;align-items:center;font-size:calc(12.5px + var(--fs-bump))}
+.bar i{display:block;height:10px;border-radius:2px;background:var(--qs)} .bar span:last-child{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);text-align:right}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--line);margin-right:6px} .dot.on{background:var(--qs)}
-table.act{border-collapse:collapse;width:100%;font-size:12.5px} table.act td,table.act th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left} table.act th{font:10.5px var(--m);color:var(--muted)}
-.err{color:var(--warn);font-size:12.5px;min-height:1.2em} a{color:var(--qs)} img.shot{max-width:100%;border:1px solid var(--line);border-radius:4px}
+table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-bump))} table.act td,table.act th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left} table.act th{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted)}
+.err{color:var(--warn);font-size:calc(12.5px + var(--fs-bump));min-height:1.2em} a{color:var(--qs)} img.shot{max-width:100%;border:1px solid var(--line);border-radius:4px}
+#cards{--dual-height:calc(100vh - 64px)} #cards:empty{display:none}
 @media (max-width:640px){form.new{grid-template-columns:1fr} dl{grid-template-columns:1fr}}
 </style>
+<link rel="stylesheet" href="/board.css">
+<link rel="stylesheet" href="/dual.css">
+<link rel="stylesheet" href="/flow.css">
+<script src="/filters.js"></script>
+<script src="/overlay.js"></script>
+<script src="/panel.js"></script>
 </head>
 <body>
 <header>
   <h1 id="title">Dev Desk</h1>
   <label>I am <select id="me"></select></label>
-  <select id="fVersion" aria-label="Version"></select>
-  <select id="fCategory" aria-label="Category"></select>
-  <select id="fFeature" aria-label="Feature"></select>
-  <select id="fRepo" aria-label="Repo"></select>
+  <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
   <span class="spacer"></span><span class="count" id="count"></span>
-  <button id="actBtn">Activity</button>
+  <button id="actBtn" title="Open threads and the sessions on this machine">Threads</button>
   <button id="accBtn">Accounts</button>
   <button class="go" id="newBtn">New ticket</button>
   <button id="outBtn" hidden>Sign out</button>
 </header>
-<main><div class="board" id="board"></div></main>
+<div id="cards"></div>
+<section class="filters" id="filters" aria-label="Filters"></section>
+<main id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 <script>
 // All ticket text is placed with textContent, never as markup.
-const COLS = [['inbox','Inbox'],['ready','Ready'],['building','Building'],['review','Testing, review'],['waiting_owner','Waiting on you'],['done','Done']];
-const NEXT = { inbox:['ready'], ready:['building','inbox'], building:['review','ready'], review:['waiting_owner','building'], waiting_owner:['done','building'], done:[], duplicate:[] };
+const COLS = [['inbox','Inbox'],['ready','Ready'],['building','Building'],['paused','Paused'],['review','Testing, review'],['waiting_owner','Waiting on you'],['done','Done']];
 const LABEL = Object.fromEntries(COLS); LABEL.duplicate = 'Repeat';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); for (const k of kids) n.append(k); return n; };
 let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
+let boardIn = null; const boardReady = new Promise((r) => { boardIn = r; }); // the first board in: cards.js can take the page
 const me = () => $('me').value;
 const api = async (method, path, body) => {
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
-  const out = await res.json(); if (!res.ok) throw new Error(out.message || out.error); return out;
+  if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
+  const out = await res.json(); if (!res.ok) { const err = new Error(out.message || out.error); err.reason = out.reason; err.code = out.error; throw err; } return out;
 };
+// The local desk needs a name on every request; before one is picked, offer the people it knows (agents use the desk command).
+async function pickPerson() {
+  let people = []; try { people = (await (await fetch('/api/people')).json()).users || []; } catch { return; }
+  $('me').replaceChildren(...people.map((u) => el('option', { value: u, textContent: u })));
+  try { const u = localStorage.getItem('desk-user'); if (people.includes(u)) $('me').value = u; } catch {}
+}
 const fmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
 const when = (iso) => iso ? new Date(iso).toLocaleString() : '';
 
-function fillSelect(sel, label, values) {
-  const keep = sel.value; sel.replaceChildren(el('option', { value: '', textContent: 'All ' + label }), ...values.map((v) => el('option', { value: v, textContent: v })));
-  if (values.includes(keep)) sel.value = keep;
+// Chip filters: what each viewer turned off, remembered in this browser.
+let off = {}; let offFor = null;
+const viewer = () => data.me || me() || '';
+function renderFilters() {
+  const F = DeskFilters; const save = () => { try { F.save(localStorage, viewer(), off); } catch {} render(); };
+  $('filters').replaceChildren(...F.facets(data.tickets, off).map((sec) => el('div', { className: 'fsec' },
+    el('div', { className: 'fhead' }, el('b', { textContent: sec.label }),
+      el('button', { className: 'link', textContent: 'All', onclick: () => { off = F.all(off, sec.dim); save(); } }),
+      el('button', { className: 'link', textContent: 'None', onclick: () => { off = F.none(off, sec.dim, data.tickets); save(); } })),
+    el('div', { className: 'fchips' }, ...(sec.chips.length ? sec.chips.map((c) => {
+      const b = el('button', { className: 'fchip' + (c.on ? ' on' : ''), title: (c.on ? 'Hide ' : 'Show ') + c.label, onclick: () => { off = F.toggle(off, sec.dim, c.value); save(); } },
+        el('span', { textContent: sec.dim === 'status' ? (LABEL[c.value] || c.label) : c.label }), el('span', { className: 'n', textContent: String(c.count) }));
+      b.dataset.chip = sec.dim + ':' + c.value; b.setAttribute('aria-pressed', String(c.on)); return b;
+    }) : [el('span', { className: 'empty', textContent: 'Nothing yet' })])))));
 }
 function render() {
-  const f = { version: $('fVersion').value, category: $('fCategory').value, feature: $('fFeature').value, repo: $('fRepo').value };
-  const shown = data.tickets.filter((t) => Object.entries(f).every(([k, v]) => !v || t[k] === v));
+  if (offFor !== viewer()) { offFor = viewer(); try { off = DeskFilters.load(localStorage, offFor); } catch { off = {}; } }
+  renderFilters();
+  const shown = DeskFilters.visible(data.tickets, off);
   const done = shown.filter((t) => t.status === 'done').length; const a = data.activity || {};
   $('count').textContent = `Agents running: ${a.agentsRunning ?? 0} | Tasks done: ${done} of ${shown.length}`;
   $('board').replaceChildren(...COLS.map(([status, title]) => {
     const mine = shown.filter((t) => t.status === status);
     const cap = status === 'building' ? mine.length + ' of ' + data.config.maxBuilding : String(mine.length);
     const col = el('section', { className: 'col' }, el('h2', {}, title, el('span', { textContent: cap })));
+    col.dataset.status = status;
+    col.ondragover = (e) => { if (dropOk(status)) e.preventDefault(); };          // only an allowed column takes the drop
+    col.ondrop = (e) => { e.preventDefault(); return dropOn(status); };
     if (!mine.length) col.append(el('div', { className: 'empty', textContent: 'Nothing here.' }));
     for (const t of mine) {
-      const chips = el('div', { className: 'chips' });
-      if (t.model) chips.append(el('span', { className: 'chip o', textContent: t.model }));
-      if (t.repo) chips.append(el('span', { className: 'chip', textContent: t.repo }));
-      if (t.priority !== 'normal') chips.append(el('span', { className: 'chip', textContent: t.priority }));
-      if (t.fields.blocker) chips.append(el('span', { className: 'chip b', textContent: 'blocked' }));
+      const v = DeskPanel.cardView(t); const auto = (k) => DeskPanel.autoBadge(document, t, k);
+      const chips = el('div', { className: 'chips' }, el('span', { className: 'chip s', textContent: v.status }));
+      if (v.model) chips.append(el('span', { className: 'chip o', textContent: v.model }));
+      if (t.repo) chips.append(el('span', { className: 'chip', textContent: t.repo }, auto('repo')));
+      else if ((t.fields.autoPending || []).includes('repo')) chips.append(el('span', { className: 'chip', textContent: 'repo not set' }));
+      if (t.priority !== 'normal') chips.append(el('span', { className: 'chip' + (t.priority === 'high' ? ' y' : ''), textContent: t.priority + ' priority' }, auto('priority')));
+      if (v.eta) chips.append(el('span', { className: 'chip', textContent: v.eta }));
       if (t.tokensSpent) chips.append(el('span', { className: 'chip', textContent: fmt(t.tokensSpent) + ' tokens' }));
-      if (status === 'waiting_owner') chips.append(el('span', { className: 'chip y', textContent: 'your word' }));
-      const card = el('button', { className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : ''), onclick: () => openTicket(t.key) },
-        el('span', { className: 'id', textContent: t.key }), el('span', { textContent: t.name }),
-        el('span', { className: 'path', textContent: t.category + ' / ' + t.feature }), chips);
+      const card = el('div', { tabIndex: 0, role: 'button', className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : ''), onclick: () => openTicket(t.key),
+          title: 'Click to open. Hover or press Space for a quick look.' },
+        el('span', { className: 'ctop' }, el('span', { className: 'id', textContent: v.key }), el('span', { className: 'cage', textContent: v.age })),
+        el('span', { className: 'ctitle', textContent: v.title }, auto('name')),
+        el('span', { className: 'path' }, ...DeskPanel.whereParts(t).flatMap((x, i) => [i ? ' / ' : '', x.text, auto(x.key)])),
+        v.blocker ? el('span', { className: 'cblock', textContent: v.blocker }) : '',
+        v.next ? el('span', { className: 'cnext' + (v.next.startsWith('Next: you') ? ' you' : ''), textContent: v.next }) : '',
+        chips);
+      card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); }
+        if (e.key === 'm' || e.key === 'M') { e.preventDefault(); return moveMenuFor(t, card); }
+        if (e.key === 'Enter') { e.preventDefault(); return openTicket(t.key); } };
+      card.draggable = true;
+      card.ondragstart = (e) => { e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move'; return startDrag(t); };
+      card.ondragend = () => endDrag();
+      if (v.pause) card.append(el('span', { className: 'cpause', textContent: v.pause }));
+      card.onmouseenter = () => { clearTimeout(hover); hover = setTimeout(() => { if (!drag) quickLook(t.key, card, true); }, 450); };
+      card.onmouseleave = () => { clearTimeout(hover); if (lookBox.hidden) lookFor = null; // a hover look still loading is dropped
+        hover = setTimeout(() => { if (lookHover) return; DeskOverlay.close(lookBox); }, 250); };
       col.append(card);
     }
     return col;
   }));
 }
 async function load() {
-  try { data = await (await fetch('/api/board')).json(); } catch { return; }
+  if (drag) return; // never redraw the board under a card being dragged
+  let res; try { res = await fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; }
+  if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
+  if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
+  if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').textContent = 'The desk refused: ' + (why || res.status); return; } // keep the last board on screen
+  try { data = await res.json(); } catch { return; }
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
-  else if (!$('me').options.length) { const people = data.config.users.filter((u) => !(data.config.agents || []).includes(u)); // agents act through the desk command, not this page
-    $('me').replaceChildren(...people.map((u) => el('option', { value: u, textContent: u })));
-    try { const u = localStorage.getItem('desk-user'); if (data.config.users.includes(u)) $('me').value = u; } catch {} }
-  const uniq = (k) => [...new Set(data.tickets.map((t) => t[k]).filter(Boolean))].sort();
-  fillSelect($('fVersion'), 'versions', uniq('version')); fillSelect($('fCategory'), 'categories', uniq('category'));
-  fillSelect($('fFeature'), 'features', uniq('feature')); fillSelect($('fRepo'), 'repos', uniq('repo'));
-  render();
+  render(); boardIn();
 }
-const pair = (dl, k, v) => { if (v == null || v === '') return; dl.append(el('dt', { textContent: k }));
-  const dd = el('dd'); if (/^https?:\/\//.test(String(v))) dd.append(el('a', { href: v, textContent: v, target: '_blank', rel: 'noopener' })); else dd.textContent = typeof v === 'string' ? v : JSON.stringify(v); dl.append(dd); };
-const group = (title, rows) => { const dl = el('dl'); for (const [k, v] of rows) pair(dl, k, v); return dl.children.length ? el('div', { className: 'grp' }, el('b', { textContent: title }), dl) : ''; };
+// The side panel on the left; the board stays in view behind it.
+const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),
+  onChange: () => load(), confirm: (q) => confirm(q), requestPause: (t) => pauseSheetFor(t) });
 
+// Moving a card: drag it to a column, or focus it and press M. Both ask the store first (GET .../moves, the same
+// rules as the move itself): a column the card cannot go to dims and shows the store's reason, and a drop there does nothing.
+let drag = null; // { t, where }
+document.addEventListener('dragend', () => { if (drag) endDrag(); }); // a drag that ends anywhere, even after its card was redrawn
+const whereFor = (t) => api('GET', `/api/tickets/${t.key}/moves`);
+const pauseAsk = (t, to, w) => to === 'paused' && t.status === 'building' && w && !w.ok && w.code === 'no_pause_file';
+const dropOk = (to) => Boolean(drag?.where && (drag.where[to]?.ok || pauseAsk(drag.t, to, drag.where[to])));
+async function startDrag(t) {
+  clearTimeout(hover); lookFor = null; DeskOverlay.close(lookBox); // no quick look while dragging
+  drag = { t, where: null }; let where; try { where = await whereFor(t); } catch { return; }
+  if (drag?.t !== t) return; drag.where = where;
+  for (const col of $('board').children) {
+    const to = col.dataset.status; if (!to || to === t.status) continue;
+    if (dropOk(to)) col.className = 'col droppable';
+    else { col.className = 'col nodrop'; col.append(el('div', { className: 'stop', textContent: where[to]?.reason || 'Not a next step' })); }
+  }
+}
+function endDrag() {
+  drag = null;
+  for (const col of $('board').children) { col.className = 'col'; for (const s of [...(col.children || [])]) if (s.className === 'stop') s.remove(); }
+}
+async function dropOn(to) {
+  const d = drag; if (!d || !dropOk(to)) return; endDrag();
+  return requestMove(d.t, to);
+}
+async function requestMove(t, to) {
+  if (to === 'paused' && t.status === 'building') return pauseSheetFor(t);
+  try { await api('POST', `/api/tickets/${t.key}/move`, { to }); await load(); } catch (e) { toast(e.reason || e.message); }
+}
+async function moveMenuFor(t, card) {
+  let where; try { where = await whereFor(t); } catch (e) { return toast(e.message); }
+  const menu = DeskPanel.moveMenu(document, t, where, (to) => { DeskOverlay.close(menu); return requestMove(t, to); });
+  menu.className += ' floating'; document.body.append(menu);
+  const r = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
+  if (r) { menu.style.left = Math.min(r.left, window.innerWidth - 260) + 'px'; menu.style.top = Math.min(r.bottom + 4, window.innerHeight - 280) + 'px'; }
+  DeskOverlay.open(menu, { close: () => menu.remove(), anchor: card });
+}
+// The Pause sheet: what will happen, from the transition table, then a request the manager carries out.
+function pauseSheetFor(t) {
+  const row = (data.config.transitions || []).find((r) => r.from === 'building' && r.to === 'paused');
+  $('dlgBody').replaceChildren(DeskPanel.pauseSheet(document, t, row, {
+    confirm: async () => { try { await api('PATCH', `/api/tickets/${t.key}`, { fields: { pauseRequested: { by: viewer(), at: new Date().toISOString() } } }); } catch (e) { toast(e.message); }
+      DeskOverlay.close($('dlgBody')); await load(); },
+    cancel: () => DeskOverlay.close($('dlgBody')) }));
+  showDlg();
+}
+const toastBox = el('div', { className: 'toast', role: 'status' }); toastBox.hidden = true; document.body.append(toastBox);
+let toastTimer = null;
+function toast(msg) { toastBox.textContent = msg; toastBox.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.hidden = true; }, 6000); }
+document.body.append(panel.el);
 async function openTicket(key) {
-  const t = await api('GET', '/api/tickets/' + key); const f = t.fields; const err = el('div', { className: 'err' });
-  const moves = el('div', { className: 'row' }, ...NEXT[t.status].map((to) => el('button', { textContent: 'Move to ' + LABEL[to], onclick: async () => {
-    try { await api('POST', `/api/tickets/${key}/move`, { to }); await load(); openTicket(key); } catch (e) { err.textContent = e.message; } } })),
-    el('button', { textContent: 'Close', onclick: () => $('dlg').close() }));
-  const shots = el('div'); for (const s of [].concat(f.screenshots || [])) if (/^(https?:|data:image\/)/.test(s)) shots.append(el('img', { className: 'shot', src: s, alt: 'screenshot for ' + key }));
-  $('dlgBody').replaceChildren(
-    el('span', { className: 'id', textContent: [t.key, t.version, t.category, t.feature].join(' / ') + '   ' + LABEL[t.status] }),
-    el('h3', { textContent: t.name }),
-    group('ASK', [['Received from', [t.receivedFrom, t.receivedVia, when(t.createdAt)].filter(Boolean).join(', ')], ['Your words', t.ownerWords], ['Prompt', t.prompt], ['Acceptance', t.acceptance], ['Priority', t.priority], ['Repeat check', f.repeatCheck], ['Repeats', t.duplicateOf]]),
-    group('WORK', [['Repo, machine', [t.repo, f.machine].filter(Boolean).join(' on ')], ['Branch', t.branch], ['Agent, model', [t.agent, t.model, f.account].filter(Boolean).join(', ')], ['Start', when(t.startedAt)], ['End', when(t.endedAt)],
-      ['Blocker', f.blocker && [f.blocker.what, f.blocker.evidence, f.blocker.solution, f.blocker.word && 'Say: ' + f.blocker.word].filter(Boolean).join('\n')], ['Files claimed', t.claims.join('\n')], ['Sensitive', f.sensitive ? 'touches money, stock or rights: second checker required' : '']]),
-    group('PROOF', [['Pull request', f.pr], ['Commits', [].concat(f.commits || []).join('\n')], ['Final branch', t.finalBranch], ['Artifact', f.artifact], ['Checks', f.checks], ['Review', f.review], ['Code', f.snippet]]), shots,
-    group('COST', [['Tokens', f.tokens], ['Retries', f.retries]]),
-    el('div', { className: 'grp' }, el('b', { textContent: 'HISTORY' }), el('ul', { className: 'hist' }, ...t.history.map((h) => el('li', { textContent: `${when(h.at)}  ${h.who}  ${h.action}  ${h.detail.to ? h.detail.from + ' to ' + h.detail.to : ''}` })))),
-    err, moves);
+  try { panel.open(await api('GET', '/api/tickets/' + key)); } catch (e) { $('count').textContent = e.message; }
+}
+// Quick look: hover a card for a moment, or press Space on it. Closes on Esc, a click outside, or moving away.
+const lookBox = el('div', { className: 'quickpop' }); lookBox.hidden = true; document.body.append(lookBox);
+let lookFor = null; let hover = null; let lookHover = false;
+lookBox.onmouseenter = () => { lookHover = true; clearTimeout(hover); };
+lookBox.onmouseleave = () => { lookHover = false; DeskOverlay.close(lookBox); };
+async function quickLook(key, anchor, byHover = false) {
+  if (lookFor === key && !lookBox.hidden) { if (!byHover) DeskOverlay.close(lookBox); return; }
+  lookFor = key; let t; try { t = await api('GET', '/api/tickets/' + key); } catch { return; }
+  if (lookFor !== key) return;
+  lookBox.replaceChildren(DeskPanel.quickLook(document, t)); lookBox.hidden = false;
+  const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
+  if (r) { const left = Math.min(r.right + 8, window.innerWidth - 340); lookBox.style.left = Math.max(8, left) + 'px'; lookBox.style.top = Math.max(8, Math.min(r.top, window.innerHeight - 320)) + 'px'; }
+  DeskOverlay.open(lookBox, { close: () => { lookBox.hidden = true; lookFor = null; lookHover = false; }, anchor });
+}
+// The one dialog (new ticket, accounts, activity) closes on Esc or a mousedown outside it, like every overlay.
+function showDlg() {
   if (!$('dlg').open) $('dlg').showModal();
+  DeskOverlay.open($('dlgBody'), { close: () => $('dlg').close() });
+}
+// New ticket: the owner's words are the one field needed. Everything else sits under More options, all optional;
+// what is left empty the manager fills with desk autofill and marks auto. Ctrl or Cmd+Enter files it.
+const NEW_PICK = '__new';
+const moreKey = () => 'desk-newmore:' + (viewer() || 'anyone');
+const uniq = (xs) => [...new Set(xs.filter((x) => typeof x === 'string' && x.trim()))].sort((a, b) => a.localeCompare(b));
+function pickValues(kind) {
+  if (kind === 'repo') { const r = data.config.repos; return uniq([...data.tickets.map((t) => t.repo), ...(r && typeof r === 'object' && !Array.isArray(r) ? Object.keys(r) : [])]); }
+  return uniq((data.levels || []).filter((l) => l.kind === kind).map((l) => l.name)); // the not-set level has no name and is never offered
+}
+// A dropdown of the existing values with Create new last; Create new shows a text box for the new value.
+function picker(kind, label) {
+  const sel = el('select', { ariaLabel: label }, el('option', { value: '', textContent: 'Not set: the manager picks' }),
+    ...pickValues(kind).map((v) => el('option', { value: v, textContent: v })), el('option', { value: NEW_PICK, textContent: 'Create new...' }));
+  const made = el('input', { placeholder: 'New ' + label.toLowerCase(), ariaLabel: 'New ' + label.toLowerCase(), maxLength: 120 }); made.hidden = true;
+  sel.dataset.pick = kind; made.dataset.made = kind;
+  sel.onchange = () => { made.hidden = sel.value !== NEW_PICK; if (!made.hidden) made.focus(); };
+  return { kind, value: () => (sel.value === NEW_PICK ? made.value.trim() : sel.value),
+    el: el('label', { className: 'pick' }, el('span', { textContent: label }), sel, made) };
 }
 function newTicket() {
-  const err = el('div', { className: 'err' }); const inp = (id, ph, wide) => el('input', { id, placeholder: ph, className: wide ? 'wide' : '', required: true });
-  const form = el('form', { className: 'new' }, inp('nVersion', 'Version'), inp('nCategory', 'Category'), inp('nFeature', 'Feature'), inp('nName', 'Task name', true),
-    el('textarea', { id: 'nWords', className: 'wide', rows: 4, placeholder: 'What you want, in your own words' }),
-    el('input', { id: 'nRepo', placeholder: 'Repo' }), el('select', { id: 'nPriority' }, ...['normal', 'high', 'low'].map((p) => el('option', { value: p, textContent: p }))),
-    el('div', { className: 'row' }, el('button', { className: 'go', type: 'submit', textContent: 'File ticket' }), el('button', { type: 'button', textContent: 'Cancel', onclick: () => $('dlg').close() })));
-  form.onsubmit = async (ev) => { ev.preventDefault();
-    try { const t = await api('POST', '/api/tickets', { version: $('nVersion').value, category: $('nCategory').value, feature: $('nFeature').value, name: $('nName').value, ownerWords: $('nWords').value, repo: $('nRepo').value, priority: $('nPriority').value, receivedFrom: me(), receivedVia: 'board' });
-      await load(); openTicket(t.key); } catch (e) { err.textContent = e.message; } };
-  $('dlgBody').replaceChildren(el('h3', { textContent: 'New ticket' }), el('div', { className: 'path', textContent: 'It lands in Inbox. The manager runs the repeat check and writes the prompt.' }), form, err);
-  $('dlg').showModal();
+  activityOpen = false; // the dialog shows the form now
+  const err = el('div', { className: 'err' });
+  const prompt = el('textarea', { id: 'nPrompt', className: 'wide promptbox', rows: 8, required: true, autofocus: true, ariaLabel: 'Prompt',
+    placeholder: 'What you want, in your own words. Only this is needed; the manager sorts the rest.' });
+  prompt.dataset.role = 'prompt';
+  const picks = [picker('repo', 'Repo'), picker('version', 'Version'), picker('category', 'Category'), picker('feature', 'Feature')];
+  const name = el('input', { placeholder: 'Short name (from the first line if empty)', ariaLabel: 'Task name', maxLength: 200 });
+  const choose = (aria, opts) => el('select', { ariaLabel: aria }, ...opts.map(([v, t]) => el('option', { value: v, textContent: t })));
+  const taskType = choose('Task type', [['', 'Not set: the manager picks'], ['feature', 'feature'], ['bug fix', 'bug fix'], ['chore', 'chore'], ['docs', 'docs']]);
+  const priority = choose('Priority', [['', 'Not set: the manager picks'], ['high', 'high'], ['normal', 'normal'], ['low', 'low']]);
+  const related = el('input', { placeholder: 'T-0012', ariaLabel: 'Related to', maxLength: 120 });
+  const field = (label, input) => el('label', { className: 'pick' }, el('span', { textContent: label }), input);
+  let open = false; try { open = localStorage.getItem(moreKey()) === 'open'; } catch {}
+  const more = el('details', { className: 'more wide', open },
+    el('summary', { textContent: 'More options' }),
+    el('div', { className: 'moregrid' }, field('Task name', name), ...picks.map((x) => x.el), field('Task type', taskType), field('Priority', priority), field('Related to', related)));
+  more.ontoggle = () => { try { localStorage.setItem(moreKey(), more.open ? 'open' : 'closed'); } catch {} };
+  const go = el('button', { className: 'go', type: 'submit', textContent: 'File ticket' });
+  const form = el('form', { className: 'new' }, prompt, more,
+    el('div', { className: 'row wide' }, go, el('button', { type: 'button', textContent: 'Cancel', onclick: () => $('dlg').close() }), el('span', { className: 'path', textContent: 'Ctrl or Cmd + Enter files it' })));
+  let sending = false; // one ticket per press, however fast the keys repeat
+  const submit = async () => {
+    if (sending) return; err.textContent = '';
+    if (!prompt.value.trim()) { err.textContent = 'Write the prompt first.'; return; }
+    const body = { ownerWords: prompt.value, receivedFrom: me(), receivedVia: 'board' };
+    for (const x of picks) if (x.value()) body[x.kind] = x.value();
+    if (name.value.trim()) body.name = name.value.trim();
+    if (priority.value) body.priority = priority.value;
+    const fields = {}; if (taskType.value) fields.taskType = taskType.value; if (related.value.trim()) fields.relatedTo = related.value.trim();
+    if (Object.keys(fields).length) body.fields = fields;
+    sending = true; go.disabled = true;
+    try { const t = await api('POST', '/api/tickets', body); await load(); openTicket(t.key); } catch (e) { err.textContent = e.message; }
+    finally { sending = false; go.disabled = false; }
+  };
+  form.onsubmit = (ev) => { ev.preventDefault(); return submit(); };
+  prompt.onkeydown = (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); return submit(); } };
+  $('dlgBody').replaceChildren(el('h3', { textContent: 'New ticket' }), el('div', { className: 'path', textContent: 'It lands in Inbox. The manager runs the repeat check, fills what you left empty (marked auto) and writes the brief.' }), form, err);
+  showDlg(); prompt.focus();
 }
 async function accountsPage(note) {
+  activityOpen = false;
   const err = el('div', { className: 'err', textContent: note || '' }); let list = [];
   try { list = await api('GET', '/api/accounts'); } catch (e) { err.textContent = e.message; }
   const rows = el('div', { style: 'display:flex;flex-direction:column;gap:6px' });
@@ -171,10 +316,33 @@ async function accountsPage(note) {
     el('div', { className: 'path', textContent: 'Switching changes only the sign-in. Conversations, memory and rules stay, so work continues where it stopped. Only an owner can add or switch.' }),
     rows, el('div', { className: 'grp' }, el('b', { textContent: 'ADD' }), el('div', { className: 'row', style: 'margin-top:6px' }, name, start), step),
     err, el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
-  if (!$('dlg').open) $('dlg').showModal();
+  showDlg();
 }
-async function activityPage() {
-  let a; try { a = await api('GET', '/api/activity'); } catch (e) { $('dlgBody').replaceChildren(el('div', { className: 'err', textContent: e.message })); $('dlg').showModal(); return; }
+// Open threads: one block per feature with its ask IDs, newest owner words first, and a row per ticket and sub-ask.
+// A block whose rows are all done folds into the Done list; a click there shows it again (nothing is deleted).
+const reopened = new Set(); let activityOpen = false; let redrawThreads = null; let redrawSessions = null;
+function threadsView(redraw) {
+  const th = DeskFilters.threads(DeskFilters.visible(data.tickets, off), data.tickets);
+  const head = () => el('tr', {}, ...['ID', 'Item', 'Who', 'State', 'Note'].map((h) => el('th', { textContent: h })));
+  const block = (b) => el('section', { className: 'thread' + (b.open ? '' : ' closed') },
+    el('div', { className: 'thead' }, el('b', { textContent: b.feature }), el('span', { className: 'ids', textContent: b.ids.join(', ') }), el('span', { className: 'ids', textContent: b.where })),
+    ...b.words.slice(0, 3).map((w) => el('div', { className: 'tword', textContent: w })),
+    el('table', { className: 'asks' }, head(), ...b.rows.map((r) => {
+      const tr = el('tr', { className: 'trow s-' + r.state, title: r.key ? 'Open ' + r.key : '', onclick: () => (r.key ? openFromActivity(r.key) : null) }, // the hidden-by-filters line opens nothing
+        el('td', { className: 'key', textContent: r.id }), el('td', { textContent: r.item }), el('td', { textContent: r.who }),
+        el('td', {}, el('span', { className: 'state s-' + r.state, textContent: r.state })), el('td', { textContent: r.note }));
+      tr.dataset.key = r.key; return tr; })));
+  const shown = [...th.open, ...th.done.filter((b) => reopened.has(b.id))];
+  return el('div', { className: 'threads' },
+    el('div', { className: 'grp' }, el('b', { textContent: 'OPEN THREADS' })),
+    ...(shown.length ? shown.map(block) : [el('div', { className: 'empty', textContent: 'Nothing left to do.' })]),
+    th.done.length ? el('div', { className: 'donelist' }, el('b', { textContent: 'Done: ' }),
+      ...th.done.map((b) => el('button', { className: 'link', textContent: `${b.feature} (${b.ids.join(', ')})`, title: reopened.has(b.id) ? 'Fold it away again' : 'Show this thread',
+        onclick: () => { if (reopened.has(b.id)) reopened.delete(b.id); else reopened.add(b.id); redraw(); } }))) : ''); // only the threads are redrawn
+}
+async function openFromActivity(key) { DeskOverlay.close($('dlgBody')); await openTicket(key); }
+// The sessions part of the activity view, redrawn on its own by the live update.
+function sessionsView(a) {
   const bars = (title, obj) => { const rows = Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, 8); const max = Math.max(1, ...rows.map((r) => r[1]));
     return el('div', { className: 'grp' }, el('b', { textContent: title }), el('div', { className: 'bars', style: 'margin-top:8px' },
       ...rows.map(([k, v]) => el('div', { className: 'bar' }, el('span', { textContent: k }), el('i', { style: `width:${Math.max(2, (v / max) * 100)}%` }), el('span', { textContent: fmt(v) }))))); };
@@ -182,19 +350,48 @@ async function activityPage() {
   const table = el('table', { className: 'act' }, el('tr', {}, ...['', 'Repo', 'Branch', 'Model', 'Agents', 'Last active', 'Tokens'].map((h) => el('th', { textContent: h }))),
     ...recent.map((s) => el('tr', {}, el('td', {}, el('span', { className: 'dot' + (s.running ? ' on' : ''), title: s.running ? 'running' : 'idle' })), el('td', { textContent: s.repo }), el('td', { textContent: s.branch || '' }),
       el('td', { textContent: Object.keys(s.tokens).map((m) => m.replace(/^claude-/, '')).join(', ') }), el('td', { textContent: String(1 + s.subagents) }), el('td', { textContent: when(s.lastAt) }), el('td', { textContent: fmt(s.total) }))));
-  $('dlgBody').replaceChildren(el('h3', { textContent: 'Activity on this machine' }),
-    el('div', { className: 'path', textContent: `Agents running: ${a.summary.agentsRunning} | Sessions: ${a.summary.sessions} | Tokens: ${fmt(a.summary.total)} fresh, ${fmt(a.summary.cacheRead)} cache reads` }),
+  return [el('div', { className: 'path', textContent: `Agents running: ${a.summary.agentsRunning} | Sessions: ${a.summary.sessions} | Tokens: ${fmt(a.summary.total)} fresh, ${fmt(a.summary.cacheRead)} cache reads` }),
     bars('TOKENS BY REPO', a.summary.byRepo), bars('TOKENS BY MODEL', a.summary.byModel),
-    el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), el('div', { style: 'overflow-x:auto;margin-top:6px' }, table)),
+    el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), el('div', { style: 'overflow-x:auto;margin-top:6px' }, table))];
+}
+async function activityPage() {
+  activityOpen = true;
+  let a; try { a = await api('GET', '/api/activity'); } catch (e) { if (!activityOpen) return; $('dlgBody').replaceChildren(el('div', { className: 'err', textContent: e.message })); showDlg(); return; }
+  if (!activityOpen) return; // another page took the dialog while this one loaded
+  const holder = el('div', { className: 'threadsholder' }); const redraw = () => holder.replaceChildren(threadsView(redraw)); redraw(); redrawThreads = redraw;
+  const sessionsBox = el('div', { className: 'sessions' }, ...sessionsView(a)); redrawSessions = (fresh) => sessionsBox.replaceChildren(...sessionsView(fresh));
+  $('dlgBody').replaceChildren(el('h3', { textContent: 'Activity' }), holder, el('h3', { textContent: 'Sessions on this machine' }),
+    sessionsBox,
     el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
-  if (!$('dlg').open) $('dlg').showModal();
+  showDlg();
 }
 $('actBtn').onclick = activityPage;
 $('accBtn').onclick = () => accountsPage();
 $('newBtn').onclick = newTicket;
 $('me').onchange = () => { try { localStorage.setItem('desk-user', me()); } catch {} };
-for (const id of ['fVersion', 'fCategory', 'fFeature', 'fRepo']) $(id).onchange = render;
+$('dlg').addEventListener('close', () => { DeskOverlay.forget($('dlgBody')); activityOpen = false; });
+// The activity view's live update: only while it is the page shown, and only its threads are redrawn.
+async function refreshActivity() {
+  if (!activityOpen || !$('dlg').open) return;
+  await load(); if (activityOpen && redrawThreads) redrawThreads();
+  let fresh = null; try { fresh = await api('GET', '/api/activity'); } catch { return; } // a failed refresh keeps the last view
+  if (activityOpen && redrawSessions) redrawSessions(fresh);
+}
+setInterval(refreshActivity, 30000);
+$('filtBtn').onclick = () => { const hide = !$('filters').hidden; $('filters').hidden = hide; $('filtBtn').setAttribute('aria-expanded', String(!hide)); };
 load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
+// What cards.js needs of the board: its parts to move into the Board card, its tickets for the mini view, and whether
+// a panel, quick look or dialog of its own is open (then the bracket keys leave the cards alone).
+globalThis.DeskBoard = { ready: boardReady, get: (path) => api('GET', path),
+  card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
+    busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')] } };
+</script>
+<script type="module">
+// Two cards in one window: Board and Activity (T-0034), the Activity card being the live Flow view (T-0007).
+import { wireCards } from '/cards.js';
+const B = globalThis.DeskBoard;
+let storage = null; try { storage = localStorage; } catch {}
+B.ready.then(() => wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }));
 </script>
 </body>
 </html>
