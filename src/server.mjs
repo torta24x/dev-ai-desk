@@ -12,7 +12,7 @@ import { openPasscodes, openSessions } from './auth.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
 const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascript', '/panel.js': 'text/javascript', '/board.css': 'text/css' };
-const HTTP_FOR = { bad_host: 403, unknown_user: 403, owner_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
+const HTTP_FOR = { bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null } = {}) {
@@ -112,13 +112,14 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 404, { error: 'not_found' });
       }
 
-      const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|moves|claim))?$/.exec(path);
+      const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|moves|claim|autofill))?$/.exec(path);
       if (m) {
         const [, key, verb] = m;
         if (req.method === 'GET' && !verb) return send(res, 200, store.get(key));
         if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await readBody(req), who));
         if (req.method === 'GET' && verb === 'moves') return send(res, 200, store.movesFor(key, who));
         if (req.method === 'POST' && verb === 'move') { const b = await readBody(req); return send(res, 200, store.move(key, b.to, who, b)); }
+        if (req.method === 'POST' && verb === 'autofill') return send(res, 200, store.autofill(key, await readBody(req), who));
         if (req.method === 'POST' && verb === 'claim') { const b = await readBody(req); return send(res, 200, store.claim(key, b.paths ?? [], who)); }
       }
       return send(res, 404, { error: 'not_found' });

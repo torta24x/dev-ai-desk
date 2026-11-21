@@ -271,3 +271,100 @@ test('every text size on the board page is driven by the one --fs-bump token', (
     assert.deepEqual(raw, [], `${f} has a text size not driven by --fs-bump`);
   }
 });
+
+// T-0033: the New ticket form is a prompt first; everything else waits under More options, all optional.
+const formParts = (p) => {
+  const body = p.byId.get('dlgBody'); const form = walk(body, (n) => n.tag === 'form')[0];
+  return { body, form, prompt: walk(form, (n) => n.dataset?.role === 'prompt')[0], more: walk(form, (n) => n.tag === 'details')[0],
+    pick: (kind) => walk(form, (n) => n.tag === 'select' && n.dataset?.pick === kind)[0], made: (kind) => walk(form, (n) => n.tag === 'input' && n.dataset?.made === kind)[0] };
+};
+test('T-0033: the form opens on one big prompt, autofocused, with More options collapsed; the prompt alone files the ticket', async (t) => {
+  const store = openStore(':memory:', CONFIG); store.createTicket({ version: 'Dev setup', category: 'Dev Desk', feature: 'Board', name: 'One', repo: 'dev-desk' }, 'owner');
+  const p = await runPage(t, createDeskServer(store));
+  await p.byId.get('newBtn').onclick();
+  const f = formParts(p);
+  assert.equal(f.form.kids[0], f.prompt, 'the prompt is the first field');
+  assert.deepEqual([f.prompt.tag, f.prompt.required, f.prompt.autofocus], ['textarea', true, true]);
+  assert.ok(f.prompt.rows >= 6, 'a big box');
+  assert.equal(f.more.open, false); assert.match(textOf(f.more), /More options/);
+  assert.equal(walk(f.form, (n) => n.required === true).length, 1, 'only the prompt is required');
+  for (const k of ['version', 'category', 'feature', 'repo']) assert.ok(f.pick(k), `no ${k} dropdown`);
+  f.prompt.value = 'Make the ticket form simpler\nprompt first';
+  await f.form.onsubmit({ preventDefault() {} }); await new Promise((r) => setTimeout(r, 50));
+  const made = store.get('T-0002');
+  assert.deepEqual([made.name, made.ownerWords, made.version, made.repo, made.receivedVia], ['Make the ticket form simpler', 'Make the ticket form simpler\nprompt first', '', null, 'board']);
+});
+
+test('T-0033: mod+Enter in the prompt files the ticket; plain Enter does not', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  const p = await runPage(t, createDeskServer(store));
+  await p.byId.get('newBtn').onclick(); const f = formParts(p);
+  f.prompt.value = 'Quick ask';
+  await f.prompt.onkeydown({ key: 'Enter', preventDefault() {} }); await new Promise((r) => setTimeout(r, 50));
+  assert.equal(store.list().length, 0);
+  let prevented = false;
+  await f.prompt.onkeydown({ key: 'Enter', metaKey: true, preventDefault() { prevented = true; } }); await new Promise((r) => setTimeout(r, 50));
+  assert.equal(prevented, true); assert.deepEqual(store.list().map((x) => x.name), ['Quick ask']);
+  await p.byId.get('newBtn').onclick(); const g = formParts(p); g.prompt.value = 'Second';
+  await g.prompt.onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} }); await new Promise((r) => setTimeout(r, 50));
+  assert.equal(store.list().length, 2);
+});
+
+test('T-0033: version, repo, category and feature are dropdowns of existing values with Create new last; a new value shows in the next form', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  store.createTicket({ version: 'Dev setup', category: 'Dev Desk', feature: 'Board', name: 'One', repo: 'dev-desk' }, 'owner');
+  store.createTicket({ ownerWords: 'not set yet' }, 'owner');                                     // its empty levels are never offered
+  const p = await runPage(t, createDeskServer(store));
+  await p.byId.get('newBtn').onclick(); let f = formParts(p);
+  const labels = (s) => s.kids.map((o) => o.textContent);
+  assert.deepEqual(labels(f.pick('version')), ['Not set: the manager picks', 'Dev setup', 'Create new...']);
+  assert.deepEqual(labels(f.pick('repo')), ['Not set: the manager picks', 'dev-desk', 'Create new...']);
+  assert.equal(f.made('version').hidden, true, 'no free text until Create new is picked');
+  f.pick('version').value = '__new'; f.pick('version').onchange();
+  assert.equal(f.made('version').hidden, false);
+  f.made('version').value = 'Release 2026-12';
+  f.pick('category').value = 'Dev Desk';
+  f.prompt.value = 'Ask with a new version';
+  await f.form.onsubmit({ preventDefault() {} }); await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([store.get('T-0003').version, store.get('T-0003').category, store.get('T-0003').feature], ['Release 2026-12', 'Dev Desk', '']);
+  await p.byId.get('newBtn').onclick(); f = formParts(p);
+  assert.deepEqual(labels(f.pick('version')), ['Not set: the manager picks', 'Dev setup', 'Release 2026-12', 'Create new...']);
+});
+
+test('T-0033: More options remembers open or closed per viewer', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  const p = await runPage(t, createDeskServer(store)); const saved = new Map();
+  p.page.localStorage = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, String(v)) };
+  await p.byId.get('newBtn').onclick(); let f = formParts(p);
+  assert.equal(f.more.open, false);
+  f.more.open = true; f.more.ontoggle();
+  await p.byId.get('newBtn').onclick(); f = formParts(p);
+  assert.equal(f.more.open, true);
+  assert.deepEqual([...saved.keys()].filter((k) => k.includes('more')), ['desk-newmore:owner']);
+});
+
+test('T-0033: a card and the side panel show an auto badge on fields the manager filled; an owner edit takes it off', async (t) => {
+  const store = openStore(':memory:', { ...CONFIG });
+  const made = store.createTicket({ ownerWords: 'Simpler form' }, 'owner');
+  store.autofill(made.key, { repo: 'dev-desk', feature: 'Board' }, 'manager');
+  const p = await runPage(t, createDeskServer(store));
+  const card = walk(p.byId.get('board'), (n) => /\bcard\b/.test(n.className ?? ''))[0];
+  const badges = (n) => walk(n, (x) => /\babadge\b/.test(x.className ?? '')).map((x) => x.dataset.field);
+  assert.deepEqual(badges(card).sort(), ['feature', 'name', 'repo']);
+  assert.match(textOf(card), /auto/); assert.match(textOf(card), /not set/);
+  await card.onclick(); await new Promise((r) => setTimeout(r, 50));
+  const panel = walk(p.page.document.body, (n) => /\bpanel\b/.test(n.className ?? ''))[0];
+  assert.deepEqual(badges(panel).sort(), ['feature', 'name', 'repo']);
+  store.update(made.key, { repo: 'qserver' }, 'owner'); await p.page.load();
+  const again = walk(p.byId.get('board'), (n) => /\bcard\b/.test(n.className ?? ''))[0];
+  assert.deepEqual(badges(again).sort(), ['feature', 'name']);
+});
+
+test('T-0033 adversarial: a double press of File ticket (or two Ctrl+Enter) files one ticket', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  const p = await runPage(t, createDeskServer(store), { slowTicket: 0 });
+  await p.byId.get('newBtn').onclick(); const f = formParts(p); f.prompt.value = 'Once only';
+  await Promise.all([f.form.onsubmit({ preventDefault() {} }), f.prompt.onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} })]);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(store.list().length, 1);
+});

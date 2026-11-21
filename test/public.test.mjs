@@ -129,3 +129,16 @@ test('a name that is a property of every object signs nobody in and breaks nothi
   const d = await publicDesk(t);
   for (const user of ['__proto__', 'constructor', 'toString']) assert.equal((await d.login(user, 'x')).status, 401, user);
 });
+
+test('T-0033 adversarial: on the public listener a forged x-desk-user: manager cannot autofill or forge auto marks', async (t) => {
+  const d = await publicDesk(t);
+  const cookie = (await d.login('owner', 'correct horse battery')).headers.get('set-cookie').split(';')[0];
+  const as = (path, method, body) => d.go(path, { method, body: JSON.stringify(body), headers: { cookie, 'x-desk-user': 'manager' } });
+  const made = await (await as('/api/tickets', 'POST', { ownerWords: 'Simpler form', repo: 'dev-desk', fields: { auto: ['repo'] } })).json();
+  assert.equal(made.createdBy, 'owner'); assert.deepEqual(made.fields.auto, ['name']);   // the header is ignored, the forged mark dropped
+  const fill = await as(`/api/tickets/${made.key}/autofill`, 'POST', { repo: 'qserver' });
+  assert.equal(fill.status, 403); assert.equal((await fill.json()).error, 'agent_only');
+  const mark = await as(`/api/tickets/${made.key}`, 'PATCH', { fields: { auto: ['repo'] } });
+  assert.equal(mark.status, 409);
+  assert.equal((await (await as(`/api/tickets/${made.key}`, 'GET')).json()).repo, 'dev-desk');
+});

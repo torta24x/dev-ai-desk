@@ -199,3 +199,21 @@ test('round 10: two clients writing asks from the same base over the API: the se
   assert.deepEqual([late.status, late.body.error, late.body.reason], [409, 'stale_asks', 'Asks changed, reload']);
   assert.equal((await d.call('GET', '/api/tickets/T-0001')).body.fields.asks[0].state, 'done');
 });
+
+test('T-0033: a prompt-only ticket over the API, then autofill: owner values kept, a person may not autofill', async (t) => {
+  const server = createDeskServer(openStore(':memory:', { ...CONFIG, agents: ['manager'] }));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, path, body, user) => { const res = await fetch(base + path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': user }, body: body && JSON.stringify(body) }); return { status: res.status, body: await res.json() }; };
+  const made = await call('POST', '/api/tickets', { ownerWords: 'Simpler ticket form', repo: 'dev-desk' }, 'owner');
+  assert.deepEqual([made.status, made.body.name, made.body.version], [201, 'Simpler ticket form', '']);
+  const filled = await call('POST', '/api/tickets/T-0001/autofill', { version: 'V', category: 'C', feature: 'F' }, 'manager');
+  assert.deepEqual([filled.status, filled.body.feature, filled.body.fields.auto.includes('feature')], [200, 'F', true]);
+  const kept = await call('POST', '/api/tickets/T-0001/autofill', { repo: 'qserver' }, 'manager');
+  assert.deepEqual([kept.status, kept.body.error, kept.body.reason], [409, 'owner_set', 'Owner set, kept']);
+  const person = await call('POST', '/api/tickets/T-0001/autofill', { feature: 'G' }, 'owner');
+  assert.deepEqual([person.status, person.body.error], [403, 'agent_only']);
+  const edit = await call('PATCH', '/api/tickets/T-0001', { feature: 'Mine' }, 'owner');
+  assert.equal(edit.body.fields.auto.includes('feature'), false);
+  assert.equal((await call('POST', '/api/tickets/T-0001/autofill', { feature: 'F' }, 'manager')).body.error, 'owner_set');
+});

@@ -107,18 +107,19 @@ function render() {
     col.ondrop = (e) => { e.preventDefault(); return dropOn(status); };
     if (!mine.length) col.append(el('div', { className: 'empty', textContent: 'Nothing here.' }));
     for (const t of mine) {
-      const v = DeskPanel.cardView(t);
+      const v = DeskPanel.cardView(t); const auto = (k) => DeskPanel.autoBadge(document, t, k);
       const chips = el('div', { className: 'chips' }, el('span', { className: 'chip s', textContent: v.status }));
       if (v.model) chips.append(el('span', { className: 'chip o', textContent: v.model }));
-      if (t.repo) chips.append(el('span', { className: 'chip', textContent: t.repo }));
-      if (t.priority !== 'normal') chips.append(el('span', { className: 'chip' + (t.priority === 'high' ? ' y' : ''), textContent: t.priority + ' priority' }));
+      if (t.repo) chips.append(el('span', { className: 'chip', textContent: t.repo }, auto('repo')));
+      else if ((t.fields.autoPending || []).includes('repo')) chips.append(el('span', { className: 'chip', textContent: 'repo not set' }));
+      if (t.priority !== 'normal') chips.append(el('span', { className: 'chip' + (t.priority === 'high' ? ' y' : ''), textContent: t.priority + ' priority' }, auto('priority')));
       if (v.eta) chips.append(el('span', { className: 'chip', textContent: v.eta }));
       if (t.tokensSpent) chips.append(el('span', { className: 'chip', textContent: fmt(t.tokensSpent) + ' tokens' }));
       const card = el('div', { tabIndex: 0, role: 'button', className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : ''), onclick: () => openTicket(t.key),
           title: 'Click to open. Hover or press Space for a quick look.' },
         el('span', { className: 'ctop' }, el('span', { className: 'id', textContent: v.key }), el('span', { className: 'cage', textContent: v.age })),
-        el('span', { className: 'ctitle', textContent: v.title }),
-        el('span', { className: 'path', textContent: v.where }),
+        el('span', { className: 'ctitle', textContent: v.title }, auto('name')),
+        el('span', { className: 'path' }, ...DeskPanel.whereParts(t).flatMap((x, i) => [i ? ' / ' : '', x.text, auto(x.key)])),
         v.blocker ? el('span', { className: 'cblock', textContent: v.blocker }) : '',
         v.next ? el('span', { className: 'cnext' + (v.next.startsWith('Next: you') ? ' you' : ''), textContent: v.next }) : '',
         chips);
@@ -225,18 +226,64 @@ function showDlg() {
   if (!$('dlg').open) $('dlg').showModal();
   DeskOverlay.open($('dlgBody'), { close: () => $('dlg').close() });
 }
+// New ticket: the owner's words are the one field needed. Everything else sits under More options, all optional;
+// what is left empty the manager fills with desk autofill and marks auto. Ctrl or Cmd+Enter files it.
+const NEW_PICK = '__new';
+const moreKey = () => 'desk-newmore:' + (viewer() || 'anyone');
+const uniq = (xs) => [...new Set(xs.filter((x) => typeof x === 'string' && x.trim()))].sort((a, b) => a.localeCompare(b));
+function pickValues(kind) {
+  if (kind === 'repo') { const r = data.config.repos; return uniq([...data.tickets.map((t) => t.repo), ...(r && typeof r === 'object' && !Array.isArray(r) ? Object.keys(r) : [])]); }
+  return uniq((data.levels || []).filter((l) => l.kind === kind).map((l) => l.name)); // the not-set level has no name and is never offered
+}
+// A dropdown of the existing values with Create new last; Create new shows a text box for the new value.
+function picker(kind, label) {
+  const sel = el('select', { ariaLabel: label }, el('option', { value: '', textContent: 'Not set: the manager picks' }),
+    ...pickValues(kind).map((v) => el('option', { value: v, textContent: v })), el('option', { value: NEW_PICK, textContent: 'Create new...' }));
+  const made = el('input', { placeholder: 'New ' + label.toLowerCase(), ariaLabel: 'New ' + label.toLowerCase(), maxLength: 120 }); made.hidden = true;
+  sel.dataset.pick = kind; made.dataset.made = kind;
+  sel.onchange = () => { made.hidden = sel.value !== NEW_PICK; if (!made.hidden) made.focus(); };
+  return { kind, value: () => (sel.value === NEW_PICK ? made.value.trim() : sel.value),
+    el: el('label', { className: 'pick' }, el('span', { textContent: label }), sel, made) };
+}
 function newTicket() {
   activityOpen = false; // the dialog shows the form now
-  const err = el('div', { className: 'err' }); const inp = (id, ph, wide) => el('input', { id, placeholder: ph, className: wide ? 'wide' : '', required: true });
-  const form = el('form', { className: 'new' }, inp('nVersion', 'Version'), inp('nCategory', 'Category'), inp('nFeature', 'Feature'), inp('nName', 'Task name', true),
-    el('textarea', { id: 'nWords', className: 'wide', rows: 4, placeholder: 'What you want, in your own words' }),
-    el('input', { id: 'nRepo', placeholder: 'Repo' }), el('select', { id: 'nPriority' }, ...['normal', 'high', 'low'].map((p) => el('option', { value: p, textContent: p }))),
-    el('div', { className: 'row' }, el('button', { className: 'go', type: 'submit', textContent: 'File ticket' }), el('button', { type: 'button', textContent: 'Cancel', onclick: () => $('dlg').close() })));
-  form.onsubmit = async (ev) => { ev.preventDefault();
-    try { const t = await api('POST', '/api/tickets', { version: $('nVersion').value, category: $('nCategory').value, feature: $('nFeature').value, name: $('nName').value, ownerWords: $('nWords').value, repo: $('nRepo').value, priority: $('nPriority').value, receivedFrom: me(), receivedVia: 'board' });
-      await load(); openTicket(t.key); } catch (e) { err.textContent = e.message; } };
-  $('dlgBody').replaceChildren(el('h3', { textContent: 'New ticket' }), el('div', { className: 'path', textContent: 'It lands in Inbox. The manager runs the repeat check and writes the prompt.' }), form, err);
-  showDlg();
+  const err = el('div', { className: 'err' });
+  const prompt = el('textarea', { id: 'nPrompt', className: 'wide promptbox', rows: 8, required: true, autofocus: true, ariaLabel: 'Prompt',
+    placeholder: 'What you want, in your own words. Only this is needed; the manager sorts the rest.' });
+  prompt.dataset.role = 'prompt';
+  const picks = [picker('repo', 'Repo'), picker('version', 'Version'), picker('category', 'Category'), picker('feature', 'Feature')];
+  const name = el('input', { placeholder: 'Short name (from the first line if empty)', ariaLabel: 'Task name', maxLength: 200 });
+  const choose = (aria, opts) => el('select', { ariaLabel: aria }, ...opts.map(([v, t]) => el('option', { value: v, textContent: t })));
+  const taskType = choose('Task type', [['', 'Not set: the manager picks'], ['feature', 'feature'], ['bug fix', 'bug fix'], ['chore', 'chore'], ['docs', 'docs']]);
+  const priority = choose('Priority', [['', 'Not set: the manager picks'], ['high', 'high'], ['normal', 'normal'], ['low', 'low']]);
+  const related = el('input', { placeholder: 'T-0012', ariaLabel: 'Related to', maxLength: 120 });
+  const field = (label, input) => el('label', { className: 'pick' }, el('span', { textContent: label }), input);
+  let open = false; try { open = localStorage.getItem(moreKey()) === 'open'; } catch {}
+  const more = el('details', { className: 'more wide', open },
+    el('summary', { textContent: 'More options' }),
+    el('div', { className: 'moregrid' }, field('Task name', name), ...picks.map((x) => x.el), field('Task type', taskType), field('Priority', priority), field('Related to', related)));
+  more.ontoggle = () => { try { localStorage.setItem(moreKey(), more.open ? 'open' : 'closed'); } catch {} };
+  const go = el('button', { className: 'go', type: 'submit', textContent: 'File ticket' });
+  const form = el('form', { className: 'new' }, prompt, more,
+    el('div', { className: 'row wide' }, go, el('button', { type: 'button', textContent: 'Cancel', onclick: () => $('dlg').close() }), el('span', { className: 'path', textContent: 'Ctrl or Cmd + Enter files it' })));
+  let sending = false; // one ticket per press, however fast the keys repeat
+  const submit = async () => {
+    if (sending) return; err.textContent = '';
+    if (!prompt.value.trim()) { err.textContent = 'Write the prompt first.'; return; }
+    const body = { ownerWords: prompt.value, receivedFrom: me(), receivedVia: 'board' };
+    for (const x of picks) if (x.value()) body[x.kind] = x.value();
+    if (name.value.trim()) body.name = name.value.trim();
+    if (priority.value) body.priority = priority.value;
+    const fields = {}; if (taskType.value) fields.taskType = taskType.value; if (related.value.trim()) fields.relatedTo = related.value.trim();
+    if (Object.keys(fields).length) body.fields = fields;
+    sending = true; go.disabled = true;
+    try { const t = await api('POST', '/api/tickets', body); await load(); openTicket(t.key); } catch (e) { err.textContent = e.message; }
+    finally { sending = false; go.disabled = false; }
+  };
+  form.onsubmit = (ev) => { ev.preventDefault(); return submit(); };
+  prompt.onkeydown = (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); return submit(); } };
+  $('dlgBody').replaceChildren(el('h3', { textContent: 'New ticket' }), el('div', { className: 'path', textContent: 'It lands in Inbox. The manager runs the repeat check, fills what you left empty (marked auto) and writes the brief.' }), form, err);
+  showDlg(); prompt.focus();
 }
 async function accountsPage(note) {
   activityOpen = false;

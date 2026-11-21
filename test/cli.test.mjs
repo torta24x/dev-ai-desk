@@ -42,3 +42,16 @@ test('desk claim with no paths prints its usage', async () => {
   const r = await desk(['claim', 'T-0001'], { DESK_URL: 'http://127.0.0.1:1', DESK_USER: 'manager' });
   assert.equal(r.status, 2); assert.match(r.err, /usage: desk claim T-n <path>/);
 });
+
+test('T-0033: desk autofill fills a prompt-only ticket and prints the refusal for an owner-set field', async (t) => {
+  const store = openStore(':memory:', CONFIG); store.createTicket({ ownerWords: 'Simpler form', repo: 'dev-desk' }, 'owner');
+  const server = createDeskServer(store);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const env = { DESK_URL: `http://127.0.0.1:${server.address().port}`, DESK_USER: 'manager' };
+  const ok = await desk(['autofill', 'T-0001', '{"version":"V","category":"C","feature":"F","priority":"high"}'], env);
+  assert.equal(ok.status, 0, ok.out + ok.err);
+  assert.deepEqual([JSON.parse(ok.out).feature, JSON.parse(ok.out).fields.auto.includes('priority')], ['F', true]);
+  const no = await desk(['autofill', 'T-0001', '{"repo":"qserver"}'], env);
+  assert.deepEqual([no.status, JSON.parse(no.out).error], [1, 'owner_set']);
+  assert.equal(store.get('T-0001').repo, 'dev-desk');
+});

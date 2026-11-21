@@ -9,7 +9,16 @@
     { key: 'feature', label: 'Feature', required: true }, { key: 'repo', label: 'Repo' }, { key: 'agent', label: 'Agent' },
     { key: 'model', label: 'Model' }, { key: 'branch', label: 'Branch' }, { key: 'finalBranch', label: 'Final branch', owner: true },
     { key: 'pr', label: 'Pull request', owner: true, link: true, inFields: true },
+    { key: 'taskType', label: 'Task type', inFields: true }, { key: 'relatedTo', label: 'Related to', inFields: true },
   ];
+  // The small auto badge on a field the manager filled, not the owner (fields.auto). It says "auto" in words and has a
+  // dashed outline, so it reads without colour. The owner changes the field as any other; the desk then drops the mark.
+  const isAuto = (t, key) => [].concat(t.fields?.auto ?? []).includes(key);
+  function autoBadge(document, t, key) {
+    if (!isAuto(t, key)) return '';
+    const b = document.createElement('span'); b.className = 'abadge'; b.textContent = 'auto'; b.title = 'Filled by the manager. Click the field to change it.';
+    b.dataset.field = key; return b;
+  }
   const HEAD = { name: { key: 'name', label: 'Title', required: true }, priority: { key: 'priority', label: 'Priority', required: true } };
   const valueOf = (t, f) => (f.inFields ? t.fields?.[f.key] : t[f.key]);
   const patchFor = (f, v) => (f.inFields ? { fields: { [f.key]: v } } : { [f.key]: v });
@@ -22,6 +31,9 @@
   const historyLine = (h) => (h.detail?.to ? `${h.detail.action ? h.detail.action + ': ' : ''}${LABEL[h.detail.from] ?? h.detail.from ?? ''} to ${LABEL[h.detail.to] ?? h.detail.to}`
     : `${h.action}${h.detail && Object.keys(h.detail).length ? ': ' + Object.keys(h.detail).join(', ') : ''}`);
 
+  // Where a ticket lives, one part per level; a level nobody has picked yet reads "not set".
+  const whereParts = (t) => [['category', t.category], ['feature', t.feature]].filter(([, x]) => x != null)
+    .map(([key, x]) => ({ key, text: x === '' ? `${key} not set` : String(x) })).filter((p) => p.text);
   // What a card says, in plain words: whose move is next, how old it is, and the blocker when there is one.
   function cardView(t, now = Date.now()) {
     const b = t.fields?.blocker; const hours = Math.max(0, Math.floor((now - Date.parse(t.createdAt)) / 3_600_000));
@@ -34,7 +46,7 @@
       : t.status === 'waiting_owner' ? 'Next: you'
       : ['building', 'review'].includes(t.status) ? `Next: ${t.agent || 'the builder'}` : 'Next: manager';
     return { key: t.key, title: t.name, status: LABEL[t.status] ?? t.status, next, model: t.model ?? '', blocker: b ? `Blocked: ${b.what || 'yes'}` : '',
-      eta: t.fields?.eta ? `ETA ${t.fields.eta}` : '', age, pause, where: [t.category, t.feature].filter(Boolean).join(' / ') };
+      eta: t.fields?.eta ? `ETA ${t.fields.eta}` : '', age, pause, where: whereParts(t).map((x) => x.text).join(' / ') };
   }
 
   // The quick look: enough to know a ticket without opening it.
@@ -110,11 +122,11 @@
     function editable(f, render_as = 'span') {
       const allowed = !f.owner || isOwner();
       const v = f.key in HEAD ? ticket[f.key] : valueOf(ticket, f);
-      const shown = v == null || v === '' ? el('span', { className: 'muted', textContent: allowed ? 'Add' : 'Not set' })
+      const shown = v == null || v === '' ? el('span', { className: 'muted', textContent: allowed && !f.required ? 'Add' : 'Not set' })
         : f.link && /^https?:\/\//.test(String(v)) ? el('a', { href: String(v), target: '_blank', rel: 'noopener', textContent: String(v) }) : String(v);
       const value = el(allowed ? 'button' : render_as, { className: 'value' + (allowed ? ' edit' : ''), dataset: { role: 'value' }, title: allowed ? 'Click to edit' : 'Only an owner records this' }, shown);
       const err = el('div', { className: 'err', dataset: { role: 'error' } });
-      const box = el('div', { className: 'fv', dataset: { field: f.key, editable: allowed ? 'yes' : 'no' } }, value, err);
+      const box = el('div', { className: 'fv', dataset: { field: f.key, editable: allowed ? 'yes' : 'no' } }, value, autoBadge(document, ticket, f.key), err);
       boxes.set(f.key, { box, err });
       if (allowed) value.onclick = (ev) => {
         if (ev?.target?.tagName === 'A') return; // a link opens, it does not edit
@@ -263,5 +275,5 @@
     };
     return api_;
   }
-  root.DeskPanel = { create, cardView, quickLook, moveMenu, pauseSheet, LABEL, FIELDS, ORDER };
+  root.DeskPanel = { create, cardView, quickLook, moveMenu, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
 })(globalThis);

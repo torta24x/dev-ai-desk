@@ -7,6 +7,8 @@
 //   desk set T-0001 '<json>'                change fields (prompt, agent, model, branch, fields: {...})
 //   desk move T-0001 <status> [T-original]  move a column; a repeat names its original
 //   desk claim T-0001 <path> [path ...]     claim the files this ticket will edit
+//   desk autofill T-0001 '<json>'           fill a prompt-only ticket's empty fields (version, category, feature,
+//                                           repo, name, priority, taskType), marked auto; owner-set fields are refused
 // DESK_USER says who you are (must be on the user list). DESK_URL defaults to http://127.0.0.1:4780.
 const BASE = process.env.DESK_URL ?? 'http://127.0.0.1:4780';
 const USER = process.env.DESK_USER ?? '';
@@ -31,8 +33,9 @@ switch (cmd) {
   case 'similar': await call('GET', '/api/similar?q=' + encodeURIComponent(a.join(' '))); break;
   case 'new': await call('POST', '/api/tickets', json(a[0])); break;
   case 'set': await call('PATCH', `/api/tickets/${a[0]}`, json(a[1])); break;
+  case 'autofill': await call('POST', `/api/tickets/${a[0]}/autofill`, json(a[1])); break;
   case 'move': await call('POST', `/api/tickets/${a[0]}/move`, { to: a[1], duplicateOf: a[2] }); break;
   case 'claim': if (a.length < 2) { console.error('usage: desk claim T-n <path> [path ...]'); process.exit(2); }
     await call('POST', `/api/tickets/${a[0]}/claim`, { paths: a.slice(1) }); break;
-  default: console.error('usage: desk board|show|similar|new|set|move|claim (see the top of src/cli.mjs)'); process.exit(2);
+  default: console.error('usage: desk board|show|similar|new|set|autofill|move|claim (see the top of src/cli.mjs)'); process.exit(2);
 }

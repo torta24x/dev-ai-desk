@@ -2,7 +2,7 @@
 // The state is the set of values turned off per section, so a repo or feature that appears later shows by default.
 (function (root) {
   const SECTIONS = [['repo', 'Repo'], ['category', 'Category'], ['feature', 'Feature'], ['version', 'Version'], ['status', 'Status'], ['priority', 'Priority']];
-  const NONE_LABEL = { repo: 'No repo', category: 'No category', feature: 'No feature', version: 'No version', status: 'No status', priority: 'No priority' };
+  const NONE_LABEL = { repo: 'Repo not set', category: 'Category not set', feature: 'Feature not set', version: 'Version not set', status: 'No status', priority: 'No priority' };
   const valueOf = (t, dim) => (t[dim] == null ? '' : String(t[dim]));
   const isOff = (off, dim, v) => (off[dim] ?? []).includes(v);
   const passes = (t, off, skip) => SECTIONS.every(([dim]) => dim === skip || !isOff(off, dim, valueOf(t, dim)));
@@ -46,20 +46,21 @@
   };
   // tickets: the ones shown (after the chips); everything: all tickets. A thread counts as done only when every
   // ticket of it, shown or filtered out, is done: a hidden open ticket keeps its thread open.
+  // A ticket whose feature is not set yet (filed with only a prompt, T-0033) is a thread of its own until it is sorted.
+  const keyOf = (t) => JSON.stringify(t.feature === '' ? ['', t.key] : [t.version ?? '', t.category ?? '', t.feature || 'No feature']);
   function threads(tickets, everything = tickets) {
     const byFeature = new Map();
     // A feature is its name under its version and category: the same name elsewhere is another thread.
     // Keyed by JSON of the three names, which may hold ' / ' themselves; the header shows them separately.
-    for (const t of tickets) { const id = JSON.stringify([t.version ?? '', t.category ?? '', t.feature || 'No feature']); if (!byFeature.has(id)) byFeature.set(id, []); byFeature.get(id).push(t); }
+    for (const t of tickets) { const id = keyOf(t); if (!byFeature.has(id)) byFeature.set(id, []); byFeature.get(id).push(t); }
     const blocks = [...byFeature].map(([id, list]) => {
       list = [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.key).localeCompare(String(a.key)));
       // A closed ticket's asks count as done (a repeat's live on its original), so a closed ticket never keeps a thread open.
       const rows = list.flatMap((t) => [ticketRow(t), ...[].concat(t.fields?.asks ?? []).filter((a) => a && typeof a === 'object' && !Array.isArray(a) && Number.isInteger(a.n) && typeof a.state === 'string').map((a) => ({ id: `${t.key}.${a.n}`, key: t.key, item: a.item, who: a.who,
         state: t.status === 'duplicate' || t.status === 'done' ? 'done' : a.state, note: a.note ?? '' }))]);
-      return { id, feature: list[0].feature || 'No feature', where: [list[0].version, list[0].category].filter(Boolean).join(' / '), ids: list.map((t) => t.key), words: list.map((t) => String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? '').filter(Boolean),
+      return { id, feature: list[0].feature || (list[0].feature === '' ? `Not sorted yet: ${list[0].key}` : 'No feature'), where: [list[0].version, list[0].category].filter(Boolean).join(' / '), ids: list.map((t) => t.key), words: list.map((t) => String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? '').filter(Boolean),
         rows, newest: list[0]?.createdAt ?? '', open: rows.some((r) => r.state !== 'done') };
     }).sort((a, b) => String(b.newest).localeCompare(String(a.newest)) || String(b.ids[0]).localeCompare(String(a.ids[0])));
-    const keyOf = (t) => JSON.stringify([t.version ?? '', t.category ?? '', t.feature || 'No feature']);
     const hidden = new Map(); for (const t of everything) if (!tickets.includes(t) && t.status !== 'done' && t.status !== 'duplicate') hidden.set(keyOf(t), (hidden.get(keyOf(t)) ?? 0) + 1);
     for (const b of blocks) if (hidden.has(b.id)) { const n = hidden.get(b.id); b.open = true; // say why the thread is still open
       b.rows.push({ id: '', key: '', item: `${n} open ticket${n === 1 ? '' : 's'} hidden by filters`, who: '', state: 'hidden', note: '' }); }

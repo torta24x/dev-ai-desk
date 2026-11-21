@@ -54,7 +54,8 @@ export const isPerson = (config, u) => config.users.includes(u) && !(config.agen
 const REASONS = { bad_move: 'Not a next step', no_repeat_check: 'Needs repeat check', no_prompt: 'Needs a prompt',
   not_assigned: 'Needs agent and branch', at_capacity: 'Builders at capacity', no_proof: 'Proof not recorded', owner_only: 'Owner only',
   no_original: 'Name the original', no_pause_file: 'Pause file not saved', claimed: 'Files held elsewhere', unknown_user: 'Unknown user',
-  not_found: 'No such ticket', bad_key: 'No such ticket', bad_value: 'Value not allowed', missing_level: 'Needs a level' };
+  not_found: 'No such ticket', bad_key: 'No such ticket', bad_value: 'Value not allowed', missing_level: 'Needs a level',
+  agent_only: 'Only the manager auto-fills', owner_set: 'Owner set, kept' };
 export class DeskError extends Error {
   constructor(code, message, reason) { super(message); this.code = code; this.reason = reason ?? REASONS[code] ?? 'Not allowed'; }
 }
@@ -121,6 +122,20 @@ function checkValues(input) {
 // Fields the desk itself keeps: asksRev counts asks writes, so an asks write names the version it started from.
 const PAUSE_KEYS = ['pauseFile', 'pauseRequested', 'lastPauseFile', 'pauseFiles', 'pauseCount', 'asksRev'];
 const isPauseKey = (k) => PAUSE_KEYS.includes(k);
+// Auto marks (T-0033): fields.auto names the fields the manager or the desk filled, not the owner; fields.autoPending
+// names those nobody has filled yet. Both are the desk's to keep. A plain edit of a field takes its marks off, and
+// desk autofill writes only a field still marked, or empty and never edited, so a value the owner set (or cleared,
+// or the manager recorded with desk set) is never overwritten.
+const AUTO_MARKS = ['auto', 'autoPending'];
+const AUTO_KEYS = ['version', 'category', 'feature', 'repo', 'name', 'priority', 'taskType'];
+const LEVELS = ['version', 'category', 'feature'];
+const AUTO_CHOICES = { priority: ['high', 'normal', 'low'], taskType: ['feature', 'bug fix', 'chore', 'docs'] }; // the board form's lists
+const AUTOFILL_IN = ['inbox', 'ready']; // once building, the ticket is the builder's and the owner's; autofill stops
+const NOT_SET = ''; // a version, category or feature nobody has picked yet: a level row with an empty name
+const deskKept = (k) => isPauseKey(k) || AUTO_MARKS.includes(k);
+// The ticket's name when only the owner's words are given: their first line that shows something, cut to 80 characters.
+const firstLine = (s) => [...unseen(String(s ?? '').split('\n').find((l) => !blank(l)) ?? '').trim()].slice(0, 80).join('').trimEnd(); // by character, never half an emoji
+const touchedAuto = (patch) => AUTO_KEYS.filter((k) => (k === 'taskType' ? plainObject(patch.fields) && k in patch.fields : k in patch));
 const now = () => new Date().toISOString();
 // Each write moves updatedAt forward, even within one millisecond, so it always orders the writes.
 const nextStamp = (prev) => { const t = now(); return t > String(prev ?? '') ? t : new Date(Date.parse(prev) + 1).toISOString(); };
@@ -176,8 +191,9 @@ export function openStore(file, config) {
     if (clash.length) fail('claimed', `already claimed: ${clash.join(', ')}`);
   };
 
-  function level(kind, name, parentId) {
-    const n = unseen(name).trim(); if (blank(n)) fail('missing_level', `${kind} is required`);
+  // given: the caller named this level, so it must show something; a level not named yet files under NOT_SET.
+  function level(kind, name, parentId, given = true) {
+    const n = given ? unseen(name).trim() : NOT_SET; if (given && blank(n)) fail('missing_level', `${kind} is required`);
     const row = db.prepare('SELECT id FROM levels WHERE kind=? AND name=? AND parent_id IS ?').get(kind, n, parentId ?? null);
     return row ? row.id : Number(db.prepare('INSERT INTO levels (kind, name, parent_id) VALUES (?,?,?)').run(kind, n, parentId ?? null).lastInsertRowid);
   }
@@ -295,6 +311,51 @@ export function openStore(file, config) {
     return { ...after, action };
   }
 
+  // One update, inside a transaction the caller holds. filled: the fields an autofill writes, marked auto.
+  function updateIn(key, patch, who, filled = null) {
+    const row = getRow(key); const sets = []; const vals = []; const changed = {};
+    for (const k of CORE) if (k in patch && k !== 'duplicateOf') { const v = k === 'name' ? patch[k].trim() : patch[k]; sets.push(`${col(k)}=?`); vals.push(v); changed[k] = v; }
+    // Version, category and feature are levels: a new name re-files the ticket, the chain below follows by name.
+    if (['version', 'category', 'feature'].some((k) => k in patch)) {
+      const t = shape(row); const pick = (k) => (k in patch ? patch[k] : t[k]); const named = (k) => k in patch || t[k] !== NOT_SET; // a level not set yet stays not set
+      const v = level('version', pick('version'), null, named('version')), c = level('category', pick('category'), v, named('category')), f = level('feature', pick('feature'), c, named('feature'));
+      sets.push('version_id=?', 'category_id=?', 'feature_id=?'); vals.push(v, c, f);
+      for (const k of ['version', 'category', 'feature']) if (k in patch) changed[k] = unseen(patch[k]).trim();
+    }
+    const before = JSON.parse(row.fields); let merged = null;
+    if (patch.fields) {
+      // The asks list is written whole, so a write names the asks version it started from (fields.asksRev, 0 at first).
+      const asksRev = JSON.parse(row.fields).asksRev ?? 0; const asksWrite = 'asks' in patch.fields;
+      if (asksWrite) {
+        if (!Number.isInteger(patch.asksBase)) fail('bad_value', 'an asks write needs asksBase: the ticket\'s fields.asksRev, or 0 when it has none', 'Asks need asksBase');
+        if (patch.asksBase !== asksRev) fail('stale_asks', `${keyOf(row.id)}'s asks changed since you loaded them; reload and make the change again`, 'Asks changed, reload');
+        if (patch.fields.asks !== null) checkAsks(patch.fields.asks, JSON.parse(row.fields).asks ?? []);
+      }
+      merged = { ...before }; const incoming = pauseFields(row, patch.fields, who);
+      for (const [k, v] of Object.entries(incoming)) { if (v === null) delete merged[k]; else merged[k] = v; }
+      if (asksWrite) merged.asksRev = asksRev + 1;
+      if (SHOWN.includes(row.status)) { // the owner is looking at this proof: it cannot be taken off or blanked
+        const lost = PROOF.filter((k) => present(before[k]) && !present(merged[k])); // older tickets may lack some
+        if (lost.length) fail('no_proof', `${keyOf(row.id)} is ${row.status}; ${lost.map((k) => 'fields.' + k).join(', ')} cannot be removed or blanked`);
+      }
+      changed.fields = Object.keys(patch.fields);
+    }
+    // Auto marks: an autofill marks what it wrote; any plain edit (the owner's, or the manager recording the owner's
+    // word with desk set) takes both marks off the fields it touched, and autofill leaves them from then on.
+    const touched = filled ?? touchedAuto(patch);
+    if (touched.length) {
+      merged ??= { ...before }; const drop = (list) => (list ?? []).filter((k) => !touched.includes(k));
+      const auto = filled ? [...new Set([...(merged.auto ?? []), ...filled])] : drop(merged.auto); const pending = drop(merged.autoPending);
+      if (auto.length) merged.auto = auto; else delete merged.auto;
+      if (pending.length) merged.autoPending = pending; else delete merged.autoPending;
+    }
+    if (merged) { sets.push('fields=?'); vals.push(JSON.stringify(merged)); }
+    if (!sets.length) return shape(row);
+    db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at=? WHERE id=?`).run(...vals, nextStamp(row.updated_at), row.id);
+    log(row.id, who, filled ? 'autofilled' : 'updated', changed);
+    return shape(getRow(key));
+  }
+
   return {
     config,
     close: () => db.close(),
@@ -303,16 +364,29 @@ export function openStore(file, config) {
       known(who);
       if (!plainObject(input)) checkValues(input); // refuses it
       input = { ...input, priority: input.priority ?? undefined }; // no priority given: normal
-      checkValues({ ...input, name: input.name ?? '' }); ownerFields(who, { fields: input.fields });
+      // Only the owner's words (or a prompt) are needed: the name comes from their first line, marked auto, and
+      // every level, repo or priority not given waits for the manager's autofill (autoPending). Empty fields are
+      // autofill's to write either way; autoPending only says which ones nobody has filled yet.
+      const auto = []; const autoPending = [];
+      if (input.name == null) {
+        const named = firstLine(input.ownerWords) || firstLine(input.prompt);
+        if (!named) fail('bad_value', 'a ticket needs the owner words, a prompt or a name', 'Needs a prompt');
+        input.name = named; auto.push('name');
+      }
+      for (const k of [...LEVELS, 'repo', 'priority']) if (input[k] == null) autoPending.push(k);
+      checkValues(input); ownerFields(who, { fields: input.fields });
       if (plainObject(input.fields) && input.fields.asks != null) checkAsks(input.fields.asks);
+      const fields = Object.fromEntries(Object.entries(input.fields ?? {}).filter(([k]) => !deskKept(k))); // a new ticket starts with no pause and no marks it did not earn
+      if (auto.length) fields.auto = auto; if (autoPending.length) fields.autoPending = autoPending;
       return tx(() => {
-        const v = level('version', input.version), c = level('category', input.category, v), f = level('feature', input.feature, c);
+        const v = level('version', input.version, null, input.version != null), c = level('category', input.category, v, input.category != null),
+          f = level('feature', input.feature, c, input.feature != null);
         const at = now();
         const id = Number(db.prepare(`INSERT INTO tickets (version_id, category_id, feature_id, name, priority, repo,
             owner_words, prompt, acceptance, received_from, received_via, fields, created_by, created_at, updated_at)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(v, c, f, input.name.trim(), input.priority ?? 'normal',
           input.repo ?? null, input.ownerWords ?? null, input.prompt ?? null, input.acceptance ?? null,
-          input.receivedFrom ?? who, input.receivedVia ?? null, JSON.stringify(Object.fromEntries(Object.entries(input.fields ?? {}).filter(([k]) => !isPauseKey(k)))), who, at, at).lastInsertRowid); // a new ticket starts with no pause
+          input.receivedFrom ?? who, input.receivedVia ?? null, JSON.stringify(fields), who, at, at).lastInsertRowid);
         log(id, who, 'created', { name: input.name });
         return shape(getRow(keyOf(id)));
       });
@@ -334,38 +408,33 @@ export function openStore(file, config) {
     // Core columns and free-form fields (blocker, pr, commits, screenshots, snippet, artifact, tokens, retries ...).
     update(key, patch, who) {
       known(who); checkValues(patch); ownerFields(who, patch);
+      if (plainObject(patch.fields) && Object.keys(patch.fields).some((k) => AUTO_MARKS.includes(k))) fail('bad_value', 'fields.auto and fields.autoPending are set by the desk', 'Set by the desk');
+      return tx(() => updateIn(key, patch, who));
+    },
+
+    // The manager's fill of a prompt-only ticket (desk autofill). All or nothing: a field the owner set is refused,
+    // never overwritten; an empty field or one still marked is written and marked auto.
+    autofill(key, values, who) {
+      known(who);
+      if (!(config.agents ?? []).includes(who)) fail('agent_only', `only the manager fills fields as auto, not ${who}; a person edits them`);
+      if (!plainObject(values) || !Object.keys(values).length || Object.keys(values).some((k) => !AUTO_KEYS.includes(k)))
+        fail('bad_value', `autofill takes some of ${AUTO_KEYS.join(', ')}`);
+      for (const [k, v] of Object.entries(values)) {
+        if (typeof v !== 'string' || blank(v)) fail(LEVELS.includes(k) ? 'missing_level' : 'bad_value', `${k} must be some text`);
+        if (AUTO_CHOICES[k] && !AUTO_CHOICES[k].includes(v)) fail('bad_value', `${k} is one of ${AUTO_CHOICES[k].join(', ')}`);
+      }
+      const { taskType, ...core } = values; const patch = { ...core, ...(taskType !== undefined ? { fields: { taskType } } : {}) };
+      checkValues(patch);
       return tx(() => {
-        const row = getRow(key); const sets = []; const vals = []; const changed = {};
-        for (const k of CORE) if (k in patch && k !== 'duplicateOf') { const v = k === 'name' ? patch[k].trim() : patch[k]; sets.push(`${col(k)}=?`); vals.push(v); changed[k] = v; }
-        // Version, category and feature are levels: a new name re-files the ticket, the chain below follows by name.
-        if (['version', 'category', 'feature'].some((k) => k in patch)) {
-          const t = shape(row); const pick = (k) => (k in patch ? patch[k] : t[k]);
-          const v = level('version', pick('version')), c = level('category', pick('category'), v), f = level('feature', pick('feature'), c);
-          sets.push('version_id=?', 'category_id=?', 'feature_id=?'); vals.push(v, c, f);
-          for (const k of ['version', 'category', 'feature']) if (k in patch) changed[k] = unseen(patch[k]).trim();
-        }
-        if (patch.fields) {
-          // The asks list is written whole, so a write must start from the ticket as it is now (its updatedAt).
-          // The asks list is written whole, so a write names the asks version it started from (fields.asksRev, 0 at first).
-          const asksRev = JSON.parse(row.fields).asksRev ?? 0; const asksWrite = 'asks' in patch.fields;
-          if (asksWrite) {
-            if (!Number.isInteger(patch.asksBase)) fail('bad_value', 'an asks write needs asksBase: the ticket\'s fields.asksRev, or 0 when it has none', 'Asks need asksBase');
-            if (patch.asksBase !== asksRev) fail('stale_asks', `${keyOf(row.id)}'s asks changed since you loaded them; reload and make the change again`, 'Asks changed, reload');
-            if (patch.fields.asks !== null) checkAsks(patch.fields.asks, JSON.parse(row.fields).asks ?? []);
-          }
-          const merged = { ...JSON.parse(row.fields) }; const incoming = pauseFields(row, patch.fields, who);
-          for (const [k, v] of Object.entries(incoming)) { if (v === null) delete merged[k]; else merged[k] = v; }
-          if (asksWrite) merged.asksRev = asksRev + 1;
-          if (SHOWN.includes(row.status)) { // the owner is looking at this proof: it cannot be taken off or blanked
-            const before = JSON.parse(row.fields); const lost = PROOF.filter((k) => present(before[k]) && !present(merged[k])); // older tickets may lack some
-            if (lost.length) fail('no_proof', `${keyOf(row.id)} is ${row.status}; ${lost.map((k) => 'fields.' + k).join(', ')} cannot be removed or blanked`);
-          }
-          sets.push('fields=?'); vals.push(JSON.stringify(merged)); changed.fields = Object.keys(patch.fields);
-        }
-        if (!sets.length) return shape(row);
-        db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at=? WHERE id=?`).run(...vals, nextStamp(row.updated_at), row.id);
-        log(row.id, who, 'updated', changed);
-        return shape(getRow(key));
+        const row = getRow(key); const t = shape(row); const marked = [...(t.fields.auto ?? []), ...(t.fields.autoPending ?? [])]; // pending: nobody has written it yet
+        if (!AUTOFILL_IN.includes(t.status)) fail('bad_value', `${t.key} is ${t.status}; autofill is for Inbox and Ready only`, 'Only before building');
+        // Empty and never written by an edit: a field someone cleared on purpose stays cleared.
+        const edited = new Set(db.prepare("SELECT detail FROM history WHERE ticket_id=? AND action='updated'").all(row.id)
+          .flatMap((h) => { const d = JSON.parse(h.detail); return [...Object.keys(d), ...(Array.isArray(d.fields) ? d.fields : [])]; }));
+        const empty = (k) => !edited.has(k) && (LEVELS.includes(k) ? t[k] === NOT_SET : k === 'taskType' ? t.fields.taskType == null : k === 'repo' ? t.repo == null || blank(t.repo) : false);
+        const kept = Object.keys(values).filter((k) => !empty(k) && !marked.includes(k));
+        if (kept.length) fail('owner_set', `${t.key}: ${kept.join(', ')} ${kept.length === 1 ? 'was' : 'were'} set by the owner or the manager; autofill leaves ${kept.length === 1 ? 'it' : 'them'}: send the rest again without ${kept.length === 1 ? 'it' : 'them'}`);
+        return updateIn(key, patch, who, Object.keys(values));
       });
     },
 

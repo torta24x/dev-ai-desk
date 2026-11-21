@@ -325,3 +325,110 @@ test('round 11: line and paragraph separators are not one plain line either', ()
   for (const item of ['line1\u2028line2', 'para1\u2029para2', 'next\u0085line'])
     assert.throws(() => s.update(t.key, { fields: { asks: [{ n: 1, item, who: 'agent', state: 'next', note: '' }] }, asksBase: 0 }, 'manager'), code('bad_value'), JSON.stringify(item));
 });
+
+// T-0033: a ticket needs only the owner's words; the manager fills the rest with desk autofill, marked auto.
+const AGENTS = { ...CONFIG, agents: ['manager'] };
+test('T-0033: a ticket filed with only the prompt is accepted, named from its first line, the rest not set yet', () => {
+  const s = openStore(':memory:', AGENTS);
+  const long = 'Make the new ticket form simpler and put the prompt first, everything else optional, sorted by the agent';
+  const t = s.createTicket({ ownerWords: `\n  ${long}\nsecond line` }, 'owner');
+  assert.equal(t.status, 'inbox');
+  assert.equal(t.name, long.slice(0, 80).trimEnd());
+  assert.deepEqual([t.version, t.category, t.feature, t.repo, t.priority], ['', '', '', null, 'normal']);
+  assert.deepEqual(t.fields.auto, ['name']);
+  assert.deepEqual(t.fields.autoPending, ['version', 'category', 'feature', 'repo', 'priority']);
+  assert.equal(s.createTicket({ prompt: 'Only a prompt' }, 'owner').name, 'Only a prompt');
+  assert.throws(() => s.createTicket({}, 'owner'), code('bad_value'));             // nothing at all is still refused
+  assert.throws(() => s.createTicket({ ownerWords: '​' }, 'owner'), code('bad_value'));
+  assert.throws(() => s.createTicket({ ownerWords: 'x', feature: '  ' }, 'owner'), code('missing_level')); // a level given must show something
+  const full = s.createTicket(ask({ priority: 'normal' }), 'manager');                  // a ticket filed with every field has no auto marks
+  assert.equal(full.fields.auto, undefined); assert.equal(full.fields.autoPending, undefined);
+});
+
+test('T-0033: autofill fills empty and auto fields, marks them auto, and refuses a field the owner set', () => {
+  const s = openStore(':memory:', AGENTS);
+  const t = s.createTicket({ ownerWords: 'Board form simpler', repo: 'dev-desk' }, 'owner');      // the owner named the repo
+  const fill = { version: 'Dev setup 2026-11', category: 'Dev Desk', feature: 'Dev Desk board', name: 'Simpler new ticket form', priority: 'high', taskType: 'feature' };
+  const done = s.autofill(t.key, fill, 'manager');
+  assert.deepEqual([done.version, done.category, done.feature, done.name, done.priority, done.fields.taskType, done.repo],
+    ['Dev setup 2026-11', 'Dev Desk', 'Dev Desk board', 'Simpler new ticket form', 'high', 'feature', 'dev-desk']);
+  assert.deepEqual([...done.fields.auto].sort(), ['category', 'feature', 'name', 'priority', 'taskType', 'version']);
+  assert.equal(done.fields.autoPending, undefined);
+  assert.throws(() => s.autofill(t.key, { repo: 'qserver' }, 'manager'), (e) => e.code === 'owner_set' && /repo/.test(e.message));
+  assert.equal(s.get(t.key).repo, 'dev-desk');
+  assert.equal(s.autofill(t.key, { feature: 'Board form' }, 'manager').feature, 'Board form');   // still auto: the manager may change its pick
+  assert.equal(s.get(t.key).history.at(-1).action, 'autofilled');
+  // Only the manager auto-fills; a person edits, and the marks are the desk's own.
+  assert.throws(() => s.autofill(t.key, { feature: 'x' }, 'owner'), code('agent_only'));
+  for (const bad of [{ fields: { auto: [] } }, { fields: { autoPending: ['repo'] } }]) assert.throws(() => s.update(t.key, bad, 'owner'), code('bad_value'), JSON.stringify(bad));
+  for (const bad of [{ owner: 'x' }, { fields: { taskType: 'x' } }, { feature: '  ' }, { repo: 7 }, []]) assert.throws(() => s.autofill(t.key, bad, 'manager'), (e) => ['bad_value', 'missing_level'].includes(e.code), JSON.stringify(bad));
+  assert.equal(s.createTicket({ ownerWords: 'x', fields: { auto: ['repo'] } }, 'owner').fields.auto.includes('repo'), false);
+});
+
+test('T-0033: a person\'s edit of an auto field takes the mark off, so a later autofill leaves it', () => {
+  const s = openStore(':memory:', AGENTS);
+  const t = s.createTicket({ ownerWords: 'Simpler form' }, 'owner');
+  s.autofill(t.key, { version: 'V', category: 'C', feature: 'F', repo: 'qserver' }, 'manager');
+  const edited = s.update(t.key, { repo: 'dev-desk', feature: 'Board' }, 'owner');
+  assert.deepEqual([...edited.fields.auto].sort(), ['category', 'name', 'version']);
+  assert.throws(() => s.autofill(t.key, { repo: 'qserver' }, 'manager'), code('owner_set'));
+  assert.throws(() => s.autofill(t.key, { feature: 'F' }, 'manager'), code('owner_set'));
+  assert.deepEqual([s.get(t.key).repo, s.get(t.key).feature], ['dev-desk', 'Board']);
+  s.update(t.key, { fields: { taskType: 'bug' } }, 'owner');
+  assert.throws(() => s.autofill(t.key, { taskType: 'feature' }, 'manager'), code('owner_set'));
+  const byAgent = s.update(t.key, { version: 'V2' }, 'manager');                           // a plain edit, even the manager's, is not auto
+  assert.equal(byAgent.fields.auto.includes('version'), false);
+  const only = s.update(t.key, { category: 'Other' }, 'owner');                              // re-filing under a level never refused for a not-set one
+  assert.equal(only.category, 'Other');
+  const pending = s.createTicket({ ownerWords: 'Not set yet' }, 'owner');
+  assert.equal(s.update(pending.key, { feature: 'Only feature' }, 'owner').feature, 'Only feature'); // version and category stay not set
+  assert.deepEqual(s.get(pending.key).fields.autoPending, ['version', 'category', 'repo', 'priority']);
+});
+
+test('T-0033: a repo the manager records with desk set (the prompt named it) is not marked auto, and autofill leaves it', () => {
+  const s = openStore(':memory:', AGENTS);
+  const t = s.createTicket({ ownerWords: 'Fix the stock report in AC_ERP' }, 'owner');
+  const set = s.update(t.key, { repo: 'AC_ERP' }, 'manager');
+  assert.equal(set.fields.autoPending.includes('repo'), false);
+  assert.throws(() => s.autofill(t.key, { repo: 'qserver' }, 'manager'), code('owner_set'));
+  assert.equal(s.get(t.key).repo, 'AC_ERP');
+});
+
+test('T-0033 adversarial: a stale autofill after the owner\'s edit, and a double autofill, never overwrite the owner', async () => {
+  const s = openStore(':memory:', AGENTS);
+  const t = s.createTicket({ ownerWords: 'Simpler form' }, 'owner');
+  const seen = s.get(t.key);                                            // the manager reads: repo empty, so it plans to fill it
+  assert.equal(seen.repo, null);
+  s.update(t.key, { repo: 'dev-desk' }, 'owner');                     // the owner sets it meanwhile
+  assert.throws(() => s.autofill(t.key, { repo: 'qserver', feature: 'F' }, 'manager'), code('owner_set')); // checked at write time, all or nothing
+  assert.deepEqual([s.get(t.key).repo, s.get(t.key).feature], ['dev-desk', '']);
+  // Two autofills sent at once: both write only auto fields, the owner's repo stays.
+  const both = await Promise.allSettled([1, 2].map((n) => Promise.resolve().then(() => s.autofill(t.key, { feature: `F${n}` }, 'manager'))));
+  assert.deepEqual(both.map((r) => r.status), ['fulfilled', 'fulfilled']);
+  assert.deepEqual([s.get(t.key).repo, s.get(t.key).feature], ['dev-desk', 'F2']);
+  // A person's same-value edit still counts as theirs: the manager can no longer change it.
+  s.update(t.key, { feature: 'F2' }, 'owner');
+  assert.throws(() => s.autofill(t.key, { feature: 'F3' }, 'manager'), code('owner_set'));
+});
+
+test('T-0033 review: priority left unset is autofillable; autofill works only in Inbox or Ready, with known values', () => {
+  const s = openStore(':memory:', AGENTS);
+  const t = s.createTicket({ ownerWords: 'Named and filed', name: 'Named', version: 'V', category: 'C', feature: 'F' }, 'owner');
+  assert.equal(s.autofill(t.key, { priority: 'high' }, 'manager').priority, 'high');
+  for (const bad of [{ priority: 'High' }, { priority: 'urgent' }, { taskType: 'anything' }]) assert.throws(() => s.autofill(t.key, bad, 'manager'), code('bad_value'), JSON.stringify(bad));
+  assert.equal(s.autofill(t.key, { taskType: 'bug fix' }, 'manager').fields.taskType, 'bug fix');
+  const b = building(s, { name: 'B', ownerWords: 'x' }); s.move(b.key, 'review', 'builder-1');
+  assert.throws(() => s.autofill(b.key, { taskType: 'chore' }, 'manager'), code('bad_value'));
+});
+
+test('T-0033 review: a field the owner cleared stays cleared, and any plain edit (manager desk set too) takes the auto mark off', () => {
+  const s = openStore(':memory:', AGENTS);
+  const t = s.createTicket({ ownerWords: 'Clear me' }, 'owner');
+  s.autofill(t.key, { repo: 'qserver', taskType: 'feature', feature: 'F' }, 'manager');
+  s.update(t.key, { repo: null, fields: { taskType: null } }, 'owner');                  // the owner means: none
+  assert.throws(() => s.autofill(t.key, { repo: 'qserver' }, 'manager'), code('owner_set'));
+  assert.throws(() => s.autofill(t.key, { taskType: 'feature' }, 'manager'), code('owner_set'));
+  const set = s.update(t.key, { feature: 'Named in the prompt' }, 'manager');
+  assert.equal(set.fields.auto.includes('feature'), false);
+  assert.equal(s.createTicket({ ownerWords: 'a' + '\u{1F600}'.repeat(50) }, 'owner').name, 'a' + '\u{1F600}'.repeat(50)); // cut by characters, never half an emoji
+});

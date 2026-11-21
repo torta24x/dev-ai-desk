@@ -116,3 +116,19 @@ tr.trow{cursor:pointer} tr.trow:hover td{background:var(--bg)} tr.trow.s-done td
 .state.s-doing{border-color:var(--mac);color:var(--mac)} .state.s-stuck{border-color:var(--warn);color:var(--warn)} .state.s-done{border-color:var(--qs);color:var(--qs)}
 .donelist{font-size:calc(12.5px + var(--fs-bump));color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
 table.asks input.inline,table.asks select{font-size:calc(12.5px + var(--fs-bump));padding:2px 4px}
+
+/* New ticket (T-0033): one big prompt first; everything else folded under More options. */
+form.new .promptbox{min-height:10em;resize:vertical;font-size:calc(15px + var(--fs-bump));line-height:1.5}
+details.more{border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+details.more summary{cursor:pointer;color:var(--muted);font-weight:600;padding:2px 0}
+details.more[open] summary{margin-bottom:8px}
+.moregrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px}
+@media (max-width:640px){.moregrid{grid-template-columns:1fr}}
+label.pick{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:calc(12px + var(--fs-bump));color:var(--muted)}
+label.pick select,label.pick input{width:100%;color:var(--ink)}
+label.pick input[hidden]{display:none}
+/* The auto badge: the word "auto" in a dashed outline, so it reads without colour. */
+.abadge{display:inline-block;margin-left:5px;padding:0 5px;border:1px dashed var(--mac);border-radius:3px;color:var(--mac);
+  font:calc(10px + var(--fs-bump)) var(--m);font-weight:400;font-style:normal;letter-spacing:.02em;vertical-align:middle;text-transform:none}
+.fv{display:flex;align-items:center;flex-wrap:wrap} .fv .value{flex:0 1 auto;width:auto;min-width:4em} .fv .err{flex-basis:100%}
+.chip .abadge{margin-left:3px;padding:0 3px}

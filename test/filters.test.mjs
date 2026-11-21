@@ -17,7 +17,7 @@ test('every section lists its values with counts, and nothing is filtered at fir
   const f = F.facets(tickets, {});
   assert.deepEqual(plain(f.map((s) => s.label)), ['Repo', 'Category', 'Feature', 'Version', 'Status', 'Priority']);
   assert.deepEqual(plain(f[0].chips.map((c) => [c.value, c.count, c.on])), [['AC_ERP', 1, true], ['dev-desk', 2, true], ['', 1, true]]);
-  assert.equal(f[0].chips[2].label, 'No repo');
+  assert.equal(f[0].chips[2].label, 'Repo not set');
   assert.equal(F.visible(tickets, {}).length, 4);
 });
 
@@ -110,4 +110,12 @@ test('round 11 review: rows that are not asks are skipped, and a thread kept ope
   const all = [TK('T-0001', { status: 'done', repo: 'a' }), TK('T-0002', { status: 'building', repo: 'b' })];
   const view = plain(F.threads(all.filter((t) => t.repo === 'a'), all));
   assert.match(view.open[0].rows.at(-1).item, /1 open ticket hidden by filters/);
+});
+
+test('T-0033 review: prompt-only tickets with no feature yet are each their own thread, not one shared one', () => {
+  const box = {}; vm.runInNewContext(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'filters.js'), 'utf8'), box);
+  const t = (key, name) => ({ key, name, version: '', category: '', feature: '', status: 'inbox', ownerWords: name, fields: {}, createdAt: '2026-11-21T00:00:0' + key.at(-1) + 'Z' });
+  const th = box.DeskFilters.threads([t('T-0001', 'Fix stock report'), t('T-0002', 'Simpler form')]);
+  assert.equal(th.open.length, 2);
+  assert.match(th.open[0].feature, /not sorted yet/i);
 });

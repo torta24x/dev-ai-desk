@@ -144,7 +144,7 @@ test('round 9: lastPauseFile is the desk\'s, pauseRequested records the caller, 
   assert.throws(() => s.update(t.key, { fields: { lastPauseFile: pf(t.key, 'old') } }, 'owner'), (e) => e.code === 'bad_value' && e.reason === 'Set by the desk');
   const asked = s.update(t.key, { fields: { pauseRequested: { by: 'owner-of-everything', at: '1999-01-01' } } }, 'manager').fields.pauseRequested;
   assert.equal(asked.by, 'manager'); assert.notEqual(asked.at, '1999-01-01');
-  const made = s.createTicket(ask({ fields: { pauseRequested: { by: 'x' }, pauseFile: 'data/pause/T-0099-1.md', lastPauseFile: 'a', pauseNote: 'b', keep: 1 } }), 'manager');
+  const made = s.createTicket(ask({ repo: 'r', priority: 'normal', fields: { pauseRequested: { by: 'x' }, pauseFile: 'data/pause/T-0099-1.md', lastPauseFile: 'a', pauseNote: 'b', keep: 1 } }), 'manager');
   assert.deepEqual(made.fields, { keep: 1, pauseNote: 'b' }); // only the desk's own pause fields are dropped
 });
 
