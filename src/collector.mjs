@@ -22,7 +22,7 @@ const clean = (s, n) => cut(redact(cut(s, n + 256)), n);
 const SECRET = [
   /\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+)/g,
   /\b(bearer)\s+[A-Za-z0-9._~+/=-]{12,}/gi,
-  /\b(password|passwd|passcode|secret|token|api[_-]?key)(\s*[:=]\s*)\S+/gi,
+  /\b([A-Za-z_]{0,40}?(?:password|passwd|passcode|secret|token|api[_-]?key))(["']?\s*[:=]\s*["']?)[^\s"']+/gi, // also accessToken=, "refreshToken": "..."
   /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}/g, // bounded, so a long run of letters is scanned in linear time
 ];
 export function redact(s) {

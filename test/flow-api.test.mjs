@@ -213,3 +213,12 @@ test('review: usage per source names the folder by its last two parts, so same-n
   const u = flowRoute({ db, config: {} }, '/api/flow/usage', new URLSearchParams());
   assert.deepEqual(Object.keys(u.bySource), ['code/desk']);
 });
+
+test('adversarial: credential fields named inside a word or written as JSON are masked too', async () => {
+  const { redact } = await import('../src/collector.mjs');
+  const q = 'Q'.repeat(30);
+  assert.equal(redact(`accessToken=${q} next`), 'accessToken=[secret] next');
+  assert.equal(redact(`{"refreshToken": "${q}", "x": 1}`), '{"refreshToken": "[secret]", "x": 1}');
+  assert.equal(redact(`DESK_PASSCODE: ${q}`), 'DESK_PASSCODE: [secret]');
+  assert.equal(redact('the token budget is fine'), 'the token budget is fine');
+});
