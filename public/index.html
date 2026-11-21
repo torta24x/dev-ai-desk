@@ -34,9 +34,12 @@ dialog::backdrop{background:rgba(10,14,20,.5)} .dlg{padding:16px;display:flex;fl
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--line);margin-right:6px} .dot.on{background:var(--qs)}
 table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-bump))} table.act td,table.act th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left} table.act th{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted)}
 .err{color:var(--warn);font-size:calc(12.5px + var(--fs-bump));min-height:1.2em} a{color:var(--qs)} img.shot{max-width:100%;border:1px solid var(--line);border-radius:4px}
+#cards{--dual-height:calc(100vh - 64px)} #cards:empty{display:none}
 @media (max-width:640px){form.new{grid-template-columns:1fr} dl{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="/board.css">
+<link rel="stylesheet" href="/dual.css">
+<link rel="stylesheet" href="/flow.css">
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
@@ -47,13 +50,14 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
   <label>I am <select id="me"></select></label>
   <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
   <span class="spacer"></span><span class="count" id="count"></span>
-  <button id="actBtn">Activity</button>
+  <button id="actBtn" title="Open threads and the sessions on this machine">Threads</button>
   <button id="accBtn">Accounts</button>
   <button class="go" id="newBtn">New ticket</button>
   <button id="outBtn" hidden>Sign out</button>
 </header>
+<div id="cards"></div>
 <section class="filters" id="filters" aria-label="Filters"></section>
-<main><div class="board" id="board"></div></main>
+<main id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 <script>
 // All ticket text is placed with textContent, never as markup.
@@ -62,6 +66,7 @@ const LABEL = Object.fromEntries(COLS); LABEL.duplicate = 'Repeat';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); for (const k of kids) n.append(k); return n; };
 let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
+let boardIn = null; const boardReady = new Promise((r) => { boardIn = r; }); // the first board in: cards.js can take the page
 const me = () => $('me').value;
 const api = async (method, path, body) => {
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
@@ -148,7 +153,7 @@ async function load() {
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
-  render();
+  render(); boardIn();
 }
 // The side panel on the left; the board stays in view behind it.
 const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),
@@ -375,6 +380,18 @@ async function refreshActivity() {
 setInterval(refreshActivity, 30000);
 $('filtBtn').onclick = () => { const hide = !$('filters').hidden; $('filters').hidden = hide; $('filtBtn').setAttribute('aria-expanded', String(!hide)); };
 load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
+// What cards.js needs of the board: its parts to move into the Board card, its tickets for the mini view, and whether
+// a panel, quick look or dialog of its own is open (then the bracket keys leave the cards alone).
+globalThis.DeskBoard = { ready: boardReady, get: (path) => api('GET', path),
+  card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
+    busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')] } };
+</script>
+<script type="module">
+// Two cards in one window: Board and Activity (T-0034), the Activity card being the live Flow view (T-0007).
+import { wireCards } from '/cards.js';
+const B = globalThis.DeskBoard;
+let storage = null; try { storage = localStorage; } catch {}
+B.ready.then(() => wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }));
 </script>
 </body>
 </html>

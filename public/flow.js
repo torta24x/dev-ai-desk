@@ -1,0 +1,229 @@
+// The Flow card's helpers: pure functions (layout, colours, chips and filters, camera, summary) and the SVG drawing.
+// The graph comes from GET /api/flow; colours arrive as words (orange, green, blue) and become page classes here only.
+export const SVG = 'http://www.w3.org/2000/svg';
+
+// ---- colours and labels ----
+const CLASS = { orange: 'm-fable', green: 'm-opus' };
+export const colourClass = (c) => CLASS[c] ?? 'm-other';
+export function modelLabel(model) {
+  if (!model) return 'unknown';
+  const m = /(fable|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2})(?!\d))?/i.exec(model);
+  if (!m) return String(model).replace(/^claude-/, '');
+  return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}${m[3] ? '.' + m[3] : ''}`;
+}
+export const fmtTokens = (n) => { n = Number(n) || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); };
+export const fmtMem = (kb) => (kb ? (kb >= 1024 * 1024 ? (kb / 1024 / 1024).toFixed(1) + ' GB' : Math.round(kb / 1024) + ' MB') : 'not read');
+export function ago(ms, now = Date.now()) {
+  if (ms == null) return '';
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
+}
+export function took(ms) {
+  if (ms == null) return '';
+  const m = Math.round(ms / 60000);
+  return m < 1 ? `${Math.max(1, Math.round(ms / 1000))} s` : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+const repoOf = (cwd) => (cwd ? String(cwd).split('/').filter(Boolean).pop() : '');
+
+// ---- lists: agents (Active, Ended, All) and done tasks (by ticket and by model) ----
+export const filterAgents = (agents, state) => (state === 'all' ? agents : agents.filter((a) => a.state === state));
+export function agentChips(agents) {
+  const n = (s) => filterAgents(agents, s).length;
+  return [['active', 'Active'], ['ended', 'Ended'], ['all', 'All']].map(([value, label]) => ({ value, label, count: n(value) }));
+}
+export function taskChips(tasks) {
+  const tickets = new Map(); let none = 0; const models = new Map();
+  for (const t of tasks) {
+    if (t.ticket) tickets.set(t.ticket, (tickets.get(t.ticket) ?? 0) + 1); else none++;
+    const m = modelLabel(t.model); const had = models.get(m); models.set(m, { count: (had?.count ?? 0) + 1, colour: had?.colour ?? t.colour ?? null });
+  }
+  return {
+    tickets: [{ value: null, label: 'All', count: tasks.length },
+      ...[...tickets].sort(([a], [b]) => a.localeCompare(b)).map(([value, count]) => ({ value, label: value, count })),
+      ...(none ? [{ value: '', label: 'No ticket', count: none }] : [])],
+    models: [{ value: null, label: 'All', count: tasks.length, colour: null },
+      ...[...models].sort(([a], [b]) => a.localeCompare(b)).map(([value, m]) => ({ value, label: value, count: m.count, colour: m.colour }))],
+  };
+}
+// ticket: null for all, '' for tasks with no ticket; model: a model label as modelLabel gives it.
+export function filterTasks(tasks, { ticket = null, model = null } = {}) {
+  return tasks.filter((t) => (ticket == null || (ticket === '' ? !t.ticket : t.ticket === ticket)) && (model == null || modelLabel(t.model) === model))
+    .sort((a, b) => (b.finished ?? 0) - (a.finished ?? 0));
+}
+// The CLI's tasks per session: each session with its lead, how many helpers, how many running and done.
+export function sessionRows(agents, tasks) {
+  const done = new Set(tasks.map((t) => t.id)); const by = new Map();
+  for (const a of agents) { if (!by.has(a.session)) by.set(a.session, []); by.get(a.session).push(a); }
+  return [...by].map(([session, list]) => {
+    const lead = list.find((a) => a.kind === 'lead'); const helpers = list.filter((a) => a.kind === 'helper');
+    return { session, id: lead?.id ?? list[0].id, name: lead?.name ?? String(session).slice(0, 8), repo: repoOf(lead?.cwd ?? list[0].cwd), model: lead?.model ?? null,
+      colour: lead?.colour ?? null, helpers: helpers.length, active: list.filter((a) => a.state === 'active').length, done: helpers.filter((h) => done.has(h.id)).length,
+      started: Math.min(...list.map((a) => a.started ?? Infinity)), last: Math.max(...list.map((a) => a.last ?? 0)) };
+  }).sort((a, b) => (b.started === Infinity ? 0 : b.started) - (a.started === Infinity ? 0 : a.started));
+}
+
+// ---- the summary row: points, not a sentence; a focused node shows its own facts ----
+export function summaryPoints(s = {}, focus = null) {
+  if (focus && (focus.kind === 'lead' || focus.kind === 'helper')) {
+    return [{ k: 'focus', v: focus.label ?? '' }, { k: 'model', v: modelLabel(focus.model), colour: focus.colour ?? null }, { k: 'state', v: focus.state ?? '' },
+      ...(focus.blocked ? [{ k: 'blocked', v: String(focus.blocked === true ? 'yes' : focus.blocked), warn: true }] : []),
+      ...(focus.doing ? [{ k: 'doing now', v: focus.doing }] : [])];
+  }
+  if (focus) return [{ k: 'focus', v: focus.label ?? '' }, { k: 'step', v: KIND_LABEL[focus.kind] ?? focus.kind }];
+  return [{ k: 'agents active', v: String(s.active ?? 0) }, { k: 'chains', v: String(s.chains ?? 0) }, { k: 'blocked', v: String(s.blocked ?? 0), warn: (s.blocked ?? 0) > 0 },
+    { k: 'tokens used', v: fmtTokens(s.tokens) }, ...(s.models ?? []).map((m) => ({ k: modelLabel(m.model), v: String(m.count), colour: m.colour })),
+    { k: 'need you', v: String(s.needYou ?? 0), warn: (s.needYou ?? 0) > 0 }];
+}
+const KIND_LABEL = { ask: 'owner asked', ticket: 'ticket', lead: 'lead agent', helper: 'helper agent', next: 'next' };
+
+// ---- layout: one band per chain, one column per step ----
+export const COLUMNS = ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)', 'HANDS OFF TO', 'NEXT'];
+const DIM = { nodeW: 200, nodeH: 58, colGap: 46, pitch: 72, top: 34, bandPad: 14, bandGap: 12, left: 16 };
+const r1 = (n) => Math.round(n * 10) / 10;
+export function layoutFlow(graph, dim = {}) {
+  const D = { ...DIM, ...dim };
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const out = new Map(); const parents = new Map();
+  for (const e of graph.edges) { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); if (!parents.has(e.to)) parents.set(e.to, []); parents.get(e.to).push(e.from); }
+  const placed = new Map(); const bands = []; let y = D.top; let maxCol = 5;
+  // chains start at an owner ask; anything not reached from one (or caught in a loop) starts its own band
+  const starts = () => [...graph.nodes.filter((n) => n.kind === 'ask'), ...graph.nodes.filter((n) => !parents.has(n.id)), ...graph.nodes.filter((n) => n.kind !== 'next')];
+  const seen = new Set();
+  for (const root of starts()) {
+    if (seen.has(root.id)) continue;
+    const members = []; let leaf = 0; const nexts = [];
+    // depth-first from the ask: a leaf takes the next row; a parent sits in the middle of its children
+    const walk = (id, depth) => {
+      const n = byId.get(id); if (!n || seen.has(id)) return null;
+      if (n.kind === 'next') { if (!nexts.includes(n)) nexts.push(n); return null; }
+      seen.add(id);
+      const col = n.kind === 'ask' ? 0 : n.kind === 'ticket' ? 1 : n.kind === 'lead' ? 2 : 2 + depth;
+      const rows = (out.get(id) ?? []).map((k) => walk(k, n.kind === 'helper' ? depth + 1 : 1)).filter((r) => r != null);
+      const row = rows.length ? (rows[0] + rows.at(-1)) / 2 : leaf++;
+      members.push({ n, col, row }); if (col > 4) maxCol = Math.max(maxCol, col + 1);
+      return row;
+    };
+    walk(root.id, 1);
+    for (const n of nexts) { seen.add(n.id); const ps = (parents.get(n.id) ?? []).map((p) => members.find((m) => m.n.id === p)?.row).filter((r) => r != null);
+      members.push({ n, col: 'next', row: ps.length ? (Math.min(...ps) + Math.max(...ps)) / 2 : 0 }); }
+    const rows = Math.max(1, leaf);
+    const h = rows * D.pitch - (D.pitch - D.nodeH) + D.bandPad * 2;
+    bands.push({ id: root.id, label: root.ticket ?? root.label ?? root.id, y, h, members });
+    y += h + D.bandGap;
+  }
+  const colX = (c) => D.left + c * (D.nodeW + D.colGap);
+  const nodes = [];
+  for (const b of bands) for (const { n, col, row } of b.members) {
+    const c = col === 'next' ? maxCol : col;
+    const p = { ...n, col: c, x: colX(c), y: r1(b.y + D.bandPad + row * D.pitch), w: D.nodeW, h: D.nodeH };
+    placed.set(n.id, p); nodes.push(p);
+  }
+  const edges = graph.edges.filter((e) => placed.has(e.from) && placed.has(e.to)).map((e) => {
+    const a = placed.get(e.from), b = placed.get(e.to);
+    const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x - 6, y2 = b.y + b.h / 2, mx = (x1 + x2) / 2;
+    return { from: e.from, to: e.to, d: `M${r1(x1)} ${r1(y1)} C${r1(mx)} ${r1(y1)} ${r1(mx)} ${r1(y2)} ${r1(x2)} ${r1(y2)}`, live: b.state === 'active' || a.state === 'active',
+      label: edgeLabel(a, b), lx: r1(mx), ly: r1((y1 + y2) / 2 - 6) };
+  });
+  const width = colX(maxCol) + D.nodeW + D.left; const height = Math.max(y, D.top + D.nodeH);
+  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: Array.from({ length: maxCol + 1 }, (_, c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : COLUMNS[Math.min(c, 4)] })), width, height };
+}
+function edgeLabel(a, b) {
+  if (a.kind === 'ticket' && b.kind === 'lead') return 'assigned';
+  if (a.kind === 'lead' && b.kind === 'helper') return 'started';
+  if (a.kind === 'helper' && b.kind === 'helper') return 'hands off';
+  return '';
+}
+
+// ---- camera: screen = world * k + (x, y) ----
+export const ZOOM = { min: 0.3, max: 3 };
+const clamp = (k) => Math.min(ZOOM.max, Math.max(ZOOM.min, k));
+export function zoomAt(v, factor, px, py) {
+  const k = clamp(v.k * factor); const r = k / v.k;
+  return { x: px - (px - v.x) * r, y: py - (py - v.y) * r, k };
+}
+export function focusOn(node, size, k) {
+  const cx = node.x + node.w / 2, cy = node.y + node.h / 2;
+  return { x: size.w / 2 - cx * k, y: size.h / 2 - cy * k, k };
+}
+export function fitView(layout, size) {
+  if (!layout.width || !layout.height) return { x: 0, y: 0, k: 1 };
+  const k = clamp(Math.min(1, size.w / layout.width, size.h / layout.height));
+  return { x: Math.max(0, (size.w - layout.width * k) / 2), y: 0, k };
+}
+
+// ---- drawing: SVG built here, kept by node id so a redraw moves and recolours instead of flashing ----
+const fit = (s, w, px = 7) => { const n = Math.max(4, Math.floor((w - 20) / px)); s = String(s ?? ''); return s.length > n ? s.slice(0, n - 3).trimEnd() + '...' : s; };
+function mk(doc, tag, attrs = {}, text) {
+  const n = doc.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) n.setAttribute(k, String(v));
+  if (text != null) n.textContent = text;
+  return n;
+}
+function layer(svg, doc, cls) {
+  let g = svg.querySelector?.(`.${cls}`);
+  if (!g) { g = mk(doc, 'g', { class: cls }); (svg.querySelector?.('.fcam') ?? svg).append(g); }
+  return g;
+}
+function nodeClass(n) {
+  const agent = n.kind === 'lead' || n.kind === 'helper';
+  return ['fnode', `k-${n.kind}`, agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : ''].filter(Boolean).join(' ');
+}
+function nodeBody(doc, n) {
+  const agent = n.kind === 'lead' || n.kind === 'helper';
+  const kids = [mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 9 })];
+  if (agent) {
+    kids.push(mk(doc, 'rect', { class: 'fstrip', width: 5, height: n.h, rx: 2 }));
+    const label = modelLabel(n.model); const bw = Math.max(44, label.length * 7 + 14);
+    kids.push(mk(doc, 'rect', { class: 'badge', x: n.w - bw - 8, y: 7, width: bw, height: 17, rx: 8.5 }));
+    kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: 19.5, 'text-anchor': 'middle' }, label));
+    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 20 }, fit(n.label, n.w - bw - 10)));
+    kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 36 }, fit(n.doing || (n.state === 'active' ? 'working' : 'ended'), n.w, 6.4)));
+    kids.push(mk(doc, 'text', { class: 'ft3', x: 14, y: 50 }, n.kind === 'lead' ? 'lead' : 'helper, one task'));
+    if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - 12, cy: n.h - 11, r: 4 }));
+  } else {
+    kids.push(mk(doc, 'text', { class: 'ft3', x: 12, y: 18 }, KIND_LABEL[n.kind]?.toUpperCase() ?? ''));
+    kids.push(mk(doc, 'text', { class: 'ft1', x: 12, y: 35 }, fit(n.label, n.w)));
+    if (n.kind === 'next' && n.blocked) kids.push(mk(doc, 'text', { class: 'ft2', x: 12, y: 50 }, 'owner word needed'));
+  }
+  if (n.blocked) {
+    // the non-colour cue: a drawn warning sign and the word, besides the red dashed border
+    kids.push(mk(doc, 'path', { class: 'fwarn', d: `M${n.w - 70} ${n.h - 6} l7 -12 l7 12 z` }));
+    kids.push(mk(doc, 'path', { class: 'fwarnmark', d: `M${n.w - 63} ${n.h - 14} v4 M${n.w - 63} ${n.h - 8.5} v0.5` }));
+    kids.push(mk(doc, 'text', { class: 'fblocked', x: n.w - 52, y: n.h - 7 }, 'BLOCKED'));
+  }
+  return kids;
+}
+export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus = null } = {}) {
+  if (!svg.querySelector?.('defs')) {
+    const defs = mk(doc, 'defs');
+    const m = mk(doc, 'marker', { id: 'flow-arrow', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
+    m.append(mk(doc, 'path', { class: 'farrow', d: 'M0 0 L10 5 L0 10 z' }));
+    defs.append(m); svg.append(defs, mk(doc, 'g', { class: 'fcam' }));
+  }
+  const bands = layer(svg, doc, 'fbands'), heads = layer(svg, doc, 'fheads'), edges = layer(svg, doc, 'fedges'), nodes = layer(svg, doc, 'fnodes');
+  bands.replaceChildren(...layout.bands.flatMap((b) => [mk(doc, 'rect', { class: 'fband', x: 4, y: b.y, width: layout.width - 8, height: b.h, rx: 12 }),
+    mk(doc, 'text', { class: 'fbandlabel', x: 12, y: b.y + b.h - 6 }, '')]));
+  heads.replaceChildren(...layout.columns.map((c) => mk(doc, 'text', { class: 'fcolhead', x: c.x + 2, y: 20 }, c.label)));
+  edges.replaceChildren(...layout.edges.flatMap((e) => {
+    const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : ''), d: e.d, 'marker-end': 'url(#flow-arrow)' }); p.dataset.edge = `${e.from}>${e.to}`;
+    return e.label ? [p, mk(doc, 'text', { class: 'felabel', x: e.lx, y: e.ly, 'text-anchor': 'middle' }, e.label)] : [p];
+  }));
+  const keep = new Map(nodes.children.map((g) => [g.dataset.node, g]));
+  const next = layout.nodes.map((n) => {
+    let g = keep.get(n.id); keep.delete(n.id);
+    if (!g) { g = mk(doc, 'g'); g.dataset.node = n.id; g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); }
+    g.setAttribute('class', nodeClass(n) + (focus === n.id ? ' focus' : ''));
+    g.setAttribute('aria-label', `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}`);
+    g.setAttribute('transform', `translate(${n.x} ${n.y})`);
+    g.style.transform = `translate(${n.x}px, ${n.y}px)`;
+    g.replaceChildren(...nodeBody(doc, n));
+    return g;
+  });
+  for (const g of keep.values()) g.remove();
+  for (const g of next) if (g.parentNode !== nodes) nodes.append(g);
+  svg.setAttribute('aria-label', `Flow graph, ${layout.nodes.length} steps in ${layout.bands.length} chains`);
+  return layout;
+}
+export function setCamera(svg, v) {
+  const cam = svg.querySelector?.('.fcam'); if (cam) cam.setAttribute('transform', `translate(${r1(v.x)} ${r1(v.y)}) scale(${Math.round(v.k * 1000) / 1000})`);
+}

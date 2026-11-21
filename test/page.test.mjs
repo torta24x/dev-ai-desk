@@ -264,12 +264,32 @@ test('every filter group is one wrapping row: head (label, All, None) then the c
 });
 
 test('every text size on the board page is driven by the one --fs-bump token', () => {
-  for (const f of ['index.html', 'board.css', 'overlay.js', 'panel.js', 'filters.js']) {
+  for (const f of ['index.html', 'board.css', 'overlay.js', 'panel.js', 'filters.js', 'dual.css', 'dual.js', 'flow.css', 'flow.js', 'activity.js', 'cards.js']) {
     const src = readFileSync(join(PUBLIC, f), 'utf8');
     if (f === 'index.html') assert.match(src, /:root\{[^}]*--fs-bump:2px/);
     const raw = [...src.matchAll(/font(?:-size)?\s*:\s*([^;}'"]+)/g)].map((m) => m[1].trim()).filter((v) => /^[\d.]+(px|em|rem)\b/.test(v));
     assert.deepEqual(raw, [], `${f} has a text size not driven by --fs-bump`);
   }
+});
+
+// T-0007 and T-0034: the page is two cards, Board and Activity; the board's own script hands its parts to cards.js.
+test('the page loads the card styles and the cards module, and hands the board to it once the first board is in', async (t) => {
+  assert.match(HTML, /<link rel="stylesheet" href="\/dual\.css">/); assert.match(HTML, /<link rel="stylesheet" href="\/flow\.css">/);
+  assert.match(HTML, /<script type="module">[\s\S]*import \{ wireCards \} from '\/cards\.js'/);
+  assert.match(HTML, /<div id="cards"/);
+  const store = openStore(':memory:', { ...CONFIG, dual: { focused: 0.85 } }); store.createTicket({ version: 'V', category: 'C', feature: 'Board', name: 'One', ownerWords: 'one' }, 'owner');
+  const p = await runPage(t, createDeskServer(store));
+  const B = p.page.DeskBoard; await B.ready;
+  assert.equal(B.card.config().dual.focused, 0.85);
+  assert.equal(B.card.parts.length, 2); assert.equal(B.card.parts[0], p.byId.get('filters')); assert.equal(B.card.parts[1], p.byId.get('boardMain'));
+  assert.equal(B.card.cols.map((c) => c[0]).slice(0, 2).join(), 'inbox,ready');
+  assert.equal(B.card.tickets().length, 1); assert.equal(B.card.viewer(), 'owner'); assert.equal(B.card.busy(), false);
+  p.byId.get('dlg').open = true; assert.equal(B.card.busy(), true, 'a dialog keeps the bracket keys off the cards');
+  assert.equal((await B.get('/api/flow')).nodes.length, 0);
+});
+
+test('the old Activity dialog is now the Threads view; the Activity card holds the live flow', () => {
+  assert.match(HTML, /<button id="actBtn"[^>]*>Threads<\/button>/);
 });
 
 // T-0033: the New ticket form is a prompt first; everything else waits under More options, all optional.

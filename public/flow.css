@@ -1,0 +1,136 @@
+/* The Activity card (activity.js, flow.js). Colours come from the page tokens; model colours from dual.css (--m-*).
+   Every text size is calc(N + var(--fs-bump)). Motion is gentle and stops under reduced motion. */
+.act{--stage:#f7f9fc;--grid:rgba(67,83,201,.07);--node:#fff;--band:rgba(67,83,201,.035);--edge:#8a97ab;
+  display:flex;flex-direction:column;gap:12px;padding:14px 16px 24px;min-width:0}
+@media (prefers-color-scheme:dark){.act{--stage:#0b1220;--grid:rgba(147,162,255,.07);--node:#131c2b;--band:rgba(147,162,255,.04);--edge:#5d6b85}}
+.act .m-fable,.apanel .m-fable{--mc:var(--m-fable)} .act .m-opus,.apanel .m-opus{--mc:var(--m-opus)} .act .m-other,.apanel .m-other{--mc:var(--m-other)}
+
+/* summary points and the update line */
+.ftop{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.fsum{display:flex;flex-wrap:wrap;gap:6px}
+.fpt{display:inline-flex;align-items:baseline;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:calc(12px + var(--fs-bump));max-width:46ch;min-width:0}
+.fpt .k{color:var(--muted);white-space:nowrap} .fpt b{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.fpt.warn{border-color:var(--warn)} .fpt.warn b{color:var(--warn)} .fpt .mdot{align-self:center}
+.fupd{display:inline-flex;align-items:center;gap:7px;font:calc(11.5px + var(--fs-bump)) var(--m);color:var(--muted)}
+.livedot{width:8px;height:8px;border-radius:50%;background:var(--qs);animation:fbreath 2.4s ease-in-out infinite}
+
+/* breadcrumb and legend */
+.fbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.fcrumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.crumb{border:0;background:none;padding:2px 6px;border-radius:5px;color:var(--qs);font-size:calc(12.5px + var(--fs-bump))}
+.crumb.here{color:var(--ink);font-weight:600}
+.fsep{display:inline-block;width:6px;height:6px;border-top:1.5px solid var(--muted);border-right:1.5px solid var(--muted);transform:rotate(45deg);margin:0 4px}
+.flegend{display:flex;flex-wrap:wrap;gap:12px;font-size:calc(12px + var(--fs-bump));color:var(--muted)}
+.flegend > span{display:inline-flex;align-items:center;gap:6px}
+.mdot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--mc,var(--m-other))}
+.mdot.live{box-shadow:0 0 0 3px color-mix(in srgb,var(--mc) 25%,transparent);animation:fbreath 2.4s ease-in-out infinite}
+.mdot.blockedkey{background:none;border:2px dashed var(--warn)}
+
+/* the graph stage */
+.fstage{position:relative;height:clamp(340px,52vh,640px);border:1px solid var(--line);border-radius:12px;overflow:hidden;
+  background-color:var(--stage);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+.fgraph{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
+.fgraph.panning{cursor:grabbing}
+.fgraph:focus-visible{outline:2px solid var(--qs);outline-offset:-2px}
+.fcam{transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.fgraph.panning .fcam{transition:none}
+.fband{fill:var(--band);stroke:var(--line);stroke-dasharray:3 5}
+.fcolhead{font:600 calc(10px + var(--fs-bump)) var(--m);letter-spacing:.08em;fill:var(--muted)}
+.fedge{fill:none;stroke:var(--edge);stroke-width:1.6;opacity:.8}
+.fedge.live{stroke:var(--qs);stroke-dasharray:7 5;animation:fdash 1.2s linear infinite;opacity:1}
+.farrow{fill:var(--edge)}
+.felabel{font:calc(9.5px + var(--fs-bump)) var(--m);fill:var(--muted);paint-order:stroke;stroke:var(--stage);stroke-width:4px}
+.fnode{cursor:pointer;transition:transform .9s cubic-bezier(.2,.8,.2,1),opacity .6s;animation:fin .6s ease-out both}
+.fnode .fbox{fill:var(--node);stroke:var(--line);stroke-width:1.2;transition:stroke .8s,fill .8s,stroke-width .3s}
+.fnode.m-fable .fbox,.fnode.m-opus .fbox,.fnode.m-other .fbox{stroke:var(--mc);stroke-width:1.6}
+.fnode .fstrip{fill:var(--mc,var(--line))}
+.fnode.k-ask .fbox{stroke:var(--star)} .fnode.k-ticket .fbox{stroke:var(--mac)} .fnode.k-next .fbox{stroke-dasharray:5 4}
+.fnode.ended{opacity:.72}
+.fnode.active .fbox{animation:fglow 2.8s ease-in-out infinite}
+.fnode .badge{fill:var(--mc)} .fnode .badgetext{font:700 calc(9.5px + var(--fs-bump)) var(--f);fill:#fff}
+@media (prefers-color-scheme:dark){.fnode .badgetext{fill:#0b1220}}
+.fnode .ft1{font:600 calc(11.5px + var(--fs-bump)) var(--f);fill:var(--ink)}
+.fnode .ft2{font:calc(10px + var(--fs-bump)) var(--m);fill:var(--muted)}
+.fnode .ft3{font:600 calc(9px + var(--fs-bump)) var(--m);letter-spacing:.06em;fill:var(--muted)}
+.fnode .flive{fill:var(--mc,var(--qs));animation:fbreath 1.8s ease-in-out infinite}
+.fnode.blocked .fbox{stroke:var(--warn);stroke-width:2.4;stroke-dasharray:6 3}
+.fnode .fwarn{fill:var(--warn)} .fnode .fwarnmark{stroke:#fff;stroke-width:1.6;stroke-linecap:round}
+.fnode .fblocked{font:700 calc(9px + var(--fs-bump)) var(--m);fill:var(--warn);letter-spacing:.06em}
+.fnode.focus .fbox{stroke:var(--qs);stroke-width:3}
+.fnode:focus-visible{outline:none} .fnode:focus-visible .fbox{stroke:var(--qs);stroke-width:3}
+.fzoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
+.zbtn{width:34px;height:34px;padding:0;display:grid;place-items:center;border-radius:8px;background:var(--surface)}
+.zbtn.zfit{font-size:calc(10.5px + var(--fs-bump));font-weight:600}
+.iplus,.iminus{position:relative;display:block;width:12px;height:12px}
+.iplus::before,.iminus::before,.iplus::after{content:"";position:absolute;left:0;top:5px;width:12px;height:2px;background:currentColor;border-radius:1px}
+.iplus::after{transform:rotate(90deg)}
+.fhint{position:absolute;left:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:4px 12px;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--surface) 88%,transparent);
+  border:1px solid var(--line);font-size:calc(11px + var(--fs-bump));color:var(--muted);max-width:calc(100% - 80px)}
+.fhint b{color:var(--ink);font-weight:600}
+.fempty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:calc(13px + var(--fs-bump))}
+.fempty[hidden]{display:none}
+
+/* panels: agents, done tasks, CLI */
+.fgrid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:12px}
+.fgrid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px}
+.fpanel{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.fpanel h2{margin:0;font-size:calc(14px + var(--fs-bump));display:flex;align-items:baseline;gap:6px}
+.fpanel h2 code{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);font-weight:400}
+.fphead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.fcount{font:calc(12px + var(--fs-bump)) var(--m);color:var(--muted);font-weight:400}
+.fchips{display:flex;flex-wrap:wrap;gap:5px}
+.act .chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font:calc(12px + var(--fs-bump)) var(--f);color:var(--muted);border:1px solid var(--line);background:var(--bg)}
+.act .chip.on{color:var(--ink);border-color:var(--qs);background:var(--surface);font-weight:600}
+.act .chip .n{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);background:var(--surface);border-radius:999px;padding:0 6px}
+.ffilter{display:flex;align-items:flex-start;gap:8px} .flabel{flex:none;width:52px;padding-top:4px;font-size:calc(11.5px + var(--fs-bump));color:var(--muted)}
+.frows{display:flex;flex-direction:column;gap:2px;max-height:380px;overflow-y:auto}
+.frow{display:grid;grid-template-columns:12px minmax(0,1fr) 92px 70px 82px;gap:10px;align-items:center;width:100%;text-align:left;
+  border:1px solid transparent;border-radius:7px;background:none;padding:6px 8px;font-size:calc(12.5px + var(--fs-bump))}
+.frow:hover{background:var(--bg);border-color:var(--line)}
+.frow.fhdr{padding-top:0;padding-bottom:0;font:calc(10px + var(--fs-bump)) var(--m);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.frow.fhdr:hover{background:none;border-color:transparent}
+.frow.blocked{border-color:color-mix(in srgb,var(--warn) 50%,transparent)}
+.fname{display:flex;flex-direction:column;min-width:0} .fname b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fsub{font-size:calc(11.5px + var(--fs-bump));color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fstate{font-size:calc(11.5px + var(--fs-bump));color:var(--muted)} .fstate.warn,.act .warn,.apanel .warn{color:var(--warn);font-weight:600}
+.fmono{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted)}
+.mbadge{justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:999px;padding:1px 8px;
+  font:700 calc(10.5px + var(--fs-bump)) var(--f);background:var(--mc);color:#fff}
+@media (prefers-color-scheme:dark){.mbadge{color:#0b1220}}
+.fnone{color:var(--muted);font-size:calc(12.5px + var(--fs-bump));padding:8px}
+.fcli{display:flex;flex-direction:column;gap:3px;font:calc(11.5px + var(--fs-bump)) var(--m);min-width:0}
+.ctable{display:flex;flex-direction:column;gap:1px;overflow-x:auto}
+.crow{display:grid;grid-template-columns:minmax(110px,1fr) 80px 52px 52px 40px 64px;gap:6px;align-items:center;text-align:left;width:100%;border:0;background:none;padding:3px 4px;border-radius:4px;font:inherit}
+button.crow:hover,button.cline:hover{background:var(--bg)}
+.chdr{color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-size:calc(9.5px + var(--fs-bump))}
+.crow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .crow .on{color:var(--qs);font-weight:700}
+.cname{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cline{display:grid;grid-template-columns:10px minmax(80px,1.2fr) 70px minmax(0,2fr) 64px;gap:8px;align-items:center;text-align:left;width:100%;border:0;background:none;padding:3px 4px;border-radius:4px;font:inherit}
+.cline > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cline.chdr{display:block}
+.cstate{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--muted)} .cstate.active{background:var(--qs);border-color:var(--qs)} .cstate.blocked{background:var(--warn);border-color:var(--warn);border-radius:1px}
+.cmodel,.cwhen{color:var(--muted)}
+.kv{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:3px 0}
+.kv span{color:var(--muted)} .kv b{font-weight:600;text-align:right;overflow-wrap:anywhere}
+.usec{margin-top:6px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-size:calc(9.5px + var(--fs-bump))}
+.ubar{display:grid;grid-template-columns:minmax(80px,120px) 1fr 52px;gap:8px;align-items:center}
+.ulabel{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.utrack{display:block;height:8px;border-radius:4px;background:var(--bg);overflow:hidden}
+.utrack i{display:block;height:100%;border-radius:4px;background:var(--mc,var(--qs))}
+.unum{text-align:right} .usub{grid-column:2 / -1;color:var(--muted);font-size:calc(10px + var(--fs-bump))}
+
+/* the agent side panel, inside the Activity card */
+.apanel .pbody{gap:14px} .asec{display:flex;flex-direction:column;gap:5px}
+.fprompt{margin:0;max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:calc(11.5px + var(--fs-bump))/1.55 var(--m)}
+.apanel .link{align-self:flex-start}
+.agrid{display:flex;flex-direction:column;font-size:calc(12.5px + var(--fs-bump))}
+.afiles{margin:0;padding-left:18px;max-height:180px;overflow:auto;font:calc(11px + var(--fs-bump)) var(--m)}
+
+@keyframes fdash{to{stroke-dashoffset:-24}}
+@keyframes fbreath{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes fglow{0%,100%{stroke-opacity:1}50%{stroke-opacity:.45}}
+@keyframes fin{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.act *,.act,.apanel *{animation:none!important;transition:none!important}}
+
+/* phone width: the narrow card keeps a strip and the focused card takes the rest */
+@media (max-width:700px){.dual .dcard.narrow{flex-basis:46px} .dual .dcard:not(.narrow){flex:1 1 0} .frow{grid-template-columns:12px minmax(0,1fr) 80px} .frow > :nth-child(n+4){display:none}}
