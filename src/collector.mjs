@@ -224,10 +224,13 @@ const QUIET_DONE_MS = 30 * 60_000; // a helper with no finished mark may be wait
 
 // One collection: read, enrich, store. Returns counts; never throws on a bad transcript or a gone process.
 export async function collect({ db, claudeProjectsDir, now = Date.now(), config = {}, procRoot = '/proc', runGit = defaultRunGit, boardTickets = [],
-  activeMs = config.flow?.activeMs ?? 90_000, maxFileBytes } = {}) {
+  activeMs = config.flow?.activeMs ?? 90_000, maxFileBytes, repos = null } = {}) {
   const t0 = Date.now();
   ensureTables(db);
-  const { agents, warnings } = await parse(claudeProjectsDir, now, { activeMs, maxFileBytes });
+  const parsed = await parse(claudeProjectsDir, now, { activeMs, maxFileBytes }); const { warnings } = parsed;
+  // repos: the folders this board may see, as the activity view (a company's board never keeps another company's agents)
+  const mine = (cwd) => !repos || Boolean(cwd && repos.some((r) => { const root = String(r).replace(/\/+$/, ''); return cwd === root || cwd.startsWith(root + '/'); }));
+  const agents = parsed.agents.filter((a) => mine(a.cwd));
   const leads = agents.filter((a) => a.kind === 'lead');
   let mem = new Map(); try { mem = sessionMemory(procRoot, leads); } catch (e) { warnings.push(`memory not read: ${e.code ?? e.message}`); }
   const branches = new Map();

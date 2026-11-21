@@ -61,5 +61,26 @@
       "shows": "The ticket waits for a builder again; its pause file stays linked.",
       "prompt": "{key} is back in Ready. Its pause file {pauseFile} holds the work so far; the next builder is told to read it."
     }
-  ]
+  ],
+  "flow": {
+    "refreshMs": 30000,
+    "colours": {
+      "orange": [
+        "fable"
+      ],
+      "green": [
+        "opus"
+      ]
+    },
+    "contextWindow": 200000,
+    "windows": {
+      "sonnet-1m": 1000000
+    },
+    "activeMs": 90000
+  },
+  "dual": {
+    "focused": 0.9,
+    "refreshMs": 30000,
+    "animateMs": 400
+  }
 }
