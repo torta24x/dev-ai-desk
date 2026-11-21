@@ -1,8 +1,7 @@
 // The Flow card's data on the server: the 30 s collector run, the /api/flow/* answers, and the plan label.
 // Prompts and results go only to people the board already trusts (server.mjs checks who asks before any route here).
 import { readFileSync } from 'node:fs';
-import { basename } from 'node:path';
-import { buildFlow, getAgent, listAgents, listTasks } from './collector.mjs';
+import { buildFlow, getAgent, listAgents, listTasks, DEFAULT_COLOURS } from './collector.mjs';
 import { DeskError } from './store.mjs';
 
 // Runs `run` every everyMs, first soon after start, never two at once. A failure is logged once per distinct
@@ -39,6 +38,14 @@ export function readPlan(file) {
 const STATES = new Set(['active', 'ended', 'all']);
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const SHORT = 300;
+const LIMIT = 300, LIMIT_MAX = 1000; // the agents list: newest first, so weeks of history never ride on every refresh
+const CLOSED = new Set(['done', 'duplicate']);
+function counts(db) {
+  const out = { active: 0, ended: 0, all: 0 }; if (!db) return out;
+  for (const r of db.prepare('SELECT state, count(*) AS n FROM flow_agent GROUP BY state').all()) { if (r.state in out) out[r.state] = r.n; out.all += r.n; }
+  return out;
+}
+const sourceOf = (cwd) => (cwd ? String(cwd).split('/').filter(Boolean).slice(-2).join('/') : 'unknown');
 const cut = (s, n) => (typeof s === 'string' && s.length > n ? s.slice(0, n) : s ?? null);
 const fresh = (t) => (t.input ?? 0) + (t.output ?? 0) + (t.cacheWrite ?? 0);
 // A list row: everything but the long prompt and result, which the agent page gives in full.
@@ -56,13 +63,16 @@ export function flowRoute(flow, path, params) {
     const live = db ? listAgents(db, { state: 'active', config }) : [];
     const summary = { active: agents.filter((a) => a.state === 'active').length, chains: graph.nodes.filter((n) => n.kind === 'ask').length,
       blocked: agents.filter((a) => a.blocked).length, tokens: live.reduce((n, a) => n + fresh(a.tokens), 0), models: Object.values(models),
-      needYou: tickets().filter((t) => t.status === 'waiting_owner' || t.blocker).length };
-    return { ...graph, summary, collector: flow?.status ? flow.status() : null, at: Date.now() };
+      needYou: tickets().filter((t) => t.status === 'waiting_owner' || (t.blocker && !CLOSED.has(t.status))).length, counts: counts(db) };
+    const colours = { ...DEFAULT_COLOURS, ...(config.flow?.colours ?? {}) };
+    const legend = [{ colour: 'orange', models: colours.orange }, { colour: 'green', models: colours.green }, { colour: 'blue', models: [] }];
+    return { ...graph, summary, legend, collector: flow?.status ? flow.status() : null, at: Date.now() };
   }
   if (path === '/api/flow/agents') {
     const state = params.get('state') || 'active';
     if (!STATES.has(state)) throw new DeskError('bad_query', 'state is active, ended or all');
-    return db ? listAgents(db, { state, ticket: params.get('ticket') || null, model: params.get('model') || null, config }).map(listRow) : [];
+    const limit = Math.min(LIMIT_MAX, Math.max(1, Number(params.get('limit')) || LIMIT));
+    return db ? listAgents(db, { state, ticket: params.get('ticket') || null, model: params.get('model') || null, config }).slice(0, limit).map(listRow) : [];
   }
   if (path === '/api/flow/tasks') {
     if (!db) return [];
@@ -92,7 +102,7 @@ function usage(db, config, credentialsFile) {
       for (const k of ['input', 'output', 'cacheRead', 'cacheWrite']) m[k] += t[k] ?? 0;
       m.total += fresh(t); out.total += fresh(t); out.cacheRead += t.cacheRead ?? 0;
     }
-    const src = a.cwd ? basename(a.cwd) : 'unknown';
+    const src = sourceOf(a.cwd);
     out.bySource[src] = (out.bySource[src] ?? 0) + fresh(a.tokens ?? {});
     if (a.started != null) out.since = Math.min(out.since ?? a.started, a.started);
     if (a.last != null) out.lastActivity = Math.max(out.lastActivity ?? a.last, a.last);

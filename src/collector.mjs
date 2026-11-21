@@ -281,6 +281,12 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
         saved += Number(task.run(a.id, a.ticket, a.description ?? a.name, a.name, a.model, a.started, a.last, took, tokens, sessionPeak, a.result, a.prompt, now).changes);
       }
     }
+    // An agent not seen this run (file gone, too big, or now outside repos) is not running any more.
+    db.prepare("UPDATE flow_agent SET state = 'ended' WHERE state = 'active' AND seen_at < ?").run(now);
+    // Rows from folders this board may no longer see go, with their tasks and snapshots.
+    if (repos) for (const r of db.prepare('SELECT id, cwd FROM flow_agent').all()) if (!mine(r.cwd)) {
+      for (const sql of ['DELETE FROM flow_agent WHERE id = ?', 'DELETE FROM flow_task WHERE id = ?', 'DELETE FROM flow_snapshot WHERE agent_id = ?']) db.prepare(sql).run(r.id);
+    }
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   for (const w of warnings) { const k = w.split(': ')[0]; if (!warned.has(k)) { warned.add(k); console.warn(`flow collector: ${w}`); } } // once per file
@@ -329,7 +335,7 @@ export function listTasks(db, { ticket = null, model = null, limit = 500, config
 }
 
 // ---- model colours: from config.flow.colours only; these defaults apply when the config has none ----
-const DEFAULT_COLOURS = { orange: ['fable'], green: ['opus'] };
+export const DEFAULT_COLOURS = { orange: ['fable'], green: ['opus'] };
 export function modelColour(model, config = {}) {
   const c = config?.flow?.colours ?? {};
   const m = String(model ?? '').toLowerCase();

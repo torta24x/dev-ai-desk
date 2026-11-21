@@ -166,3 +166,50 @@ test('adversarial: a long run of word characters in a transcript is masked in li
   const body = JSON.stringify(flowRoute({ db, config: {} }, `/api/flow/agents/${id}`, new URLSearchParams()));
   assert.ok(body.length < 30000); assert.ok(!body.includes('sk-ant'));
 });
+
+// Review round (code-review medium on cc24d7f..HEAD): findings fixed test first.
+function liveCopy() {
+  const dir = mkdtempSync(join(tmpdir(), 'desk-live-')); cpSync(FIX, dir, { recursive: true, verbatimSymlinks: true });
+  return { dir, projects: join(dir, 'projects'), proc: join(dir, 'proc') };
+}
+const runOn = (db, f, extra = {}) => collect({ db, claudeProjectsDir: f.projects, procRoot: f.proc, runGit: async () => null, boardTickets: TICKETS, ...extra });
+
+test('review: an agent whose transcript is gone or skipped is not left Active forever', async () => {
+  const f = liveCopy(); const db = new DatabaseSync(':memory:');
+  await runOn(db, f);
+  assert.ok(json({ text: JSON.stringify(flowRoute({ db, config: {} }, '/api/flow/agents', new URLSearchParams('state=active'))) }).length > 0, 'fresh files are active');
+  const { rmSync } = await import('node:fs'); rmSync(f.projects, { recursive: true });
+  const { mkdirSync } = await import('node:fs'); mkdirSync(f.projects);
+  await runOn(db, f);
+  assert.equal(flowRoute({ db, config: {} }, '/api/flow/agents', new URLSearchParams('state=active')).length, 0);
+});
+
+test('review: narrowing config.repos takes rows of other folders out of every flow route', async () => {
+  const f = liveCopy(); const db = new DatabaseSync(':memory:');
+  await runOn(db, f); await runOn(db, f, { repos: ['/somewhere/else'] });
+  const all = flowRoute({ db, config: {} }, '/api/flow/agents', new URLSearchParams('state=all'));
+  assert.equal(all.length, 0); assert.equal(flowRoute({ db, config: {} }, '/api/flow/tasks', new URLSearchParams()).length, 0);
+  assert.throws(() => flowRoute({ db, config: {} }, `/api/flow/agents/${S}`, new URLSearchParams()), /no such agent/);
+});
+
+test('review: the agents list is capped (latest first) and says how many there are', async () => {
+  const { db } = await flowDb();
+  const two = flowRoute({ db, config: {} }, '/api/flow/agents', new URLSearchParams('state=all&limit=2'));
+  assert.equal(two.length, 2);
+  const f = flowRoute({ db, config: {} }, '/api/flow', new URLSearchParams());
+  assert.deepEqual(f.summary.counts, { active: 0, ended: 4, all: 4 });
+});
+
+test('review: need you counts only open tickets; the legend comes from config colours', async () => {
+  const { db } = await flowDb();
+  const tickets = () => [{ key: 'T-1', status: 'waiting_owner' }, { key: 'T-2', status: 'building', blocker: true }, { key: 'T-3', status: 'done', blocker: true }, { key: 'T-4', status: 'duplicate', blocker: true }];
+  const f = flowRoute({ db, config: { flow: { colours: { orange: ['sonnet'], green: ['opus'] } } }, tickets }, '/api/flow', new URLSearchParams());
+  assert.equal(f.summary.needYou, 2);
+  assert.deepEqual(f.legend, [{ colour: 'orange', models: ['sonnet'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }]);
+});
+
+test('review: usage per source names the folder by its last two parts, so same-named folders stay apart', async () => {
+  const { db } = await flowDb();
+  const u = flowRoute({ db, config: {} }, '/api/flow/usage', new URLSearchParams());
+  assert.deepEqual(Object.keys(u.bySource), ['code/desk']);
+});

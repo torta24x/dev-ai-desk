@@ -141,3 +141,32 @@ test('the focused card is remembered per viewer', async () => {
   const p = setup({ storage }); await p.cards.dual.focus('activity'); p.done();
   const q = setup({ storage }); assert.equal(q.cards.dual.focused(), 'activity'); q.done();
 });
+
+// Review round: findings fixed test first.
+test('review: two quick opens show one agent panel, the later one', async () => {
+  const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  const rows = p.find('[data-agent-row]');
+  rows[0].click(); rows[1].click(); await settle(); await settle();
+  assert.equal(p.card('activity').querySelectorAll('.apanel').length, 1);
+  await doc.fire(doc.body, 'keydown', { key: 'Escape' }); await settle();
+  assert.equal(p.card('activity').querySelectorAll('.apanel').length, 0);
+  p.done();
+});
+
+test('review: the legend follows the colours the server sends, and the narrow card asks only for running agents', async () => {
+  const p = setup(); await settle();
+  assert.ok(p.asked.includes('/api/flow/agents?state=active'), 'mini asks for running agents only');
+  assert.ok(!p.asked.includes('/api/flow/agents?state=all'), 'nothing heavy while narrow');
+  FLOW.legend = [{ colour: 'orange', models: ['sonnet'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }];
+  await p.cards.dual.focus('activity'); await settle();
+  assert.match(p.find('.flegend')[0].textContent, /^Sonnet.*Opus.*Other models.*Blocked$/);
+  delete FLOW.legend; p.done();
+});
+
+test('review: the agent chips count every agent on record, not only the rows sent', async () => {
+  FLOW.summary.counts = { active: 2, ended: 500, all: 502 };
+  const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  const chip = (v) => p.find('[data-agent-chip]').find((c) => c.dataset.agentChip === v);
+  assert.match(chip('ended').textContent, /Ended500/); assert.match(chip('all').textContent, /All502/);
+  delete FLOW.summary.counts; p.done();
+});

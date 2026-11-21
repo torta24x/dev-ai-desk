@@ -73,9 +73,7 @@
       ]
     },
     "contextWindow": 200000,
-    "windows": {
-      "sonnet-1m": 1000000
-    },
+    "windows": {},
     "activeMs": 90000
   },
   "dual": {

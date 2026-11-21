@@ -30,8 +30,11 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const sum = h('div', { className: 'fsum', attrs: { 'aria-label': 'Summary', 'aria-live': 'polite' } });
   const upd = h('span', { className: 'fupd' });
   const crumbs = h('nav', { className: 'fcrumbs', attrs: { 'aria-label': 'Where you are in the graph' } });
-  const legend = h('div', { className: 'flegend', attrs: { 'aria-label': 'Model colours' } },
-    ...[['orange', 'Fable'], ['green', 'Opus'], ['blue', 'Other models']].map(([c, l]) => h('span', {}, dot(c), l)),
+  const legend = h('div', { className: 'flegend', attrs: { 'aria-label': 'Model colours' } });
+  // The legend says what the server's colour map says (config.flow.colours); blue is every other model.
+  const DEFAULT_LEGEND = [{ colour: 'orange', models: ['fable'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }];
+  const drawLegend = () => legend.replaceChildren(...(S.flow.legend ?? DEFAULT_LEGEND).map((l) => h('span', {}, dot(l.colour),
+    l.models.length ? l.models.map((m) => String(m).charAt(0).toUpperCase() + String(m).slice(1)).join(', ') : 'Other models')),
     h('span', {}, h('span', { className: 'mdot blockedkey', attrs: { 'aria-hidden': 'true' } }), 'Blocked'));
   const svg = doc.createElementNS(F.SVG, 'svg'); svg.setAttribute('class', 'fgraph'); svg.setAttribute('role', 'group'); svg.setAttribute('tabindex', '0');
   const zoomBy = (f) => { const r = size(); setView(F.zoomAt(view(), f, r.w / 2, r.h / 2)); };
@@ -146,7 +149,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const chip = (label, count, on, dataKey, value, click, colour = null) => h('button', { className: 'chip' + (on ? ' on' : ''), attrs: { type: 'button', 'aria-pressed': String(on) },
     data: { [dataKey]: value }, on: { click } }, colour ? dot(colour) : '', h('span', { text: label }), h('span', { className: 'n', text: String(count) }));
   function drawAgents() {
-    agentChips.replaceChildren(...F.agentChips(S.agents).map((c) => chip(c.label, c.count, S.agentState === c.value, 'agentChip', c.value, () => { S.agentState = c.value; drawAgents(); })));
+    const total = S.flow.summary?.counts; // every agent on record; the list itself is the newest few hundred
+    agentChips.replaceChildren(...F.agentChips(S.agents).map((c) => chip(c.label, total?.[c.value] ?? c.count, S.agentState === c.value, 'agentChip', c.value, () => { S.agentState = c.value; drawAgents(); })));
     const list = F.filterAgents(S.agents, S.agentState);
     agentCount.textContent = String(list.length);
     agentRows.replaceChildren(...(list.length ? list.slice(0, 300).map((a) => h('button', { className: 'frow' + (a.blocked ? ' blocked' : ''), attrs: { type: 'button' }, data: { agentRow: a.id },
@@ -204,16 +208,20 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       ...sources.map(([s, n]) => barRow(s, n, smax, null)));
   }
   function drawAll() {
-    redraw(); drawAgents(); drawTasks(); drawCli();
+    redraw(); drawLegend(); drawAgents(); drawTasks(); drawCli();
     upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), `Updated ${S.at ? new Date(S.at).toLocaleTimeString() : 'not yet'}, every ${Math.round(refreshMs / 1000)} s`);
   }
 
   // ---- the side panel for one agent or done task ----
+  let openSeq = 0; // the newest open wins: a slower answer to an earlier click is dropped
   async function openAgent(id, task = null) {
+    const mine = ++openSeq;
     let a = null; try { a = await api(`/api/flow/agents/${encodeURIComponent(id)}`); } catch { a = null; }
+    if (mine !== openSeq) return;
     if (!a && task) a = { id, name: task.agent, model: task.model, colour: task.colour, ticket: task.ticket, result: task.result, prompt: null, state: 'ended', tokens: task.tokens };
     if (!a) { err.textContent = 'That agent is no longer in the collector.'; return; }
-    if (S.panel && overlay?.isOpen(S.panel)) await overlay.close(S.panel);
+    if (S.panel && overlay?.isOpen(S.panel)) { if (!(await overlay.close(S.panel))) return; }
+    if (mine !== openSeq) return;
     const panel = h('aside', { className: 'panel apanel', attrs: { role: 'dialog', 'aria-label': `Agent ${a.name ?? a.id}` } });
     const copy = h('button', { className: 'link', text: 'Copy', attrs: { type: 'button' }, on: { click: async () => {
       try { await globalThis.navigator?.clipboard?.writeText(a.prompt ?? ''); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; } } } });
@@ -239,7 +247,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
         sec(`Files (${(a.files ?? []).length})`, (a.files ?? []).length ? h('ul', { className: 'afiles' }, ...a.files.slice(0, 200).map((f) => h('li', { text: f }))) : h('div', { className: 'fnone', text: 'No files touched.' })),
         a.result ? sec('Result', h('pre', { className: 'fprompt', text: a.result })) : ''));
     S.panel = panel;
-    await openPanel(panel, { close: () => { panel.remove(); if (S.panel === panel) S.panel = null; } });
+    const opened = await openPanel(panel, { close: () => { panel.remove(); if (S.panel === panel) S.panel = null; } });
+    if (!opened) { if (S.panel === panel) S.panel = null; return; }
     const show = () => panel.classList.add('open');
     if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
   }
@@ -272,8 +281,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       mounted = el; drawAll(); return refresh();
     },
     async mini(el) {
-      try { if (!S.at || now() - S.at > 5000) S.agents = await api('/api/flow/agents?state=all'); } catch { /* keep the last dots */ }
-      drawMiniActivity(el, miniActivity(S.agents.map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus' }, fallback: 'm-other' }));
+      try { if (!S.at || now() - S.at > 5000) S.live = await api('/api/flow/agents?state=active'); else S.live = S.agents.filter((a) => a.state === 'active'); } catch { /* keep the last dots */ }
+      drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus' }, fallback: 'm-other' }));
     },
     refresh,
     destroy() { cancel(); clearTimeout(clickTimer); resized?.disconnect(); },
