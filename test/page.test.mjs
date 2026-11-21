@@ -242,3 +242,32 @@ test('round 10 review: the activity refresh updates the sessions too, and a slow
   const slow = p.byId.get('actBtn').onclick(); await p.byId.get('newBtn').onclick(); await slow;
   assert.ok(walk(p.byId.get('dlgBody'), (x) => x.tag === 'form')[0], 'the form was drawn over');
 });
+
+// One row per filter group: label, All, None, then the chips; chips wrap only when the panel is narrow.
+const rule = (css, sel) => { const m = css.match(new RegExp('(?:^|\\})\\s*' + sel.replace(/[.]/g, '\\.') + '\\s*\\{([^}]*)\\}', 'm')); return m ? m[1] : ''; };
+test('every filter group is one wrapping row: head (label, All, None) then the chips, with no cap that hides chips', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'One', repo: 'AC_ERP' }, 'owner');
+  const p = await runPage(t, createDeskServer(store));
+  const groups = walk(p.byId.get('filters'), (n) => n.className === 'fsec');
+  assert.ok(groups.length >= 5);
+  for (const g of groups) {
+    assert.deepEqual(g.kids.map((k) => k.className), ['fhead', 'fchips']);
+    assert.deepEqual(walk(g.kids[0], (n) => n.tagName === 'BUTTON' || n.className === 'link').map((n) => n.textContent), ['All', 'None']);
+  }
+  const css = readFileSync(join(PUBLIC, 'board.css'), 'utf8');
+  const sec = rule(css, '.fsec'); const chips = rule(css, '.fchips'); const label = rule(css, '.fhead b');
+  assert.match(sec, /display:flex/); assert.match(sec, /flex-wrap:wrap/); assert.doesNotMatch(sec, /flex-direction:column/);
+  assert.match(chips, /flex-wrap:wrap/); assert.match(chips, /flex:1 1/); assert.doesNotMatch(chips, /max-height|overflow/);
+  assert.doesNotMatch(label, /flex:1(?!\s*\d)/, 'the label must not stretch and push All/None apart');
+  assert.doesNotMatch(css, /\.fchip\s*\{[^}]*display:block/);
+});
+
+test('every text size on the board page is driven by the one --fs-bump token', () => {
+  for (const f of ['index.html', 'board.css', 'overlay.js', 'panel.js', 'filters.js']) {
+    const src = readFileSync(join(PUBLIC, f), 'utf8');
+    if (f === 'index.html') assert.match(src, /:root\{[^}]*--fs-bump:2px/);
+    const raw = [...src.matchAll(/font(?:-size)?\s*:\s*([^;}'"]+)/g)].map((m) => m[1].trim()).filter((v) => /^[\d.]+(px|em|rem)\b/.test(v));
+    assert.deepEqual(raw, [], `${f} has a text size not driven by --fs-bump`);
+  }
+});
