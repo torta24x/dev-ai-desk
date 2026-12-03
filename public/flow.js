@@ -26,7 +26,16 @@ export function took(ms) {
 const repoOf = (cwd) => (cwd ? String(cwd).split('/').filter(Boolean).pop() : '');
 
 // ---- lists: agents (Active, Ended, All) and done tasks (by ticket and by model) ----
-export const filterAgents = (agents, state) => (state === 'all' ? agents : agents.filter((a) => a.state === state));
+// machine: null for every machine; a row with no machine is from this one (QServer).
+const machineOf = (a) => a.machine ?? 'qserver';
+export const machineLabel = (m) => (!m || m === 'qserver' ? 'QServer' : m === 'mac' ? 'Mac' : String(m).charAt(0).toUpperCase() + String(m).slice(1));
+export const filterAgents = (agents, state, machine = null) => agents.filter((a) => (state === 'all' || a.state === state) && (machine == null || machineOf(a) === machine));
+export function machineChips(agents) {
+  const n = new Map(); for (const a of agents) n.set(machineOf(a), (n.get(machineOf(a)) ?? 0) + 1);
+  const order = (m) => (m === 'qserver' ? 0 : m === 'mac' ? 1 : 2);
+  return [{ value: null, label: 'All', count: agents.length },
+    ...[...n].sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b)).map(([value, count]) => ({ value, label: machineLabel(value), count }))];
+}
 export function agentChips(agents) {
   const n = (s) => filterAgents(agents, s).length;
   return [['active', 'Active'], ['ended', 'Ended'], ['all', 'All']].map(([value, label]) => ({ value, label, count: n(value) }));

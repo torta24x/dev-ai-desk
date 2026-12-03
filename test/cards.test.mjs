@@ -25,12 +25,12 @@ const USAGE = { plan: { type: 'max', tier: 'default_claude_max_20x' }, limits: n
   bySource: { 'dev-desk': 7 }, total: 7, cacheRead: 3, agents: 3, sessions: 1, since: NOW - 3600e3, lastActivity: NOW - 2e3 };
 const FULL = { ...AGENTS[1], prompt: 'You are builder.\nWrite the thing.', files: ['/x/dev-desk/src/x.mjs'], memScope: 'session', memKb: 400000, context: { tokens: 50000, window: 200000 }, branch: 'feature/t-0042' };
 
-function setup({ config = { dual: { focused: 0.8 } }, storage = null } = {}) {
+function setup({ config = { dual: { focused: 0.8 } }, storage = null, agents = AGENTS } = {}) {
   const root = doc.createElement('div'); doc.body.append(root);
   const filters = doc.createElement('section'); filters.className = 'filters'; const main = doc.createElement('main'); doc.body.append(filters, main);
   const asked = [];
   const api = async (path) => { asked.push(path);
-    if (path === '/api/flow') return FLOW; if (path.startsWith('/api/flow/agents/')) return FULL; if (path.startsWith('/api/flow/agents')) return AGENTS;
+    if (path === '/api/flow') return FLOW; if (path.startsWith('/api/flow/agents/')) return FULL; if (path.startsWith('/api/flow/agents')) return agents;
     if (path.startsWith('/api/flow/tasks')) return TASKS; if (path === '/api/flow/usage') return USAGE; throw new Error('no ' + path); };
   const board = { config: () => config, tickets: () => [{ status: 'inbox', fields: {} }, { status: 'building', fields: { blocker: { what: 'x' } } }],
     cols: [['inbox', 'Inbox'], ['building', 'Building']], viewer: () => 'owner', busy: () => false, parts: [filters, main], render: () => {} };
@@ -83,6 +83,21 @@ test('agents list: Active by default, chips switch to Ended and All with counts'
   assert.equal(chip('active').getAttribute('aria-pressed'), 'true'); assert.match(chip('ended').textContent, /Ended1/);
   await chip('ended').click(); assert.deepEqual(rows(), ['H2']);
   await chip('all').click(); assert.deepEqual(rows(), ['L1', 'H1', 'H2']);
+  p.done();
+});
+
+test('agents list: each row says its machine, Mac or QServer, and machine chips filter the list with counts (owner 12-03)', async () => {
+  const MAC = { ...AGENTS[0], id: 'mac-L9', session: 'mac-s9', name: 'mac lead', machine: 'mac', cwd: 'mac/AC_ERP' };
+  const p = setup({ agents: [...AGENTS.map((a) => ({ ...a, machine: 'qserver' })), MAC] }); await p.cards.dual.focus('activity'); await settle();
+  const rows = () => p.find('[data-agent-row]').map((r) => r.dataset.agentRow);
+  const chip = (v) => p.find('[data-agent-machine]').find((c) => c.dataset.agentMachine === v);
+  assert.deepEqual(rows(), ['L1', 'H1', 'mac-L9']);
+  const tag = (id) => p.find('[data-agent-row]').find((r) => r.dataset.agentRow === id).querySelectorAll('.fmach')[0].textContent;
+  assert.equal(tag('mac-L9'), 'Mac'); assert.equal(tag('L1'), 'QServer');
+  assert.match(chip('mac').textContent, /Mac1/); assert.match(chip('qserver').textContent, /QServer3/);
+  await chip('mac').click(); assert.deepEqual(rows(), ['mac-L9']);
+  await chip('qserver').click(); assert.deepEqual(rows(), ['L1', 'H1']);
+  await chip('all').click(); assert.deepEqual(rows(), ['L1', 'H1', 'mac-L9']);
   p.done();
 });
 
