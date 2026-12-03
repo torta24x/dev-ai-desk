@@ -60,7 +60,7 @@ async function main(argv) {
   const projectsDir = opt('projects', join(homedir(), '.claude', 'projects'));
   const tasksDir = opt('tasks', `/private/tmp/claude-${userInfo().uid}`);
   const every = Math.max(10, Number(opt('every', 30))) * 1000;
-  let lastErr = null;
+  let lastErr; // undefined, so the first push is logged either way
   const once = async () => {
     const s = await snapshot(projectsDir, { tasksDir, machine });
     if (argv.includes('--print')) { process.stdout.write(JSON.stringify(s, null, 1) + '\n'); return; }
