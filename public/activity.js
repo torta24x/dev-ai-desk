@@ -24,7 +24,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const dot = (colour, extra = '') => h('span', { className: `mdot ${F.colourClass(colour)} ${extra}`.trim(), attrs: { 'aria-hidden': 'true' } });
 
   const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '',
-    agentState: 'active', taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
+    agentState: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
   // ---- the card's parts, built once and refilled on each update ----
   const sum = h('div', { className: 'fsum', attrs: { 'aria-label': 'Summary', 'aria-live': 'polite' } });
@@ -48,10 +48,11 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const stage = h('div', { className: 'fstage' }, svg, zoom, empty);
 
   const agentChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Which agents to list' } });
+  const machineChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents on which machine' } });
   const agentRows = h('div', { className: 'frows' });
   const agentCount = h('span', { className: 'fcount' });
   const agentsBox = h('section', { className: 'fpanel fagents' },
-    h('div', { className: 'fphead' }, h('h2', {}, 'Agents ', agentCount), agentChips),
+    h('div', { className: 'fphead' }, h('h2', {}, 'Agents ', agentCount), agentChips, machineChips),
     h('div', { className: 'frow fhdr', attrs: { 'aria-hidden': 'true' } }, h('span'), h('span', { text: 'Agent and what it is doing' }), h('span', { text: 'Model' }), h('span', { text: 'State' }), h('span', { text: 'Memory' })),
     agentRows);
   const ticketChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Done tasks by ticket' } });
@@ -151,12 +152,13 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   function drawAgents() {
     const total = S.flow.summary?.counts; // every agent on record; the list itself is the newest few hundred
     agentChips.replaceChildren(...F.agentChips(S.agents).map((c) => chip(c.label, total?.[c.value] ?? c.count, S.agentState === c.value, 'agentChip', c.value, () => { S.agentState = c.value; drawAgents(); })));
-    const list = F.filterAgents(S.agents, S.agentState);
+    machineChips.replaceChildren(...(F.machineChips(S.agents).length > 2 ? F.machineChips(S.agents).map((c) => chip(c.label, c.count, S.agentMachine === c.value, 'agentMachine', c.value ?? 'all', () => { S.agentMachine = c.value; drawAgents(); })) : []));
+    const list = F.filterAgents(S.agents, S.agentState, S.agentMachine);
     agentCount.textContent = String(list.length);
     agentRows.replaceChildren(...(list.length ? list.slice(0, 300).map((a) => h('button', { className: 'frow' + (a.blocked ? ' blocked' : ''), attrs: { type: 'button' }, data: { agentRow: a.id },
       on: { click: () => openAgent(a.id) } },
       dot(a.colour, a.state === 'active' ? 'live' : ''),
-      h('span', { className: 'fname' }, h('b', { text: a.name ?? a.id }), h('span', { className: 'fsub', text: a.blocked ? `Blocked: ${a.blocked}` : a.doing || (a.ticket ? a.ticket : '') })),
+      h('span', { className: 'fname' }, h('b', { text: a.name ?? a.id }, h('span', { className: 'fmach' + (a.machine && a.machine !== 'qserver' ? ' other' : ''), text: F.machineLabel(a.machine) })), h('span', { className: 'fsub', text: a.blocked ? `Blocked: ${a.blocked}` : a.doing || (a.ticket ? a.ticket : '') })),
       badge(a.model, a.colour),
       h('span', { className: 'fstate' + (a.blocked ? ' warn' : ''), text: a.blocked ? 'Blocked' : a.state === 'active' ? 'Active' : 'Ended' }),
       h('span', { className: 'fmono', text: a.kind === 'helper' ? 'in session' : F.fmtMem(a.memKb) })))

@@ -167,8 +167,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const flowDb = new DatabaseSync(dbFile, { timeout: 5000 });
   const flowConfig = { ...config, flow: { ...(example.flow ?? {}), ...(config.flow ?? {}) } };
   const claudeProjectsDir = config.flow?.projectsDir ?? activityDir;
+  // Other machines push <machine>.json here (src/mac-reporter.mjs); their agents join the list with a machine label.
+  const inboxDir = config.flow?.inboxDir ?? join(H ?? join(ROOT, 'data'), 'inbox'); mkdirSync(inboxDir, { recursive: true, mode: 0o700 });
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: () => collect({ db: flowDb, claudeProjectsDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }) }).status;
+    run: () => collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }) }).status;
   const flow = { db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus };
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   if (config.public) {

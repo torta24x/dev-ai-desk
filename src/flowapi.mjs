@@ -72,7 +72,7 @@ export function flowRoute(flow, path, params) {
     const state = params.get('state') || 'active';
     if (!STATES.has(state)) throw new DeskError('bad_query', 'state is active, ended or all');
     const limit = Math.min(LIMIT_MAX, Math.max(1, Number(params.get('limit')) || LIMIT));
-    return db ? listAgents(db, { state, ticket: params.get('ticket') || null, model: params.get('model') || null, config }).slice(0, limit).map(listRow) : [];
+    return db ? listAgents(db, { state, ticket: params.get('ticket') || null, model: params.get('model') || null, machine: params.get('machine') || null, config }).slice(0, limit).map(listRow) : [];
   }
   if (path === '/api/flow/tasks') {
     if (!db) return [];

@@ -111,11 +111,12 @@ function sum(replies) {
 const readMeta = (file) => { try { const m = JSON.parse(readFileSync(file, 'utf8')); return m && typeof m === 'object' ? m : {}; } catch { return {}; } };
 
 // Every agent in every transcript under projectsDir. A file over maxFileBytes is skipped with a warning.
-export async function parse(projectsDir, now = Date.now(), { activeMs = 90_000, maxFileBytes = 50 * MB } = {}) {
+// since: files last written before it are left out (the Mac reporter sends only the last day).
+export async function parse(projectsDir, now = Date.now(), { activeMs = 90_000, maxFileBytes = 50 * MB, since = null } = {}) {
   const agents = [], warnings = [], seen = new Set();
   const one = async (file, base) => {
     let st; try { st = statSync(file); } catch (e) { if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
-    if (!st.isFile()) return null;
+    if (!st.isFile() || (since != null && st.mtimeMs < since)) return null;
     if (st.size > maxFileBytes) { warnings.push(`skipped ${file}: ${Math.round(st.size / MB)} MB is over the ${Math.round(maxFileBytes / MB)} MB limit`); return null; }
     const key = `${st.size}:${st.mtimeMs}`; let t = cache.get(file)?.key === key ? cache.get(file).t : null;
     if (!t) {
@@ -219,14 +220,42 @@ function ensureTables(db) {
     CREATE TABLE IF NOT EXISTS flow_task (id TEXT PRIMARY KEY, ticket TEXT, title TEXT, agent TEXT, model TEXT, started INTEGER, finished INTEGER,
       took_ms INTEGER, tokens TEXT, peak_mem_kb INTEGER, result TEXT, prompt TEXT, saved_at INTEGER);
     CREATE INDEX IF NOT EXISTS flow_task_finished ON flow_task (finished);`);
+  // machine: null is this machine (QServer); another machine's rows come from its snapshot in the inbox.
+  if (!db.prepare('PRAGMA table_info(flow_agent)').all().some((c) => c.name === 'machine')) db.exec('ALTER TABLE flow_agent ADD COLUMN machine TEXT');
 }
+// ---- other machines (owner 2026-12-03: "also even show the agents running on mac on the dev desk") ----
+// Each machine pushes <machine>.json ({machine, at, agents}) into the inbox (src/mac-reporter.mjs). When the file
+// last arrived, by this machine's clock, decides freshness: older than staleMs and every agent in it shows as ended.
+export const REMOTE_STALE_MS = 3 * 60_000;
+const MACHINE = /^[a-z0-9-]{1,20}$/, RID = /^[A-Za-z0-9_-]{1,60}$/, TITLE_MAX = 100;
+const num = (v) => (Number.isFinite(v) ? v : null);
+export function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {}) {
+  const agents = [], warnings = [];
+  for (const f of names(inboxDir).filter((x) => x.endsWith('.json'))) {
+    const machine = f.slice(0, -5); const file = join(inboxDir, f);
+    if (!MACHINE.test(machine) || machine === 'qserver') { warnings.push(`skipped ${file}: not a machine name`); continue; }
+    let st, snap; try { st = statSync(file); snap = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { warnings.push(`skipped ${file}: ${e.code ?? 'not JSON'}`); continue; }
+    if (!Array.isArray(snap?.agents)) { warnings.push(`skipped ${file}: no agents`); continue; }
+    const fresh = now - st.mtimeMs <= staleMs; const id = (x) => (typeof x === 'string' && RID.test(x) ? `${machine}-${x}` : null);
+    for (const a of snap.agents.slice(0, 2000)) {
+      if (!a || !id(a.id) || !id(a.session)) continue;
+      const project = typeof a.project === 'string' ? clean(a.project.replace(/[/\\]/g, ''), 60) : null;
+      agents.push({ id: id(a.id), session: id(a.session), parent: id(a.parent), kind: a.kind === 'helper' ? 'helper' : 'lead', machine,
+        name: clean(typeof a.title === 'string' ? firstLine(a.title) : null, TITLE_MAX) || a.id.slice(0, 8), prompt: clean(typeof a.ask === 'string' ? firstLine(a.ask) : null, TITLE_MAX) ?? null,
+        model: typeof a.model === 'string' ? cut(a.model, 60) : null, state: fresh && a.state === 'active' ? 'active' : 'ended',
+        started: num(a.started), last: num(a.last), cwd: project ? `${machine}/${project}` : machine });
+    }
+  }
+  return { agents, warnings };
+}
+
 const SNAPSHOTS_KEPT = 200;
 const warned = new Set();
 const QUIET_DONE_MS = 30 * 60_000; // a helper with no finished mark may be waiting on a long tool or a retry until then
 
 // One collection: read, enrich, store. Returns counts; never throws on a bad transcript or a gone process.
 export async function collect({ db, claudeProjectsDir, now = Date.now(), config = {}, procRoot = '/proc', runGit = defaultRunGit, boardTickets = [],
-  activeMs = config.flow?.activeMs ?? 90_000, maxFileBytes, repos = null } = {}) {
+  activeMs = config.flow?.activeMs ?? 90_000, maxFileBytes, repos = null, inboxDir = null, remoteStaleMs = REMOTE_STALE_MS } = {}) {
   const t0 = Date.now();
   ensureTables(db);
   const parsed = await parse(claudeProjectsDir, now, { activeMs, maxFileBytes }); const { warnings } = parsed;
@@ -257,6 +286,8 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
   const byId = new Map(agents.map((a) => [a.id, a]));
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
   for (const a of agents) a.ticket = inherit(a);
+  const remote = inboxDir ? readInbox(inboxDir, now, { staleMs: remoteStaleMs }) : { agents: [], warnings: [] };
+  warnings.push(...remote.warnings);
   let saved = 0, active = 0;
   db.exec('BEGIN');
   try {
@@ -281,16 +312,27 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
         saved += Number(task.run(a.id, a.ticket, a.description ?? a.name, a.name, a.model, a.started, a.last, took, tokens, sessionPeak, a.result, a.prompt, now).changes);
       }
     }
+    // Other machines' agents: as their snapshot says, no memory, tokens or done tasks (only the short facts are sent).
+    const remoteUpsert = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, model, state, prompt, cwd, files, tokens, by_model, context, started, last, seen_at, machine)
+      VALUES (?,?,?,?,?,?,?,?,?,'[]',?,'{}',0,?,?,?,?) ON CONFLICT(id) DO UPDATE SET session=excluded.session, parent=excluded.parent, kind=excluded.kind,
+      name=excluded.name, model=excluded.model, state=excluded.state, prompt=excluded.prompt, cwd=excluded.cwd, started=excluded.started, last=excluded.last,
+      seen_at=excluded.seen_at, machine=excluded.machine`);
+    for (const a of remote.agents) {
+      if (a.state === 'active') active++;
+      const p = prev.get(a.id);
+      remoteUpsert.run(a.id, a.session, a.parent, a.kind, a.name, a.model, a.state, a.prompt, a.cwd, JSON.stringify(EMPTY()), a.started, a.last, now, a.machine);
+      if (a.state === 'active' || p?.state !== a.state) { snap.run(a.id, now, a.state, null, null, a.model, null, JSON.stringify(EMPTY()), 0); trim.run(a.id, a.id); }
+    }
     // An agent not seen this run (file gone, too big, or now outside repos) is not running any more.
     db.prepare("UPDATE flow_agent SET state = 'ended' WHERE state = 'active' AND seen_at < ?").run(now);
     // Rows from folders this board may no longer see go, with their tasks and snapshots.
-    if (repos) for (const r of db.prepare('SELECT id, cwd FROM flow_agent').all()) if (!mine(r.cwd)) {
+    if (repos) for (const r of db.prepare('SELECT id, cwd FROM flow_agent WHERE machine IS NULL').all()) if (!mine(r.cwd)) {
       for (const sql of ['DELETE FROM flow_agent WHERE id = ?', 'DELETE FROM flow_task WHERE id = ?', 'DELETE FROM flow_snapshot WHERE agent_id = ?']) db.prepare(sql).run(r.id);
     }
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   for (const w of warnings) { const k = w.split(': ')[0]; if (!warned.has(k)) { warned.add(k); console.warn(`flow collector: ${w}`); } } // once per file
-  return { agents: agents.length, active, saved, warnings, ms: Date.now() - t0 };
+  return { agents: agents.length + remote.agents.length, active, saved, warnings, ms: Date.now() - t0 };
 }
 
 // ---- queries for the page ----
@@ -303,7 +345,7 @@ function contextWindow(model, config) {
 function agentRow(r, config) {
   return { id: r.id, session: r.session, parent: r.parent, kind: r.kind, name: r.name, description: r.description, ticket: r.ticket,
     model: r.model, colour: modelColour(r.model, config), state: r.state, blocked: r.blocked, doing: r.doing, prompt: r.prompt, result: r.result,
-    cwd: r.cwd, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
+    machine: r.machine ?? 'qserver', cwd: r.cwd, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
     context: { tokens: r.context ?? 0, window: contextWindow(r.model, config) }, memKb: r.mem_kb, peakMemKb: r.peak_mem_kb, started: r.started, last: r.last };
 }
 export function getAgent(db, id, { config = {} } = {}) {
@@ -315,12 +357,13 @@ export function getAgent(db, id, { config = {} } = {}) {
   const lead = db.prepare('SELECT mem_kb, peak_mem_kb FROM flow_agent WHERE id = ?').get(r.session);
   return { ...a, memKb: lead?.mem_kb ?? null, peakMemKb: lead?.peak_mem_kb ?? null, memScope: 'session' };
 }
-export function listAgents(db, { state = 'all', ticket = null, model = null, config = {} } = {}) {
+export function listAgents(db, { state = 'all', ticket = null, model = null, machine = null, config = {} } = {}) {
   ensureTables(db);
   const where = [], args = [];
   if (state === 'active' || state === 'ended') { where.push('state = ?'); args.push(state); }
   if (ticket) { where.push('ticket = ?'); args.push(ticket); }
   if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
+  if (machine === 'qserver') where.push('machine IS NULL'); else if (machine) { where.push('machine = ?'); args.push(machine); }
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));
 }
