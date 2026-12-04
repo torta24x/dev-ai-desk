@@ -71,14 +71,35 @@ test('blocked only when the transcript ends on an error; a pending tool call is 
   assert.equal(byId(await parse(projects, NOW), 'a3000000000000003').blocked, null); // it moved on after the error
 });
 
-test('a garbage line is skipped and an oversized file is skipped with a warning, not read', async () => {
+test('a garbage line is skipped and an oversized file is read at its head and tail only, with a warning', async () => {
   const { projects } = copy();
   const f = join(projects, '-home-user-code-desk', S, 'subagents', 'agent-a1000000000000001.jsonl');
-  const r = await parse(projects, NOW, { maxFileBytes: statSync(f).size - 1 });
-  assert.equal(byId(r, 'a1000000000000001'), undefined);
+  const r = await parse(projects, NOW, { maxFileBytes: statSync(f).size - 1, edgeBytes: Math.floor(statSync(f).size / 3) });
+  assert.ok(byId(r, 'a1000000000000001'), 'a long session is still listed (owner 12-04: the manager and Mac leads were missing)');
   assert.equal(r.warnings.length, 1);
-  assert.match(r.warnings[0], /agent-a1000000000000001\.jsonl.*over/);
+  assert.match(r.warnings[0], /agent-a1000000000000001\.jsonl.*over.*head and tail/);
   assert.ok(byId(r, S), 'the lead with a garbage line is still read');
+  const whole = await parse(projects, NOW, { maxFileBytes: statSync(f).size - 1 }); // head and tail of 8 MB would overlap: read whole, no warning
+  assert.ok(byId(whole, 'a1000000000000001')); assert.equal(whole.warnings.length, 0);
+});
+
+test('an oversized transcript: the prompt comes from its head, the model and last record from its tail, the middle is never read', async () => {
+  const { projects } = copy();
+  const big = join(projects, '-home-user-code-desk', 'bbbbbbbb-aaaa-4bbb-8ccc-000000000009.jsonl');
+  const L = (o) => JSON.stringify(o) + '\n';
+  let body = L({ type: 'user', cwd: '/home/user/code/desk', timestamp: '2026-11-21T08:00:00Z', message: { role: 'user', content: 'Run the manager loop' } });
+  body += L({ type: 'assistant', timestamp: '2026-11-21T08:01:00Z', message: { id: 'early', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'starting' }], usage: { input_tokens: 1, output_tokens: 1 } } });
+  for (let i = 0; i < 400; i++) body += L({ type: 'assistant', timestamp: '2026-11-21T09:00:00Z', message: { id: `mid${i}`, model: 'claude-haiku-4-5', content: [{ type: 'text', text: 'middle '.repeat(20) }], usage: { input_tokens: 1, output_tokens: 1 } } });
+  body += L({ type: 'assistant', timestamp: '2026-11-21T10:05:00Z', message: { id: 'late', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'still going' }], usage: { input_tokens: 1, output_tokens: 1 } } });
+  writeFileSync(big, body); utimesSync(big, new Date(NOW - 10_000), new Date(NOW - 10_000));
+  const r = await parse(projects, NOW, { maxFileBytes: 20_000, edgeBytes: 4_000 });
+  const a = byId(r, 'bbbbbbbb-aaaa-4bbb-8ccc-000000000009');
+  assert.ok(a, 'listed');
+  assert.equal(a.prompt, 'Run the manager loop');
+  assert.equal(a.model, 'claude-opus-5-5');
+  assert.equal(a.last, Date.parse('2026-11-21T10:05:00Z'));
+  assert.equal(a.state, 'active');
+  assert.ok(a.tokens.output < 100, 'the middle (400 replies) was not read');
 });
 
 test('secrets and emails in prompts and results are masked before they are kept', async () => {

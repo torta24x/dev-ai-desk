@@ -40,11 +40,14 @@ function toolDoing(c) {
 }
 
 // One transcript file into one agent's facts. Lines that fail to parse are skipped.
-async function readTranscript(file) {
+// ranges: [[start, end], ...] byte ranges to read (an oversized file: its head and tail); null reads the whole file.
+async function readTranscript(file, ranges = null) {
   const a = { replies: new Map(), lastReply: null, files: [], prompt: null, doing: null, result: null, first: null, last: null,
     cwd: null, branch: null, title: null, lastKind: null, blocked: null };
   const seenFiles = new Set();
-  const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+  // A range that starts mid-line gives one broken first line: it fails to parse and is skipped like any garbage line.
+  for (const [start, end] of ranges ?? [[0, Infinity]]) {
+  const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8', start, end: end === Infinity ? undefined : end }), crlfDelay: Infinity });
   for await (const line of rl) {
     if (!line || line.startsWith('{"type":"api-request')) continue;
     // Speed (most bytes are tool output): a tool result only says "the agent moved on" and when, so it is not parsed
@@ -97,6 +100,7 @@ async function readTranscript(file) {
       }
     }
   }
+  }
   return a;
 }
 
@@ -110,17 +114,20 @@ function sum(replies) {
 }
 const readMeta = (file) => { try { const m = JSON.parse(readFileSync(file, 'utf8')); return m && typeof m === 'object' ? m : {}; } catch { return {}; } };
 
-// Every agent in every transcript under projectsDir. A file over maxFileBytes is skipped with a warning.
+// Every agent in every transcript under projectsDir. A file over maxFileBytes is read at its first and last edgeBytes only,
+// with a warning (owner 12-04: long manager and Mac lead sessions were missing): prompt and title from the head, model,
+// state, last record and doing now from the tail; its tokens count only what was read.
 // since: files last written before it are left out (the Mac reporter sends only the last day).
-export async function parse(projectsDir, now = Date.now(), { activeMs = 90_000, maxFileBytes = 50 * MB, since = null } = {}) {
+export async function parse(projectsDir, now = Date.now(), { activeMs = 90_000, maxFileBytes = 50 * MB, edgeBytes = 8 * MB, since = null } = {}) {
   const agents = [], warnings = [], seen = new Set();
   const one = async (file, base) => {
     let st; try { st = statSync(file); } catch (e) { if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
     if (!st.isFile() || (since != null && st.mtimeMs < since)) return null;
-    if (st.size > maxFileBytes) { warnings.push(`skipped ${file}: ${Math.round(st.size / MB)} MB is over the ${Math.round(maxFileBytes / MB)} MB limit`); return null; }
+    const big = st.size > maxFileBytes && st.size > 2 * edgeBytes; // head and tail would overlap: read it whole
+    if (big) warnings.push(`partly read ${file}: ${Math.round(st.size / MB)} MB is over the ${Math.round(maxFileBytes / MB)} MB limit, head and tail only`);
     const key = `${st.size}:${st.mtimeMs}`; let t = cache.get(file)?.key === key ? cache.get(file).t : null;
     if (!t) {
-      try { t = await readTranscript(file); } catch (e) { cache.delete(file); if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
+      try { t = await readTranscript(file, big ? [[0, edgeBytes - 1], [Math.max(edgeBytes, st.size - edgeBytes), st.size - 1]] : null); } catch (e) { cache.delete(file); if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
       cache.set(file, { key, t });
     }
     seen.add(file);

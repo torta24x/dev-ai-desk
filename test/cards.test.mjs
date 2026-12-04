@@ -191,8 +191,15 @@ test('graph: a click on an agent node focuses it and opens its panel, double cli
   assert.match(p.find('.fcrumbs')[0].textContent, /builder/);
   const menu = await doc.fire(svg, 'contextmenu'); assert.equal(menu.defaultPrevented, true);
   assert.equal(cam(), before, 'right click backs out');
-  const wheel = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10 }); assert.equal(wheel.defaultPrevented, true);
-  assert.notEqual(cam(), before);
+  // owner 12-04: "scroll was supposed to scroll the page. Now it is zooming in and out": a plain wheel scrolls; Ctrl/Cmd + wheel or pinch zooms
+  const plain = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10 }); assert.equal(plain.defaultPrevented, false, 'the page scrolls');
+  assert.equal(cam(), before, 'a plain wheel never zooms');
+  const ctrl = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10, ctrlKey: true }); assert.equal(ctrl.defaultPrevented, true);
+  const zoomed = cam(); assert.notEqual(zoomed, before, 'Ctrl + wheel (and a trackpad pinch, which sends ctrlKey) zooms');
+  const meta = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10, metaKey: true }); assert.equal(meta.defaultPrevented, true);
+  assert.notEqual(cam(), zoomed, 'Cmd + wheel zooms');
+  assert.doesNotMatch(p.find('.fhint')[0].textContent, /^Wheel|[^+] ?Wheel zoom/, 'the hint no longer says a plain wheel zooms');
+  assert.match(p.find('.fhint')[0].textContent, /Ctrl \+ wheel/);
   p.done();
 });
 
