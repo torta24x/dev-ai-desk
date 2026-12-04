@@ -223,3 +223,14 @@ test('adversarial: credential fields named inside a word or written as JSON are 
   assert.equal(redact(`DESK_PASSCODE: ${q}`), 'DESK_PASSCODE: [secret]');
   assert.equal(redact('the token budget is fine'), 'the token budget is fine');
 });
+
+// Δ 2026-12-04 (owner "fix header count"): the top bar's "Agents running" read the transcript scan (/api/board activity),
+// the Summary read the Flow collector (/api/flow summary.active): two sources, two numbers. One source now.
+test('DDR4-T5 the board header count (/api/board activity.agentsRunning) equals the Activity Summary count (/api/flow summary.active) for the same data', async (t) => {
+  const { db, dir } = await flowDb();
+  db.prepare("UPDATE flow_agent SET state = 'active' WHERE id IN (SELECT id FROM flow_agent ORDER BY id LIMIT 2)").run();
+  const d = await serve(t, { flow: { db, config: {}, credentialsFile: credFile(dir), status: () => ({ runs: 1 }), now: () => Date.parse('2026-11-21T10:30:00Z') } });
+  const summary = json(await d.get('/api/flow')).summary.active;
+  assert.ok(summary >= 1, `the fixture has running agents (${summary})`);
+  assert.equal(json(await d.get('/api/board')).activity.agentsRunning, summary);
+});

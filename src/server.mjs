@@ -41,6 +41,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const ENT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ENT[c]);
   const named = (html) => (store.config.title ? html.replaceAll('Maple Dev Desk', esc(store.config.title)) : html);
+  const withTickets = (f) => ({ ...f, tickets: () => store.list().map(flowTicket) });
   const activity = () => (activityDir ? scanActivity(activityDir, { repos: activityRepos }) : { summary: { sessions: 0, agentsRunning: 0, byRepo: {}, byModel: {}, cacheRead: 0, total: 0 }, sessions: [], byBranch: {} });
   const ownerOnly = (who) => { if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner manages accounts'); };
   const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
@@ -96,12 +97,15 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (req.method === 'GET' && path === '/api/board') {
         const { summary, byBranch } = activity();
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: (t.branch && byBranch[t.branch]?.total) || 0 }));
-        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: store.config, activity: summary, me: publicMode ? who : null });
+        // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
+        // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
+        const live = flow ? flowRoute(withTickets(flow), '/api/flow', new URLSearchParams()).summary.active : summary.agentsRunning;
+        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: store.config, activity: { ...summary, agentsRunning: live }, me: publicMode ? who : null });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
-        return send(res, 200, flowRoute(flow && { ...flow, tickets: () => store.list().map(flowTicket) }, path, url.searchParams));
+        return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));
       if (req.method === 'GET' && path === '/api/similar')
         return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined));
       if (req.method === 'POST' && path === '/api/tickets')
