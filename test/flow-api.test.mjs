@@ -43,7 +43,8 @@ async function serve(t, opts) {
 }
 async function local(t) {
   const { db, dir } = await flowDb();
-  return serve(t, { flow: { db, config: {}, credentialsFile: credFile(dir), status: () => ({ runs: 1 }) } });
+  // the fixture's records are from 2026-11-21: the graph's time window reads this clock, not the wall clock (#119 went red as days passed)
+  return serve(t, { flow: { db, config: {}, credentialsFile: credFile(dir), status: () => ({ runs: 1 }), now: () => Date.parse('2026-11-21T10:30:00Z') } });
 }
 const json = (r) => JSON.parse(r.text);
 
@@ -196,7 +197,7 @@ test('review: the agents list is capped (latest first) and says how many there a
   const { db } = await flowDb();
   const two = flowRoute({ db, config: {} }, '/api/flow/agents', new URLSearchParams('state=all&limit=2'));
   assert.equal(two.length, 2);
-  const f = flowRoute({ db, config: {} }, '/api/flow', new URLSearchParams());
+  const f = flowRoute({ db, config: {}, now: () => Date.parse('2026-11-21T10:30:00Z') }, '/api/flow', new URLSearchParams()); // the fixture's clock: counts follow the window
   assert.deepEqual(f.summary.counts, { active: 0, ended: 4, all: 4 });
 });
 
