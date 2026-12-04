@@ -27,7 +27,6 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     window: null, q: '', matchQ: '', matchIdx: 0, agentState: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
   // ---- the card's parts, built once and refilled on each update ----
-  const sum = h('div', { className: 'fsum', attrs: { 'aria-label': 'Summary', 'aria-live': 'polite' } });
   const upd = h('span', { className: 'fupd' });
   const crumbs = h('nav', { className: 'fcrumbs', attrs: { 'aria-label': 'Where you are in the graph' } });
   const legend = h('div', { className: 'flegend', attrs: { 'aria-label': 'Model colours' } });
@@ -42,8 +41,6 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom in', title: 'Zoom in' }, on: { click: () => zoomBy(1.25) } }, h('span', { className: 'iplus', attrs: { 'aria-hidden': 'true' } })),
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom out', title: 'Zoom out' }, on: { click: () => zoomBy(0.8) } }, h('span', { className: 'iminus', attrs: { 'aria-hidden': 'true' } })),
     h('button', { className: 'zbtn zfit', text: 'Fit', attrs: { type: 'button', 'aria-label': 'Fit the whole graph' }, on: { click: () => { S.crumbs = []; S.touched = false; fit(); drawCrumbs(); } } }));
-  const hint = h('div', { className: 'fhint' }, ...[['Click', 'focus'], ['Double click', 'zoom in'], ['Right click', 'back out'], ['Ctrl + wheel', 'zoom'], ['Drag', 'move']]
-    .map(([k, v]) => h('span', {}, h('b', { text: k }), ' ' + v)));
   const empty = h('div', { className: 'fempty', text: 'No agent ran in the last hour.' }); empty.hidden = true;
   const stage = h('div', { className: 'fstage' }, svg, zoom, empty);
 
@@ -65,13 +62,9 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('div', { className: 'ffilter' }, h('span', { className: 'flabel', text: 'Model' }), modelChips),
     h('div', { className: 'frow fhdr', attrs: { 'aria-hidden': 'true' } }, h('span'), h('span', { text: 'Task and result' }), h('span', { text: 'Model' }), h('span', { text: 'Finished' }), h('span', { text: 'Took' })),
     taskRows);
-  const sessionsBody = h('div', { className: 'fcli' });
-  const listBody = h('div', { className: 'fcli' });
   const usageBody = h('div', { className: 'fcli fusage' });
-  const cli = h('div', { className: 'fgrid3' },
-    h('section', { className: 'fpanel' }, h('h2', { text: 'Tasks per session' }), sessionsBody),
-    h('section', { className: 'fpanel' }, h('h2', {}, 'Agents ', h('code', { text: '/list-agents' })), listBody),
-    h('section', { className: 'fpanel' }, h('h2', {}, 'Usage ', h('code', { text: '/usage' })), usageBody));
+  // owner 12-04: chains and agents once each (graph, summary row, agents list); the per-session and /list-agents panels went
+  const cli = h('section', { className: 'fpanel' }, h('h2', {}, 'Usage ', h('code', { text: '/usage' })), usageBody);
   const err = h('div', { className: 'err', attrs: { role: 'status' } });
   // ---- time window, window summary and graph search (owner 12-04) ----
   // The window list comes from the server (/api/flow windows); a native select closes on Esc and outside click.
@@ -85,9 +78,14 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
         else if (ev.key === 'Escape') { ev.stopPropagation?.(); clearTimeout(typing); searchBox.value = ''; if (S.q) { S.q = ''; refresh(); } }
       } } });
   const winStrip = h('div', { className: 'fwin', attrs: { 'aria-label': 'What happened in this window' } });
-  const top = h('div', { className: 'ftop' }, sum, h('div', { className: 'ftools' }, windowSel, searchBox, searchN), upd);
-  const bar = h('div', { className: 'fbar' }, crumbs, hint, legend);
-  const rootEl = h('div', { className: 'act' }, top, winStrip, err, bar, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
+  // "Show past as active" (owner 12-04): off, anything not running now is grey; on, the old colours come back
+  const pastToggle = h('input', { attrs: { type: 'checkbox' }, data: { pastActive: '' }, on: { change: () => rootEl.classList.toggle('pastlive', Boolean(pastToggle.checked)) } });
+  pastToggle.checked = false;
+  // the options bar: always the first row, sticky at the top of the card (CSS .ftoolbar)
+  const toolbar = h('div', { className: 'ftoolbar' }, h('div', { className: 'ftools' }, windowSel, searchBox, searchN,
+    h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))), upd);
+  const bar = h('div', { className: 'fbar' }, crumbs, legend);
+  const rootEl = h('div', { className: 'act' }, toolbar, winStrip, err, bar, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----
   const size = () => { const r = svg.getBoundingClientRect?.(); return { w: r?.width || 1000, h: r?.height || 460, left: r?.left ?? 0, top: r?.top ?? 0 }; };
@@ -95,7 +93,6 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const setView = (v, touched = true) => { S.view = v; if (touched) S.touched = true; F.setCamera(svg, v); const cam = svg.querySelector?.('.fcam'); if (cam) cam.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`; };
   const fit = () => {
     if (!S.layout) return;
-    stage.style.setProperty?.('--stage-h', `${F.stageHeight(S.layout, size().w)}px`);
     setView(F.fitView(S.layout, size()), false);
   };
   const nodeById = (id) => S.layout?.nodes.find((n) => n.id === id) ?? null;
@@ -135,7 +132,15 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   });
   svg.addEventListener('dblclick', (ev) => { clearTimeout(clickTimer); const id = nodeOf(ev.target); if (id) zoomInto(id); else zoomBy(1.5); });
   svg.addEventListener('contextmenu', (ev) => { ev.preventDefault(); clearTimeout(clickTimer); backOut(); });
-  svg.addEventListener('wheel', (ev) => { if (!ev.ctrlKey && !ev.metaKey) return; ev.preventDefault(); const r = size(); setView(F.zoomAt(view(), ev.deltaY < 0 ? 1.12 : 1 / 1.12, (ev.clientX ?? 0) - r.left, (ev.clientY ?? 0) - r.top)); }, { passive: false });
+  // owner 12-04: the wheel inside the graph scrolls the graph (Shift: sideways); Ctrl/Cmd + wheel and a pinch (ctrlKey) zoom; outside, the page scrolls
+  let wheelEnd = null;
+  svg.addEventListener('wheel', (ev) => {
+    ev.preventDefault(); const r = size();
+    if (ev.ctrlKey || ev.metaKey) { setView(F.zoomAt(view(), ev.deltaY < 0 ? 1.12 : 1 / 1.12, (ev.clientX ?? 0) - r.left, (ev.clientY ?? 0) - r.top)); return; }
+    const dx = ev.shiftKey ? (ev.deltaY ?? 0) : (ev.deltaX ?? 0), dy = ev.shiftKey ? 0 : (ev.deltaY ?? 0);
+    svg.classList.add('panning'); clearTimeout(wheelEnd); wheelEnd = setTimeout(() => svg.classList.remove('panning'), 160); // no easing lag while scrolling
+    const v = view(); setView({ ...v, x: v.x - dx, y: v.y - dy });
+  }, { passive: false });
   svg.addEventListener('keydown', (ev) => {
     const id = nodeOf(ev.target);
     if (ev.key === 'Enter' && id) { const n = nodeById(id); S.focus = id; redraw(); if (n?.kind === 'lead' || n?.kind === 'helper') openAgent(n.agentId ?? n.id); }
@@ -166,12 +171,11 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     windowSel.value = S.window ?? S.flow.window ?? '';
     const s = S.flow.windowSummary;
     if (!s) { winStrip.replaceChildren(); return; }
-    const c = s.chains;
-    const pt = (text, cls = '') => h('span', { className: 'fpt' + cls, text });
+    // the one summary row: what the window holds, then the newest chain when the window is quiet, then the failures
+    const nw = S.flow.newest?.outside ? [{ k: 'newest chain', v: F.ago(S.flow.newest.last, now()) }] : [];
     winStrip.replaceChildren(
-      h('span', { className: 'fwk', text: 'Chains' }), pt(`${c.started} started`), pt(`${c.done} done`), pt(`${c.failed} failed`, c.failed ? ' warn' : ''), pt(`${c.running} running`),
-      h('span', { className: 'fwk', text: 'Agents' }), ...s.models.map((m) => h('span', { className: 'fpt' }, dot(m.colour), h('span', { text: F.modelLabel(m.model) + ' ' }), h('b', { text: String(m.count) }))),
-      pt(`${s.tasksDone} tasks done`),
+      ...[...F.windowPoints(s, S.flow.summary), ...nw].map((p) => h('span', { className: 'fpt' + (p.warn ? ' warn' : '') },
+        p.colour ? dot(p.colour) : '', h('span', { className: 'k', text: p.k }), h('b', { text: p.v }))),
       ...(s.failures.length ? [h('span', { className: 'fwk', text: 'Failures' }), ...s.failures.map((f) => h('button', { className: 'ffail', attrs: { type: 'button', title: f.blocked ?? '' },
         data: { failure: f.id }, on: { click: () => openAgent(f.id) } }, h('b', { text: f.name ?? f.id }), h('span', { text: `: ${f.blocked ?? 'blocked'}` }), h('span', { className: 'fsub', text: ' ' + F.ago(f.last, now()) })))] : []));
   }
@@ -182,10 +186,6 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: matches() ? new Set(matches()) : null });
     empty.hidden = S.layout.nodes.length > 0;
     if (!S.touched) fit(); else setView(view());
-    const focus = S.focus ? S.flow.nodes.find((n) => n.id === S.focus) : null;
-    const full = focus && (focus.kind === 'lead' || focus.kind === 'helper') ? { ...focus, blocked: S.agents.find((a) => a.id === focus.id)?.blocked ?? focus.blocked } : focus;
-    sum.replaceChildren(...F.summaryPoints(S.flow.summary, full).map((p) => h('span', { className: 'fpt' + (p.warn ? ' warn' : '') },
-      p.colour ? dot(p.colour) : '', h('span', { className: 'k', text: p.k }), h('b', { text: p.v }))));
   }
   const chip = (label, count, on, dataKey, value, click, colour = null) => h('button', { className: 'chip' + (on ? ' on' : ''), attrs: { type: 'button', 'aria-pressed': String(on) },
     data: { [dataKey]: value }, on: { click } }, colour ? dot(colour) : '', h('span', { text: label }), h('span', { className: 'n', text: String(count) }));
@@ -195,7 +195,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     machineChips.replaceChildren(...(F.machineChips(S.agents).length > 2 ? F.machineChips(S.agents).map((c) => chip(c.label, c.count, S.agentMachine === c.value, 'agentMachine', c.value ?? 'all', () => { S.agentMachine = c.value; drawAgents(); })) : []));
     const list = F.filterAgents(S.agents, S.agentState, S.agentMachine);
     agentCount.textContent = String(list.length);
-    agentRows.replaceChildren(...(list.length ? list.slice(0, 300).map((a) => h('button', { className: 'frow' + (a.blocked ? ' blocked' : ''), attrs: { type: 'button' }, data: { agentRow: a.id },
+    agentRows.replaceChildren(...(list.length ? list.slice(0, 300).map((a) => h('button', { className: 'frow' + (a.state === 'active' ? '' : ' ended') + (a.blocked ? ' blocked' : ''), attrs: { type: 'button' }, data: { agentRow: a.id },
       on: { click: () => openAgent(a.id) } },
       dot(a.colour, a.state === 'active' ? 'live' : ''),
       h('span', { className: 'fname' }, h('b', { text: a.name ?? a.id }, h('span', { className: 'fmach' + (a.machine && a.machine !== 'qserver' ? ' other' : ''), text: F.machineLabel(a.machine) })), h('span', { className: 'fsub', text: a.blocked ? `Blocked: ${a.blocked}` : a.doing || (a.ticket ? a.ticket : '') })),
@@ -218,19 +218,6 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   }
   const kv = (k, v) => h('div', { className: 'fkv' }, h('span', { text: k }), h('b', { text: v }));
   function drawCli() {
-    const rows = F.sessionRows(S.agents, S.tasks).slice(0, 14);
-    sessionsBody.replaceChildren(h('div', { className: 'ctable' },
-      h('div', { className: 'crow chdr' }, ...['Session', 'Repo', 'Helpers', 'Live', 'Done', 'Started'].map((t) => h('span', { text: t }))),
-      ...rows.map((r) => h('button', { className: 'crow', attrs: { type: 'button' }, on: { click: () => openAgent(r.id) } },
-        h('span', { className: 'cname' }, dot(r.colour, r.active ? 'live' : ''), h('span', { text: r.name })), h('span', { text: r.repo }), h('span', { text: String(r.helpers) }),
-        h('span', { className: r.active ? 'on' : '', text: String(r.active) }), h('span', { text: String(r.done) }), h('span', { text: Number.isFinite(r.started) ? F.ago(r.started, now()) : '' })))),
-      rows.length ? '' : h('div', { className: 'fnone', text: 'No sessions seen yet.' }));
-    const live = S.agents.filter((a) => a.state === 'active'); const recent = S.agents.filter((a) => a.state !== 'active').slice(0, Math.max(0, 10 - live.length));
-    listBody.replaceChildren(h('div', { className: 'cline chdr', text: `${live.length} running, ${S.agents.length - live.length} ended` }),
-      ...[...live, ...recent].map((a) => h('button', { className: 'cline', attrs: { type: 'button' }, on: { click: () => openAgent(a.id) } },
-        h('span', { className: 'cstate ' + (a.blocked ? 'blocked' : a.state), attrs: { 'aria-hidden': 'true' } }),
-        h('span', { className: 'cname', text: a.name ?? a.id }), h('span', { className: 'cmodel', text: F.modelLabel(a.model) }),
-        h('span', { className: 'cdoing', text: a.blocked ? `blocked: ${a.blocked}` : a.doing ?? '' }), h('span', { className: 'cwhen', text: F.ago(a.last, now()) }))));
     const u = S.usage;
     if (!u) { usageBody.replaceChildren(h('div', { className: 'fnone', text: 'Loading usage.' })); return; }
     const models = Object.entries(u.byModel).sort((a, b) => b[1].total - a[1].total); const max = Math.max(1, ...models.map(([, t]) => t.total));
@@ -336,6 +323,6 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus' }, fallback: 'm-other' }));
     },
     refresh,
-    destroy() { cancel(); clearTimeout(clickTimer); clearTimeout(typing); resized?.disconnect(); },
+    destroy() { cancel(); clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); },
   };
 }

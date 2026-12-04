@@ -87,6 +87,19 @@ test('search ?q= marks matching graph nodes on each field: name, task title, ask
   assert.equal(g.nodes.length, route(d, '/api/flow', 'window=48h').nodes.length, 'search marks; it never hides nodes');
 });
 
+test('a window with nothing in it still shows the newest chain, its nodes marked newest; the summary stays the window only', () => {
+  const d = db(); d.prepare("UPDATE flow_agent SET state = 'ended'").run();
+  const g = route(d, '/api/flow', 'window=5m');
+  assert.deepEqual(agentIds(g), ['B1'], 'the newest chain (B1, last record 8 min ago) is shown');
+  assert.ok(g.nodes.filter((n) => n.kind === 'lead' || n.kind === 'helper').every((n) => n.newest === true));
+  assert.deepEqual(g.newest, { outside: true, last: NOW - 8 * M });
+  assert.equal(g.windowSummary.chains.total, 0, 'the summary counts the window only');
+  assert.deepEqual(route(d, '/api/flow/agents', 'state=all&window=5m').map((a) => [a.id, a.newest]), [['B1', true]], 'the agents list shows it too');
+  const busy = route(db(), '/api/flow', 'window=30m');
+  assert.equal(busy.newest, null, 'nothing is added when the window has its own chains');
+  assert.ok(busy.nodes.every((n) => !n.newest));
+});
+
 test('a chain still running with a blocked helper counts as failed, so a failure is never hidden behind running', () => {
   const d = db();
   d.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, model, state, blocked, files, tokens, by_model, context, started, last, seen_at)

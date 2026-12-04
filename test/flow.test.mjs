@@ -94,21 +94,13 @@ test('camera: wheel zoom keeps the point under the pointer still, within limits;
   assert.deepEqual(f, { x: 500 - 200 * 2, y: 300 - 130 * 2, k: 2 });
 });
 
-test('tasks per session: one row per session with its lead, helpers, active and done counts', () => {
-  const agents = [{ id: 's1', session: 's1', kind: 'lead', name: 'manager', state: 'active', started: 5, cwd: '/x/desk' },
-    { id: 'h1', session: 's1', kind: 'helper', state: 'ended' }, { id: 'h2', session: 's1', kind: 'helper', state: 'active' },
-    { id: 's2', session: 's2', kind: 'lead', name: 'other', state: 'ended', started: 1, cwd: '/x/erp' }];
-  const rows = F.sessionRows(agents, [{ id: 'h1' }]);
-  assert.deepEqual(rows.map((r) => [r.session, r.name, r.repo, r.helpers, r.active, r.done]), [['s1', 'manager', 'desk', 2, 2, 1], ['s2', 'other', 'erp', 0, 0, 0]]);
-});
-
-test('summary points: agents active, chains, blocked, tokens, one count per model, need you; a focus shows its facts', () => {
-  const s = { active: 3, chains: 2, blocked: 1, tokens: 1520000, models: [{ model: 'claude-opus-5-5', colour: 'green', count: 2 }], needYou: 4 };
-  const p = F.summaryPoints(s);
-  assert.deepEqual(p.map((x) => [x.k, x.v]), [['agents active', '3'], ['chains', '2'], ['blocked', '1'], ['tokens used', '1.5M'], ['Opus 5.5', '2'], ['need you', '4']]);
-  assert.equal(p.find((x) => x.k === 'Opus 5.5').colour, 'green'); assert.equal(p.find((x) => x.k === 'blocked').warn, true);
-  const f = F.summaryPoints(s, { kind: 'helper', label: 'builder', model: 'claude-fable-1', state: 'active', blocked: 'API error', doing: 'Edit x' });
-  assert.deepEqual(f.map((x) => x.k), ['focus', 'model', 'state', 'blocked', 'doing now']);
+test('one summary row (owner 12-04): chains by outcome, agents running, one count per model, tasks done, tokens, need you', () => {
+  const ws = { chains: { total: 3, started: 2, done: 1, failed: 1, running: 1 }, models: [{ model: 'claude-opus-5-5', colour: 'green', count: 2 }], tasksDone: 4, failures: [] };
+  const p = F.windowPoints(ws, { active: 3, tokens: 1520000, needYou: 4 });
+  assert.deepEqual(p.map((x) => [x.k, x.v]), [['chains started', '2'], ['done', '1'], ['failed', '1'], ['running', '1'], ['agents running', '3'], ['Opus 5.5', '2'], ['tasks done', '4'], ['tokens used', '1.5M'], ['need you', '4']]);
+  assert.equal(p.find((x) => x.k === 'Opus 5.5').colour, 'green'); assert.equal(p.find((x) => x.k === 'failed').warn, true); assert.equal(p.find((x) => x.k === 'need you').warn, true);
+  assert.equal(F.windowPoints({ ...ws, chains: { ...ws.chains, failed: 0 } }, {}).find((x) => x.k === 'failed').warn, false);
+  assert.deepEqual(F.windowPoints(null, {}), []);
 });
 
 test('the SVG graph draws boxes with a filled model badge, model border classes, a non-colour blocked cue and drawn arrowheads', () => {
@@ -154,11 +146,19 @@ test('every text size in the Flow files is driven by --fs-bump, no arrow or dot 
   assert.match(readFileSync(join(PUBLIC, 'flow.css'), 'utf8'), /@media \(prefers-reduced-motion:reduce\)/);
 });
 
-test('fitting the graph keeps text readable: width only, never above full size, and the stage grows to the graph height within limits', () => {
+test('fitting the graph keeps text readable: width only, never above full size', () => {
   const L = { width: 1500, height: 900 };
   assert.deepEqual(F.fitView(L, { w: 3000, h: 300 }), { x: 750, y: 0, k: 1 });
   assert.equal(F.fitView(L, { w: 750, h: 300 }).k, 0.5);
-  assert.equal(F.stageHeight(L, 3000), 860); assert.equal(F.stageHeight({ width: 1500, height: 200 }, 3000), 340); assert.equal(F.stageHeight({ width: 1500, height: 500 }, 3000), 564);
+});
+
+test('page rules in CSS (owner 12-04): the stage fills the window height, the options bar is sticky, past agents are grey unless shown as active', () => {
+  const css = readFileSync(join(PUBLIC, 'flow.css'), 'utf8');
+  const rule = (sel) => { const i = css.indexOf(sel + '{'); assert.ok(i >= 0, sel); return css.slice(i, css.indexOf('}', i)); };
+  assert.match(rule('.fstage'), /height:[^;]*100vh/); assert.doesNotMatch(rule('.fstage'), /--stage-h/);
+  assert.match(rule('.ftoolbar'), /position:sticky/); assert.match(rule('.ftoolbar'), /top:0/); assert.match(rule('.ftoolbar'), /background/);
+  assert.match(rule('.act:not(.pastlive) .fnode.ended'), /grayscale/);
+  assert.match(rule('.act:not(.pastlive) .frow.ended .mdot'), /background/);
 });
 
 test('a step no chain uses takes no room: without hand-offs the next column moves up', () => {

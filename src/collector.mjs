@@ -375,6 +375,14 @@ export function listAgents(db, { state = 'all', ticket = null, model = null, mac
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));
 }
+// The session with the newest record, every agent in it marked newest: what a quiet window shows.
+export function newestSession(db, config = {}) {
+  ensureTables(db);
+  const top = db.prepare('SELECT session, last FROM flow_agent ORDER BY last DESC LIMIT 1').get();
+  if (!top) return null;
+  const agents = db.prepare('SELECT * FROM flow_agent WHERE session = ? ORDER BY last DESC').all(top.session).map((r) => ({ ...agentRow(r, config), newest: true }));
+  return { last: top.last, agents };
+}
 export function listTasks(db, { ticket = null, model = null, since = null, limit = 500, config = {} } = {}) {
   ensureTables(db);
   const where = [], args = [];
@@ -422,7 +430,10 @@ export function searchNodes(nodes, byId, q) {
 // is grouped by its session. tickets: [{key, name, ownerWords}] from the board, for the ask and ticket labels.
 export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '' } = {}) {
   const since = from ?? now - endedWithinMs;
-  const all = listAgents(db, { config }).filter((a) => (from == null ? (a.last ?? 0) >= since : inWindow(a, since))); // by time, so a stopped collector shows nothing stale
+  let all = listAgents(db, { config }).filter((a) => (from == null ? (a.last ?? 0) >= since : inWindow(a, since))); // by time, so a stopped collector shows nothing stale
+  // owner 12-04: a quiet window still shows the newest chain, marked newest, so "Last 5 min" is never a blank page
+  let newest = null;
+  if (from != null && !all.length) { const n = newestSession(db, config); if (n) { all = n.agents; newest = { outside: true, last: n.last }; } }
   const byId = new Map(all.map((a) => [a.id, a]));
   const groupOf = (a, seen = new Set()) => {
     if (a.ticket) return a.ticket;
@@ -451,7 +462,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     const next = `next:${g}`;
     const visit = (a, kind) => {
       nodes.push({ id: a.id, kind, ticket: isTicket ? g : null, agentId: a.id, label: a.name, doing: a.doing, model: a.model, colour: a.colour,
-        blocked: Boolean(a.blocked), state: a.state });
+        blocked: Boolean(a.blocked), state: a.state, ...(a.newest ? { newest: true } : {}) });
       const c = kids(a.id);
       for (const k of c) { edge(a.id, k.id); visit(k, 'helper'); }
       if (!c.length) edge(a.id, next);
@@ -462,5 +473,5 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     nodes.push({ id: next, kind: 'next', ticket: isTicket ? g : null, blocked: anyBlocked, colour: null,
       label: anyBlocked ? 'blocked: needs a look' : live ? 'running' : 'ended: owner review' });
   }
-  return { nodes, edges, chains, agents: all, matches: searchNodes(nodes, byId, q) };
+  return { nodes, edges, chains: newest ? [] : chains, agents: newest ? [] : all, newest, matches: searchNodes(nodes, byId, q) }; // a newest chain shown is not counted in the window
 }
