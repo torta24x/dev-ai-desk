@@ -357,21 +357,23 @@ export function getAgent(db, id, { config = {} } = {}) {
   const lead = db.prepare('SELECT mem_kb, peak_mem_kb FROM flow_agent WHERE id = ?').get(r.session);
   return { ...a, memKb: lead?.mem_kb ?? null, peakMemKb: lead?.peak_mem_kb ?? null, memScope: 'session' };
 }
-export function listAgents(db, { state = 'all', ticket = null, model = null, machine = null, config = {} } = {}) {
+export function listAgents(db, { state = 'all', ticket = null, model = null, machine = null, since = null, config = {} } = {}) {
   ensureTables(db);
   const where = [], args = [];
   if (state === 'active' || state === 'ended') { where.push('state = ?'); args.push(state); }
   if (ticket) { where.push('ticket = ?'); args.push(ticket); }
   if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
   if (machine === 'qserver') where.push('machine IS NULL'); else if (machine) { where.push('machine = ?'); args.push(machine); }
+  if (since != null) { where.push("(state = 'active' OR coalesce(last, started, 0) >= ?)"); args.push(since); } // inWindow, in SQL
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));
 }
-export function listTasks(db, { ticket = null, model = null, limit = 500, config = {} } = {}) {
+export function listTasks(db, { ticket = null, model = null, since = null, limit = 500, config = {} } = {}) {
   ensureTables(db);
   const where = [], args = [];
   if (ticket) { where.push('ticket = ?'); args.push(ticket); }
   if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
+  if (since != null) { where.push('finished >= ?'); args.push(since); }
   args.push(limit);
   return db.prepare(`SELECT * FROM flow_task ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY finished DESC LIMIT ?`).all(...args)
     .map((r) => ({ ...r, tokens: json(r.tokens, EMPTY()), colour: modelColour(r.model, config) }));
@@ -386,11 +388,34 @@ export function modelColour(model, config = {}) {
   return 'blue';
 }
 
+// ---- time windows (owner 2026-12-04: "past activities or past chains shown in slots ... a drop down") ----
+// The one list of windows: the page builds its dropdown from what /api/flow sends.
+export const FLOW_WINDOWS = [['5m', 'Last 5 min', 5], ['30m', 'Last 30 min', 30], ['2h', 'Last 2 h', 120], ['6h', 'Last 6 h', 360],
+  ['12h', 'Last 12 h', 720], ['24h', 'Last 24 h', 1440], ['48h', 'Last 48 h', 2880]].map(([key, label, min]) => ({ key, label, ms: min * 60_000 }));
+export const DEFAULT_WINDOW = '2h';
+export const windowMs = (key) => FLOW_WINDOWS.find((w) => w.key === key)?.ms ?? null;
+// In the window: running now, or its last record (an agent that started before the window and ended inside counts) is at or after from.
+export const inWindow = (a, from) => a.state === 'active' || (a.last ?? a.started ?? 0) >= from;
+
+// ---- graph search: one text against what a person knows a node by ----
+const squash = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+function nodeText(n, a) {
+  if (!a) return [n.label, n.ticket];
+  return [a.name, a.description, firstLine(a.prompt ?? ''), a.branch, a.ticket, a.model, a.machine];
+}
+export function searchNodes(nodes, byId, q) {
+  const want = String(q ?? '').trim().toLowerCase(); const wantSquash = squash(want);
+  if (!want) return [];
+  const hit = (s) => { const t = String(s ?? '').toLowerCase(); return Boolean(t) && (t.includes(want) || (wantSquash.length > 1 && squash(t).includes(wantSquash))); };
+  return nodes.filter((n) => n.kind !== 'next' && nodeText(n, byId.get(n.agentId ?? '')).some(hit)).map((n) => n.id);
+}
+
 // ---- flow graph: owner ask -> ticket -> lead agent -> helper agents (under their parent) -> next ----
-// Agents whose last record is within endedWithinMs. An agent with no ticket takes its parent's; with none at all it
+// Agents in the window (from; or the last endedWithinMs when no from is given). An agent with no ticket takes its parent's; with none at all it
 // is grouped by its session. tickets: [{key, name, ownerWords}] from the board, for the ask and ticket labels.
-export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, tickets = [] } = {}) {
-  const all = listAgents(db, { config }).filter((a) => (a.last ?? 0) >= now - endedWithinMs); // by time, so a stopped collector shows nothing stale
+export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '' } = {}) {
+  const since = from ?? now - endedWithinMs;
+  const all = listAgents(db, { config }).filter((a) => (from == null ? (a.last ?? 0) >= since : inWindow(a, since))); // by time, so a stopped collector shows nothing stale
   const byId = new Map(all.map((a) => [a.id, a]));
   const groupOf = (a, seen = new Set()) => {
     if (a.ticket) return a.ticket;
@@ -403,7 +428,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     const g = groupOf(a); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(a);
   }
   const info = new Map(tickets.map((t) => [t.key, t]));
-  const nodes = [], edges = [];
+  const nodes = [], edges = [], chains = [];
   const edge = (from, to) => edges.push({ from, to });
   for (const [g, members] of groups) {
     const inGroup = new Set(members.map((a) => a.id));
@@ -426,8 +451,9 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     };
     for (const r of roots) { edge(head, r.id); visit(r, 'lead'); }
     const live = members.some((a) => a.state === 'active');
+    chains.push({ id: g, started: Math.min(...members.map((a) => a.started ?? Infinity)), state: anyBlocked ? 'failed' : live ? 'running' : 'done' });
     nodes.push({ id: next, kind: 'next', ticket: isTicket ? g : null, blocked: anyBlocked, colour: null,
       label: anyBlocked ? 'blocked: needs a look' : live ? 'running' : 'ended: owner review' });
   }
-  return { nodes, edges };
+  return { nodes, edges, chains, agents: all, matches: searchNodes(nodes, byId, q) };
 }

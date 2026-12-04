@@ -139,3 +139,13 @@ button.crow:hover,button.cline:hover{background:var(--bg)}
 /* machine tag on each agent row (owner 12-03): QServer plain, Mac in the Mac colour */
 .fmach{margin-left:6px;font:calc(10px + var(--fs-bump)) var(--m);font-weight:400;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 6px;vertical-align:1px}
 .fmach.other{color:var(--mac);border-color:var(--mac)}
+/* time window, window summary strip and graph search (owner 12-04) */
+.ftools{display:flex;align-items:center;gap:8px}
+.fwinsel,.fsearch{font:calc(12px + var(--fs-bump)) var(--f);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 8px}
+.fsearch{width:clamp(160px,16vw,280px)}
+.fsearchn{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);min-width:5em}
+.fwin{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 2px;font-size:calc(12px + var(--fs-bump))}
+.fwin .fwk{font:600 calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);text-transform:uppercase;margin-left:6px}
+.fwin .fpt.warn{color:var(--warn);font-weight:600}
+.ffail{border:1px solid var(--warn);border-radius:6px;background:var(--bg);color:var(--ink);padding:2px 8px;font-size:calc(12px + var(--fs-bump));cursor:pointer;max-width:42ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fnode.dim{opacity:.22} .fnode.match .fbox{stroke:var(--star);stroke-width:3}

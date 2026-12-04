@@ -207,7 +207,8 @@ function nodeBody(doc, n) {
   }
   return kids;
 }
-export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus = null } = {}) {
+// matches: node ids a search found (null when no search): they get .match, the rest .dim.
+export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus = null, matches = null } = {}) {
   if (!svg.querySelector?.('defs')) {
     const defs = mk(doc, 'defs');
     const m = mk(doc, 'marker', { id: 'flow-arrow', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
@@ -226,7 +227,7 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
   const next = layout.nodes.map((n) => {
     let g = keep.get(n.id); keep.delete(n.id);
     if (!g) { g = mk(doc, 'g'); g.dataset.node = n.id; g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); }
-    g.setAttribute('class', nodeClass(n) + (focus === n.id ? ' focus' : ''));
+    g.setAttribute('class', nodeClass(n) + (focus === n.id ? ' focus' : '') + (matches ? (matches.has(n.id) ? ' match' : ' dim') : ''));
     g.setAttribute('aria-label', `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}`);
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;

@@ -25,12 +25,12 @@ const USAGE = { plan: { type: 'max', tier: 'default_claude_max_20x' }, limits: n
   bySource: { 'dev-desk': 7 }, total: 7, cacheRead: 3, agents: 3, sessions: 1, since: NOW - 3600e3, lastActivity: NOW - 2e3 };
 const FULL = { ...AGENTS[1], prompt: 'You are builder.\nWrite the thing.', files: ['/x/dev-desk/src/x.mjs'], memScope: 'session', memKb: 400000, context: { tokens: 50000, window: 200000 }, branch: 'feature/t-0042' };
 
-function setup({ config = { dual: { focused: 0.8 } }, storage = null, agents = AGENTS } = {}) {
+function setup({ config = { dual: { focused: 0.8 } }, storage = null, agents = AGENTS, flow = () => FLOW } = {}) {
   const root = doc.createElement('div'); doc.body.append(root);
   const filters = doc.createElement('section'); filters.className = 'filters'; const main = doc.createElement('main'); doc.body.append(filters, main);
   const asked = [];
   const api = async (path) => { asked.push(path);
-    if (path === '/api/flow') return FLOW; if (path.startsWith('/api/flow/agents/')) return FULL; if (path.startsWith('/api/flow/agents')) return agents;
+    if (path === '/api/flow' || path.startsWith('/api/flow?')) return flow(path); if (path.startsWith('/api/flow/agents/')) return FULL; if (path.startsWith('/api/flow/agents')) return agents;
     if (path.startsWith('/api/flow/tasks')) return TASKS; if (path === '/api/flow/usage') return USAGE; throw new Error('no ' + path); };
   const board = { config: () => config, tickets: () => [{ status: 'inbox', fields: {} }, { status: 'building', fields: { blocker: { what: 'x' } } }],
     cols: [['inbox', 'Inbox'], ['building', 'Building']], viewer: () => 'owner', busy: () => false, parts: [filters, main], render: () => {} };
@@ -98,6 +98,51 @@ test('agents list: each row says its machine, Mac or QServer, and machine chips 
   await chip('mac').click(); assert.deepEqual(rows(), ['mac-L9']);
   await chip('qserver').click(); assert.deepEqual(rows(), ['L1', 'H1']);
   await chip('all').click(); assert.deepEqual(rows(), ['L1', 'H1', 'mac-L9']);
+  p.done();
+});
+
+const WINDOWS = [['5m', 'Last 5 min'], ['30m', 'Last 30 min'], ['2h', 'Last 2 h'], ['48h', 'Last 48 h']].map(([key, label]) => ({ key, label }));
+const SUMMARY = { chains: { total: 3, started: 2, done: 1, failed: 1, running: 1 }, models: [{ model: 'claude-opus-5-5', colour: 'green', count: 2 }], tasksDone: 4,
+  failures: [{ id: 'H1', name: 'builder', blocked: 'API error 529', last: NOW - 60e3 }] };
+const windowed = (path) => { const q = new URLSearchParams(path.split('?')[1] ?? ''); const w = q.get('window') ?? '2h'; const text = (q.get('q') ?? '').toLowerCase();
+  return { ...FLOW, window: w, windows: WINDOWS, windowSummary: SUMMARY, matches: text === 'build' ? ['H1', 'L1'] : text ? [] : [] }; };
+
+test('time window: a dropdown from the server list, default 2 h; a change refetches graph, agents and tasks for that window (owner 12-04)', async () => {
+  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
+  const sel = p.find('[data-window]')[0];
+  assert.deepEqual(sel.querySelectorAll('option').map((o) => o.value), ['5m', '30m', '2h', '48h']);
+  assert.equal(sel.value, '2h');
+  assert.ok(p.asked.includes('/api/flow/agents?state=all&window=2h') && p.asked.includes('/api/flow/tasks?window=2h'), 'the lists follow the window the graph answered with');
+  sel.value = '30m'; await doc.fire(sel, 'change'); await settle();
+  assert.ok(p.asked.includes('/api/flow?window=30m') && p.asked.includes('/api/flow/agents?state=all&window=30m') && p.asked.includes('/api/flow/tasks?window=30m'));
+  p.done();
+});
+
+test('window summary strip: chains started, done, failed, running, models, tasks done, and failures that open the agent', async () => {
+  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
+  const strip = p.find('.fwin')[0].textContent;
+  for (const s of ['2 started', '1 done', '1 failed', '1 running', 'Opus 5.5', '2', '4 tasks done', 'builder', 'API error 529']) assert.ok(strip.includes(s), s);
+  const fail = p.find('[data-failure]')[0]; assert.equal(fail.dataset.failure, 'H1');
+  await fail.click(); await settle();
+  assert.ok(p.asked.includes('/api/flow/agents/H1'));
+  p.done();
+});
+
+test('graph search: debounced ?q=, matches highlighted and the rest dimmed, n of m, Enter jumps to the next, Esc clears', async () => {
+  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
+  const box = p.find('[data-search]')[0];
+  box.value = 'bu'; await doc.fire(box, 'input'); box.value = 'build'; await doc.fire(box, 'input');
+  await new Promise((r) => setTimeout(r, 350));
+  assert.ok(p.asked.includes('/api/flow?window=2h&q=build')); assert.ok(!p.asked.includes('/api/flow?window=2h&q=bu'), 'debounced: one ask for the last text');
+  const cls = (id) => p.find('[data-node]').find((g) => g.dataset.node === id).getAttribute('class');
+  assert.match(cls('H1'), /\bmatch\b/); assert.match(cls('L1'), /\bmatch\b/); assert.match(cls('H2'), /\bdim\b/);
+  const count = () => p.find('.fsearchn')[0].textContent;
+  assert.equal(count(), '1 of 2'); assert.match(cls('H1'), /\bfocus\b/);
+  await doc.fire(box, 'keydown', { key: 'Enter' }); assert.equal(count(), '2 of 2'); assert.match(cls('L1'), /\bfocus\b/);
+  await doc.fire(box, 'keydown', { key: 'Enter' }); assert.equal(count(), '1 of 2');
+  await doc.fire(box, 'keydown', { key: 'Escape' }); await settle();
+  assert.equal(box.value, ''); assert.equal(count(), '');
+  assert.doesNotMatch(cls('H2'), /\bdim\b/);
   p.done();
 });
 

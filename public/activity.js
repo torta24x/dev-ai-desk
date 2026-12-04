@@ -7,7 +7,7 @@ import { miniActivity, drawMiniActivity } from './dual.js';
 const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); };
 const CLICK_MS = 240; // a second click within this is a double click: zoom, not a panel
 
-export function createActivity({ document: doc, api, openPanel, isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay }) {
+export function createActivity({ document: doc, api, openPanel, isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250 }) {
   const h = (tag, props = {}, ...kids) => {
     const n = doc.createElement(tag);
     const { className, text, data, attrs, on, ...rest } = props;
@@ -24,7 +24,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const dot = (colour, extra = '') => h('span', { className: `mdot ${F.colourClass(colour)} ${extra}`.trim(), attrs: { 'aria-hidden': 'true' } });
 
   const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '',
-    agentState: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
+    window: null, q: '', matchQ: '', matchIdx: 0, agentState: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
   // ---- the card's parts, built once and refilled on each update ----
   const sum = h('div', { className: 'fsum', attrs: { 'aria-label': 'Summary', 'aria-live': 'polite' } });
@@ -73,9 +73,21 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('section', { className: 'fpanel' }, h('h2', {}, 'Agents ', h('code', { text: '/list-agents' })), listBody),
     h('section', { className: 'fpanel' }, h('h2', {}, 'Usage ', h('code', { text: '/usage' })), usageBody));
   const err = h('div', { className: 'err', attrs: { role: 'status' } });
-  const top = h('div', { className: 'ftop' }, sum, upd);
+  // ---- time window, window summary and graph search (owner 12-04) ----
+  // The window list comes from the server (/api/flow windows); a native select closes on Esc and outside click.
+  const windowSel = h('select', { className: 'fwinsel', attrs: { 'aria-label': 'Time window' }, data: { window: '' }, on: { change: () => { S.window = windowSel.value; refresh(); } } });
+  const searchN = h('span', { className: 'fsearchn', attrs: { 'aria-live': 'polite' } });
+  let typing = null;
+  const searchBox = h('input', { className: 'fsearch', attrs: { type: 'search', placeholder: 'Search the graph', 'aria-label': 'Search the graph: name, task, ask, branch, ticket, model, machine' }, data: { search: '' },
+    on: { input: () => { clearTimeout(typing); typing = setTimeout(() => { S.q = searchBox.value.trim(); refresh(); }, debounceMs); },
+      keydown: (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault?.(); stepMatch(1); }
+        else if (ev.key === 'Escape') { ev.stopPropagation?.(); clearTimeout(typing); searchBox.value = ''; if (S.q) { S.q = ''; refresh(); } }
+      } } });
+  const winStrip = h('div', { className: 'fwin', attrs: { 'aria-label': 'What happened in this window' } });
+  const top = h('div', { className: 'ftop' }, sum, h('div', { className: 'ftools' }, windowSel, searchBox, searchN), upd);
   const bar = h('div', { className: 'fbar' }, crumbs, hint, legend);
-  const rootEl = h('div', { className: 'act' }, top, err, bar, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
+  const rootEl = h('div', { className: 'act' }, top, winStrip, err, bar, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----
   const size = () => { const r = svg.getBoundingClientRect?.(); return { w: r?.width || 1000, h: r?.height || 460, left: r?.left ?? 0, top: r?.top ?? 0 }; };
@@ -136,10 +148,37 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const endDrag = () => { drag = null; svg.classList.remove('panning'); };
   svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
 
+  const matches = () => (S.q && S.flow.matches ? S.flow.matches : null);
+  function stepMatch(by) {
+    const m = matches(); if (!m?.length) return;
+    S.matchIdx = (S.matchIdx + by + m.length) % m.length; S.focus = m[S.matchIdx];
+    const n = nodeById(S.focus); if (n) setView(F.focusOn(n, size(), Math.max(1, view().k)));
+    redraw(); drawSearch();
+  }
+  function drawSearch() {
+    const m = matches();
+    searchN.textContent = !m ? '' : m.length ? `${S.matchIdx + 1} of ${m.length}` : 'No match';
+  }
+  function drawWindow() {
+    const ws = S.flow.windows ?? [];
+    windowSel.replaceChildren(...ws.map((w) => h('option', { value: w.key, text: w.label })));
+    windowSel.value = S.window ?? S.flow.window ?? '';
+    const s = S.flow.windowSummary;
+    if (!s) { winStrip.replaceChildren(); return; }
+    const c = s.chains;
+    const pt = (text, cls = '') => h('span', { className: 'fpt' + cls, text });
+    winStrip.replaceChildren(
+      h('span', { className: 'fwk', text: 'Chains' }), pt(`${c.started} started`), pt(`${c.done} done`), pt(`${c.failed} failed`, c.failed ? ' warn' : ''), pt(`${c.running} running`),
+      h('span', { className: 'fwk', text: 'Agents' }), ...s.models.map((m) => h('span', { className: 'fpt' }, dot(m.colour), h('span', { text: F.modelLabel(m.model) + ' ' }), h('b', { text: String(m.count) }))),
+      pt(`${s.tasksDone} tasks done`),
+      ...(s.failures.length ? [h('span', { className: 'fwk', text: 'Failures' }), ...s.failures.map((f) => h('button', { className: 'ffail', attrs: { type: 'button', title: f.blocked ?? '' },
+        data: { failure: f.id }, on: { click: () => openAgent(f.id) } }, h('b', { text: f.name ?? f.id }), h('span', { text: `: ${f.blocked ?? 'blocked'}` }), h('span', { className: 'fsub', text: ' ' + F.ago(f.last, now()) })))] : []));
+  }
+
   // ---- drawing ----
   function redraw() {
     S.layout = F.layoutFlow(S.flow);
-    F.drawFlow(svg, S.layout, { document: doc, focus: S.focus });
+    F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: matches() ? new Set(matches()) : null });
     empty.hidden = S.layout.nodes.length > 0;
     if (!S.touched) fit(); else setView(view());
     const focus = S.focus ? S.flow.nodes.find((n) => n.id === S.focus) : null;
@@ -210,7 +249,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       ...sources.map(([s, n]) => barRow(s, n, smax, null)));
   }
   function drawAll() {
-    redraw(); drawLegend(); drawAgents(); drawTasks(); drawCli();
+    redraw(); drawLegend(); drawWindow(); drawSearch(); drawAgents(); drawTasks(); drawCli();
     upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), `Updated ${S.at ? new Date(S.at).toLocaleTimeString() : 'not yet'}, every ${Math.round(refreshMs / 1000)} s`);
   }
 
@@ -256,16 +295,25 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   }
 
   // ---- data ----
-  let inflight = null;
+  let inflight = null, again = false;
+  // The graph first (it says which window it used), then the lists for that same window. A change made while a
+  // refresh runs (a new window or search) runs one more refresh after it, so the last choice always wins.
   async function refresh() {
-    if (inflight) return inflight;
+    if (inflight) { again = true; return inflight; }
     inflight = (async () => {
       try {
-        const [flow, agents, tasks, usage] = await Promise.all([api('/api/flow'), api('/api/flow/agents?state=all'), api('/api/flow/tasks'), api('/api/flow/usage')]);
-        Object.assign(S, { flow, agents, tasks, usage, at: now(), error: '' }); err.textContent = '';
+        const qs = new URLSearchParams(); if (S.window) qs.set('window', S.window); if (S.q) qs.set('q', S.q);
+        const usageP = api('/api/flow/usage');
+        const flow = await api(`/api/flow${qs.size ? '?' + qs : ''}`);
+        const w = flow.window ? `window=${encodeURIComponent(flow.window)}` : '';
+        const [agents, tasks, usage] = await Promise.all([api(`/api/flow/agents?state=all${w ? '&' + w : ''}`), api(`/api/flow/tasks${w ? '?' + w : ''}`), usageP]);
+        Object.assign(S, { flow, agents, tasks, usage, at: now(), error: '' }); S.window ??= flow.window ?? null; err.textContent = '';
+        if (S.q !== S.matchQ) { S.matchQ = S.q; S.matchIdx = 0; S.focus = S.q && flow.matches?.length ? flow.matches[0] : null; }
+        else if (S.matchIdx >= (flow.matches?.length ?? 0)) S.matchIdx = 0;
       } catch (e) { err.textContent = `Activity not updated: ${e.message}`; } // the last view stays on screen
       finally { inflight = null; }
       if (mounted) drawAll();
+      if (again) { again = false; await refresh(); }
     })();
     return inflight;
   }
@@ -287,6 +335,6 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus' }, fallback: 'm-other' }));
     },
     refresh,
-    destroy() { cancel(); clearTimeout(clickTimer); resized?.disconnect(); },
+    destroy() { cancel(); clearTimeout(clickTimer); clearTimeout(typing); resized?.disconnect(); },
   };
 }
