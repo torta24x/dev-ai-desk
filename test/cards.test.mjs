@@ -25,6 +25,12 @@ const USAGE = { plan: { type: 'max', tier: 'default_claude_max_20x' }, limits: n
   bySource: { 'dev-desk': 7 }, total: 7, cacheRead: 3, agents: 3, sessions: 1, since: NOW - 3600e3, lastActivity: NOW - 2e3 };
 const FULL = { ...AGENTS[1], prompt: 'You are builder.\nWrite the thing.', files: ['/x/dev-desk/src/x.mjs'], memScope: 'session', memKb: 400000, context: { tokens: 50000, window: 200000 }, branch: 'feature/t-0042' };
 
+const WINDOWS = [['5m', 'Last 5 min'], ['30m', 'Last 30 min'], ['2h', 'Last 2 h'], ['48h', 'Last 48 h']].map(([key, label]) => ({ key, label }));
+const SUMMARY = { chains: { total: 3, started: 2, done: 1, failed: 1, running: 1 }, models: [{ model: 'claude-opus-5-5', colour: 'green', count: 2 }], tasksDone: 4,
+  failures: [{ id: 'H1', name: 'builder', blocked: 'API error 529', last: NOW - 60e3 }] };
+const windowed = (path) => { const q = new URLSearchParams(path.split('?')[1] ?? ''); const w = q.get('window') ?? '2h'; const text = (q.get('q') ?? '').toLowerCase();
+  return { ...FLOW, window: w, windows: WINDOWS, windowSummary: SUMMARY, matches: text === 'build' ? ['H1', 'L1'] : text ? [] : [] }; };
+
 function setup({ config = { dual: { focused: 0.8 } }, storage = null, agents = AGENTS, flow = () => FLOW } = {}) {
   const root = doc.createElement('div'); doc.body.append(root);
   const filters = doc.createElement('section'); filters.className = 'filters'; const main = doc.createElement('main'); doc.body.append(filters, main);
@@ -63,13 +69,18 @@ test('the narrow cards show live mini views: board column counts with a blocked 
   p.done();
 });
 
-test('the Activity card holds the flow graph, the summary points, the agents list, done tasks and the CLI panels', async () => {
-  const p = setup(); await p.cards.dual.focus('activity'); await settle();
+test('the Activity card holds one options bar, one summary row, the graph, the agents list, done tasks and usage: no second chain or agent section, no help text (owner 12-04)', async () => {
+  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   assert.equal(p.find('svg').length, 1);
   assert.equal(p.find('[data-node]').length, FLOW.nodes.length);
-  assert.match(p.find('.fsum')[0].textContent, /agents active2/);
+  assert.equal(p.find('.fsum').length, 0, 'the old summary points row is merged into the one summary row');
+  assert.equal(p.find('.fwin').length, 1);
+  assert.match(p.find('.fwin')[0].textContent, /agents running2/);
+  assert.equal(p.find('.fhint').length, 0, 'no click help text');
   const heads = p.find('h2').map((h) => h.textContent);
-  for (const h of ['Agents', 'Done tasks', 'Tasks per session', 'Usage']) assert.ok(heads.some((x) => x.startsWith(h)), h);
+  for (const h of ['Agents', 'Done tasks', 'Usage']) assert.ok(heads.some((x) => x.startsWith(h)), h);
+  for (const h of ['Tasks per session', 'Agents /list-agents']) assert.ok(!heads.some((x) => x.startsWith(h)), `no ${h} section`);
+  assert.equal(p.find('[data-agent-row]').length > 0, true);
   assert.match(p.find('.fusage')[0].textContent, /not readable on this machine/);
   assert.match(p.find('.fusage')[0].textContent, /max/);
   p.done();
@@ -101,12 +112,6 @@ test('agents list: each row says its machine, Mac or QServer, and machine chips 
   p.done();
 });
 
-const WINDOWS = [['5m', 'Last 5 min'], ['30m', 'Last 30 min'], ['2h', 'Last 2 h'], ['48h', 'Last 48 h']].map(([key, label]) => ({ key, label }));
-const SUMMARY = { chains: { total: 3, started: 2, done: 1, failed: 1, running: 1 }, models: [{ model: 'claude-opus-5-5', colour: 'green', count: 2 }], tasksDone: 4,
-  failures: [{ id: 'H1', name: 'builder', blocked: 'API error 529', last: NOW - 60e3 }] };
-const windowed = (path) => { const q = new URLSearchParams(path.split('?')[1] ?? ''); const w = q.get('window') ?? '2h'; const text = (q.get('q') ?? '').toLowerCase();
-  return { ...FLOW, window: w, windows: WINDOWS, windowSummary: SUMMARY, matches: text === 'build' ? ['H1', 'L1'] : text ? [] : [] }; };
-
 test('time window: a dropdown from the server list, default 2 h; a change refetches graph, agents and tasks for that window (owner 12-04)', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   const sel = p.find('[data-window]')[0];
@@ -121,10 +126,41 @@ test('time window: a dropdown from the server list, default 2 h; a change refetc
 test('window summary strip: chains started, done, failed, running, models, tasks done, and failures that open the agent', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   const strip = p.find('.fwin')[0].textContent;
-  for (const s of ['2 started', '1 done', '1 failed', '1 running', 'Opus 5.5', '2', '4 tasks done', 'builder', 'API error 529']) assert.ok(strip.includes(s), s);
+  for (const s of ['chains started2', 'done1', 'failed1', 'running1', 'agents running2', 'Opus 5.5', 'tasks done4', 'tokens used', 'need you', 'builder', 'API error 529']) assert.ok(strip.includes(s), s);
   const fail = p.find('[data-failure]')[0]; assert.equal(fail.dataset.failure, 'H1');
   await fail.click(); await settle();
   assert.ok(p.asked.includes('/api/flow/agents/H1'));
+  p.done();
+});
+
+test('the options bar (window, search, past toggle) is the first, sticky row of the Activity card; the graph stage is not resized to the graph', async () => {
+  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
+  const act = p.find('.act')[0]; const bar = act.children[0];
+  assert.match(bar.className, /\bftoolbar\b/);
+  for (const sel of ['[data-window]', '[data-search]', '[data-past-active]']) assert.equal(bar.querySelectorAll(sel).length, 1, sel);
+  assert.equal(p.find('.fstage')[0].style.getPropertyValue('--stage-h'), '', 'the stage height comes from the window size (CSS), not from the graph');
+  p.done();
+});
+
+test('not running now looks inactive: ended nodes and rows are marked ended, and "Show past as active" (off by default) brings back the old look', async () => {
+  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
+  const act = p.find('.act')[0]; const toggle = p.find('[data-past-active]')[0];
+  assert.equal(toggle.checked, false); assert.ok(!act.classList.contains('pastlive'));
+  assert.match(p.find('[data-node]').find((g) => g.dataset.node === 'H2').getAttribute('class'), /\bended\b/);
+  await p.find('[data-agent-chip]').find((c) => c.dataset.agentChip === 'all').click();
+  assert.match(p.find('[data-agent-row]').find((r) => r.dataset.agentRow === 'H2').className, /\bended\b/);
+  assert.doesNotMatch(p.find('[data-agent-row]').find((r) => r.dataset.agentRow === 'L1').className, /\bended\b/);
+  toggle.checked = true; await doc.fire(toggle, 'change'); assert.ok(act.classList.contains('pastlive'));
+  toggle.checked = false; await doc.fire(toggle, 'change'); assert.ok(!act.classList.contains('pastlive'));
+  p.done();
+});
+
+test('a window with nothing in it still shows the newest chain, marked as the newest and when it last moved', async () => {
+  const quiet = (path) => ({ ...windowed(path), nodes: FLOW.nodes.map((n) => (n.kind === 'lead' || n.kind === 'helper' ? { ...n, newest: true, state: 'ended' } : n)),
+    newest: { outside: true, last: NOW - 3 * 3600e3 } });
+  const p = setup({ flow: quiet }); await p.cards.dual.focus('activity'); await settle();
+  assert.match(p.find('[data-node]').find((g) => g.dataset.node === 'L1').getAttribute('class'), /\bnewest\b/);
+  assert.match(p.find('.fwin')[0].textContent, /newest chain3 h ago/);
   p.done();
 });
 
@@ -181,7 +217,6 @@ test('graph: a click on an agent node focuses it and opens its panel, double cli
   const cam = () => p.find('.fcam')[0].getAttribute('transform');
   await doc.fire(node, 'click'); await new Promise((r) => setTimeout(r, 300));
   assert.match(node.getAttribute('class'), /focus/);
-  assert.match(p.find('.fsum')[0].textContent, /focusbuilder/);
   assert.equal(p.card('activity').querySelectorAll('.apanel').length, 1);
   await doc.fire(doc.body, 'mousedown'); await settle();
   const before = cam();
@@ -191,15 +226,19 @@ test('graph: a click on an agent node focuses it and opens its panel, double cli
   assert.match(p.find('.fcrumbs')[0].textContent, /builder/);
   const menu = await doc.fire(svg, 'contextmenu'); assert.equal(menu.defaultPrevented, true);
   assert.equal(cam(), before, 'right click backs out');
-  // owner 12-04: "scroll was supposed to scroll the page. Now it is zooming in and out": a plain wheel scrolls; Ctrl/Cmd + wheel or pinch zooms
-  const plain = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10 }); assert.equal(plain.defaultPrevented, false, 'the page scrolls');
-  assert.equal(cam(), before, 'a plain wheel never zooms');
+  // owner 12-04 (second word): the wheel inside the graph scrolls the graph (up and down, Shift sideways); outside it the page scrolls; Ctrl/Cmd + wheel or pinch zooms
+  const parse = (t) => { const m = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(t); return { x: +m[1], y: +m[2], k: +m[3] }; };
+  const plain = await doc.fire(svg, 'wheel', { deltaY: 100, clientX: 10, clientY: 10 }); assert.equal(plain.defaultPrevented, true, 'the graph takes the wheel to scroll itself');
+  assert.equal(parse(cam()).k, parse(before).k, 'a plain wheel never zooms'); assert.equal(parse(cam()).y, parse(before).y - 100, 'down scrolls the graph content up'); assert.equal(parse(cam()).x, parse(before).x);
+  const sx = parse(cam());
+  await doc.fire(svg, 'wheel', { deltaY: 60, shiftKey: true }); assert.equal(parse(cam()).x, sx.x - 60, 'Shift + wheel scrolls sideways'); assert.equal(parse(cam()).y, sx.y);
+  await doc.fire(svg, 'wheel', { deltaX: 30, deltaY: 0 }); assert.equal(parse(cam()).x, sx.x - 90, 'a trackpad swipe sideways scrolls sideways');
+  const off = await doc.fire(p.find('.fwin')[0], 'wheel', { deltaY: 100 }); assert.equal(off.defaultPrevented, false, 'outside the graph the page scrolls');
   const ctrl = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10, ctrlKey: true }); assert.equal(ctrl.defaultPrevented, true);
-  const zoomed = cam(); assert.notEqual(zoomed, before, 'Ctrl + wheel (and a trackpad pinch, which sends ctrlKey) zooms');
+  const zoomed = cam(); assert.notEqual(parse(zoomed).k, parse(before).k, 'Ctrl + wheel (and a trackpad pinch, which sends ctrlKey) zooms');
   const meta = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10, metaKey: true }); assert.equal(meta.defaultPrevented, true);
-  assert.notEqual(cam(), zoomed, 'Cmd + wheel zooms');
-  assert.doesNotMatch(p.find('.fhint')[0].textContent, /^Wheel|[^+] ?Wheel zoom/, 'the hint no longer says a plain wheel zooms');
-  assert.match(p.find('.fhint')[0].textContent, /Ctrl \+ wheel/);
+  assert.notEqual(parse(cam()).k, parse(zoomed).k, 'Cmd + wheel zooms');
+
   p.done();
 });
 

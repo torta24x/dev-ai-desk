@@ -59,29 +59,14 @@ export function filterTasks(tasks, { ticket = null, model = null } = {}) {
   return tasks.filter((t) => (ticket == null || (ticket === '' ? !t.ticket : t.ticket === ticket)) && (model == null || modelLabel(t.model) === model))
     .sort((a, b) => (b.finished ?? 0) - (a.finished ?? 0));
 }
-// The CLI's tasks per session: each session with its lead, how many helpers, how many running and done.
-export function sessionRows(agents, tasks) {
-  const done = new Set(tasks.map((t) => t.id)); const by = new Map();
-  for (const a of agents) { if (!by.has(a.session)) by.set(a.session, []); by.get(a.session).push(a); }
-  return [...by].map(([session, list]) => {
-    const lead = list.find((a) => a.kind === 'lead'); const helpers = list.filter((a) => a.kind === 'helper');
-    return { session, id: lead?.id ?? list[0].id, name: lead?.name ?? String(session).slice(0, 8), repo: repoOf(lead?.cwd ?? list[0].cwd), model: lead?.model ?? null,
-      colour: lead?.colour ?? null, helpers: helpers.length, active: list.filter((a) => a.state === 'active').length, done: helpers.filter((h) => done.has(h.id)).length,
-      started: Math.min(...list.map((a) => a.started ?? Infinity)), last: Math.max(...list.map((a) => a.last ?? 0)) };
-  }).sort((a, b) => (b.started === Infinity ? 0 : b.started) - (a.started === Infinity ? 0 : a.started));
-}
 
-// ---- the summary row: points, not a sentence; a focused node shows its own facts ----
-export function summaryPoints(s = {}, focus = null) {
-  if (focus && (focus.kind === 'lead' || focus.kind === 'helper')) {
-    return [{ k: 'focus', v: focus.label ?? '' }, { k: 'model', v: modelLabel(focus.model), colour: focus.colour ?? null }, { k: 'state', v: focus.state ?? '' },
-      ...(focus.blocked ? [{ k: 'blocked', v: String(focus.blocked === true ? 'yes' : focus.blocked), warn: true }] : []),
-      ...(focus.doing ? [{ k: 'doing now', v: focus.doing }] : [])];
-  }
-  if (focus) return [{ k: 'focus', v: focus.label ?? '' }, { k: 'step', v: KIND_LABEL[focus.kind] ?? focus.kind }];
-  return [{ k: 'agents active', v: String(s.active ?? 0) }, { k: 'chains', v: String(s.chains ?? 0) }, { k: 'blocked', v: String(s.blocked ?? 0), warn: (s.blocked ?? 0) > 0 },
-    { k: 'tokens used', v: fmtTokens(s.tokens) }, ...(s.models ?? []).map((m) => ({ k: modelLabel(m.model), v: String(m.count), colour: m.colour })),
-    { k: 'need you', v: String(s.needYou ?? 0), warn: (s.needYou ?? 0) > 0 }];
+// ---- the one summary row (owner 12-04): chains by outcome, agents running, per model, tasks done, tokens, need you ----
+export function windowPoints(ws, s = {}) {
+  if (!ws) return [];
+  const c = ws.chains;
+  return [{ k: 'chains started', v: String(c.started) }, { k: 'done', v: String(c.done) }, { k: 'failed', v: String(c.failed), warn: c.failed > 0 }, { k: 'running', v: String(c.running) },
+    { k: 'agents running', v: String(s?.active ?? 0) }, ...ws.models.map((m) => ({ k: modelLabel(m.model), v: String(m.count), colour: m.colour })),
+    { k: 'tasks done', v: String(ws.tasksDone) }, { k: 'tokens used', v: fmtTokens(s?.tokens) }, { k: 'need you', v: String(s?.needYou ?? 0), warn: (s?.needYou ?? 0) > 0 }];
 }
 const KIND_LABEL = { ask: 'owner asked', ticket: 'ticket', lead: 'lead agent', helper: 'helper agent', next: 'next' };
 
@@ -157,14 +142,12 @@ export function focusOn(node, size, k) {
   const cx = node.x + node.w / 2, cy = node.y + node.h / 2;
   return { x: size.w / 2 - cx * k, y: size.h / 2 - cy * k, k };
 }
-// Fit to the width only, never above full size: the stage grows to the graph's height (stageHeight), so text stays readable.
+// Fit to the width only, never above full size, so text stays readable; a taller graph scrolls inside the stage (wheel).
 export function fitView(layout, size) {
   if (!layout.width || !layout.height) return { x: 0, y: 0, k: 1 };
   const k = clamp(Math.min(1, size.w / layout.width));
   return { x: Math.max(0, (size.w - layout.width * k) / 2), y: 0, k };
 }
-export const stageHeight = (layout, width, { min = 340, max = 860 } = {}) =>
-  Math.round(Math.min(max, Math.max(min, layout.height * fitView(layout, { w: width, h: 0 }).k + 64)));
 
 // ---- drawing: SVG built here, kept by node id so a redraw moves and recolours instead of flashing ----
 const fit = (s, w, px = 7) => { const n = Math.max(4, Math.floor((w - 20) / px)); s = String(s ?? ''); return s.length > n ? s.slice(0, n - 3).trimEnd() + '...' : s; };
@@ -181,7 +164,7 @@ function layer(svg, doc, cls) {
 }
 function nodeClass(n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
-  return ['fnode', `k-${n.kind}`, agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : ''].filter(Boolean).join(' ');
+  return ['fnode', `k-${n.kind}`, agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : '', n.newest ? 'newest' : ''].filter(Boolean).join(' ');
 }
 function nodeBody(doc, n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';

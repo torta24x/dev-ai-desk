@@ -1,7 +1,7 @@
 // The Flow card's data on the server: the 30 s collector run, the /api/flow/* answers, and the plan label.
 // Prompts and results go only to people the board already trusts (server.mjs checks who asks before any route here).
 import { readFileSync } from 'node:fs';
-import { buildFlow, getAgent, listAgents, listTasks, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
+import { buildFlow, getAgent, listAgents, listTasks, newestSession, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
 import { DeskError } from './store.mjs';
 
 // Runs `run` every everyMs, first soon after start, never two at once. A failure is logged once per distinct
@@ -76,7 +76,7 @@ export function flowRoute(flow, path, params) {
   if (path === '/api/flow') {
     const win = windowOf(params, DEFAULT_WINDOW); const from = now - windowMs(win);
     const built = db ? buildFlow(db, { config, now, from, q: params.get('q') ?? '', tickets: tickets() }) : { nodes: [], edges: [], chains: [], agents: [], matches: [] };
-    const { agents: inWin, chains, ...graph } = built;
+    const { agents: inWin, chains, newest = null, ...graph } = built;
     const tasksDone = db ? listTasks(db, { since: from, config }).length : 0;
     const agents = graph.nodes.filter((n) => n.kind === 'lead' || n.kind === 'helper');
     const models = {};
@@ -87,7 +87,7 @@ export function flowRoute(flow, path, params) {
       needYou: tickets().filter((t) => t.status === 'waiting_owner' || (t.blocker && !CLOSED.has(t.status))).length, counts: counts(db, from) };
     const colours = { ...DEFAULT_COLOURS, ...(config.flow?.colours ?? {}) };
     const legend = [{ colour: 'orange', models: colours.orange }, { colour: 'green', models: colours.green }, { colour: 'blue', models: [] }];
-    return { ...graph, summary, legend, window: win, windows: FLOW_WINDOWS.map(({ key, label }) => ({ key, label })),
+    return { ...graph, summary, legend, newest, window: win, windows: FLOW_WINDOWS.map(({ key, label }) => ({ key, label })),
       windowSummary: windowSummary({ chains, agents: inWin }, tasksDone, from), collector: flow?.status ? flow.status() : null, at: Date.now() };
   }
   if (path === '/api/flow/agents') {
@@ -95,8 +95,12 @@ export function flowRoute(flow, path, params) {
     if (!STATES.has(state)) throw new DeskError('bad_query', 'state is active, ended or all');
     const limit = Math.min(LIMIT_MAX, Math.max(1, Number(params.get('limit')) || LIMIT));
     const win = windowOf(params, null);
-    return db ? listAgents(db, { state, ticket: params.get('ticket') || null, model: params.get('model') || null, machine: params.get('machine') || null,
-      since: win ? now - windowMs(win) : null, config }).slice(0, limit).map(listRow) : [];
+    if (!db) return [];
+    const rows = listAgents(db, { state, ticket: params.get('ticket') || null, model: params.get('model') || null, machine: params.get('machine') || null,
+      since: win ? now - windowMs(win) : null, config });
+    // a quiet window lists the newest session, as the graph shows it (only when no other filter is set)
+    const quiet = win && !rows.length && state === 'all' && !params.get('ticket') && !params.get('model') && !params.get('machine');
+    return (quiet ? newestSession(db, config)?.agents ?? [] : rows).slice(0, limit).map(listRow);
   }
   if (path === '/api/flow/tasks') {
     if (!db) return [];

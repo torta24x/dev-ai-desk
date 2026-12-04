@@ -6,8 +6,6 @@
 .act .m-fable,.apanel .m-fable{--mc:var(--m-fable)} .act .m-opus,.apanel .m-opus{--mc:var(--m-opus)} .act .m-other,.apanel .m-other{--mc:var(--m-other)}
 
 /* summary points and the update line */
-.ftop{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
-.fsum{display:flex;flex-wrap:wrap;gap:6px}
 .fpt{display:inline-flex;align-items:baseline;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:calc(12px + var(--fs-bump));max-width:46ch;min-width:0}
 .fpt .k{color:var(--muted);white-space:nowrap} .fpt b{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .fpt.warn{border-color:var(--warn)} .fpt.warn b{color:var(--warn)} .fpt .mdot{align-self:center}
@@ -30,7 +28,8 @@
 .mdot.blockedkey{background:none;border:2px dashed var(--warn)}
 
 /* the graph stage */
-.fstage{position:relative;height:var(--stage-h,clamp(340px,52vh,640px));transition:height .4s;border:1px solid var(--line);border-radius:12px;overflow:hidden;
+/* owner 12-04: the stage fills the window below the options bar and the summary row; a taller graph scrolls inside it */
+.fstage{position:relative;height:max(420px,calc(100vh - 250px));border:1px solid var(--line);border-radius:12px;overflow:hidden;
   background-color:var(--stage);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
 .fgraph{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
 .fgraph.panning{cursor:grabbing}
@@ -67,14 +66,11 @@
 .iplus,.iminus{position:relative;display:block;width:12px;height:12px}
 .iplus::before,.iminus::before,.iplus::after{content:"";position:absolute;left:0;top:5px;width:12px;height:2px;background:currentColor;border-radius:1px}
 .iplus::after{transform:rotate(90deg)}
-.fhint{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:calc(11px + var(--fs-bump));color:var(--muted)}
-.fhint b{color:var(--ink);font-weight:600}
 .fempty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:calc(13px + var(--fs-bump))}
 .fempty[hidden]{display:none}
 
 /* panels: agents, done tasks, CLI */
 .fgrid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr));gap:12px}
-.fgrid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px}
 .fpanel{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .fpanel h2{margin:0;font-size:calc(14px + var(--fs-bump));display:flex;align-items:baseline;gap:6px}
 .fpanel h2 code{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);font-weight:400}
@@ -101,17 +97,6 @@
 @media (prefers-color-scheme:dark){.mbadge{color:#0b1220}}
 .fnone{color:var(--muted);font-size:calc(12.5px + var(--fs-bump));padding:8px}
 .fcli{display:flex;flex-direction:column;gap:3px;font:calc(11.5px + var(--fs-bump)) var(--m);min-width:0}
-.ctable{display:flex;flex-direction:column;gap:1px;overflow-x:auto}
-.crow{display:grid;grid-template-columns:minmax(120px,1fr) minmax(60px,90px) 56px 34px 40px 72px;gap:6px;align-items:center;text-align:left;width:100%;border:0;background:none;padding:3px 4px;border-radius:4px;font:inherit}
-button.crow:hover,button.cline:hover{background:var(--bg)}
-.chdr{color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-size:calc(9.5px + var(--fs-bump))}
-.crow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .crow .on{color:var(--qs);font-weight:700}
-.cname{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cline{display:grid;grid-template-columns:10px minmax(110px,1.3fr) 74px minmax(0,2fr) 82px;gap:8px;align-items:center;text-align:left;width:100%;border:0;background:none;padding:3px 4px;border-radius:4px;font:inherit}
-.cline > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cline.chdr{display:block}
-.cstate{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--muted)} .cstate.active{background:var(--qs);border-color:var(--qs)} .cstate.blocked{background:var(--warn);border-color:var(--warn);border-radius:1px}
-.cmodel,.cwhen{color:var(--muted)}
 .fkv{display:grid;grid-template-columns:minmax(90px,max-content) minmax(0,1fr);gap:12px;align-items:baseline;border-bottom:1px solid var(--line);padding:3px 0}
 .fkv span{color:var(--muted)} .fkv b{font-weight:600;text-align:right;overflow-wrap:anywhere}
 .usec{margin-top:6px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-size:calc(9.5px + var(--fs-bump))}
@@ -150,3 +135,12 @@ button.crow:hover,button.cline:hover{background:var(--bg)}
 .ffail{border:1px solid var(--warn);border-radius:6px;background:var(--bg);color:var(--ink);padding:2px 8px;font-size:calc(12px + var(--fs-bump));cursor:pointer;max-width:42ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* the node's fade-in animation holds opacity on the g, so dim its parts */
 .fnode.dim > *{opacity:.22} .fnode.match .fbox{stroke:var(--star);stroke-width:3}
+
+/* owner 12-04: the options bar stays at the top of the card while it scrolls */
+.ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:-14px -16px 0;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.fpast{display:inline-flex;align-items:center;gap:6px;font-size:calc(12px + var(--fs-bump));color:var(--muted);cursor:pointer}
+/* not running now looks inactive unless "Show past as active" is on */
+.act:not(.pastlive) .fnode.ended{filter:grayscale(1);opacity:.55}
+.act:not(.pastlive) .frow.ended .mdot{background:var(--muted);box-shadow:none;animation:none}
+.act:not(.pastlive) .frow.ended .mbadge{background:var(--muted)}
+.fnode.newest .fbox{stroke-dasharray:6 4}
