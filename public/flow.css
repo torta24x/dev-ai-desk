@@ -16,7 +16,6 @@
 .act > .err:empty{display:none}
 
 /* breadcrumb and legend */
-.fbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .fcrumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
 .crumb{border:0;background:none;padding:2px 6px;border-radius:5px;color:var(--qs);font-size:calc(12.5px + var(--fs-bump))}
 .crumb.here{color:var(--ink);font-weight:600}
@@ -125,9 +124,8 @@
 .fmach{margin-left:6px;font:calc(10px + var(--fs-bump)) var(--m);font-weight:400;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 6px;vertical-align:1px}
 .fmach.other{color:var(--mac);border-color:var(--mac)}
 /* time window, window summary strip and graph search (owner 12-04) */
-.ftools{display:flex;align-items:center;gap:8px}
 .fwinsel,.fsearch{font:calc(12px + var(--fs-bump)) var(--f);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 8px}
-.fsearch{width:clamp(160px,16vw,280px)}
+.fsearch{width:clamp(160px,16vw,280px);min-width:0;flex:0 1 auto}
 .fsearchn{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);min-width:5em}
 .fwin{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 2px;font-size:calc(12px + var(--fs-bump))}
 .fwin .fwk{font:600 calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);text-transform:uppercase;margin-left:6px}
@@ -137,7 +135,19 @@
 .fnode.dim > *{opacity:.22} .fnode.match .fbox{stroke:var(--star);stroke-width:3}
 
 /* owner 12-04: the options bar stays at the top of the card while it scrolls */
-.ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:-14px -16px 0;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-direction:column;gap:8px;margin:-14px -16px 0;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+/* Δ 2026-12-04 (Dev Desk round 4): the bar is lines of labelled sections. Line 1 never wraps, and its last section, the
+   time window and clock, is pushed to the right end; a long search box shrinks instead. Line 2 (summary, graph crumbs) may wrap. */
+.ftline{display:flex;flex-wrap:nowrap;align-items:center;gap:8px 20px;min-width:0}
+.ftline2{flex-wrap:wrap}
+.ftsec{display:flex;align-items:center;gap:8px;min-width:0}
+.ftlabel{flex:none;font:600 calc(10.5px + var(--fs-bump)) var(--m);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.ftsec.fts-time{margin-left:auto;flex:none}
+.ftsec.fts-graph{margin-left:auto}
+.ftsec.fts-summary{flex:1 1 auto}
+.ftsec .fwin{padding:0}
+.fsecrows{display:flex;flex-direction:column;gap:2px}
+.fsechead{font:600 calc(10.5px + var(--fs-bump)) var(--m);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 8px 2px}
 .fpast{display:inline-flex;align-items:center;gap:6px;font-size:calc(12px + var(--fs-bump));color:var(--muted);cursor:pointer}
 /* not running now looks inactive unless "Show past as active" is on */
 .act:not(.pastlive) .fnode.ended{filter:grayscale(1);opacity:.55}

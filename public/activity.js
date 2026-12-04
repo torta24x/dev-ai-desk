@@ -24,7 +24,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const dot = (colour, extra = '') => h('span', { className: `mdot ${F.colourClass(colour)} ${extra}`.trim(), attrs: { 'aria-hidden': 'true' } });
 
   const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '',
-    window: null, q: '', matchQ: '', matchIdx: 0, agentState: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
+    window: null, q: '', matchQ: '', matchIdx: 0, show: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
   // ---- the card's parts, built once and refilled on each update ----
   const upd = h('span', { className: 'fupd' });
@@ -44,12 +44,11 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const empty = h('div', { className: 'fempty', text: 'No agent ran in the last hour.' }); empty.hidden = true;
   const stage = h('div', { className: 'fstage' }, svg, zoom, empty);
 
-  const agentChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Which agents to list' } });
   const machineChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents on which machine' } });
   const agentRows = h('div', { className: 'frows' });
   const agentCount = h('span', { className: 'fcount' });
   const agentsBox = h('section', { className: 'fpanel fagents' },
-    h('div', { className: 'fphead' }, h('h2', {}, 'Agents ', agentCount), agentChips, machineChips),
+    h('div', { className: 'fphead' }, h('h2', {}, 'Agents ', agentCount), machineChips),
     h('div', { className: 'frow fhdr', attrs: { 'aria-hidden': 'true' } }, h('span'), h('span', { text: 'Agent and what it is doing' }), h('span', { text: 'Model' }), h('span', { text: 'State' }), h('span', { text: 'Memory' })),
     agentRows);
   const ticketChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Done tasks by ticket' } });
@@ -81,16 +80,25 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   // "Show past as active" (owner 12-04): off, anything not running now is grey; on, the old colours come back
   const pastToggle = h('input', { attrs: { type: 'checkbox' }, data: { pastActive: '' }, on: { change: () => rootEl.classList.toggle('pastlive', Boolean(pastToggle.checked)) } });
   pastToggle.checked = false;
-  // the options bar: always the first row, sticky at the top of the card (CSS .ftoolbar)
-  const toolbar = h('div', { className: 'ftoolbar' }, h('div', { className: 'ftools' }, windowSel, searchBox, searchN,
-    h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))), upd);
-  const bar = h('div', { className: 'fbar' }, crumbs, legend);
-  const rootEl = h('div', { className: 'act' }, toolbar, winStrip, err, bar, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
+  // "Active now" or "All" (owner 12-04: the default is the running agents; the rest shows only when asked)
+  const showChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Which agents to show' } });
+  // Δ 2026-12-04 (Dev Desk round 4): one options bar, sticky, in labelled sections. Line 1: Show, Find, Colours, then the
+  // Window section (time window and update clock) pushed to the right end; round 3 (d57a3b0) moved the summary out of the
+  // first row, which left the window picker as the first item of a space-between row, on the left. Line 2: Summary, Graph (where you are).
+  const sec = (key, label, ...kids) => h('div', { className: `ftsec fts-${key}`, data: { section: key } }, h('span', { className: 'ftlabel', text: label }), ...kids);
+  const toolbar = h('div', { className: 'ftoolbar' },
+    h('div', { className: 'ftline' },
+      sec('show', 'Show', showChips, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))),
+      sec('find', 'Find', searchBox, searchN),
+      sec('colours', 'Colours', legend),
+      sec('time', 'Window', windowSel, upd)),
+    h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip), sec('graph', 'Graph', crumbs)));
+  const rootEl = h('div', { className: 'act' }, toolbar, err, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----
   const size = () => { const r = svg.getBoundingClientRect?.(); return { w: r?.width || 1000, h: r?.height || 460, left: r?.left ?? 0, top: r?.top ?? 0 }; };
   const view = () => S.view ?? { x: 0, y: 0, k: 1 };
-  const setView = (v, touched = true) => { S.view = v; if (touched) S.touched = true; F.setCamera(svg, v); const cam = svg.querySelector?.('.fcam'); if (cam) cam.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`; };
+  const setView = (v, touched = true) => { if (touched) v = F.clampView(v, S.layout, size()); S.view = v; if (touched) S.touched = true; F.setCamera(svg, v); const cam = svg.querySelector?.('.fcam'); if (cam) cam.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`; };
   const fit = () => {
     if (!S.layout) return;
     setView(F.fitView(S.layout, size()), false);
@@ -182,27 +190,33 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
 
   // ---- drawing ----
   function redraw() {
-    S.layout = F.layoutFlow(S.flow);
+    S.layout = F.layoutFlow(S.show === 'active' ? F.activeOnly(S.flow) : S.flow);
     F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: matches() ? new Set(matches()) : null });
     empty.hidden = S.layout.nodes.length > 0;
+    empty.textContent = S.show === 'active' ? 'No agent is running now.' : 'No agent ran in this window.';
     if (!S.touched) fit(); else setView(view());
   }
   const chip = (label, count, on, dataKey, value, click, colour = null) => h('button', { className: 'chip' + (on ? ' on' : ''), attrs: { type: 'button', 'aria-pressed': String(on) },
     data: { [dataKey]: value }, on: { click } }, colour ? dot(colour) : '', h('span', { text: label }), h('span', { className: 'n', text: String(count) }));
   function drawAgents() {
     const total = S.flow.summary?.counts; // every agent on record; the list itself is the newest few hundred
-    agentChips.replaceChildren(...F.agentChips(S.agents).map((c) => chip(c.label, total?.[c.value] ?? c.count, S.agentState === c.value, 'agentChip', c.value, () => { S.agentState = c.value; drawAgents(); })));
+    const label = { active: 'Active now', all: 'All' };
+    showChips.replaceChildren(...F.agentChips(S.agents).filter((c) => label[c.value]).map((c) => chip(label[c.value], total?.[c.value] ?? c.count, S.show === c.value, 'show', c.value, () => { S.show = c.value; redraw(); drawAgents(); })));
     machineChips.replaceChildren(...(F.machineChips(S.agents).length > 2 ? F.machineChips(S.agents).map((c) => chip(c.label, c.count, S.agentMachine === c.value, 'agentMachine', c.value ?? 'all', () => { S.agentMachine = c.value; drawAgents(); })) : []));
-    const list = F.filterAgents(S.agents, S.agentState, S.agentMachine);
+    const list = F.filterAgents(S.agents, S.show === 'active' ? 'active' : 'all', S.agentMachine).slice(0, 300);
     agentCount.textContent = String(list.length);
-    agentRows.replaceChildren(...(list.length ? list.slice(0, 300).map((a) => h('button', { className: 'frow' + (a.state === 'active' ? '' : ' ended') + (a.blocked ? ' blocked' : ''), attrs: { type: 'button' }, data: { agentRow: a.id },
+    // sections by state (owner 12-04): Active first, then Done; Done only under "All"
+    const groups = [['active', 'Active', list.filter((a) => a.state === 'active')], ['done', 'Done', list.filter((a) => a.state !== 'active')]].filter(([, , rows]) => rows.length);
+    const row = (a) => h('button', { className: 'frow' + (a.state === 'active' ? '' : ' ended') + (a.blocked ? ' blocked' : ''), attrs: { type: 'button' }, data: { agentRow: a.id },
       on: { click: () => openAgent(a.id) } },
       dot(a.colour, a.state === 'active' ? 'live' : ''),
       h('span', { className: 'fname' }, h('b', { text: a.name ?? a.id }, h('span', { className: 'fmach' + (a.machine && a.machine !== 'qserver' ? ' other' : ''), text: F.machineLabel(a.machine) })), h('span', { className: 'fsub', text: a.blocked ? `Blocked: ${a.blocked}` : a.doing || (a.ticket ? a.ticket : '') })),
       badge(a.model, a.colour),
       h('span', { className: 'fstate' + (a.blocked ? ' warn' : ''), text: a.blocked ? 'Blocked' : a.state === 'active' ? 'Active' : 'Ended' }),
-      h('span', { className: 'fmono', text: a.kind === 'helper' ? 'in session' : F.fmtMem(a.memKb) })))
-      : [h('div', { className: 'fnone', text: S.agentState === 'active' ? 'No agent is running now.' : 'No agents here.' })]));
+      h('span', { className: 'fmono', text: a.kind === 'helper' ? 'in session' : F.fmtMem(a.memKb) }));
+    agentRows.replaceChildren(...(groups.length ? groups.map(([key, title, rows]) => h('div', { className: 'fsecrows', data: { agentSection: key } },
+      h('div', { className: 'fsechead', text: `${title} ${rows.length}` }), ...rows.map(row)))
+      : [h('div', { className: 'fnone', text: S.show === 'active' ? 'No agent is running now.' : 'No agents here.' })]));
   }
   function drawTasks() {
     const c = F.taskChips(S.tasks);

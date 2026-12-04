@@ -142,6 +142,31 @@ export function focusOn(node, size, k) {
   const cx = node.x + node.w / 2, cy = node.y + node.h / 2;
   return { x: size.w / 2 - cx * k, y: size.h / 2 - cy * k, k };
 }
+// Δ 2026-12-04 (Dev Desk round 4): the owner's "scroll is becoming infinite" was the wheel panning the camera with no
+// bound (16 000 px of empty grid after 40 notches). A pan keeps the graph within PAN_MARGIN of the stage edges.
+export const PAN_MARGIN = 48;
+export function clampView(v, layout, size, m = PAN_MARGIN) {
+  if (!layout?.width || !layout?.height) return v;
+  const axis = (p, content, stage) => Math.min(Math.max(0, stage - content) + m, Math.max(Math.min(0, stage - content) - m, p));
+  return { x: axis(v.x, layout.width * v.k, size.w), y: axis(v.y, layout.height * v.k, size.h), k: v.k };
+}
+// "Active now" (owner 12-04): only running agents, with the ask, ticket and next steps of their chains. A window with
+// nothing running keeps the newest chain (round 3: a quiet window shows the latest activity).
+const AGENT = new Set(['lead', 'helper']);
+export function activeOnly(graph) {
+  let seeds = graph.nodes.filter((n) => AGENT.has(n.kind) && n.state === 'active');
+  if (!seeds.length) seeds = graph.nodes.filter((n) => AGENT.has(n.kind) && n.newest);
+  const byId = new Map(graph.nodes.map((n) => [n.id, n])); const keep = new Set(seeds.map((n) => n.id));
+  const todo = [...keep];
+  while (todo.length) { // the chain's non-agent steps (ask, ticket, next) joined to a kept agent
+    const id = todo.pop();
+    for (const e of graph.edges) {
+      const other = e.from === id ? e.to : e.to === id ? e.from : null; const n = other && byId.get(other);
+      if (n && !AGENT.has(n.kind) && !keep.has(n.id)) { keep.add(n.id); todo.push(n.id); }
+    }
+  }
+  return { ...graph, nodes: graph.nodes.filter((n) => keep.has(n.id)), edges: graph.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
+}
 // Fit to the width only, never above full size, so text stays readable; a taller graph scrolls inside the stage (wheel).
 export function fitView(layout, size) {
   if (!layout.width || !layout.height) return { x: 0, y: 0, k: 1 };

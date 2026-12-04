@@ -169,3 +169,19 @@ test('a step no chain uses takes no room: without hand-offs the next column move
   const x = (lay, id) => lay.nodes.find((n) => n.id === id).x;
   assert.equal(x(L, 'next:T-0042'), x(full, 'H3'));
 });
+
+// Dev Desk round 4 (owner 2026-12-04): "the timer has been shifted to left" and "So the scroll is becoming infinite"
+test('DDR4-T2 CSS: the time section is pushed to the right end (margin-left:auto) of a toolbar line that never wraps it under', () => {
+  const css = readFileSync(join(PUBLIC, 'flow.css'), 'utf8');
+  const rule = (sel) => { const i = css.indexOf(sel + '{'); assert.ok(i >= 0, sel); return css.slice(i, css.indexOf('}', i)); };
+  assert.match(rule('.ftsec.fts-time'), /margin-left:auto/);
+  assert.match(rule('.ftline'), /flex-wrap:nowrap/);
+});
+
+test('DDR4-T1 camera clamp: a pan never leaves the graph more than a margin away from the stage edges', () => {
+  const L = { width: 800, height: 400 }; const size = { w: 1000, h: 600 };
+  assert.deepEqual(F.clampView({ x: 100, y: -16000, k: 1 }, L, size), { x: 100, y: -48, k: 1 });
+  assert.deepEqual(F.clampView({ x: 100, y: 16000, k: 1 }, L, size), { x: 100, y: 248, k: 1 });
+  assert.equal(F.clampView({ x: 0, y: -16000, k: 1 }, { width: 800, height: 2000 }, size).y, -1448);
+  assert.deepEqual(F.clampView({ x: 3, y: 5, k: 1 }, L, size), { x: 3, y: 5, k: 1 }, 'a view inside the bounds is kept');
+});

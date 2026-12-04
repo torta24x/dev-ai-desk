@@ -72,7 +72,7 @@ test('the narrow cards show live mini views: board column counts with a blocked 
 test('the Activity card holds one options bar, one summary row, the graph, the agents list, done tasks and usage: no second chain or agent section, no help text (owner 12-04)', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   assert.equal(p.find('svg').length, 1);
-  assert.equal(p.find('[data-node]').length, FLOW.nodes.length);
+  assert.equal(p.find('[data-node]').length, FLOW.nodes.length - 1, 'Active now (round 4): the ended helper H2 is hidden by default');
   assert.equal(p.find('.fsum').length, 0, 'the old summary points row is merged into the one summary row');
   assert.equal(p.find('.fwin').length, 1);
   assert.match(p.find('.fwin')[0].textContent, /agents running2/);
@@ -86,14 +86,15 @@ test('the Activity card holds one options bar, one summary row, the graph, the a
   p.done();
 });
 
-test('agents list: Active by default, chips switch to Ended and All with counts', async () => {
+// round 4 (owner 12-04): the Active / Ended / All chips became the toolbar's Show section, Active now or All, with counts
+test('agents list: Active now by default, the Show chips switch to All, with counts', async () => {
   const p = setup(); await p.cards.dual.focus('activity'); await settle();
   const rows = () => p.find('[data-agent-row]').map((r) => r.dataset.agentRow);
-  const chip = (v) => p.find('[data-agent-chip]').find((c) => c.dataset.agentChip === v);
+  const chip = (v) => p.find('[data-show]').find((c) => c.dataset.show === v);
   assert.deepEqual(rows(), ['L1', 'H1']);
-  assert.equal(chip('active').getAttribute('aria-pressed'), 'true'); assert.match(chip('ended').textContent, /Ended1/);
-  await chip('ended').click(); assert.deepEqual(rows(), ['H2']);
+  assert.equal(chip('active').getAttribute('aria-pressed'), 'true'); assert.match(chip('active').textContent, /Active now2/); assert.match(chip('all').textContent, /All3/);
   await chip('all').click(); assert.deepEqual(rows(), ['L1', 'H1', 'H2']);
+  await chip('active').click(); assert.deepEqual(rows(), ['L1', 'H1']);
   p.done();
 });
 
@@ -146,8 +147,8 @@ test('not running now looks inactive: ended nodes and rows are marked ended, and
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   const act = p.find('.act')[0]; const toggle = p.find('[data-past-active]')[0];
   assert.equal(toggle.checked, false); assert.ok(!act.classList.contains('pastlive'));
+  await p.find('[data-show]').find((c) => c.dataset.show === 'all').click(); // round 4: ended agents show only under All
   assert.match(p.find('[data-node]').find((g) => g.dataset.node === 'H2').getAttribute('class'), /\bended\b/);
-  await p.find('[data-agent-chip]').find((c) => c.dataset.agentChip === 'all').click();
   assert.match(p.find('[data-agent-row]').find((r) => r.dataset.agentRow === 'H2').className, /\bended\b/);
   assert.doesNotMatch(p.find('[data-agent-row]').find((r) => r.dataset.agentRow === 'L1').className, /\bended\b/);
   toggle.checked = true; await doc.fire(toggle, 'change'); assert.ok(act.classList.contains('pastlive'));
@@ -166,6 +167,7 @@ test('a window with nothing in it still shows the newest chain, marked as the ne
 
 test('graph search: debounced ?q=, matches highlighted and the rest dimmed, n of m, Enter jumps to the next, Esc clears', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
+  await p.find('[data-show]').find((c) => c.dataset.show === 'all').click(); // round 4: the ended H2 shows only under All
   const box = p.find('[data-search]')[0];
   box.value = 'bu'; await doc.fire(box, 'input'); box.value = 'build'; await doc.fire(box, 'input');
   await new Promise((r) => setTimeout(r, 350));
@@ -228,11 +230,12 @@ test('graph: a click on an agent node focuses it and opens its panel, double cli
   assert.equal(cam(), before, 'right click backs out');
   // owner 12-04 (second word): the wheel inside the graph scrolls the graph (up and down, Shift sideways); outside it the page scrolls; Ctrl/Cmd + wheel or pinch zooms
   const parse = (t) => { const m = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(t); return { x: +m[1], y: +m[2], k: +m[3] }; };
-  const plain = await doc.fire(svg, 'wheel', { deltaY: 100, clientX: 10, clientY: 10 }); assert.equal(plain.defaultPrevented, true, 'the graph takes the wheel to scroll itself');
-  assert.equal(parse(cam()).k, parse(before).k, 'a plain wheel never zooms'); assert.equal(parse(cam()).y, parse(before).y - 100, 'down scrolls the graph content up'); assert.equal(parse(cam()).x, parse(before).x);
+  // round 4: a pan now stops 48 px past the graph edge (DDR4-T1), so these steps stay inside that margin
+  const plain = await doc.fire(svg, 'wheel', { deltaY: 30, clientX: 10, clientY: 10 }); assert.equal(plain.defaultPrevented, true, 'the graph takes the wheel to scroll itself');
+  assert.equal(parse(cam()).k, parse(before).k, 'a plain wheel never zooms'); assert.equal(parse(cam()).y, parse(before).y - 30, 'down scrolls the graph content up'); assert.equal(parse(cam()).x, parse(before).x);
   const sx = parse(cam());
-  await doc.fire(svg, 'wheel', { deltaY: 60, shiftKey: true }); assert.equal(parse(cam()).x, sx.x - 60, 'Shift + wheel scrolls sideways'); assert.equal(parse(cam()).y, sx.y);
-  await doc.fire(svg, 'wheel', { deltaX: 30, deltaY: 0 }); assert.equal(parse(cam()).x, sx.x - 90, 'a trackpad swipe sideways scrolls sideways');
+  await doc.fire(svg, 'wheel', { deltaY: 20, shiftKey: true }); assert.equal(parse(cam()).x, sx.x - 20, 'Shift + wheel scrolls sideways'); assert.equal(parse(cam()).y, sx.y);
+  await doc.fire(svg, 'wheel', { deltaX: 10, deltaY: 0 }); assert.equal(parse(cam()).x, sx.x - 30, 'a trackpad swipe sideways scrolls sideways');
   const off = await doc.fire(p.find('.fwin')[0], 'wheel', { deltaY: 100 }); assert.equal(off.defaultPrevented, false, 'outside the graph the page scrolls');
   const ctrl = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10, ctrlKey: true }); assert.equal(ctrl.defaultPrevented, true);
   const zoomed = cam(); assert.notEqual(parse(zoomed).k, parse(before).k, 'Ctrl + wheel (and a trackpad pinch, which sends ctrlKey) zooms');
@@ -272,7 +275,61 @@ test('review: the legend follows the colours the server sends, and the narrow ca
 test('review: the agent chips count every agent on record, not only the rows sent', async () => {
   FLOW.summary.counts = { active: 2, ended: 500, all: 502 };
   const p = setup(); await p.cards.dual.focus('activity'); await settle();
-  const chip = (v) => p.find('[data-agent-chip]').find((c) => c.dataset.agentChip === v);
-  assert.match(chip('ended').textContent, /Ended500/); assert.match(chip('all').textContent, /All502/);
+  const chip = (v) => p.find('[data-show]').find((c) => c.dataset.show === v); // round 4: the Show chips
+  assert.match(chip('active').textContent, /Active now2/); assert.match(chip('all').textContent, /All502/);
   delete FLOW.summary.counts; p.done();
+});
+
+// ---- Dev Desk round 4 (owner 2026-12-04): "So the scroll is becoming infinite ... the timer has been shifted to left ... all the tabs
+// can be in one row ... let's make it section wise ... The default should be the recent, the active ones ... the rest should not be shown" ----
+const camOf = (p) => { const m = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(p.find('.fcam')[0].getAttribute('transform')); return { x: +m[1], y: +m[2], k: +m[3] }; };
+
+test('DDR4-T1 the wheel in the graph stops at the graph edge: 40 notches down or up never scroll it into endless empty space', async () => {
+  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
+  const svg = p.find('svg')[0]; // fake stage: 1000 x 600; the test graph is far shorter than that
+  for (let i = 0; i < 40; i++) await doc.fire(svg, 'wheel', { deltaY: 400 });
+  assert.ok(camOf(p).y > -600, `40 notches down left the graph at y ${camOf(p).y}`);
+  for (let i = 0; i < 80; i++) await doc.fire(svg, 'wheel', { deltaY: -400 });
+  assert.ok(camOf(p).y < 600, `80 notches up left the graph at y ${camOf(p).y}`);
+  for (let i = 0; i < 40; i++) await doc.fire(svg, 'wheel', { deltaY: 400, shiftKey: true });
+  assert.ok(camOf(p).x > -1000, `sideways too: x ${camOf(p).x}`);
+  p.done();
+});
+
+test('DDR4-T2 the time window and the update clock sit in one section at the right end of the first toolbar line', async () => {
+  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
+  const line = p.find('.ftline')[0]; assert.ok(line, 'the toolbar has lines');
+  const last = line.children[line.children.length - 1];
+  assert.equal(last.dataset.section, 'time');
+  assert.equal(last.querySelectorAll('[data-window]').length, 1); assert.equal(last.querySelectorAll('.fupd').length, 1);
+  p.done();
+});
+
+test('DDR4-T3 one options bar holds every tab, filter, the timer, the summary and the legend, each in a labelled section; no loose rows under it', async () => {
+  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
+  const act = p.find('.act')[0]; const bar = act.children[0];
+  assert.match(bar.className, /\bftoolbar\b/);
+  for (const sel of ['[data-show]', '[data-search]', '[data-past-active]', '[data-window]', '.fwin', '.flegend', '.fcrumbs', '.fupd']) assert.ok(bar.querySelectorAll(sel).length >= 1, sel);
+  const secs = bar.querySelectorAll('.ftsec'); assert.ok(secs.length >= 4);
+  for (const s of secs) assert.ok(s.querySelectorAll('.ftlabel')[0]?.textContent.trim(), `section ${s.dataset.section} has a label`);
+  assert.deepEqual([...act.children].slice(1).map((c) => c.className.split(' ')[0]), ['err', 'fstage', 'fgrid2', 'fpanel']);
+  p.done();
+});
+
+test('DDR4-T4 default view is Active now: only running agents in the graph and the list; Show all brings Active then Done sections', async () => {
+  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
+  const nodes = () => p.find('[data-node]').map((g) => g.dataset.node);
+  const sections = () => p.find('[data-agent-section]').map((s) => s.dataset.agentSection);
+  const rows = () => p.find('[data-agent-row]').map((r) => r.dataset.agentRow);
+  const show = (v) => p.find('[data-show]').find((b) => b.dataset.show === v);
+  assert.equal(show('active').getAttribute('aria-pressed'), 'true');
+  assert.ok(!nodes().includes('H2'), 'the ended helper is hidden'); assert.ok(nodes().includes('L1') && nodes().includes('H1'));
+  assert.deepEqual(sections(), ['active']); assert.deepEqual(rows(), ['L1', 'H1']);
+  await show('all').click(); await settle();
+  assert.equal(show('all').getAttribute('aria-pressed'), 'true');
+  assert.ok(nodes().includes('H2'));
+  assert.deepEqual(sections(), ['active', 'done']); assert.deepEqual(rows(), ['L1', 'H1', 'H2']);
+  const done = p.find('[data-agent-section]').find((s) => s.dataset.agentSection === 'done');
+  assert.deepEqual(done.querySelectorAll('[data-agent-row]').map((r) => r.dataset.agentRow), ['H2']);
+  p.done();
 });
