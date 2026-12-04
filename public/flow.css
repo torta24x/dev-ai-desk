@@ -148,4 +148,5 @@ button.crow:hover,button.cline:hover{background:var(--bg)}
 .fwin .fwk{font:600 calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);text-transform:uppercase;margin-left:6px}
 .fwin .fpt.warn{color:var(--warn);font-weight:600}
 .ffail{border:1px solid var(--warn);border-radius:6px;background:var(--bg);color:var(--ink);padding:2px 8px;font-size:calc(12px + var(--fs-bump));cursor:pointer;max-width:42ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fnode.dim{opacity:.22} .fnode.match .fbox{stroke:var(--star);stroke-width:3}
+/* the node's fade-in animation holds opacity on the g, so dim its parts */
+.fnode.dim > *{opacity:.22} .fnode.match .fbox{stroke:var(--star);stroke-width:3}
