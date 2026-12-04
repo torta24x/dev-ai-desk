@@ -42,7 +42,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom in', title: 'Zoom in' }, on: { click: () => zoomBy(1.25) } }, h('span', { className: 'iplus', attrs: { 'aria-hidden': 'true' } })),
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom out', title: 'Zoom out' }, on: { click: () => zoomBy(0.8) } }, h('span', { className: 'iminus', attrs: { 'aria-hidden': 'true' } })),
     h('button', { className: 'zbtn zfit', text: 'Fit', attrs: { type: 'button', 'aria-label': 'Fit the whole graph' }, on: { click: () => { S.crumbs = []; S.touched = false; fit(); drawCrumbs(); } } }));
-  const hint = h('div', { className: 'fhint' }, ...[['Click', 'focus'], ['Double click', 'zoom in'], ['Right click', 'back out'], ['Wheel', 'zoom'], ['Drag', 'move']]
+  const hint = h('div', { className: 'fhint' }, ...[['Click', 'focus'], ['Double click', 'zoom in'], ['Right click', 'back out'], ['Ctrl + wheel', 'zoom'], ['Drag', 'move']]
     .map(([k, v]) => h('span', {}, h('b', { text: k }), ' ' + v)));
   const empty = h('div', { className: 'fempty', text: 'No agent ran in the last hour.' }); empty.hidden = true;
   const stage = h('div', { className: 'fstage' }, svg, zoom, empty);
@@ -120,7 +120,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   }
   function backOut() { if (S.crumbs.length) backTo(S.crumbs.length - 1); else { S.focus = null; S.touched = false; fit(); redraw(); } }
 
-  // ---- graph events: click focuses (and opens an agent), double click zooms in, right click backs out, wheel zooms, drag moves ----
+  // ---- graph events: click focuses (and opens an agent), double click zooms in, right click backs out, Ctrl/Cmd + wheel or pinch zooms, drag moves ----
+  // owner 12-04: "scroll was supposed to scroll the page": a plain wheel is left to the page. A trackpad pinch arrives as a wheel with ctrlKey.
   let clickTimer = null; let drag = null; let dragged = false;
   const nodeOf = (t) => t?.closest?.('[data-node]')?.dataset.node ?? null;
   svg.addEventListener('click', (ev) => {
@@ -134,7 +135,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   });
   svg.addEventListener('dblclick', (ev) => { clearTimeout(clickTimer); const id = nodeOf(ev.target); if (id) zoomInto(id); else zoomBy(1.5); });
   svg.addEventListener('contextmenu', (ev) => { ev.preventDefault(); clearTimeout(clickTimer); backOut(); });
-  svg.addEventListener('wheel', (ev) => { ev.preventDefault(); const r = size(); setView(F.zoomAt(view(), ev.deltaY < 0 ? 1.12 : 1 / 1.12, (ev.clientX ?? 0) - r.left, (ev.clientY ?? 0) - r.top)); }, { passive: false });
+  svg.addEventListener('wheel', (ev) => { if (!ev.ctrlKey && !ev.metaKey) return; ev.preventDefault(); const r = size(); setView(F.zoomAt(view(), ev.deltaY < 0 ? 1.12 : 1 / 1.12, (ev.clientX ?? 0) - r.left, (ev.clientY ?? 0) - r.top)); }, { passive: false });
   svg.addEventListener('keydown', (ev) => {
     const id = nodeOf(ev.target);
     if (ev.key === 'Enter' && id) { const n = nodeById(id); S.focus = id; redraw(); if (n?.kind === 'lead' || n?.kind === 'helper') openAgent(n.agentId ?? n.id); }
