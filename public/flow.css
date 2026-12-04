@@ -41,6 +41,12 @@
 .fedge.live{stroke:var(--qs);stroke-dasharray:7 5;animation:fdash 1.2s linear infinite;opacity:1}
 .farrow{fill:var(--edge)}
 .felabel{font:calc(9.5px + var(--fs-bump)) var(--m);fill:var(--muted);paint-order:stroke;stroke:var(--stage);stroke-width:4px}
+/* the prompt loop (12-04): back arrows (revise, need-context, red) dashed in the Fable colour, ready solid in the Opus colour */
+.fedge.back{stroke:var(--m-fable);stroke-width:1.8;stroke-dasharray:6 4;opacity:1}
+.farrow.back{fill:var(--m-fable)}
+.fedge.ready{stroke:var(--m-opus);stroke-width:2.2;opacity:1}
+.felabel.back{fill:var(--m-fable);font-weight:650} .felabel.ready{fill:var(--m-opus);font-weight:650}
+.fnode.k-fold .fbox{stroke:var(--m-fable);stroke-dasharray:4 3}
 .fnode{cursor:pointer;transition:transform .9s cubic-bezier(.2,.8,.2,1),opacity .6s;animation:fin .6s ease-out both}
 .fnode .fbox{fill:var(--node);stroke:var(--line);stroke-width:1.2;transition:stroke .8s,fill .8s,stroke-width .3s}
 .fnode.m-fable .fbox,.fnode.m-opus .fbox,.fnode.m-other .fbox{stroke:var(--mc);stroke-width:1.6}

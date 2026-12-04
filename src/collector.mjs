@@ -6,6 +6,9 @@ import { createReadStream, readdirSync, readFileSync, readlinkSync, statSync } f
 import { createInterface } from 'node:readline';
 import { join, basename, sep } from 'node:path';
 import { execFile } from 'node:child_process';
+import { loopRole, chainEdges } from './flow-chain.mjs';
+
+export { loopRole };
 
 const MB = 1024 * 1024;
 const DOING_MAX = 160, RESULT_MAX = 2000, PROMPT_MAX = 20000;
@@ -447,7 +450,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
   }
   const info = new Map(tickets.map((t) => [t.key, t]));
   const nodes = [], edges = [], chains = [];
-  const edge = (from, to) => edges.push({ from, to });
+  const edge = (from, to, extra = {}) => edges.push({ from, to, ...extra });
   for (const [g, members] of groups) {
     const inGroup = new Set(members.map((a) => a.id));
     const roots = members.filter((a) => !inGroup.has(a.parent));
@@ -460,14 +463,21 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     let head = `ask:${g}`;
     if (isTicket) { nodes.push({ id: `ticket:${g}`, kind: 'ticket', ticket: g, label: t?.name ? `${g} ${t.name}` : g, blocked: anyBlocked, colour: null }); edge(head, `ticket:${g}`); head = `ticket:${g}`; }
     const next = `next:${g}`;
+    // Δ 2026-12-04 (Dev Desk prompt loop): agents named by the fable-chain contract are linked by the chain's steps
+    // (src/flow-chain.mjs), not by who started them; a chain with none of them is drawn as before.
+    const roles = new Map();
+    if (isTicket) for (const a of members) { const r = loopRole(a.description) ?? loopRole(a.name); if (r && r.ticket === g) roles.set(a.id, { role: r.role, round: r.round }); }
+    const linked = roles.size ? chainEdges(members.filter((a) => roles.has(a.id)).map((a) => ({ id: a.id, started: a.started, ...roles.get(a.id) })), t?.promptLoop) : [];
+    const hasIn = new Set(linked.map((e) => e.to)), hasOut = new Set(linked.map((e) => e.from));
     const visit = (a, kind) => {
       nodes.push({ id: a.id, kind, ticket: isTicket ? g : null, agentId: a.id, label: a.name, doing: a.doing, model: a.model, colour: a.colour,
-        blocked: Boolean(a.blocked), state: a.state, ...(a.newest ? { newest: true } : {}) });
+        blocked: Boolean(a.blocked), state: a.state, ...(a.newest ? { newest: true } : {}), ...(roles.has(a.id) ? { loop: roles.get(a.id) } : {}) });
       const c = kids(a.id);
-      for (const k of c) { edge(a.id, k.id); visit(k, 'helper'); }
-      if (!c.length) edge(a.id, next);
+      for (const k of c) { if (!hasIn.has(k.id)) edge(a.id, k.id, roles.has(k.id) ? { loop: 'forward' } : {}); visit(k, 'helper'); }
+      if (!c.length && !hasOut.has(a.id)) edge(a.id, next);
     };
     for (const r of roots) { edge(head, r.id); visit(r, 'lead'); }
+    edges.push(...linked);
     const live = members.some((a) => a.state === 'active');
     chains.push({ id: g, started: Math.min(...members.map((a) => a.started ?? Infinity)), state: anyBlocked ? 'failed' : live ? 'running' : 'done' });
     nodes.push({ id: next, kind: 'next', ticket: isTicket ? g : null, blocked: anyBlocked, colour: null,

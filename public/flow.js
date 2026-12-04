@@ -68,14 +68,46 @@ export function windowPoints(ws, s = {}) {
     { k: 'agents running', v: String(s?.active ?? 0) }, ...ws.models.map((m) => ({ k: modelLabel(m.model), v: String(m.count), colour: m.colour })),
     { k: 'tasks done', v: String(ws.tasksDone) }, { k: 'tokens used', v: fmtTokens(s?.tokens) }, { k: 'need you', v: String(s?.needYou ?? 0), warn: (s?.needYou ?? 0) > 0 }];
 }
-const KIND_LABEL = { ask: 'owner asked', ticket: 'ticket', lead: 'lead agent', helper: 'helper agent', next: 'next' };
+const KIND_LABEL = { ask: 'owner asked', ticket: 'ticket', lead: 'lead agent', helper: 'helper agent', next: 'next', fold: 'folded rounds' };
 
 // ---- layout: one band per chain, one column per step ----
 export const COLUMNS = ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)', 'HANDS OFF TO', 'NEXT'];
+// Δ 2026-12-04 (Dev Desk prompt loop): a ticket's fable-chain agents (node.loop = {role, round}) sit in their own stage
+// between the lead and the helpers: plan, check and context cards one row per round, then build and test, test runs and
+// the review. Columns are numbers so a chain without a loop keeps exactly the columns it had.
+const LOOP_COL = { fold: 2.25, plan: 2.25, check: 2.5, context: 2.75, build: 3, test: 3, run: 3.4, review: 3.7 };
+const LOOP_HEAD = { 2.25: 'PROMPT LOOP: PLAN (FABLE)', 2.5: 'CHECK (FABLE)', 2.75: 'CONTEXT (OPUS)', 3.4: 'TEST RUN', 3.7: 'REVIEW' };
+const CARD = new Set(['plan', 'check', 'context', 'fold']);
+const LOOP_STEP = 1.5; // rows between rounds: room for a back arrow and its verdict
+export const LOOP_SHOWN = 4; // rounds shown in full; earlier ones fold into one card with a count
+const isLoop = (n) => Boolean(n?.loop) || n?.kind === 'fold';
+export function foldLoops(graph) {
+  const byT = new Map();
+  for (const n of graph.nodes) if (n.loop && CARD.has(n.loop.role)) { if (!byT.has(n.ticket)) byT.set(n.ticket, []); byT.get(n.ticket).push(n); }
+  const hide = new Map(); const folds = [];
+  for (const [t, cards] of byT) {
+    const rounds = [...new Set(cards.map((n) => n.loop.round))].sort((a, b) => a - b);
+    if (rounds.length <= LOOP_SHOWN) continue;
+    const count = rounds.length - LOOP_SHOWN; const cut = rounds[count - 1]; const id = `fold:${t}`;
+    folds.push({ id, kind: 'fold', ticket: t, label: `${count} earlier rounds`, loop: { role: 'fold', round: cut } });
+    for (const n of cards) if (n.loop.round <= cut) hide.set(n.id, id);
+  }
+  if (!hide.size) return graph;
+  const seen = new Set(); const edges = [];
+  for (const e of graph.edges) {
+    const from = hide.get(e.from) ?? e.from, to = hide.get(e.to) ?? e.to; const k = `${from}>${to}`;
+    if (from === to || seen.has(k)) continue;
+    seen.add(k); edges.push({ ...e, from, to });
+  }
+  return { ...graph, nodes: [...graph.nodes.filter((n) => !hide.has(n.id)), ...folds], edges };
+}
 const DIM = { nodeW: 220, nodeH: 58, colGap: 58, pitch: 72, top: 34, bandPad: 14, bandGap: 12, left: 16 };
 const r1 = (n) => Math.round(n * 10) / 10;
 export function layoutFlow(graph, dim = {}) {
   const D = { ...DIM, ...dim };
+  graph = foldLoops(graph);
+  const loopsOf = new Map(); const loopDone = new Set();
+  for (const n of graph.nodes) if (isLoop(n)) { if (!loopsOf.has(n.ticket)) loopsOf.set(n.ticket, []); loopsOf.get(n.ticket).push(n); }
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const out = new Map(); const parents = new Map();
   for (const e of graph.edges) { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); if (!parents.has(e.to)) parents.set(e.to, []); parents.get(e.to).push(e.from); }
@@ -87,9 +119,28 @@ export function layoutFlow(graph, dim = {}) {
     if (seen.has(root.id)) continue;
     const members = []; let leaf = 0; const nexts = [];
     // depth-first from the ask: a leaf takes the next row; a parent sits in the middle of its children
+    // a ticket's whole loop is placed at once, when the walk first reaches one of its agents
+    const placeLoop = (n) => {
+      loopDone.add(n.ticket); const all = loopsOf.get(n.ticket) ?? [n];
+      const cards = all.filter((x) => CARD.has(x.loop.role)); const post = all.filter((x) => !CARD.has(x.loop.role));
+      const rounds = [...new Set(cards.map((x) => x.loop.round))].sort((a, b) => a - b);
+      const start = leaf; const rowOf = (r) => start + rounds.indexOf(r) * LOOP_STEP;
+      for (const x of cards) { seen.add(x.id); members.push({ n: x, col: LOOP_COL[x.loop.role], row: rowOf(x.loop.round) }); }
+      const ready = graph.edges.find((e) => e.loop === 'ready' && cards.some((c) => c.id === e.from));
+      const base = ready ? rowOf(byId.get(ready.from).loop.round) : rounds.length ? rowOf(rounds.at(-1)) : start;
+      let bottom = rounds.length ? rowOf(rounds.at(-1)) : start; const stack = new Map();
+      for (const x of post) {
+        const col = LOOP_COL[x.loop.role]; const i = stack.get(col) ?? 0; stack.set(col, i + 1);
+        const row = base + i * LOOP_STEP; seen.add(x.id); members.push({ n: x, col, row }); bottom = Math.max(bottom, row);
+      }
+      leaf = bottom + 1;
+      for (const x of all) for (const k of out.get(x.id) ?? []) if (!isLoop(byId.get(k))) walk(k, 2); // plain helpers under a loop agent, and next
+      return (start + bottom) / 2;
+    };
     const walk = (id, depth) => {
       const n = byId.get(id); if (!n || seen.has(id)) return null;
       if (n.kind === 'next') { if (!nexts.includes(n)) nexts.push(n); return null; }
+      if (isLoop(n)) return loopDone.has(n.ticket) ? null : placeLoop(n);
       seen.add(id);
       const col = n.kind === 'ask' ? 0 : n.kind === 'ticket' ? 1 : n.kind === 'lead' ? 2 : 2 + depth;
       const rows = (out.get(id) ?? []).map((k) => walk(k, n.kind === 'helper' ? depth + 1 : 1)).filter((r) => r != null);
@@ -107,6 +158,7 @@ export function layoutFlow(graph, dim = {}) {
   }
   // a step no chain uses (often HANDS OFF TO) takes no room
   const used = [...new Set(bands.flatMap((b) => b.members.map((m) => (m.col === 'next' ? maxCol : m.col))))].sort((a, b) => a - b);
+  const helperCol3 = bands.some((b) => b.members.some((m) => m.col === 3 && !isLoop(m.n))); // else column 3 holds only build and test
   const slot = new Map(used.map((c, i) => [c, i]));
   const colX = (c) => D.left + (slot.get(c) ?? c) * (D.nodeW + D.colGap);
   const nodes = [];
@@ -118,11 +170,27 @@ export function layoutFlow(graph, dim = {}) {
   const edges = graph.edges.filter((e) => placed.has(e.from) && placed.has(e.to)).map((e) => {
     const a = placed.get(e.from), b = placed.get(e.to);
     const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x - 6, y2 = b.y + b.h / 2, mx = (x1 + x2) / 2;
-    return { from: e.from, to: e.to, d: `M${r1(x1)} ${r1(y1)} C${r1(mx)} ${r1(y1)} ${r1(mx)} ${r1(y2)} ${r1(x2)} ${r1(y2)}`, live: b.state === 'active' || a.state === 'active',
-      label: edgeLabel(a, b), lx: r1(mx), ly: r1((y1 + y2) / 2 - 6) };
+    return loopEdge({ from: e.from, to: e.to, d: `M${r1(x1)} ${r1(y1)} C${r1(mx)} ${r1(y1)} ${r1(mx)} ${r1(y2)} ${r1(x2)} ${r1(y2)}`, live: b.state === 'active' || a.state === 'active',
+      label: edgeLabel(a, b), lx: r1(mx), ly: r1((y1 + y2) / 2 - 6) }, e, a, b);
   });
   const width = (used.length ? colX(used.at(-1)) : D.left) + D.nodeW + D.left; const height = Math.max(y, D.top + D.nodeH);
-  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : COLUMNS[Math.min(c, 4)] })), width, height };
+  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : c === 3 && !helperCol3 ? 'BUILD AND TEST (OPUS)' : LOOP_HEAD[c] ?? COLUMNS[Math.min(c, 4)] })), width, height };
+}
+// A loop step: its verdict as the label; a back arrow (or any step that goes left) curves under or over the cards.
+function loopEdge(e, src, a, b) {
+  if (!src.loop) return e;
+  const loop = src.loop;
+  const out = { ...e, loop, label: src.label ?? (a.kind === 'lead' ? e.label : ''), ...(src.note ? { note: src.note } : {}) };
+  const right = b.x >= a.x + a.w;
+  if (loop === 'ready') return { ...out, lx: r1(a.x + a.w + 6), ly: r1(a.y + a.h / 2 - 7), anchor: 'start' };
+  if (right && loop !== 'back') return out;
+  const x1 = a.x + a.w / 2, x2 = b.x + b.w / 2;
+  if (b.y > a.y + a.h / 2) { // down to a later round: bottom of one card to the top of the other
+    const y1 = a.y + a.h, y2 = b.y - 6, dy = Math.max(18, (y2 - y1) / 2);
+    return { ...out, d: `M${r1(x1)} ${r1(y1)} C${r1(x1)} ${r1(y1 + dy)} ${r1(x2)} ${r1(y2 - dy)} ${r1(x2)} ${r1(y2)}`, lx: r1((x1 + x2) / 2), ly: r1((y1 + y2) / 2 + 4) };
+  }
+  const top = Math.min(a.y, b.y) - 34; // the same row or above: an arc over the top
+  return { ...out, d: `M${r1(x1)} ${r1(a.y)} C${r1(x1)} ${r1(top)} ${r1(x2)} ${r1(top)} ${r1(x2)} ${r1(b.y - 6)}`, lx: r1((x1 + x2) / 2), ly: r1(top + 6) };
 }
 function edgeLabel(a, b) {
   if (a.kind === 'ticket' && b.kind === 'lead') return 'assigned';
@@ -157,6 +225,9 @@ export function activeOnly(graph) {
   let seeds = graph.nodes.filter((n) => AGENT.has(n.kind) && n.state === 'active');
   if (!seeds.length) seeds = graph.nodes.filter((n) => AGENT.has(n.kind) && n.newest);
   const byId = new Map(graph.nodes.map((n) => [n.id, n])); const keep = new Set(seeds.map((n) => n.id));
+  // a kept agent on a ticket with a loop keeps the whole loop and the lead that started it: one chain, one row
+  const loopT = new Set(seeds.map((n) => n.ticket).filter((t) => t && graph.nodes.some((n) => n.loop && n.ticket === t)));
+  for (const n of graph.nodes) if (loopT.has(n.ticket) && (isLoop(n) || n.kind === 'lead')) keep.add(n.id);
   const todo = [...keep];
   while (todo.length) { // the chain's non-agent steps (ask, ticket, next) joined to a kept agent
     const id = todo.pop();
@@ -189,7 +260,7 @@ function layer(svg, doc, cls) {
 }
 function nodeClass(n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
-  return ['fnode', `k-${n.kind}`, agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : '', n.newest ? 'newest' : ''].filter(Boolean).join(' ');
+  return ['fnode', `k-${n.kind}`, n.loop ? 'k-loop' : '', agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : '', n.newest ? 'newest' : ''].filter(Boolean).join(' ');
 }
 function nodeBody(doc, n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
@@ -202,12 +273,14 @@ function nodeBody(doc, n) {
   if (agent) {
     kids.push(mk(doc, 'rect', { class: 'fstrip', width: 5, height: n.h, rx: 2 }));
     const label = modelLabel(n.model); const bw = Math.max(44, label.length * 7 + 14);
-    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 19 }, fit(n.label, n.w - 4, 7.6)));
+    const title = n.loop ? String(n.label ?? '').replace(/^[^:]*:\s*/, '') : n.label; // the role and round are on the bottom row
+    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 19 }, fit(title, n.w - 4, 7.6)));
     kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 34 }, fit(n.doing || (n.state === 'active' ? 'working' : 'ended'), n.w - 4, 7.3)));
     kids.push(mk(doc, 'rect', { class: 'badge', x: n.w - bw - 8, y: n.h - 21, width: bw, height: 16, rx: 8 }));
     kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: n.h - 9, 'text-anchor': 'middle' }, label));
     if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - bw - 18, cy: n.h - 13, r: 4 }));
-    kids.push(...bottom(n.kind === 'lead' ? 'LEAD' : 'HELPER', 14));
+    const role = n.loop ? `${n.loop.role}${n.loop.round != null ? ' r' + n.loop.round : ''}`.toUpperCase() : null;
+    kids.push(...bottom(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), 14));
   } else {
     kids.push(mk(doc, 'text', { class: 'ft3', x: 12, y: 17 }, KIND_LABEL[n.kind]?.toUpperCase() ?? ''));
     kids.push(mk(doc, 'text', { class: 'ft1', x: 12, y: 34 }, fit(n.label, n.w, 7.6)));
@@ -221,15 +294,19 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     const defs = mk(doc, 'defs');
     const m = mk(doc, 'marker', { id: 'flow-arrow', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
     m.append(mk(doc, 'path', { class: 'farrow', d: 'M0 0 L10 5 L0 10 z' }));
-    defs.append(m); svg.append(defs, mk(doc, 'g', { class: 'fcam' }));
+    const mb = mk(doc, 'marker', { id: 'flow-back', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
+    mb.append(mk(doc, 'path', { class: 'farrow back', d: 'M0 0 L10 5 L0 10 z' }));
+    defs.append(m, mb); svg.append(defs, mk(doc, 'g', { class: 'fcam' }));
   }
   const bands = layer(svg, doc, 'fbands'), heads = layer(svg, doc, 'fheads'), edges = layer(svg, doc, 'fedges'), nodes = layer(svg, doc, 'fnodes');
   bands.replaceChildren(...layout.bands.flatMap((b) => [mk(doc, 'rect', { class: 'fband', x: 4, y: b.y, width: layout.width - 8, height: b.h, rx: 12 }),
     mk(doc, 'text', { class: 'fbandlabel', x: 12, y: b.y + b.h - 6 }, '')]));
   heads.replaceChildren(...layout.columns.map((c) => mk(doc, 'text', { class: 'fcolhead', x: c.x + 2, y: 20 }, c.label)));
   edges.replaceChildren(...layout.edges.flatMap((e) => {
-    const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : ''), d: e.d, 'marker-end': 'url(#flow-arrow)' }); p.dataset.edge = `${e.from}>${e.to}`;
-    return e.label ? [p, mk(doc, 'text', { class: 'felabel', x: e.lx, y: e.ly, 'text-anchor': 'middle' }, e.label)] : [p];
+    const kind = e.loop === 'back' || e.loop === 'ready' ? ' ' + e.loop : '';
+    const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : '') + kind, d: e.d, 'marker-end': e.loop === 'back' ? 'url(#flow-back)' : 'url(#flow-arrow)' }); p.dataset.edge = `${e.from}>${e.to}`;
+    if (e.note) p.append(mk(doc, 'title', {}, e.note));
+    return e.label ? [p, mk(doc, 'text', { class: 'felabel' + kind, x: e.lx, y: e.ly, 'text-anchor': e.anchor ?? 'middle' }, e.label)] : [p];
   }));
   const keep = new Map(Array.from(nodes.children, (g) => [g.dataset.node, g]));
   const next = layout.nodes.map((n) => {
@@ -240,7 +317,7 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
     // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
-    const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h]);
+    const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round]);
     if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...nodeBody(doc, n)); }
     return g;
   });
