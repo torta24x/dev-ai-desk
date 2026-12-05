@@ -6,7 +6,7 @@ import { createReadStream, readdirSync, readFileSync, readlinkSync, statSync } f
 import { createInterface } from 'node:readline';
 import { join, basename, sep } from 'node:path';
 import { execFile } from 'node:child_process';
-import { loopRole, chainEdges, chainStages, modelColour, DEFAULT_COLOURS } from './flow-chain.mjs';
+import { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_COLOURS } from './flow-chain.mjs';
 
 export { loopRole, modelColour, DEFAULT_COLOURS }; // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
 
@@ -450,6 +450,8 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
   const since = from ?? now - endedWithinMs;
   const every = listAgents(db, { config });
   const chainSince = config?.flow?.chainSince != null ? timeOf(config.flow.chainSince) : NaN;
+  const moduleSince = config?.flow?.moduleSince != null ? timeOf(config.flow.moduleSince) : NaN;
+  const reviews = finalReviews(config);
   let all = every.filter((a) => (from == null ? (a.last ?? 0) >= since : inWindow(a, since))); // by time, so a stopped collector shows nothing stale
   // owner 12-04: a quiet window still shows the newest chain, marked newest, so "Last 5 min" is never a blank page
   let newest = null;
@@ -492,24 +494,31 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     // Δ 2026-12-04 (Dev Desk prompt loop): agents named by the fable-chain contract are linked by the chain's steps
     // (src/flow-chain.mjs), not by who started them; a chain with none of them is drawn as before.
     const roles = new Map();
-    if (isTicket) for (const a of members) { const r = loopRole(a.description) ?? loopRole(a.name); if (r && r.ticket === g) roles.set(a.id, { role: r.role, round: r.round }); }
+    if (isTicket) for (const a of members) { const r = loopRole(a.description) ?? loopRole(a.name); if (r && r.ticket === g) roles.set(a.id, { role: r.role, round: r.round, ...(r.module ? { module: r.module } : {}) }); }
     const roleAgents = members.filter((a) => roles.has(a.id)).map((a) => ({ id: a.id, started: a.started, ...roles.get(a.id) }));
     const linked = roles.size ? chainEdges(roleAgents, t?.promptLoop) : [];
     const seq = isTicket && (roles.size > 0 || timeOf(t?.createdAt) >= chainSince); // NaN (no chainSince, no createdAt) is never >=
-    const st = seq ? chainStages(roleAgents, linked, { ticket: g, status: t?.status, skips: t?.chainSkips, steps: t?.promptLoop, config }) : { nodes: [], edges: [], accepted: [] };
+    // Δ 2026-12-05 (T-0097): per-module test and run placeholders only for a ticket created on or after config.flow.moduleSince
+    const perModule = timeOf(t?.createdAt) >= moduleSince;
+    const st = seq ? chainStages(roleAgents, linked, { ticket: g, status: t?.status, skips: t?.chainSkips, steps: t?.promptLoop, config, perModule }) : { nodes: [], edges: [], accepted: [] };
     const chainLinks = [...linked, ...st.edges];
     const hasIn = new Set(chainLinks.map((e) => e.to)), hasOut = new Set(chainLinks.map((e) => e.from));
     const accepted = new Set(st.accepted);
     // the first card of the chain keeps its edge from the ticket card or its parent, whatever arrives at it
     const firstCard = roleAgents.filter((a) => a.role === 'plan').sort((x, y) => (x.started ?? 0) - (y.started ?? 0))[0]?.id
       ?? st.nodes.find((n) => n.loop.role === 'plan')?.id ?? null;
+    // a chain-role agent with no chain edge out goes to the final slot (the first final after it, else the final placeholder)
+    const finalPh = st.nodes.filter((n) => n.loop?.role === 'final').at(-1)?.id ?? null;
+    const finalSlot = (a) => roleAgents.filter((x) => x.role === 'final' && (x.started ?? 0) > (a.started ?? 0) && x.id !== a.id)
+      .sort((x, y) => (x.started ?? 0) - (y.started ?? 0))[0]?.id ?? finalPh ?? `done:${g}`;
     const visit = (a, kind) => {
       nodes.push({ id: a.id, kind, ticket: isTicket ? g : null, agentId: a.id, label: a.name, doing: a.doing, model: a.model, colour: a.colour,
         blocked: Boolean(a.blocked), state: a.state, ...(a.newest ? { newest: true } : {}), ...(roles.has(a.id) ? { loop: roles.get(a.id) } : {}),
+        ...(roles.get(a.id)?.role === 'final' && reviews ? { reviews: [...reviews] } : {}),
         ...(accepted.has(a.id) ? { stage: { state: 'accepted' }, ...(a.state !== 'active' ? { doing: 'accepted as is' } : {}) } : {}) });
       const c = kids(a.id);
       for (const k of c) { if (!hasIn.has(k.id) || k.id === firstCard) edge(a.id, k.id, roles.has(k.id) ? { loop: 'forward' } : {}); visit(k, 'helper'); }
-      if (!c.length && !hasOut.has(a.id)) edge(a.id, next);
+      if (!c.length && !hasOut.has(a.id)) edge(a.id, seq && roles.has(a.id) ? finalSlot(a) : next);
     };
     for (const r of roots) {
       const role = roles.has(r.id);
@@ -519,8 +528,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     }
     nodes.push(...st.nodes);
     if (st.nodes.some((n) => n.id === firstCard)) edge(head, firstCard);
-    const lastSlot = st.nodes.find((n) => n.loop.role === 'review');
-    if (lastSlot) edge(lastSlot.id, next);
+    if (st.nodes.some((n) => n.id === `done:${g}`)) edge(`done:${g}`, next); // Done is the one way into NEXT
     edges.push(...chainLinks);
     const live = inWin.some((a) => a.state === 'active');
     chains.push({ id: g, started: Math.min(...inWin.map((a) => a.started ?? Infinity)), state: anyBlocked ? 'failed' : live ? 'running' : 'done' });

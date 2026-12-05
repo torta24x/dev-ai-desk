@@ -65,6 +65,12 @@
   "flow": {
     "refreshMs": 30000,
     "chainSince": "2026-12-04",
+    "moduleSince": "2026-12-05T09:00:00Z",
+    "finalReviews": [
+      "code-review",
+      "mattpocock code-review",
+      "thermo-nuclear code quality"
+    ],
     "colours": {
       "orange": [
         "fable"
