@@ -43,12 +43,14 @@ async function graph(promptLoop) {
 }
 const A = (i) => `b${String(i).padStart(2, '0')}00000000000000`;
 const edgeList = (g) => g.edges.map((e) => `${e.from}>${e.to}${e.loop ? ` ${e.loop}` : ''}${e.label ? ` [${e.label}]` : ''}`).sort();
+// re-pin T-0097 reasons 1, 2 (plan section 9): every chain now ends with a final placeholder and the Done card, Done > next
 const chain = (ready) => [
   'ask:T-0050>ticket:T-0050', `ticket:T-0050>${SID}`, `${SID}>${A(1)} forward`, `${SID}>${A(16)}`, `${SID}>${A(17)}`, `${A(16)}>next:T-0050`, `${A(17)}>next:T-0050`,
   `${A(1)}>${A(2)} forward`, `${A(2)}>${A(3)} back [revise]`, `${A(3)}>${A(4)} forward`, `${A(4)}>${A(5)} back [need-context]`,
   `${A(5)}>${A(6)} forward`, `${A(6)}>${A(7)} forward`, `${A(7)}>${A(8)} ready [${ready}]`, `${A(7)}>${A(9)} ready [${ready}]`,
   `${A(8)}>${A(10)} forward`, `${A(9)}>${A(10)} forward`, `${A(10)}>${A(11)} back [red]`, `${A(11)}>${A(12)} forward`,
-  `${A(12)}>${A(13)} ready [ready]`, `${A(13)}>${A(14)} forward`, `${A(14)}>${A(15)} forward [green]`, `${A(15)}>next:T-0050`].sort();
+  `${A(12)}>${A(13)} ready [ready]`, `${A(13)}>${A(14)} forward`, `${A(14)}>${A(15)} forward [green]`,
+  `${A(15)}>stage:T-0050:final forward`, 'stage:T-0050:final>done:T-0050 forward', 'done:T-0050>next:T-0050'].sort();
 
 test('DDL-T1 collector: plan/check/context/build/test/run/review descriptions and the ticket promptLoop link into one chain per ticket', async () => {
   assert.deepEqual(loopRole('plan T-0050 r2: revise the build prompt'), { role: 'plan', ticket: 'T-0050', round: 2 });
@@ -101,7 +103,8 @@ test('DDL-T2 render: a Prompt loop stage between lead and builder, Fable round c
   for (const h of [/^PROMPT LOOP/, /^TEST RUN/, /^REVIEW/]) assert.ok(lay.columns.some((c) => h.test(c.label)), `column ${h}`);
   assert.ok(at(L).x < at(P(1)).x && at(P(1)).x < at(C(1)).x && at(C(1)).x < at('x2').x && at('x2').x < at('B').x && at('B').x < at('R1').x && at('R1').x < at('V').x,
     'lead, plan, check, context, build, run, review left to right');
-  assert.equal(at('B').x, at('T').x, 'build and test side by side in one stage');
+  // re-pin T-0097 reason 3 (plan section 9): build and test no longer share one column; the test column sits right of build
+  assert.ok(at('B').x < at('T').x && at('T').x < at('R1').x, 'build, then test, then run, each its own column');
   assert.ok(at(P(1)).y < at(P(2)).y && at(P(2)).y < at(P(4)).y && at(P(1)).x === at(P(4)).x, 'each round its own card, stacked');
   assert.equal(lay.bands.length, 1, 'one row per chain');
   for (const p of lay.nodes) for (const q of lay.nodes) if (p !== q) {

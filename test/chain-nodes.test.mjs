@@ -53,8 +53,9 @@ test('DDN-T1 chainStages: only a context r1 agent: plan and check skipped by lea
   const agents = [{ id: 'x1', started: NOW - HOUR, role: 'context', round: 1, state: 'ended' }];
   const r = C.chainStages(agents, C.chainEdges(agents, []), { ticket: T });
   const s = (role) => r.nodes.find((n) => n.id === `stage:${T}:${role}`);
-  assert.deepEqual(r.nodes.map((n) => n.id).sort(), ['build', 'check', 'plan', 'review', 'run', 'test'].map((x) => `stage:${T}:${x}`),
-    'six placeholders, no context placeholder when a context agent ran');
+  // re-pin T-0097 reasons 1, 2 (plan section 9): every chain now ends with a final placeholder and the Done card, Done > next
+  assert.deepEqual(r.nodes.map((n) => n.id).sort(), [`done:${T}`, ...['build', 'check', 'final', 'plan', 'review', 'run', 'test'].map((x) => `stage:${T}:${x}`)],
+    'seven placeholders and Done, no context placeholder when a context agent ran');
   for (const role of ['plan', 'check']) {
     assert.equal(s(role).kind, 'stage'); assert.equal(s(role).ticket, T);
     assert.equal(s(role).stage.state, 'skipped', `${role} is skipped: a later slot has an agent`);
@@ -71,7 +72,7 @@ test('DDN-T1 chainStages: only a context r1 agent: plan and check skipped by lea
   assert.deepEqual([s('plan').colour, s('build').colour, s('run').colour], ['orange', 'green', 'blue'], 'expected model colour per role');
   const P = (x) => `stage:${T}:${x}`;
   assert.deepEqual(r.edges.map(edgeKey).sort(), [`${P('plan')}>${P('check')}`, `${P('check')}>x1`, `x1>${P('build')}`, `x1>${P('test')}`,
-    `${P('build')}>${P('run')}`, `${P('test')}>${P('run')}`, `${P('run')}>${P('review')}`].sort());
+    `${P('build')}>${P('run')}`, `${P('test')}>${P('run')}`, `${P('run')}>${P('review')}`, `${P('review')}>${P('final')}`, `${P('final')}>done:${T}`].sort()); // re-pin T-0097 reasons 1, 2
   for (const e of r.edges) assert.equal(e.loop, 'forward', `${edgeKey(e)} forward`);
   const st = (k) => r.edges.find((e) => edgeKey(e) === k).stage;
   assert.deepEqual([st(`${P('plan')}>${P('check')}`), st(`${P('check')}>x1`), st(`x1>${P('build')}`), st(`${P('run')}>${P('review')}`)],
@@ -88,7 +89,7 @@ test('DDN-T2 pending vs skipped: plan + running check gives four pending; chainS
   const T = 'T-0200';
   const agents = [{ id: 'p1', started: NOW - 20 * MIN, role: 'plan', round: 1, state: 'ended' }, { id: 'c1', started: NOW - 10 * MIN, role: 'check', round: 1, state: 'active' }];
   const r = C.chainStages(agents, C.chainEdges(agents, []), { ticket: T });
-  assert.deepEqual(r.nodes.map((n) => `${n.loop.role} ${n.stage.state}`).sort(), ['build pending', 'review pending', 'run pending', 'test pending']);
+  assert.deepEqual(r.nodes.map((n) => `${n.loop.role} ${n.stage.state}`).sort(), ['build pending', 'done pending', 'final pending', 'review pending', 'run pending', 'test pending']); // re-pin T-0097 reasons 1, 2
   // the same through buildFlow, with chainSkips naming the owner for review, and a record on a stage that has an agent
   const rows = [ag('p1', `plan ${T} r1: shape it`, T, 1), ag('c1', `check ${T} r1: check it`, T, 2, { state: 'active' })];
   const skips = [{ stage: 'review', by: 'owner', note: 'owner reviews on the call' }, { stage: 'plan', by: 'owner', note: 'never' }, { stage: 'deploy', by: 'owner' }];
@@ -97,7 +98,7 @@ test('DDN-T2 pending vs skipped: plan + running check gives four pending; chainS
   assert.ok(rv, 'review placeholder drawn');
   assert.deepEqual([rv.stage.state, rv.stage.by, rv.stage.note, rv.label], ['skipped', 'owner', 'owner reviews on the call', 'review: skipped by owner']);
   assert.equal(nodeOf(g, `stage:${T}:plan`), undefined, 'a record never turns a stage that has an agent into skipped');
-  assert.deepEqual(stagesOf(g, T).map((n) => `${n.loop.role} ${n.stage.state}`).sort(), ['build pending', 'review skipped', 'run pending', 'test pending'], 'unknown stage ignored');
+  assert.deepEqual(stagesOf(g, T).map((n) => `${n.loop.role} ${n.stage.state}`).sort(), ['build pending', 'done pending', 'final pending', 'review skipped', 'run pending', 'test pending'], 'unknown stage ignored'); // re-pin T-0097 reasons 1, 2
   // T-0093 as recorded: plan > check verdict skipped, with a note: both skipped by lead, the note on both, no edge from the record
   const T3 = 'T-0093';
   const g3 = K.buildFlow(seed([ag('mac-x1', 'context T-0093 r1: nightly scan empty assistant page RCA', T3, 1, { machine: 'mac', description: null })]),
@@ -110,7 +111,7 @@ test('DDN-T2 pending vs skipped: plan + running check gives four pending; chainS
   assert.ok(!g3.edges.some((e) => e.label === 'skipped'), 'a skipped record makes no edge');
   // a closed ticket: every missing step is skipped
   const gd = K.buildFlow(seed(rows.map((x) => ({ ...x, state: 'ended' }))), { now: NOW, tickets: [{ key: T, name: 'x', status: 'done' }] });
-  assert.deepEqual(stagesOf(gd, T).map((n) => `${n.loop.role} ${n.stage.state}`).sort(), ['build skipped', 'review skipped', 'run skipped', 'test skipped']);
+  assert.deepEqual(stagesOf(gd, T).map((n) => `${n.loop.role} ${n.stage.state}`).sort(), ['build skipped', 'done done', 'final skipped', 'review skipped', 'run skipped', 'test skipped']); // re-pin T-0097 reasons 1, 2: status done lights Done
 });
 
 // ---- DDN-T3 ----
@@ -144,7 +145,8 @@ const ddlChain = (ready) => [
   `${A(1)}>${A(2)} forward`, `${A(2)}>${A(3)} back [revise]`, `${A(3)}>${A(4)} forward`, `${A(4)}>${A(5)} back [need-context]`,
   `${A(5)}>${A(6)} forward`, `${A(6)}>${A(7)} forward`, `${A(7)}>${A(8)} ready [${ready}]`, `${A(7)}>${A(9)} ready [${ready}]`,
   `${A(8)}>${A(10)} forward`, `${A(9)}>${A(10)} forward`, `${A(10)}>${A(11)} back [red]`, `${A(11)}>${A(12)} forward`,
-  `${A(12)}>${A(13)} ready [ready]`, `${A(13)}>${A(14)} forward`, `${A(14)}>${A(15)} forward [green]`, `${A(15)}>next:T-0050`].sort();
+  `${A(12)}>${A(13)} ready [ready]`, `${A(13)}>${A(14)} forward`, `${A(14)}>${A(15)} forward [green]`,
+  `${A(15)}>stage:T-0050:final forward`, 'stage:T-0050:final>done:T-0050 forward', 'done:T-0050>next:T-0050'].sort(); // re-pin T-0097 reasons 1, 2
 
 test('DDN-T3 "accepted as is" only when the check passed the prompt unchanged; a recorded revise is a same-card back arrow; one ticket edge', async () => {
   // (a) plan r1, check r1, build, no record: accepted as is, ready edge unchanged
@@ -204,7 +206,8 @@ test('DDN-T3 "accepted as is" only when the check passed the prompt unchanged; a
   // (f) the DDL-T1 fixture: an agent for every role, with and without promptLoop: no placeholder, the same edge list
   for (const [loop, label] of [[DDL_LOOP, 'ready, confidence 90%'], [undefined, 'ready']]) {
     const g = await ddlGraph(loop);
-    assert.equal(g.nodes.filter((n) => n.kind === 'stage').length, 0, '(f) no placeholder');
+    // re-pin T-0097 reasons 1, 2: an agent for every T-0094 role still gets the final placeholder and Done (no final agent ran)
+    assert.deepEqual(g.nodes.filter((n) => n.kind === 'stage').map((n) => n.id).sort(), ['done:T-0050', 'stage:T-0050:final'], '(f) only final and Done');
     assert.deepEqual(edgeList(g), ddlChain(label), '(f) DDL-T1 edge list unchanged');
   }
 });
@@ -276,7 +279,7 @@ test('DDN-T5 collect: Mac agents join their ticket and are backfilled; ops stays
   const ops = nodeOf(g, 'mac-a4000000000000002');
   assert.deepEqual([ops?.ticket, ops?.kind, ops?.loop], ['T-0093', 'helper', undefined], 'ops: stays a helper in the T-0093 row');
   assert.deepEqual(stagesOf(g, 'T-0096').map((n) => `${n.loop.role} ${n.stage.state}`).sort(),
-    ['build pending', 'check pending', 'plan pending', 'review pending', 'run pending', 'test pending'], 'a ticket made after chainSince gets six pending steps');
+    ['build pending', 'check pending', 'done pending', 'final pending', 'plan pending', 'review pending', 'run pending', 'test pending'], 'a ticket made after chainSince gets eight pending steps'); // re-pin T-0097 reasons 1, 2
   assert.equal(stagesOf(g, 'T-0097').length, 0, 'no createdAt and no role agent: drawn as today');
   assert.equal(stagesOf(K.buildFlow(db, { now: NOW, config: {}, tickets }), 'T-0096').length, 0, 'no chainSince in config: no date rule');
   // search: a pulled-in plan agent outside the window is found by its description
@@ -308,7 +311,8 @@ test('DDN-T6 layout and drawing: placeholder columns, words, classes and hover n
   const at = (id) => lay.nodes.find((n) => n.id === id);
   assert.ok(at(P('plan')).x < at(P('check')).x && at(P('check')).x < at('mac-x1').x && at('mac-x1').x < at(P('build')).x
     && at(P('build')).x < at(P('run')).x && at(P('run')).x < at(P('review')).x, 'plan, check, context, build, run, review left to right');
-  assert.equal(at(P('build')).x, at(P('test')).x, 'build and test in one column');
+  // re-pin T-0097 reason 3 (plan section 9): build and test no longer share one column; the test column sits right of build
+  assert.ok(at(P('build')).x < at(P('test')).x && at(P('test')).x < at(P('run')).x, 'build, then test, then run, each its own column');
   assert.equal(lay.bands.length, 1, 'one band');
   for (const p of lay.nodes) for (const q of lay.nodes) if (p !== q) {
     assert.ok(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y, `${p.id} overlaps ${q.id}`);
