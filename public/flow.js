@@ -68,7 +68,7 @@ export function windowPoints(ws, s = {}) {
     { k: 'agents running', v: String(s?.active ?? 0) }, ...ws.models.map((m) => ({ k: modelLabel(m.model), v: String(m.count), colour: m.colour })),
     { k: 'tasks done', v: String(ws.tasksDone) }, { k: 'tokens used', v: fmtTokens(s?.tokens) }, { k: 'need you', v: String(s?.needYou ?? 0), warn: (s?.needYou ?? 0) > 0 }];
 }
-const KIND_LABEL = { ask: 'owner asked', ticket: 'ticket', lead: 'lead agent', helper: 'helper agent', next: 'next', fold: 'folded rounds' };
+const KIND_LABEL = { ask: 'owner asked', ticket: 'ticket', lead: 'lead agent', helper: 'helper agent', next: 'next', fold: 'folded rounds', stage: 'chain step' };
 
 // ---- layout: one band per chain, one column per step ----
 export const COLUMNS = ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)', 'HANDS OFF TO', 'NEXT'];
@@ -181,7 +181,7 @@ export function layoutFlow(graph, dim = {}) {
 function loopEdge(e, src, a, b) {
   if (!src.loop) return e;
   const loop = src.loop;
-  const out = { ...e, loop, label: src.label ?? (a.kind === 'lead' ? e.label : ''), ...(src.note ? { note: src.note } : {}) };
+  const out = { ...e, loop, label: src.label ?? (a.kind === 'lead' ? e.label : ''), ...(src.note ? { note: src.note } : {}), ...(src.stage ? { stage: src.stage } : {}) }; // stage: T-0094
   const right = b.x >= a.x + a.w;
   if (loop === 'ready') return { ...out, lx: r1(a.x + a.w + 6), ly: r1(a.y + a.h / 2 - 7), anchor: 'start' };
   if (right && loop !== 'back') return out;
@@ -269,7 +269,8 @@ function layer(svg, doc, cls) {
 }
 function nodeClass(n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
-  return ['fnode', `k-${n.kind}`, n.loop ? 'k-loop' : '', agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : '', n.newest ? 'newest' : ''].filter(Boolean).join(' ');
+  return ['fnode', `k-${n.kind}`, n.loop || n.kind === 'stage' ? 'k-loop' : '', agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : '', n.newest ? 'newest' : '',
+    n.stage?.state ? `s-${n.stage.state}` : ''].filter(Boolean).join(' ');
 }
 function nodeBody(doc, n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
@@ -312,7 +313,7 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     mk(doc, 'text', { class: 'fbandlabel', x: 12, y: b.y + b.h - 6 }, '')]));
   heads.replaceChildren(...layout.columns.map((c) => mk(doc, 'text', { class: 'fcolhead', x: c.x + 2, y: 20 }, c.label)));
   edges.replaceChildren(...layout.edges.flatMap((e) => {
-    const kind = e.loop === 'back' || e.loop === 'ready' ? ' ' + e.loop : '';
+    const kind = (e.loop === 'back' || e.loop === 'ready' ? ' ' + e.loop : '') + (e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '');
     const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : '') + kind, d: e.d, 'marker-end': e.loop === 'back' ? 'url(#flow-back)' : 'url(#flow-arrow)' }); p.dataset.edge = `${e.from}>${e.to}`;
     if (e.note) p.append(mk(doc, 'title', {}, e.note));
     return e.label ? [p, mk(doc, 'text', { class: 'felabel' + kind, x: e.lx, y: e.ly, 'text-anchor': e.anchor ?? 'middle' }, e.label)] : [p];
@@ -326,8 +327,8 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
     // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
-    const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round]);
-    if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...nodeBody(doc, n)); }
+    const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round, n.stage?.state, n.stage?.by]);
+    if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...(n.kind === 'stage' ? stageBody(doc, n) : nodeBody(doc, n)), ...stageMarks(doc, n)); }
     return g;
   });
   for (const g of keep.values()) g.remove();
@@ -337,4 +338,28 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
 }
 export function setCamera(svg, v) {
   const cam = svg.querySelector?.('.fcam'); if (cam) cam.setAttribute('transform', `translate(${r1(v.x)} ${r1(v.y)}) scale(${Math.round(v.k * 1000) / 1000})`);
+}
+
+// ---- chain steps with no agent (T-0094) ----
+// Δ 2026-12-05 (T-0094, owner: "show exactly each and every node of the process ... Nothing should be skipped"): a step
+// no agent ran is drawn as a placeholder card, pending or skipped, in words (colour is never the only cue). Positions are
+// shares of the card (n.w, n.h). A payload with no stage fields (an older server) draws exactly as before.
+const STAGE_MODEL = { plan: 'FABLE', check: 'FABLE', context: 'OPUS', build: 'OPUS', test: 'OPUS', run: 'SONNET', review: 'OPUS' };
+function stageBody(doc, n) {
+  const role = String(n.loop?.role ?? '');
+  const round = n.loop?.round > 1 ? ` R${n.loop.round}` : '';
+  const skipped = n.stage?.state === 'skipped';
+  const top = `${role.toUpperCase()}${round}${STAGE_MODEL[role] ? ` (${STAGE_MODEL[role]})` : ''}`;
+  const by = String(n.stage?.by ?? 'lead').toUpperCase();
+  const kids = [mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 10 }),
+    mk(doc, 'text', { class: 'ft3', x: r1(n.w * 0.055), y: r1(n.h * 0.29) }, top),
+    mk(doc, 'text', { class: 'ft1', x: r1(n.w * 0.055), y: r1(n.h * 0.59) }, skipped ? 'no agent ran' : 'not started'),
+    mk(doc, 'text', { class: 'ft3 fsword', x: r1(n.w * 0.055), y: r1(n.h * 0.86) }, skipped ? `SKIPPED BY ${by}` : 'PENDING')];
+  if (n.stage?.note) kids.push(mk(doc, 'title', {}, n.stage.note));
+  return kids;
+}
+// The handoff (the existing NEXT card): its state in words at the bottom.
+function stageMarks(doc, n) {
+  if (n.kind !== 'next' || n.stage?.role !== 'handoff' || n.blocked) return [];
+  return [mk(doc, 'text', { class: 'ft3 fsword fhand', x: r1(n.w * 0.055), y: r1(n.h * 0.86) }, n.stage?.state === 'done' ? 'HANDED OFF' : 'HANDOFF PENDING')];
 }

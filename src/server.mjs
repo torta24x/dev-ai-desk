@@ -143,7 +143,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
 
 // What the Flow card needs of a ticket: its labels, and whether it waits on the owner.
 const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, name: t.name, ownerWords: t.ownerWords, status: t.status, blocker: Boolean(t.fields?.blocker),
-  promptLoop: Array.isArray(t.fields?.promptLoop) ? t.fields.promptLoop : null }); // Δ 2026-12-04 (Dev Desk prompt loop): verdicts for the graph
+  promptLoop: Array.isArray(t.fields?.promptLoop) ? t.fields.promptLoop : null, // Δ 2026-12-04 (Dev Desk prompt loop): verdicts for the graph
+  createdAt: t.createdAt ?? null, chainSkips: Array.isArray(t.fields?.chainSkips) ? t.fields.chainSkips : null }); // Δ 2026-12-05 (T-0094): every chain step drawn
 
 // Started directly: `node src/server.mjs`. Config and data sit beside the code, outside git.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

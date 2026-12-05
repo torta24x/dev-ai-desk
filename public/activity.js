@@ -34,6 +34,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const DEFAULT_LEGEND = [{ colour: 'orange', models: ['fable'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }];
   const drawLegend = () => legend.replaceChildren(...(S.flow.legend ?? DEFAULT_LEGEND).map((l) => h('span', {}, dot(l.colour),
     l.models.length ? l.models.map((m) => String(m).charAt(0).toUpperCase() + String(m).slice(1)).join(', ') : 'Other models')),
+    h('span', {}, h('span', { className: 'mdot stagekey pend', attrs: { 'aria-hidden': 'true' } }), 'Pending step'), // Δ 2026-12-05 (T-0094)
+    h('span', {}, h('span', { className: 'mdot stagekey skip', attrs: { 'aria-hidden': 'true' } }), 'Skipped step'),
     h('span', {}, h('span', { className: 'mdot blockedkey', attrs: { 'aria-hidden': 'true' } }), 'Blocked'));
   const svg = doc.createElementNS(F.SVG, 'svg'); svg.setAttribute('class', 'fgraph'); svg.setAttribute('role', 'group'); svg.setAttribute('tabindex', '0');
   const zoomBy = (f) => { const r = size(); setView(F.zoomAt(view(), f, r.w / 2, r.h / 2)); };

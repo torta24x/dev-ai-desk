@@ -6,9 +6,9 @@ import { createReadStream, readdirSync, readFileSync, readlinkSync, statSync } f
 import { createInterface } from 'node:readline';
 import { join, basename, sep } from 'node:path';
 import { execFile } from 'node:child_process';
-import { loopRole, chainEdges } from './flow-chain.mjs';
+import { loopRole, chainEdges, chainStages, modelColour, DEFAULT_COLOURS } from './flow-chain.mjs';
 
-export { loopRole };
+export { loopRole, modelColour, DEFAULT_COLOURS }; // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
 
 const MB = 1024 * 1024;
 const DOING_MAX = 160, RESULT_MAX = 2000, PROMPT_MAX = 20000;
@@ -209,10 +209,11 @@ export const defaultRunGit = (cwd) => new Promise((resolve) => {
   execFile('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 3000, windowsHide: true }, (err, out) => resolve(err ? null : String(out).trim() || null)); // 'HEAD' (detached) is dropped by the caller
 });
 const KEY = /\bT-(\d{4,})\b/i;
-function ticketFor(a, tickets) {
+// prompt: false (another machine's agents, T-0094 review): a key its ask line only mentions is not its ticket.
+function ticketFor(a, tickets, { prompt = true } = {}) {
   const known = new Map((tickets ?? []).map((t) => [String(t.key).toUpperCase(), t]));
   const ok = (k) => (k && (!known.size || known.has(k)) ? k : null);
-  for (const s of [a.name, a.branch, a.description, a.prompt]) { // its own name or branch before a ticket its prompt mentions
+  for (const s of [a.name, a.branch, a.description, ...(prompt ? [a.prompt] : [])]) { // its own name or branch before a ticket its prompt mentions
     const m = KEY.exec(s ?? ''); const k = ok(m && `T-${m[1]}`); if (k) return k;
   }
   return (tickets ?? []).find((t) => (t.agent && t.agent === a.name) || (t.branch && t.branch === a.branch))?.key ?? null;
@@ -298,6 +299,11 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
   for (const a of agents) a.ticket = inherit(a);
   const remote = inboxDir ? readInbox(inboxDir, now, { staleMs: remoteStaleMs }) : { agents: [], warnings: [] };
   warnings.push(...remote.warnings);
+  // Δ 2026-12-05 (T-0094): another machine's agent joins its ticket the same way (its name is the helper's description there)
+  for (const a of remote.agents) a.ticket = ticketFor(a, boardTickets, { prompt: false }); // by name only; a stored ticket is kept by the upsert
+  const remoteById = new Map(remote.agents.map((a) => [a.id, a]));
+  const inheritRemote = (a, depth = 0) => a.ticket ?? (depth < 20 && remoteById.has(a.parent) ? inheritRemote(remoteById.get(a.parent), depth + 1) : null);
+  for (const a of remote.agents) a.ticket = inheritRemote(a);
   let saved = 0, active = 0;
   db.exec('BEGIN');
   try {
@@ -323,16 +329,27 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
       }
     }
     // Other machines' agents: as their snapshot says, no memory, tokens or done tasks (only the short facts are sent).
-    const remoteUpsert = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, model, state, prompt, cwd, files, tokens, by_model, context, started, last, seen_at, machine)
-      VALUES (?,?,?,?,?,?,?,?,?,'[]',?,'{}',0,?,?,?,?) ON CONFLICT(id) DO UPDATE SET session=excluded.session, parent=excluded.parent, kind=excluded.kind,
+    const remoteUpsert = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, model, state, prompt, cwd, files, tokens, by_model, context, started, last, seen_at, machine, ticket)
+      VALUES (?,?,?,?,?,?,?,?,?,'[]',?,'{}',0,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET session=excluded.session, parent=excluded.parent, kind=excluded.kind,
       name=excluded.name, model=excluded.model, state=excluded.state, prompt=excluded.prompt, cwd=excluded.cwd, started=excluded.started, last=excluded.last,
-      seen_at=excluded.seen_at, machine=excluded.machine`);
+      seen_at=excluded.seen_at, machine=excluded.machine, ticket=coalesce(excluded.ticket, flow_agent.ticket)`);
     for (const a of remote.agents) {
       if (a.state === 'active') active++;
       const p = prev.get(a.id);
-      remoteUpsert.run(a.id, a.session, a.parent, a.kind, a.name, a.model, a.state, a.prompt, a.cwd, JSON.stringify(EMPTY()), a.started, a.last, now, a.machine);
+      remoteUpsert.run(a.id, a.session, a.parent, a.kind, a.name, a.model, a.state, a.prompt, a.cwd, JSON.stringify(EMPTY()), a.started, a.last, now, a.machine, a.ticket ?? null);
       if (a.state === 'active' || p?.state !== a.state) { snap.run(a.id, now, a.state, null, null, a.model, null, JSON.stringify(EMPTY()), 0); trim.run(a.id, a.id); }
     }
+    // Backfill (T-0094): another machine's rows stored before they carried a ticket, from their stored name and prompt.
+    const setTicket = db.prepare('UPDATE flow_agent SET ticket = ? WHERE id = ? AND ticket IS NULL');
+    for (const r of db.prepare('SELECT id, name, description, prompt, branch FROM flow_agent WHERE machine IS NOT NULL AND ticket IS NULL').all()) {
+      const k = ticketFor(r, boardTickets, { prompt: false }); if (k) setTicket.run(k, r.id);
+    }
+    // Clean-up (T-0094 review, idempotent): a ticket on another machine's row that neither its name nor any parent's name
+    // earns was linked from an ask line before: cleared.
+    const remoteRows = new Map(db.prepare('SELECT id, parent, name, description, branch, ticket FROM flow_agent WHERE machine IS NOT NULL').all().map((r) => [r.id, r]));
+    const earned = (r, depth = 0) => Boolean(ticketFor(r, boardTickets, { prompt: false })) || (depth < 20 && remoteRows.has(r.parent) && r.parent !== r.id && earned(remoteRows.get(r.parent), depth + 1));
+    const clearTicket = db.prepare('UPDATE flow_agent SET ticket = NULL WHERE id = ?');
+    for (const r of remoteRows.values()) if (r.ticket != null && !earned(r)) clearTicket.run(r.id);
     // An agent not seen this run (file gone, too big, or now outside repos) is not running any more.
     db.prepare("UPDATE flow_agent SET state = 'ended' WHERE state = 'active' AND seen_at < ?").run(now);
     // Rows from folders this board may no longer see go, with their tasks and snapshots.
@@ -397,14 +414,7 @@ export function listTasks(db, { ticket = null, model = null, since = null, limit
     .map((r) => ({ ...r, tokens: json(r.tokens, EMPTY()), colour: modelColour(r.model, config) }));
 }
 
-// ---- model colours: from config.flow.colours only; these defaults apply when the config has none ----
-export const DEFAULT_COLOURS = { orange: ['fable'], green: ['opus'] };
-export function modelColour(model, config = {}) {
-  const c = config?.flow?.colours ?? {};
-  const m = String(model ?? '').toLowerCase();
-  for (const cls of ['orange', 'green']) if ((c[cls] ?? DEFAULT_COLOURS[cls]).some((p) => m.includes(String(p).toLowerCase()))) return cls;
-  return 'blue';
-}
+// ---- model colours: modelColour and DEFAULT_COLOURS live in src/flow-chain.mjs (re-exported above) ----
 
 // ---- time windows (owner 2026-12-04: "past activities or past chains shown in slots ... a drop down") ----
 // The one list of windows: the page builds its dropdown from what /api/flow sends.
@@ -431,9 +441,16 @@ export function searchNodes(nodes, byId, q) {
 // ---- flow graph: owner ask -> ticket -> lead agent -> helper agents (under their parent) -> next ----
 // Agents in the window (from; or the last endedWithinMs when no from is given). An agent with no ticket takes its parent's; with none at all it
 // is grouped by its session. tickets: [{key, name, ownerWords}] from the board, for the ask and ticket labels.
+// Δ 2026-12-05 (T-0094): a ticket with a chain-role agent, or created on or after config.flow.chainSince (no default in
+// code: absent, no date rule), shows every chain step: a step with no agent is a placeholder (src/flow-chain.mjs chainStages).
+const HANDED_OFF = new Set(['review', 'waiting_owner', 'done']);
+const timeOf = (v) => (typeof v === 'number' ? v : Date.parse(String(v ?? '')));
+const roleOf = (a) => loopRole(a.description) ?? loopRole(a.name);
 export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '' } = {}) {
   const since = from ?? now - endedWithinMs;
-  let all = listAgents(db, { config }).filter((a) => (from == null ? (a.last ?? 0) >= since : inWindow(a, since))); // by time, so a stopped collector shows nothing stale
+  const every = listAgents(db, { config });
+  const chainSince = config?.flow?.chainSince != null ? timeOf(config.flow.chainSince) : NaN;
+  let all = every.filter((a) => (from == null ? (a.last ?? 0) >= since : inWindow(a, since))); // by time, so a stopped collector shows nothing stale
   // owner 12-04: a quiet window still shows the newest chain, marked newest, so "Last 5 min" is never a blank page
   let newest = null;
   if (from != null && !all.length) { const n = newestSession(db, config); if (n) { all = n.agents; newest = { outside: true, last: n.last }; } }
@@ -450,14 +467,23 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
   }
   const info = new Map(tickets.map((t) => [t.key, t]));
   const nodes = [], edges = [], chains = [];
+  const searchById = new Map(byId);
+  const roleByTicket = new Map(); // the ticket's chain-role agents, indexed once for the pull-in
+  for (const a of every) { const k = roleOf(a)?.ticket; if (k) { if (!roleByTicket.has(k)) roleByTicket.set(k, []); roleByTicket.get(k).push(a); } }
   const edge = (from, to, extra = {}) => edges.push({ from, to, ...extra });
-  for (const [g, members] of groups) {
+  for (const [g, inWin] of groups) {
+    const isTicket = !g.startsWith('session:');
+    // chain pull-in: the ticket's chain-role agents outside the window are drawn (ended), not counted in the window
+    let members = inWin;
+    if (isTicket) {
+      const pulled = (roleByTicket.get(g) ?? []).filter((a) => !byId.has(a.id));
+      if (pulled.length) { members = [...inWin, ...pulled].sort((x, y) => (x.started ?? 0) - (y.started ?? 0)); for (const a of pulled) searchById.set(a.id, a); }
+    }
     const inGroup = new Set(members.map((a) => a.id));
     const roots = members.filter((a) => !inGroup.has(a.parent));
     const kids = (id) => members.filter((a) => a.parent === id);
-    const isTicket = !g.startsWith('session:');
     const t = info.get(g);
-    const anyBlocked = members.some((a) => a.blocked);
+    const anyBlocked = inWin.some((a) => a.blocked);
     nodes.push({ id: `ask:${g}`, kind: 'ask', ticket: isTicket ? g : null, blocked: false, colour: null,
       label: t?.ownerWords ?? t?.name ?? (isTicket ? g : firstLine(roots[0]?.prompt ?? '').slice(0, 120)) });
     let head = `ask:${g}`;
@@ -467,21 +493,40 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     // (src/flow-chain.mjs), not by who started them; a chain with none of them is drawn as before.
     const roles = new Map();
     if (isTicket) for (const a of members) { const r = loopRole(a.description) ?? loopRole(a.name); if (r && r.ticket === g) roles.set(a.id, { role: r.role, round: r.round }); }
-    const linked = roles.size ? chainEdges(members.filter((a) => roles.has(a.id)).map((a) => ({ id: a.id, started: a.started, ...roles.get(a.id) })), t?.promptLoop) : [];
-    const hasIn = new Set(linked.map((e) => e.to)), hasOut = new Set(linked.map((e) => e.from));
+    const roleAgents = members.filter((a) => roles.has(a.id)).map((a) => ({ id: a.id, started: a.started, ...roles.get(a.id) }));
+    const linked = roles.size ? chainEdges(roleAgents, t?.promptLoop) : [];
+    const seq = isTicket && (roles.size > 0 || timeOf(t?.createdAt) >= chainSince); // NaN (no chainSince, no createdAt) is never >=
+    const st = seq ? chainStages(roleAgents, linked, { ticket: g, status: t?.status, skips: t?.chainSkips, steps: t?.promptLoop, config }) : { nodes: [], edges: [], accepted: [] };
+    const chainLinks = [...linked, ...st.edges];
+    const hasIn = new Set(chainLinks.map((e) => e.to)), hasOut = new Set(chainLinks.map((e) => e.from));
+    const accepted = new Set(st.accepted);
+    // the first card of the chain keeps its edge from the ticket card or its parent, whatever arrives at it
+    const firstCard = roleAgents.filter((a) => a.role === 'plan').sort((x, y) => (x.started ?? 0) - (y.started ?? 0))[0]?.id
+      ?? st.nodes.find((n) => n.loop.role === 'plan')?.id ?? null;
     const visit = (a, kind) => {
       nodes.push({ id: a.id, kind, ticket: isTicket ? g : null, agentId: a.id, label: a.name, doing: a.doing, model: a.model, colour: a.colour,
-        blocked: Boolean(a.blocked), state: a.state, ...(a.newest ? { newest: true } : {}), ...(roles.has(a.id) ? { loop: roles.get(a.id) } : {}) });
+        blocked: Boolean(a.blocked), state: a.state, ...(a.newest ? { newest: true } : {}), ...(roles.has(a.id) ? { loop: roles.get(a.id) } : {}),
+        ...(accepted.has(a.id) ? { stage: { state: 'accepted' }, ...(a.state !== 'active' ? { doing: 'accepted as is' } : {}) } : {}) });
       const c = kids(a.id);
-      for (const k of c) { if (!hasIn.has(k.id)) edge(a.id, k.id, roles.has(k.id) ? { loop: 'forward' } : {}); visit(k, 'helper'); }
+      for (const k of c) { if (!hasIn.has(k.id) || k.id === firstCard) edge(a.id, k.id, roles.has(k.id) ? { loop: 'forward' } : {}); visit(k, 'helper'); }
       if (!c.length && !hasOut.has(a.id)) edge(a.id, next);
     };
-    for (const r of roots) { edge(head, r.id); visit(r, 'lead'); }
-    edges.push(...linked);
-    const live = members.some((a) => a.state === 'active');
-    chains.push({ id: g, started: Math.min(...members.map((a) => a.started ?? Infinity)), state: anyBlocked ? 'failed' : live ? 'running' : 'done' });
+    for (const r of roots) {
+      const role = roles.has(r.id);
+      // a chain agent reached by a chain edge hangs off that edge, not the ticket card; a helper with no role stays a helper
+      if (!(seq && role && hasIn.has(r.id) && r.id !== firstCard)) edge(head, r.id);
+      visit(r, seq && !role && r.kind === 'helper' ? 'helper' : 'lead');
+    }
+    nodes.push(...st.nodes);
+    if (st.nodes.some((n) => n.id === firstCard)) edge(head, firstCard);
+    const lastSlot = st.nodes.find((n) => n.loop.role === 'review');
+    if (lastSlot) edge(lastSlot.id, next);
+    edges.push(...chainLinks);
+    const live = inWin.some((a) => a.state === 'active');
+    chains.push({ id: g, started: Math.min(...inWin.map((a) => a.started ?? Infinity)), state: anyBlocked ? 'failed' : live ? 'running' : 'done' });
     nodes.push({ id: next, kind: 'next', ticket: isTicket ? g : null, blocked: anyBlocked, colour: null,
-      label: anyBlocked ? 'blocked: needs a look' : live ? 'running' : 'ended: owner review' });
+      label: anyBlocked ? 'blocked: needs a look' : live ? 'running' : 'ended: owner review',
+      ...(seq ? { stage: { role: 'handoff', state: HANDED_OFF.has(t?.status) ? 'done' : 'pending' } } : {}) });
   }
-  return { nodes, edges, chains: newest ? [] : chains, agents: newest ? [] : all, newest, matches: searchNodes(nodes, byId, q) }; // a newest chain shown is not counted in the window
+  return { nodes, edges, chains: newest ? [] : chains, agents: newest ? [] : all, newest, matches: searchNodes(nodes, searchById, q) }; // a newest chain shown is not counted in the window
 }

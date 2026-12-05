@@ -64,6 +64,7 @@
   ],
   "flow": {
     "refreshMs": 30000,
+    "chainSince": "2026-12-04",
     "colours": {
       "orange": [
         "fable"
