@@ -101,7 +101,8 @@ export function foldLoops(graph) {
   }
   return { ...graph, nodes: [...graph.nodes.filter((n) => !hide.has(n.id)), ...folds], edges };
 }
-const DIM = { nodeW: 220, nodeH: 58, colGap: 58, pitch: 72, top: 34, bandPad: 14, bandGap: 12, left: 16 };
+// Δ 2026-12-05 (T-0092 "bigger cards"): cards 256 x 76 (were 220 x 58) so three rows of larger text fit
+const DIM = { nodeW: 256, nodeH: 76, colGap: 60, pitch: 94, top: 38, bandPad: 16, bandGap: 14, left: 16 };
 const r1 = (n) => Math.round(n * 10) / 10;
 export function layoutFlow(graph, dim = {}) {
   const D = { ...DIM, ...dim };
@@ -201,6 +202,8 @@ function edgeLabel(a, b) {
 
 // ---- camera: screen = world * k + (x, y) ----
 export const ZOOM = { min: 0.3, max: 3 };
+// Δ 2026-12-05 (T-0092 "bigger cards"): the fit never shrinks below this; a wider graph pans inside the stage
+export const FIT_MIN = 0.85;
 const clamp = (k) => Math.min(ZOOM.max, Math.max(ZOOM.min, k));
 export function zoomAt(v, factor, px, py) {
   const k = clamp(v.k * factor); const r = k / v.k;
@@ -238,11 +241,17 @@ export function activeOnly(graph) {
   }
   return { ...graph, nodes: graph.nodes.filter((n) => keep.has(n.id)), edges: graph.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
 }
-// Fit to the width only, never above full size, so text stays readable; a taller graph scrolls inside the stage (wheel).
+// Fit to the width only, never above full size and never below FIT_MIN, so text stays readable; a taller graph scrolls
+// inside the stage (wheel). A graph still wider than the stage starts at its left edge (the owner ask), shifted left
+// just enough to show the right-most running agent, never past the graph's end.
 export function fitView(layout, size) {
   if (!layout.width || !layout.height) return { x: 0, y: 0, k: 1 };
-  const k = clamp(Math.min(1, size.w / layout.width));
-  return { x: Math.max(0, (size.w - layout.width * k) / 2), y: 0, k };
+  const k = clamp(Math.max(FIT_MIN, Math.min(1, size.w / layout.width)));
+  const over = size.w - layout.width * k;
+  if (over >= 0) return { x: over / 2, y: 0, k };
+  const active = (layout.nodes ?? []).filter((n) => n.state === 'active');
+  const right = active.length ? Math.max(...active.map((n) => n.x + n.w)) : 0;
+  return { x: Math.max(over, Math.min(0, size.w - (right + 16) * k)), y: 0, k };
 }
 
 // ---- drawing: SVG built here, kept by node id so a redraw moves and recolours instead of flashing ----
@@ -264,27 +273,27 @@ function nodeClass(n) {
 }
 function nodeBody(doc, n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
-  const kids = [mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 9 })];
+  const kids = [mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 10 })];
   // the bottom row: the step in words, or BLOCKED with a drawn warning sign (the non-colour cue besides the red dashed border)
   const bottom = (word, x) => (n.blocked
-    ? [mk(doc, 'path', { class: 'fwarn', d: `M${x} ${n.h - 6} l7 -12 l7 12 z` }), mk(doc, 'path', { class: 'fwarnmark', d: `M${x + 7} ${n.h - 14} v4 M${x + 7} ${n.h - 8.5} v0.5` }),
-      mk(doc, 'text', { class: 'fblocked', x: x + 19, y: n.h - 7 }, 'BLOCKED')]
-    : word ? [mk(doc, 'text', { class: 'ft3', x, y: n.h - 8 }, word)] : []);
+    ? [mk(doc, 'path', { class: 'fwarn', d: `M${x} ${n.h - 8} l8 -14 l8 14 z` }), mk(doc, 'path', { class: 'fwarnmark', d: `M${x + 8} ${n.h - 17.5} v5 M${x + 8} ${n.h - 10.5} v0.5` }),
+      mk(doc, 'text', { class: 'fblocked', x: x + 22, y: n.h - 10 }, 'BLOCKED')]
+    : word ? [mk(doc, 'text', { class: 'ft3', x, y: n.h - 10 }, word)] : []);
   if (agent) {
     kids.push(mk(doc, 'rect', { class: 'fstrip', width: 5, height: n.h, rx: 2 }));
-    const label = modelLabel(n.model); const bw = Math.max(44, label.length * 7 + 14);
+    const label = modelLabel(n.model); const bw = Math.max(52, label.length * 8 + 16);
     const title = n.loop ? String(n.label ?? '').replace(/^[^:]*:\s*/, '') : n.label; // the role and round are on the bottom row
-    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 19 }, fit(title, n.w - 4, 7.6)));
-    kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 34 }, fit(n.doing || (n.state === 'active' ? 'working' : 'ended'), n.w - 4, 7.3)));
-    kids.push(mk(doc, 'rect', { class: 'badge', x: n.w - bw - 8, y: n.h - 21, width: bw, height: 16, rx: 8 }));
-    kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: n.h - 9, 'text-anchor': 'middle' }, label));
-    if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - bw - 18, cy: n.h - 13, r: 4 }));
+    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 24 }, fit(title, n.w - 4, 9)));
+    kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 44 }, fit(n.doing || (n.state === 'active' ? 'working' : 'ended'), n.w - 4, 8.2)));
+    kids.push(mk(doc, 'rect', { class: 'badge', x: n.w - bw - 8, y: n.h - 25, width: bw, height: 20, rx: 10 }));
+    kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: n.h - 11, 'text-anchor': 'middle' }, label));
+    if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - bw - 19, cy: n.h - 15, r: 5 }));
     const role = n.loop ? `${n.loop.role}${n.loop.round != null ? ' r' + n.loop.round : ''}`.toUpperCase() : null;
     kids.push(...bottom(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), 14));
   } else {
-    kids.push(mk(doc, 'text', { class: 'ft3', x: 12, y: 17 }, KIND_LABEL[n.kind]?.toUpperCase() ?? ''));
-    kids.push(mk(doc, 'text', { class: 'ft1', x: 12, y: 34 }, fit(n.label, n.w, 7.6)));
-    kids.push(...bottom('', 12));
+    kids.push(mk(doc, 'text', { class: 'ft3', x: 14, y: 21 }, KIND_LABEL[n.kind]?.toUpperCase() ?? ''));
+    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 46 }, fit(n.label, n.w, 9)));
+    kids.push(...bottom('', 14));
   }
   return kids;
 }

@@ -149,7 +149,8 @@ test('every text size in the Flow files is driven by --fs-bump, no arrow or dot 
 test('fitting the graph keeps text readable: width only, never above full size', () => {
   const L = { width: 1500, height: 900 };
   assert.deepEqual(F.fitView(L, { w: 3000, h: 300 }), { x: 750, y: 0, k: 1 });
-  assert.equal(F.fitView(L, { w: 750, h: 300 }).k, 0.5);
+  // Δ 2026-12-05 (T-0092 "bigger cards"): the fit never shrinks below FIT_MIN
+  assert.deepEqual(F.fitView(L, { w: 750, h: 300 }), { x: 0, y: 0, k: 0.85 });
 });
 
 test('page rules in CSS (owner 12-04): the stage fills the window height, the options bar is sticky, past agents are grey unless shown as active', () => {

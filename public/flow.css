@@ -36,11 +36,11 @@
 .fcam{transition:transform .45s cubic-bezier(.2,.8,.2,1)}
 .fgraph.panning .fcam{transition:none}
 .fband{fill:var(--band);stroke:var(--line);stroke-dasharray:3 5}
-.fcolhead{font:600 calc(10px + var(--fs-bump)) var(--m);letter-spacing:.08em;fill:var(--muted)}
+.fcolhead{font:600 calc(11.5px + var(--fs-bump)) var(--m);letter-spacing:.08em;fill:var(--muted)}
 .fedge{fill:none;stroke:var(--edge);stroke-width:1.6;opacity:.8}
 .fedge.live{stroke:var(--qs);stroke-dasharray:7 5;animation:fdash 1.2s linear infinite;opacity:1}
 .farrow{fill:var(--edge)}
-.felabel{font:calc(9.5px + var(--fs-bump)) var(--m);fill:var(--muted);paint-order:stroke;stroke:var(--stage);stroke-width:4px}
+.felabel{font:calc(11px + var(--fs-bump)) var(--m);fill:var(--muted);paint-order:stroke;stroke:var(--stage);stroke-width:4px}
 /* the prompt loop (12-04): back arrows (revise, need-context, red) dashed in the Fable colour, ready solid in the Opus colour */
 .fedge.back{stroke:var(--m-fable);stroke-width:1.8;stroke-dasharray:6 4;opacity:1}
 .farrow.back{fill:var(--m-fable)}
@@ -54,15 +54,15 @@
 .fnode.k-ask .fbox{stroke:var(--star)} .fnode.k-ticket .fbox{stroke:var(--mac)} .fnode.k-next .fbox{stroke-dasharray:5 4}
 .fnode.ended{opacity:.72}
 .fnode.active .fbox{animation:fglow 2.8s ease-in-out infinite}
-.fnode .badge{fill:var(--mc)} .fnode .badgetext{font:700 calc(9.5px + var(--fs-bump)) var(--f);fill:#fff}
+.fnode .badge{fill:var(--mc)} .fnode .badgetext{font:700 calc(10.5px + var(--fs-bump)) var(--f);fill:#fff}
 @media (prefers-color-scheme:dark){.fnode .badgetext{fill:#0b1220}}
-.fnode .ft1{font:600 calc(11.5px + var(--fs-bump)) var(--f);fill:var(--ink)}
-.fnode .ft2{font:calc(10px + var(--fs-bump)) var(--m);fill:var(--muted)}
-.fnode .ft3{font:600 calc(9px + var(--fs-bump)) var(--m);letter-spacing:.06em;fill:var(--muted)}
+.fnode .ft1{font:600 calc(14px + var(--fs-bump)) var(--f);fill:var(--ink)}
+.fnode .ft2{font:calc(11.5px + var(--fs-bump)) var(--m);fill:var(--muted)}
+.fnode .ft3{font:600 calc(10.5px + var(--fs-bump)) var(--m);letter-spacing:.06em;fill:var(--muted)}
 .fnode .flive{fill:var(--mc,var(--qs));animation:fbreath 1.8s ease-in-out infinite}
 .fnode.blocked .fbox{stroke:var(--warn);stroke-width:2.4;stroke-dasharray:6 3}
 .fnode .fwarn{fill:var(--warn)} .fnode .fwarnmark{stroke:#fff;stroke-width:1.6;stroke-linecap:round}
-.fnode .fblocked{font:700 calc(9px + var(--fs-bump)) var(--m);fill:var(--warn);letter-spacing:.06em}
+.fnode .fblocked{font:700 calc(10.5px + var(--fs-bump)) var(--m);fill:var(--warn);letter-spacing:.06em}
 .fnode.focus .fbox{stroke:var(--qs);stroke-width:3}
 .fnode:focus,.fnode:focus-visible{outline:none} .fnode:focus-visible .fbox{stroke:var(--qs);stroke-width:3}
 .fzoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
