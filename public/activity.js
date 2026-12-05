@@ -36,6 +36,10 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     l.models.length ? l.models.map((m) => String(m).charAt(0).toUpperCase() + String(m).slice(1)).join(', ') : 'Other models')),
     h('span', {}, h('span', { className: 'mdot stagekey pend', attrs: { 'aria-hidden': 'true' } }), 'Pending step'), // Δ 2026-12-05 (T-0094)
     h('span', {}, h('span', { className: 'mdot stagekey skip', attrs: { 'aria-hidden': 'true' } }), 'Skipped step'),
+    // Δ 2026-12-05 (T-0097): the final review's rework arrow, its clear arrow and the Done card
+    h('span', {}, h('span', { className: 'edgekey rework', attrs: { 'aria-hidden': 'true' } }), 'Rework: back to Opus'),
+    h('span', {}, h('span', { className: 'edgekey clear', attrs: { 'aria-hidden': 'true' } }), 'Final clear'),
+    h('span', {}, h('span', { className: 'mdot stagekey done', attrs: { 'aria-hidden': 'true' } }), 'Done'),
     h('span', {}, h('span', { className: 'mdot blockedkey', attrs: { 'aria-hidden': 'true' } }), 'Blocked'));
   const svg = doc.createElementNS(F.SVG, 'svg'); svg.setAttribute('class', 'fgraph'); svg.setAttribute('role', 'group'); svg.setAttribute('tabindex', '0');
   const zoomBy = (f) => { const r = size(); setView(F.zoomAt(view(), f, r.w / 2, r.h / 2)); };

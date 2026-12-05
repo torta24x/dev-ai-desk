@@ -170,3 +170,17 @@
 .fedge.skip{stroke:var(--muted);stroke-dasharray:1 4;opacity:.6}
 .mdot.stagekey{background:none;box-shadow:none;border:1.5px dashed var(--muted);border-radius:2px}
 .mdot.stagekey.skip{border-style:dotted}
+/* Δ 2026-12-05 (T-0097): the final review lists its reviews; rework goes back to Opus (dashed Opus green, own arrowhead);
+   final clear lights Done (solid Opus green). Existing back arrows (revise, need-context, red) stay Fable orange. */
+.fnode .freview{font-weight:400;letter-spacing:0;fill:var(--ink)}
+.fedge.rework{stroke:var(--m-opus);stroke-width:1.8;stroke-dasharray:6 4;opacity:1}
+.farrow.rework{fill:var(--m-opus)}
+.fedge.clear{stroke:var(--m-opus);stroke-width:2.2;opacity:1}
+.felabel.rework,.felabel.clear{fill:var(--m-opus);font-weight:650}
+.fnode.k-stage.s-done{opacity:1}
+.fnode.k-stage.s-done .fbox{stroke:var(--m-opus);stroke-width:1.6;stroke-dasharray:none}
+.fnode.k-stage.s-done .fsword{fill:var(--m-opus)}
+.edgekey{display:inline-block;flex:none;width:22px;height:0;border-top:2px dashed var(--m-opus)}
+.edgekey.rework{border-top-style:dashed}
+.edgekey.clear{border-top-style:solid}
+.mdot.stagekey.done{border:1.5px solid var(--m-opus)}

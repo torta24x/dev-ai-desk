@@ -75,8 +75,12 @@ export const COLUMNS = ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (O
 // Δ 2026-12-04 (Dev Desk prompt loop): a ticket's fable-chain agents (node.loop = {role, round}) sit in their own stage
 // between the lead and the helpers: plan, check and context cards one row per round, then build and test, test runs and
 // the review. Columns are numbers so a chain without a loop keeps exactly the columns it had.
-const LOOP_COL = { fold: 2.25, plan: 2.25, check: 2.5, context: 2.75, build: 3, test: 3, run: 3.4, review: 3.7 };
-const LOOP_HEAD = { 2.25: 'PROMPT LOOP: PLAN (FABLE)', 2.5: 'CHECK (FABLE)', 2.75: 'CONTEXT (OPUS)', 3.4: 'TEST RUN', 3.7: 'REVIEW' };
+// Δ 2026-12-05 (T-0097, owner: "a final agent that consolidates all of them"): test has its own column, then the final
+// review and Done after the review; a rework sits back in the build column on a new row.
+const LOOP_COL = { fold: 2.25, plan: 2.25, check: 2.5, context: 2.75, build: 3, rework: 3, test: 3.2, run: 3.4, review: 3.7, final: 3.8, done: 3.9 };
+const LOOP_HEAD = { 2.25: 'PROMPT LOOP: PLAN (FABLE)', 2.5: 'CHECK (FABLE)', 2.75: 'CONTEXT (OPUS)', 3.2: 'TEST (OPUS, TDD)', 3.4: 'TEST RUN (SONNET)', 3.7: 'REVIEW', 3.8: 'FINAL REVIEW (OPUS)', 3.9: 'DONE' };
+const MODULE_ROW = new Set(['build', 'test', 'run']); // a module's build, test and run share one row
+const modNum = (m) => Number(String(m).slice(1));
 const CARD = new Set(['plan', 'check', 'context', 'fold']);
 const LOOP_STEP = 1.5; // rows between rounds: room for a back arrow and its verdict
 export const LOOP_SHOWN = 4; // rounds shown in full; earlier ones fold into one card with a count
@@ -129,11 +133,39 @@ export function layoutFlow(graph, dim = {}) {
       for (const x of cards) { seen.add(x.id); members.push({ n: x, col: LOOP_COL[x.loop.role], row: rowOf(x.loop.round) }); }
       const ready = graph.edges.find((e) => e.loop === 'ready' && cards.some((c) => c.id === e.from));
       const base = ready ? rowOf(byId.get(ready.from).loop.round) : rounds.length ? rowOf(rounds.at(-1)) : start;
-      let bottom = rounds.length ? rowOf(rounds.at(-1)) : start; const stack = new Map();
-      for (const x of post) {
-        const col = LOOP_COL[x.loop.role]; const i = stack.get(col) ?? 0; stack.set(col, i + 1);
-        const row = base + i * LOOP_STEP; seen.add(x.id); members.push({ n: x, col, row }); bottom = Math.max(bottom, row);
+      let bottom = rounds.length ? rowOf(rounds.at(-1)) : start;
+      const put = (x, row) => { seen.add(x.id); members.push({ n: x, col: LOOP_COL[x.loop.role], row }); bottom = Math.max(bottom, row); };
+      // segment 1 is everything up to the first final; segment k+1 opens with rework rk (only when that rework exists)
+      const reworks = new Set(post.filter((x) => x.loop.role === 'rework').map((x) => x.loop.round));
+      const segOf = (x) => { const { role, round } = x.loop;
+        if (role === 'rework') return round + 1;
+        return (role === 'run' || role === 'final') && round > 1 && reworks.has(round - 1) ? round : 1; };
+      const seg1 = post.filter((x) => x.loop.role !== 'done' && segOf(x) === 1);
+      // module rows first (W1, W2, ...), each as tall as its fullest column; untagged cards stack below them as before
+      const mods = [...new Set(seg1.filter((x) => MODULE_ROW.has(x.loop.role) && x.loop.module).map((x) => x.loop.module))].sort((a, b) => modNum(a) - modNum(b));
+      const modStart = new Map(); let slots = 0;
+      for (const m of mods) {
+        const per = new Map(); for (const x of seg1) if (MODULE_ROW.has(x.loop.role) && x.loop.module === m) per.set(x.loop.role, (per.get(x.loop.role) ?? 0) + 1);
+        modStart.set(m, slots); slots += Math.max(...per.values());
       }
+      const stack = new Map(); const modStack = new Map();
+      for (const x of seg1) {
+        const col = LOOP_COL[x.loop.role]; let i;
+        if (MODULE_ROW.has(x.loop.role) && modStart.has(x.loop.module)) { const k = `${x.loop.module}|${col}`; i = modStart.get(x.loop.module) + (modStack.get(k) ?? 0); modStack.set(k, (modStack.get(k) ?? 0) + 1); }
+        else { const from = MODULE_ROW.has(x.loop.role) ? slots : 0; i = from + (stack.get(col) ?? 0); stack.set(col, (stack.get(col) ?? 0) + 1); }
+        put(x, base + i * LOOP_STEP);
+      }
+      // each rework round: a new row below every earlier card; its run and the next final on that row
+      for (const s of [...new Set(post.map(segOf))].filter((s) => s > 1).sort((a, b) => a - b)) {
+        const top = bottom + LOOP_STEP; const st = new Map();
+        for (const x of post.filter((y) => y.loop.role !== 'done' && segOf(y) === s)) {
+          const col = LOOP_COL[x.loop.role]; const i = st.get(col) ?? 0; st.set(col, i + 1); put(x, top + i * LOOP_STEP);
+        }
+      }
+      // Done sits on the row of the newest final (highest round), else where the post cards start
+      const finals = members.filter((m) => m.n.loop?.role === 'final' && m.n.ticket === n.ticket);
+      const newest = finals.reduce((a, m) => (!a || (m.n.loop.round ?? 1) >= (a.n.loop.round ?? 1) ? m : a), null);
+      for (const x of post.filter((y) => y.loop.role === 'done')) put(x, newest?.row ?? base);
       leaf = bottom + 1;
       for (const x of all) for (const k of out.get(x.id) ?? []) if (!isLoop(byId.get(k))) walk(k, 2); // plain helpers under a loop agent, and next
       return (start + bottom) / 2;
@@ -175,7 +207,7 @@ export function layoutFlow(graph, dim = {}) {
       label: edgeLabel(a, b), lx: r1(mx), ly: r1((y1 + y2) / 2 - 6) }, e, a, b);
   });
   const width = (used.length ? colX(used.at(-1)) : D.left) + D.nodeW + D.left; const height = Math.max(y, D.top + D.nodeH);
-  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : c === 3 && !helperCol3 ? 'BUILD AND TEST (OPUS)' : LOOP_HEAD[c] ?? COLUMNS[Math.min(c, 4)] })), width, height };
+  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : c === 3 && !helperCol3 ? 'BUILD (OPUS)' : LOOP_HEAD[c] ?? COLUMNS[Math.min(c, 4)] })), width, height };
 }
 // A loop step: its verdict as the label; a back arrow (or any step that goes left) curves under or over the cards.
 function loopEdge(e, src, a, b) {
@@ -255,6 +287,8 @@ export function fitView(layout, size) {
 }
 
 // ---- drawing: SVG built here, kept by node id so a redraw moves and recolours instead of flashing ----
+// a final step's review names (config.flow.finalReviews, carried on the node), or null when the payload has none
+const reviewsOf = (n) => (n.loop?.role === 'final' && Array.isArray(n.reviews) && n.reviews.length && n.reviews.every((r) => typeof r === 'string') ? n.reviews : null);
 const fit = (s, w, px = 7) => { const n = Math.max(4, Math.floor((w - 20) / px)); s = String(s ?? ''); return s.length > n ? s.slice(0, n - 3).trimEnd() + '...' : s; };
 function mk(doc, tag, attrs = {}, text) {
   const n = doc.createElementNS(SVG, tag);
@@ -284,12 +318,19 @@ function nodeBody(doc, n) {
     kids.push(mk(doc, 'rect', { class: 'fstrip', width: 5, height: n.h, rx: 2 }));
     const label = modelLabel(n.model); const bw = Math.max(52, label.length * 8 + 16);
     const title = n.loop ? String(n.label ?? '').replace(/^[^:]*:\s*/, '') : n.label; // the role and round are on the bottom row
-    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 24 }, fit(title, n.w - 4, 9)));
-    kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 44 }, fit(n.doing || (n.state === 'active' ? 'working' : 'ended'), n.w - 4, 8.2)));
+    const doing = n.doing || (n.state === 'active' ? 'working' : 'ended');
+    const reviews = reviewsOf(n);
+    if (reviews) { // Δ 2026-12-05 (T-0097 F8): the final card lists the reviews it runs (names from the payload); title and doing on hover
+      reviews.slice(0, 3).forEach((r, i) => kids.push(mk(doc, 'text', { class: 'ft3 freview', x: 14, y: 16 + i * 14 }, fit(r, n.w - 4))));
+      kids.push(mk(doc, 'title', {}, `${title} | ${doing}`));
+    } else {
+      kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 24 }, fit(title, n.w - 4, 9)));
+      kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 44 }, fit(doing, n.w - 4, 8.2)));
+    }
     kids.push(mk(doc, 'rect', { class: 'badge', x: n.w - bw - 8, y: n.h - 25, width: bw, height: 20, rx: 10 }));
     kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: n.h - 11, 'text-anchor': 'middle' }, label));
     if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - bw - 19, cy: n.h - 15, r: 5 }));
-    const role = n.loop ? `${n.loop.role}${n.loop.round != null ? ' r' + n.loop.round : ''}`.toUpperCase() : null;
+    const role = n.loop ? `${n.loop.role}${n.loop.round != null ? ' r' + n.loop.round : ''}${n.loop.module ? ' ' + n.loop.module : ''}`.toUpperCase() : null;
     kids.push(...bottom(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), 14));
   } else {
     kids.push(mk(doc, 'text', { class: 'ft3', x: 14, y: 21 }, KIND_LABEL[n.kind]?.toUpperCase() ?? ''));
@@ -306,15 +347,20 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     m.append(mk(doc, 'path', { class: 'farrow', d: 'M0 0 L10 5 L0 10 z' }));
     const mb = mk(doc, 'marker', { id: 'flow-back', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
     mb.append(mk(doc, 'path', { class: 'farrow back', d: 'M0 0 L10 5 L0 10 z' }));
-    defs.append(m, mb); svg.append(defs, mk(doc, 'g', { class: 'fcam' }));
+    const mr = mk(doc, 'marker', { id: 'flow-rework', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
+    mr.append(mk(doc, 'path', { class: 'farrow rework', d: 'M0 0 L10 5 L0 10 z' }));
+    defs.append(m, mb, mr); svg.append(defs, mk(doc, 'g', { class: 'fcam' }));
   }
   const bands = layer(svg, doc, 'fbands'), heads = layer(svg, doc, 'fheads'), edges = layer(svg, doc, 'fedges'), nodes = layer(svg, doc, 'fnodes');
   bands.replaceChildren(...layout.bands.flatMap((b) => [mk(doc, 'rect', { class: 'fband', x: 4, y: b.y, width: layout.width - 8, height: b.h, rx: 12 }),
     mk(doc, 'text', { class: 'fbandlabel', x: 12, y: b.y + b.h - 6 }, '')]));
   heads.replaceChildren(...layout.columns.map((c) => mk(doc, 'text', { class: 'fcolhead', x: c.x + 2, y: 20 }, c.label)));
   edges.replaceChildren(...layout.edges.flatMap((e) => {
-    const kind = (e.loop === 'back' || e.loop === 'ready' ? ' ' + e.loop : '') + (e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '');
-    const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : '') + kind, d: e.d, 'marker-end': e.loop === 'back' ? 'url(#flow-back)' : 'url(#flow-arrow)' }); p.dataset.edge = `${e.from}>${e.to}`;
+    // Δ 2026-12-05 (T-0097): a back arrow labelled rework (final to an Opus rework) is Opus green, not Fable orange
+    const rework = e.loop === 'back' && /^rework/.test(String(e.label ?? ''));
+    const kind = (e.loop === 'back' || e.loop === 'ready' || e.loop === 'clear' ? ' ' + e.loop : '') + (rework ? ' rework' : '') + (e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '');
+    const marker = rework ? 'url(#flow-rework)' : e.loop === 'back' ? 'url(#flow-back)' : 'url(#flow-arrow)';
+    const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : '') + kind, d: e.d, 'marker-end': marker }); p.dataset.edge = `${e.from}>${e.to}`;
     if (e.note) p.append(mk(doc, 'title', {}, e.note));
     return e.label ? [p, mk(doc, 'text', { class: 'felabel' + kind, x: e.lx, y: e.ly, 'text-anchor': e.anchor ?? 'middle' }, e.label)] : [p];
   }));
@@ -327,7 +373,8 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
     // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
-    const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round, n.stage?.state, n.stage?.by]);
+    const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round, n.stage?.state, n.stage?.by,
+      n.loop?.module, n.reviews, n.stage?.note]);
     if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...(n.kind === 'stage' ? stageBody(doc, n) : nodeBody(doc, n)), ...stageMarks(doc, n)); }
     return g;
   });
@@ -344,18 +391,24 @@ export function setCamera(svg, v) {
 // Δ 2026-12-05 (T-0094, owner: "show exactly each and every node of the process ... Nothing should be skipped"): a step
 // no agent ran is drawn as a placeholder card, pending or skipped, in words (colour is never the only cue). Positions are
 // shares of the card (n.w, n.h). A payload with no stage fields (an older server) draws exactly as before.
-const STAGE_MODEL = { plan: 'FABLE', check: 'FABLE', context: 'OPUS', build: 'OPUS', test: 'OPUS', run: 'SONNET', review: 'OPUS' };
+const STAGE_MODEL = { plan: 'FABLE', check: 'FABLE', context: 'OPUS', build: 'OPUS', test: 'OPUS', run: 'SONNET', review: 'OPUS', final: 'OPUS', rework: 'OPUS' };
+// Δ 2026-12-05 (T-0097): the Done card ("finally when it is done, it shows up there"); its state in words
+const DONE_WORDS = { done: ['final review clear', 'DONE'], skipped: ['closed without a final review', null], pending: ['waits for the final review', 'PENDING'] };
 function stageBody(doc, n) {
   const role = String(n.loop?.role ?? '');
   const round = n.loop?.round > 1 ? ` R${n.loop.round}` : '';
-  const skipped = n.stage?.state === 'skipped';
-  const top = `${role.toUpperCase()}${round}${STAGE_MODEL[role] ? ` (${STAGE_MODEL[role]})` : ''}`;
+  const mod = n.loop?.module ? ` ${n.loop.module}` : '';
+  const state = n.stage?.state; const skipped = state === 'skipped';
   const by = String(n.stage?.by ?? 'lead').toUpperCase();
+  const top = role === 'done' ? 'DONE' : `${role.toUpperCase()}${round}${mod}${STAGE_MODEL[role] ? ` (${STAGE_MODEL[role]})` : ''}`;
+  const [mid, low] = role === 'done' ? DONE_WORDS[state] ?? DONE_WORDS.pending : [skipped ? 'no agent ran' : 'not started', 'PENDING'];
   const kids = [mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 10 }),
     mk(doc, 'text', { class: 'ft3', x: r1(n.w * 0.055), y: r1(n.h * 0.29) }, top),
-    mk(doc, 'text', { class: 'ft1', x: r1(n.w * 0.055), y: r1(n.h * 0.59) }, skipped ? 'no agent ran' : 'not started'),
-    mk(doc, 'text', { class: 'ft3 fsword', x: r1(n.w * 0.055), y: r1(n.h * 0.86) }, skipped ? `SKIPPED BY ${by}` : 'PENDING')];
-  if (n.stage?.note) kids.push(mk(doc, 'title', {}, n.stage.note));
+    mk(doc, 'text', { class: 'ft1', x: r1(n.w * 0.055), y: r1(n.h * 0.59) }, mid),
+    mk(doc, 'text', { class: 'ft3 fsword', x: r1(n.w * 0.055), y: r1(n.h * 0.86) }, skipped ? `SKIPPED BY ${by}` : low)];
+  const reviews = reviewsOf(n);
+  const hover = [n.stage?.note, reviews && `will run: ${reviews.join(', ')}`].filter(Boolean).join(' | ');
+  if (hover) kids.push(mk(doc, 'title', {}, hover));
   return kids;
 }
 // The handoff (the existing NEXT card): its state in words at the bottom.
