@@ -206,6 +206,7 @@ export function layoutFlow(graph, dim = {}) {
     return loopEdge({ from: e.from, to: e.to, d: `M${r1(x1)} ${r1(y1)} C${r1(mx)} ${r1(y1)} ${r1(mx)} ${r1(y2)} ${r1(x2)} ${r1(y2)}`, live: b.state === 'active' || a.state === 'active',
       label: edgeLabel(a, b), lx: r1(mx), ly: r1((y1 + y2) / 2 - 6) }, e, a, b);
   });
+  routeAroundCards(edges, nodes, bands, D);
   const width = (used.length ? colX(used.at(-1)) : D.left) + D.nodeW + D.left; const height = Math.max(y, D.top + D.nodeH);
   return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : c === 3 && !helperCol3 ? 'BUILD (OPUS)' : LOOP_HEAD[c] ?? COLUMNS[Math.min(c, 4)] })), width, height };
 }
@@ -224,6 +225,62 @@ function loopEdge(e, src, a, b) {
   }
   const top = Math.min(a.y, b.y) - 34; // the same row or above: an arc over the top
   return { ...out, d: `M${r1(x1)} ${r1(a.y)} C${r1(x1)} ${r1(top)} ${r1(x2)} ${r1(top)} ${r1(x2)} ${r1(b.y - 6)}`, lx: r1((x1 + x2) / 2), ly: r1(top + 6) };
+}
+// Δ 2026-12-05 (T-0097 r4, shot B-right): edges are drawn under the cards, so an arrow through a card is hidden there and
+// reads as starting from that card. Two routes go round the cards along the free gutter between rows:
+// - final to rework (back, label rework): down from the final, left along the gutter above the rework row, down the gap
+//   between BUILD and TEST, into the rework card's right edge; the label sits on the gutter segment.
+// - a forward edge that skips a column (a ready to a test card) or whose curve would pass behind a card: out of the source
+//   into the gap after it, along the gutter by the target's row (above it; below on the band's first row), up or down the
+//   gap before the target, into its left edge. Edges sharing a gutter run LANE px apart, from the source edge on;
+//   the one on the lower lane turns down first, so a fan-out from one card never crosses itself. Every other edge keeps its curve.
+const LANE = 8;
+function routeAroundCards(edges, nodes, bands, D) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const bandOf = new Map(); bands.forEach((b, i) => { for (const m of b.members) bandOf.set(m.n.id, i); });
+  const hits = (pts, skip) => nodes.some((n) => !skip.includes(n) && pts.some(([x, y]) => x > n.x && x < n.x + n.w && y > n.y && y < n.y + n.h));
+  const cubic = (d) => { const v = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? []; if (v.length !== 8) return [];
+    return Array.from({ length: 41 }, (_, i) => { const t = i / 40, u = 1 - t;
+      return [0, 1].map((k) => u * u * u * v[k] + 3 * u * u * t * v[2 + k] + 3 * u * t * t * v[4 + k] + t * t * t * v[6 + k]); }); };
+  const line = (ps) => ps.flatMap((p, i) => (i ? Array.from({ length: 11 }, (_, j) => [ps[i - 1][0] + (p[0] - ps[i - 1][0]) * j / 10, ps[i - 1][1] + (p[1] - ps[i - 1][1]) * j / 10]) : []));
+  const path = (ps) => ps.map(([x, y], i) => `${i ? 'L' : 'M'}${r1(x)} ${r1(y)}`).join(' ');
+  // the free gutter next to card t, among the band's cards that overlap x0..x1: above it, else below it
+  const gutter = (t, x0, x1) => {
+    const near = nodes.filter((n) => n !== t && bandOf.get(n.id) === bandOf.get(t.id) && n.x < x1 && n.x + n.w > x0);
+    const up = near.filter((n) => n.y + n.h <= t.y).map((n) => n.y + n.h);
+    if (up.length) return (Math.max(...up) + t.y) / 2;
+    const down = near.filter((n) => n.y >= t.y + t.h).map((n) => n.y);
+    return down.length ? (t.y + t.h + Math.min(...down)) / 2 : t.y + t.h + (D.pitch - D.nodeH) / 2;
+  };
+  const gap = D.colGap / 2;
+  // final to rework: the rework cards of one final share the gutter above the first of them and the gap right of BUILD
+  const reworkTop = new Map();
+  for (const e of edges) if (e.loop === 'back' && /^rework/.test(String(e.label ?? ''))) { const b = byId.get(e.to); const t = reworkTop.get(e.from); if (!t || b.y < t.y) reworkTop.set(e.from, b); }
+  const lanes = new Map(); const routed = [];
+  for (const e of edges) {
+    const a = byId.get(e.from), b = byId.get(e.to);
+    if (reworkTop.has(e.from) && e.loop === 'back' && /^rework/.test(String(e.label ?? ''))) {
+      const top = reworkTop.get(e.from); const fx = a.x + a.w / 2, gy = gutter(top, top.x, a.x + a.w), gx = b.x + b.w + gap, my = b.y + b.h / 2;
+      const ps = [[fx, a.y + a.h], [fx, gy], [gx, gy], [gx, my], [b.x + b.w + 6, my]];
+      if (hits(line(ps), [a, b])) continue;
+      Object.assign(e, { d: path(ps), lx: r1((fx + gx) / 2), ly: r1(gy - 4) }); delete e.anchor;
+      continue;
+    }
+    if (e.loop === 'back' || b.x < a.x + a.w) continue;
+    const skip = e.loop === 'ready' && b.x - (a.x + a.w) > D.colGap + 1;
+    if (!skip && !hits(cubic(e.d), [a, b])) continue;
+    const gy = gutter(b, a.x, b.x + b.w);
+    const k = `${Math.round(gy)}|${b.x}`; if (!lanes.has(k)) lanes.set(k, []); lanes.get(k).push(e); routed.push({ e, a, b, gy, keep: e.loop === 'ready' });
+  }
+  for (const [, group] of lanes) group.sort((p, q) => byId.get(p.to).y - byId.get(q.to).y || byId.get(p.from).y - byId.get(q.from).y);
+  for (const { e, a, b, gy, keep } of routed) {
+    const group = lanes.get(`${Math.round(gy)}|${b.x}`); const i = group.indexOf(e), off = (i - (group.length - 1) / 2) * LANE;
+    const sx = a.x + a.w + gap - off, tx = b.x - gap + off, y = gy + off, y1 = a.y + a.h / 2 + off, y2 = b.y + b.h / 2;
+    const ps = [[a.x + a.w, y1], [sx, y1], [sx, y], [tx, y], [tx, y2], [b.x - 6, y2]];
+    if (hits(line(ps), [a, b])) continue; // no clear gutter: keep the curve
+    e.d = path(ps);
+    if (!keep && e.label) Object.assign(e, { lx: r1(sx + (tx - sx) * (i + 1) / (group.length + 1)), ly: r1(y - 4) });
+  }
 }
 function edgeLabel(a, b) {
   if (a.kind === 'ticket' && b.kind === 'lead') return 'assigned';
