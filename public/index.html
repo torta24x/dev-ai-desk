@@ -43,6 +43,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
+<script src="/condget.js"></script>
 </head>
 <body>
 <header>
@@ -68,8 +69,10 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
 let boardIn = null; const boardReady = new Promise((r) => { boardIn = r; }); // the first board in: cards.js can take the page
 const me = () => $('me').value;
+// Δ 2026-12-06 (T-0099): every GET goes through the conditional GET, so an unchanged poll is a bodiless 304 and the kept answer.
+const cond = DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) });
 const api = async (method, path, body) => {
-  const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
+  const res = await cond.fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
   if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
   const out = await res.json(); if (!res.ok) { const err = new Error(out.message || out.error); err.reason = out.reason; err.code = out.error; throw err; } return out;
 };
@@ -145,7 +148,7 @@ function render() {
 }
 async function load() {
   if (drag) return; // never redraw the board under a card being dragged
-  let res; try { res = await fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; }
+  let res; try { res = await cond.fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; } // Δ 2026-12-06 (T-0099): 304 when unchanged
   if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
   if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
   if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').textContent = 'The desk refused: ' + (why || res.status); return; } // keep the last board on screen
