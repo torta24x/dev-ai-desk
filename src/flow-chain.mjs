@@ -26,6 +26,7 @@ export function loopRole(s) {
 const BACK = new Set(['check>plan', 'check>context', 'run>plan']);
 const DEFAULT_LABEL = { 'check>plan': 'revise', 'check>context': 'need-context', 'run>plan': 'red', 'run>review': 'green', 'run>final': 'green', 'final>rework': 'rework' };
 // Δ 2026-12-06 (T-0097 rework r1): every edge into or out of a rework is loop 'rework' (the one field the client reads)
+// contract: loop 'rework' says only "touches a rework"; the client works out the direction (back or forward) from column order
 const kindOf = (from, to) => (from === 'rework' || to === 'rework' ? 'rework' : BACK.has(`${from}>${to}`) ? 'back'
   : from === 'check' && (to === 'build' || to === 'test') ? 'ready' : 'forward');
 function confidenceOf(s) {
@@ -112,6 +113,7 @@ export function chainEdges(agents, steps = []) {
       // Δ 2026-12-06 (T-0097 rework r1): the red search stops at the next run of ANY module (W1 green, W2 red, plan r2:
       // only W2 is red); the module key is for the rerun link below. A recorded red (redOf) overrides the order.
       if (recordedRed.has(a.id)) continue; // its red edge comes from the record
+      // a red search stops at any run: when two modules go red, the recorded run > plan hop with its module is the cure
       const nr = r.findIndex((x) => x.role === 'run');
       const p = (nr < 0 ? r : r.slice(0, nr)).find((x) => x.role === 'plan');
       if (p && !redOf.has(p.id)) { put(a, p, 'red'); continue; }

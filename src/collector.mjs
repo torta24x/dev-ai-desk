@@ -474,6 +474,8 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
   for (const a of every) { const k = roleOf(a)?.ticket; if (k) { if (!roleByTicket.has(k)) roleByTicket.set(k, []); roleByTicket.get(k).push(a); } }
   const edge = (from, to, extra = {}) => edges.push({ from, to, ...extra });
   const reworkIds = new Set(); // Δ 2026-12-06 (T-0097 rework r1): every edge into or out of a rework card is loop 'rework'
+  // Δ 2026-12-06 (T-0097 rework r2, final review 2 fix 3): ... when its other end is in the chain (chainIds), never a helper
+  const chainIds = new Set(); // chain-role cards, stage and Done placeholders, next cards
   for (const [g, inWin] of groups) {
     const isTicket = !g.startsWith('session:');
     // chain pull-in: the ticket's chain-role agents outside the window are drawn (ended), not counted in the window
@@ -504,6 +506,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     const perModule = timeOf(t?.createdAt) >= moduleSince;
     const st = seq ? chainStages(roleAgents, linked, { ticket: g, status: t?.status, skips: t?.chainSkips, steps: t?.promptLoop, config, perModule }) : { nodes: [], edges: [], accepted: [] };
     const chainLinks = [...linked, ...st.edges];
+    for (const id of [...roles.keys(), ...st.nodes.map((n) => n.id), next]) chainIds.add(id);
     const hasIn = new Set(chainLinks.map((e) => e.to)), hasOut = new Set(chainLinks.map((e) => e.from));
     const accepted = new Set(st.accepted);
     // the first card of the chain keeps its edge from the ticket card or its parent, whatever arrives at it
@@ -538,6 +541,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
       label: anyBlocked ? 'blocked: needs a look' : live ? 'running' : 'ended: owner review',
       ...(seq ? { stage: { role: 'handoff', state: HANDED_OFF.has(t?.status) ? 'done' : 'pending' } } : {}) });
   }
-  for (const e of edges) if (reworkIds.has(e.from) || reworkIds.has(e.to)) e.loop = 'rework'; // the fallback and parent edges too
+  const reworkEdge = (e) => (reworkIds.has(e.from) && chainIds.has(e.to)) || (reworkIds.has(e.to) && chainIds.has(e.from));
+  for (const e of edges) if (reworkEdge(e)) e.loop = 'rework'; // the fallback edges too
   return { nodes, edges, chains: newest ? [] : chains, agents: newest ? [] : all, newest, matches: searchNodes(nodes, searchById, q) }; // a newest chain shown is not counted in the window
 }

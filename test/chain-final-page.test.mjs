@@ -519,6 +519,22 @@ test('DDN-T13 fix 2: a pre-final red-loop run r2 stays on its module row in roun
   for (let i = 0; i < L.nodes.length; i++) for (let j = i + 1; j < L.nodes.length; j++) assert.ok(!overlap(L.nodes[i], L.nodes[j]), `${L.nodes[i].id} overlaps ${L.nodes[j].id}`);
 });
 
+// rework r2, review 2 fix 1: a rerun links to the run before it (chainEdges ns link), not to the rework. State B with run r2 W2
+// flaky and rerun r3 W2 before final r2: r3 W2's only parent is r2 W2, and it still belongs on the rework rows.
+function reworkRerun() {
+  const g = stateB();
+  g.nodes.push(ag('r3W2', 'run', 3, 'W2'));
+  g.edges = [...g.edges.filter((e) => !(e.from === 'r2W2' && e.to === 'f2')), E('r2W2', 'r3W2', 'forward'), E('r3W2', 'f2', 'forward', 'green')];
+  return g;
+}
+test('DDN-T13 rework r2 fix 1: a rerun fed only by a rework run stays on the rework rows, below the rework run, never back on the module row', () => {
+  const L = F.layoutFlow(reworkRerun()); const y = (id) => at(L, id).y;
+  assert.equal(y('r2W2'), y('rw1'), 'run r2 W2, fed by the rework, on the rework row');
+  assert.equal(y('f2'), y('rw1'), 'final r2 on the rework row');
+  assert.ok(y('r3W2') > y('r2W2'), `rerun r3 W2 (y ${y('r3W2')}) on the rework rows, below run r2 W2 (y ${y('r2W2')}), not up in round 1`);
+  for (let i = 0; i < L.nodes.length; i++) for (let j = i + 1; j < L.nodes.length; j++) assert.ok(!overlap(L.nodes[i], L.nodes[j]), `${L.nodes[i].id} overlaps ${L.nodes[j].id}`);
+});
+
 // fix 3: the server marks every rework edge loop: 'rework'; the client reads only that field, never the label text.
 function reworkLabelled(loop, label) {
   const g = stateB();

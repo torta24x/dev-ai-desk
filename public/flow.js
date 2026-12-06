@@ -109,15 +109,28 @@ export function foldLoops(graph) {
 // rework, Done), each with its row. Segment 1 is everything up to the first final; segment k+1 opens with rework rk.
 // A run joins a rework's segment only through its incoming rework>run edge: red-loop runs and rework runs share the run r
 // counter, so a pre-final red-loop run r2 is not a rework run. parents: card id -> ids of the cards with an edge into it.
+// Δ 2026-12-06 (T-0097 rework r2, final review 2 fix 1): a rerun links to the run before it, not to the rework, so a run
+// takes the highest segment found up its rework and run parents (runSegment).
 function segmentOf(post, parents) {
   const byId = new Map(post.map((x) => [x.id, x]));
   const reworks = new Set(post.filter((x) => x.loop.role === 'rework').map((x) => x.loop.round));
   return (x) => {
     const { role, round } = x.loop;
     if (role === 'rework') return round + 1;
-    if (role === 'run') return Math.max(1, ...(parents.get(x.id) ?? []).map((id) => byId.get(id)).filter((p) => p?.loop.role === 'rework').map((p) => p.loop.round + 1));
+    if (role === 'run') return runSegment(x, parents, byId);
     return role === 'final' && round > 1 && reworks.has(round - 1) ? round : 1;
   };
+}
+// a run's segment: rework rk parent -> k+1; a run parent (rerun link) -> that run's segment, walked up; else 1
+function runSegment(x, parents, byId, seen = new Set([x.id])) {
+  let seg = 1;
+  for (const p of (parents.get(x.id) ?? []).map((id) => byId.get(id))) {
+    if (!p || seen.has(p.id)) continue;
+    seen.add(p.id);
+    if (p.loop.role === 'rework') seg = Math.max(seg, p.loop.round + 1);
+    else if (p.loop.role === 'run') seg = Math.max(seg, runSegment(p, parents, byId, seen));
+  }
+  return seg;
 }
 // segment 1: module rows first (W1, W2, ...), each as tall as its fullest column; untagged cards stack below them
 function placeSegmentOne(cards, base) {

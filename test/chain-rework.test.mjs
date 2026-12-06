@@ -79,3 +79,21 @@ test('DDN-T22 every edge into or out of a rework node carries loop rework; no ot
   for (const ed of touching) assert.equal(ed.loop, 'rework', `${ed.from}>${ed.to} carries loop rework`);
   for (const ed of g.edges) if (ed.from !== 'w1' && ed.to !== 'w1') assert.notEqual(ed.loop, 'rework', `${ed.from}>${ed.to}`);
 });
+
+// rework r2, review 2 fix 3: loop 'rework' marks an edge between a rework and the chain (a chain-role card, a stage
+// placeholder, the next card); a plain helper the rework started hangs off it with no loop, like any helper edge.
+test('DDN-T22 rework r2 fix 3: a rework > helper edge carries no loop; the rework chain edges keep loop rework', () => {
+  const T = 'T-0441';
+  const db = new DatabaseSync(':memory:'); K.listAgents(db);
+  const ins = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, description, ticket, model, state, prompt, files, tokens, by_model, context, started, last, seen_at, machine)
+    VALUES (?,?,?,?,?,?,?,?,?,?,'[]','{}','{}',0,?,?,?,?)`);
+  const rows = [['f1', 'S0', `final ${T} r1: consolidate`, 1], ['w1', 'S0', `rework ${T} r1: W1 fix`, 2], ['h1', 'w1', 'Explore the W1 page code', 3],
+    ['r2', 'S0', `run ${T} r2: W1 suite`, 4], ['f2', 'S0', `final ${T} r2: consolidate`, 5]];
+  for (const [id, parent, name, i] of rows) ins.run(id, 'S0', parent, 'helper', name, name, T, 'claude-opus-5-5', 'ended', null, NOW - 40 * MIN + i * MIN, NOW - 40 * MIN + i * MIN + 30_000, NOW, null);
+  const g = K.buildFlow(db, { now: NOW, config: { flow: { chainSince: '2026-12-04' } }, tickets: [{ key: T, name: 'x', status: 'in_progress' }] });
+  const h = find(g.edges, 'w1>h1');
+  assert.ok(h, `the rework has an edge to its helper: ${JSON.stringify(g.edges.filter((x) => x.from === 'w1'))}`);
+  assert.equal(h.loop, undefined, `w1>h1 carries no loop (${h.loop})`);
+  assert.equal(find(g.edges, 'f1>w1')?.loop, 'rework', 'final > rework keeps loop rework');
+  assert.equal(find(g.edges, 'w1>r2')?.loop, 'rework', 'rework > run keeps loop rework');
+});
