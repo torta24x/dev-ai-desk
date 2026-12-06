@@ -105,6 +105,54 @@ export function foldLoops(graph) {
   }
   return { ...graph, nodes: [...graph.nodes.filter((n) => !hide.has(n.id)), ...folds], edges };
 }
+// Δ 2026-12-06 (T-0097 rework r1, final review 2 and 6): the cards after the prompt loop (build, test, run, review, final,
+// rework, Done), each with its row. Segment 1 is everything up to the first final; segment k+1 opens with rework rk.
+// A run joins a rework's segment only through its incoming rework>run edge: red-loop runs and rework runs share the run r
+// counter, so a pre-final red-loop run r2 is not a rework run. parents: card id -> ids of the cards with an edge into it.
+function segmentOf(post, parents) {
+  const byId = new Map(post.map((x) => [x.id, x]));
+  const reworks = new Set(post.filter((x) => x.loop.role === 'rework').map((x) => x.loop.round));
+  return (x) => {
+    const { role, round } = x.loop;
+    if (role === 'rework') return round + 1;
+    if (role === 'run') return Math.max(1, ...(parents.get(x.id) ?? []).map((id) => byId.get(id)).filter((p) => p?.loop.role === 'rework').map((p) => p.loop.round + 1));
+    return role === 'final' && round > 1 && reworks.has(round - 1) ? round : 1;
+  };
+}
+// segment 1: module rows first (W1, W2, ...), each as tall as its fullest column; untagged cards stack below them
+function placeSegmentOne(cards, base) {
+  const tagged = (x) => MODULE_ROW.has(x.loop.role) && x.loop.module;
+  const mods = [...new Set(cards.filter(tagged).map((x) => x.loop.module))].sort((a, b) => modNum(a) - modNum(b));
+  const modStart = new Map(); let slots = 0;
+  for (const m of mods) {
+    const per = new Map();
+    for (const x of cards) if (MODULE_ROW.has(x.loop.role) && x.loop.module === m) per.set(x.loop.role, (per.get(x.loop.role) ?? 0) + 1);
+    modStart.set(m, slots); slots += Math.max(...per.values());
+  }
+  const count = new Map(); const next = (k) => { const i = count.get(k) ?? 0; count.set(k, i + 1); return i; };
+  return cards.map((x) => {
+    const col = LOOP_COL[x.loop.role];
+    const i = MODULE_ROW.has(x.loop.role) && modStart.has(x.loop.module) ? modStart.get(x.loop.module) + next(`${x.loop.module}|${col}`)
+      : (MODULE_ROW.has(x.loop.role) ? slots : 0) + next(`|${col}`);
+    return { x, row: base + i * LOOP_STEP };
+  });
+}
+// a rework segment: a new row below every earlier card; its cards stack per column from there
+function placeReworkRows(cards, top) {
+  const count = new Map();
+  return cards.map((x) => { const col = LOOP_COL[x.loop.role]; const i = count.get(col) ?? 0; count.set(col, i + 1); return { x, row: top + i * LOOP_STEP }; });
+}
+function placePostCards(post, base, bottom, parents) {
+  const segOf = segmentOf(post, parents);
+  const inSeg = (s) => post.filter((x) => x.loop.role !== 'done' && segOf(x) === s);
+  const placed = placeSegmentOne(inSeg(1), base);
+  const low = () => Math.max(bottom, ...placed.map((p) => p.row));
+  for (const s of [...new Set(post.map(segOf))].filter((s) => s > 1).sort((a, b) => a - b)) placed.push(...placeReworkRows(inSeg(s), low() + LOOP_STEP));
+  // Done sits on the row of the newest final (highest round), else where the post cards start
+  const newest = placed.filter((p) => p.x.loop.role === 'final').reduce((a, p) => (!a || (p.x.loop.round ?? 1) >= (a.x.loop.round ?? 1) ? p : a), null);
+  for (const x of post.filter((y) => y.loop.role === 'done')) placed.push({ x, row: newest?.row ?? base });
+  return placed;
+}
 // Δ 2026-12-05 (T-0092 "bigger cards"): cards 256 x 76 (were 220 x 58) so three rows of larger text fit
 const DIM = { nodeW: 256, nodeH: 76, colGap: 60, pitch: 94, top: 38, bandPad: 16, bandGap: 14, left: 16 };
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -135,37 +183,7 @@ export function layoutFlow(graph, dim = {}) {
       const base = ready ? rowOf(byId.get(ready.from).loop.round) : rounds.length ? rowOf(rounds.at(-1)) : start;
       let bottom = rounds.length ? rowOf(rounds.at(-1)) : start;
       const put = (x, row) => { seen.add(x.id); members.push({ n: x, col: LOOP_COL[x.loop.role], row }); bottom = Math.max(bottom, row); };
-      // segment 1 is everything up to the first final; segment k+1 opens with rework rk (only when that rework exists)
-      const reworks = new Set(post.filter((x) => x.loop.role === 'rework').map((x) => x.loop.round));
-      const segOf = (x) => { const { role, round } = x.loop;
-        if (role === 'rework') return round + 1;
-        return (role === 'run' || role === 'final') && round > 1 && reworks.has(round - 1) ? round : 1; };
-      const seg1 = post.filter((x) => x.loop.role !== 'done' && segOf(x) === 1);
-      // module rows first (W1, W2, ...), each as tall as its fullest column; untagged cards stack below them as before
-      const mods = [...new Set(seg1.filter((x) => MODULE_ROW.has(x.loop.role) && x.loop.module).map((x) => x.loop.module))].sort((a, b) => modNum(a) - modNum(b));
-      const modStart = new Map(); let slots = 0;
-      for (const m of mods) {
-        const per = new Map(); for (const x of seg1) if (MODULE_ROW.has(x.loop.role) && x.loop.module === m) per.set(x.loop.role, (per.get(x.loop.role) ?? 0) + 1);
-        modStart.set(m, slots); slots += Math.max(...per.values());
-      }
-      const stack = new Map(); const modStack = new Map();
-      for (const x of seg1) {
-        const col = LOOP_COL[x.loop.role]; let i;
-        if (MODULE_ROW.has(x.loop.role) && modStart.has(x.loop.module)) { const k = `${x.loop.module}|${col}`; i = modStart.get(x.loop.module) + (modStack.get(k) ?? 0); modStack.set(k, (modStack.get(k) ?? 0) + 1); }
-        else { const from = MODULE_ROW.has(x.loop.role) ? slots : 0; i = from + (stack.get(col) ?? 0); stack.set(col, (stack.get(col) ?? 0) + 1); }
-        put(x, base + i * LOOP_STEP);
-      }
-      // each rework round: a new row below every earlier card; its run and the next final on that row
-      for (const s of [...new Set(post.map(segOf))].filter((s) => s > 1).sort((a, b) => a - b)) {
-        const top = bottom + LOOP_STEP; const st = new Map();
-        for (const x of post.filter((y) => y.loop.role !== 'done' && segOf(y) === s)) {
-          const col = LOOP_COL[x.loop.role]; const i = st.get(col) ?? 0; st.set(col, i + 1); put(x, top + i * LOOP_STEP);
-        }
-      }
-      // Done sits on the row of the newest final (highest round), else where the post cards start
-      const finals = members.filter((m) => m.n.loop?.role === 'final' && m.n.ticket === n.ticket);
-      const newest = finals.reduce((a, m) => (!a || (m.n.loop.round ?? 1) >= (a.n.loop.round ?? 1) ? m : a), null);
-      for (const x of post.filter((y) => y.loop.role === 'done')) put(x, newest?.row ?? base);
+      for (const { x, row } of placePostCards(post, base, bottom, parents)) put(x, row);
       leaf = bottom + 1;
       for (const x of all) for (const k of out.get(x.id) ?? []) if (!isLoop(byId.get(k))) walk(k, 2); // plain helpers under a loop agent, and next
       return (start + bottom) / 2;
@@ -228,7 +246,7 @@ function loopEdge(e, src, a, b) {
 }
 // Δ 2026-12-05 (T-0097 r4, shot B-right): edges are drawn under the cards, so an arrow through a card is hidden there and
 // reads as starting from that card. Two routes go round the cards along the free gutter between rows:
-// - final to rework (back, label rework): down from the final, left along the gutter above the rework row, down the gap
+// - final to rework (edge.loop rework): down from the final, left along the gutter above the rework row, down the gap
 //   between BUILD and TEST, into the rework card's right edge; the label sits on the gutter segment.
 // - a forward edge that skips a column (a ready to a test card) or whose curve would pass behind a card: out of the source
 //   into the gap after it, along the gutter by the target's row (above it; below on the band's first row), up or down the
@@ -255,13 +273,17 @@ function routeAroundCards(edges, nodes, bands, D) {
   const gap = D.colGap / 2;
   // final to rework: the rework cards of one final share the gutter above the first of them and the gap right of BUILD
   const reworkTop = new Map();
-  for (const e of edges) if (e.loop === 'back' && /^rework/.test(String(e.label ?? ''))) { const b = byId.get(e.to); const t = reworkTop.get(e.from); if (!t || b.y < t.y) reworkTop.set(e.from, b); }
-  const lanes = new Map(); const routed = [];
+  // edge.loop rework marks every edge into or out of a rework; only the one that goes left (final to rework) goes back
+  const reworkBack = (e) => e.loop === 'rework' && byId.get(e.to).x < byId.get(e.from).x;
+  for (const e of edges) if (reworkBack(e)) { const b = byId.get(e.to); const t = reworkTop.get(e.from); if (!t || b.y < t.y) reworkTop.set(e.from, b); }
+  const lanes = new Map(); const routed = []; const laneKey = (gy, b) => `${Math.round(gy)}|${b.x}`;
   for (const e of edges) {
     const a = byId.get(e.from), b = byId.get(e.to);
-    if (reworkTop.has(e.from) && e.loop === 'back' && /^rework/.test(String(e.label ?? ''))) {
-      const top = reworkTop.get(e.from); const fx = a.x + a.w / 2, gy = gutter(top, top.x, a.x + a.w), gx = b.x + b.w + gap, my = b.y + b.h / 2;
-      const ps = [[fx, a.y + a.h], [fx, gy], [gx, gy], [gx, my], [b.x + b.w + 6, my]];
+    if (reworkBack(e)) {
+      // Δ 2026-12-06 (T-0097 rework r1, final review 4): enter at a quarter of the card height, clear of the outgoing
+      // forward edge that leaves the same right edge at mid height (DDN-T17 fix 4)
+      const top = reworkTop.get(e.from); const fx = a.x + a.w / 2, gy = gutter(top, top.x, a.x + a.w), gx = b.x + b.w + gap, ey = b.y + b.h * 0.25;
+      const ps = [[fx, a.y + a.h], [fx, gy], [gx, gy], [gx, ey], [b.x + b.w + 6, ey]];
       if (hits(line(ps), [a, b])) continue;
       Object.assign(e, { d: path(ps), lx: r1((fx + gx) / 2), ly: r1(gy - 4) }); delete e.anchor;
       continue;
@@ -270,11 +292,11 @@ function routeAroundCards(edges, nodes, bands, D) {
     const skip = e.loop === 'ready' && b.x - (a.x + a.w) > D.colGap + 1;
     if (!skip && !hits(cubic(e.d), [a, b])) continue;
     const gy = gutter(b, a.x, b.x + b.w);
-    const k = `${Math.round(gy)}|${b.x}`; if (!lanes.has(k)) lanes.set(k, []); lanes.get(k).push(e); routed.push({ e, a, b, gy, keep: e.loop === 'ready' });
+    const k = laneKey(gy, b); if (!lanes.has(k)) lanes.set(k, []); lanes.get(k).push(e); routed.push({ e, a, b, gy, keep: e.loop === 'ready' });
   }
   for (const [, group] of lanes) group.sort((p, q) => byId.get(p.to).y - byId.get(q.to).y || byId.get(p.from).y - byId.get(q.from).y);
   for (const { e, a, b, gy, keep } of routed) {
-    const group = lanes.get(`${Math.round(gy)}|${b.x}`); const i = group.indexOf(e), off = (i - (group.length - 1) / 2) * LANE;
+    const group = lanes.get(laneKey(gy, b)); const i = group.indexOf(e), off = (i - (group.length - 1) / 2) * LANE;
     const sx = a.x + a.w + gap - off, tx = b.x - gap + off, y = gy + off, y1 = a.y + a.h / 2 + off, y2 = b.y + b.h / 2;
     const ps = [[a.x + a.w, y1], [sx, y1], [sx, y], [tx, y], [tx, y2], [b.x - 6, y2]];
     if (hits(line(ps), [a, b])) continue; // no clear gutter: keep the curve
@@ -413,9 +435,10 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     mk(doc, 'text', { class: 'fbandlabel', x: 12, y: b.y + b.h - 6 }, '')]));
   heads.replaceChildren(...layout.columns.map((c) => mk(doc, 'text', { class: 'fcolhead', x: c.x + 2, y: 20 }, c.label)));
   edges.replaceChildren(...layout.edges.flatMap((e) => {
-    // Δ 2026-12-05 (T-0097): a back arrow labelled rework (final to an Opus rework) is Opus green, not Fable orange
-    const rework = e.loop === 'back' && /^rework/.test(String(e.label ?? ''));
-    const kind = (e.loop === 'back' || e.loop === 'ready' || e.loop === 'clear' ? ' ' + e.loop : '') + (rework ? ' rework' : '') + (e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '');
+    // Δ 2026-12-06 (T-0097 rework r1, final review 3): a rework edge (into or out of an Opus rework) is known by edge.loop
+    // alone, never by its label; it is drawn Opus green (.rework), not as a Fable orange back arrow
+    const rework = e.loop === 'rework';
+    const kind = (e.loop === 'back' || e.loop === 'ready' || e.loop === 'clear' || rework ? ' ' + e.loop : '') + (e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '');
     const marker = rework ? 'url(#flow-rework)' : e.loop === 'back' ? 'url(#flow-back)' : 'url(#flow-arrow)';
     const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : '') + kind, d: e.d, 'marker-end': marker }); p.dataset.edge = `${e.from}>${e.to}`;
     if (e.note) p.append(mk(doc, 'title', {}, e.note));

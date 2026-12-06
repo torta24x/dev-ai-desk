@@ -181,6 +181,5 @@
 .fnode.k-stage.s-done .fbox{stroke:var(--m-opus);stroke-width:1.6;stroke-dasharray:none}
 .fnode.k-stage.s-done .fsword{fill:var(--m-opus)}
 .edgekey{display:inline-block;flex:none;width:22px;height:0;border-top:2px dashed var(--m-opus)}
-.edgekey.rework{border-top-style:dashed}
 .edgekey.clear{border-top-style:solid}
 .mdot.stagekey.done{border:1.5px solid var(--m-opus)}

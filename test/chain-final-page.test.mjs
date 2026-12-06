@@ -56,7 +56,7 @@ function stateB() {
     E('c1', 'bW1', 'ready', 'ready'), E('c1', 'bW2', 'ready', 'ready'), E('c1', 'tW1', 'ready', 'ready'), E('c1', 'tW2', 'ready', 'ready'),
     E('bW1', 'tW1', 'forward'), E('bW2', 'tW2', 'forward'), E('tW1', 'r1W1', 'forward'), E('tW2', 'r1W2', 'forward'),
     E('r1W1', 'rv', 'forward', 'green'), E('r1W2', 'rv', 'forward', 'green'), E('r1W1', 'f1', 'forward', 'green'), E('r1W2', 'f1', 'forward', 'green'),
-    E('rv', 'f1', 'forward'), E('f1', 'rw1', 'back', 'rework', { note: 'W2 misses the empty-list case' }), E('rw1', 'r2W2', 'forward'),
+    E('rv', 'f1', 'forward'), E('f1', 'rw1', 'rework', 'rework', { note: 'W2 misses the empty-list case' }), E('rw1', 'r2W2', 'forward'),
     E('r2W2', 'f2', 'forward', 'green'), E('f2', `done:${T}`, 'forward', null, { stage: 'pending' }), E(`done:${T}`, `next:${T}`)];
   return { nodes, edges };
 }
@@ -243,7 +243,8 @@ test('DDN-T14 edges: the rework back arrow is its own class and marker with its 
   const G = stateB(); G.nodes.push(ag('p2', 'plan', 2)); G.edges.push(E('c1', 'p2', 'back', 'revise'));
   const d = draw(F.layoutFlow(G));
   const rw = d.path('f1>rw1'); const c = rw.getAttribute('class').split(/\s+/);
-  assert.ok(c.includes('fedge') && c.includes('back') && c.includes('rework'), `rework edge class (${c})`);
+  // Δ 2026-12-06 (T-0097 rework r1, fix 3): re-pinned: a rework edge is its own kind (edge.loop rework), no longer also 'back'
+  assert.ok(c.includes('fedge') && c.includes('rework') && !c.includes('back'), `rework edge class (${c})`);
   assert.equal(rw.getAttribute('marker-end'), 'url(#flow-rework)');
   assert.ok(d.svg.querySelectorAll('marker').some((m) => m.getAttribute('id') === 'flow-rework'), 'marker flow-rework defined');
   assert.equal(rw.querySelectorAll('title')[0]?.textContent, 'W2 misses the empty-list case', 'hover note on the rework edge');
@@ -262,7 +263,9 @@ test('DDN-T14 edges: the rework back arrow is its own class and marker with its 
   assert.match(body('.fedge.rework'), /var\(--m-opus\)/); assert.match(body('.fedge.rework'), /stroke-dasharray/);
   assert.match(body('.fedge.clear'), /var\(--m-opus\)/);
   body('.fnode.k-stage.s-done');
-  for (const key of ['.edgekey.rework', '.edgekey.clear', '.stagekey.done']) assert.ok(css.includes(key), `css legend key ${key}`);
+  // Δ 2026-12-06 (T-0097 rework r1 nit): the rework key is the base .edgekey (dashed Opus green); its duplicate .edgekey.rework rule is gone
+  assert.match(body('.edgekey'), /dashed var\(--m-opus\)/, 'the base legend key (the rework key) is dashed Opus green');
+  for (const key of ['.edgekey.clear', '.stagekey.done']) assert.ok(css.includes(key), `css legend key ${key}`);
 });
 
 test('DDN-T14 a changed module tag or review list redraws the card; an old payload draws as before', () => {
@@ -326,7 +329,7 @@ function foldable() {
     { id: 'ask:T-9003', kind: 'ask', ticket: 'T-9003', label: 'other' }, { id: 'H9', kind: 'helper', ticket: 'T-9003', label: 'old helper', colour: 'blue', model: 'claude-sonnet-5-5', state: 'ended' },
     { id: 'next:T-9003', kind: 'next', ticket: 'T-9003', label: 'ended' });
   edges.push(E('c5', 'bW1', 'ready', 'ready'), E('c5', 'tW1', 'ready', 'ready'), E('bW1', 'tW1', 'forward'), E('tW1', 'r1W1', 'forward'),
-    E('r1W1', 'rv', 'forward', 'green'), E('r1W1', 'f1', 'forward', 'green'), E('rv', 'f1', 'forward'), E('f1', 'rw1', 'back', 'rework'),
+    E('r1W1', 'rv', 'forward', 'green'), E('r1W1', 'f1', 'forward', 'green'), E('rv', 'f1', 'forward'), E('f1', 'rw1', 'rework', 'rework'),
     E('rw1', `stage:${T}:final:r2`, 'forward', null, { stage: 'pending' }), E(`stage:${T}:final:r2`, `done:${T}`, 'forward', null, { stage: 'pending' }), E(`done:${T}`, `next:${T}`),
     E('ask:T-9003', 'H9'), E('H9', 'next:T-9003'));
   return { nodes, edges };
@@ -444,12 +447,12 @@ const inBox = ([px, py], c) => px > c.x && px < c.x + c.w && py > c.y && py < c.
 function twoRework() {
   const g = stateB();
   g.nodes.push(ag('rw1a', 'rework', 1, 'W1'), ag('r2W1', 'run', 2, 'W1'));
-  g.edges.push(E('f1', 'rw1a', 'back', 'rework', { note: 'W1 misses the null case' }), E('rw1a', 'r2W1', 'forward'), E('r2W1', 'f2', 'forward', 'green'));
+  g.edges.push(E('f1', 'rw1a', 'rework', 'rework', { note: 'W1 misses the null case' }), E('rw1a', 'r2W1', 'forward'), E('r2W1', 'f2', 'forward', 'green'));
   return g;
 }
 const roleOf = (L, id) => L.nodes.find((n) => n.id === id)?.loop?.role;
 
-test('DDN-T17 part 1: every final to rework arrow leaves the final bottom centre, ends on the rework card right edge at mid height, its rework label on open ground inside the graph', () => {
+test('DDN-T17 part 1: every final to rework arrow leaves the final bottom centre, ends on the rework card right edge at a quarter height, its rework label on open ground inside the graph', () => {
   assert.equal(typeof F.layoutFlow, 'function');
   for (const [name, g, want] of [['state B', stateB(), 1], ['two-rework', twoRework(), 2]]) {
     const L = F.layoutFlow(g);
@@ -458,7 +461,8 @@ test('DDN-T17 part 1: every final to rework arrow leaves the final bottom centre
     for (const e of rw) {
       const f = at(L, e.from), r = at(L, e.to); const pts = pathPoints(e.d, 40); const [s, z] = [pts[0], pts.at(-1)];
       assert.ok(Math.abs(s[0] - (f.x + f.w / 2)) <= 1 && Math.abs(s[1] - (f.y + f.h)) <= 1, `${name} ${e.from}>${e.to} starts at the final bottom centre (${s}) want (${f.x + f.w / 2}, ${f.y + f.h})`);
-      assert.ok(Math.abs(z[0] - (r.x + r.w)) <= 8 && Math.abs(z[1] - (r.y + r.h / 2)) <= 1, `${name} ${e.from}>${e.to} ends on the rework right edge (${z}) want (${r.x + r.w}, ${r.y + r.h / 2})`);
+      // Δ 2026-12-06 (T-0097 rework r1, final review 4): re-pinned from mid height to a quarter height, clear of the outgoing edge
+      assert.ok(Math.abs(z[0] - (r.x + r.w)) <= 8 && Math.abs(z[1] - (r.y + r.h * 0.25)) <= 1, `${name} ${e.from}>${e.to} ends on the rework right edge (${z}) want (${r.x + r.w}, ${r.y + r.h * 0.25})`);
       assert.equal(e.label, 'rework', `${name} ${e.from}>${e.to} label`);
       const half = (e.label.length * 7) / 2; const lx0 = e.anchor === 'start' ? e.lx : e.anchor === 'end' ? e.lx - 2 * half : e.lx - half;
       const box = { x: lx0, y: e.ly - 12, w: 2 * half, h: 16 };
@@ -495,4 +499,82 @@ test('DDN-T17 part 2: no edge passes inside a card that is not its own end; chec
     }
   }
   assert.deepEqual(bad, [], 'edges through a card that is not their own end, ready edges off the test card left edge, skip-column ready edges closer than 6 px');
+});
+
+// ---- T-0097 rework r1 (final review fixes 2, 3, 4) ----
+// fix 2: red-loop runs and rework runs share the run r counter; a run joins the rework row only when a rework feeds it.
+// State B plus a red loop that reached run r2 W1 before final r1: that pre-final r2 stays in round 1, above the rework row.
+function redThenRework() {
+  const g = stateB();
+  g.nodes.push(ag('r2W1', 'run', 2, 'W1'));
+  g.edges.push(E('bW1', 'r2W1', 'forward'), E('r2W1', 'f1', 'forward', 'green'));
+  return g;
+}
+test('DDN-T13 fix 2: a pre-final red-loop run r2 stays on its module row in round 1; only the run fed by the rework sits on the rework row', () => {
+  const L = F.layoutFlow(redThenRework()); const y = (id) => at(L, id).y;
+  assert.ok(y('r2W1') < y('rw1'), `pre-final run r2 W1 (y ${y('r2W1')}) above the rework row (y ${y('rw1')})`);
+  assert.ok(y('r2W1') >= y('bW1') && y('r2W1') < y('bW2'), `pre-final run r2 W1 (y ${y('r2W1')}) inside module W1's rows (${y('bW1')}..${y('bW2')})`);
+  assert.equal(y('r2W2'), y('rw1'), 'run r2 W2, fed by the rework, on the rework row');
+  assert.equal(y('f2'), y('rw1'), 'final r2 on the rework row');
+  for (let i = 0; i < L.nodes.length; i++) for (let j = i + 1; j < L.nodes.length; j++) assert.ok(!overlap(L.nodes[i], L.nodes[j]), `${L.nodes[i].id} overlaps ${L.nodes[j].id}`);
+});
+
+// fix 3: the server marks every rework edge loop: 'rework'; the client reads only that field, never the label text.
+function reworkLabelled(loop, label) {
+  const g = stateB();
+  g.edges = g.edges.map((e) => (e.from === 'f1' && e.to === 'rw1' ? { ...e, loop, label } : e));
+  return g;
+}
+test('DDN-T14 fix 3: a rework edge is known by edge.loop only: "Rework: fix X" draws Opus green and takes the gutter route; a back edge labelled rework stays a Fable back arrow', () => {
+  const L = F.layoutFlow(reworkLabelled('rework', 'Rework: fix X')); const d = draw(L);
+  const c = d.path('f1>rw1').getAttribute('class').split(/\s+/);
+  assert.ok(c.includes('rework'), `"Rework: fix X" edge has the rework class (${c})`);
+  assert.equal(d.path('f1>rw1').getAttribute('marker-end'), 'url(#flow-rework)', 'rework marker');
+  const lab = d.svg.querySelectorAll('.felabel').find((t) => t.textContent === 'Rework: fix X');
+  assert.ok(lab && lab.getAttribute('class').split(/\s+/).includes('rework'), 'label class felabel rework');
+  const e = L.edges.find((x) => x.from === 'f1' && x.to === 'rw1'); const f = at(L, 'f1'), r = at(L, 'rw1');
+  const pts = pathPoints(e.d, 40); const [s, z] = [pts[0], pts.at(-1)];
+  assert.ok(Math.abs(s[0] - (f.x + f.w / 2)) <= 1 && Math.abs(s[1] - (f.y + f.h)) <= 1, `gutter route leaves the final bottom centre (${s})`);
+  assert.ok(Math.abs(z[0] - (r.x + r.w)) <= 8, `gutter route ends on the rework card right edge (${z})`);
+  // the label alone never makes a rework edge
+  const B = draw(F.layoutFlow(reworkLabelled('back', 'rework')));
+  const bc = B.path('f1>rw1').getAttribute('class').split(/\s+/);
+  assert.ok(bc.includes('back') && !bc.includes('rework'), `a back edge labelled rework is a Fable back arrow (${bc})`);
+  assert.equal(B.path('f1>rw1').getAttribute('marker-end'), 'url(#flow-back)');
+});
+
+const D_GAP = 30; // half the 60 px column gap: the stretch where the rework arrow's last leg runs
+// fix 4: the incoming rework arrow enters the rework card's right edge at a quarter of its height, clear of the outgoing
+// forward edge that starts at mid height; its last leg keeps at least 12 px from that edge.
+test('DDN-T17 fix 4: the rework arrow enters the right edge at y + h/4, its last leg 12 px or more from the rework card outgoing edge', () => {
+  for (const [name, g] of [['state B', stateB()], ['two-rework', twoRework()], ['red then rework', redThenRework()]]) {
+    const L = F.layoutFlow(g);
+    for (const e of L.edges.filter((x) => x.loop === 'rework')) {
+      const r = at(L, e.to); const pts = pathPoints(e.d, 400); const z = pts.at(-1);
+      assert.ok(Math.abs(z[0] - (r.x + r.w)) <= 8 && Math.abs(z[1] - (r.y + r.h * 0.25)) <= 1, `${name} ${e.from}>${e.to} ends at (${z}) want (${r.x + r.w}, ${r.y + r.h * 0.25})`);
+      const leg = pts.filter(([px, py]) => Math.abs(py - z[1]) <= 0.5 && px >= r.x + r.w);
+      for (const o of L.edges.filter((x) => x.from === e.to)) {
+        const op = pathPoints(o.d, 400).filter(([px]) => px <= r.x + r.w + D_GAP);
+        const gap = Math.min(...leg.map(([ax, ay]) => Math.min(...op.map(([bx, by]) => Math.hypot(ax - bx, ay - by)))));
+        assert.ok(gap >= 12, `${name} ${e.from}>${e.to} last leg ${gap.toFixed(1)} px from ${o.from}>${o.to}`);
+      }
+    }
+  }
+});
+
+// fix 3, second half: the server (W1 11f2b0d) marks every edge into OR out of a rework loop 'rework'. Only the final to
+// rework arrow goes back; a rework to run edge goes forward and enters the run card's left edge like any forward edge.
+test('DDN-T14 fix 3: a forward rework edge (rework to run, loop rework) enters the run card left edge at mid height, drawn rework, not back', () => {
+  const g = stateB(); g.edges = g.edges.map((e) => (e.from === 'rw1' && e.to === 'r2W2' ? { ...e, loop: 'rework' } : e));
+  for (const [name, L] of [['hand-built', F.layoutFlow(g)], ['buildFlow B', F.layoutFlow(builtStateB())]]) {
+    const out = L.edges.filter((e) => roleOf(L, e.from) === 'rework' && roleOf(L, e.to) === 'run');
+    assert.ok(out.length >= 1, `${name}: a rework to run edge`);
+    for (const e of out) {
+      assert.equal(e.loop, 'rework', `${name} ${e.from}>${e.to} is loop rework`);
+      const b = at(L, e.to); const z = pathPoints(e.d, 40).at(-1);
+      assert.ok(Math.abs(z[0] - b.x) <= 8 && Math.abs(z[1] - (b.y + b.h / 2)) <= 1, `${name} ${e.from}>${e.to} ends at (${z}), want the run card left edge (${b.x}, ${b.y + b.h / 2})`);
+      const c = draw(L).path(`${e.from}>${e.to}`).getAttribute('class').split(/\s+/);
+      assert.ok(c.includes('rework') && !c.includes('back'), `${name} ${e.from}>${e.to} class (${c})`);
+    }
+  }
 });
