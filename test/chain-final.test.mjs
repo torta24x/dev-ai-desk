@@ -6,7 +6,7 @@
 // /pstack:thermo-nuclear-code-quality-review complete this, and then we can say and if there are any changes, it again goes
 // back to one of the Opus module to rework on it, and then finally when it is done, it shows up there."
 // DDN-T8 loopRole: final and rework need a round; the W<n> module tag is read for build, test, run, rework only.
-// DDN-T9 chainEdges: build Wk > test Wk > run Wk, run > every review and the final, review > final, final > rework (back), rework > run.
+// DDN-T9 chainEdges: build Wk > test Wk > run Wk, run > every review and the final, review > final, final > rework > run (loop rework).
 // DDN-T10 chainStages: final placeholder (and final r<k+1> after a rework), never a rework placeholder, the Done card and its edge.
 // DDN-T11 chainStages + buildFlow: per-module test and run placeholders gated by config.flow.moduleSince; final nodes carry
 //          config.flow.finalReviews.
@@ -81,11 +81,13 @@ const LOOP = [A('p1', 'plan', 1, null, 1), A('c1', 'check', 1, null, 2), A('b1',
   A('b2', 'build', null, 'W2', 5), A('t1', 'test', null, 'W1', 6), A('ra', 'run', 1, 'W1', 7), A('rb', 'run', 1, 'W2', 8),
   A('v1', 'review', null, null, 9), A('v2', 'review', null, null, 10), A('f1', 'final', 1, null, 11), A('w1', 'rework', 1, 'W2', 12),
   A('w2', 'rework', 1, 'W2', 13), A('r2', 'run', 2, 'W2', 14), A('f2', 'final', 2, null, 15)];
+// Δ 2026-12-06 (T-0097 rework r1, final review fix 3): edges into and out of a rework were back / forward; the contract
+// shared with the page is now loop 'rework' on every such edge (DDN-T22), so these rows moved with it.
 const LOOP_EDGES = ['p1>c1 forward', 'c1>b1 ready [ready]', 'c1>t2 ready [ready]', 'c1>b2 ready [ready]', 'c1>t1 ready [ready]',
   'b1>t1 forward', 'b2>t2 forward', 't1>ra forward', 't2>rb forward',
   'ra>v1 forward [green]', 'ra>v2 forward [green]', 'rb>v1 forward [green]', 'rb>v2 forward [green]',
   'ra>f1 forward [green]', 'rb>f1 forward [green]', 'v1>f1 forward', 'v2>f1 forward',
-  'f1>w1 back [rework]', 'f1>w2 back [rework]', 'w1>r2 forward', 'w2>r2 forward', 'r2>f2 forward [green]'];
+  'f1>w1 rework [rework]', 'f1>w2 rework [rework]', 'w1>r2 rework', 'w2>r2 rework', 'r2>f2 forward [green]'];
 
 test('DDN-T9 chainEdges: per-module build > test > run, every run green to every review and the final, final > rework back, rework > run', () => {
   assert.equal(typeof C.chainEdges, 'function', 'src/flow-chain.mjs exports chainEdges');
@@ -98,13 +100,13 @@ test('DDN-T9 chainEdges: per-module build > test > run, every run green to every
   const one = C.chainEdges(LOOP, [{ round: 1, from: 'final', to: 'rework', verdict: 'rework', note: 'W2 cards overlap' }]);
   for (const k of ['f1>w1', 'f1>w2']) {
     const x = find(one, k);
-    assert.deepEqual([x?.loop, x?.label, x?.note], ['back', 'rework', 'W2 cards overlap'], `${k} carries the step`);
+    assert.deepEqual([x?.loop, x?.label, x?.note], ['rework', 'rework', 'W2 cards overlap'], `${k} carries the step`);
   }
   const two = C.chainEdges(LOOP, [{ round: 1, from: 'final', to: 'rework', verdict: 'rework', note: 'note A' },
     { round: 1, from: 'final', to: 'rework', verdict: 'rework again', note: 'note B' }]);
   for (const k of ['f1>w1', 'f1>w2']) {
     const x = find(two, k);
-    assert.deepEqual([x?.loop, x?.label, x?.note], ['back', 'rework again', 'note A | note B'], `${k}: last label, notes joined`);
+    assert.deepEqual([x?.loop, x?.label, x?.note], ['rework', 'rework again', 'note A | note B'], `${k}: last label, notes joined`);
   }
   assert.equal(two.filter((x) => x.from === 'f1').length, 2, 'still one edge per rework card');
   // a recorded clear makes no edge
@@ -276,7 +278,7 @@ test('DDN-T12 buildFlow: T-9001 rework payload, Done > next only, orphan role ag
   const e = (k) => find(g.edges, k);
   assert.deepEqual([e('ra>f1')?.label, e('rb>f1')?.label, e('v1>f1')?.loop], ['green', 'green', 'forward'], 'both runs and the review into final r1');
   assert.equal(e('ra>rb'), undefined, 'no edge between the two module runs');
-  assert.deepEqual([e('f1>w1')?.loop, e('f1>w1')?.label, e('f1>w1')?.note], ['back', 'rework', 'W2: two cards overlap at 1920']);
+  assert.deepEqual([e('f1>w1')?.loop, e('f1>w1')?.label, e('f1>w1')?.note], ['rework', 'rework', 'W2: two cards overlap at 1920']);
   assert.ok(e('w1>rc') && e('rc>f2'), 'rework > run r2 > final r2');
   assert.deepEqual([e(`f2>done:${T9}`)?.loop, e(`f2>done:${T9}`)?.stage], ['forward', 'pending'], 'final r2 > Done pending');
   assert.equal(nodeOf(g, `done:${T9}`).stage.state, 'pending');

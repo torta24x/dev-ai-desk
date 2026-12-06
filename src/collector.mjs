@@ -473,6 +473,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
   const roleByTicket = new Map(); // the ticket's chain-role agents, indexed once for the pull-in
   for (const a of every) { const k = roleOf(a)?.ticket; if (k) { if (!roleByTicket.has(k)) roleByTicket.set(k, []); roleByTicket.get(k).push(a); } }
   const edge = (from, to, extra = {}) => edges.push({ from, to, ...extra });
+  const reworkIds = new Set(); // Δ 2026-12-06 (T-0097 rework r1): every edge into or out of a rework card is loop 'rework'
   for (const [g, inWin] of groups) {
     const isTicket = !g.startsWith('session:');
     // chain pull-in: the ticket's chain-role agents outside the window are drawn (ended), not counted in the window
@@ -495,6 +496,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     // (src/flow-chain.mjs), not by who started them; a chain with none of them is drawn as before.
     const roles = new Map();
     if (isTicket) for (const a of members) { const r = loopRole(a.description) ?? loopRole(a.name); if (r && r.ticket === g) roles.set(a.id, { role: r.role, round: r.round, ...(r.module ? { module: r.module } : {}) }); }
+    for (const [id, r] of roles) if (r.role === 'rework') reworkIds.add(id);
     const roleAgents = members.filter((a) => roles.has(a.id)).map((a) => ({ id: a.id, started: a.started, ...roles.get(a.id) }));
     const linked = roles.size ? chainEdges(roleAgents, t?.promptLoop) : [];
     const seq = isTicket && (roles.size > 0 || timeOf(t?.createdAt) >= chainSince); // NaN (no chainSince, no createdAt) is never >=
@@ -536,5 +538,6 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
       label: anyBlocked ? 'blocked: needs a look' : live ? 'running' : 'ended: owner review',
       ...(seq ? { stage: { role: 'handoff', state: HANDED_OFF.has(t?.status) ? 'done' : 'pending' } } : {}) });
   }
+  for (const e of edges) if (reworkIds.has(e.from) || reworkIds.has(e.to)) e.loop = 'rework'; // the fallback and parent edges too
   return { nodes, edges, chains: newest ? [] : chains, agents: newest ? [] : all, newest, matches: searchNodes(nodes, searchById, q) }; // a newest chain shown is not counted in the window
 }

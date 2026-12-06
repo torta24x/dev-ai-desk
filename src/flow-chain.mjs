@@ -23,9 +23,11 @@ export function loopRole(s) {
   return tag ? { ...r, module: tag[1].toUpperCase() } : r;
 }
 
-const BACK = new Set(['check>plan', 'check>context', 'run>plan', 'final>rework']);
+const BACK = new Set(['check>plan', 'check>context', 'run>plan']);
 const DEFAULT_LABEL = { 'check>plan': 'revise', 'check>context': 'need-context', 'run>plan': 'red', 'run>review': 'green', 'run>final': 'green', 'final>rework': 'rework' };
-const kindOf = (from, to) => (BACK.has(`${from}>${to}`) ? 'back' : from === 'check' && (to === 'build' || to === 'test') ? 'ready' : 'forward');
+// Δ 2026-12-06 (T-0097 rework r1): every edge into or out of a rework is loop 'rework' (the one field the client reads)
+const kindOf = (from, to) => (from === 'rework' || to === 'rework' ? 'rework' : BACK.has(`${from}>${to}`) ? 'back'
+  : from === 'check' && (to === 'build' || to === 'test') ? 'ready' : 'forward');
 function confidenceOf(s) {
   const c = s.confidence;
   if (typeof c === 'number' && Number.isFinite(c) && c >= 0) return Math.round(c <= 1 ? c * 100 : c);
@@ -42,12 +44,43 @@ const modKey = (a) => a.module ?? '';
 // a tagged agent never links to a run of another module; an untagged run takes any
 const runFor = (a, x) => x.role === 'run' && (!a.module || !x.module || x.module === a.module);
 
-// agents: [{id, started, role, round, module?}] of one ticket. Returns [{from, to, loop: forward|back|ready, label?, note?}].
+// agents: [{id, started, role, round, module?}] of one ticket. Returns [{from, to, loop: forward|back|ready|rework, label?, note?}].
 export function chainEdges(agents, steps = []) {
   const list = [...agents].sort((x, y) => (x.started ?? 0) - (y.started ?? 0));
   const at = new Map(list.map((a, i) => [a.id, i]));
   const rest = (a) => list.slice(at.get(a.id) + 1);
   const edges = new Map();
+  const byRound = (role, round) => list.filter((x) => x.role === role && x.round === round).at(-1) ?? null;
+  const firstAfter = (a, role) => rest(a).find((x) => x.role === role) ?? null;
+  const lastBefore = (b, role) => list.slice(0, at.get(b.id)).filter((x) => x.role === role).at(-1) ?? null;
+  const last = (role) => list.filter((x) => x.role === role).at(-1) ?? null;
+  const checkAtOrBelow = (round) => (Number.isInteger(round) ? list.filter((x) => x.role === 'check' && (x.round ?? 0) <= round).at(-1) ?? null : null);
+  // a recorded step's two cards; a run step may name its module ("module": "W2") to pick the run of that module
+  const ends = (s) => {
+    const mod = s.from === 'run' && typeof s.module === 'string' ? s.module.toUpperCase() : null;
+    let a = mod ? list.filter((x) => x.role === 'run' && x.round === s.round && x.module === mod).at(-1) ?? null
+      : HAS_ROUND.has(s.from) ? byRound(s.from, s.round) : null;
+    let b = null;
+    // Δ 2026-12-05 (T-0094): a revise re-prompts the SAME planner (no new check or plan agent): a check step whose round
+    // has no check agent falls back to the last check at or below that round.
+    if (!a && s.from === 'check') a = checkAtOrBelow(s.round);
+    if (HAS_ROUND.has(s.to) && (s.to !== 'plan' || Number.isInteger(s.toRound))) b = byRound(s.to, s.toRound ?? s.round);
+    else b = a ? firstAfter(a, s.to) : last(s.to);
+    if (!a && b && !HAS_ROUND.has(s.from)) a = lastBefore(b, s.from);
+    let same = false;
+    if (a && !b && s.from === 'check' && s.to === 'plan') { b = lastBefore(a, 'plan'); same = true; } // back to the same planner card
+    return { a, b, same };
+  };
+  const stepList = (Array.isArray(steps) ? steps : []).filter((s) => validStep(s) && s.verdict !== 'skipped' && s.to !== 'done');
+  // Δ 2026-12-06 (T-0097 rework r1): a recorded run > plan step names the red run; when runs interleave the record wins
+  // over the order for every run that would point at that plan
+  const redOf = new Map(); // plan id -> Set of run ids the record makes red
+  for (const s of stepList) {
+    if (s.from !== 'run' || s.to !== 'plan') continue;
+    const { a, b } = ends(s); if (!a || !b) continue;
+    if (!redOf.has(b.id)) redOf.set(b.id, new Set()); redOf.get(b.id).add(a.id);
+  }
+  const recordedRed = new Set([...redOf.values()].flatMap((x) => [...x]));
   const put = (a, b, label = '', note = null) => {
     const k = `${a.id}>${b.id}`; const e = { from: a.id, to: b.id, loop: kindOf(a.role, b.role) };
     if (label) e.label = label; if (note) e.note = String(note).slice(0, 200);
@@ -76,9 +109,12 @@ export function chainEdges(agents, steps = []) {
     } else if (a.role === 'run') {
       // Δ 2026-12-05 (T-0097): runs per module key and per final segment: red to a plan before the next run of its key;
       // a rerun of its key in the segment with nothing between; else green to every review of the segment and its final
-      const nr = r.findIndex((x) => x.role === 'run' && modKey(x) === modKey(a));
+      // Δ 2026-12-06 (T-0097 rework r1): the red search stops at the next run of ANY module (W1 green, W2 red, plan r2:
+      // only W2 is red); the module key is for the rerun link below. A recorded red (redOf) overrides the order.
+      if (recordedRed.has(a.id)) continue; // its red edge comes from the record
+      const nr = r.findIndex((x) => x.role === 'run');
       const p = (nr < 0 ? r : r.slice(0, nr)).find((x) => x.role === 'plan');
-      if (p) { put(a, p, 'red'); continue; }
+      if (p && !redOf.has(p.id)) { put(a, p, 'red'); continue; }
       const nf = r.findIndex((x) => x.role === 'final'); const seg = nf < 0 ? r : r.slice(0, nf + 1);
       const ns = seg.findIndex((x) => x.role === 'run' && modKey(x) === modKey(a));
       if (ns >= 0 && !seg.slice(0, ns).some((x) => ['plan', 'rework', 'final'].includes(x.role))) { put(a, seg[ns]); continue; }
@@ -86,15 +122,9 @@ export function chainEdges(agents, steps = []) {
     }
   }
   // the ticket's own record: verdicts, notes and confidence, and any step the order did not show
-  const byRound = (role, round) => list.filter((x) => x.role === role && x.round === round).at(-1) ?? null;
-  const firstAfter = (a, role) => rest(a).find((x) => x.role === role) ?? null;
-  const lastBefore = (b, role) => list.slice(0, at.get(b.id)).filter((x) => x.role === role).at(-1) ?? null;
-  const last = (role) => list.filter((x) => x.role === role).at(-1) ?? null;
-  const checkAtOrBelow = (round) => (Number.isInteger(round) ? list.filter((x) => x.role === 'check' && (x.round ?? 0) <= round).at(-1) ?? null : null);
   const repeat = new Map(); // same-card revise edges: count and notes
   const reworkOf = new Map(); // final id -> {label, notes}: a recorded rework labels every final rk -> rework edge
-  for (const s of Array.isArray(steps) ? steps : []) {
-    if (!validStep(s) || s.verdict === 'skipped' || s.to === 'done') continue; // a recorded skip marks stages (chainStages), never an edge
+  for (const s of stepList) { // a recorded skip marks stages (chainStages), never an edge
     if (s.from === 'final' && s.to === 'rework') {
       const f = byRound('final', s.round); if (!f) continue;
       const v = typeof s.verdict === 'string' ? s.verdict.slice(0, 40) : '';
@@ -102,15 +132,7 @@ export function chainEdges(agents, steps = []) {
       had.label = v.toLowerCase().startsWith('rework') ? v : 'rework'; if (s.note) had.notes.push(String(s.note));
       reworkOf.set(f.id, had); continue;
     }
-    let a = HAS_ROUND.has(s.from) ? byRound(s.from, s.round) : null; let b = null;
-    // Δ 2026-12-05 (T-0094): a revise re-prompts the SAME planner (no new check or plan agent): a check step whose round
-    // has no check agent falls back to the last check at or below that round.
-    if (!a && s.from === 'check') a = checkAtOrBelow(s.round);
-    if (HAS_ROUND.has(s.to) && (s.to !== 'plan' || Number.isInteger(s.toRound))) b = byRound(s.to, s.toRound ?? s.round);
-    else b = a ? firstAfter(a, s.to) : last(s.to);
-    if (!a && b && !HAS_ROUND.has(s.from)) a = lastBefore(b, s.from);
-    let same = false;
-    if (a && !b && s.from === 'check' && s.to === 'plan') { b = lastBefore(a, 'plan'); same = true; } // back to the same planner card
+    const { a, b, same } = ends(s);
     if (!a || !b || a === b) continue;
     const label = labelOf(s.from, s.to, typeof s.verdict === 'string' ? s.verdict.slice(0, 40) : '', confidenceOf(s));
     if (same) { // two recorded revises between the same two cards: one edge, "revise x2", notes joined
@@ -193,35 +215,39 @@ export function chainStages(agents, edges = [], { ticket, closed = false, status
   const gap = (role) => mods.filter((m) => !of(role).some((a) => a.module === m));
   const testGaps = gap('test'), runGaps = gap('run');
   const suppressed = (role) => (role === 'test' && testGaps.length > 0) || (role === 'run' && runGaps.length > 0);
+  // Δ 2026-12-06 (T-0097 rework r1): one stage rule and one node builder for every placeholder (slot, per-module, next
+  // final, Done). stageOf: skipped on a record, a later step, or a closed ticket; else pending. rec null: no record read.
+  const stageOf = (role, later, rec = records.get(role)) => {
+    const st = rec || later || isClosed ? 'skipped' : 'pending';
+    const by = st === 'skipped' ? rec?.by ?? 'lead' : null;
+    return { state: st, ...(by ? { by } : {}), ...(st === 'skipped' && rec?.note ? { note: rec.note } : {}) };
+  };
+  // loop: {role, round, module?}. Id: stage:<T>:<role>[:<module>][:r<round> for a later final]; done:<T> for Done.
+  const placeholder = (role, loop, stage) => {
+    const done = role === 'done';
+    const word = loop.module ? `${role} ${loop.module}` : role;
+    const pid = done ? `done:${ticket}` : `${id(role)}${loop.module ? `:${loop.module}` : ''}${role === 'final' && loop.round != null ? `:r${loop.round}` : ''}`;
+    const label = stage.state === 'done' ? `${word}: clear` : stage.state === 'pending' ? `${word}: pending` : `${word}: skipped by ${stage.by}`;
+    const n = { id: pid, kind: 'stage', ticket, loop, stage, label, colour: done ? null : modelColour(STAGE_MODEL[role], config), model: null, blocked: false };
+    return role === 'final' ? withReviews(n) : n;
+  };
   const nodes = []; const state = new Map();
   slots.forEach((slot, i) => {
     const laterRan = slots.slice(i + 1).some((s) => s.some((r) => of(r).length));
     for (const role of slot) {
       if (of(role).length || suppressed(role)) continue;
-      const rec = records.get(role);
-      const st = rec || laterRan || isClosed ? 'skipped' : 'pending';
-      const by = st === 'skipped' ? rec?.by ?? 'lead' : null;
-      const stage = { state: st, ...(by ? { by } : {}), ...(st === 'skipped' && rec?.note ? { note: rec.note } : {}) };
-      state.set(role, st);
-      const n = { id: id(role), kind: 'stage', ticket, loop: { role, round: CARD_ROLES.has(role) ? cardRound : null }, stage,
-        label: st === 'pending' ? `${role}: pending` : `${role}: skipped by ${by}`, colour: modelColour(STAGE_MODEL[role], config), model: null, blocked: false };
-      nodes.push(role === 'final' ? withReviews(n) : n);
+      const stage = stageOf(role, laterRan);
+      state.set(role, stage.state);
+      nodes.push(placeholder(role, { role, round: CARD_ROLES.has(role) ? cardRound : null }, stage));
     }
   });
-  const stageOf = (role, later) => {
-    const rec = records.get(role); const st = rec || later || isClosed ? 'skipped' : 'pending';
-    const by = st === 'skipped' ? rec?.by ?? 'lead' : null;
-    return { state: st, ...(by ? { by } : {}), ...(st === 'skipped' && rec?.note ? { note: rec.note } : {}) };
-  };
-  const placeholder = (pid, loopOf, stage, role, word) => ({ id: pid, kind: 'stage', ticket, loop: loopOf, stage,
-    label: stage.state === 'pending' ? `${word}: pending` : `${word}: skipped by ${stage.by}`, colour: modelColour(STAGE_MODEL[role], config), model: null, blocked: false });
   // per-module test and run placeholders: skipped once a later step of the module (or a review or final) ran
   const postRun = of('review').length > 0 || of('final').length > 0;
   const modNodes = [];
   for (const m of mods) {
     const tGap = testGaps.includes(m), rGap = runGaps.includes(m);
-    if (tGap) modNodes.push(placeholder(`${id('test')}:${m}`, { role: 'test', round: null, module: m }, stageOf('test', !rGap || postRun), 'test', `test ${m}`));
-    if (rGap) modNodes.push(placeholder(`${id('run')}:${m}`, { role: 'run', round: null, module: m }, stageOf('run', postRun), 'run', `run ${m}`));
+    if (tGap) modNodes.push(placeholder('test', { role: 'test', round: null, module: m }, stageOf('test', !rGap || postRun)));
+    if (rGap) modNodes.push(placeholder('run', { role: 'run', round: null, module: m }, stageOf('run', postRun)));
   }
   nodes.push(...modNodes);
   // a rework with no final after it: the next round's final placeholder
@@ -231,20 +257,16 @@ export function chainStages(agents, edges = [], { ticket, closed = false, status
   let nextFinal = null;
   if (openRework) {
     const k = Number.isInteger(openRework.round) ? openRework.round : (newestFinal?.round ?? 0);
-    const st = isClosed ? 'skipped' : 'pending';
-    nextFinal = withReviews({ id: `${id('final')}:r${k + 1}`, kind: 'stage', ticket, loop: { role: 'final', round: k + 1 },
-      stage: { state: st, ...(st === 'skipped' ? { by: 'lead' } : {}) }, label: st === 'pending' ? 'final: pending' : 'final: skipped by lead',
-      colour: modelColour(STAGE_MODEL.final, config), model: null, blocked: false });
+    nextFinal = placeholder('final', { role: 'final', round: k + 1 }, stageOf('final', false, null));
     nodes.push(nextFinal);
   }
   // Done: lit by a recorded clear for the newest final (agent, not a later placeholder) or the ticket status done
   const loopClear = newestFinal && !nextFinal && loop.some((s) => s.from === 'final' && s.to === 'done' && s.verdict === 'clear'
     && s.round === newestFinal.round);
   const doneState = loopClear || status === 'done' ? 'done' : status === 'duplicate' ? 'skipped' : 'pending';
-  const doneId = `done:${ticket}`;
-  nodes.push({ id: doneId, kind: 'stage', ticket, loop: { role: 'done', round: null },
-    stage: { state: doneState, ...(doneState === 'skipped' ? { by: 'lead' } : {}) },
-    label: doneState === 'done' ? 'done: clear' : doneState === 'pending' ? 'done: pending' : 'done: skipped by lead', colour: null, model: null, blocked: false });
+  const doneNode = placeholder('done', { role: 'done', round: null }, { state: doneState, ...(doneState === 'skipped' ? { by: 'lead' } : {}) });
+  const doneId = doneNode.id;
+  nodes.push(doneNode);
   // edges between consecutive slots where either side is a placeholder
   const have = new Set(edges.map((e) => `${e.from}>${e.to}`)); const out = new Map();
   const add = (e) => { const k = `${e.from}>${e.to}`; if (!have.has(k)) out.set(k, e); };
@@ -295,7 +317,7 @@ export function chainStages(agents, edges = [], { ticket, closed = false, status
     const after = list.filter((a) => (a.started ?? 0) > (newestFinal?.started ?? -Infinity));
     const runs = after.filter((a) => a.role === 'run');
     const lastRuns = [...new Map(runs.map((a) => [a.module ?? '', a])).values()];
-    for (const a of (lastRuns.length ? lastRuns : after.filter((x) => x.role === 'rework'))) add({ from: a.id, to: nextFinal.id, loop: 'forward', stage: sid(nextFinal) });
+    for (const a of (lastRuns.length ? lastRuns : after.filter((x) => x.role === 'rework'))) add({ from: a.id, to: nextFinal.id, loop: kindOf(a.role, 'final'), stage: sid(nextFinal) });
   }
   // newest final (agent or placeholder) -> Done
   const finalId = nextFinal?.id ?? newestFinal?.id ?? id('final');
