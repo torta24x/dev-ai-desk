@@ -48,6 +48,10 @@ function setup({ config = { dual: { focused: 0.8 } }, storage = null, agents = A
   return { root, cards, card, body, find, asked, timers, filters, main, done: () => { cards.destroy(); root.remove(); } };
 }
 const settle = () => new Promise((r) => setTimeout(r, 10));
+// Δ 2026-12-06 (T-0099, F7): the Show chips (Active now, All) merged into the one Show select: 'recent' is the old Active now,
+// a time window ('2h') the old All in that window
+const choose = async (p, v) => { const sel = p.find('[data-window]')[0]; sel.value = v; await doc.fire(sel, 'change'); await settle(); };
+const headCount = (p) => p.find('.fagents')[0].querySelectorAll('.fcount')[0].textContent;
 
 test('the page becomes two cards, Board then Activity, the split from config.dual, the board parts inside the Board card', async () => {
   const p = setup(); await settle();
@@ -90,11 +94,12 @@ test('the Activity card holds one options bar, one summary row, the graph, the a
 test('agents list: Active now by default, the Show chips switch to All, with counts', async () => {
   const p = setup(); await p.cards.dual.focus('activity'); await settle();
   const rows = () => p.find('[data-agent-row]').map((r) => r.dataset.agentRow);
-  const chip = (v) => p.find('[data-show]').find((c) => c.dataset.show === v);
   assert.deepEqual(rows(), ['L1', 'H1']);
-  assert.equal(chip('active').getAttribute('aria-pressed'), 'true'); assert.match(chip('active').textContent, /Active now2/); assert.match(chip('all').textContent, /All3/);
-  await chip('all').click(); assert.deepEqual(rows(), ['L1', 'H1', 'H2']);
-  await chip('active').click(); assert.deepEqual(rows(), ['L1', 'H1']);
+  // Δ 2026-12-06 (T-0099, F7): was the Active now chip pressed with "Active now2" and "All3"; now Recent is selected and the
+  // Agents head carries the count (2 running, 3 in the window)
+  assert.equal(p.find('[data-window]')[0].value, 'recent'); assert.equal(headCount(p), '2');
+  await choose(p, '2h'); assert.deepEqual(rows(), ['L1', 'H1', 'H2']); assert.equal(headCount(p), '3');
+  await choose(p, 'recent'); assert.deepEqual(rows(), ['L1', 'H1']);
   p.done();
 });
 
@@ -106,18 +111,24 @@ test('agents list: each row says its machine, Mac or QServer, and machine chips 
   assert.deepEqual(rows(), ['L1', 'H1', 'mac-L9']);
   const tag = (id) => p.find('[data-agent-row]').find((r) => r.dataset.agentRow === id).querySelectorAll('.fmach')[0].textContent;
   assert.equal(tag('mac-L9'), 'Mac'); assert.equal(tag('L1'), 'QServer');
-  assert.match(chip('mac').textContent, /Mac1/); assert.match(chip('qserver').textContent, /QServer3/);
+  // Δ 2026-12-06 (T-0099, section 12): the chips sit in the bar and count what the view shows: running rows under Recent
+  // (QServer 2, was 3 = every row), every row under a time window (QServer 3, the old number, below)
+  assert.equal(p.find('.ftoolbar')[0].querySelectorAll('[data-agent-machine]').length, 3, 'the machine chips are in the bar');
+  assert.match(chip('mac').textContent, /Mac1/); assert.match(chip('qserver').textContent, /QServer2/);
   await chip('mac').click(); assert.deepEqual(rows(), ['mac-L9']);
   await chip('qserver').click(); assert.deepEqual(rows(), ['L1', 'H1']);
   await chip('all').click(); assert.deepEqual(rows(), ['L1', 'H1', 'mac-L9']);
+  await choose(p, '2h'); assert.match(chip('mac').textContent, /Mac1/); assert.match(chip('qserver').textContent, /QServer3/);
   p.done();
 });
 
 test('time window: a dropdown from the server list, default 2 h; a change refetches graph, agents and tasks for that window (owner 12-04)', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   const sel = p.find('[data-window]')[0];
-  assert.deepEqual(sel.querySelectorAll('option').map((o) => o.value), ['5m', '30m', '2h', '48h']);
-  assert.equal(sel.value, '2h');
+  // Δ 2026-12-06 (T-0099, F7; not in plan 17b, forced by DDI-T5): Recent is the first option and the default, then the server's
+  // list unchanged; the server's default window (2h) is still what the lists ask for below
+  assert.deepEqual(sel.querySelectorAll('option').map((o) => o.value), ['recent', '5m', '30m', '2h', '48h']);
+  assert.equal(sel.value, 'recent');
   assert.ok(p.asked.includes('/api/flow/agents?state=all&window=2h') && p.asked.includes('/api/flow/tasks?window=2h'), 'the lists follow the window the graph answered with');
   sel.value = '30m'; await doc.fire(sel, 'change'); await settle();
   assert.ok(p.asked.includes('/api/flow?window=30m') && p.asked.includes('/api/flow/agents?state=all&window=30m') && p.asked.includes('/api/flow/tasks?window=30m'));
@@ -138,16 +149,20 @@ test('the options bar (window, search, past toggle) is the first, sticky row of 
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   const act = p.find('.act')[0]; const bar = act.children[0];
   assert.match(bar.className, /\bftoolbar\b/);
-  for (const sel of ['[data-window]', '[data-search]', '[data-past-active]']) assert.equal(bar.querySelectorAll(sel).length, 1, sel);
+  for (const sel of ['[data-window]', '[data-search]']) assert.equal(bar.querySelectorAll(sel).length, 1, sel);
+  // Δ 2026-12-06 (T-0099, F9): "Show past as active" moved from the bar into the graph's legend panel
+  assert.equal(p.find('[data-legend-panel]')[0].querySelectorAll('[data-past-active]').length, 1, '[data-past-active] in the legend panel');
   assert.equal(p.find('.fstage')[0].style.getPropertyValue('--stage-h'), '', 'the stage height comes from the window size (CSS), not from the graph');
   p.done();
 });
 
 test('not running now looks inactive: ended nodes and rows are marked ended, and "Show past as active" (off by default) brings back the old look', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
-  const act = p.find('.act')[0]; const toggle = p.find('[data-past-active]')[0];
+  // Δ 2026-12-06 (T-0099, F9 and F7): the toggle is found in the legend panel (opened first); All is now the 2 h window
+  await p.find('[data-legend-toggle]')[0].click();
+  const act = p.find('.act')[0]; const toggle = p.find('[data-legend-panel]')[0].querySelectorAll('[data-past-active]')[0];
   assert.equal(toggle.checked, false); assert.ok(!act.classList.contains('pastlive'));
-  await p.find('[data-show]').find((c) => c.dataset.show === 'all').click(); // round 4: ended agents show only under All
+  await choose(p, '2h'); // round 4: ended agents show only under All
   assert.match(p.find('[data-node]').find((g) => g.dataset.node === 'H2').getAttribute('class'), /\bended\b/);
   assert.match(p.find('[data-agent-row]').find((r) => r.dataset.agentRow === 'H2').className, /\bended\b/);
   assert.doesNotMatch(p.find('[data-agent-row]').find((r) => r.dataset.agentRow === 'L1').className, /\bended\b/);
@@ -167,7 +182,7 @@ test('a window with nothing in it still shows the newest chain, marked as the ne
 
 test('graph search: debounced ?q=, matches highlighted and the rest dimmed, n of m, Enter jumps to the next, Esc clears', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
-  await p.find('[data-show]').find((c) => c.dataset.show === 'all').click(); // round 4: the ended H2 shows only under All
+  await choose(p, '2h'); // round 4: the ended H2 shows only under All; Δ 2026-12-06 (T-0099, F7): All is now the 2 h window
   const box = p.find('[data-search]')[0];
   box.value = 'bu'; await doc.fire(box, 'input'); box.value = 'build'; await doc.fire(box, 'input');
   await new Promise((r) => setTimeout(r, 350));
@@ -269,14 +284,17 @@ test('review: the legend follows the colours the server sends, and the narrow ca
   FLOW.legend = [{ colour: 'orange', models: ['sonnet'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }];
   await p.cards.dual.focus('activity'); await settle();
   assert.match(p.find('.flegend')[0].textContent, /^Sonnet.*Opus.*Other models.*Blocked$/);
+  // Δ 2026-12-06 (T-0099, owner: legend "in the graph area, not outside of it"): same text, inside the stage, not the bar
+  assert.ok(p.find('.flegend')[0].closest('.fstage'), 'the legend sits in the graph stage'); assert.equal(p.find('.ftoolbar')[0].querySelectorAll('.flegend').length, 0);
   delete FLOW.legend; p.done();
 });
 
 test('review: the agent chips count every agent on record, not only the rows sent', async () => {
   FLOW.summary.counts = { active: 2, ended: 500, all: 502 };
   const p = setup(); await p.cards.dual.focus('activity'); await settle();
-  const chip = (v) => p.find('[data-show]').find((c) => c.dataset.show === v); // round 4: the Show chips
-  assert.match(chip('active').textContent, /Active now2/); assert.match(chip('all').textContent, /All502/);
+  // Δ 2026-12-06 (T-0099, F7): the Show chips went; the same counts (2 running, 502 on record) are on the Agents head
+  assert.equal(headCount(p), '2');
+  await choose(p, '2h'); assert.equal(headCount(p), '502');
   delete FLOW.summary.counts; p.done();
 });
 
@@ -296,12 +314,15 @@ test('DDR4-T1 the wheel in the graph stops at the graph edge: 40 notches down or
   p.done();
 });
 
-test('DDR4-T2 the time window and the update clock sit in one section at the right end of the first toolbar line', async () => {
+test('DDR4-T2 the update clock sits in the last section at the right end of the first toolbar line; the window is in the first, Show', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   const line = p.find('.ftline')[0]; assert.ok(line, 'the toolbar has lines');
   const last = line.children[line.children.length - 1];
   assert.equal(last.dataset.section, 'time');
-  assert.equal(last.querySelectorAll('[data-window]').length, 1); assert.equal(last.querySelectorAll('.fupd').length, 1);
+  // Δ 2026-12-06 (T-0099, owner: the window "to the left side next to the show and find"): the time section keeps the clock
+  // only; the window select moved to the first section, Show
+  assert.equal(last.querySelectorAll('[data-window]').length, 0); assert.equal(last.querySelectorAll('.fupd').length, 1);
+  assert.equal(line.children[0].dataset.section, 'show'); assert.equal(line.children[0].querySelectorAll('[data-window]').length, 1);
   p.done();
 });
 
@@ -309,7 +330,12 @@ test('DDR4-T3 one options bar holds every tab, filter, the timer, the summary an
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   const act = p.find('.act')[0]; const bar = act.children[0];
   assert.match(bar.className, /\bftoolbar\b/);
-  for (const sel of ['[data-show]', '[data-search]', '[data-past-active]', '[data-window]', '.fwin', '.flegend', '.fcrumbs', '.fupd']) assert.ok(bar.querySelectorAll(sel).length >= 1, sel);
+  // Δ 2026-12-06 (T-0099, sections 13, 14, F7, F9): [data-show] went (one select), the machine chips joined the bar, the legend
+  // and "Show past as active" moved into the graph stage's legend panel
+  for (const sel of ['[data-window]', '[data-agent-machine]', '[data-search]', '.fwin', '.fcrumbs', '.fupd']) assert.ok(bar.querySelectorAll(sel).length >= 1, sel);
+  const legendPanel = p.find('.fstage')[0].querySelectorAll('[data-legend-panel]')[0]; assert.ok(legendPanel, 'legend panel in the stage');
+  for (const sel of ['.flegend', '[data-past-active]']) { assert.equal(bar.querySelectorAll(sel).length, 0, `${sel} not in the bar`); assert.equal(legendPanel.querySelectorAll(sel).length, 1, `${sel} in the legend panel`); }
+  assert.equal(p.find('[data-show]').length, 0, 'no [data-show] anywhere');
   const secs = bar.querySelectorAll('.ftsec'); assert.ok(secs.length >= 4);
   for (const s of secs) assert.ok(s.querySelectorAll('.ftlabel')[0]?.textContent.trim(), `section ${s.dataset.section} has a label`);
   assert.deepEqual([...act.children].slice(1).map((c) => c.className.split(' ')[0]), ['err', 'fstage', 'fgrid2', 'fpanel']);
@@ -321,12 +347,13 @@ test('DDR4-T4 default view is Active now: only running agents in the graph and t
   const nodes = () => p.find('[data-node]').map((g) => g.dataset.node);
   const sections = () => p.find('[data-agent-section]').map((s) => s.dataset.agentSection);
   const rows = () => p.find('[data-agent-row]').map((r) => r.dataset.agentRow);
-  const show = (v) => p.find('[data-show]').find((b) => b.dataset.show === v);
-  assert.equal(show('active').getAttribute('aria-pressed'), 'true');
+  // Δ 2026-12-06 (T-0099, F7): Active now is Recent in the Show select; Show all is the 2 h window
+  const sel = () => p.find('[data-window]')[0];
+  assert.equal(sel().value, 'recent');
   assert.ok(!nodes().includes('H2'), 'the ended helper is hidden'); assert.ok(nodes().includes('L1') && nodes().includes('H1'));
   assert.deepEqual(sections(), ['active']); assert.deepEqual(rows(), ['L1', 'H1']);
-  await show('all').click(); await settle();
-  assert.equal(show('all').getAttribute('aria-pressed'), 'true');
+  await choose(p, '2h');
+  assert.equal(sel().value, '2h');
   assert.ok(nodes().includes('H2'));
   assert.deepEqual(sections(), ['active', 'done']); assert.deepEqual(rows(), ['L1', 'H1', 'H2']);
   const done = p.find('[data-agent-section]').find((s) => s.dataset.agentSection === 'done');

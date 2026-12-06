@@ -24,7 +24,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const dot = (colour, extra = '') => h('span', { className: `mdot ${F.colourClass(colour)} ${extra}`.trim(), attrs: { 'aria-hidden': 'true' } });
 
   const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '',
-    window: null, q: '', matchQ: '', matchIdx: 0, show: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
+    window: null, recent: true, q: '', matchQ: '', matchIdx: 0, agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
   // ---- the card's parts, built once and refilled on each update ----
   const upd = h('span', { className: 'fupd' });
@@ -48,13 +48,28 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom out', title: 'Zoom out' }, on: { click: () => zoomBy(0.8) } }, h('span', { className: 'iminus', attrs: { 'aria-hidden': 'true' } })),
     h('button', { className: 'zbtn zfit', text: 'Fit', attrs: { type: 'button', 'aria-label': 'Fit the whole graph' }, on: { click: () => { S.crumbs = []; S.touched = false; fit(); drawCrumbs(); } } }));
   const empty = h('div', { className: 'fempty', text: 'No agent ran in the last hour.' }); empty.hidden = true;
-  const stage = h('div', { className: 'fstage' }, svg, zoom, empty);
+  // Δ 2026-12-06 (T-0099, owner: "If we want to show it, it should be in the graph section, graph area, not outside of it"): the
+  // legend and "Show past as active" (a colour option, F9) fold into a panel opened from a button at the stage's bottom left.
+  // Closed on open; Esc and a click outside close it through the board's one overlay rule (Esc closes it before what is under it).
+  // "Show past as active" (owner 12-04): off, anything not running now is grey; on, the old colours come back
+  const pastToggle = h('input', { attrs: { type: 'checkbox' }, data: { pastActive: '' }, on: { change: () => rootEl.classList.toggle('pastlive', Boolean(pastToggle.checked)) } });
+  pastToggle.checked = false;
+  const legendPanel = h('div', { className: 'flegpanel', data: { legendPanel: '' }, attrs: { id: 'flegpanel', role: 'group', 'aria-label': 'Legend' } },
+    legend, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' })));
+  const setLegend = (open) => { legendPanel.hidden = !open; legendBtn.setAttribute('aria-expanded', String(open)); };
+  const legendBtn = h('button', { className: 'flegbtn', text: 'Legend', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'flegpanel' }, data: { legendToggle: '' },
+    on: { click: () => {
+      if (!legendPanel.hidden) { if (overlay?.isOpen(legendPanel)) overlay.close(legendPanel); else setLegend(false); return; }
+      setLegend(true); overlay?.open(legendPanel, { close: () => setLegend(false), anchor: legendBtn });
+    } } });
+  legendPanel.hidden = true;
+  const stage = h('div', { className: 'fstage' }, svg, zoom, empty, legendBtn, legendPanel);
 
   const machineChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents on which machine' } });
   const agentRows = h('div', { className: 'frows' });
   const agentCount = h('span', { className: 'fcount' });
   const agentsBox = h('section', { className: 'fpanel fagents' },
-    h('div', { className: 'fphead' }, h('h2', {}, 'Agents ', agentCount), machineChips),
+    h('div', { className: 'fphead' }, h('h2', {}, 'Agents ', agentCount)),
     h('div', { className: 'frow fhdr', attrs: { 'aria-hidden': 'true' } }, h('span'), h('span', { text: 'Agent and what it is doing' }), h('span', { text: 'Model' }), h('span', { text: 'State' }), h('span', { text: 'Memory' })),
     agentRows);
   const ticketChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Done tasks by ticket' } });
@@ -73,7 +88,12 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const err = h('div', { className: 'err', attrs: { role: 'status' } });
   // ---- time window, window summary and graph search (owner 12-04) ----
   // The window list comes from the server (/api/flow windows); a native select closes on Esc and outside click.
-  const windowSel = h('select', { className: 'fwinsel', attrs: { 'aria-label': 'Time window' }, data: { window: '' }, on: { change: () => { S.window = windowSel.value; refresh(); } } });
+  // Δ 2026-12-06 (T-0099, owner: "With an option of just keeping recent, where it only shows recent data which is active right
+  // now"): Recent is the first option and the default; it is the old "Active now" (the server's default window, running agents
+  // and their chains), a time window is the old "All" in that window (F7: one control, the Show chips went).
+  const RECENT = 'recent';
+  const windowSel = h('select', { className: 'fwinsel', attrs: { 'aria-label': 'What to show: recent, or a time window' }, data: { window: '' },
+    on: { change: () => { S.recent = windowSel.value === RECENT; if (!S.recent) S.window = windowSel.value; refresh(); } } });
   const searchN = h('span', { className: 'fsearchn', attrs: { 'aria-live': 'polite' } });
   let typing = null;
   const searchBox = h('input', { className: 'fsearch', attrs: { type: 'search', placeholder: 'Search the graph', 'aria-label': 'Search the graph: name, task, ask, branch, ticket, model, machine' }, data: { search: '' },
@@ -83,21 +103,18 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
         else if (ev.key === 'Escape') { ev.stopPropagation?.(); clearTimeout(typing); searchBox.value = ''; if (S.q) { S.q = ''; refresh(); } }
       } } });
   const winStrip = h('div', { className: 'fwin', attrs: { 'aria-label': 'What happened in this window' } });
-  // "Show past as active" (owner 12-04): off, anything not running now is grey; on, the old colours come back
-  const pastToggle = h('input', { attrs: { type: 'checkbox' }, data: { pastActive: '' }, on: { change: () => rootEl.classList.toggle('pastlive', Boolean(pastToggle.checked)) } });
-  pastToggle.checked = false;
-  // "Active now" or "All" (owner 12-04: the default is the running agents; the rest shows only when asked)
-  const showChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Which agents to show' } });
-  // Δ 2026-12-04 (Dev Desk round 4): one options bar, sticky, in labelled sections. Line 1: Show, Find, Colours, then the
-  // Window section (time window and update clock) pushed to the right end; round 3 (d57a3b0) moved the summary out of the
-  // first row, which left the window picker as the first item of a space-between row, on the left. Line 2: Summary, Graph (where you are).
+  // Δ 2026-12-04 (Dev Desk round 4): one options bar, sticky, in labelled sections. Line 2: Summary, Graph (where you are).
+  // Δ 2026-12-06 (T-0099, owner: "the whole window of 2 hours should be to the left side next to the show and find button"):
+  // line 1 is Show (the one select), Machine (the QServer and Mac numbers, back in sight), Find, then the clock at the right end;
+  // the Colours section left the bar for the graph's Legend panel.
   const sec = (key, label, ...kids) => h('div', { className: `ftsec fts-${key}`, data: { section: key } }, h('span', { className: 'ftlabel', text: label }), ...kids);
+  const machineSec = sec('machines', 'Machine', machineChips);
   const toolbar = h('div', { className: 'ftoolbar' },
     h('div', { className: 'ftline' },
-      sec('show', 'Show', showChips, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))),
+      sec('show', 'Show', windowSel),
+      machineSec,
       sec('find', 'Find', searchBox, searchN),
-      sec('colours', 'Colours', legend),
-      sec('time', 'Window', windowSel, upd)),
+      sec('time', 'Refresh', upd)),
     h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip), sec('graph', 'Graph', crumbs)));
   const rootEl = h('div', { className: 'act' }, toolbar, err, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
@@ -181,8 +198,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   }
   function drawWindow() {
     const ws = S.flow.windows ?? [];
-    windowSel.replaceChildren(...ws.map((w) => h('option', { value: w.key, text: w.label })));
-    windowSel.value = S.window ?? S.flow.window ?? '';
+    windowSel.replaceChildren(h('option', { value: RECENT, text: 'Recent (running now)' }), ...ws.map((w) => h('option', { value: w.key, text: w.label })));
+    windowSel.value = S.recent ? RECENT : S.window ?? S.flow.window ?? '';
     const s = S.flow.windowSummary;
     if (!s) { winStrip.replaceChildren(); return; }
     // the one summary row: what the window holds, then the newest chain when the window is quiet, then the failures
@@ -196,21 +213,23 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
 
   // ---- drawing ----
   function redraw() {
-    S.layout = F.layoutFlow(S.show === 'active' ? F.activeOnly(S.flow) : S.flow);
+    S.layout = F.layoutFlow(F.machineOnly(S.recent ? F.activeOnly(S.flow) : S.flow, S.agents, S.agentMachine));
     F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: matches() ? new Set(matches()) : null });
     empty.hidden = S.layout.nodes.length > 0;
-    empty.textContent = S.show === 'active' ? 'No agent is running now.' : 'No agent ran in this window.';
+    empty.textContent = S.recent ? 'No agent is running now.' : 'No agent ran in this window.';
     if (!S.touched) fit(); else setView(view());
   }
   const chip = (label, count, on, dataKey, value, click, colour = null) => h('button', { className: 'chip' + (on ? ' on' : ''), attrs: { type: 'button', 'aria-pressed': String(on) },
     data: { [dataKey]: value }, on: { click } }, colour ? dot(colour) : '', h('span', { text: label }), h('span', { className: 'n', text: String(count) }));
   function drawAgents() {
     const total = S.flow.summary?.counts; // every agent on record; the list itself is the newest few hundred
-    const label = { active: 'Active now', all: 'All' };
-    showChips.replaceChildren(...F.agentChips(S.agents).filter((c) => label[c.value]).map((c) => chip(label[c.value], total?.[c.value] ?? c.count, S.show === c.value, 'show', c.value, () => { S.show = c.value; redraw(); drawAgents(); })));
-    machineChips.replaceChildren(...(F.machineChips(S.agents).length > 2 ? F.machineChips(S.agents).map((c) => chip(c.label, c.count, S.agentMachine === c.value, 'agentMachine', c.value ?? 'all', () => { S.agentMachine = c.value; drawAgents(); })) : []));
-    const list = F.filterAgents(S.agents, S.show === 'active' ? 'active' : 'all', S.agentMachine).slice(0, 300);
-    agentCount.textContent = String(list.length);
+    // Δ 2026-12-06 (T-0099): the machine chips sit in the bar and filter the graph and the list together (F12)
+    const mchips = F.machineBar(S.agents, { recent: S.recent });
+    machineChips.replaceChildren(...mchips.map((c) => chip(c.label, c.count, S.agentMachine === c.value, 'agentMachine', c.value ?? 'all', () => { S.agentMachine = c.value; redraw(); drawAgents(); })));
+    machineSec.hidden = !mchips.length;
+    const list = F.filterAgents(S.agents, S.recent ? 'active' : 'all', S.agentMachine).slice(0, 300);
+    // the head counts every agent on record (the Show chips did that before T-0099); a machine filter counts its rows
+    agentCount.textContent = String(S.agentMachine == null ? total?.[S.recent ? 'active' : 'all'] ?? list.length : list.length);
     // sections by state (owner 12-04): Active first, then Done; Done only under "All"
     const groups = [['active', 'Active', list.filter((a) => a.state === 'active')], ['done', 'Done', list.filter((a) => a.state !== 'active')]].filter(([, , rows]) => rows.length);
     const row = (a) => h('button', { className: 'frow' + (a.state === 'active' ? '' : ' ended') + (a.blocked ? ' blocked' : ''), attrs: { type: 'button' }, data: { agentRow: a.id },
@@ -222,7 +241,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       h('span', { className: 'fmono', text: a.kind === 'helper' ? 'in session' : F.fmtMem(a.memKb) }));
     agentRows.replaceChildren(...(groups.length ? groups.map(([key, title, rows]) => h('div', { className: 'fsecrows', data: { agentSection: key } },
       h('div', { className: 'fsechead', text: `${title} ${rows.length}` }), ...rows.map(row)))
-      : [h('div', { className: 'fnone', text: S.show === 'active' ? 'No agent is running now.' : 'No agents here.' })]));
+      : [h('div', { className: 'fnone', text: S.recent ? 'No agent is running now.' : 'No agents here.' })]));
   }
   function drawTasks() {
     const c = F.taskChips(S.tasks);
@@ -310,12 +329,14 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     if (inflight) { again = true; return inflight; }
     inflight = (async () => {
       try {
-        const qs = new URLSearchParams(); if (S.window) qs.set('window', S.window); if (S.q) qs.set('q', S.q);
+        const qs = new URLSearchParams(); if (!S.recent && S.window) qs.set('window', S.window); if (S.q) qs.set('q', S.q);
         const usageP = api('/api/flow/usage');
         const flow = await api(`/api/flow${qs.size ? '?' + qs : ''}`);
         const w = flow.window ? `window=${encodeURIComponent(flow.window)}` : '';
         const [agents, tasks, usage] = await Promise.all([api(`/api/flow/agents?state=all${w ? '&' + w : ''}`), api(`/api/flow/tasks${w ? '?' + w : ''}`), usageP]);
+        // the answers are kept as given, never changed: a 304 hands back the same kept object (condget.js, T-0099)
         Object.assign(S, { flow, agents, tasks, usage, at: now(), error: '' }); S.window ??= flow.window ?? null; err.textContent = '';
+        if (S.agentMachine != null && !F.machineBar(agents).some((c) => c.value === S.agentMachine)) S.agentMachine = null; // its machine left the window
         if (S.q !== S.matchQ) { S.matchQ = S.q; S.matchIdx = 0; S.focus = S.q && flow.matches?.length ? flow.matches[0] : null; }
         else if (S.matchIdx >= (flow.matches?.length ?? 0)) S.matchIdx = 0;
       } catch (e) { err.textContent = `Activity not updated: ${e.message}`; } // the last view stays on screen
@@ -343,6 +364,6 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus' }, fallback: 'm-other' }));
     },
     refresh,
-    destroy() { cancel(); clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); },
+    destroy() { cancel(); clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); overlay?.forget(legendPanel); },
   };
 }

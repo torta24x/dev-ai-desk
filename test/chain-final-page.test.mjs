@@ -304,6 +304,10 @@ test('DDN-T14 legend: Rework, Final clear and Done follow "Skipped step", each w
   try {
     await cards.dual.focus('activity'); await new Promise((r) => setTimeout(r, 20));
     const legend = root.querySelectorAll('.flegend')[0]; assert.ok(legend, 'legend drawn');
+    // Δ 2026-12-06 (T-0099, section 13): the legend moved into the graph stage, in a panel folded until its Legend button is clicked
+    assert.ok(legend.closest('.fstage'), 'the legend is inside the graph stage');
+    const panel = legend.closest('[data-legend-panel]'); assert.equal(panel.hidden, true, 'folded on open');
+    await root.querySelectorAll('[data-legend-toggle]')[0].click(); assert.equal(panel.hidden, false, 'the Legend button opens it');
     const items = [...legend.children]; const words = items.map((x) => x.textContent);
     const i = words.indexOf('Skipped step'); assert.ok(i >= 0, `Skipped step in ${words}`);
     assert.deepEqual(words.slice(i + 1, i + 4), ['Rework: back to Opus', 'Final clear', 'Done'], `legend order (${words})`);

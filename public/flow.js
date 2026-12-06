@@ -36,6 +36,14 @@ export function machineChips(agents) {
   return [{ value: null, label: 'All', count: agents.length },
     ...[...n].sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b)).map(([value, count]) => ({ value, label: machineLabel(value), count }))];
 }
+// Δ 2026-12-06 (T-0099, owner: "dev desk has an option to have the numbers for queue server and Mac agents? I don't see that
+// now"): the bar's machine chips. One per machine with a row in the window, All only with two or more; the number is the
+// running rows under Recent, every row under a time window.
+export function machineBar(agents, { recent = false } = {}) {
+  const counted = machineChips(recent ? agents.filter((a) => a.state === 'active') : agents);
+  const per = machineChips(agents).slice(1).map((c) => ({ ...c, count: counted.find((x) => x.value === c.value)?.count ?? 0 }));
+  return per.length < 2 ? per : [{ value: null, label: 'All', count: per.reduce((s, c) => s + c.count, 0) }, ...per];
+}
 export function agentChips(agents) {
   const n = (s) => filterAgents(agents, s).length;
   return [['active', 'Active'], ['ended', 'Ended'], ['all', 'All']].map(([value, label]) => ({ value, label, count: n(value) }));
@@ -362,6 +370,27 @@ export function activeOnly(graph) {
       const other = e.from === id ? e.to : e.to === id ? e.from : null; const n = other && byId.get(other);
       if (n && !AGENT.has(n.kind) && !keep.has(n.id)) { keep.add(n.id); todo.push(n.id); }
     }
+  }
+  return { ...graph, nodes: graph.nodes.filter((n) => keep.has(n.id)), edges: graph.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
+}
+// Δ 2026-12-06 (T-0099): one machine's agent cards and the rest of their chains (nodes carry no machine, so the agents rows
+// say it; a card with no row is from this machine, QServer). A chain is the cards joined by edges; a chain with no agent of
+// that machine goes whole. machine null: the graph as given. Never changes the graph it is given.
+export function machineOnly(graph, agents, machine) {
+  if (machine == null) return graph;
+  const rowOf = new Map(agents.map((a) => [a.id, a]));
+  const isAgent = (n) => AGENT.has(n.kind);
+  const mine = (n) => machineOf(rowOf.get(n.agentId ?? n.id) ?? {}) === machine;
+  const byId = new Map(graph.nodes.map((n) => [n.id, n])); const links = new Map(graph.nodes.map((n) => [n.id, []]));
+  for (const e of graph.edges) { links.get(e.from)?.push(e.to); links.get(e.to)?.push(e.from); }
+  const keep = new Set(); const seen = new Set();
+  for (const start of graph.nodes) {
+    if (seen.has(start.id)) continue;
+    const part = []; const todo = [start.id]; seen.add(start.id);
+    while (todo.length) { const id = todo.pop(); part.push(id); for (const k of links.get(id) ?? []) if (!seen.has(k)) { seen.add(k); todo.push(k); } }
+    const cards = part.map((id) => byId.get(id));
+    if (!cards.some((n) => isAgent(n) && mine(n))) continue;
+    for (const n of cards) if (!isAgent(n) || mine(n)) keep.add(n.id);
   }
   return { ...graph, nodes: graph.nodes.filter((n) => keep.has(n.id)), edges: graph.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
 }
