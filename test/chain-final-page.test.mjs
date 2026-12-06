@@ -1,4 +1,4 @@
-// DDN-T13 DDN-T14 DDN-T15 [sev:high] Dev Desk T-0097: testing per module, the final consolidator, the rework loop and Done, drawn.
+// DDN-T13 DDN-T14 DDN-T15 DDN-T16 DDN-T17 [sev:high] Dev Desk T-0097: testing per module, the final consolidator, the rework loop and Done, drawn.
 // Owner words (2026-12-05, verbatim): "So in the dev desk graph, I think the testing graphs are missing. I'm not sure, are we
 // doing testing? So we need to use /tdd as the testing process. Or skill, for each activity or each code developed by any
 // module, need to be reviewed and tested using this. And then goes back and forth until it is done. And I think there should
@@ -17,6 +17,9 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeDocument } from './fake-dom.mjs';
 import * as F from '../public/flow.js';
+import { DatabaseSync } from 'node:sqlite';
+import * as K from '../src/collector.mjs';
+import { flowRoute } from '../src/flowapi.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => readFileSync(join(ROOT, f), 'utf8');
@@ -352,4 +355,144 @@ test('DDN-T15 Active now: one running rework keeps the final placeholder, Done a
   assert.equal(L.bands.length, 1, 'one band');
   for (const id of KEEP) { const n = at(L, id); assert.ok(Number.isFinite(n.x) && Number.isFinite(n.y), `${id} placed after Active now`); }
   assert.ok(at(L, 'rv').x < at(L, 'f1').x && at(L, 'f1').x < at(L, `done:${T}`).x && at(L, `done:${T}`).x < at(L, `next:${T}`).x, 'review, final, Done, next left to right after Active now');
+});
+
+// ---- DDN-T16 DDN-T17 (plan section 15, r4: the 1920 shot B-right showed the rework arrow and a ready edge behind cards) ----
+// DDN-T16 guard pin: the state B payload built by the worktree's own buildFlow (seeded as shots.mjs seeds it) pairs build Wk
+// with test Wk only, and the check to test Wk 'ready' edges are true data. DDN-T17: layoutFlow routes every edge around
+// the cards that are not its own ends; the rework arrow ends on the rework card's right edge with its label on open ground.
+
+const SB_NOW = Date.parse('2026-12-05T12:00:00Z'); const SB_MIN = 60_000;
+const SB_MODEL = { plan: 'claude-fable-5-2', check: 'claude-fable-5-2', build: 'claude-opus-5-5', test: 'claude-opus-5-5', run: 'claude-sonnet-5-5', review: 'claude-opus-5-5', final: 'claude-opus-5-5', rework: 'claude-opus-5-5' };
+const SB_AGENTS = [['zz97-plan1', `plan ${T} r1: ZZ probe plan the final loop`], ['zz97-check1', `check ${T} r1: ZZ probe check the prompt`],
+  ['zz97-bW1', `build ${T}: W1 ZZ probe chain rules`], ['zz97-bW2', `build ${T}: W2 ZZ probe graph page`], ['zz97-tW1', `test ${T}: W1 ZZ probe server tests`],
+  ['zz97-r1W1', `run ${T} r1: W1 ZZ probe server suite`], ['zz97-tW2', `test ${T}: W2 ZZ probe page tests`], ['zz97-r1W2', `run ${T} r1: W2 ZZ probe page suite`],
+  ['zz97-rv', `review ${T}: ZZ probe security and permissions`], ['zz97-f1', `final ${T} r1: ZZ probe consolidate`], ['zz97-rw1', `rework ${T} r1: W2 ZZ probe empty list case`],
+  ['zz97-r2W2', `run ${T} r2: W2 ZZ probe page suite again`], ['zz97-f2', `final ${T} r2: ZZ probe consolidate again`]];
+// shots.mjs state b-rework: same agents, same order, a minute apart, final r2 running, promptLoop ready then rework
+function builtStateB() {
+  const db = new DatabaseSync(':memory:'); K.listAgents(db);
+  const ins = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, description, ticket, model, state, prompt, files, tokens, by_model, context, started, last, seen_at, machine)
+    VALUES (?,?,?,?,?,?,?,?,?,?,'[]','{}','{}',0,?,?,?,?)`);
+  const start = SB_NOW - 50 * SB_MIN;
+  ins.run('zz97-lead', 'S9001', 'S9001', 'lead', 'ZZ probe lead T-9001', 'ZZ probe lead T-9001', T, 'claude-opus-5-5', 'active', null, start, SB_NOW, SB_NOW, null);
+  SB_AGENTS.forEach(([id, desc], i) => {
+    const role = desc.split(' ')[0]; const active = id === 'zz97-f2'; const s = start + (i + 1) * 2 * SB_MIN;
+    ins.run(id, 'S9001', 'zz97-lead', 'helper', desc, desc, T, SB_MODEL[role], active ? 'active' : 'ended', null, s, active ? SB_NOW : s + SB_MIN, SB_NOW, null);
+  });
+  const cfg = JSON.parse(read('config.example.json'));
+  const config = { flow: { ...(cfg.flow ?? {}), moduleSince: '2026-12-05T09:00:00Z' } };
+  const ticket = { key: T, agent: 'manager', branch: null, name: 'ZZ probe T-0097 final loop', ownerWords: 'ZZ probe T-0097 final loop', status: 'building', blocker: false,
+    promptLoop: [{ round: 1, from: 'check', to: 'build', verdict: 'ready', confidence: 88 }, { round: 1, from: 'final', to: 'rework', verdict: 'rework', note: 'W2 misses the empty-list case' }],
+    createdAt: '2026-12-05T10:00:00Z', chainSkips: null };
+  const p = flowRoute({ db, config, now: () => SB_NOW, tickets: () => [ticket] }, '/api/flow', new URLSearchParams('window=24h'));
+  return { nodes: p.nodes, edges: p.edges };
+}
+
+test('DDN-T16 guard: state B from buildFlow has both check to test Wk ready edges, build Wk to test Wk only, and test W2 is entered only by check (ready) and build W2', () => {
+  const g = builtStateB(); const has = (f, t) => g.edges.find((e) => e.from === f && e.to === t);
+  for (const k of ['W1', 'W2']) {
+    const r = has('zz97-check1', `zz97-t${k}`); assert.ok(r, `check to test ${k} edge present`); assert.equal(r.loop, 'ready', `check to test ${k} is a ready edge`);
+    assert.ok(has(`zz97-b${k}`, `zz97-t${k}`), `build ${k} to test ${k} present`);
+  }
+  const role = (id) => g.nodes.find((n) => n.id === id)?.loop;
+  const cross = g.edges.filter((e) => role(e.from)?.role === 'build' && role(e.to)?.role === 'test' && role(e.from).module !== role(e.to).module);
+  assert.deepEqual(cross.map((e) => `${e.from}>${e.to}`), [], 'no build Wi to test Wj edge with i not j');
+  assert.deepEqual(g.edges.filter((e) => e.to === 'zz97-tW2').map((e) => `${e.from}>${e.to} ${e.loop ?? ''}`).sort(), ['zz97-bW2>zz97-tW2 forward', 'zz97-check1>zz97-tW2 ready'],
+    'the edges into test W2 are exactly check (ready) and build W2');
+});
+
+// points along an SVG path (M L H V C S Q T A Z, absolute and relative; an arc is taken as its chord), n of them evenly spaced by length
+function pathPoints(d, n = 40) {
+  const tok = String(d).match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) ?? []; const poly = []; let i = 0, cmd = null, x = 0, y = 0, sx = 0, sy = 0, cx = 0, cy = 0;
+  const num = () => Number(tok[i++]); const push = (px, py) => poly.push([px, py]);
+  const curve = (f) => { for (let s = 1; s <= 24; s++) push(...f(s / 24)); };
+  while (i < tok.length) {
+    if (/[a-zA-Z]/.test(tok[i])) cmd = tok[i++];
+    const rel = cmd === cmd.toLowerCase(); const ox = rel ? x : 0, oy = rel ? y : 0; const C = cmd.toUpperCase();
+    if (C === 'Z') { push(sx, sy); x = sx; y = sy; continue; }
+    if (C === 'M') { x = ox + num(); y = oy + num(); sx = x; sy = y; push(x, y); cmd = rel ? 'l' : 'L'; cx = x; cy = y; continue; }
+    if (C === 'L') { x = ox + num(); y = oy + num(); push(x, y); cx = x; cy = y; continue; }
+    if (C === 'H') { x = ox + num(); push(x, y); cx = x; cy = y; continue; }
+    if (C === 'V') { y = oy + num(); push(x, y); cx = x; cy = y; continue; }
+    if (C === 'C' || C === 'S') {
+      const [x0, y0] = [x, y]; let x1, y1; if (C === 'C') { x1 = ox + num(); y1 = oy + num(); } else { x1 = 2 * x - cx; y1 = 2 * y - cy; }
+      const x2 = ox + num(), y2 = oy + num(), x3 = ox + num(), y3 = oy + num();
+      curve((t) => { const u = 1 - t; return [u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3]; });
+      x = x3; y = y3; cx = x2; cy = y2; continue;
+    }
+    if (C === 'Q' || C === 'T') {
+      const [x0, y0] = [x, y]; let x1, y1; if (C === 'Q') { x1 = ox + num(); y1 = oy + num(); } else { x1 = 2 * x - cx; y1 = 2 * y - cy; }
+      const x2 = ox + num(), y2 = oy + num();
+      curve((t) => { const u = 1 - t; return [u * u * x0 + 2 * u * t * x1 + t * t * x2, u * u * y0 + 2 * u * t * y1 + t * t * y2]; });
+      x = x2; y = y2; cx = x1; cy = y1; continue;
+    }
+    if (C === 'A') { num(); num(); num(); num(); num(); x = ox + num(); y = oy + num(); push(x, y); cx = x; cy = y; continue; }
+    throw new Error(`path command ${cmd} in ${d}`);
+  }
+  const len = [0]; for (let k = 1; k < poly.length; k++) len.push(len[k - 1] + Math.hypot(poly[k][0] - poly[k - 1][0], poly[k][1] - poly[k - 1][1]));
+  const total = len.at(-1); const out = [];
+  for (let s = 0; s < n; s++) {
+    const want = (total * s) / (n - 1); let k = 1; while (k < poly.length - 1 && len[k] < want) k++;
+    const seg = len[k] - len[k - 1] || 1; const f = Math.min(1, Math.max(0, (want - len[k - 1]) / seg));
+    out.push([poly[k - 1][0] + (poly[k][0] - poly[k - 1][0]) * f, poly[k - 1][1] + (poly[k][1] - poly[k - 1][1]) * f]);
+  }
+  return poly.length === 1 ? [poly[0]] : out;
+}
+const inBox = ([px, py], c) => px > c.x && px < c.x + c.w && py > c.y && py < c.y + c.h;
+// two rework cards of one round: final r1 sends W1 and W2 back
+function twoRework() {
+  const g = stateB();
+  g.nodes.push(ag('rw1a', 'rework', 1, 'W1'), ag('r2W1', 'run', 2, 'W1'));
+  g.edges.push(E('f1', 'rw1a', 'back', 'rework', { note: 'W1 misses the null case' }), E('rw1a', 'r2W1', 'forward'), E('r2W1', 'f2', 'forward', 'green'));
+  return g;
+}
+const roleOf = (L, id) => L.nodes.find((n) => n.id === id)?.loop?.role;
+
+test('DDN-T17 part 1: every final to rework arrow leaves the final bottom centre, ends on the rework card right edge at mid height, its rework label on open ground inside the graph', () => {
+  assert.equal(typeof F.layoutFlow, 'function');
+  for (const [name, g, want] of [['state B', stateB(), 1], ['two-rework', twoRework(), 2]]) {
+    const L = F.layoutFlow(g);
+    const rw = L.edges.filter((e) => roleOf(L, e.from) === 'final' && roleOf(L, e.to) === 'rework');
+    assert.equal(rw.length, want, `${name}: ${want} final to rework edge(s)`);
+    for (const e of rw) {
+      const f = at(L, e.from), r = at(L, e.to); const pts = pathPoints(e.d, 40); const [s, z] = [pts[0], pts.at(-1)];
+      assert.ok(Math.abs(s[0] - (f.x + f.w / 2)) <= 1 && Math.abs(s[1] - (f.y + f.h)) <= 1, `${name} ${e.from}>${e.to} starts at the final bottom centre (${s}) want (${f.x + f.w / 2}, ${f.y + f.h})`);
+      assert.ok(Math.abs(z[0] - (r.x + r.w)) <= 8 && Math.abs(z[1] - (r.y + r.h / 2)) <= 1, `${name} ${e.from}>${e.to} ends on the rework right edge (${z}) want (${r.x + r.w}, ${r.y + r.h / 2})`);
+      assert.equal(e.label, 'rework', `${name} ${e.from}>${e.to} label`);
+      const half = (e.label.length * 7) / 2; const lx0 = e.anchor === 'start' ? e.lx : e.anchor === 'end' ? e.lx - 2 * half : e.lx - half;
+      const box = { x: lx0, y: e.ly - 12, w: 2 * half, h: 16 };
+      const under = L.nodes.filter((c) => overlap(box, c)).map((c) => c.id);
+      assert.deepEqual(under, [], `${name} ${e.from}>${e.to} label box (${box.x}, ${box.y}, ${box.w} x ${box.h}) overlaps no card`);
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= L.width && box.y + box.h <= L.height, `${name} label box inside the graph ${L.width} x ${L.height}`);
+    }
+  }
+});
+
+test('DDN-T17 part 2: no edge passes inside a card that is not its own end; check to test ready edges end on the test card left edge; two skip-column ready edges stay 6 px apart across BUILD', () => {
+  assert.equal(typeof F.layoutFlow, 'function');
+  const bad = [];
+  for (const [name, g] of [['A', stateA()], ['B', stateB()], ['C', stateC()], ['two-rework', twoRework()], ['buildFlow B', builtStateB()]]) {
+    const L = F.layoutFlow(g);
+    for (const e of L.edges) {
+      const pts = pathPoints(e.d, 40);
+      const hit = L.nodes.filter((c) => c.id !== e.from && c.id !== e.to && pts.some((p) => inBox(p, c))).map((c) => c.id);
+      if (hit.length) bad.push(`${name} ${e.from}>${e.to} through ${hit.join(', ')}`);
+    }
+    const ready = L.edges.filter((e) => e.loop === 'ready' && roleOf(L, e.from) === 'check' && roleOf(L, e.to) === 'test');
+    for (const e of ready) {
+      const b = at(L, e.to); const z = pathPoints(e.d, 40).at(-1);
+      if (!(Math.abs(z[0] - b.x) <= 8 && Math.abs(z[1] - (b.y + b.h / 2)) <= 1)) bad.push(`${name} ${e.from}>${e.to} ends at (${z}), not on the test card left edge at mid height (${b.x}, ${b.y + b.h / 2})`);
+    }
+    const skip = L.edges.filter((e) => e.loop === 'ready' && at(L, e.to).x - (at(L, e.from).x + at(L, e.from).w) > 100);
+    const build = L.nodes.find((n) => n.loop?.role === 'build');
+    for (let i = 0; i < skip.length; i++) for (let j = i + 1; j < skip.length; j++) {
+      if (!build) break;
+      const span = (e) => pathPoints(e.d, 400).filter(([px]) => px >= build.x && px <= build.x + build.w);
+      const p = span(skip[i]), q = span(skip[j]);
+      const gap = Math.min(Infinity, ...p.map(([ax, ay]) => Math.min(...q.map(([bx, by]) => Math.hypot(ax - bx, ay - by)))));
+      if (!(gap >= 6)) bad.push(`${name} ${skip[i].from}>${skip[i].to} and ${skip[j].from}>${skip[j].to} come ${gap.toFixed(1)} px close across BUILD`);
+    }
+  }
+  assert.deepEqual(bad, [], 'edges through a card that is not their own end, ready edges off the test card left edge, skip-column ready edges closer than 6 px');
 });
