@@ -7,7 +7,7 @@ import { miniActivity, drawMiniActivity } from './dual.js';
 const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); };
 const CLICK_MS = 240; // a second click within this is a double click: zoom, not a panel
 
-export function createActivity({ document: doc, api, openPanel, isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250 }) {
+export function createActivity({ document: doc, api, openPanel, openTicket = () => {}, tickets = () => [], isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250 }) {
   const h = (tag, props = {}, ...kids) => {
     const n = doc.createElement(tag);
     const { className, text, data, attrs, on, ...rest } = props;
@@ -24,7 +24,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const dot = (colour, extra = '') => h('span', { className: `mdot ${F.colourClass(colour)} ${extra}`.trim(), attrs: { 'aria-hidden': 'true' } });
 
   const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '',
-    window: null, recent: true, repo: null, pick: null, q: '', matchQ: '', matchIdx: 0, agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
+    window: null, recent: true, repo: null, pick: null, counted: null, q: '', matchQ: '', matchIdx: 0, agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
   // ---- the card's parts, built once and refilled on each update ----
   const upd = h('span', { className: 'fupd' });
@@ -120,6 +120,9 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
         else if (ev.key === 'Escape') { ev.stopPropagation?.(); clearTimeout(typing); searchBox.value = ''; if (S.q) { S.q = ''; refresh(); } }
       } } });
   const winStrip = h('div', { className: 'fwin', attrs: { 'aria-label': 'What happened in this window' } });
+  // T-0043 item 5 (owner: "There is this section saying 18 16 need you. What exactly is that? And it is not clickable"): what a
+  // counter counted, listed in place under the summary row: agents open their panel, tickets theirs, a chain zooms in
+  const countedEl = h('div', { className: 'fcounted', attrs: { id: 'fcounted', role: 'group', 'aria-label': 'What the counter counted' } }); countedEl.hidden = true;
   // Δ 2026-12-04 (Dev Desk round 4): one options bar, sticky, in labelled sections. Line 2: Summary, Graph (where you are).
   // Δ 2026-12-06 (T-0099, owner: "the whole window of 2 hours should be to the left side next to the show and find button"):
   // line 1 is Show (the one select), Machine (the QServer and Mac numbers, back in sight), Find, then the clock at the right end;
@@ -135,7 +138,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       machineSec,
       asGroup(sec('find', 'Find', searchBox, searchN), 'find', 'Find: search the graph by name, task, ask, branch, ticket, model or machine'),
       sec('time', 'Refresh', upd)),
-    h('div', { className: 'ftline ftline2' }, repoSec, sec('summary', 'Summary', winStrip), sec('graph', 'Graph', crumbs)));
+    h('div', { className: 'ftline ftline2' }, repoSec, sec('summary', 'Summary', winStrip, countedEl), sec('graph', 'Graph', crumbs)));
   const rootEl = h('div', { className: 'act' }, toolbar, err, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----
@@ -226,14 +229,48 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     windowSel.replaceChildren(h('option', { value: RECENT, text: 'Recent (running now)' }), ...ws.map((w) => h('option', { value: w.key, text: w.label })));
     windowSel.value = S.recent ? RECENT : S.window ?? S.flow.window ?? '';
     const s = S.flow.windowSummary;
-    if (!s) { winStrip.replaceChildren(); return; }
+    if (!s) { const had = doc.activeElement?.dataset?.counter; winStrip.replaceChildren(...counters()); refocus(had); drawCounted(); return; }
     // the one summary row: what the window holds, then the newest chain when the window is quiet, then the failures
     const nw = S.flow.newest?.outside ? [{ k: 'newest chain', v: F.ago(S.flow.newest.last, now()) }] : [];
+    const had = doc.activeElement?.dataset?.counter;
     winStrip.replaceChildren(
-      ...[...F.windowPoints(s, S.flow.summary), ...nw].map((p) => h('span', { className: 'fpt' + (p.warn ? ' warn' : '') },
+      ...[...F.windowPoints(s, S.flow.summary).filter((p) => !COUNTED_POINT.has(p.k)), ...nw].map((p) => h('span', { className: 'fpt' + (p.warn ? ' warn' : '') },
         p.colour ? dot(p.colour) : '', h('span', { className: 'k', text: p.k }), h('b', { text: p.v }))),
+      ...counters(),
       ...(s.failures.length ? [h('span', { className: 'fwk', text: 'Failures' }), ...s.failures.map((f) => h('button', { className: 'ffail', attrs: { type: 'button', title: f.blocked ?? '' },
         data: { failure: f.id }, on: { click: () => openAgent(f.id) } }, h('b', { text: f.name ?? f.id }), h('span', { text: `: ${f.blocked ?? 'blocked'}` }), h('span', { className: 'fsub', text: ' ' + F.ago(f.last, now()) })))] : []));
+    refocus(had); drawCounted();
+  }
+  // the window points the counters replace (same words, now buttons): agents running and need you
+  const COUNTED_POINT = new Set(['agents running', 'need you']);
+  const COUNTER_WORDS = { active: 'agents running', chains: 'chains', blocked: 'blocked', needYou: 'need you' };
+  const counters = () => F.summaryPoints(S.flow.summary).map((c) => h('button', { className: 'fpt fcounter' + (c.kind === 'needYou' && c.count ? ' warn' : '') + (S.counted === c.kind ? ' on' : ''),
+    attrs: { type: 'button', title: c.hint, 'aria-label': `${c.text}: ${c.hint}`, 'aria-expanded': String(S.counted === c.kind), 'aria-controls': 'fcounted' },
+    data: { counter: c.kind }, on: { click: () => showCounted(c.kind) } },
+  h('span', { className: 'k', text: COUNTER_WORDS[c.kind] ?? `${F.modelLabel(c.kind.slice(6))} running` }), h('b', { text: String(c.count) })));
+  const refocus = (kind) => { if (kind) [...winStrip.querySelectorAll('[data-counter]')].find((b) => b.dataset.counter === kind)?.focus?.(); };
+  function showCounted(kind) { S.counted = S.counted === kind ? null : kind; drawWindow(); }
+  function drawCounted() {
+    const kind = S.counted;
+    if (!kind) { countedEl.hidden = true; countedEl.replaceChildren(); return; }
+    // names from every agent the page knows: the whole graph and the (maybe repo-picked) list, so an id outside a pick still reads
+    const known = [...S.flow.nodes.filter((n) => n.kind === 'lead' || n.kind === 'helper').map((n) => ({ ...n, id: n.agentId ?? n.id, name: n.label })), ...S.agents];
+    const all = [...S.flow.nodes, ...known];
+    const rows = F.countedRows(kind, S.flow.summary, kind === 'chains' ? all : known, kind === 'needYou' ? tickets() ?? [] : []);
+    const row = (key, value, click, ...kids) => h('button', { className: 'frow fcrow', attrs: { type: 'button' }, data: { [key]: value }, on: { click } }, ...kids);
+    countedEl.hidden = false;
+    countedEl.replaceChildren(...(rows.length ? rows.map((r) => (kind === 'needYou'
+      ? row('countedTicket', r.key, () => openTicket(r.key), h('b', { text: r.key }), h('span', { className: 'fname', text: r.name }), h('span', { className: 'fsub', text: r.why }))
+      : kind === 'chains' ? row('countedChain', r.id, () => goChain(r.id), h('span', { className: 'fname', text: r.label }))
+        : row('countedAgent', r.id, () => openAgent(r.id), dot(r.colour, r.state === 'active' ? 'live' : ''), h('span', { className: 'fname', text: r.name }), badge(r.model, r.colour))))
+      : [h('div', { className: 'fnone', text: 'Nothing counted.' })]));
+  }
+  // a chain the repo or legend pick hides is shown again first, so the zoom always lands
+  function goChain(id) {
+    S.counted = null; drawWindow();
+    if (!nodeById(id)) { const refetch = S.repo != null; S.repo = null; S.pick = null; redraw(); drawRepos(); drawLegend(); drawAgents(); drawTasks(); if (refetch) refresh(); }
+    if (S.crumbs.length) { S.crumbs = []; S.focus = null; }
+    zoomInto(id);
   }
 
   // ---- drawing ----

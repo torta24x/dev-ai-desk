@@ -178,3 +178,56 @@ test('BU-T3 review repo-all-count-skips-no-repo-agents and usage-colour-from-fil
   assert.equal(el.querySelectorAll('.dmdot').length, 2, 'both running agents, not only the picked repo\'s');
   p.a.destroy();
 });
+
+// ---- BU-T10: the counters in the summary row are buttons that list exactly what they count ----
+const counter = (p, kind) => p.find('[data-counter]').find((b) => b.dataset.counter === kind);
+test('BU-T10 every counter is a button with its hint; need you lists exactly its tickets and a row opens the ticket panel; a second click closes the list', async () => {
+  const p = page(); await p.ready;
+  assert.deepEqual(p.find('[data-counter]').map((b) => b.dataset.counter), ['active', 'model:claude-opus-5-5', 'model:claude-fable-5-2', 'chains', 'blocked', 'needYou']);
+  for (const b of p.find('[data-counter]')) {
+    assert.equal(b.tagName, 'BUTTON'); assert.equal(b.getAttribute('aria-expanded'), 'false');
+    assert.match(b.getAttribute('title'), /Click to list them/); assert.match(b.getAttribute('aria-label'), /: .*Click to list them/);
+    assert.ok(!p.el.textContent.includes(b.getAttribute('title')), 'the hint is not page text');
+  }
+  assert.match(counter(p, 'needYou').getAttribute('aria-label'), /^2 tickets need you: Tickets waiting on your word/);
+  assert.match(p.find('.fwin')[0].textContent, /agents running2/, 'the summary row still reads as before');
+  await p.doc.fire(counter(p, 'needYou'), 'click'); await p.settle();
+  assert.equal(counter(p, 'needYou').getAttribute('aria-expanded'), 'true');
+  const rows = p.find('[data-counted-ticket]');
+  assert.deepEqual(rows.map((r) => r.dataset.countedTicket), ['T-0002', 'T-0009'], 'exactly the keys the server counted');
+  assert.match(rows[0].textContent, /T-0002.*ERP.*needs a word/); assert.match(rows[1].textContent, /T-0009.*Sign off.*waiting on you/);
+  await p.doc.fire(rows[1], 'click'); assert.deepEqual(p.ticketsOpened, ['T-0009'], 'a row opens its ticket panel');
+  await p.doc.fire(counter(p, 'needYou'), 'click'); await p.settle();
+  assert.equal(p.find('[data-counted-ticket]').length, 0, 'a second click puts the list away'); assert.equal(p.find('.fcounted')[0].hidden, true);
+  p.a.destroy();
+});
+
+test('BU-T10 agents active, blocked and each model list their ids with name and model, even under a repo pick; a row opens its agent; a chain row zooms to it', async () => {
+  const p = page(); await p.ready; await choose(p, '2h');
+  const listOf = async (kind) => { await p.doc.fire(counter(p, kind), 'click'); await p.settle(); return p.find('[data-counted-agent]').map((r) => r.dataset.countedAgent); };
+  assert.deepEqual(await listOf('active'), ['L1', 'L2']);
+  assert.deepEqual(await listOf('blocked'), ['L2'], 'another counter switches the list');
+  assert.deepEqual(await listOf('model:claude-fable-5-2'), ['L2']);
+  await p.doc.fire(p.find('[data-counted-agent]')[0], 'click'); await wait(10);
+  assert.equal(p.opened.at(-1), 'Agent L2 agent');
+  await p.doc.fire(counter(p, 'model:claude-fable-5-2'), 'click'); await p.settle();
+  await p.doc.fire(repoChip(p, 'shop'), 'click'); await p.settle();
+  const row = (await listOf('blocked'), p.find('[data-counted-agent]')[0]);
+  assert.equal(row.dataset.countedAgent, 'L2', 'review counted-rows-bare-ids-under-repo: an agent of another repo');
+  assert.match(row.textContent, /L2 agent/); assert.match(row.textContent, /Fable 5\.2/);
+  await p.doc.fire(counter(p, 'chains'), 'click'); await p.settle();
+  const chains = p.find('[data-counted-chain]'); assert.deepEqual(chains.map((r) => r.dataset.countedChain), ['ask:T-0001', 'ask:T-0002', 'ask:session:L3']);
+  await p.doc.fire(chains[1], 'click'); await p.settle();
+  assert.match(p.find('.fcrumbs')[0].textContent, /asked T-0002/, 'review chains-counter-dead-click-when-filtered: a chain the repo pick hid still zooms');
+  assert.equal(repoChip(p, 'all').getAttribute('aria-pressed'), 'true', 'the pick that hid it is cleared');
+  assert.equal(p.find('.fcounted')[0].hidden, true, 'and the list is put away');
+  p.a.destroy();
+});
+
+test('BU-T10 a counter keeps the keyboard focus when the row is drawn again', async () => {
+  const p = page(); await p.ready;
+  counter(p, 'needYou').focus(); await p.doc.fire(counter(p, 'needYou'), 'click'); await p.settle();
+  await p.a.refresh(); await p.settle();
+  assert.equal(p.doc.activeElement?.dataset?.counter, 'needYou');
+  p.a.destroy();
+});

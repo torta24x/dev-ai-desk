@@ -141,6 +141,10 @@
 .fwin .fwk{font:600 calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);text-transform:uppercase;margin-left:6px}
 .fwin .fpt.warn{color:var(--warn);font-weight:600}
 .ffail{border:1px solid var(--warn);border-radius:6px;background:var(--bg);color:var(--ink);padding:2px 8px;font-size:calc(12px + var(--fs-bump));cursor:pointer;max-width:42ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fcounter{font-family:inherit;color:inherit;cursor:pointer} .fcounter:hover,.fcounter.on{border-color:var(--ink)} .fcounter.on{font-weight:600}
+.fcounted{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);max-height:240px;overflow:auto}
+.fcounted[hidden]{display:none}
+.fcounted .fcrow{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:4px 6px;border:0;border-radius:6px;background:none;color:var(--ink);font:inherit;cursor:pointer} .fcounted .fcrow:hover{background:var(--surface)}
 /* the node's fade-in animation holds opacity on the g, so dim its parts */
 .fnode.dim > *{opacity:.22} .fnode.match .fbox{stroke:var(--star);stroke-width:3}
 
