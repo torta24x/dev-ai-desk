@@ -231,3 +231,51 @@ test('BU-T10 a counter keeps the keyboard focus when the row is drawn again', as
   assert.equal(p.doc.activeElement?.dataset?.counter, 'needYou');
   p.a.destroy();
 });
+
+// ---- BU-T5: right click on the empty graph resets every view; on a box it steps back one level; a touch long press resets nothing ----
+const seen = (p) => ({ pressed: p.find('[aria-pressed]').map((b) => `${b.dataset.legend ?? b.dataset.repoChip ?? b.dataset.agentMachine ?? b.dataset.taskTicket ?? b.dataset.taskModel ?? b.textContent}=${b.getAttribute('aria-pressed')}`).sort(),
+  crumbs: p.find('.fcrumbs')[0].textContent, camera: p.find('.fcam')[0].getAttribute('transform'), focus: p.find('[data-node]').filter((n) => /\bfocus\b/.test(n.getAttribute('class'))).length,
+  drawn: p.drawn(), listed: p.listed(), show: p.find('[data-window]')[0].value, find: p.find('[data-search]')[0].value, counted: p.find('.fcounted')[0].hidden, legendBtn: p.find('[data-legend-toggle]')[0].textContent });
+const TWO = AGENTS.map((a) => ({ ...a, machine: a.id === 'L3' ? 'mac' : 'qserver' }));
+test('BU-T5 a right click on the empty graph gives the state of a fresh mount; the Legend panel stays as it was; on a box at depth 2 it steps back to depth 1', async () => {
+  const fresh = page({ agents: TWO }); await fresh.ready; await fresh.settle(); const want = seen(fresh); fresh.a.destroy();
+  const p = page({ agents: TWO }); await p.ready; await p.settle(); const svg = p.find('svg')[0];
+  const node = (id) => p.find('[data-node]').find((n) => n.dataset.node === id);
+  await choose(p, '30m');
+  await p.doc.fire(p.find('[data-legend-toggle]')[0], 'click');
+  await p.doc.fire(repoChip(p, 'shop'), 'click'); await p.settle();
+  await p.doc.fire(p.find('[data-legend]').find((b) => b.dataset.legend === 'model:green'), 'click'); await p.settle();
+  await p.doc.fire(p.find('[data-agent-machine]').find((c) => c.dataset.agentMachine === 'qserver'), 'click');
+  await p.doc.fire(p.find('[data-task-ticket]').find((c) => c.dataset.taskTicket === 'T-0001'), 'click');
+  await p.doc.fire(p.find('[data-task-model]').find((c) => c.dataset.taskModel !== 'all'), 'click');
+  const box = p.find('[data-search]')[0]; box.value = 'build'; await p.doc.fire(box, 'input'); await wait(20);
+  await p.doc.fire(counter(p, 'active'), 'click');
+  await p.doc.fire(p.find('[aria-label="Zoom in"]')[0], 'click');
+  await p.doc.fire(svg, 'pointerdown', { button: 0, pointerType: 'mouse', clientX: 10, clientY: 10, pointerId: 1 }); await p.doc.fire(svg, 'pointermove', { clientX: 90, clientY: 60 }); await p.doc.fire(svg, 'pointerup', {});
+  await p.doc.fire(node('L1'), 'dblclick'); await p.settle();
+  assert.notDeepEqual(seen(p), { ...want, legendBtn: seen(p).legendBtn }, 'the view was changed');
+  await p.doc.fire(svg, 'pointerdown', { button: 2, pointerType: 'mouse', clientX: 5, clientY: 5, pointerId: 2 });
+  const menu = await p.doc.fire(svg, 'contextmenu'); await p.settle(); await p.settle();
+  assert.equal(menu.defaultPrevented, true, 'no browser menu');
+  assert.deepEqual(seen(p), want, 'a right click on the empty graph is a fresh mount');
+  assert.equal(p.find('[data-window]')[0].value, 'recent', 'Show reads Recent (running now)');
+  assert.equal(p.find('[data-legend-panel]')[0].hidden, false, 'the Legend panel open state is not a view');
+  assert.ok(p.asked.at(-3)?.startsWith('/api/flow') && !p.asked.slice(-4).some((q) => /repo=|window=30m|q=build/.test(q)), 'refetched for the fresh view');
+  await choose(p, '2h');
+  await p.doc.fire(node('L1'), 'dblclick'); await p.doc.fire(node('H1'), 'dblclick');
+  assert.equal(p.find('.crumb').length, 3, 'depth 2');
+  await p.doc.fire(node('H1'), 'contextmenu'); await p.settle();
+  assert.equal(p.find('.crumb').length, 2, 'a right click on a box steps back one level');
+  p.a.destroy();
+});
+
+test('BU-T5 review rightclick-reset-on-touch-longpress: a touch long press on the empty graph resets nothing', async () => {
+  const p = page(); await p.ready; const svg = p.find('svg')[0];
+  await p.doc.fire(repoChip(p, 'shop'), 'click'); await p.settle();
+  await p.doc.fire(p.find('[data-legend]').find((b) => b.dataset.legend === 'look:blocked'), 'click'); await p.settle();
+  await p.doc.fire(svg, 'pointerdown', { button: 0, pointerType: 'touch', clientX: 5, clientY: 5, pointerId: 3 }); await p.doc.fire(svg, 'pointerup', {});
+  await p.doc.fire(svg, 'contextmenu'); await p.settle();
+  assert.equal(p.find('[data-legend]').find((b) => b.dataset.legend === 'look:blocked').getAttribute('aria-pressed'), 'true', 'a touch keeps the legend pick');
+  assert.equal(repoChip(p, 'shop').getAttribute('aria-pressed'), 'true', 'and the repo pick');
+  p.a.destroy();
+});

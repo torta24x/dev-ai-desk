@@ -119,6 +119,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
         if (ev.key === 'Enter') { ev.preventDefault?.(); stepMatch(1); }
         else if (ev.key === 'Escape') { ev.stopPropagation?.(); clearTimeout(typing); searchBox.value = ''; if (S.q) { S.q = ''; refresh(); } }
       } } });
+  searchBox.value = '';
   const winStrip = h('div', { className: 'fwin', attrs: { 'aria-label': 'What happened in this window' } });
   // T-0043 item 5 (owner: "There is this section saying 18 16 need you. What exactly is that? And it is not clickable"): what a
   // counter counted, listed in place under the summary row: agents open their panel, tickets theirs, a chain zooms in
@@ -190,7 +191,12 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     if (n && (n.kind === 'lead' || n.kind === 'helper')) clickTimer = setTimeout(() => openAgent(n.agentId ?? n.id), CLICK_MS);
   });
   svg.addEventListener('dblclick', (ev) => { clearTimeout(clickTimer); const id = nodeOf(ev.target); if (id) zoomInto(id); else zoomBy(1.5); });
-  svg.addEventListener('contextmenu', (ev) => { ev.preventDefault(); clearTimeout(clickTimer); backOut(); });
+  // Δ 2026-12-07 (T-0043 Q4, owner: "right click on the graph area, it should reset every view"): a mouse right click on the
+  // empty graph resets every view; on a box it steps back one level. A touch long press also sends contextmenu: it only
+  // steps back, it never resets (review rightclick-reset-on-touch-longpress).
+  let pointerKind = 'mouse';
+  svg.addEventListener('pointerdown', (ev) => { pointerKind = ev.pointerType || 'mouse'; }, true);
+  svg.addEventListener('contextmenu', (ev) => { ev.preventDefault(); clearTimeout(clickTimer); if (nodeOf(ev.target) || pointerKind === 'touch') backOut(); else resetAll(); });
   // owner 12-04: the wheel inside the graph scrolls the graph (Shift: sideways); Ctrl/Cmd + wheel and a pinch (ctrlKey) zoom; outside, the page scrolls
   let wheelEnd = null;
   svg.addEventListener('wheel', (ev) => {
@@ -358,6 +364,17 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   function drawAll() {
     redraw(); drawRepos(); drawLegend(); drawWindow(); drawSearch(); drawAgents(); drawTasks(); drawCli();
     upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), `Updated ${S.at ? new Date(S.at).toLocaleTimeString() : 'not yet'}, every ${Math.round(refreshMs / 1000)} s`);
+  }
+
+  // Q7: every view back to a fresh mount: legend pick, repo, machine, Show (Recent, the server's default window), Find, the
+  // done-task filters, zoom and pan, crumbs, selection and the counter list. The Legend panel and "Show past as active" stay.
+  function resetAll() {
+    const refetch = S.repo != null || !S.recent || Boolean(S.q);
+    clearTimeout(typing); searchBox.value = '';
+    Object.assign(S, { pick: null, repo: null, agentMachine: null, recent: true, window: null, q: '', matchQ: '', matchIdx: 0, taskTicket: null, taskModel: null,
+      focus: null, crumbs: [], touched: false, counted: null });
+    drawAll(); drawCrumbs();
+    if (refetch) refresh();
   }
 
   // ---- the side panel for one agent or done task ----
