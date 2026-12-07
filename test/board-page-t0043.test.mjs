@@ -117,3 +117,20 @@ test('BU-T7: the Threads button, its dialog title and its hint say the same thin
   assert.deepEqual([h3.textContent, h3.title], ['Threads', THREADS]);
   assert.ok(!textOf(p.byId.get('dlgBody')).includes(THREADS), 'the hint is not page text (Q2)');
 });
+
+test('item 6: filing a ticket closes the New ticket form before its panel opens, and leaves no draft behind', async (t) => {
+  const store = oneTicket(); const order = [];
+  const dlg = node('dialog', { close() { dlg.open = false; order.push('closed'); }, showModal() { dlg.open = true; } });
+  const saved = []; const storage = { getItem: () => null, setItem: (k) => saved.push(k) };
+  const p = await runPage(t, createDeskServer(store), { nodes: { dlg }, storage });
+  await p.byId.get('newBtn').onclick();
+  assert.equal(dlg.open, true);
+  const form = walk(p.byId.get('dlgBody'), (n) => n.tag === 'form')[0];
+  const prompt = walk(form, (n) => n.dataset?.role === 'prompt')[0];
+  prompt.value = 'Filed from the board';
+  await form.onsubmit({ preventDefault() {} }); await new Promise((r) => setTimeout(r, 80));
+  assert.equal(store.get('T-0002').ownerWords, 'Filed from the board');
+  assert.equal(dlg.open, false, 'the form is closed once filed');
+  assert.deepEqual(order, ['closed'], 'closed once');
+  assert.deepEqual(saved.filter((k) => /draft/i.test(k)), [], 'no draft written');
+});

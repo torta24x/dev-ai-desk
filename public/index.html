@@ -286,7 +286,8 @@ function newTicket() {
     const fields = {}; if (taskType.value) fields.taskType = taskType.value; if (related.value.trim()) fields.relatedTo = related.value.trim();
     if (Object.keys(fields).length) body.fields = fields;
     sending = true; go.disabled = true;
-    try { const t = await api('POST', '/api/tickets', body); await load(); openTicket(t.key); } catch (e) { err.textContent = e.message; }
+    // T-0043: filed, the form closes (it stayed open behind the panel, blocking the header), then the ticket opens
+    try { const t = await api('POST', '/api/tickets', body); $('dlg').close(); await load(); openTicket(t.key); } catch (e) { err.textContent = e.message; }
     finally { sending = false; go.disabled = false; }
   };
   form.onsubmit = (ev) => { ev.preventDefault(); return submit(); };
