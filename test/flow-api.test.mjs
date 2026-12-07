@@ -349,3 +349,18 @@ test('BU-T2 repo-all-count-skips-no-repo-agents: agents with no repo are one ent
   const clean = repoBoard(); clean.agent('E1', { cwd: clean.erp });
   assert.ok(!clean.route('/api/flow', 'window=2h').repos.some((r) => r.name === null), 'no entry when every agent has a repo');
 });
+
+test('BU-T12 the gzip and 304 poll still answer, with repos and summary.ids in the body', async (t) => {
+  const { gunzipSync } = await import('node:zlib');
+  const b = repoBoard(); b.agent('E1', { cwd: b.erp, state: 'active' });
+  const d = await serve(t, { flow: { db: b.db, config: {}, status: () => ({ runs: 1 }), now: () => RNOW } });
+  const { get: httpGet } = await import('node:http'); // fetch would unzip on its own: read the bytes as sent
+  const res = await new Promise((ok, no) => httpGet(d.base + '/api/flow?window=2h', { headers: { 'x-desk-user': 'owner', 'accept-encoding': 'gzip' } }, (r) => {
+    const parts = []; r.on('data', (c) => parts.push(c)); r.on('end', () => ok({ status: r.statusCode, headers: r.headers, raw: Buffer.concat(parts) }));
+  }).on('error', no));
+  assert.equal(res.status, 200); assert.equal(res.headers['content-encoding'], 'gzip');
+  const body = JSON.parse(gunzipSync(res.raw).toString('utf8'));
+  assert.deepEqual(body.repos, [{ name: 'erp', agents: 1, tickets: 0 }]); assert.deepEqual(body.summary.ids.active, ['E1']);
+  const etag = res.headers.etag; assert.ok(etag);
+  assert.equal((await fetch(d.base + '/api/flow?window=2h', { headers: { 'x-desk-user': 'owner', 'if-none-match': etag } })).status, 304);
+});
