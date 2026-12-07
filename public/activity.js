@@ -109,7 +109,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   // the Colours section left the bar for the graph's Legend panel.
   const sec = (key, label, ...kids) => h('div', { className: `ftsec fts-${key}`, data: { section: key } }, h('span', { className: 'ftlabel', text: label }), ...kids);
   const machineSec = sec('machines', 'Machine', machineChips);
-  const toolbar = h('div', { className: 'ftoolbar' },
+  const toolbar = h('div', { className: 'ftoolbar', attrs: { id: 'factbar', 'data-options-bar': '' } },
     h('div', { className: 'ftline' },
       sec('show', 'Show', windowSel),
       machineSec,

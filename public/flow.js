@@ -538,3 +538,11 @@ function stageMarks(doc, n) {
   if (n.kind !== 'next' || n.stage?.role !== 'handoff' || n.blocked) return [];
   return [mk(doc, 'text', { class: 'ft3 fsword fhand', x: r1(n.w * 0.055), y: r1(n.h * 0.86) }, n.stage?.state === 'done' ? 'HANDED OFF' : 'HANDOFF PENDING')];
 }
+
+// T-0043 contract C0: the six pure page helpers. Bodies come in W2; W3 only calls them.
+export function repoChips(repos, picked) {}
+export function narrowGraph(flow, { repo, look, model } = {}) {}
+export function lookOf(agent) {}
+export function legendEntries(flow) {}
+export function countedRows(kind, summary, agents, tickets) {}
+export function summaryPoints(summary) {}
