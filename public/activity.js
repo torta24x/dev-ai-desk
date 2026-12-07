@@ -24,23 +24,39 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const dot = (colour, extra = '') => h('span', { className: `mdot ${F.colourClass(colour)} ${extra}`.trim(), attrs: { 'aria-hidden': 'true' } });
 
   const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '',
-    window: null, recent: true, q: '', matchQ: '', matchIdx: 0, agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
+    window: null, recent: true, repo: null, pick: null, q: '', matchQ: '', matchIdx: 0, agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
   // ---- the card's parts, built once and refilled on each update ----
   const upd = h('span', { className: 'fupd' });
   const crumbs = h('nav', { className: 'fcrumbs', attrs: { 'aria-label': 'Where you are in the graph' } });
   const legend = h('div', { className: 'flegend', attrs: { 'aria-label': 'Model colours' } });
   // The legend says what the server's colour map says (config.flow.colours); blue is every other model.
-  const DEFAULT_LEGEND = [{ colour: 'orange', models: ['fable'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }];
-  const drawLegend = () => legend.replaceChildren(...(S.flow.legend ?? DEFAULT_LEGEND).map((l) => h('span', {}, dot(l.colour),
-    l.models.length ? l.models.map((m) => String(m).charAt(0).toUpperCase() + String(m).slice(1)).join(', ') : 'Other models')),
-    h('span', {}, h('span', { className: 'mdot stagekey pend', attrs: { 'aria-hidden': 'true' } }), 'Pending step'), // Δ 2026-12-05 (T-0094)
-    h('span', {}, h('span', { className: 'mdot stagekey skip', attrs: { 'aria-hidden': 'true' } }), 'Skipped step'),
-    // Δ 2026-12-05 (T-0097): the final review's rework arrow, its clear arrow and the Done card
-    h('span', {}, h('span', { className: 'edgekey rework', attrs: { 'aria-hidden': 'true' } }), 'Rework: back to Opus'),
-    h('span', {}, h('span', { className: 'edgekey clear', attrs: { 'aria-hidden': 'true' } }), 'Final clear'),
-    h('span', {}, h('span', { className: 'mdot stagekey done', attrs: { 'aria-hidden': 'true' } }), 'Done'),
-    h('span', {}, h('span', { className: 'mdot blockedkey', attrs: { 'aria-hidden': 'true' } }), 'Blocked'));
+  // Δ 2026-12-07 (T-0043, owner: "When I am clicking on a legend ... it should only show those legend options"): the model and
+  // Blocked entries are buttons that pick what the graph and the agents list show; a second click clears, another switches.
+  // The count rides in data-count and aria-label (drawn by CSS), so each entry's text stays its bare label. The drawing keys
+  // (Pending step to Done) are spans and pick nothing.
+  const KEY_MARK = { pending: 'mdot stagekey pend', skipped: 'mdot stagekey skip', rework: 'edgekey rework', clear: 'edgekey clear', done: 'mdot stagekey done' };
+  const mark = (cls) => h('span', { className: cls, attrs: { 'aria-hidden': 'true' } });
+  const isPicked = (e) => S.pick?.kind === e.kind && S.pick.value === e.value;
+  const pickEntry = (e) => h('button', { className: 'lentry' + (isPicked(e) ? ' on' : ''), attrs: { type: 'button', 'aria-pressed': String(isPicked(e)), 'aria-label': `${e.label}, ${e.count} agents` },
+    data: { legend: `${e.kind}:${e.value}`, count: e.count }, on: { click: () => pickLegend(e) } }, e.kind === 'model' ? dot(e.colour) : mark('mdot blockedkey'), e.label);
+  const drawLegend = () => {
+    legend.replaceChildren(...F.legendEntries(S.flow).map((e) => (e.kind === 'key' ? h('span', {}, mark(KEY_MARK[e.value]), e.label) : pickEntry(e))));
+    legendBtn.textContent = S.pick ? `Legend: ${S.pick.label}` : 'Legend';
+    if (S.pick) legendBtn.dataset.legendPicked = `${S.pick.kind}:${S.pick.value}`; else delete legendBtn.dataset.legendPicked;
+  };
+  function pickLegend(e) {
+    S.pick = isPicked(e) ? null : { kind: e.kind, value: e.value, label: e.label };
+    redraw(); dropHiddenZoom(); drawLegend(); drawAgents();
+  }
+  // what the repo and legend picks keep, as narrowGraph's pick; the agents list goes through the same rule as the graph
+  const narrowArgs = () => ({ ...(S.repo != null ? { repo: S.repo } : {}), ...(S.pick ? { [S.pick.kind]: S.pick.value } : {}) });
+  const narrowed = () => S.repo != null || S.pick != null;
+  const narrowAgents = (list) => {
+    if (!narrowed()) return list;
+    const keep = new Set(F.narrowGraph({ nodes: list.map((a) => ({ ...a, agentId: a.id })), edges: [] }, narrowArgs()).nodes.map((n) => n.id));
+    return list.filter((a) => keep.has(a.id));
+  };
   const svg = doc.createElementNS(F.SVG, 'svg'); svg.setAttribute('class', 'fgraph'); svg.setAttribute('role', 'group'); svg.setAttribute('tabindex', '0');
   const zoomBy = (f) => { const r = size(); setView(F.zoomAt(view(), f, r.w / 2, r.h / 2)); };
   const zoom = h('div', { className: 'fzoom' },
@@ -150,6 +166,11 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     S.focus = id; setView(F.focusOn(n, size(), Math.min(F.ZOOM.max, Math.max(1.4, view().k * 1.6))));
     redraw(); drawCrumbs();
   }
+  // a pick that hides the chain the view is zoomed into drops that zoom
+  function dropHiddenZoom() {
+    if (!S.crumbs.some((c) => !nodeById(c.id)) && (!S.focus || nodeById(S.focus))) return;
+    S.crumbs = []; S.focus = null; S.touched = false; fit(); redraw(); drawCrumbs();
+  }
   function backOut() { if (S.crumbs.length) backTo(S.crumbs.length - 1); else { S.focus = null; S.touched = false; fit(); redraw(); } }
 
   // ---- graph events: click focuses (and opens an agent), double click zooms in, right click backs out, Ctrl/Cmd + wheel or pinch zooms, drag moves ----
@@ -217,7 +238,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
 
   // ---- drawing ----
   function redraw() {
-    S.layout = F.layoutFlow(F.machineOnly(S.recent ? F.activeOnly(S.flow) : S.flow, S.agents, S.agentMachine));
+    S.layout = F.layoutFlow(F.narrowGraph(F.machineOnly(S.recent ? F.activeOnly(S.flow) : S.flow, S.agents, S.agentMachine), narrowArgs()));
     F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: matches() ? new Set(matches()) : null });
     empty.hidden = S.layout.nodes.length > 0;
     empty.textContent = S.recent ? 'No agent is running now.' : 'No agent ran in this window.';
@@ -228,12 +249,15 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   function drawAgents() {
     const total = S.flow.summary?.counts; // every agent on record; the list itself is the newest few hundred
     // Δ 2026-12-06 (T-0099): the machine chips sit in the bar and filter the graph and the list together (F12)
-    const mchips = F.machineBar(S.agents, { recent: S.recent });
+    // T-0043: under a repo or legend pick each chip counts what the list can show; a machine with none left keeps its chip at 0
+    const pool = narrowAgents(S.agents); const counted = F.machineBar(pool, { recent: S.recent });
+    const perMachine = F.machineBar(S.agents, { recent: S.recent }).map((c) => (c.value == null ? c : { ...c, count: narrowed() ? counted.find((x) => x.value === c.value)?.count ?? 0 : c.count }));
+    const mchips = perMachine.map((c) => (c.value == null ? { ...c, count: perMachine.reduce((n, x) => n + (x.value == null ? 0 : x.count), 0) } : c));
     machineChips.replaceChildren(...mchips.map((c) => chip(c.label, c.count, S.agentMachine === c.value, 'agentMachine', c.value ?? 'all', () => { S.agentMachine = c.value; redraw(); drawAgents(); })));
     machineSec.hidden = !mchips.length;
-    const list = F.filterAgents(S.agents, S.recent ? 'active' : 'all', S.agentMachine).slice(0, 300);
+    const list = F.filterAgents(pool, S.recent ? 'active' : 'all', S.agentMachine).slice(0, 300);
     // the head counts every agent on record (the Show chips did that before T-0099); a machine filter counts its rows
-    agentCount.textContent = String(S.agentMachine == null ? total?.[S.recent ? 'active' : 'all'] ?? list.length : list.length);
+    agentCount.textContent = String(S.agentMachine == null && !narrowed() ? total?.[S.recent ? 'active' : 'all'] ?? list.length : list.length);
     // sections by state (owner 12-04): Active first, then Done; Done only under "All"
     const groups = [['active', 'Active', list.filter((a) => a.state === 'active')], ['done', 'Done', list.filter((a) => a.state !== 'active')]].filter(([, , rows]) => rows.length);
     const row = (a) => h('button', { className: 'frow' + (a.state === 'active' ? '' : ' ended') + (a.blocked ? ' blocked' : ''), attrs: { type: 'button' }, data: { agentRow: a.id },

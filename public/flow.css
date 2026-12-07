@@ -23,6 +23,10 @@
 .fsep{display:inline-block;width:6px;height:6px;border-top:1.5px solid var(--muted);border-right:1.5px solid var(--muted);transform:rotate(45deg);margin:0 4px}
 .flegend{display:flex;flex-wrap:wrap;gap:12px;font-size:calc(12px + var(--fs-bump));color:var(--muted)}
 .flegend > span{display:inline-flex;align-items:center;gap:6px}
+.flegend > button{display:inline-flex;align-items:center;gap:6px;padding:2px 6px;border:1px solid transparent;border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer}
+.flegend > button:hover{border-color:var(--line)}
+.flegend > button[aria-pressed="true"]{border-color:var(--line);background:var(--surface);color:var(--ink);font-weight:600}
+.flegend [data-count]::after{content:attr(data-count);margin-left:2px;font-variant-numeric:tabular-nums;opacity:.75}
 .mdot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--mc,var(--m-other))}
 .mdot.live{box-shadow:0 0 0 3px color-mix(in srgb,var(--mc) 25%,transparent);animation:fbreath 2.4s ease-in-out infinite}
 .mdot.blockedkey{background:none;border:2px dashed var(--warn)}

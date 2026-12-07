@@ -76,3 +76,60 @@ test('BU-T6a the options bar is the #factbar hook; hidden stays hidden over a re
   }
   p.a.destroy();
 });
+
+// ---- BU-T4 (page half): the legend entries pick what the graph and the agents list show ----
+const agentsDrawn = (p) => p.find('[data-node]').filter((n) => /\bk-(lead|helper)\b/.test(n.getAttribute('class'))).map((n) => n.dataset.node).sort();
+test('BU-T4 legend: entries are buttons inside the Legend panel in the stage; a pick narrows graph and list, again clears, another switches; counts stay unfiltered and out of the text', async () => {
+  const p = page(); await p.ready; await choose(p, '2h');
+  const toggle = p.find('[data-legend-toggle]')[0]; const panel = p.find('[data-legend-panel]')[0];
+  await p.doc.fire(toggle, 'click'); assert.equal(panel.hidden, false);
+  assert.ok(panel.closest('.fstage'), 'the panel sits in the graph stage');
+  assert.equal(p.find('.ftoolbar')[0].querySelectorAll('[data-legend]').length, 0, 'no legend entry in the bar');
+  const entries = panel.querySelectorAll('[data-legend]');
+  assert.deepEqual(entries.map((b) => b.dataset.legend), ['model:orange', 'model:green', 'model:blue', 'look:blocked']);
+  for (const b of entries) {
+    assert.equal(b.tagName, 'BUTTON'); assert.equal(b.getAttribute('type'), 'button'); assert.equal(b.getAttribute('aria-pressed'), 'false');
+    assert.doesNotMatch(b.textContent, /\d/, `${b.dataset.legend} text is the bare label`);
+    assert.equal(b.getAttribute('aria-label'), `${b.textContent}, ${b.dataset.count} agents`);
+  }
+  const counts = () => entries.map((b) => b.dataset.count);
+  assert.deepEqual(counts(), ['1', '2', '1', '1'], 'Fable 1, Opus 2, Other 1, Blocked 1');
+  const keys = p.find('.flegend')[0].children; assert.equal([...keys].filter((k) => k.tagName === 'SPAN').length, 5, 'the five drawing keys stay spans');
+  const entry = (v) => p.find('[data-legend]').find((b) => b.dataset.legend === v);
+  const head = () => p.find('.fagents')[0].querySelectorAll('.fcount')[0].textContent;
+
+  await p.doc.fire(entry('look:blocked'), 'click'); await p.settle();
+  assert.equal(entry('look:blocked').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(agentsDrawn(p), ['L2'], 'only blocked agents drawn');
+  assert.deepEqual(p.drawn(), ['L2', 'ask:T-0002', 'next:T-0002', 'ticket:T-0002'], 'with the boxes of its chain');
+  assert.deepEqual(p.listed(), ['L2'], 'and listed'); assert.equal(head(), '1', 'the Agents head counts the pick');
+  assert.equal(p.find('[data-legend-panel]')[0].hidden, false, 'a pick leaves the panel open');
+  assert.equal(toggle.textContent, 'Legend: Blocked'); assert.equal(toggle.dataset.legendPicked, 'look:blocked');
+  assert.deepEqual(counts(), ['1', '2', '1', '1'], 'counts stay the unfiltered totals');
+
+  await p.doc.fire(entry('model:green'), 'click'); await p.settle();
+  assert.deepEqual(agentsDrawn(p), ['H1', 'L1'], 'another entry switches'); assert.deepEqual(p.listed(), ['H1', 'L1']);
+  assert.equal(entry('look:blocked').getAttribute('aria-pressed'), 'false');
+  assert.equal(toggle.textContent, 'Legend: Opus');
+
+  await p.doc.fire(entry('model:green'), 'click'); await p.settle();
+  assert.deepEqual(agentsDrawn(p), ['H1', 'L1', 'L2', 'L3'], 'a second click shows all'); assert.deepEqual(p.listed(), ['H1', 'L1', 'L2', 'L3']);
+  assert.equal(toggle.textContent, 'Legend'); assert.equal('legendPicked' in toggle.dataset, false);
+
+  await p.doc.fire(p.find('.flegend')[0].children[3], 'click'); await p.settle();
+  assert.deepEqual(agentsDrawn(p), ['H1', 'L1', 'L2', 'L3'], 'a key entry does nothing');
+  assert.match(p.find('.flegend')[0].textContent, /^Fable.*Opus.*Other models.*Blocked$/, 'cards.test.mjs:286 still reads the legend');
+  const css = readFileSync(new URL('../public/flow.css', import.meta.url), 'utf8').replace(/\s+/g, '');
+  assert.ok(css.includes('.flegend[data-count]::after{content:attr(data-count)'), 'the count is drawn by CSS from data-count');
+  p.a.destroy();
+});
+
+test('BU-T4 legend: under a pick the machine chips count what the list can show', async () => {
+  const two = AGENTS.map((a) => ({ ...a, machine: a.id === 'L3' ? 'mac' : 'qserver' }));
+  const p = page({ agents: two }); await p.ready; await choose(p, '2h');
+  const n = (v) => p.find('[data-agent-machine]').find((c) => c.dataset.agentMachine === v).querySelectorAll('.n')[0].textContent;
+  assert.deepEqual([n('all'), n('qserver'), n('mac')], ['4', '3', '1']);
+  await p.doc.fire(p.find('[data-legend]').find((b) => b.dataset.legend === 'look:blocked'), 'click'); await p.settle();
+  assert.deepEqual([n('all'), n('qserver'), n('mac')], ['1', '1', '0']);
+  p.a.destroy();
+});
