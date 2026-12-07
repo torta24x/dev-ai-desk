@@ -328,3 +328,12 @@ test('BU-T12 guard: a plain wheel never zooms, Ctrl + wheel does; Recent on moun
   await p.doc.fire(svg, 'wheel', { deltaY: -100, ctrlKey: true }); assert.notEqual(k(), k0, 'Ctrl + wheel zooms');
   p.a.destroy();
 });
+
+// W5 sweep red (r2 88833d3): on a phone the sticky bar (Repo row, counters) grew to 1038 px in an 844 px window and covered
+// the graph and the rows under it. On a phone the bar scrolls with the page; the hidden rule still hides it.
+test('BU-T6a phone: at phone width the options bar is not sticky, so it never covers the graph; hidden still hides it', () => {
+  const css = readFileSync(new URL('../public/flow.css', import.meta.url), 'utf8').replace(/\s+/g, '');
+  const phone = [...css.matchAll(/@media\(max-width:(\d+)px\)\{((?:[^{}]*\{[^{}]*\})*)\}/g)].filter(([, w]) => Number(w) >= 600);
+  assert.ok(phone.some(([, , body]) => /(^|\})\.ftoolbar\{[^}]*position:static/.test(body)), 'a phone media rule sets .ftoolbar{position:static}');
+  assert.ok(css.includes('.ftoolbar[hidden]{display:none}'));
+});
