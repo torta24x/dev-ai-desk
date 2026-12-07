@@ -284,3 +284,18 @@ test('EXP-T1 the export module is served on the local listener, and on the publi
     }
   }
 });
+
+// EXP-T10p-geo (from the W2 builder's red): a written #fexp-status never moves .fstage. fake-dom has no layout, so the
+// CSS is read: in flow, the line adds no height and cancels the .act flex gap it brings; or it is out of flow.
+test('EXP-T10p-geo a written #fexp-status adds no height between .err and .fstage', () => {
+  const css = CSS();
+  const rules = (sel) => [...css.matchAll(new RegExp(`(?:^|[}\\s])${sel.replace(/\./g, '\\.')}\\{([^}]*)\\}`, 'gm'))].map((m) => m[1]).join(';');
+  const gap = Number(/(?:^|;)\s*gap:(\d+)px/.exec(rules('.act'))?.[1]);
+  assert.ok(Number.isFinite(gap), '.act has a px gap');
+  const msg = rules('.fexpmsg'); assert.ok(msg, '.fexpmsg rule present');
+  if (/position:(absolute|fixed)/.test(msg)) return;
+  assert.match(msg, /(?:^|;)height:0(px)?(;|$)/, 'height 0');
+  assert.match(msg, /overflow:visible/);
+  assert.equal(Number(/margin-bottom:(-?\d+)px/.exec(msg)?.[1]), -gap, 'cancels the .act gap');
+  assert.doesNotMatch(msg, /(?:^|;)(padding|padding-top|padding-bottom|border|min-height):(?!0)/, 'no box that adds height');
+});
