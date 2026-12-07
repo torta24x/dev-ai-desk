@@ -90,12 +90,13 @@ let off = {}; let offFor = null;
 // T-0043: repos that have agents and no ticket get a Repo chip too. Names come from /api/flow `repos` (normalised on the
 // server: a worktree or session folder names its repo; null = agents with no repo), never from the transcript scan's
 // byRepo, which is keyed by session folder. A repo with tickets already has its chip under the ticket's own repo text.
-// /api/flow is the whole graph and never a 304 (it carries a fresh `at`), so it is asked at most once per 30 s (the
-// Activity rhythm), never awaited: the board draws first and the chips join when the answer lands.
+// /api/flow is the whole graph (a 304 through the conditional GET when nothing changed), so it is asked at most once
+// per 30 s (the Activity rhythm), only once a person is known (no 403 first, no kept copy dropped when the user goes
+// from '' to the signed-in name), and never awaited: the board draws first and the chips join when the answer lands.
 const AGENT_REPOS_MS = 30000;
 let agentRepos = []; let agentReposAt = -Infinity; let agentReposOut = false; let boardDrawn = false;
 function loadAgentRepos() {
-  if (agentReposOut || Date.now() - agentReposAt < AGENT_REPOS_MS) return;
+  if (!me() || agentReposOut || Date.now() - agentReposAt < AGENT_REPOS_MS) return;
   agentReposOut = true;
   api('GET', '/api/flow').then((f) => {
     agentReposAt = Date.now();
@@ -175,7 +176,7 @@ async function load() {
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
-  render(); boardDrawn = true; boardIn();
+  render(); boardDrawn = true; boardIn(); loadAgentRepos(); // the door knows the person only from this answer
 }
 // The side panel on the left; the board stays in view behind it.
 const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),

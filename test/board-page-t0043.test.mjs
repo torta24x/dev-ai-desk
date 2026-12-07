@@ -26,13 +26,13 @@ function node(tag, extra = {}) {
   return new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
 }
 async function runPage(t, server, { board = (x) => x, flow = null, nodes = {}, storage = null } = {}) {
-  const sent = [];
+  const sent = []; const users = [];
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}`; const location = { href: '/' };
   const byId = new Map(Object.entries(nodes));
   const page = { location, console, setInterval: () => 0, setTimeout, clearTimeout, localStorage: storage ?? { getItem: () => null, setItem: () => {} },
     fetch: async (path, opts = {}) => {
-      sent.push(path);
+      sent.push(path); users.push([path, opts.headers?.['x-desk-user'] ?? null]);
       if (flow && path === '/api/flow') { const body = typeof flow === 'function' ? await flow() : flow; return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }); }
       const res = await fetch(base + path, opts);
       if (path !== '/api/board' || res.status !== 200) return res;
@@ -47,7 +47,7 @@ async function runPage(t, server, { board = (x) => x, flow = null, nodes = {}, s
     if (i === 100) throw new Error('the page neither showed a board nor left for /login');
     await new Promise((r) => setTimeout(r, 20));
   }
-  return { location, byId, page, sent };
+  return { location, byId, page, sent, users };
 }
 const walk = (n, pred, out = []) => { if (n && typeof n === 'object') { if (pred(n)) out.push(n); for (const k of n.kids ?? []) walk(k, pred, out); } return out; };
 const textOf = (n) => (typeof n !== 'object' ? String(n) : (n.textContent || '') + (n.kids ?? []).map(textOf).join(''));
@@ -177,4 +177,16 @@ test('review r2 nit 8: None on the Repo group turns agent-only repo chips off to
   walk(group, (n) => n.tag === 'button' && n.textContent === 'None')[0].onclick();
   const pressed = walk(p.byId.get('filters'), (n) => /^repo:/.test(n.dataset?.chip ?? '')).map((n) => [n.dataset.chip, n.attrs['aria-pressed']]);
   assert.deepEqual(pressed, [['repo:AC_ERP', 'false'], ['repo:dev-desk', 'false'], ['repo:', 'false']]);
+});
+
+// W5 re-sweep on 70eccf9: the first /api/flow poll went out before a person was picked (local: one 403; door: the kept
+// copy dropped once when the user went from '' to the signed-in name). It waits for the person now.
+test('W5 r3: /api/flow is asked only once a person is picked, as that person, and the agent chips still join', async (t) => {
+  const p = await runPage(t, createDeskServer(oneTicket()), { flow: flowRepos }); await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(p.users.filter(([x]) => x === '/api/flow'), [['/api/flow', 'owner']]);
+  assert.deepEqual(repoChipsOf(p), ['repo:AC_ERP', 'repo:dev-desk', 'repo:']);
+});
+
+test('W5 r3: the comment on the agent repos poll does not claim /api/flow is never a 304', () => {
+  assert.doesNotMatch(SCRIPT, /never a 304/);
 });
