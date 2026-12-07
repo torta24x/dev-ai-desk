@@ -3,18 +3,25 @@
 (function (root) {
   const SECTIONS = [['repo', 'Repo'], ['category', 'Category'], ['feature', 'Feature'], ['version', 'Version'], ['status', 'Status'], ['priority', 'Priority']];
   const NONE_LABEL = { repo: 'Repo not set', category: 'Category not set', feature: 'Feature not set', version: 'Version not set', status: 'No status', priority: 'No priority' };
+  // T-0043: the hint of each group, for its title and aria-label only (no help sentences on the page).
+  const HINT = { repo: 'Repo: which repos the board shows, every repo with tickets or agents; a chip turned off hides its tickets',
+    category: 'Category: a chip turned off hides its tickets', feature: 'Feature: a chip turned off hides its tickets',
+    version: 'Version: a chip turned off hides its tickets', status: 'Status: a chip turned off hides its tickets',
+    priority: 'Priority: a chip turned off hides its tickets' };
   const valueOf = (t, dim) => (t[dim] == null ? '' : String(t[dim]));
   const isOff = (off, dim, v) => (off[dim] ?? []).includes(v);
   const passes = (t, off, skip) => SECTIONS.every(([dim]) => dim === skip || !isOff(off, dim, valueOf(t, dim)));
 
   // Each chip counts the tickets it would show, given the picks in the other sections.
-  function facets(tickets, off) {
+  // repos: names of repos that have agents (T-0043); each gets a Repo chip even with no ticket yet (count 0).
+  function facets(tickets, off, { repos = [] } = {}) {
     return SECTIONS.map(([dim, label]) => {
       const counts = new Map();
       for (const t of tickets) { const v = valueOf(t, dim); if (!counts.has(v)) counts.set(v, 0); if (passes(t, off, dim)) counts.set(v, counts.get(v) + 1); }
+      if (dim === 'repo') for (const r of repos) if (typeof r === 'string' && r && !counts.has(r)) counts.set(r, 0);
       const chips = [...counts].map(([value, count]) => ({ value, label: value || NONE_LABEL[dim], count, on: !isOff(off, dim, value) }));
       chips.sort((a, b) => (a.value === '') - (b.value === '') || a.value.localeCompare(b.value));
-      return { dim, label, chips };
+      return { dim, label, hint: HINT[dim], chips };
     });
   }
   const visible = (tickets, off) => tickets.filter((t) => passes(t, off));

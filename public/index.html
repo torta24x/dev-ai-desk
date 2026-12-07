@@ -90,7 +90,8 @@ let off = {}; let offFor = null;
 const viewer = () => data.me || me() || '';
 function renderFilters() {
   const F = DeskFilters; const save = () => { try { F.save(localStorage, viewer(), off); } catch {} render(); };
-  $('filters').replaceChildren(...F.facets(data.tickets, off).map((sec) => el('div', { className: 'fsec' },
+  const agentRepos = Object.keys(data.activity?.byRepo ?? {}); // T-0043: repos with agents get a chip too
+  $('filters').replaceChildren(...F.facets(data.tickets, off, { repos: agentRepos }).map((sec) => el('div', { className: 'fsec', title: sec.hint, ariaLabel: sec.hint },
     el('div', { className: 'fhead' }, el('b', { textContent: sec.label }),
       el('button', { className: 'link', textContent: 'All', onclick: () => { off = F.all(off, sec.dim); save(); } }),
       el('button', { className: 'link', textContent: 'None', onclick: () => { off = F.none(off, sec.dim, data.tickets); save(); } })),
