@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as F from '../public/flow.js';
+import * as P from '../public/flowpick.js';
 import { makeDocument } from './fake-dom.mjs';
 
 const agent = (id, extra = {}) => ({ id, kind: 'helper', label: id, state: 'ended', colour: 'blue', ...extra });
@@ -149,4 +150,10 @@ test('BU-T12a the next box is a keyboard stop with a full label: kind, name, han
   assert.equal(card('next:2').getAttribute('aria-label'), 'next: owner review, handed off');
   assert.equal(card('next:3').getAttribute('aria-label'), 'next: blocked: needs a look, blocked');
   assert.equal(card('L1').getAttribute('aria-label'), 'lead agent: lead'); // other boxes read as before
+});
+
+test('the pick helpers live in flowpick.js and flow.js hands out the same functions', () => {
+  for (const k of ['repoChips', 'narrowGraph', 'lookOf', 'legendEntries', 'countedRows', 'summaryPoints']) {
+    assert.equal(typeof P[k], 'function', k); assert.equal(F[k], P[k], k);
+  }
 });
