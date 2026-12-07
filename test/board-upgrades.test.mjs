@@ -34,7 +34,7 @@ const TICKETS = [{ key: 'T-0002', name: 'ERP', status: 'building', fields: { blo
 const TASKS = [{ id: 'H1', ticket: 'T-0001', title: 'H1 agent', agent: 'H1 agent', model: 'claude-opus-5-5', colour: 'green', finished: NOW - 5000, repo: 'shop' },
   { id: 'X9', ticket: 'T-0002', title: 'erp task', agent: 'L2 agent', model: 'claude-fable-5-2', colour: 'orange', finished: NOW - 9000, repo: 'erp' }];
 
-function page({ flow = FLOW, agents = AGENTS, gate = null, tickets = TICKETS } = {}) {
+function page({ flow = FLOW, agents = AGENTS, gate = null, tickets = TICKETS, usage = null } = {}) {
   const doc = makeDocument(); const asked = []; const opened = []; const ticketsOpened = [];
   const qs = (path) => new URLSearchParams(path.split('?')[1] ?? '');
   const api = async (path) => { asked.push(path);
@@ -42,7 +42,7 @@ function page({ flow = FLOW, agents = AGENTS, gate = null, tickets = TICKETS } =
     if (path.startsWith('/api/flow/agents/')) { const id = decodeURIComponent(path.slice(17)); return agents.find((a) => a.id === id) ?? Promise.reject(new Error('no such agent')); }
     if (path.startsWith('/api/flow/agents')) { const r = qs(path).get('repo'); if (r && gate?.[r]) await gate[r]; return r ? agents.filter((x) => x.repo === r) : agents; }
     if (path.startsWith('/api/flow/tasks')) { const r = qs(path).get('repo'); return r ? TASKS.filter((t) => t.repo === r) : TASKS; }
-    if (path === '/api/flow/usage') return null; throw new Error('no ' + path); };
+    if (path === '/api/flow/usage') return usage; throw new Error('no ' + path); };
   const a = createActivity({ document: doc, api, openTicket: (key) => ticketsOpened.push(key), tickets: () => tickets,
     openPanel: (el) => { opened.push(el.getAttribute('aria-label')); return true; }, now: () => NOW, schedule: () => () => {}, overlay: null, debounceMs: 0 });
   const el = doc.createElement('div'); doc.body.append(el);
@@ -131,5 +131,50 @@ test('BU-T4 legend: under a pick the machine chips count what the list can show'
   assert.deepEqual([n('all'), n('qserver'), n('mac')], ['4', '3', '1']);
   await p.doc.fire(p.find('[data-legend]').find((b) => b.dataset.legend === 'look:blocked'), 'click'); await p.settle();
   assert.deepEqual([n('all'), n('qserver'), n('mac')], ['1', '1', '0']);
+  p.a.destroy();
+});
+
+// ---- BU-T3: one Repo filter for the whole card ----
+const repoChip = (p, v) => p.find('[data-repo-chip]').find((c) => c.dataset.repoChip === v);
+test('BU-T3 repo chips list every repo; a pick narrows graph, agents and done tasks and asks the server for that repo; task chips reset; All brings all back', async () => {
+  const p = page(); await p.ready; await choose(p, '2h');
+  assert.deepEqual(p.find('[data-repo-chip]').map((c) => c.dataset.repoChip), ['all', 'erp', 'notes', 'shop']);
+  assert.ok(p.find('[data-filter-group="repo"]')[0].contains(repoChip(p, 'erp')), 'the chips sit in the Repo group of the bar');
+  assert.equal(repoChip(p, 'all').getAttribute('aria-pressed'), 'true');
+  const n = (c) => c.querySelectorAll('.n')[0].textContent; const head = () => p.find('.fagents')[0].querySelectorAll('.fcount')[0].textContent;
+  assert.equal(n(repoChip(p, 'all')), head(), 'All counts every agent, as the Agents head does'); assert.equal(n(repoChip(p, 'shop')), '2');
+  await p.doc.fire(p.find('[data-task-ticket]').find((c) => c.dataset.taskTicket === 'T-0001'), 'click');
+  await p.doc.fire(repoChip(p, 'erp'), 'click'); await p.settle();
+  assert.equal(repoChip(p, 'erp').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(p.drawn(), ['L2', 'ask:T-0002', 'next:T-0002', 'ticket:T-0002'], 'only the erp chain is drawn');
+  assert.deepEqual(p.listed(), ['L2'], 'only erp agents are listed');
+  assert.ok(p.asked.includes('/api/flow/agents?state=all&window=2h&repo=erp'), 'the list asks the server for that repo, past the newest 300');
+  assert.ok(p.asked.includes('/api/flow/tasks?window=2h&repo=erp'), 'so do the done tasks');
+  assert.deepEqual(p.find('[data-task-row]').map((r) => r.dataset.taskRow), ['X9']);
+  assert.equal(p.find('[data-task-ticket]').find((c) => c.dataset.taskTicket === 'all').getAttribute('aria-pressed'), 'true', 'the task Ticket filter is back to All');
+  await p.doc.fire(repoChip(p, 'all'), 'click'); await p.settle();
+  assert.equal(p.drawn().length, FLOW.nodes.length); assert.deepEqual(p.listed(), ['H1', 'L1', 'L2', 'L3']);
+  assert.deepEqual(p.find('[data-task-row]').map((r) => r.dataset.taskRow), ['H1', 'X9']);
+  p.a.destroy();
+});
+
+test('BU-T3 review refresh-inflight-stale-repo: an answer for an earlier pick never lands on the new pick', async () => {
+  let release; const gate = { erp: new Promise((r) => { release = r; }) };
+  const p = page({ gate }); await p.ready; await choose(p, '2h');
+  p.doc.fire(repoChip(p, 'erp'), 'click'); await p.settle(); // asks for erp, held
+  await p.doc.fire(repoChip(p, 'all'), 'click'); await p.settle(); // All, while erp is still coming
+  release(); await wait(40);
+  assert.deepEqual(p.listed(), ['H1', 'L1', 'L2', 'L3'], 'All lists every agent, not the late erp answer');
+  p.a.destroy();
+});
+
+test('BU-T3 review repo-all-count-skips-no-repo-agents and usage-colour-from-filtered-agents: All counts agents in no repo; Usage keeps model colours under a pick; the narrow card counts every running agent', async () => {
+  const usage = { byModel: { 'claude-fable-5-2': { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, total: 2 } }, bySource: {}, total: 2, cacheRead: 0, agents: 1, sessions: 1 };
+  const p = page({ usage, flow: { ...FLOW, repos: FLOW.repos.slice(1) } }); await p.ready;
+  assert.equal(repoChip(p, 'all').querySelectorAll('.n')[0].textContent, '4', 'summary.counts.all, not the sum of the repos named');
+  await p.doc.fire(repoChip(p, 'shop'), 'click'); await p.settle();
+  assert.ok(p.find('.fusage')[0].querySelectorAll('.mdot').some((d) => /\bm-fable\b/.test(d.getAttribute('class'))), 'Fable stays orange');
+  const el = p.doc.createElement('div'); p.doc.body.append(el); await p.a.mini(el);
+  assert.equal(el.querySelectorAll('.dmdot').length, 2, 'both running agents, not only the picked repo\'s');
   p.a.destroy();
 });

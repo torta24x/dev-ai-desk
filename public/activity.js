@@ -271,6 +271,20 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       h('div', { className: 'fsechead', text: `${title} ${rows.length}` }), ...rows.map(row)))
       : [h('div', { className: 'fnone', text: S.recent ? 'No agent is running now.' : 'No agents here.' })]));
   }
+  // T-0043 item 1 (owner: "I am not able to see other repos"): one Repo filter for the whole card. A pick narrows the graph
+  // here and asks the server for that repo's agents and done tasks (filtered before its row caps); the done-task filters go
+  // back to All, another repo has other tickets.
+  const repoKey = (v) => (v == null ? 'all' : v === '' ? 'none' : v);
+  function drawRepos() {
+    const chips = F.repoChips(S.flow.repos ?? [], S.repo, S.flow.summary?.counts?.all ?? 0);
+    repoChipsEl.replaceChildren(...chips.map((c) => chip(c.label, c.count, c.on, 'repoChip', repoKey(c.value), () => pickRepo(c.value))));
+  }
+  function pickRepo(value) {
+    if (value === S.repo) return;
+    S.repo = value; S.taskTicket = null; S.taskModel = null;
+    redraw(); dropHiddenZoom(); drawRepos(); drawLegend(); drawAgents(); drawTasks();
+    refresh();
+  }
   function drawTasks() {
     const c = F.taskChips(S.tasks);
     ticketChips.replaceChildren(...c.tickets.map((x) => chip(x.label, x.count, S.taskTicket === x.value, 'taskTicket', x.value ?? 'all', () => { S.taskTicket = x.value; drawTasks(); })));
@@ -291,7 +305,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     const sources = Object.entries(u.bySource).sort((a, b) => b[1] - a[1]).slice(0, 6); const smax = Math.max(1, ...sources.map(([, n]) => n));
     const barRow = (label, n, of, colour, sub) => h('div', { className: 'ubar' }, h('span', { className: 'ulabel' }, colour ? dot(colour) : '', h('span', { text: label })),
       h('span', { className: 'utrack' }, h('i', { className: colour ? F.colourClass(colour) : '', style: `width:${Math.max(2, (n / of) * 100)}%` })), h('span', { className: 'unum', text: F.fmtTokens(n) }), sub ? h('span', { className: 'usub', text: sub }) : '');
-    const colourOf = (m) => S.agents.find((a) => a.model === m)?.colour ?? 'blue';
+    // review usage-colour-from-filtered-agents: a model's colour from every agent the graph knows, not the repo-picked list
+    const colourOf = (m) => [...S.flow.nodes, ...S.agents].find((a) => a.model === m)?.colour ?? 'blue';
     usageBody.replaceChildren(
       kv('Plan', u.plan?.type ? `${u.plan.type}${u.plan.tier ? ` (${u.plan.tier})` : ''}` : 'not readable on this machine'),
       kv('Plan limits and reset', u.limits ? '' : u.limitsNote ?? 'not readable on this machine'),
@@ -304,7 +319,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       ...sources.map(([s, n]) => barRow(s, n, smax, null)));
   }
   function drawAll() {
-    redraw(); drawLegend(); drawWindow(); drawSearch(); drawAgents(); drawTasks(); drawCli();
+    redraw(); drawRepos(); drawLegend(); drawWindow(); drawSearch(); drawAgents(); drawTasks(); drawCli();
     upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), `Updated ${S.at ? new Date(S.at).toLocaleTimeString() : 'not yet'}, every ${Math.round(refreshMs / 1000)} s`);
   }
 
@@ -356,15 +371,18 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   async function refresh() {
     if (inflight) { again = true; return inflight; }
     inflight = (async () => {
+      const want = S.repo;
       try {
         const qs = new URLSearchParams(); if (!S.recent && S.window) qs.set('window', S.window); if (S.q) qs.set('q', S.q);
         const usageP = api('/api/flow/usage');
         const flow = await api(`/api/flow${qs.size ? '?' + qs : ''}`);
-        const w = flow.window ? `window=${encodeURIComponent(flow.window)}` : '';
-        const [agents, tasks, usage] = await Promise.all([api(`/api/flow/agents?state=all${w ? '&' + w : ''}`), api(`/api/flow/tasks${w ? '?' + w : ''}`), usageP]);
+        const lq = new URLSearchParams(); if (flow.window) lq.set('window', flow.window); if (want != null) lq.set('repo', want);
+        const tq = lq.size ? '?' + lq : '';
+        const [agents, tasks, usage] = await Promise.all([api(`/api/flow/agents?state=all${lq.size ? '&' + lq : ''}`), api(`/api/flow/tasks${tq}`), usageP]);
         // the answers are kept as given, never changed: a 304 hands back the same kept object (condget.js, T-0099)
-        Object.assign(S, { flow, agents, tasks, usage, at: now(), error: '' }); S.window ??= flow.window ?? null; err.textContent = '';
-        if (S.agentMachine != null && !F.machineBar(agents).some((c) => c.value === S.agentMachine)) S.agentMachine = null; // its machine left the window
+        // review refresh-inflight-stale-repo: lists asked for another repo pick never land; the pick now is asked again
+        if (want !== S.repo) { again = true; Object.assign(S, { flow, usage }); } else Object.assign(S, { flow, agents, tasks, usage, at: now(), error: '' }); S.window ??= flow.window ?? null; err.textContent = '';
+        if (S.agentMachine != null && !F.machineBar(S.agents).some((c) => c.value === S.agentMachine)) S.agentMachine = null; // its machine left the window
         if (S.q !== S.matchQ) { S.matchQ = S.q; S.matchIdx = 0; S.focus = S.q && flow.matches?.length ? flow.matches[0] : null; }
         else if (S.matchIdx >= (flow.matches?.length ?? 0)) S.matchIdx = 0;
       } catch (e) { err.textContent = `Activity not updated: ${e.message}`; } // the last view stays on screen
@@ -388,7 +406,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       mounted = el; drawAll(); return refresh();
     },
     async mini(el) {
-      try { if (!S.at || now() - S.at > 5000) S.live = await api('/api/flow/agents?state=active'); else S.live = S.agents.filter((a) => a.state === 'active'); } catch { /* keep the last dots */ }
+      try { if (S.repo != null || !S.at || now() - S.at > 5000) S.live = await api('/api/flow/agents?state=active'); else S.live = S.agents.filter((a) => a.state === 'active'); } catch { /* keep the last dots */ }
       drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus' }, fallback: 'm-other' }));
     },
     refresh,
