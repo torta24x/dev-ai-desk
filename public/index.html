@@ -387,7 +387,8 @@ load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 // a panel, quick look or dialog of its own is open (then the bracket keys leave the cards alone).
 globalThis.DeskBoard = { ready: boardReady, get: (path) => api('GET', path),
   card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
-    busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')] } };
+    busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')],
+    openTicket: openFromActivity, allTickets: () => data.tickets } };
 </script>
 <script type="module">
 // Two cards in one window: Board and Activity (T-0034), the Activity card being the live Flow view (T-0007).
