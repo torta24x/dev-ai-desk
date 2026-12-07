@@ -1,7 +1,7 @@
 // The Flow card's data on the server: the 30 s collector run, the /api/flow/* answers, and the plan label.
 // Prompts and results go only to people the board already trusts (server.mjs checks who asks before any route here).
 import { readFileSync } from 'node:fs';
-import { buildFlow, getAgent, listAgents, listTasks, newestSession, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
+import { agentRepoRows, buildFlow, getAgent, listAgents, listTasks, newestSession, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
 import { DeskError } from './store.mjs';
 import { repoName, repoOfCwd } from './repos.mjs';
 
@@ -41,6 +41,14 @@ const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const SHORT = 300;
 const LIMIT = 300, LIMIT_MAX = 1000; // the agents list: newest first, so weeks of history never ride on every refresh
 const CLOSED = new Set(['done', 'duplicate']);
+const TASKS_MAX = 500;
+// Every repo with tickets or agents, by name, with how many of each (T-0043: the Activity card's one Repo filter).
+function repoList(tickets, agents) {
+  const by = new Map(); const of = (name) => { if (!by.has(name)) by.set(name, { name, agents: 0, tickets: 0 }); return by.get(name); };
+  for (const t of tickets) { const r = repoName(t.repo); if (r) of(r).tickets++; }
+  for (const a of agents) if (a.repo) of(a.repo).agents++;
+  return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
 function counts(db, since) {
   const out = { active: 0, ended: 0, all: 0 }; if (!db) return out;
   for (const r of db.prepare("SELECT state, count(*) AS n FROM flow_agent WHERE (state = 'active' OR coalesce(last, started, 0) >= ?) GROUP BY state").all(since)) { if (r.state in out) out[r.state] = r.n; out.all += r.n; }
@@ -82,19 +90,26 @@ export function flowRoute(flow, path, params) {
   const now = flow?.now ? flow.now() : Date.now();
   if (path === '/api/flow') {
     const win = windowOf(params, DEFAULT_WINDOW); const from = now - windowMs(win);
-    const built = db ? buildFlow(db, { config, now, from, q: params.get('q') ?? '', tickets: tickets() }) : { nodes: [], edges: [], chains: [], agents: [], matches: [] };
+    const built = db ? buildFlow(db, { config, now, from, q: params.get('q') ?? '', tickets: tickets(), repoOf }) : { nodes: [], edges: [], chains: [], agents: [], matches: [] };
     const { agents: inWin, chains, newest = null, ...graph } = built;
     const tasksDone = db ? listTasks(db, { since: from, config }).length : 0;
     const agents = graph.nodes.filter((n) => n.kind === 'lead' || n.kind === 'helper');
     const models = {};
-    for (const a of agents) if (a.state === 'active' && a.model) { const m = (models[a.model] ??= { model: a.model, colour: a.colour, count: 0 }); m.count++; }
+    // T-0043 item 5: each count goes with the ids behind it, so the list a click shows and the number never differ
+    const ids = { active: agents.filter((a) => a.state === 'active').map((a) => a.agentId), blocked: agents.filter((a) => a.blocked).map((a) => a.agentId), models: {},
+      chains: graph.nodes.filter((n) => n.kind === 'ask').map((n) => n.id),
+      needYou: tickets().filter((t) => t.status === 'waiting_owner' || (t.blocker && !CLOSED.has(t.status))).map((t) => t.key) };
+    for (const a of agents) if (a.state === 'active' && a.model) {
+      const m = (models[a.model] ??= { model: a.model, colour: a.colour, count: 0 }); m.count++; (ids.models[a.model] ??= []).push(a.agentId);
+    }
     const live = db ? listAgents(db, { state: 'active', config }) : [];
-    const summary = { active: agents.filter((a) => a.state === 'active').length, chains: graph.nodes.filter((n) => n.kind === 'ask').length,
-      blocked: agents.filter((a) => a.blocked).length, tokens: live.reduce((n, a) => n + fresh(a.tokens), 0), models: Object.values(models),
-      needYou: tickets().filter((t) => t.status === 'waiting_owner' || (t.blocker && !CLOSED.has(t.status))).length, counts: counts(db, from) };
+    const summary = { active: ids.active.length, chains: ids.chains.length, blocked: ids.blocked.length, tokens: live.reduce((n, a) => n + fresh(a.tokens), 0),
+      models: Object.values(models), needYou: ids.needYou.length, ids, counts: counts(db, from) };
+    // the Repo filter: agents counted in the same window as summary.counts, so a page's All is counts.all (agents with no repo included)
+    const repos = repoList(tickets(), db ? listAgents(db, { since: from, config }).map(withRepo) : []);
     const colours = { ...DEFAULT_COLOURS, ...(config.flow?.colours ?? {}) };
     const legend = [{ colour: 'orange', models: colours.orange }, { colour: 'green', models: colours.green }, { colour: 'blue', models: [] }];
-    return { ...graph, summary, legend, newest, window: win, windows: FLOW_WINDOWS.map(({ key, label }) => ({ key, label })),
+    return { ...graph, summary, legend, repos, newest, window: win, windows: FLOW_WINDOWS.map(({ key, label }) => ({ key, label })),
       windowSummary: windowSummary({ chains, agents: inWin }, tasksDone, from), collector: flow?.status ? flow.status() : null, at: Date.now() };
   }
   if (path === '/api/flow/agents') {
@@ -113,14 +128,19 @@ export function flowRoute(flow, path, params) {
   if (path === '/api/flow/tasks') {
     if (!db) return [];
     const win = windowOf(params, null);
-    return listTasks(db, { ticket: params.get('ticket') || null, model: params.get('model') || null, since: win ? now - windowMs(win) : null, config }).map(listRow);
+    // a done task is in its agent's repo today (an old link to another repo's ticket does not move it), else its ticket's;
+    // a repo is picked before the newest 500 are kept, so an older repo still has its done tasks
+    const byAgent = new Map(agentRepoRows(db).map((a) => [a.id, a]));
+    const rows = listTasks(db, { ticket: params.get('ticket') || null, model: params.get('model') || null, since: win ? now - windowMs(win) : null, config, limit: picked ? -1 : TASKS_MAX })
+      .map((t) => { const a = byAgent.get(t.id); return { ...t, repo: (a && repoOf(a)) || repoOf({ ticket: t.ticket }) }; });
+    return rows.filter((t) => !picked || t.repo === picked).slice(0, TASKS_MAX).map(listRow);
   }
   if (path === '/api/flow/usage') return usage(db, config, flow?.credentialsFile);
   const one = /^\/api\/flow\/agents\/([^/]+)$/.exec(path);
   if (one) {
     const id = one[1]; const a = db && ID.test(id) ? getAgent(db, id, { config }) : null;
     if (!a) throw new DeskError('not_found', 'no such agent');
-    return a;
+    return withRepo(a);
   }
   throw new DeskError('not_found', 'no such flow route');
 }

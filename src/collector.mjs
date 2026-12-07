@@ -210,6 +210,15 @@ export const defaultRunGit = (cwd) => new Promise((resolve) => {
   execFile('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 3000, windowsHide: true }, (err, out) => resolve(err ? null : String(out).trim() || null)); // 'HEAD' (detached) is dropped by the caller
 });
 const KEY = /\bT-(\d{4,})\b/i;
+// T-0043 item 1: a default branch every repo has links no agent to a ticket (T-0001 on main took every agent on main, in any repo).
+const SHARED_BRANCH = /^(main|master|dev|develop|trunk|HEAD)$/;
+const ownBranch = (t, a) => Boolean(t.branch && t.branch === a.branch && !SHARED_BRANCH.test(t.branch));
+// The ticket an earlier run gave, kept while it could still be right. A ticket on a shared branch links an agent only by
+// its name or key (ticketFor, which found neither here), so an old link to it came by the branch: dropped.
+function keptTicket(a, key, tickets) {
+  const t = key && (tickets ?? []).find((x) => x.key === key);
+  return t && t.branch && SHARED_BRANCH.test(t.branch) && t.agent !== a.name ? null : key ?? null;
+}
 // prompt: false (another machine's agents, T-0094 review): a key its ask line only mentions is not its ticket.
 function ticketFor(a, tickets, { prompt = true } = {}) {
   const known = new Map((tickets ?? []).map((t) => [String(t.key).toUpperCase(), t]));
@@ -217,7 +226,7 @@ function ticketFor(a, tickets, { prompt = true } = {}) {
   for (const s of [a.name, a.branch, a.description, ...(prompt ? [a.prompt] : [])]) { // its own name or branch before a ticket its prompt mentions
     const m = KEY.exec(s ?? ''); const k = ok(m && `T-${m[1]}`); if (k) return k;
   }
-  return (tickets ?? []).find((t) => (t.agent && t.agent === a.name) || (t.branch && t.branch === a.branch))?.key ?? null;
+  return (tickets ?? []).find((t) => (t.agent && t.agent === a.name) || ownBranch(t, a))?.key ?? null;
 }
 
 // ---- store ----
@@ -296,7 +305,7 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
   for (const a of agents) if (a.state === 'active') { const b = branches.get(a.cwd); if (b && b !== 'HEAD') a.branch = b; }
   // ticket: its own key, else the one found on an earlier collection (a live branch is gone once it ends), else its parent's
   const prevTicket = db.prepare('SELECT ticket FROM flow_agent WHERE id = ?');
-  for (const a of agents) a.ticket = ticketFor(a, boardTickets) ?? prevTicket.get(a.id)?.ticket ?? null;
+  for (const a of agents) a.ticket = ticketFor(a, boardTickets) ?? keptTicket(a, prevTicket.get(a.id)?.ticket, boardTickets);
   const byId = new Map(agents.map((a) => [a.id, a]));
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
   for (const a of agents) a.ticket = inherit(a);
@@ -405,6 +414,11 @@ export function listAgents(db, { state = 'all', ticket = null, model = null, mac
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));
 }
+// Each agent's ticket, stored repo and folder (T-0043): what a done task's repo is read from, without the heavy columns.
+export function agentRepoRows(db) {
+  ensureTables(db);
+  return db.prepare('SELECT id, ticket, repo, cwd FROM flow_agent').all();
+}
 // The session with the newest record, every agent in it marked newest: what a quiet window shows.
 export function newestSession(db, config = {}) {
   ensureTables(db);
@@ -456,7 +470,8 @@ export function searchNodes(nodes, byId, q) {
 const HANDED_OFF = new Set(['review', 'waiting_owner', 'done']);
 const timeOf = (v) => (typeof v === 'number' ? v : Date.parse(String(v ?? '')));
 const roleOf = (a) => loopRole(a.description) ?? loopRole(a.name);
-export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '' } = {}) {
+// repoOf(agent) (T-0043, given by /api/flow): the repo an agent works in; then every box carries one (a chain's boxes: its ticket's repo, else its first agent's).
+export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '', repoOf = null } = {}) {
   const since = from ?? now - endedWithinMs;
   const every = listAgents(db, { config });
   const chainSince = config?.flow?.chainSince != null ? timeOf(config.flow.chainSince) : NaN;
@@ -487,7 +502,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
   // Δ 2026-12-06 (T-0097 rework r2, final review 2 fix 3): ... when its other end is in the chain (chainIds), never a helper
   const chainIds = new Set(); // chain-role cards, stage and Done placeholders, next cards
   for (const [g, inWin] of groups) {
-    const isTicket = !g.startsWith('session:');
+    const isTicket = !g.startsWith('session:'); const first = nodes.length;
     // chain pull-in: the ticket's chain-role agents outside the window are drawn (ended), not counted in the window
     let members = inWin;
     if (isTicket) {
@@ -502,7 +517,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     nodes.push({ id: `ask:${g}`, kind: 'ask', ticket: isTicket ? g : null, blocked: false, colour: null,
       label: t?.ownerWords ?? t?.name ?? (isTicket ? g : firstLine(roots[0]?.prompt ?? '').slice(0, 120)) });
     let head = `ask:${g}`;
-    if (isTicket) { nodes.push({ id: `ticket:${g}`, kind: 'ticket', ticket: g, label: t?.name ? `${g} ${t.name}` : g, blocked: anyBlocked, colour: null }); edge(head, `ticket:${g}`); head = `ticket:${g}`; }
+    if (isTicket) { nodes.push({ id: `ticket:${g}`, kind: 'ticket', ticket: g, label: t?.name ? `${g} ${t.name}` : g, blocked: anyBlocked, colour: null, ...(t?.pr != null ? { pr: t.pr } : {}) }); edge(head, `ticket:${g}`); head = `ticket:${g}`; }
     const next = `next:${g}`;
     // Δ 2026-12-04 (Dev Desk prompt loop): agents named by the fable-chain contract are linked by the chain's steps
     // (src/flow-chain.mjs), not by who started them; a chain with none of them is drawn as before.
@@ -550,6 +565,8 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     nodes.push({ id: next, kind: 'next', ticket: isTicket ? g : null, blocked: anyBlocked, colour: null,
       label: anyBlocked ? 'blocked: needs a look' : live ? 'running' : 'ended: owner review',
       ...(seq ? { stage: { role: 'handoff', state: HANDED_OFF.has(t?.status) ? 'done' : 'pending' } } : {}) });
+    const chainRepo = repoOf && ((isTicket && repoOf({ ticket: g })) || (members[0] ? repoOf(roots[0] ?? members[0]) : null) || null);
+    if (repoOf) for (const n of nodes.slice(first)) n.repo = n.agentId && searchById.has(n.agentId) ? repoOf(searchById.get(n.agentId)) : chainRepo;
   }
   const reworkEdge = (e) => (reworkIds.has(e.from) && chainIds.has(e.to)) || (reworkIds.has(e.to) && chainIds.has(e.from));
   for (const e of edges) if (reworkEdge(e)) e.loop = 'rework'; // the fallback edges too

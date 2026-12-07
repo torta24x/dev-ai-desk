@@ -145,9 +145,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
 }
 
 // What the Flow card needs of a ticket: its labels, and whether it waits on the owner.
-const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, name: t.name, ownerWords: t.ownerWords, status: t.status, blocker: Boolean(t.fields?.blocker),
+const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, repo: t.repo ?? null, name: t.name, ownerWords: t.ownerWords, status: t.status, blocker: Boolean(t.fields?.blocker),
   promptLoop: Array.isArray(t.fields?.promptLoop) ? t.fields.promptLoop : null, // Δ 2026-12-04 (Dev Desk prompt loop): verdicts for the graph
-  createdAt: t.createdAt ?? null, chainSkips: Array.isArray(t.fields?.chainSkips) ? t.fields.chainSkips : null }); // Δ 2026-12-05 (T-0094): every chain step drawn
+  createdAt: t.createdAt ?? null, chainSkips: Array.isArray(t.fields?.chainSkips) ? t.fields.chainSkips : null, // Δ 2026-12-05 (T-0094): every chain step drawn
+  pr: typeof t.fields?.pr === 'string' ? t.fields.pr.slice(0, 300) : Number.isInteger(t.fields?.pr) && t.fields.pr > 0 ? t.fields.pr : null }); // T-0043: PR 42 or its link
 
 // Started directly: `node src/server.mjs`. Config and data sit beside the code, outside git.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

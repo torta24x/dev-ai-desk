@@ -2,7 +2,7 @@
 // (never two runs at once, a failure logged once and never thrown), and the plan label read from the sign-in file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -233,4 +233,105 @@ test('DDR4-T5 the board header count (/api/board activity.agentsRunning) equals 
   const summary = json(await d.get('/api/flow')).summary.active;
   assert.ok(summary >= 1, `the fixture has running agents (${summary})`);
   assert.equal(json(await d.get('/api/board')).activity.agentsRunning, summary);
+});
+
+// ---- T-0043 W1: every agent and box names its repo; ids behind every count (BU-T1, BU-T2, BU-T9) ----
+const RNOW = Date.parse('2026-12-07T10:00:00Z');
+function repoBoard() {
+  const root = mkdtempSync(join(tmpdir(), 'desk-t0043-'));
+  const mk = (...p) => { const d = join(root, ...p); mkdirSync(d, { recursive: true }); return d; };
+  const erp = mk('code', 'erp'); mk('code', 'erp', '.git'); const desk = mk('code', 'dev-desk'); mk('code', 'dev-desk', '.git'); const loose = mk('scratch');
+  const db = new DatabaseSync(':memory:'); flowRoute({ db, config: {} }, '/api/flow/agents', new URLSearchParams()); // creates the tables
+  const ins = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, ticket, model, state, blocked, cwd, branch, files, tokens, by_model, context, started, last, seen_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,'[]','{}','{}',0,?,?,?)`);
+  const agent = (id, { ticket = null, cwd, state = 'ended', blocked = null, model = 'claude-opus-5-5', last = RNOW - 60_000, parent = null } = {}) =>
+    ins.run(id, parent ? 'S-' + parent : 'S-' + id, parent, parent ? 'helper' : 'lead', id, ticket, model, state, blocked, cwd, 'main', last - 1000, last, RNOW);
+  const task = db.prepare("INSERT INTO flow_task (id, ticket, title, agent, model, finished, took_ms, tokens) VALUES (?,?,?,?,'claude-opus-5-5',?,1,'{}')");
+  const tickets = [{ key: 'T-0101', repo: 'personal-dev-desk', status: 'building' }, { key: 'T-0102', repo: '~/code/erp/', status: 'waiting_owner' },
+    { key: 'T-0103', repo: 'erp', status: 'building', blocker: true }, { key: 'T-0104', repo: 'erp', status: 'done', blocker: true }];
+  return { root, db, erp, desk, loose, agent, task, tickets, route: (path, qs = '') => flowRoute({ db, config: {}, now: () => RNOW, tickets: () => tickets }, path, new URLSearchParams(qs)) };
+}
+
+test('BU-T1 /api/flow names every repo with tickets or agents (3 folders, tickets in 2 repos), and every agent box carries its repo', () => {
+  const b = repoBoard();
+  b.agent('D1', { ticket: 'T-0101', cwd: b.desk, state: 'active' }); b.agent('E1', { cwd: b.erp, state: 'active' }); b.agent('L1', { cwd: b.loose });
+  b.agent('D2', { cwd: b.erp, parent: 'D1', ticket: 'T-0101' }); // ticket's repo before its folder
+  const f = b.route('/api/flow', 'window=2h');
+  assert.deepEqual(f.repos, [{ name: 'dev-desk', agents: 2, tickets: 1 }, { name: 'erp', agents: 1, tickets: 3 }, { name: 'scratch', agents: 1, tickets: 0 }]);
+  const repoOf = Object.fromEntries(f.nodes.filter((n) => n.agentId).map((n) => [n.agentId, n.repo]));
+  assert.deepEqual(repoOf, { D1: 'dev-desk', D2: 'dev-desk', E1: 'erp', L1: 'scratch' });
+  assert.ok(f.nodes.every((n) => 'repo' in n), 'ask, ticket and next boxes carry repo too');
+  assert.equal(f.nodes.find((n) => n.id === 'ticket:T-0101').repo, 'dev-desk');
+  assert.equal(b.route('/api/flow/agents/E1').repo, 'erp');
+});
+
+test('BU-T1 ?repo= leaves only that repo\'s agents and done tasks, each row naming its repo', () => {
+  const b = repoBoard();
+  b.agent('D1', { ticket: 'T-0101', cwd: b.desk }); b.agent('E1', { cwd: b.erp }); b.agent('L1', { cwd: b.loose });
+  b.task.run('D1', 'T-0101', 'a', 'D1', RNOW - 5000); b.task.run('E1', null, 'b', 'E1', RNOW - 4000);
+  assert.deepEqual(b.route('/api/flow/agents', 'state=all&repo=erp').map((a) => [a.id, a.repo]), [['E1', 'erp']]);
+  assert.deepEqual(b.route('/api/flow/tasks', 'repo=dev-desk').map((t) => [t.id, t.repo]), [['D1', 'dev-desk']]);
+  assert.equal(b.route('/api/flow/tasks').length, 2);
+  assert.equal(b.route('/api/flow/agents', 'state=all&repo=nothing').length, 0);
+});
+
+test('BU-T1 a ticket on main does not own every agent on main (only those it names); an old branch-made link is dropped', async () => {
+  // the board knows only these two: T-0042 (named in the prompts) is not one of them, so nothing links by key
+  const tickets = [{ key: 'T-0001', branch: 'main', agent: 'manager', repo: 'dev-desk' }, { key: 'T-0050', branch: 'feature/t-0050', agent: 'reviewer' }];
+  const db = new DatabaseSync(':memory:'); const f = liveCopy();
+  await collect({ db, claudeProjectsDir: f.projects, procRoot: f.proc, runGit: async () => 'main', boardTickets: tickets });
+  const ticket = Object.fromEntries(db.prepare('SELECT name, ticket FROM flow_agent').all().map((r) => [r.name, r.ticket]));
+  assert.deepEqual(ticket, { 'Desk manager': null, 't-0042-builder': null, 'Run the tests': null, reviewer: 'T-0050' }, 'by name still links');
+  db.prepare("UPDATE flow_agent SET ticket = 'T-0001' WHERE name = 'Desk manager'").run(); // stored by the old rule
+  await collect({ db, claudeProjectsDir: f.projects, procRoot: f.proc, runGit: async () => 'main', boardTickets: tickets });
+  assert.equal(db.prepare("SELECT ticket FROM flow_agent WHERE name = 'Desk manager'").get().ticket, null);
+});
+
+test('BU-T2 tasks-cut-to-500-before-repo-filter: a repo is picked before the 300 agent and 500 task caps', () => {
+  const b = repoBoard();
+  b.agent('OLD', { cwd: b.desk, last: RNOW - 3_600_000 }); b.task.run('OLD', null, 'old', 'OLD', RNOW - 3_600_000);
+  b.db.exec('BEGIN');
+  for (let i = 0; i < 520; i++) { b.agent(`E${i}`, { cwd: b.erp, last: RNOW - i }); b.task.run(`E${i}`, null, 't', `E${i}`, RNOW - i); }
+  b.db.exec('COMMIT');
+  assert.equal(b.route('/api/flow/agents', 'state=all').length, 300);
+  assert.deepEqual(b.route('/api/flow/agents', 'state=all&repo=dev-desk').map((a) => a.id), ['OLD']);
+  assert.equal(b.route('/api/flow/tasks').length, 500);
+  assert.deepEqual(b.route('/api/flow/tasks', 'repo=dev-desk').map((t) => t.id), ['OLD']);
+  assert.equal(b.route('/api/flow/tasks', 'repo=erp').length, 500);
+});
+
+test('BU-T2 ticket repo text "personal-dev-desk", a path and a folder give one chip; a done task follows its agent, not a stale ticket', () => {
+  const b = repoBoard();
+  b.agent('D1', { ticket: 'T-0101', cwd: b.loose }); b.agent('D2', { cwd: b.desk });
+  b.agent('E1', { cwd: b.erp }); b.task.run('E1', 'T-0101', 'linked wrongly when it finished', 'E1', RNOW - 1000);
+  const names = b.route('/api/flow', 'window=2h').repos.map((r) => r.name);
+  assert.equal(names.filter((n) => n.includes('dev-desk')).length, 1);
+  assert.deepEqual(b.route('/api/flow/tasks', 'repo=erp').map((t) => t.id), ['E1'], 'stale-task-ticket-repo');
+});
+
+test('BU-T9 every summary count has the ids behind it; need you lists open blocked and waiting tickets', () => {
+  const b = repoBoard();
+  b.agent('A1', { cwd: b.erp, state: 'active', model: 'claude-opus-5-5' }); b.agent('A2', { cwd: b.erp, state: 'active', model: 'claude-sonnet-4-6', blocked: 'tool failed' });
+  b.agent('A3', { cwd: b.desk, ticket: 'T-0101', model: 'claude-opus-5-5' });
+  const s = b.route('/api/flow', 'window=2h').summary;
+  assert.deepEqual([...s.ids.active].sort(), ['A1', 'A2']); assert.equal(s.active, s.ids.active.length);
+  assert.deepEqual(s.ids.blocked, ['A2']); assert.equal(s.blocked, 1);
+  assert.equal(s.ids.chains.length, s.chains); assert.ok(s.ids.chains.every((id) => id.startsWith('ask:')));
+  assert.deepEqual([...s.ids.needYou].sort(), ['T-0102', 'T-0103']); assert.equal(s.needYou, 2);
+  for (const m of s.models) assert.equal(s.ids.models[m.model].length, m.count, m.model);
+  assert.deepEqual(s.ids.models['claude-opus-5-5'], ['A1']);
+});
+
+test('BU-T9 pr-number-dropped: a ticket whose PR is the number 42 keeps it on the way to the graph', async (t) => {
+  const store = openStore(':memory:', CONFIG);
+  const k = store.createTicket({ name: 'x', ownerWords: 'x', repo: 'personal-dev-desk' }, 'manager').key;
+  const { db } = await flowDb();
+  db.prepare("UPDATE flow_agent SET ticket = ? WHERE kind = 'lead'").run(k);
+  const server = createDeskServer(store, { flow: { db, config: {}, now: () => Date.parse('2026-11-21T10:30:00Z') } });
+  const raw = store.get(k); assert.equal(raw.repo, 'personal-dev-desk');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  store.update(k, { fields: { pr: 42 } }, 'owner');
+  const f = await (await fetch(`http://127.0.0.1:${server.address().port}/api/flow`, { headers: { 'x-desk-user': 'owner' } })).json();
+  const node = f.nodes.find((n) => n.id === `ticket:${k}`);
+  assert.equal(node.pr, 42); assert.equal(node.repo, 'dev-desk');
 });
