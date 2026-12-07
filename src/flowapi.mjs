@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { buildFlow, getAgent, listAgents, listTasks, newestSession, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
 import { DeskError } from './store.mjs';
+import { repoName, repoOfCwd } from './repos.mjs';
 
 // Runs `run` every everyMs, first soon after start, never two at once. A failure is logged once per distinct
 // message and never thrown, so a bad transcript or a full disk cannot take the board down.
@@ -71,7 +72,13 @@ function windowSummary(graph, tasksDone, from) {
 // The routes under /api/flow. flow: { db, config, credentialsFile, status, tickets() } or null when no collector runs.
 export function flowRoute(flow, path, params) {
   const db = flow?.db ?? null; const config = flow?.config ?? {};
-  const tickets = () => (flow?.tickets ? flow.tickets() : []);
+  let ticketList = null; // read once per request (flow-route-rereads-tickets-and-agents)
+  const tickets = () => (ticketList ??= flow?.tickets ? flow.tickets() : []);
+  // T-0043: an agent's repo is its ticket's repo (as repoName writes it), else the one stored on its row, else its folder's
+  let ticketRepo = null;
+  const repoOf = (a) => (a.ticket && (ticketRepo ??= new Map(tickets().map((t) => [t.key, repoName(t.repo)]))).get(a.ticket)) || a.repo || repoOfCwd(a.cwd) || null;
+  const withRepo = (a) => ({ ...a, repo: repoOf(a) });
+  const picked = params.get('repo') || null;
   const now = flow?.now ? flow.now() : Date.now();
   if (path === '/api/flow') {
     const win = windowOf(params, DEFAULT_WINDOW); const from = now - windowMs(win);
@@ -100,7 +107,8 @@ export function flowRoute(flow, path, params) {
       since: win ? now - windowMs(win) : null, config });
     // a quiet window lists the newest session, as the graph shows it (only when no other filter is set)
     const quiet = win && !rows.length && state === 'all' && !params.get('ticket') && !params.get('model') && !params.get('machine');
-    return (quiet ? newestSession(db, config)?.agents ?? [] : rows).slice(0, limit).map(listRow);
+    // the repo is picked before the cap, so an older repo still lists its agents
+    return (quiet ? newestSession(db, config)?.agents ?? [] : rows).map(withRepo).filter((a) => !picked || a.repo === picked).slice(0, limit).map(listRow);
   }
   if (path === '/api/flow/tasks') {
     if (!db) return [];

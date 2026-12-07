@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { join, basename, sep } from 'node:path';
 import { execFile } from 'node:child_process';
 import { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_COLOURS } from './flow-chain.mjs';
+import { repoName, repoOfCwd } from './repos.mjs';
 
 export { loopRole, modelColour, DEFAULT_COLOURS }; // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
 
@@ -224,7 +225,7 @@ function ensureTables(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS flow_agent (id TEXT PRIMARY KEY, session TEXT, parent TEXT, kind TEXT, name TEXT, description TEXT,
       ticket TEXT, model TEXT, state TEXT, blocked TEXT, doing TEXT, prompt TEXT, result TEXT, cwd TEXT, branch TEXT,
-      files TEXT, tokens TEXT, by_model TEXT, context INTEGER, mem_kb INTEGER, peak_mem_kb INTEGER, started INTEGER, last INTEGER, seen_at INTEGER);
+      files TEXT, tokens TEXT, by_model TEXT, context INTEGER, mem_kb INTEGER, peak_mem_kb INTEGER, started INTEGER, last INTEGER, seen_at INTEGER, repo TEXT);
     CREATE TABLE IF NOT EXISTS flow_snapshot (n INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, at INTEGER NOT NULL, state TEXT,
       blocked TEXT, doing TEXT, model TEXT, mem_kb INTEGER, tokens TEXT, context INTEGER);
     CREATE INDEX IF NOT EXISTS flow_snapshot_agent ON flow_snapshot (agent_id, n);
@@ -232,7 +233,9 @@ function ensureTables(db) {
       took_ms INTEGER, tokens TEXT, peak_mem_kb INTEGER, result TEXT, prompt TEXT, saved_at INTEGER);
     CREATE INDEX IF NOT EXISTS flow_task_finished ON flow_task (finished);`);
   // machine: null is this machine (QServer); another machine's rows come from its snapshot in the inbox.
-  if (!db.prepare('PRAGMA table_info(flow_agent)').all().some((c) => c.name === 'machine')) db.exec('ALTER TABLE flow_agent ADD COLUMN machine TEXT');
+  const has = new Set(db.prepare('PRAGMA table_info(flow_agent)').all().map((c) => c.name));
+  if (!has.has('machine')) db.exec('ALTER TABLE flow_agent ADD COLUMN machine TEXT');
+  if (!has.has('repo')) db.exec('ALTER TABLE flow_agent ADD COLUMN repo TEXT'); // T-0043: the folder's repo, kept once found (src/repos.mjs)
 }
 // ---- other machines (owner 2026-12-03: "also even show the agents running on mac on the dev desk") ----
 // Each machine pushes <machine>.json ({machine, at, agents}) into the inbox (src/mac-reporter.mjs). When the file
@@ -350,6 +353,13 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
     const earned = (r, depth = 0) => Boolean(ticketFor(r, boardTickets, { prompt: false })) || (depth < 20 && remoteRows.has(r.parent) && r.parent !== r.id && earned(remoteRows.get(r.parent), depth + 1));
     const clearTicket = db.prepare('UPDATE flow_agent SET ticket = NULL WHERE id = ?');
     for (const r of remoteRows.values()) if (r.ticket != null && !earned(r)) clearTicket.run(r.id);
+    // T-0043: a row's repo is its folder's checkout, written once found, so a removed worktree keeps it. Another machine's
+    // row (cwd "machine/project") is named by its project folder. A folder found nowhere stays null and is asked again.
+    const setRepo = db.prepare('UPDATE flow_agent SET repo = ? WHERE id = ?');
+    for (const r of db.prepare('SELECT id, cwd, machine FROM flow_agent WHERE repo IS NULL').all()) {
+      const name = r.machine != null ? (String(r.cwd ?? '').includes('/') ? repoName(r.cwd.slice(r.cwd.indexOf('/') + 1)) : null) : repoOfCwd(r.cwd, { now });
+      if (name) setRepo.run(name, r.id);
+    }
     // An agent not seen this run (file gone, too big, or now outside repos) is not running any more.
     db.prepare("UPDATE flow_agent SET state = 'ended' WHERE state = 'active' AND seen_at < ?").run(now);
     // Rows from folders this board may no longer see go, with their tasks and snapshots.
@@ -372,7 +382,7 @@ function contextWindow(model, config) {
 function agentRow(r, config) {
   return { id: r.id, session: r.session, parent: r.parent, kind: r.kind, name: r.name, description: r.description, ticket: r.ticket,
     model: r.model, colour: modelColour(r.model, config), state: r.state, blocked: r.blocked, doing: r.doing, prompt: r.prompt, result: r.result,
-    machine: r.machine ?? 'qserver', cwd: r.cwd, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
+    machine: r.machine ?? 'qserver', cwd: r.cwd, repo: r.repo ?? null, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
     context: { tokens: r.context ?? 0, window: contextWindow(r.model, config) }, memKb: r.mem_kb, peakMemKb: r.peak_mem_kb, started: r.started, last: r.last };
 }
 export function getAgent(db, id, { config = {} } = {}) {
