@@ -542,7 +542,26 @@ function stageMarks(doc, n) {
 // T-0043 contract C0: the six pure page helpers. Bodies come in W2; W3 only calls them.
 export function repoChips(repos, picked) {}
 export function narrowGraph(flow, { repo, look, model } = {}) {}
-export function lookOf(agent) {}
-export function legendEntries(flow) {}
+// An agent's look: blocked first (a reason string or true), then a stored done or dead look, then running or done.
+const LOOKS = new Set(['done', 'dead']);
+export function lookOf(agent) {
+  if (agent?.blocked) return 'blocked';
+  if (LOOKS.has(agent?.look)) return agent.look;
+  return agent?.state === 'active' ? 'active' : 'done';
+}
+// The legend as data, in the order the page draws it (T-0099): model colours, the drawing keys, Blocked LAST. A model entry's
+// value is its colour word and counts every agent of that colour class (blue: every colour not orange or green); key
+// entries are not pickable and carry no count. Counts are of the flow as given, never of a narrowed one.
+const DEFAULT_LEGEND = [{ colour: 'orange', models: ['fable'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }];
+const LEGEND_KEYS = [['pending', 'Pending step'], ['skipped', 'Skipped step'], ['rework', 'Rework: back to Opus'], ['clear', 'Final clear'], ['done', 'Done']];
+const isAgentNode = (n) => n?.kind === 'lead' || n?.kind === 'helper';
+const capital = (m) => String(m).charAt(0).toUpperCase() + String(m).slice(1);
+export function legendEntries(flow) {
+  const agents = (flow?.nodes ?? []).filter(isAgentNode);
+  const models = (flow?.legend ?? DEFAULT_LEGEND).map((l) => ({ kind: 'model', value: l.colour, label: l.models?.length ? l.models.map(capital).join(', ') : 'Other models',
+    colour: l.colour, count: agents.filter((a) => colourClass(a.colour) === colourClass(l.colour)).length }));
+  return [...models, ...LEGEND_KEYS.map(([value, label]) => ({ kind: 'key', value, label, colour: null, count: null })),
+    { kind: 'look', value: 'blocked', label: 'Blocked', colour: null, count: agents.filter((a) => lookOf(a) === 'blocked').length }];
+}
 export function countedRows(kind, summary, agents, tickets) {}
 export function summaryPoints(summary) {}
