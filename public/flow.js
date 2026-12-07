@@ -605,5 +605,36 @@ export function legendEntries(flow) {
   return [...models, ...LEGEND_KEYS.map(([value, label]) => ({ kind: 'key', value, label, colour: null, count: null })),
     { kind: 'look', value: 'blocked', label: 'Blocked', colour: null, count: agents.filter((a) => lookOf(a) === 'blocked').length }];
 }
-export function countedRows(kind, summary, agents, tickets) {}
-export function summaryPoints(summary) {}
+// The rows a clicked counter lists: exactly summary.ids for that kind, in its order, never guessed from a count. Names come
+// from what the page holds (agents: list rows and graph nodes together; tickets: board or flow tickets); an id it does not
+// hold still gets a row under its id. kind: active, blocked, model:<model>, chains, needYou; any other kind lists nothing.
+const blockerWords = (t) => { const b = t?.fields?.blocker ?? t?.blocker; return typeof b === 'string' && b ? b : b?.what ? String(b.what) : 'blocked'; };
+export function countedRows(kind, summary, agents = [], tickets = []) {
+  const ids = summary?.ids ?? {}; const byId = new Map((agents ?? []).map((a) => [a.id, a]));
+  const list = kind === 'active' || kind === 'blocked' || kind === 'chains' || kind === 'needYou' ? ids[kind]
+    : String(kind).startsWith('model:') ? ids.models?.[String(kind).slice(6)] : null;
+  if (!Array.isArray(list)) return [];
+  if (kind === 'needYou') {
+    const byKey = new Map((tickets ?? []).map((t) => [t.key, t]));
+    return list.map((key) => { const t = byKey.get(key); return { key, name: t?.name ?? key, why: t?.status === 'waiting_owner' ? 'waiting on you' : blockerWords(t) }; });
+  }
+  if (kind === 'chains') return list.map((id) => ({ id, label: byId.get(id)?.label ?? id }));
+  return list.map((id) => { const a = byId.get(id); return { id, name: a?.name ?? a?.label ?? id, model: a?.model ?? null, colour: a?.colour ?? null, state: a?.state ?? null }; });
+}
+// The counters of the summary row in plain words (owner 12-04 Q2: no sentences on the page; the hint goes in title and
+// aria-label). count is the length of the id list behind it, so a number and its list never differ; an older server with no
+// ids gives its numbers. kind is what countedRows takes.
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+export function summaryPoints(summary) {
+  const s = summary ?? {}; const ids = s.ids ?? {};
+  const n = (list, num) => (Array.isArray(list) ? list.length : Number(num) || 0);
+  const models = [...(s.models ?? []).map((m) => m.model)];
+  for (const m of Object.keys(ids.models ?? {})) if (!models.includes(m)) models.push(m);
+  const active = n(ids.active, s.active), chains = n(ids.chains, s.chains), blocked = n(ids.blocked, s.blocked), need = n(ids.needYou, s.needYou);
+  return [{ kind: 'active', text: plural(active, 'agent running', 'agents running'), hint: 'Agents working right now. Click to list them.', count: active },
+    ...models.map((m) => { const c = n(ids.models?.[m], (s.models ?? []).find((x) => x.model === m)?.count);
+      return { kind: `model:${m}`, text: `${modelLabel(m)}: ${c} running`, hint: `Running agents on ${modelLabel(m)}. Click to list them.`, count: c }; }),
+    { kind: 'chains', text: plural(chains, 'chain', 'chains'), hint: 'Owner asks drawn in the graph, one band each. Click to list them.', count: chains },
+    { kind: 'blocked', text: `${blocked} blocked`, hint: 'Agents stopped on an error or a question. Click to list them.', count: blocked },
+    { kind: 'needYou', text: need === 1 ? '1 ticket needs you' : `${need} tickets need you`, hint: 'Tickets waiting on your word, or blocked and not closed. Click to list them.', count: need }];
+}
