@@ -153,6 +153,7 @@
 
 /* owner 12-04: the options bar stays at the top of the card while it scrolls */
 .ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-direction:column;gap:8px;margin:-14px -16px 0;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+@media (max-width:700px){.ftoolbar{position:static}} /* T-0043 (W5 sweep): on a phone the bar scrolls with the page; sticky it covered the graph and rows */
 /* Δ 2026-12-04 (Dev Desk round 4): the bar is lines of labelled sections. Line 1 never wraps, and its last section, the
    time window and clock, is pushed to the right end; a long search box shrinks instead. Line 2 (summary, graph crumbs) may wrap. */
 .ftline{display:flex;flex-wrap:nowrap;align-items:center;gap:8px 20px;min-width:0}
