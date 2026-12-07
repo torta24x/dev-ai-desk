@@ -79,3 +79,20 @@ test('BU-T4f narrowGraph: no filter gives the flow back; an agents list with no 
   assert.deepEqual(ids(F.narrowGraph(list, { look: 'done' })), ['H2', 'L2']);
   assert.deepEqual(ids(F.narrowGraph(list, { look: 'active' })), ['L1']);
 });
+
+test('BU-T3a repoChips: All first with the true total (no-repo agents in it), named repos by name, No repo last, picked marked', () => {
+  const repos = [{ name: 'dev-desk', agents: 4, tickets: 9 }, { name: 'AC_ERP', agents: 2, tickets: 3 }, { name: null, agents: 1, tickets: 0 }, { name: 'my_llm', agents: 0, tickets: 1 }];
+  assert.deepEqual(F.repoChips(repos, null), [
+    { label: 'All', value: null, count: 7, on: true }, { label: 'AC_ERP', value: 'AC_ERP', count: 2, on: false },
+    { label: 'dev-desk', value: 'dev-desk', count: 4, on: false }, { label: 'my_llm', value: 'my_llm', count: 0, on: false },
+    { label: 'No repo', value: '', count: 1, on: false }]);
+  assert.deepEqual(F.repoChips(repos, 'AC_ERP').filter((c) => c.on).map((c) => c.value), ['AC_ERP']);
+  assert.deepEqual(F.repoChips(repos, '').filter((c) => c.on).map((c) => c.value), ['']);
+});
+
+test('BU-T3b repoChips: a total from the summary wins when the list misses agents; a picked repo gone from the list stays clearable', () => {
+  assert.equal(F.repoChips([{ name: 'dev-desk', agents: 4 }], null, 6)[0].count, 6);
+  assert.equal(F.repoChips([{ name: 'dev-desk', agents: 4 }], null, 2)[0].count, 4);
+  assert.deepEqual(F.repoChips([{ name: 'dev-desk', agents: 4 }], 'gone').map((c) => [c.value, c.count, c.on]), [[null, 4, false], ['dev-desk', 4, false], ['gone', 0, true]]);
+  assert.deepEqual(F.repoChips(undefined, null), [{ label: 'All', value: null, count: 0, on: true }]);
+});

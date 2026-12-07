@@ -540,7 +540,18 @@ function stageMarks(doc, n) {
 }
 
 // T-0043 contract C0: the six pure page helpers. Bodies come in W2; W3 only calls them.
-export function repoChips(repos, picked) {}
+// The Repo chips from /api/flow repos ([{ name, agents, tickets }]): All first, then each repo by name, then No repo (value '')
+// for agents no rule could name. All counts every agent, no repo included; total (summary.counts.all) wins when larger. A
+// picked repo gone from the list keeps a chip at 0 so the pick can still be seen and cleared. picked: null for All.
+export function repoChips(repos, picked = null, total = 0) {
+  const list = repos ?? []; const sum = list.reduce((n, r) => n + (Number(r.agents) || 0), 0);
+  const named = list.filter((r) => r.name).map((r) => ({ label: r.name, value: r.name, count: Number(r.agents) || 0 }));
+  if (picked && !named.some((c) => c.value === picked)) named.push({ label: picked, value: picked, count: 0 });
+  named.sort((a, b) => a.label.localeCompare(b.label));
+  const none = list.filter((r) => !r.name).reduce((n, r) => n + (Number(r.agents) || 0), 0);
+  const chips = [{ label: 'All', value: null, count: Math.max(sum, Number(total) || 0) }, ...named, ...(none || picked === '' ? [{ label: 'No repo', value: '', count: none }] : [])];
+  return chips.map((c) => ({ ...c, on: c.value === (picked ?? null) }));
+}
 // The graph narrowed to the agents a pick keeps (repo: a name, '' for no repo; look: lookOf's word; model: a legend colour word,
 // matched by colour class), plus the ask, ticket, step and next boxes of each chain (a joined part) that still holds one. An
 // edge into a kept box from a dropped agent is bridged to the nearest kept boxes above it, so a chain still reads left to
