@@ -66,6 +66,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const stage = h('div', { className: 'fstage' }, svg, zoom, empty, legendBtn, legendPanel);
 
   const machineChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents on which machine' } });
+  const repoChipsEl = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents of which repo' } });
   const agentRows = h('div', { className: 'frows' });
   const agentCount = h('span', { className: 'fcount' });
   const agentsBox = h('section', { className: 'fpanel fagents' },
@@ -78,8 +79,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const taskCount = h('span', { className: 'fcount' });
   const tasksBox = h('section', { className: 'fpanel ftasks' },
     h('div', { className: 'fphead' }, h('h2', {}, 'Done tasks ', taskCount)),
-    h('div', { className: 'ffilter' }, h('span', { className: 'flabel', text: 'Ticket' }), ticketChips),
-    h('div', { className: 'ffilter' }, h('span', { className: 'flabel', text: 'Model' }), modelChips),
+    h('div', { className: 'ffilter', data: { filterGroup: 'ticket' }, attrs: { title: 'Ticket: only the done tasks of one ticket', 'aria-label': 'Ticket: only the done tasks of one ticket' } }, h('span', { className: 'flabel', text: 'Ticket' }), ticketChips),
+    h('div', { className: 'ffilter', data: { filterGroup: 'model' }, attrs: { title: 'Model: only the done tasks of one model', 'aria-label': 'Model: only the done tasks of one model' } }, h('span', { className: 'flabel', text: 'Model' }), modelChips),
     h('div', { className: 'frow fhdr', attrs: { 'aria-hidden': 'true' } }, h('span'), h('span', { text: 'Task and result' }), h('span', { text: 'Model' }), h('span', { text: 'Finished' }), h('span', { text: 'Took' })),
     taskRows);
   const usageBody = h('div', { className: 'fcli fusage' });
@@ -108,14 +109,17 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   // line 1 is Show (the one select), Machine (the QServer and Mac numbers, back in sight), Find, then the clock at the right end;
   // the Colours section left the bar for the graph's Legend panel.
   const sec = (key, label, ...kids) => h('div', { className: `ftsec fts-${key}`, data: { section: key } }, h('span', { className: 'ftlabel', text: label }), ...kids);
-  const machineSec = sec('machines', 'Machine', machineChips);
-  const toolbar = h('div', { className: 'ftoolbar', attrs: { id: 'factbar', 'data-options-bar': '' } },
+  // T-0043 (Q2, no help sentences): each filter group says what it filters in its title and aria-label only, never as page text
+  const asGroup = (el, key, hint) => { el.dataset.filterGroup = key; el.setAttribute('title', hint); el.setAttribute('aria-label', hint); return el; };
+  const machineSec = asGroup(sec('machines', 'Machine', machineChips), 'machine', 'Machine: only the agents on one machine');
+  const repoSec = asGroup(sec('repo', 'Repo', repoChipsEl), 'repo', 'Repo: only the chains, agents and done tasks of one repo');
+  const toolbar = h('div', { className: 'ftoolbar', attrs: { id: 'factbar' }, data: { optionsBar: '' } },
     h('div', { className: 'ftline' },
-      sec('show', 'Show', windowSel),
+      asGroup(sec('show', 'Show', windowSel), 'show', 'Show: the agents running now, or every agent in a time window'),
       machineSec,
-      sec('find', 'Find', searchBox, searchN),
+      asGroup(sec('find', 'Find', searchBox, searchN), 'find', 'Find: search the graph by name, task, ask, branch, ticket, model or machine'),
       sec('time', 'Refresh', upd)),
-    h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip), sec('graph', 'Graph', crumbs)));
+    h('div', { className: 'ftline ftline2' }, repoSec, sec('summary', 'Summary', winStrip), sec('graph', 'Graph', crumbs)));
   const rootEl = h('div', { className: 'act' }, toolbar, err, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----

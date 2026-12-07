@@ -1,0 +1,78 @@
+// T-0043 board upgrades on the Activity card (public/activity.js in the fake page), ported onto the T-0099 base: one repo
+// filter, legend picks inside the graph's Legend panel, right click resets, an agent click opens its panel everywhere, the
+// counters in the summary row say and list what they count, and the options bar the header Filters button hides.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { makeDocument } from './fake-dom.mjs';
+import { createActivity } from '../public/activity.js';
+
+const NOW = new Date(2026, 11, 7, 9, 0).getTime();
+const agent = (id, repo, extra = {}) => ({ id, session: id, kind: 'lead', name: `${id} agent`, model: 'claude-opus-5-5', colour: 'green', state: 'active',
+  cwd: `/code/worktrees/wt-${id}`, repo, last: NOW - 1000, started: NOW - 60e3, tokens: {}, ...extra });
+// three chains: T-0001 in shop (a lead, a done helper), T-0002 in erp (a blocked fable lead), a session chain in notes (a dead sonnet lead)
+const AGENTS = [agent('L1', 'shop'), agent('H1', 'shop', { kind: 'helper', session: 'L1', parent: 'L1', state: 'ended', look: 'done' }),
+  agent('L2', 'erp', { model: 'claude-fable-5-2', colour: 'orange', blocked: 'needs a word' }),
+  agent('L3', 'notes', { model: 'claude-sonnet-5-5', colour: 'blue', state: 'ended', look: 'dead' })];
+const box = (a, ticket) => ({ id: a.id, agentId: a.id, kind: a.kind, label: a.name, model: a.model, colour: a.colour, state: a.state, look: a.look, blocked: Boolean(a.blocked), repo: a.repo, ticket });
+const chain = (g, repo, members, ticket = null) => {
+  const nodes = [{ id: `ask:${g}`, kind: 'ask', ticket, label: `asked ${g}`, repo }, ...(ticket ? [{ id: `ticket:${g}`, kind: 'ticket', ticket, label: g, repo }] : []),
+    ...members.map((a) => box(a, ticket)), { id: `next:${g}`, kind: 'next', ticket, label: 'running', repo }];
+  const head = ticket ? `ticket:${g}` : `ask:${g}`; const edges = ticket ? [{ from: `ask:${g}`, to: head }] : [];
+  for (const a of members) { edges.push({ from: a.parent ?? head, to: a.id }); if (!members.some((m) => m.parent === a.id)) edges.push({ from: a.id, to: `next:${g}` }); }
+  return { nodes, edges };
+};
+const parts = [chain('T-0001', 'shop', AGENTS.slice(0, 2), 'T-0001'), chain('T-0002', 'erp', [AGENTS[2]], 'T-0002'), chain('session:L3', 'notes', [AGENTS[3]])];
+const WINDOWS = [['30m', 'Last 30 min'], ['2h', 'Last 2 h']].map(([key, label]) => ({ key, label }));
+const FLOW = { nodes: parts.flatMap((p) => p.nodes), edges: parts.flatMap((p) => p.edges), window: '2h', windows: WINDOWS,
+  summary: { active: 2, chains: 3, blocked: 1, tokens: 0, needYou: 2, counts: { active: 2, ended: 2, all: 4 },
+    models: [{ model: 'claude-opus-5-5', colour: 'green', count: 1 }, { model: 'claude-fable-5-2', colour: 'orange', count: 1 }],
+    ids: { active: ['L1', 'L2'], blocked: ['L2'], models: { 'claude-opus-5-5': ['L1'], 'claude-fable-5-2': ['L2'] }, chains: ['ask:T-0001', 'ask:T-0002', 'ask:session:L3'], needYou: ['T-0002', 'T-0009'] } },
+  legend: [{ colour: 'orange', models: ['fable'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }],
+  repos: [{ name: 'erp', tickets: 1, agents: 1 }, { name: 'notes', tickets: 0, agents: 1 }, { name: 'shop', tickets: 1, agents: 2 }] };
+const TICKETS = [{ key: 'T-0002', name: 'ERP', status: 'building', fields: { blocker: { what: 'needs a word' } } }, { key: 'T-0009', name: 'Sign off', status: 'waiting_owner', fields: {} }];
+const TASKS = [{ id: 'H1', ticket: 'T-0001', title: 'H1 agent', agent: 'H1 agent', model: 'claude-opus-5-5', colour: 'green', finished: NOW - 5000, repo: 'shop' },
+  { id: 'X9', ticket: 'T-0002', title: 'erp task', agent: 'L2 agent', model: 'claude-fable-5-2', colour: 'orange', finished: NOW - 9000, repo: 'erp' }];
+
+function page({ flow = FLOW, agents = AGENTS, gate = null, tickets = TICKETS } = {}) {
+  const doc = makeDocument(); const asked = []; const opened = []; const ticketsOpened = [];
+  const qs = (path) => new URLSearchParams(path.split('?')[1] ?? '');
+  const api = async (path) => { asked.push(path);
+    if (path === '/api/flow' || path.startsWith('/api/flow?')) return flow;
+    if (path.startsWith('/api/flow/agents/')) { const id = decodeURIComponent(path.slice(17)); return agents.find((a) => a.id === id) ?? Promise.reject(new Error('no such agent')); }
+    if (path.startsWith('/api/flow/agents')) { const r = qs(path).get('repo'); if (r && gate?.[r]) await gate[r]; return r ? agents.filter((x) => x.repo === r) : agents; }
+    if (path.startsWith('/api/flow/tasks')) { const r = qs(path).get('repo'); return r ? TASKS.filter((t) => t.repo === r) : TASKS; }
+    if (path === '/api/flow/usage') return null; throw new Error('no ' + path); };
+  const a = createActivity({ document: doc, api, openTicket: (key) => ticketsOpened.push(key), tickets: () => tickets,
+    openPanel: (el) => { opened.push(el.getAttribute('aria-label')); return true; }, now: () => NOW, schedule: () => () => {}, overlay: null, debounceMs: 0 });
+  const el = doc.createElement('div'); doc.body.append(el);
+  const find = (sel) => el.querySelectorAll(sel);
+  const drawn = () => find('[data-node]').map((n) => n.dataset.node).sort();
+  const listed = () => find('[data-agent-row]').map((n) => n.dataset.agentRow).sort();
+  return { doc, a, el, find, drawn, listed, asked, opened, ticketsOpened, ready: a.render(el), settle: () => new Promise((r) => setTimeout(r, 10)) };
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const choose = async (p, v) => { const sel = p.find('[data-window]')[0]; sel.value = v; await p.doc.fire(sel, 'change'); await p.settle(); };
+
+// ---- BU-T6a: the options bar the header Filters button hides, and the label plus hint of each filter group ----
+test('BU-T6a the options bar is the #factbar hook; hidden stays hidden over a refresh; the css hides it; every filter group has its label and a hint, no hint sentence on the page', async () => {
+  const p = page(); await p.ready;
+  const bar = p.find('[data-options-bar]')[0];
+  assert.ok(bar, 'the bar carries data-options-bar'); assert.equal(bar.getAttribute('id'), 'factbar'); assert.match(bar.className, /\bftoolbar\b/);
+  bar.hidden = true; await p.a.refresh(); await p.settle();
+  assert.equal(p.find('[data-options-bar]')[0].hidden, true, 'a refresh does not un-hide the bar');
+  const css = readFileSync(new URL('../public/flow.css', import.meta.url), 'utf8').replace(/\s+/g, '');
+  assert.ok(css.includes('.ftoolbar[hidden]{display:none}'), 'flow.css hides the bar when hidden is set (.ftoolbar sets display:flex)');
+  const groups = p.find('[data-filter-group]');
+  assert.deepEqual(groups.map((g) => g.dataset.filterGroup), ['show', 'machine', 'find', 'repo', 'ticket', 'model']);
+  const words = { show: 'Show', repo: 'Repo', machine: 'Machine', find: 'Find', ticket: 'Ticket', model: 'Model' };
+  for (const g of groups) {
+    const k = g.dataset.filterGroup;
+    assert.equal(g.querySelectorAll('.ftlabel, .flabel')[0]?.textContent, words[k], `${k} label`);
+    assert.ok((g.getAttribute('title') ?? '').length > 10, `${k} has a title hint`);
+    assert.ok(g.getAttribute('aria-label')?.startsWith(words[k]), `${k} aria-label names the group`);
+    assert.ok(!p.el.textContent.includes(g.getAttribute('title')), `${k} hint is not page text`);
+    assert.equal(bar.contains(g), ['show', 'repo', 'machine', 'find'].includes(k), `${k} sits ${bar.contains(g) ? 'in' : 'out of'} the bar`);
+  }
+  p.a.destroy();
+});
