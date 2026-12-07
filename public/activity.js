@@ -177,6 +177,16 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   }
   function backOut() { if (S.crumbs.length) backTo(S.crumbs.length - 1); else { S.focus = null; S.touched = false; fit(); redraw(); } }
 
+  // T-0043 item 4 (owner: "Even clicking on agents should show the details"): an agent box opens its panel; the next box
+  // (end of a chain) opens its ticket's panel, or on a chain with no ticket the panel of the agent that hands off to it
+  const isAgentBox = (n) => n?.kind === 'lead' || n?.kind === 'helper';
+  const opens = (n) => isAgentBox(n) || n?.kind === 'next';
+  function openNode(n) {
+    if (isAgentBox(n)) return openAgent(n.agentId ?? n.id);
+    if (n.ticket) return openTicket(n.ticket);
+    const from = S.flow.edges.filter((e) => e.to === n.id).map((e) => S.flow.nodes.find((x) => x.id === e.from)).find(isAgentBox);
+    if (from) openAgent(from.agentId ?? from.id);
+  }
   // ---- graph events: click focuses (and opens an agent), double click zooms in, right click backs out, Ctrl/Cmd + wheel or pinch zooms, drag moves ----
   // owner 12-04: "scroll was supposed to scroll the page": a plain wheel is left to the page. A trackpad pinch arrives as a wheel with ctrlKey.
   let clickTimer = null; let drag = null; let dragged = false;
@@ -188,7 +198,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     S.focus = id; redraw();
     const n = nodeById(id); clearTimeout(clickTimer);
     if ((ev.detail ?? 1) > 1) return; // the second click of a double click zooms; it never opens a panel
-    if (n && (n.kind === 'lead' || n.kind === 'helper')) clickTimer = setTimeout(() => openAgent(n.agentId ?? n.id), CLICK_MS);
+    if (opens(n)) clickTimer = setTimeout(() => openNode(n), CLICK_MS);
   });
   svg.addEventListener('dblclick', (ev) => { clearTimeout(clickTimer); const id = nodeOf(ev.target); if (id) zoomInto(id); else zoomBy(1.5); });
   // Δ 2026-12-07 (T-0043 Q4, owner: "right click on the graph area, it should reset every view"): a mouse right click on the
@@ -208,7 +218,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   }, { passive: false });
   svg.addEventListener('keydown', (ev) => {
     const id = nodeOf(ev.target);
-    if (ev.key === 'Enter' && id) { const n = nodeById(id); S.focus = id; redraw(); if (n?.kind === 'lead' || n?.kind === 'helper') openAgent(n.agentId ?? n.id); }
+    if ((ev.key === 'Enter' || ev.key === ' ') && id) { ev.preventDefault?.(); const n = nodeById(id); S.focus = id; redraw(); if (opens(n)) openNode(n); }
     else if (ev.key === '+' || ev.key === '=') zoomBy(1.25); else if (ev.key === '-') zoomBy(0.8); else if (ev.key === 'Backspace') { ev.preventDefault(); backOut(); }
   });
   svg.addEventListener('pointerdown', (ev) => { if (ev.button !== 0 || nodeOf(ev.target)) return; drag = { x: ev.clientX, y: ev.clientY, v: view() }; dragged = false; svg.setPointerCapture?.(ev.pointerId); });

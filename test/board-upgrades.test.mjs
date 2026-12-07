@@ -279,3 +279,49 @@ test('BU-T5 review rightclick-reset-on-touch-longpress: a touch long press on th
   assert.equal(repoChip(p, 'shop').getAttribute('aria-pressed'), 'true', 'and the repo pick');
   p.a.destroy();
 });
+
+// ---- BU-T8: every place that shows an agent opens its details panel; a double click zooms and never opens one ----
+const PLACES = [
+  ['a lead box in the graph', 'L1 agent', async (p) => p.doc.fire(p.find('[data-node]').find((n) => n.dataset.node === 'L1'), 'click', { detail: 1 })],
+  ['a helper box in the graph (a time window)', 'H1 agent', async (p) => { await choose(p, '2h'); return p.doc.fire(p.find('[data-node]').find((n) => n.dataset.node === 'H1'), 'click', { detail: 1 }); }],
+  ['an Agents list row', 'L2 agent', async (p) => p.doc.fire(p.find('[data-agent-row="L2"]')[0], 'click')],
+  ['a done task row', 'H1 agent', async (p) => p.doc.fire(p.find('[data-task-row="H1"]')[0], 'click')],
+  ['a counted row', 'L2 agent', async (p) => { await p.doc.fire(counter(p, 'blocked'), 'click'); return p.doc.fire(p.find('[data-counted-agent]')[0], 'click'); }],
+  ['a row listed after a legend pick', 'L2 agent', async (p) => { await p.doc.fire(p.find('[data-legend]').find((b) => b.dataset.legend === 'look:blocked'), 'click'); return p.doc.fire(p.find('[data-agent-row="L2"]')[0], 'click'); }],
+  ['a row listed after a repo pick', 'L1 agent', async (p) => { await p.doc.fire(repoChip(p, 'shop'), 'click'); await p.settle(); return p.doc.fire(p.find('[data-agent-row="L1"]')[0], 'click'); }],
+  ['Enter on a lead box', 'L2 agent', async (p) => p.doc.fire(p.find('[data-node]').find((n) => n.dataset.node === 'L2'), 'keydown', { key: 'Enter' })],
+  ['Enter on the next box of a chain with no ticket (its agent)', 'L3 agent', async (p) => { await choose(p, '2h'); return p.doc.fire(p.find('[data-node]').find((n) => n.dataset.node === 'next:session:L3'), 'keydown', { key: 'Enter' }); }],
+];
+test('BU-T8 a click on an agent anywhere opens its details panel', async () => {
+  const got = {};
+  for (const [where, , act] of PLACES) { const p = page(); await p.ready; await act(p); await wait(300); got[where] = p.opened.at(-1) ?? 'nothing'; p.a.destroy(); }
+  assert.deepEqual(got, Object.fromEntries(PLACES.map(([where, name]) => [where, `Agent ${name}`])));
+});
+test('BU-T8 the next box opens on click, Enter and Space: its ticket panel when it has one', async () => {
+  for (const [type, init] of [['click', { detail: 1 }], ['keydown', { key: 'Enter' }], ['keydown', { key: ' ' }]]) {
+    const p = page(); await p.ready;
+    const ev = await p.doc.fire(p.find('[data-node]').find((n) => n.dataset.node === 'next:T-0002'), type, init); await wait(300);
+    assert.deepEqual(p.ticketsOpened, ['T-0002'], `${type} ${init.key ?? ''}`); assert.deepEqual(p.opened, []);
+    if (init.key === ' ') assert.equal(ev.defaultPrevented, true, 'Space does not scroll the page');
+    p.a.destroy();
+  }
+});
+test('BU-T8 / BU-T12 a double click on a box zooms in and never opens a panel', async () => {
+  const p = page(); await p.ready; const b = p.find('[data-node]').find((n) => n.dataset.node === 'L1');
+  await p.doc.fire(b, 'click', { detail: 1 }); await p.doc.fire(b, 'click', { detail: 2 }); await p.doc.fire(b, 'dblclick'); await wait(300);
+  assert.deepEqual(p.opened, []); assert.equal(p.find('.crumb').length, 2);
+  p.a.destroy();
+});
+
+// ---- BU-T12: earlier rulings still hold on this page ----
+test('BU-T12 guard: a plain wheel never zooms, Ctrl + wheel does; Recent on mount; the Legend panel folded on open', async () => {
+  const p = page(); await p.ready; const svg = p.find('svg')[0];
+  const k = () => Number(/scale\(([-\d.]+)\)/.exec(p.find('.fcam')[0].getAttribute('transform'))[1]);
+  assert.equal(p.find('[data-window]')[0].value, 'recent');
+  assert.equal(p.find('[data-window]')[0].querySelectorAll('option')[0].textContent, 'Recent (running now)');
+  assert.equal(p.find('[data-legend-panel]')[0].hidden, true, 'legend folded on open');
+  assert.equal(p.find('[data-legend-toggle]')[0].getAttribute('aria-expanded'), 'false');
+  const k0 = k(); await p.doc.fire(svg, 'wheel', { deltaY: 40 }); assert.equal(k(), k0, 'plain wheel scrolls, never zooms');
+  await p.doc.fire(svg, 'wheel', { deltaY: -100, ctrlKey: true }); assert.notEqual(k(), k0, 'Ctrl + wheel zooms');
+  p.a.destroy();
+});
