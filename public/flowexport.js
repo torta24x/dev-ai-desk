@@ -196,16 +196,18 @@ export async function renderPng(xml, w, h, { createImage, createCanvas, limits =
   throw new Error(FAILED);
 }
 
-// A temporary <a download> with an object URL, revoked afterwards. A browser without download support gets an
-// "Open image" link to tap instead (a window opened after the awaits would be blocked as a popup).
+// A temporary <a download> with an object URL, revoked through `later` (60 s after the click by default: never in the
+// same tick, or some browsers cancel the download). A browser without download support gets an "Open image" link to tap
+// instead (a window opened after the awaits would be blocked as a popup); that URL lives until the caller calls revoke().
 export function saveBlob({ doc, blob, name, URL, later = (fn) => setTimeout(fn, 60000)?.unref?.() }) {
   const url = URL.createObjectURL(blob); const a = doc.createElement('a');
+  let done = false; const revoke = () => { if (!done) { done = true; URL.revokeObjectURL(url); } };
   if (!('download' in a)) {
     a.textContent = 'Open image'; a.href = url; a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener');
-    later(() => URL.revokeObjectURL(url)); return { link: a };
+    return { link: a, revoke };
   }
   a.href = url; a.download = name; a.hidden = true;
   doc.body.append(a); a.click(); a.remove();
-  later(() => URL.revokeObjectURL(url));
-  return { link: null };
+  later(revoke);
+  return { link: null, revoke: () => {} };
 }
