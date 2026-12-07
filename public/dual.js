@@ -96,6 +96,9 @@ export function mountDual({ root, cards, config = {}, storage = null, viewer = '
       if (narrow) { p.card.setAttribute('role', 'button'); p.card.setAttribute('tabindex', '0'); p.card.setAttribute('aria-label', `Show ${p.def.title}`); p.body.setAttribute('inert', ''); }
       else { p.card.removeAttribute('role'); p.card.removeAttribute('aria-label'); p.card.setAttribute('tabindex', '-1'); p.body.removeAttribute('inert'); }
     }
+    // T-0043: the page's header (its Filters button) reads which card is in front from the root, told on every swap.
+    root.dataset.front = focused;
+    if (typeof Event === 'function') root.dispatchEvent?.(new Event('dual:front'));
   }
   const narrowId = () => ids.find((id) => id !== focused);
   const drawMini = () => { const p = parts.get(narrowId()); if (p) p.def.mini(p.mini); };

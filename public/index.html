@@ -382,7 +382,13 @@ async function refreshActivity() {
   if (activityOpen && redrawSessions) redrawSessions(fresh);
 }
 setInterval(refreshActivity, 30000);
-$('filtBtn').onclick = () => { const hide = !$('filters').hidden; $('filters').hidden = hide; $('filtBtn').setAttribute('aria-expanded', String(!hide)); };
+// T-0043: Filters shows or hides the filters of the card in front: the ticket chips on Board, the options bar
+// (id factbar, activity.js) on Activity. dual.js marks the front card on #cards and tells on every swap.
+const filtTarget = () => ($('cards').dataset.front === 'activity' && document.getElementById('factbar')) || $('filters');
+function syncFiltBtn() { const t = filtTarget(); $('filtBtn').setAttribute('aria-controls', t.id || 'filters'); $('filtBtn').setAttribute('aria-expanded', String(!t.hidden)); }
+$('filtBtn').title = 'Filters: show or hide the filters of the card in front';
+$('filtBtn').onclick = () => { const t = filtTarget(); t.hidden = !t.hidden; syncFiltBtn(); };
+$('cards').addEventListener('dual:front', syncFiltBtn); syncFiltBtn();
 load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 // What cards.js needs of the board: its parts to move into the Board card, its tickets for the mini view, and whether
 // a panel, quick look or dialog of its own is open (then the bracket keys leave the cards alone).

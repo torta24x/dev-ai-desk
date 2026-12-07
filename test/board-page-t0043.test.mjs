@@ -68,3 +68,42 @@ test('item 3: the Board Repo group lists a repo that has agents but no tickets y
   const repoChips = walk(p.byId.get('filters'), (n) => /^repo:/.test(n.dataset?.chip ?? '')).map((n) => n.dataset.chip);
   assert.deepEqual(repoChips, ['repo:AC_ERP', 'repo:shop']);
 });
+
+// BU-T6b: the header Filters button acts on whichever card is in front. dual.js says which card that is on its root
+// (data-front, plus a 'dual:front' event); the page reads it and points the button at the ticket chips or the
+// Activity card's options bar (id factbar, W3's), flipping `hidden` on that one only.
+test('BU-T6b: dual.js marks its root with the card in front and tells the page on every swap', async () => {
+  const { makeDocument } = await import('./fake-dom.mjs');
+  const { mountDual } = await import('../public/dual.js');
+  const doc = makeDocument(); const root = doc.createElement('div'); doc.body.append(root);
+  const told = []; root.dispatchEvent = (ev) => { told.push([ev.type, root.dataset.front]); return true; };
+  const card = (id) => ({ id, title: id, render: () => {}, mini: () => {} });
+  const dual = mountDual({ root, cards: [card('board'), card('activity')], document: doc, schedule: () => () => {}, overlay: null });
+  assert.equal(root.dataset.front, 'board');
+  await dual.swap();
+  assert.equal(root.dataset.front, 'activity');
+  await dual.focus('board');
+  assert.deepEqual(told, [['dual:front', 'board'], ['dual:front', 'activity'], ['dual:front', 'board']]);
+  dual.destroy();
+});
+
+test('BU-T6b: the header Filters button controls the card in front; switching cards moves aria-controls and aria-expanded', async (t) => {
+  const cards = node('div'); const factbar = node('div', { id: 'factbar' }); const filters = node('section', { id: 'filters' });
+  const p = await runPage(t, createDeskServer(oneTicket()), { nodes: { cards, factbar, filters } });
+  const btn = p.byId.get('filtBtn'); const swapTo = (front) => { cards.dataset.front = front; for (const fn of cards.listeners['dual:front'] ?? []) fn(); };
+  const state = () => [btn.getAttribute('aria-controls'), btn.getAttribute('aria-expanded'), filters.hidden, factbar.hidden];
+  assert.ok(String(btn.title).startsWith('Filters:'), 'the button names what it does in its hint');
+  assert.deepEqual(state(), ['filters', 'true', false, false], 'Board in front at first');
+  btn.onclick();
+  assert.deepEqual(state(), ['filters', 'false', true, false]);
+  swapTo('activity');
+  assert.deepEqual(state(), ['factbar', 'true', true, false], 'the button follows the Activity card');
+  btn.onclick();
+  assert.deepEqual(state(), ['factbar', 'false', true, true], 'only the options bar flips');
+  btn.onclick();
+  assert.deepEqual(state(), ['factbar', 'true', true, false]);
+  swapTo('board');
+  assert.deepEqual(state(), ['filters', 'false', true, false], 'back on Board: the chips, still hidden');
+  btn.onclick();
+  assert.deepEqual(state(), ['filters', 'true', false, false]);
+});
