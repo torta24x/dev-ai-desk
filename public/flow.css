@@ -80,7 +80,10 @@
 .fexpbtn:focus-visible{outline:2px solid var(--qs);outline-offset:2px}
 .fxprobe{position:fixed;left:-100000px;top:0;overflow:hidden;pointer-events:none}
 .fxprobe *{animation:none!important;transition:none!important}
-.fexpmsg{font-size:calc(12.5px + var(--fs-bump));color:var(--muted)} .fexpmsg:empty{display:none}
+/* the status line moves nothing: no height in the flow, its gap cancelled (.act gap 12px), its text drawn over the stage's top left corner */
+.fexpmsg{position:relative;z-index:3;height:0;overflow:visible;margin-bottom:-12px;transform:translateY(10px);pointer-events:none;
+  font-size:calc(12.5px + var(--fs-bump));text-indent:12px;color:var(--ink);text-shadow:0 0 3px var(--stage),0 0 6px var(--stage)}
+.fexpmsg a{pointer-events:auto} .fexpmsg:empty{display:none}
 
 /* panels: agents, done tasks, CLI */
 .fgrid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr));gap:12px}
