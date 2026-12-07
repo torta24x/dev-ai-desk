@@ -364,3 +364,24 @@ test('BU-T12 the gzip and 304 poll still answer, with repos and summary.ids in t
   const etag = res.headers.etag; assert.ok(etag);
   assert.equal((await fetch(d.base + '/api/flow?window=2h', { headers: { 'x-desk-user': 'owner', 'if-none-match': etag } })).status, 304);
 });
+
+test('EXP-T0043 every module a page script imports (./x.js) is served as JavaScript on the local listener and through the passcode door', async (t) => {
+  const PUB = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+  const wanted = new Set();
+  for (const f of readdirSync(PUB).filter((n) => n.endsWith('.js'))) {
+    const src = (await import('node:fs')).readFileSync(join(PUB, f), 'utf8');
+    for (const m of src.matchAll(/(?:import|export)\b[^'"]*?from\s+['"]\.\/([\w.-]+\.js)['"]/g)) wanted.add(m[1]);
+  }
+  assert.ok(wanted.has('flowpick.js'), 'flow.js re-exports the pick helpers');
+  const local = await serve(t, {});
+  const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'desk-pass-')), 'passcodes.json')); passcodes.set('owner', 'correct horse battery');
+  const pub = await serve(t, { publicMode: true, passcodes });
+  const signIn = await fetch(pub.base + '/login', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: 'owner', passcode: 'correct horse battery' }) });
+  const cookie = (signIn.headers.get('set-cookie') ?? '').split(';')[0]; assert.ok(cookie, 'signed in');
+  for (const f of wanted) {
+    for (const [name, base, headers] of [['local', local.base, { 'x-desk-user': 'owner' }], ['public', pub.base, { cookie }]]) {
+      const r = await fetch(`${base}/${f}`, { headers });
+      assert.equal(r.status, 200, `${name} /${f}`); assert.match(r.headers.get('content-type'), /^text\/javascript/, `${name} /${f}`);
+    }
+  }
+});
