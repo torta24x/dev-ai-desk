@@ -414,10 +414,14 @@ export function listAgents(db, { state = 'all', ticket = null, model = null, mac
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));
 }
-// Each agent's ticket, stored repo and folder (T-0043): what a done task's repo is read from, without the heavy columns.
-export function agentRepoRows(db) {
+// Agents' ticket, stored repo and folder (T-0043), without the heavy columns, for a done task's repo. ids: these agents only.
+// repo: the agents that can be in that repo (stored there, on one of keys, the tickets of that repo, or not stored yet);
+// repo '': the agents with no stored repo. The caller decides each with its own rule.
+export function agentRepoRows(db, { ids = null, repo = null, keys = [] } = {}) {
   ensureTables(db);
-  return db.prepare('SELECT id, ticket, repo, cwd FROM flow_agent').all();
+  if (ids) return db.prepare('SELECT id, ticket, repo, cwd FROM flow_agent WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ids));
+  if (repo === '') return db.prepare('SELECT id, ticket, repo, cwd FROM flow_agent WHERE repo IS NULL').all();
+  return db.prepare('SELECT id, ticket, repo, cwd FROM flow_agent WHERE repo = ? OR repo IS NULL OR ticket IN (SELECT value FROM json_each(?))').all(repo, JSON.stringify(keys));
 }
 // The session with the newest record, every agent in it marked newest: what a quiet window shows.
 export function newestSession(db, config = {}) {
@@ -427,9 +431,18 @@ export function newestSession(db, config = {}) {
   const agents = db.prepare('SELECT * FROM flow_agent WHERE session = ? ORDER BY last DESC').all(top.session).map((r) => ({ ...agentRow(r, config), newest: true }));
   return { last: top.last, agents };
 }
-export function listTasks(db, { ticket = null, model = null, since = null, limit = 500, config = {} } = {}) {
+// pick (T-0043, one repo's done tasks, chosen in SQL before the limit): { ids, nullIds, keys, none }. ids: agents in the
+// repo; nullIds: agents in no repo; keys: tickets in the repo (none: tickets in any repo). A task is in the repo by its
+// agent, else (agent in no repo, or its row gone) by its ticket.
+export function listTasks(db, { ticket = null, model = null, since = null, limit = 500, config = {}, pick = null } = {}) {
   ensureTables(db);
   const where = [], args = [];
+  if (pick) {
+    const inList = (col) => `${col} IN (SELECT value FROM json_each(?))`;
+    const loose = `(${inList('id')} OR NOT EXISTS (SELECT 1 FROM flow_agent a WHERE a.id = flow_task.id))`; // its agent names no repo
+    if (pick.none) { where.push(`${loose} AND (ticket IS NULL OR NOT ${inList('ticket')})`); args.push(JSON.stringify(pick.nullIds), JSON.stringify(pick.keys)); }
+    else { where.push(`(${inList('id')} OR (${inList('ticket')} AND ${loose}))`); args.push(JSON.stringify(pick.ids), JSON.stringify(pick.keys), JSON.stringify(pick.nullIds)); }
+  }
   if (ticket) { where.push('ticket = ?'); args.push(ticket); }
   if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
   if (since != null) { where.push('finished >= ?'); args.push(since); }

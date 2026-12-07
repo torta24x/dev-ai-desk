@@ -131,12 +131,20 @@ export function flowRoute(flow, path, params) {
   if (path === '/api/flow/tasks') {
     if (!db) return [];
     const win = windowOf(params, null);
-    // a done task is in its agent's repo today (an old link to another repo's ticket does not move it), else its ticket's;
-    // a repo is picked before the newest 500 are kept, so an older repo still has its done tasks
-    const byAgent = new Map(agentRepoRows(db).map((a) => [a.id, a]));
-    const rows = listTasks(db, { ticket: params.get('ticket') || null, model: params.get('model') || null, since: win ? now - windowMs(win) : null, config, limit: picked == null ? TASKS_MAX : -1 })
-      .map((t) => { const a = byAgent.get(t.id); return { ...t, repo: (a && repoOf(a)) || repoOf({ ticket: t.ticket }) }; });
-    return rows.filter(inPick).slice(0, TASKS_MAX).map(listRow);
+    // a done task is in its agent's repo (repoOf: its ticket's, else its folder's), and only when that names none, in its
+    // task ticket's. A picked repo is chosen in SQL before the newest 500 are kept, so an older repo still has its done
+    // tasks, and only the agents that can be in it are read.
+    const base = { ticket: params.get('ticket') || null, model: params.get('model') || null, since: win ? now - windowMs(win) : null, config, limit: TASKS_MAX };
+    if (picked == null) {
+      const rows = listTasks(db, base);
+      const byAgent = new Map(agentRepoRows(db, { ids: rows.map((t) => t.id) }).map((a) => [a.id, a]));
+      return rows.map((t) => { const a = byAgent.get(t.id); return listRow({ ...t, repo: (a && repoOf(a)) || repoOf({ ticket: t.ticket }) }); });
+    }
+    ticketRepo ??= new Map(tickets().map((t) => [t.key, repoName(t.repo)]));
+    const keys = [...ticketRepo].filter(([, r]) => (picked === '' ? r : r === picked)).map(([k]) => k);
+    const ids = [], nullIds = [];
+    for (const a of agentRepoRows(db, { repo: picked, keys })) { const r = repoOf(a); if (r == null) nullIds.push(a.id); else if (r === picked) ids.push(a.id); }
+    return listTasks(db, { ...base, pick: { ids, nullIds, keys, none: picked === '' } }).map((t) => listRow({ ...t, repo: picked || null }));
   }
   if (path === '/api/flow/usage') return usage(db, config, flow?.credentialsFile);
   const one = /^\/api\/flow\/agents\/([^/]+)$/.exec(path);

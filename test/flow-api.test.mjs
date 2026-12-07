@@ -385,3 +385,32 @@ test('EXP-T0043 every module a page script imports (./x.js) is served as JavaScr
     }
   }
 });
+
+// review r2 item 2: a picked repo's done tasks are found without reading every task and agent row on each refresh
+function counting(db) {
+  const read = { flow_task: 0, flow_agent: 0 };
+  const wrap = (sql, st) => new Proxy(st, { get: (o, k) => (k === 'all' ? (...a) => { const rows = o.all(...a); const m = /^\s*SELECT[\s\S]*?\bFROM\s+(flow_task|flow_agent)\b/i.exec(sql); if (m) read[m[1]] += rows.length; return rows; } : typeof o[k] === 'function' ? o[k].bind(o) : o[k]) });
+  return { read, db: new Proxy(db, { get: (o, k) => (k === 'prepare' ? (sql) => wrap(sql, o.prepare(sql)) : typeof o[k] === 'function' ? o[k].bind(o) : o[k]) }) };
+}
+test('BU-T2 /api/flow/tasks?repo= reads only the rows it can answer with, and the plain list reads the agents of its 500 tasks only', () => {
+  const b = repoBoard();
+  b.agent('OLD', { cwd: b.desk, last: RNOW - 3_600_000 }); b.task.run('OLD', null, 'old', 'OLD', RNOW - 3_600_000);
+  b.db.exec('BEGIN');
+  for (let i = 0; i < 1200; i++) { b.agent(`E${i}`, { cwd: b.erp, last: RNOW - i }); b.task.run(`E${i}`, null, 't', `E${i}`, RNOW - i); }
+  b.db.exec('COMMIT');
+  // the collector has stored every agent's repo by now
+  b.db.prepare("UPDATE flow_agent SET repo = 'erp' WHERE id LIKE 'E%'").run(); b.db.prepare("UPDATE flow_agent SET repo = 'dev-desk' WHERE id = 'OLD'").run();
+  const tickets = b.tickets;
+  const ask = (c, qs) => flowRoute({ db: c.db, config: {}, now: () => RNOW, tickets: () => tickets }, '/api/flow/tasks', new URLSearchParams(qs));
+  let c = counting(b.db);
+  assert.deepEqual(ask(c, 'repo=dev-desk').map((t) => [t.id, t.repo]), [['OLD', 'dev-desk']]);
+  assert.ok(c.read.flow_task <= 1, `tasks read ${c.read.flow_task}`); assert.ok(c.read.flow_agent <= 1, `agents read ${c.read.flow_agent}`);
+  c = counting(b.db);
+  const erp = ask(c, 'repo=erp'); assert.equal(erp.length, 500); assert.ok(erp.every((t) => t.repo === 'erp'));
+  assert.ok(c.read.flow_task <= 500, `tasks read ${c.read.flow_task}`);
+  c = counting(b.db);
+  assert.equal(ask(c, '').length, 500);
+  assert.ok(c.read.flow_task <= 500 && c.read.flow_agent <= 500, JSON.stringify(c.read));
+  c = counting(b.db);
+  assert.deepEqual(ask(c, 'repo=').map((t) => t.id), [], 'no repo: none here');
+});
