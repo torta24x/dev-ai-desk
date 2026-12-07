@@ -335,3 +335,17 @@ test('BU-T9 pr-number-dropped: a ticket whose PR is the number 42 keeps it on th
   const node = f.nodes.find((n) => n.id === `ticket:${k}`);
   assert.equal(node.pr, 42); assert.equal(node.repo, 'dev-desk');
 });
+
+test('BU-T2 repo-all-count-skips-no-repo-agents: agents with no repo are one entry (name null), and ?repo= (empty) lists exactly them', () => {
+  const b = repoBoard();
+  b.agent('E1', { cwd: b.erp }); b.agent('G1', { cwd: join(b.root, 'gone-worktree') }); b.agent('G2', { cwd: null });
+  b.task.run('G1', null, 'x', 'G1', RNOW - 1000); b.task.run('E1', null, 'y', 'E1', RNOW - 2000);
+  const f = b.route('/api/flow', 'window=2h');
+  assert.deepEqual(f.repos.find((r) => r.name === null), { name: null, agents: 2, tickets: 0 });
+  assert.equal(f.repos.reduce((n, r) => n + r.agents, 0), f.summary.counts.all, 'the entries add up to every agent in the window');
+  assert.deepEqual(b.route('/api/flow/agents', 'state=all&repo=').map((a) => a.id).sort(), ['G1', 'G2']);
+  assert.deepEqual(b.route('/api/flow/tasks', 'repo=').map((t) => t.id), ['G1']);
+  assert.equal(b.route('/api/flow/agents', 'state=all').length, 3, 'no repo param: no filter');
+  const clean = repoBoard(); clean.agent('E1', { cwd: clean.erp });
+  assert.ok(!clean.route('/api/flow', 'window=2h').repos.some((r) => r.name === null), 'no entry when every agent has a repo');
+});

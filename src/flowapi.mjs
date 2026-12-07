@@ -43,11 +43,12 @@ const LIMIT = 300, LIMIT_MAX = 1000; // the agents list: newest first, so weeks 
 const CLOSED = new Set(['done', 'duplicate']);
 const TASKS_MAX = 500;
 // Every repo with tickets or agents, by name, with how many of each (T-0043: the Activity card's one Repo filter).
+// Agents with no repo are one last entry, name null, so the entries add up to every agent counted.
 function repoList(tickets, agents) {
   const by = new Map(); const of = (name) => { if (!by.has(name)) by.set(name, { name, agents: 0, tickets: 0 }); return by.get(name); };
   for (const t of tickets) { const r = repoName(t.repo); if (r) of(r).tickets++; }
-  for (const a of agents) if (a.repo) of(a.repo).agents++;
-  return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
+  let none = 0; for (const a of agents) if (a.repo) of(a.repo).agents++; else none++;
+  return [...[...by.values()].sort((a, b) => a.name.localeCompare(b.name)), ...(none ? [{ name: null, agents: none, tickets: 0 }] : [])];
 }
 function counts(db, since) {
   const out = { active: 0, ended: 0, all: 0 }; if (!db) return out;
@@ -86,7 +87,9 @@ export function flowRoute(flow, path, params) {
   let ticketRepo = null;
   const repoOf = (a) => (a.ticket && (ticketRepo ??= new Map(tickets().map((t) => [t.key, repoName(t.repo)]))).get(a.ticket)) || a.repo || repoOfCwd(a.cwd) || null;
   const withRepo = (a) => ({ ...a, repo: repoOf(a) });
-  const picked = params.get('repo') || null;
+  // ?repo=<name> picks a repo; ?repo= (empty) picks the agents with no repo; no param, no pick
+  const picked = params.has('repo') ? params.get('repo') : null;
+  const inPick = (x) => picked == null || (picked === '' ? x.repo == null : x.repo === picked);
   const now = flow?.now ? flow.now() : Date.now();
   if (path === '/api/flow') {
     const win = windowOf(params, DEFAULT_WINDOW); const from = now - windowMs(win);
@@ -123,7 +126,7 @@ export function flowRoute(flow, path, params) {
     // a quiet window lists the newest session, as the graph shows it (only when no other filter is set)
     const quiet = win && !rows.length && state === 'all' && !params.get('ticket') && !params.get('model') && !params.get('machine');
     // the repo is picked before the cap, so an older repo still lists its agents
-    return (quiet ? newestSession(db, config)?.agents ?? [] : rows).map(withRepo).filter((a) => !picked || a.repo === picked).slice(0, limit).map(listRow);
+    return (quiet ? newestSession(db, config)?.agents ?? [] : rows).map(withRepo).filter(inPick).slice(0, limit).map(listRow);
   }
   if (path === '/api/flow/tasks') {
     if (!db) return [];
@@ -131,9 +134,9 @@ export function flowRoute(flow, path, params) {
     // a done task is in its agent's repo today (an old link to another repo's ticket does not move it), else its ticket's;
     // a repo is picked before the newest 500 are kept, so an older repo still has its done tasks
     const byAgent = new Map(agentRepoRows(db).map((a) => [a.id, a]));
-    const rows = listTasks(db, { ticket: params.get('ticket') || null, model: params.get('model') || null, since: win ? now - windowMs(win) : null, config, limit: picked ? -1 : TASKS_MAX })
+    const rows = listTasks(db, { ticket: params.get('ticket') || null, model: params.get('model') || null, since: win ? now - windowMs(win) : null, config, limit: picked == null ? TASKS_MAX : -1 })
       .map((t) => { const a = byAgent.get(t.id); return { ...t, repo: (a && repoOf(a)) || repoOf({ ticket: t.ticket }) }; });
-    return rows.filter((t) => !picked || t.repo === picked).slice(0, TASKS_MAX).map(listRow);
+    return rows.filter(inPick).slice(0, TASKS_MAX).map(listRow);
   }
   if (path === '/api/flow/usage') return usage(db, config, flow?.credentialsFile);
   const one = /^\/api\/flow\/agents\/([^/]+)$/.exec(path);
