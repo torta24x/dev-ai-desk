@@ -214,10 +214,11 @@ const KEY = /\bT-(\d{4,})\b/i;
 const SHARED_BRANCH = /^(main|master|dev|develop|trunk|HEAD)$/;
 const ownBranch = (t, a) => Boolean(t.branch && t.branch === a.branch && !SHARED_BRANCH.test(t.branch));
 // The ticket an earlier run gave, kept while it could still be right. A ticket on a shared branch links an agent only by
-// its name or key (ticketFor, which found neither here), so an old link to it came by the branch: dropped.
-function keptTicket(a, key, tickets) {
+// its name or key (ticketFor, which found neither here). Such an old link came by the branch, or by a name the ticket
+// had before it was handed to another agent: it is kept until the ticket's agent now holds the ticket (held), then dropped.
+function keptTicket(a, key, tickets, held) {
   const t = key && (tickets ?? []).find((x) => x.key === key);
-  return t && t.branch && SHARED_BRANCH.test(t.branch) && t.agent !== a.name ? null : key ?? null;
+  return t && t.branch && SHARED_BRANCH.test(t.branch) && t.agent !== a.name && held(t) ? null : key ?? null;
 }
 // prompt: false (another machine's agents, T-0094 review): a key its ask line only mentions is not its ticket.
 function ticketFor(a, tickets, { prompt = true } = {}) {
@@ -305,7 +306,10 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
   for (const a of agents) if (a.state === 'active') { const b = branches.get(a.cwd); if (b && b !== 'HEAD') a.branch = b; }
   // ticket: its own key, else the one found on an earlier collection (a live branch is gone once it ends), else its parent's
   const prevTicket = db.prepare('SELECT ticket FROM flow_agent WHERE id = ?');
-  for (const a of agents) a.ticket = ticketFor(a, boardTickets) ?? keptTicket(a, prevTicket.get(a.id)?.ticket, boardTickets);
+  const own = new Map(agents.map((a) => [a.id, ticketFor(a, boardTickets)]));
+  const holds = db.prepare('SELECT 1 FROM flow_agent WHERE name = ? AND ticket = ? LIMIT 1');
+  const held = (t) => Boolean(t.agent) && (agents.some((a) => a.name === t.agent && own.get(a.id) === t.key) || Boolean(holds.get(t.agent, t.key)));
+  for (const a of agents) a.ticket = own.get(a.id) ?? keptTicket(a, prevTicket.get(a.id)?.ticket, boardTickets, held);
   const byId = new Map(agents.map((a) => [a.id, a]));
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
   for (const a of agents) a.ticket = inherit(a);

@@ -283,6 +283,8 @@ test('BU-T1 a ticket on main does not own every agent on main (only those it nam
   const ticket = Object.fromEntries(db.prepare('SELECT name, ticket FROM flow_agent').all().map((r) => [r.name, r.ticket]));
   assert.deepEqual(ticket, { 'Desk manager': null, 't-0042-builder': null, 'Run the tests': null, reviewer: 'T-0050' }, 'by name still links');
   db.prepare("UPDATE flow_agent SET ticket = 'T-0001' WHERE name = 'Desk manager'").run(); // stored by the old rule
+  db.prepare(`INSERT INTO flow_agent (id, session, kind, name, ticket, state, files, tokens, by_model, context, seen_at)
+    VALUES ('M1', 'M1', 'lead', 'manager', 'T-0001', 'ended', '[]', '{}', '{}', 0, 1)`).run(); // the ticket's own agent holds it
   await collect({ db, claudeProjectsDir: f.projects, procRoot: f.proc, runGit: async () => 'main', boardTickets: tickets });
   assert.equal(db.prepare("SELECT ticket FROM flow_agent WHERE name = 'Desk manager'").get().ticket, null);
 });
@@ -413,4 +415,18 @@ test('BU-T2 /api/flow/tasks?repo= reads only the rows it can answer with, and th
   assert.ok(c.read.flow_task <= 500 && c.read.flow_agent <= 500, JSON.stringify(c.read));
   c = counting(b.db);
   assert.deepEqual(ask(c, 'repo=').map((t) => t.id), [], 'no repo: none here');
+});
+
+test('BU-T1 kept-ticket-dropped-on-reassign: a shared-branch ticket handed to another agent keeps the old agent\'s link until the new agent holds it', async () => {
+  const f = liveCopy(); const db = new DatabaseSync(':memory:');
+  const run = (agent) => collect({ db, claudeProjectsDir: f.projects, procRoot: f.proc, runGit: async () => 'main', boardTickets: [{ key: 'T-0001', branch: 'main', agent }] });
+  const ticketOf = () => Object.fromEntries(db.prepare('SELECT name, ticket FROM flow_agent').all().map((r) => [r.name, r.ticket]));
+  await run('Desk manager');
+  assert.equal(ticketOf()['Desk manager'], 'T-0001', 'linked by its name'); assert.equal(ticketOf().reviewer, 'T-0001', 'its helper inherits');
+  await run('builder'); // reassigned; builder has not run yet
+  assert.equal(ticketOf()['Desk manager'], 'T-0001', 'kept'); assert.equal(ticketOf().reviewer, 'T-0001', 'the chain does not regroup as session:');
+  db.prepare(`INSERT INTO flow_agent (id, session, kind, name, ticket, state, files, tokens, by_model, context, seen_at)
+    VALUES ('B1', 'B1', 'lead', 'builder', 'T-0001', 'active', '[]', '{}', '{}', 0, 1)`).run();
+  await run('builder');
+  assert.equal(ticketOf()['Desk manager'], null, 'dropped once the new agent holds it');
 });
