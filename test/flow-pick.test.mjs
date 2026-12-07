@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as F from '../public/flow.js';
+import { makeDocument } from './fake-dom.mjs';
 
 const agent = (id, extra = {}) => ({ id, kind: 'helper', label: id, state: 'ended', colour: 'blue', ...extra });
 
@@ -128,4 +129,24 @@ test('BU-T10b summaryPoints: each counter in plain words with a hint, its count 
   assert.deepEqual(one.map((p) => p.text), ['1 agent running', '0 chains', '0 blocked', '1 ticket needs you']); // the list wins over a stale number
   assert.deepEqual(F.summaryPoints({ active: 3, chains: 2, blocked: 0, needYou: 16 }).map((p) => p.count), [3, 2, 0, 16]); // older server: its numbers
   assert.deepEqual(F.summaryPoints(undefined).map((p) => p.count), [0, 0, 0, 0]);
+});
+
+// review finding end-output-no-keyboard: the chain's last box (NEXT, the hand-off) is a keyboard stop that reads out what it is,
+// its name and its hand-off state in words, not only its kind and label.
+test('BU-T12a the next box is a keyboard stop with a full label: kind, name, hand-off state, blocked', () => {
+  const g = { nodes: [{ id: 'ask:1', kind: 'ask', label: 'fix it' }, { id: 'L1', kind: 'lead', label: 'lead', state: 'active', colour: 'green' },
+    { id: 'next:1', kind: 'next', label: 'PR #42', stage: { role: 'handoff', state: 'pending' } },
+    { id: 'ask:2', kind: 'ask', label: 'ship it' }, { id: 'L2', kind: 'lead', label: 'lead 2', state: 'ended', colour: 'green' },
+    { id: 'next:2', kind: 'next', label: 'owner review', stage: { role: 'handoff', state: 'done' } },
+    { id: 'ask:3', kind: 'ask', label: 'stuck' }, { id: 'L3', kind: 'lead', label: 'lead 3', state: 'ended', colour: 'green', blocked: true },
+    { id: 'next:3', kind: 'next', label: 'blocked: needs a look', blocked: true }],
+  edges: [{ from: 'ask:1', to: 'L1' }, { from: 'L1', to: 'next:1' }, { from: 'ask:2', to: 'L2' }, { from: 'L2', to: 'next:2' }, { from: 'ask:3', to: 'L3' }, { from: 'L3', to: 'next:3' }] };
+  const doc = makeDocument(); const svg = doc.createElementNS(F.SVG, 'svg');
+  F.drawFlow(svg, F.layoutFlow(g), { document: doc });
+  const card = (id) => svg.querySelectorAll('[data-node]').find((x) => x.dataset.node === id);
+  for (const id of ['next:1', 'next:2', 'next:3']) { assert.equal(card(id).getAttribute('tabindex'), '0'); assert.equal(card(id).getAttribute('role'), 'button'); }
+  assert.equal(card('next:1').getAttribute('aria-label'), 'next: PR #42, handoff pending');
+  assert.equal(card('next:2').getAttribute('aria-label'), 'next: owner review, handed off');
+  assert.equal(card('next:3').getAttribute('aria-label'), 'next: blocked: needs a look, blocked');
+  assert.equal(card('L1').getAttribute('aria-label'), 'lead agent: lead'); // other boxes read as before
 });

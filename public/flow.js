@@ -491,7 +491,9 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     let g = keep.get(n.id); keep.delete(n.id);
     if (!g) { g = mk(doc, 'g'); g.dataset.node = n.id; g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); }
     g.setAttribute('class', nodeClass(n) + (focus === n.id ? ' focus' : '') + (matches ? (matches.has(n.id) ? ' match' : ' dim') : ''));
-    g.setAttribute('aria-label', `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}`);
+    // Δ 2026-12-07 (T-0043, end-output-no-keyboard): the next box also reads its hand-off state in words
+    const hand = n.kind === 'next' && n.stage?.role === 'handoff' && !n.blocked ? (n.stage.state === 'done' ? ', handed off' : ', handoff pending') : '';
+    g.setAttribute('aria-label', `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${hand}${n.blocked ? ', blocked' : ''}`);
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
     // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
