@@ -36,3 +36,46 @@ test('BU-T4c legendEntries: no legend in the payload gives the default three mod
   assert.equal(got.at(-1).label, 'Blocked');
   assert.deepEqual(F.legendEntries({}).map((e) => e.count).filter((c) => c != null), [0, 0, 0, 0]);
 });
+
+// two chains: chain 1 ask -> ticket -> lead L1 (green) -> helper H1 (orange, blocked) -> helper H2 (green) -> next; a check
+// stage hangs off the lead. Chain 2 ask -> lead L2 (blue, repo other) -> next.
+const chains = () => ({
+  legend: null, summary: { active: 1 },
+  nodes: [{ id: 'ask:1', kind: 'ask' }, { id: 'ticket:1', kind: 'ticket' }, agent('L1', { kind: 'lead', colour: 'green', repo: 'dev-desk', state: 'active' }),
+    agent('H1', { colour: 'orange', blocked: true, repo: 'dev-desk' }), agent('H2', { colour: 'green', repo: 'dev-desk' }), { id: 'stage:1', kind: 'stage' }, { id: 'next:1', kind: 'next' },
+    { id: 'ask:2', kind: 'ask' }, agent('L2', { kind: 'lead', colour: null, repo: 'AC_ERP' }), { id: 'next:2', kind: 'next' }],
+  edges: [{ from: 'ask:1', to: 'ticket:1' }, { from: 'ticket:1', to: 'L1' }, { from: 'L1', to: 'H1' }, { from: 'H1', to: 'H2' }, { from: 'H2', to: 'next:1' },
+    { from: 'L1', to: 'stage:1' }, { from: 'ask:2', to: 'L2' }, { from: 'L2', to: 'next:2' }],
+});
+const ids = (g) => g.nodes.map((n) => n.id).sort();
+const links = (g) => g.edges.map((e) => `${e.from}>${e.to}`).sort();
+
+test('BU-T4d narrowGraph by look: only blocked agents, their chain boxes, a dropped parent bridged to the nearest kept one', () => {
+  const flow = chains(); const before = JSON.stringify(flow);
+  const got = F.narrowGraph(flow, { look: 'blocked' });
+  assert.deepEqual(ids(got), ['H1', 'ask:1', 'next:1', 'stage:1', 'ticket:1']);
+  assert.deepEqual(links(got), ['H1>next:1', 'ask:1>ticket:1', 'ticket:1>H1', 'ticket:1>stage:1']);
+  assert.equal(got.summary, flow.summary); // the rest of the payload rides along
+  assert.equal(JSON.stringify(flow), before); // never changes what it is given
+});
+
+test('BU-T4e narrowGraph by model colour (blue holds no colour) and by repo; filters combine', () => {
+  assert.deepEqual(ids(F.narrowGraph(chains(), { model: 'green' })), ['H2', 'L1', 'ask:1', 'next:1', 'stage:1', 'ticket:1']);
+  assert.deepEqual(links(F.narrowGraph(chains(), { model: 'green' })), ['H2>next:1', 'L1>H2', 'L1>stage:1', 'ask:1>ticket:1', 'ticket:1>L1']);
+  assert.deepEqual(ids(F.narrowGraph(chains(), { model: 'blue' })), ['L2', 'ask:2', 'next:2']);
+  assert.deepEqual(ids(F.narrowGraph(chains(), { repo: 'AC_ERP' })), ['L2', 'ask:2', 'next:2']);
+  assert.deepEqual(ids(F.narrowGraph(chains(), { repo: 'dev-desk', model: 'orange' })), ['H1', 'ask:1', 'next:1', 'stage:1', 'ticket:1']);
+  assert.deepEqual(ids(F.narrowGraph(chains(), { repo: 'AC_ERP', look: 'blocked' })), []);
+  const noRepo = chains(); noRepo.nodes.find((n) => n.id === 'L2').repo = null;
+  assert.deepEqual(ids(F.narrowGraph(noRepo, { repo: '' })), ['L2', 'ask:2', 'next:2']); // '' = agents with no repo
+});
+
+test('BU-T4f narrowGraph: no filter gives the flow back; an agents list with no edges narrows by the same rule', () => {
+  const flow = chains();
+  assert.equal(F.narrowGraph(flow, {}), flow);
+  assert.equal(F.narrowGraph(flow, { repo: null, look: undefined, model: null }), flow);
+  assert.equal(F.narrowGraph(flow), flow);
+  const list = { nodes: flow.nodes.filter((n) => n.kind === 'lead' || n.kind === 'helper').map((a) => ({ ...a, agentId: a.id })), edges: [] };
+  assert.deepEqual(ids(F.narrowGraph(list, { look: 'done' })), ['H2', 'L2']);
+  assert.deepEqual(ids(F.narrowGraph(list, { look: 'active' })), ['L1']);
+});

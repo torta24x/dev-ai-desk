@@ -541,7 +541,38 @@ function stageMarks(doc, n) {
 
 // T-0043 contract C0: the six pure page helpers. Bodies come in W2; W3 only calls them.
 export function repoChips(repos, picked) {}
-export function narrowGraph(flow, { repo, look, model } = {}) {}
+// The graph narrowed to the agents a pick keeps (repo: a name, '' for no repo; look: lookOf's word; model: a legend colour word,
+// matched by colour class), plus the ask, ticket, step and next boxes of each chain (a joined part) that still holds one. An
+// edge into a kept box from a dropped agent is bridged to the nearest kept boxes above it, so a chain still reads left to
+// right. No pick: the flow itself. Never changes the flow it is given; every other key rides along.
+export function narrowGraph(flow, { repo = null, look = null, model = null } = {}) {
+  if (repo == null && look == null && model == null) return flow;
+  const nodes = flow?.nodes ?? []; const edges = flow?.edges ?? [];
+  const match = (n) => (repo == null || (repo === '' ? !n.repo : n.repo === repo)) && (look == null || lookOf(n) === look)
+    && (model == null || colourClass(n.colour) === colourClass(model));
+  const links = new Map(nodes.map((n) => [n.id, []])); const parents = new Map(nodes.map((n) => [n.id, []]));
+  for (const e of edges) { links.get(e.from)?.push(e.to); links.get(e.to)?.push(e.from); parents.get(e.to)?.push(e.from); }
+  const byId = new Map(nodes.map((n) => [n.id, n])); const keep = new Set(); const seen = new Set();
+  for (const start of nodes) {
+    if (seen.has(start.id)) continue;
+    const part = []; const todo = [start.id]; seen.add(start.id);
+    while (todo.length) { const id = todo.pop(); part.push(byId.get(id)); for (const k of links.get(id) ?? []) if (!seen.has(k)) { seen.add(k); todo.push(k); } }
+    if (!part.some((n) => isAgentNode(n) && match(n))) continue;
+    for (const n of part) if (!isAgentNode(n) || match(n)) keep.add(n.id);
+  }
+  const out = []; const had = new Set();
+  const add = (e) => { const k = `${e.from}>${e.to}`; if (e.from !== e.to && !had.has(k)) { had.add(k); out.push(e); } };
+  for (const e of edges) {
+    if (!keep.has(e.to)) continue;
+    if (keep.has(e.from)) { add(e); continue; }
+    const walked = new Set(); const up = [e.from];
+    while (up.length) {
+      const id = up.pop(); if (walked.has(id)) continue; walked.add(id);
+      if (keep.has(id)) add({ from: id, to: e.to }); else up.push(...(parents.get(id) ?? []));
+    }
+  }
+  return { ...flow, nodes: nodes.filter((n) => keep.has(n.id)), edges: out };
+}
 // An agent's look: blocked first (a reason string or true), then a stored done or dead look, then running or done.
 const LOOKS = new Set(['done', 'dead']);
 export function lookOf(agent) {
