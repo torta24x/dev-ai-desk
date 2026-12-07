@@ -25,12 +25,13 @@ function node(tag, extra = {}) {
   own.children = own.kids;
   return new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
 }
-async function runPage(t, server, { board = (x) => x, nodes = {}, storage = null } = {}) {
+async function runPage(t, server, { board = (x) => x, flow = null, nodes = {}, storage = null } = {}) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}`; const location = { href: '/' };
   const byId = new Map(Object.entries(nodes));
   const page = { location, console, setInterval: () => 0, setTimeout, clearTimeout, localStorage: storage ?? { getItem: () => null, setItem: () => {} },
     fetch: async (path, opts = {}) => {
+      if (flow && path === '/api/flow') return new Response(JSON.stringify(flow), { status: 200, headers: { 'content-type': 'application/json' } });
       const res = await fetch(base + path, opts);
       if (path !== '/api/board' || res.status !== 200) return res;
       return new Response(JSON.stringify(board(await res.json())), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -63,10 +64,25 @@ test('BU-T6b: each Board filter group shows its label and carries its hint in ti
   }
 });
 
+// Agents' repos come from /api/flow `repos` (W1: worktree and session folders normalised to the repo, ticket repos
+// counted in `tickets`), never from the transcript scan's byRepo, which is keyed by session folder names (W5 sweep r2).
+const flowRepos = { repos: [{ name: 'AC_ERP', agents: 1, tickets: 1 }, { name: 'dev-desk', agents: 3, tickets: 0 }, { name: null, agents: 2, tickets: 0 }] };
+const repoChipsOf = (p) => walk(p.byId.get('filters'), (n) => /^repo:/.test(n.dataset?.chip ?? '')).map((n) => n.dataset.chip);
 test('item 3: the Board Repo group lists a repo that has agents but no tickets yet', async (t) => {
-  const p = await runPage(t, createDeskServer(oneTicket()), { board: (b) => ({ ...b, activity: { ...b.activity, byRepo: { shop: 1200, AC_ERP: 50 } } }) });
-  const repoChips = walk(p.byId.get('filters'), (n) => /^repo:/.test(n.dataset?.chip ?? '')).map((n) => n.dataset.chip);
-  assert.deepEqual(repoChips, ['repo:AC_ERP', 'repo:shop']);
+  const p = await runPage(t, createDeskServer(oneTicket()), { flow: flowRepos });
+  assert.deepEqual(repoChipsOf(p), ['repo:AC_ERP', 'repo:dev-desk', 'repo:']);
+  assert.equal(textOf(walk(p.byId.get('filters'), (n) => n.dataset?.chip === 'repo:')[0]), 'Repo not set0', 'agents with no repo: the not-set chip, count 0');
+});
+
+test('W5 r2 red: a worktree or session folder name never becomes a Board Repo chip; its agents show under the repo', async (t) => {
+  const p = await runPage(t, createDeskServer(oneTicket()), { flow: flowRepos,
+    board: (b) => ({ ...b, activity: { ...b.activity, byRepo: { 't-0043-r2': 900, '2026-11-19-pr-gate': 10, ci: 5, AC_ERP: 50 } } }) });
+  assert.deepEqual(repoChipsOf(p), ['repo:AC_ERP', 'repo:dev-desk', 'repo:']);
+});
+
+test('item 3: no flow answer (no collector, or it failed) leaves the ticket repos only', async (t) => {
+  const p = await runPage(t, createDeskServer(oneTicket()));
+  assert.deepEqual(repoChipsOf(p), ['repo:AC_ERP']);
 });
 
 // BU-T6b: the header Filters button acts on whichever card is in front. dual.js says which card that is on its root

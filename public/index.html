@@ -87,10 +87,17 @@ const when = (iso) => iso ? new Date(iso).toLocaleString() : '';
 
 // Chip filters: what each viewer turned off, remembered in this browser.
 let off = {}; let offFor = null;
+// T-0043: repos that have agents and no ticket get a Repo chip too. Names come from /api/flow `repos` (normalised on the
+// server: a worktree or session folder names its repo; null = agents with no repo), never from the transcript scan's
+// byRepo, which is keyed by session folder. A repo with tickets already has its chip under the ticket's own repo text.
+let agentRepos = [];
+async function loadAgentRepos() {
+  try { const f = await api('GET', '/api/flow'); agentRepos = (Array.isArray(f?.repos) ? f.repos : []).filter((r) => r && r.agents > 0 && !r.tickets).map((r) => r.name ?? ''); }
+  catch { /* no collector or a failed poll: keep the last list */ }
+}
 const viewer = () => data.me || me() || '';
 function renderFilters() {
   const F = DeskFilters; const save = () => { try { F.save(localStorage, viewer(), off); } catch {} render(); };
-  const agentRepos = Object.keys(data.activity?.byRepo ?? {}); // T-0043: repos with agents get a chip too
   $('filters').replaceChildren(...F.facets(data.tickets, off, { repos: agentRepos }).map((sec) => el('div', { className: 'fsec', title: sec.hint, ariaLabel: sec.hint },
     el('div', { className: 'fhead' }, el('b', { textContent: sec.label }),
       el('button', { className: 'link', textContent: 'All', onclick: () => { off = F.all(off, sec.dim); save(); } }),
@@ -149,6 +156,7 @@ function render() {
 }
 async function load() {
   if (drag) return; // never redraw the board under a card being dragged
+  const repos = loadAgentRepos(); // asked beside the board, not after it
   let res; try { res = await cond.fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; } // Δ 2026-12-06 (T-0099): 304 when unchanged
   if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
   if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
@@ -157,7 +165,7 @@ async function load() {
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
-  render(); boardIn();
+  await repos; render(); boardIn();
 }
 // The side panel on the left; the board stays in view behind it.
 const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),

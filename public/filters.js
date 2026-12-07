@@ -14,11 +14,12 @@
 
   // Each chip counts the tickets it would show, given the picks in the other sections.
   // repos: names of repos that have agents (T-0043); each gets a Repo chip even with no ticket yet (count 0).
+  // null or '' is the agents with no repo: the Repo not set chip.
   function facets(tickets, off, { repos = [] } = {}) {
     return SECTIONS.map(([dim, label]) => {
       const counts = new Map();
       for (const t of tickets) { const v = valueOf(t, dim); if (!counts.has(v)) counts.set(v, 0); if (passes(t, off, dim)) counts.set(v, counts.get(v) + 1); }
-      if (dim === 'repo') for (const r of repos) if (typeof r === 'string' && r && !counts.has(r)) counts.set(r, 0);
+      if (dim === 'repo') for (const r of repos) { const v = r ?? ''; if (typeof v === 'string' && !counts.has(v)) counts.set(v, 0); }
       const chips = [...counts].map(([value, count]) => ({ value, label: value || NONE_LABEL[dim], count, on: !isOff(off, dim, value) }));
       chips.sort((a, b) => (a.value === '') - (b.value === '') || a.value.localeCompare(b.value));
       return { dim, label, hint: HINT[dim], chips };
