@@ -534,7 +534,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     nodes.push({ id: `ask:${g}`, kind: 'ask', ticket: isTicket ? g : null, blocked: false, colour: null,
       label: t?.ownerWords ?? t?.name ?? (isTicket ? g : firstLine(roots[0]?.prompt ?? '').slice(0, 120)) });
     let head = `ask:${g}`;
-    if (isTicket) { nodes.push({ id: `ticket:${g}`, kind: 'ticket', ticket: g, label: t?.name ? `${g} ${t.name}` : g, blocked: anyBlocked, colour: null, ...(t?.pr != null ? { pr: t.pr } : {}) }); edge(head, `ticket:${g}`); head = `ticket:${g}`; }
+    if (isTicket) { nodes.push({ id: `ticket:${g}`, kind: 'ticket', ticket: g, label: t?.name ? `${g} ${t.name}` : g, blocked: anyBlocked, colour: null }); edge(head, `ticket:${g}`); head = `ticket:${g}`; }
     const next = `next:${g}`;
     // Δ 2026-12-04 (Dev Desk prompt loop): agents named by the fable-chain contract are linked by the chain's steps
     // (src/flow-chain.mjs), not by who started them; a chain with none of them is drawn as before.

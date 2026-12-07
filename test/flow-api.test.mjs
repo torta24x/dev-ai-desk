@@ -324,7 +324,7 @@ test('BU-T9 every summary count has the ids behind it; need you lists open block
   assert.deepEqual(s.ids.models['claude-opus-5-5'], ['A1']);
 });
 
-test('BU-T9 pr-number-dropped: a ticket whose PR is the number 42 keeps it on the way to the graph', async (t) => {
+test('BU-T1 the ticket box takes its repo from the store (personal- dropped); no PR field rides along, nothing on the page reads one', async (t) => {
   const store = openStore(':memory:', CONFIG);
   const k = store.createTicket({ name: 'x', ownerWords: 'x', repo: 'personal-dev-desk' }, 'manager').key;
   const { db } = await flowDb();
@@ -335,7 +335,7 @@ test('BU-T9 pr-number-dropped: a ticket whose PR is the number 42 keeps it on th
   store.update(k, { fields: { pr: 42 } }, 'owner');
   const f = await (await fetch(`http://127.0.0.1:${server.address().port}/api/flow`, { headers: { 'x-desk-user': 'owner' } })).json();
   const node = f.nodes.find((n) => n.id === `ticket:${k}`);
-  assert.equal(node.pr, 42); assert.equal(node.repo, 'dev-desk');
+  assert.equal('pr' in node, false); assert.equal(node.repo, 'dev-desk');
 });
 
 test('BU-T2 repo-all-count-skips-no-repo-agents: agents with no repo are one entry (name null), and ?repo= (empty) lists exactly them', () => {
