@@ -51,7 +51,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
   <label>I am <select id="me"></select></label>
   <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
   <span class="spacer"></span><span class="count" id="count"></span>
-  <button id="actBtn" title="Open threads and the sessions on this machine">Threads</button>
+  <button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button>
   <button id="accBtn">Accounts</button>
   <button class="go" id="newBtn">New ticket</button>
   <button id="outBtn" hidden>Sign out</button>
@@ -364,12 +364,14 @@ async function activityPage() {
   if (!activityOpen) return; // another page took the dialog while this one loaded
   const holder = el('div', { className: 'threadsholder' }); const redraw = () => holder.replaceChildren(threadsView(redraw)); redraw(); redrawThreads = redraw;
   const sessionsBox = el('div', { className: 'sessions' }, ...sessionsView(a)); redrawSessions = (fresh) => sessionsBox.replaceChildren(...sessionsView(fresh));
-  $('dlgBody').replaceChildren(el('h3', { textContent: 'Activity' }), holder, el('h3', { textContent: 'Sessions on this machine' }),
+  $('dlgBody').replaceChildren(el('h3', { textContent: 'Threads', title: THREADS_HINT }), holder, el('h3', { textContent: 'Sessions on this machine' }),
     sessionsBox,
     el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
   showDlg();
 }
-$('actBtn').onclick = activityPage;
+// T-0043: the button, its hint and the dialog title say the same thing; the hint lives in title only (Q2).
+const THREADS_HINT = 'Threads: open asks and the sessions on this machine';
+$('actBtn').onclick = activityPage; $('actBtn').title = THREADS_HINT;
 $('accBtn').onclick = () => accountsPage();
 $('newBtn').onclick = newTicket;
 $('me').onchange = () => { try { localStorage.setItem('desk-user', me()); } catch {} };

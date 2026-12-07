@@ -107,3 +107,13 @@ test('BU-T6b: the header Filters button controls the card in front; switching ca
   btn.onclick();
   assert.deepEqual(state(), ['filters', 'true', false, false]);
 });
+
+const THREADS = 'Threads: open asks and the sessions on this machine';
+test('BU-T7: the Threads button, its dialog title and its hint say the same thing', async (t) => {
+  assert.match(HTML, new RegExp(`<button id="actBtn" title="${THREADS}">Threads</button>`));
+  const p = await runPage(t, createDeskServer(oneTicket()));
+  await p.byId.get('actBtn').onclick(); await new Promise((r) => setTimeout(r, 80));
+  const h3 = walk(p.byId.get('dlgBody'), (n) => n.tag === 'h3')[0];
+  assert.deepEqual([h3.textContent, h3.title], ['Threads', THREADS]);
+  assert.ok(!textOf(p.byId.get('dlgBody')).includes(THREADS), 'the hint is not page text (Q2)');
+});
