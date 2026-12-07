@@ -8,12 +8,12 @@ export const stamp = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d
 // only [A-Za-z0-9._-]: anything else one dash, no leading dot or dash, at most 60 characters before the time
 export const safeName = (s) => String(s ?? '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/-{2,}/g, '-').replace(/^[.-]+/, '').slice(0, 60).replace(/-+$/, '') || 'flow';
 export const fileName = (base, d) => `${safeName(base)}-${stamp(d).replace(' ', '-').replace(':', '')}.png`;
-// The live graph's name (a guess, owner to confirm): the one ticket it shows, or the one of the focused box's chain;
-// with none or several, "flow-live".
-export function liveName(layout, focus = null) {
-  const band = focus ? layout.nodes.find((n) => n.id === focus)?.band : null;
-  const tickets = new Set(layout.nodes.filter((n) => n.ticket && (band == null || n.band === band)).map((n) => n.ticket));
-  return tickets.size === 1 ? [...tickets][0] : 'flow-live';
+// The picture's name (owner 11-24, T-0040 F3): the ticket only when every node drawn belongs to that one ticket; a second
+// ticket, or a chain with no ticket (a plain session), gives "flow-live". Focus never narrows it: the image shows all.
+export function liveName(layout) {
+  const nodes = layout?.nodes ?? [];
+  const t = nodes[0]?.ticket;
+  return t && nodes.every((n) => n.ticket === t) ? t : 'flow-live';
 }
 // Canvas limits differ by browser (phones are the tightest); these are defaults, and render() still checks it drew.
 export const LIMITS = { maxSide: 16000, maxArea: 64e6 };
@@ -25,8 +25,10 @@ export function exportScale(w, h, { maxSide = LIMITS.maxSide, maxArea = LIMITS.m
 // ---- the standalone SVG as text: only drawing tags and attributes are written, so a label can never become markup
 // and nothing in the image points outside it (the one link is the arrow head's internal marker) ----
 const TAGS = new Set(['svg', 'g', 'defs', 'marker', 'rect', 'path', 'circle', 'line', 'text']);
-const ATTRS = ['id', 'width', 'height', 'viewBox', 'x', 'y', 'rx', 'cx', 'cy', 'r', 'd', 'transform', 'text-anchor', 'refX', 'refY',
+const ATTRS = ['id', 'width', 'height', 'viewBox', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'rx', 'cx', 'cy', 'r', 'd', 'transform', 'text-anchor', 'refX', 'refY',
   'markerWidth', 'markerHeight', 'orient', 'marker-end', 'style'];
+// the graph's three arrow heads (forward, Fable back, Opus rework): the only ids and the only links an image keeps
+const MARKERS = new Set(['flow-arrow', 'flow-back', 'flow-rework']);
 const ENT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 // characters XML 1.0 forbids (a control character makes the whole image fail to load)
 // eslint-disable-next-line no-control-regex
@@ -37,15 +39,16 @@ const safeStyle = (s) => String(s).split(';').map((d) => d.trim()).filter((d) =>
 const tagOf = (n) => String(n.localName ?? n.tagName ?? '');
 function attrText(n, name) {
   let v = n.getAttribute?.(name); if (v == null) return '';
-  if (name === 'marker-end' && v !== 'url(#flow-arrow)') return '';
-  if (name === 'id' && v !== 'flow-arrow') return '';
+  if (name === 'marker-end' && !MARKERS.has(/^url\(#([\w-]+)\)$/.exec(v)?.[1])) return '';
+  if (name === 'id' && !MARKERS.has(v)) return '';
   if (name === 'style') { v = safeStyle(v); if (!v) return ''; }
   return ` ${name}="${esc(v)}"`;
 }
 export function toXml(n, root = true) {
   const tag = tagOf(n); if (!TAGS.has(tag)) return '';
   const kids = Array.from(n.children ?? []).filter((k) => TAGS.has(tagOf(k)));
-  const inner = kids.length ? kids.map((k) => toXml(k, false)).join('') : esc(n.textContent);
+  // words only inside a text element: a hover title (dropped above) never spills its text into a shape
+  const inner = kids.length ? kids.map((k) => toXml(k, false)).join('') : tag === 'text' ? esc(n.textContent) : '';
   return `<${tag}${root ? ' xmlns="http://www.w3.org/2000/svg"' : ''}${ATTRS.map((a) => attrText(n, a)).join('')}>${inner}</${tag}>`;
 }
 
