@@ -40,7 +40,7 @@ function page({ flow = FLOW, agents = AGENTS, gate = null, tickets = TICKETS, us
   const api = async (path) => { asked.push(path);
     if (path === '/api/flow' || path.startsWith('/api/flow?')) return flow;
     if (path.startsWith('/api/flow/agents/')) { const id = decodeURIComponent(path.slice(17)); return agents.find((a) => a.id === id) ?? Promise.reject(new Error('no such agent')); }
-    if (path.startsWith('/api/flow/agents')) { const r = qs(path).get('repo'); if (r && gate?.[r]) await gate[r]; return r ? agents.filter((x) => x.repo === r) : agents; }
+    if (path.startsWith('/api/flow/agents')) { const r = qs(path).get('repo'); if (gate?.[r ?? 'ALL']) await gate[r ?? 'ALL']; return r ? agents.filter((x) => x.repo === r) : agents; }
     if (path.startsWith('/api/flow/tasks')) { const r = qs(path).get('repo'); return r ? TASKS.filter((t) => t.repo === r) : TASKS; }
     if (path === '/api/flow/usage') return usage; throw new Error('no ' + path); };
   const a = createActivity({ document: doc, api, openTicket: (key) => ticketsOpened.push(key), tickets: () => tickets,
@@ -159,12 +159,15 @@ test('BU-T3 repo chips list every repo; a pick narrows graph, agents and done ta
 });
 
 test('BU-T3 review refresh-inflight-stale-repo: an answer for an earlier pick never lands on the new pick', async () => {
-  let release; const gate = { erp: new Promise((r) => { release = r; }) };
+  let release, releaseAll; const gate = {};
   const p = page({ gate }); await p.ready; await choose(p, '2h');
+  gate.erp = new Promise((r) => { release = r; }); gate.ALL = new Promise((r) => { releaseAll = r; });
   p.doc.fire(repoChip(p, 'erp'), 'click'); await p.settle(); // asks for erp, held
-  await p.doc.fire(repoChip(p, 'all'), 'click'); await p.settle(); // All, while erp is still coming
+  p.doc.fire(repoChip(p, 'all'), 'click'); await p.settle(); // All, while erp is still coming
   release(); await wait(40);
-  assert.deepEqual(p.listed(), ['H1', 'L1', 'L2', 'L3'], 'All lists every agent, not the late erp answer');
+  assert.deepEqual(p.listed(), ['H1', 'L1', 'L2', 'L3'], 'the late erp answer never lands on the All pick, not even for a moment');
+  releaseAll(); await wait(40);
+  assert.deepEqual(p.listed(), ['H1', 'L1', 'L2', 'L3'], 'All lists every agent');
   p.a.destroy();
 });
 
