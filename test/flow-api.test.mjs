@@ -430,3 +430,16 @@ test('BU-T1 kept-ticket-dropped-on-reassign: a shared-branch ticket handed to an
   await run('builder');
   assert.equal(ticketOf()['Desk manager'], null, 'dropped once the new agent holds it');
 });
+
+test('BU-T12 two /api/flow polls with no collect between answer the same body but at, and the second with if-none-match is a 304 (server clock)', async (t) => {
+  const b = repoBoard(); b.agent('E1', { cwd: b.erp, state: 'active' });
+  let runs = 1; const d = await serve(t, { flow: { db: b.db, config: {}, status: () => ({ runs }) } });
+  const one = await fetch(d.base + '/api/flow', { headers: { 'x-desk-user': 'owner' } }); const first = await one.json();
+  await new Promise((r) => setTimeout(r, 20));
+  const two = await fetch(d.base + '/api/flow', { headers: { 'x-desk-user': 'owner' } }); const second = await two.json();
+  const { at: _a, ...x } = first; const { at: _b, ...y } = second; assert.deepEqual(x, y);
+  assert.equal(one.headers.get('etag'), two.headers.get('etag'));
+  assert.equal((await fetch(d.base + '/api/flow', { headers: { 'x-desk-user': 'owner', 'if-none-match': one.headers.get('etag') } })).status, 304);
+  runs++; // a collect ran: a new answer
+  assert.equal((await fetch(d.base + '/api/flow', { headers: { 'x-desk-user': 'owner', 'if-none-match': one.headers.get('etag') } })).status, 304, 'collector status is not hashed either; the data decides');
+});
