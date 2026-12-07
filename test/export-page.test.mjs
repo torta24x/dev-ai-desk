@@ -299,3 +299,14 @@ test('EXP-T10p-geo a written #fexp-status adds no height between .err and .fstag
   assert.equal(Number(/margin-bottom:(-?\d+)px/.exec(msg)?.[1]), -gap, 'cancels the .act gap');
   assert.doesNotMatch(msg, /(?:^|;)(padding|padding-top|padding-bottom|border|min-height):(?!0)/, 'no box that adds height');
 });
+
+// EXP-T-phone (runner red C, 390 px): the sticky options bar (629 px tall there) covered the Export image button. Up to
+// 700 px wide (the breakpoint T-0043 uses for the same bar) .ftoolbar is static, so the button is reachable.
+test('EXP-T-phone up to 700 px wide the options bar is static, so it cannot cover the Export image button', () => {
+  const css = CSS();
+  const blocks = [...css.matchAll(/@media\s*\(\s*max-width:\s*(\d+)px\s*\)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/g)].map((m) => ({ max: Number(m[1]), body: m[2] }));
+  const phone = blocks.filter((b) => b.max >= 700).flatMap((b) => [...b.body.matchAll(/(?:^|[}\s,])\.ftoolbar\s*\{([^}]*)\}/g)].map((m) => ({ max: b.max, rule: m[1] })));
+  assert.ok(phone.length, `a max-width >= 700px rule for .ftoolbar (found ${JSON.stringify(blocks.map((b) => b.max))})`);
+  assert.ok(phone.some((p) => /(?:^|;)\s*position:\s*static/.test(p.rule)), `.ftoolbar position:static on phones (${JSON.stringify(phone)})`);
+  assert.ok(!phone.some((p) => /(?:^|;)\s*position:\s*(sticky|fixed)/.test(p.rule)), 'no sticky or fixed .ftoolbar on phones');
+});
