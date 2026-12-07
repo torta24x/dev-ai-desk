@@ -90,10 +90,20 @@ let off = {}; let offFor = null;
 // T-0043: repos that have agents and no ticket get a Repo chip too. Names come from /api/flow `repos` (normalised on the
 // server: a worktree or session folder names its repo; null = agents with no repo), never from the transcript scan's
 // byRepo, which is keyed by session folder. A repo with tickets already has its chip under the ticket's own repo text.
-let agentRepos = [];
-async function loadAgentRepos() {
-  try { const f = await api('GET', '/api/flow'); agentRepos = (Array.isArray(f?.repos) ? f.repos : []).filter((r) => r && r.agents > 0 && !r.tickets).map((r) => r.name ?? ''); }
-  catch { /* no collector or a failed poll: keep the last list */ }
+// /api/flow is the whole graph and never a 304 (it carries a fresh `at`), so it is asked at most once per 30 s (the
+// Activity rhythm), never awaited: the board draws first and the chips join when the answer lands.
+const AGENT_REPOS_MS = 30000;
+let agentRepos = []; let agentReposAt = -Infinity; let agentReposOut = false; let boardDrawn = false;
+function loadAgentRepos() {
+  if (agentReposOut || Date.now() - agentReposAt < AGENT_REPOS_MS) return;
+  agentReposOut = true;
+  api('GET', '/api/flow').then((f) => {
+    agentReposAt = Date.now();
+    const next = (Array.isArray(f?.repos) ? f.repos : []).filter((r) => r && r.agents > 0 && !r.tickets).map((r) => r.name ?? '');
+    if (JSON.stringify(next) === JSON.stringify(agentRepos)) return;
+    agentRepos = next; if (boardDrawn && !drag) render();
+  }).catch(() => { /* no collector, no person yet or a failed poll: keep the last list, ask again on the next poll */ })
+    .finally(() => { agentReposOut = false; });
 }
 const viewer = () => data.me || me() || '';
 function renderFilters() {
@@ -101,7 +111,7 @@ function renderFilters() {
   $('filters').replaceChildren(...F.facets(data.tickets, off, { repos: agentRepos }).map((sec) => el('div', { className: 'fsec', title: sec.hint, ariaLabel: sec.hint },
     el('div', { className: 'fhead' }, el('b', { textContent: sec.label }),
       el('button', { className: 'link', textContent: 'All', onclick: () => { off = F.all(off, sec.dim); save(); } }),
-      el('button', { className: 'link', textContent: 'None', onclick: () => { off = F.none(off, sec.dim, data.tickets); save(); } })),
+      el('button', { className: 'link', textContent: 'None', onclick: () => { off = F.none(off, sec.dim, data.tickets, sec.chips.map((c) => c.value)); save(); } })),
     el('div', { className: 'fchips' }, ...(sec.chips.length ? sec.chips.map((c) => {
       const b = el('button', { className: 'fchip' + (c.on ? ' on' : ''), title: (c.on ? 'Hide ' : 'Show ') + c.label, onclick: () => { off = F.toggle(off, sec.dim, c.value); save(); } },
         el('span', { textContent: sec.dim === 'status' ? (LABEL[c.value] || c.label) : c.label }), el('span', { className: 'n', textContent: String(c.count) }));
@@ -156,7 +166,7 @@ function render() {
 }
 async function load() {
   if (drag) return; // never redraw the board under a card being dragged
-  const repos = loadAgentRepos(); // asked beside the board, not after it
+  loadAgentRepos(); // asked beside the board, never awaited
   let res; try { res = await cond.fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; } // Δ 2026-12-06 (T-0099): 304 when unchanged
   if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
   if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
@@ -165,7 +175,7 @@ async function load() {
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
-  await repos; render(); boardIn();
+  render(); boardDrawn = true; boardIn();
 }
 // The side panel on the left; the board stays in view behind it.
 const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),

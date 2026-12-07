@@ -26,12 +26,14 @@ function node(tag, extra = {}) {
   return new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
 }
 async function runPage(t, server, { board = (x) => x, flow = null, nodes = {}, storage = null } = {}) {
+  const sent = [];
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}`; const location = { href: '/' };
   const byId = new Map(Object.entries(nodes));
   const page = { location, console, setInterval: () => 0, setTimeout, clearTimeout, localStorage: storage ?? { getItem: () => null, setItem: () => {} },
     fetch: async (path, opts = {}) => {
-      if (flow && path === '/api/flow') return new Response(JSON.stringify(flow), { status: 200, headers: { 'content-type': 'application/json' } });
+      sent.push(path);
+      if (flow && path === '/api/flow') { const body = typeof flow === 'function' ? await flow() : flow; return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }); }
       const res = await fetch(base + path, opts);
       if (path !== '/api/board' || res.status !== 200) return res;
       return new Response(JSON.stringify(board(await res.json())), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -45,7 +47,7 @@ async function runPage(t, server, { board = (x) => x, flow = null, nodes = {}, s
     if (i === 100) throw new Error('the page neither showed a board nor left for /login');
     await new Promise((r) => setTimeout(r, 20));
   }
-  return { location, byId, page };
+  return { location, byId, page, sent };
 }
 const walk = (n, pred, out = []) => { if (n && typeof n === 'object') { if (pred(n)) out.push(n); for (const k of n.kids ?? []) walk(k, pred, out); } return out; };
 const textOf = (n) => (typeof n !== 'object' ? String(n) : (n.textContent || '') + (n.kids ?? []).map(textOf).join(''));
@@ -149,4 +151,30 @@ test('item 6: filing a ticket closes the New ticket form before its panel opens,
   assert.equal(dlg.open, false, 'the form is closed once filed');
   assert.deepEqual(order, ['closed'], 'closed once');
   assert.deepEqual(saved.filter((k) => /draft/i.test(k)), [], 'no draft written');
+});
+
+// Review r2 item 1: the Board's agent repos never hold the board redraw, and the full /api/flow is not asked on every
+// 10 s board poll (its answer carries a fresh `at`, so it is never a 304): at most once per 30 s, the Activity rhythm.
+test('review r2: the board draws before /api/flow answers, and the agent repo chips join when it lands', async (t) => {
+  let release; const gate = new Promise((r) => { release = r; });
+  const p = await runPage(t, createDeskServer(oneTicket()), { flow: () => gate.then(() => flowRepos) });
+  assert.match(p.byId.get('count').textContent, /of 1/, 'the board is drawn while /api/flow is still out');
+  assert.deepEqual(repoChipsOf(p), ['repo:AC_ERP']);
+  release(); await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(repoChipsOf(p), ['repo:AC_ERP', 'repo:dev-desk', 'repo:']);
+});
+
+test('review r2: three board polls in a row ask /api/flow once', async (t) => {
+  const p = await runPage(t, createDeskServer(oneTicket()), { flow: flowRepos });
+  await p.page.load(); await p.page.load(); await new Promise((r) => setTimeout(r, 30));
+  assert.equal(p.sent.filter((x) => x === '/api/flow').length, 1);
+  assert.ok(p.sent.filter((x) => x === '/api/board').length >= 3);
+});
+
+test('review r2 nit 8: None on the Repo group turns agent-only repo chips off too', async (t) => {
+  const p = await runPage(t, createDeskServer(oneTicket()), { flow: flowRepos }); await new Promise((r) => setTimeout(r, 30));
+  const group = walk(p.byId.get('filters'), (n) => /\bfsec\b/.test(n.className ?? '') && n.title.startsWith('Repo:'))[0];
+  walk(group, (n) => n.tag === 'button' && n.textContent === 'None')[0].onclick();
+  const pressed = walk(p.byId.get('filters'), (n) => /^repo:/.test(n.dataset?.chip ?? '')).map((n) => [n.dataset.chip, n.attrs['aria-pressed']]);
+  assert.deepEqual(pressed, [['repo:AC_ERP', 'false'], ['repo:dev-desk', 'false'], ['repo:', 'false']]);
 });

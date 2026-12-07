@@ -135,3 +135,8 @@ test('T-0043: each filter group has its label and a hint that names it and says 
     assert.match(s.hint, /off hides/);
   }
 });
+
+test('T-0043 review r2: None also turns off the extra values given (agent-only repos)', () => {
+  const off = F.none({}, 'repo', tickets, ['shop']);
+  assert.deepEqual(plain(off.repo.sort()), ['', 'AC_ERP', 'dev-desk', 'shop']);
+});

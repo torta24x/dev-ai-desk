@@ -31,7 +31,8 @@
     const out = { ...off }; if (next.length) out[dim] = next; else delete out[dim]; return out;
   };
   const all = (off, dim) => { const out = { ...off }; delete out[dim]; return out; };
-  const none = (off, dim, tickets) => ({ ...off, [dim]: [...new Set(tickets.map((t) => valueOf(t, dim)))] });
+  // extra: values with a chip but no ticket (agent-only repos, T-0043), so None turns those off too.
+  const none = (off, dim, tickets, extra = []) => ({ ...off, [dim]: [...new Set([...tickets.map((t) => valueOf(t, dim)), ...extra.map((v) => v ?? '')])] });
 
   // Remembered per viewer in this browser only; a private window or blocked storage simply starts with no picks.
   const keyFor = (viewer) => `desk-filters:${viewer || 'anyone'}`;
