@@ -134,7 +134,8 @@ async function pipeLog(res, h, st) {
     }
     await write(out);
   }
-  if (partLen && !res.destroyed) await write(filterPiece(Buffer.concat(parts).toString('utf8'), st, true));
+  // L4: a running log's last line without a newline is still being written; it is left out, as the tail does (F1).
+  if (partLen && !res.destroyed && !h.running) await write(filterPiece(Buffer.concat(parts).toString('utf8'), st, true));
 }
 
 async function download(ci, id, key, max) {
@@ -157,6 +158,9 @@ async function download(ci, id, key, max) {
           await pipeLog(res, h, { inKey: false, rest: false, lead: false });
         }
         res.end();
+      } catch (e) {
+        // L5: the headers are already sent, so the server's own error answer cannot follow: end the connection here.
+        res.destroy(e);
       } finally { closeAll(); }
     },
   };
@@ -198,7 +202,8 @@ function listAnswer(ci, all, query, logs, publicMode) {
   // The ETag covers the whole of every listed run (a step that lands changes it), not only the row fields.
   const tagged = recent.filter(hit).map((r) => r.id);
   return { status: 200, tag: { runs: all.runs.filter((r) => tagged.includes(r.id)), logs, skipped: all.skipped, limit: q.limit,
-    loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit,
+    loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit,
+    running: recent.filter((r) => r.state === 'running').length, queued: recent.filter((r) => r.state === 'queued').length }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit,
     running: recent.filter((r) => r.state === 'running').length, queued: recent.filter((r) => r.state === 'queued').length,
     skipped: all.skipped, logs, runs: rows } };
 }
