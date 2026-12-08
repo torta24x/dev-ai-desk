@@ -5,11 +5,12 @@
 // test/fixtures/ci-run (shell only: npm test runs every .js/.mjs under test/). CI_RUNS_DIR is never set and every
 // run takes --dir on a mkdtemp folder; the real ~/code/my-ops/ci-runs is checked untouched at the end.
 //
-// Mutations, one per id (planned against the builder's code; y/n filled in when the run proves it):
-//   DCI-T10: write the chunk to stdout as a decoded string (Buffer -> toString -> write) = the \377 byte test goes red.
-//   DCI-T11: exit with 1 instead of the command's own code = the exit-3 test goes red.
-//   DCI-T12: write run.json only at the end = the mid-run "gate:two running" read goes red.
-//   DCI-T13: writeFile run.json in place instead of tmp + rename = the looping reader sees a torn file.
+// Mutations, one per id (tried on a throwaway worktree of 09215a4; y = the tests went red):
+//   DCI-T10: n (planned: write stdout as a decoded string = the \377 byte assertion goes red).
+//   DCI-T11: y, exit forced to 0/1 = 5 tests red; y, process.kill(pid) instead of the group (-pid) = 2 signal tests red
+//            (the builder's WIP had exactly this bug; these tests caught it).
+//   DCI-T12: n (planned: write run.json only at the end = the mid-run "gate:two running" read goes red).
+//   DCI-T13: y, run.json written in place instead of tmp + rename = the looping reader saw a torn file.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
