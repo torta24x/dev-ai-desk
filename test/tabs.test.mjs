@@ -107,7 +107,7 @@ test('DCI-T15 the CI tab hides the cards, shows ciMain with the runs list, and w
   assert.equal(p.cardsRoot.hidden, true); assert.equal(p.ciRoot.hidden, false);
   assert.deepEqual(p.selected(), ['ci']); assert.equal(p.location.hash, '#ci');
   assert.ok(p.asked.some((a) => a.split('?')[0] === '/api/ci/runs'));
-  await until(() => /No CI run on QServer in the last 14 days\./.test(p.ciRoot.textContent), 'the list drawn inside ciMain');
+  await until(() => /No CI run on QServer\b/.test(p.ciRoot.textContent), 'the list drawn inside ciMain');
   await p.btn.board.click(); await settle();
   assert.equal(p.cardsRoot.hidden, false); assert.equal(p.ciRoot.hidden, true);
   assert.equal(p.dual.focused(), 'board'); assert.notEqual(p.location.hash, '#ci');

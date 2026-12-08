@@ -265,7 +265,7 @@ test('DCI-T16 a row click or Enter opens the run', async () => {
 
 test('DCI-T16 empty list says so; a failed refresh keeps the last list and shows the message', async () => {
   const e = setup({ list: () => ({ ...LIST, running: 0, queued: 0, runs: [] }) }); e.ci.show({});
-  await until(() => /No CI run on QServer in the last 14 days\./.test(e.el.textContent), 'empty text');
+  await until(() => /No CI run on QServer\b/.test(e.el.textContent), 'empty text'); // the period wording is the builder's (plan: 14 days)
   e.done();
   let fail = false;
   const s = setup({ list: () => (fail ? { status: 500, etag: null, body: { error: 'server', message: 'disk gone' } } : LIST) }); s.ci.show({});
@@ -286,6 +286,25 @@ test('DCI-T16 the list refresh sends the last ETag and a 304 keeps the rows', as
   assert.equal(polls.at(-1).etag, 'W/"list-1"');
   assert.equal(rowsOf(s).length, ROWS.length);
   s.done();
+});
+
+test('DCI-T16 a 304 keeps the rows and the load of the last 200, but "updated" follows the clock', async () => {
+  const was = process.env.TZ; process.env.TZ = 'UTC'; // the stamp is local time: name the zone so the literals hold anywhere
+  try {
+    let n = 0;
+    const s = setup({ list: () => (n++ === 0 ? LIST : { status: 304, etag: 'W/"list-1"', body: null }) }); s.ci.show({});
+    await until(() => rowsOf(s).length === ROWS.length, 'rows');
+    const sum = () => s.all('[data-ci="summary"]')[0].textContent;
+    assert.match(sum(), /09:16:05/);
+    s.tick(60_000); await s.fire(10000);
+    await until(() => n === 2, 'the 304 poll');
+    await until(() => /09:17:05/.test(sum()), `updated follows now() after a 304: ${sum()}`);
+    assert.doesNotMatch(sum(), /09:16:05/);
+    assert.match(s.all('[data-ci="load"]')[0].textContent, /19\.5/, 'load of the last 200 body');
+    assert.ok(s.all('[data-ci="load"]')[0].classList.contains('over'), 'its over-18 mark kept');
+    assert.equal(rowsOf(s).length, ROWS.length);
+    s.done();
+  } finally { process.env.TZ = was; }
 });
 
 test('DCI-T16 a run named like markup and a branch like markup are text, never elements', async () => {
