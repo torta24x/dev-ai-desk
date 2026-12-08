@@ -6,6 +6,7 @@ import { readdirSync, lstatSync, statSync, realpathSync, openSync, closeSync, fs
 import { join, basename, dirname, sep } from 'node:path';
 import os from 'node:os';
 import { normaliseRecord, jobKey, ID_RE, KEY_RE } from './ci-schema.mjs';
+import { scrubRecord } from './ci-redact.mjs';
 
 export const CI_DEFAULTS = Object.freeze({
   publicLogs: true, runsDir: '~/code/my-ops/ci-runs',
@@ -55,6 +56,15 @@ function readSmall(file, max) {
     return buf.subarray(0, n);
   } finally { closeSync(fd); }
 }
+// Bytes [start, end) of a regular file, through a no-follow fd.
+function readRange(file, start, end) {
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const buf = Buffer.alloc(Math.max(0, end - start)); let n = 0;
+    while (n < buf.length) { const r = readSync(fd, buf, n, buf.length - n, start + n); if (!r) break; n += r; }
+    return buf.subarray(0, n);
+  } finally { closeSync(fd); }
+}
 // One parse per file per size:mtime (as src/activity.mjs does).
 function memo(cache, file, st, parse) {
   const key = `${st.size}:${st.mtimeMs}`; const hit = cache.get(file);
@@ -81,9 +91,10 @@ const RUN = /^── run {3}(.*)$/;
 const SINGLE = /^── (ok |RED |WARN|skip) +(.*)$/;
 const CLOSE = /── (ok |RED |WARN) +.*? {2}exit -?\d+/;
 const labelOf = (rest) => rest.replace(/ {2}\(.*\)$/, '');
-function scanJobLog(buf) {
-  const tokens = []; let jobName = null;
-  for (const l of linesOf(buf)) {
+// base: where buf starts in the file (a growing log is scanned from where the last scan stopped, F5).
+function scanJobLog(buf, base = 0, name = null) {
+  const tokens = []; let jobName = name;
+  for (const l of linesOf(buf).map((x) => ({ ...x, start: x.start + base, end: x.end + base }))) {
     if (jobName === null) { const j = /^══ job (.+?) ·/.exec(l.text); if (j) { jobName = j[1]; continue; } }
     let m;
     if ((m = RUN.exec(l.text))) tokens.push({ kind: 'run', label: m[1], start: l.start, end: l.end });
@@ -174,11 +185,25 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
   };
   const birth = async (file) => { try { const st = await statFile(file); return st && st.birthtimeMs > 0 ? st.birthtimeMs : null; } catch { return null; } };
   const mtimeOf = async (file) => { try { return (await statFile(file)).mtimeMs; } catch { return null; } };
+  // A job log's marker tokens. F5: a log that only grew (same file, longer) is read from the end of its last whole
+  // line, not again from byte 0; an unfinished last line is scanned each time but not kept.
   async function jobLog(file) {
     let st; try { st = lstatSync(file); } catch { return null; }
     if (!st.isFile()) return null;
     if (st.size > MAX_SCAN) return { tokens: [], jobName: null };
-    return memo(caches.joblog, file, st, () => { try { return scanJobLog(readSmall(file, MAX_SCAN)); } catch { return null; } });
+    const hit = caches.joblog.get(file); const same = hit && hit.dev === st.dev && hit.ino === st.ino;
+    if (same && hit.size === st.size && hit.mtimeMs === st.mtimeMs) return hit.value;
+    try {
+      const grew = same && st.size >= hit.parsedTo;
+      const base = grew ? hit.parsedTo : 0;
+      const buf = readRange(file, base, st.size); const whole = buf.lastIndexOf(10) + 1;
+      const done = scanJobLog(buf.subarray(0, whole), base, grew ? hit.jobName : null);
+      const tokens = grew ? hit.tokens.concat(done.tokens) : done.tokens;
+      const open = scanJobLog(buf.subarray(whole), base + whole, done.jobName);
+      const value = { tokens: open.tokens.length ? tokens.concat(open.tokens) : tokens, jobName: open.jobName };
+      caches.joblog.set(file, { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, parsedTo: base + whole, tokens, jobName: done.jobName, value });
+      return value;
+    } catch { caches.joblog.delete(file); return null; }
   }
 
   // ---- source: replay reports (plan 3.2)
@@ -204,7 +229,10 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         let real = null; try { real = realpathSync(file); } catch { real = null; }
         // Running = no verdict AND last.json names this report AND its pid is alive (plan 1.2).
         const running = report.result == null && lastAlive && real !== null && real === lastReal;
-        const built = await replayRecord({ id, file, root, rootReal, report, running, stamps: { green: stamp(report.sha, 'green'), tried: stamp(report.sha, 'tried') } });
+        // F5: a run that started before the days window (ci.days, at most 90) is listed from its report alone: none
+        // of its job logs is opened, stat'ed or scanned (no step offsets, no log sizes; its logs still open on request).
+        const light = !running && Date.parse(stampTime(s)) < now() - Math.min(90, Math.max(1, Number(cfg.days) || 14)) * 86400000;
+        const built = await replayRecord({ id, file, root, rootReal, report, running, light, stamps: { green: stamp(report.sha, 'green'), tried: stamp(report.sha, 'tried') } });
         if (built) out.push(built); else ctx.skipped += 1;
       }
     }
@@ -225,7 +253,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     return out;
   }
 
-  async function replayRecord({ id, file, root, rootReal, report, running, stamps }) {
+  async function replayRecord({ id, file, root, rootReal, report, running, light = false, stamps }) {
     const s = basename(file).slice(7, 22); const folder = join(dirname(file), `replay-${s}`);
     // A run folder that is a symlink or leaves its root gives the run no logs at all (no offsets, no log route).
     const pin = pinFolder(folder, rootReal);
@@ -245,13 +273,13 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         : j.result === 'interrupted' ? 'cancelled' : running ? 'running' : 'cancelled';
       const rows = Array.isArray(j.steps) ? j.steps : [];
       const steps = rows.map((r, i) => replayStep(r, i, j.continueOnError === true));
-      const scan = pin ? await jobLog(logPath) : null;
+      const scan = pin && !light ? await jobLog(logPath) : null;
       if (scan) {
         const { sections, open } = sectionsFor(scan.tokens, rows);
         sections?.forEach((sec, i) => { steps[i].logFrom = sec.from; steps[i].logTo = sec.to; });
         if (open && !finished) steps.push({ index: steps.length, name: open.label, state: running ? 'running' : 'failed', why: running ? null : DIED, seconds: null, exit: null, logFrom: open.from, logTo: null });
       }
-      const b = pin && isFile(logPath) ? await birth(logPath) : null;
+      const b = pin && !light && isFile(logPath) ? await birth(logPath) : null;
       const jobStart = b ?? clock; const secs = typeof j.seconds === 'number' && j.seconds >= 0 ? j.seconds : null;
       jobs.push({ key, name: j.job, state, startedAt: j.result === 'skipped' && b === null ? null : new Date(jobStart).toISOString(),
         endedAt: finished && secs !== null ? new Date(jobStart + secs * 1000).toISOString() : null, seconds: finished ? secs : null,
@@ -260,7 +288,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
       clock = jobStart + (secs ?? 0) * 1000;
     }
     // A job whose first step still runs is not in the report yet; its log file is (plan 1.2).
-    if (result === null && pin) {
+    if (result === null && pin && !light) {
       const known = new Set(jobs.map((j) => j.key));
       for (const e of lsdir(folder).filter((x) => x.isFile() && x.name.endsWith('.log')).map((x) => x.name).sort()) {
         const key = e.slice(0, -4); if (known.has(key) || !KEY_RE.test(key)) continue;
@@ -280,7 +308,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     const n = normaliseRecord(raw);
     if (!n.ok) return null;
     for (const j of n.record.jobs) Object.assign(j, extras.get(j.key));
-    return { record: n.record, folder, pin, root, workflow, report, source: 'replay' };
+    return { record: n.record, folder, pin, root, light, workflow, report, source: 'replay' };
   }
   function replayStep(r, i, soft = false) {
     const exit = Number.isInteger(r?.exit) ? r.exit : null; const skipped = typeof r?.skipped === 'string' ? r.skipped : null;
@@ -399,6 +427,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         if (t) r.starter.ticket = t.key;
       }
       r.ticketKey = r.starter.ticket ?? null;
+      scrubRecord(r); // B1: free text (command, names, note, why) is filtered once, at index time, for every answer
       // The server user's home is not shown (no absolute path of this machine leaves the server).
       if (typeof r.cwd === 'string' && (r.cwd === home || r.cwd.startsWith(home + sep))) r.cwd = `~${r.cwd.slice(home.length)}`;
       else if (typeof r.cwd === 'string' && r.cwd.startsWith('/')) r.cwd = basename(r.cwd) || null; // elsewhere: its last folder name only (A18)
@@ -429,7 +458,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         if (clock !== null) clock += (s.seconds ?? 0) * 1000;
       }
       const p = logPath(entry, j); j.logSize = null;
-      if (p && e.pin) { try { const st = lstatSync(p); j.logSize = st.isFile() ? st.size : null; } catch { j.logSize = null; } }
+      if (p && e.pin && !e.light) { try { const st = lstatSync(p); j.logSize = st.isFile() ? st.size : null; } catch { j.logSize = null; } }
     }
     return r;
   }
