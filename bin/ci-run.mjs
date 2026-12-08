@@ -196,6 +196,10 @@ function main(argv) {
   let logBytes = 0; let finished = false; let gotSignal = null;
   const decoder = new StringDecoder('utf8'); let carried = 0; // stdout bytes the decoder still holds back
   let child;
+  // First signal: forward to the command's group. Second: SIGKILL the group. Defined before the spawn, since a
+  // spawn that throws at once goes straight to finish(), which unhooks these.
+  const killGroup = (sig) => { if (child?.pid) { try { process.kill(-child.pid, sig); } catch {} } };
+  const onSignal = (sig) => { if (gotSignal) { killGroup('SIGKILL'); return; } gotSignal = sig; killGroup(sig); };
   try {
     child = spawn(opts.command[0], opts.command.slice(1), { detached: true, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'pipe', 'pipe'] });
   } catch (e) { finish(127, null, e); return; }
@@ -219,14 +223,21 @@ function main(argv) {
   pipe(child.stdout, process.stdout, true);
   pipe(child.stderr, process.stderr, false);
 
-  // First signal: forward to the command's group. Second: SIGKILL the group.
-  const killGroup = (sig) => { try { process.kill(-child.pid, sig); } catch {} };
-  const onSignal = (sig) => { if (gotSignal) { killGroup('SIGKILL'); return; } gotSignal = sig; killGroup(sig); };
   for (const s of SIGNALS) process.on(s, onSignal);
 
   child.on('error', (e) => finish(e.code === 'ENOENT' ? 127 : 126, null, e));
-  // Cancelled: leftovers of the group (a background job holding our pipes) are killed so 'close' can come.
-  child.on('exit', () => { if (gotSignal) killGroup('SIGKILL'); });
+  // The run ends when the command itself exits. Leftovers of its group (a background job or a dev server still
+  // holding our pipes) would keep 'close' away for ever: on cancel they are SIGKILLed at once, otherwise after a
+  // 500 ms grace for the last output; if the pipes still do not close, they are dropped. The exit code is the command's.
+  const GRACE_MS = 500;
+  child.on('exit', (code, signal) => {
+    if (gotSignal) killGroup('SIGKILL');
+    setTimeout(() => {
+      if (finished) return;
+      killGroup('SIGKILL');
+      setTimeout(() => { if (finished) return; child.stdout.destroy(); child.stderr.destroy(); finish(code, signal); }, GRACE_MS).unref();
+    }, gotSignal ? 0 : GRACE_MS).unref();
+  });
   child.on('close', (code, signal) => finish(code, signal));
 
   function finish(code, signal, err) {
