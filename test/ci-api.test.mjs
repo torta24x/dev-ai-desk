@@ -1066,7 +1066,8 @@ test('DCI-T54 download: a line over 8 MB cut right after the tool name still hid
 // ---- DCI-T55..T56 round 5 findings (final adversarial pass) --------------------------------------------
 
 // The checker's carry2.mjs sweep: a key phrase placed so the 8 MB download piece ends at every byte from before the
-// key to just after it, after a fill with spaces and one without; the value must never come out.
+// key to just after it, after a fill with spaces and one without; the value must never come out. (` end` after the
+// value may be hidden with it: rule 1 hides to the end of the line, DCI-T7; the next line must survive.)
 const K8 = 129 * 65536; const VAL5 = 'Zq9SEKRETVALUEabcdefgh1234';
 const PHRASES5 = ['API_KEY=', 'API_KEY = ', 'API_KEY: ', 'API_KEY  =  ', 'password ', 'password  ', 'password: ', 'Bearer ', 'Bearer  ', '--password ', '--password  ',
   'token: ', 'token:  ', 'token = ', 'client_secret ', 'npm_token  '];
@@ -1080,7 +1081,8 @@ test('DCI-T55 the same 372 key lines, unsplit, are hidden in tail and download (
   writeFileSync(fileOf(dir, SECRETS), `${lines.join('\n')}\n`);
   const d = await localDesk(t, dir);
   for (const text of [(await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text, (await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).text]) {
-    assert.ok(!leaks5(text)); assert.equal((text.match(/ end\n/g) ?? []).length, 372, 'every line keeps its tail');
+    // rule 1 hides a value to the end of its line (plan 7, DCI-T7), so ` end` may go; each line itself stays
+    assert.ok(!leaks5(text)); assert.equal((text.match(/\n/g) ?? []).length, 372, 'every line stays a line');
   }
 });
 
@@ -1091,7 +1093,7 @@ test('DCI-T55 download of a line over 8 MB: a value never shows, wherever the pi
     const r = await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
     assert.equal(r.status, 200);
     if (leaks5(r.text)) { const i = r.text.search(/SEKRET|VALUE|abcdefgh|Zq9S/); broken.push(`${fn} ${JSON.stringify(p)} off=${off}: ${JSON.stringify(r.text.slice(Math.max(0, i - 30), i + 30))}`); }
-    else assert.match(r.text, / end\nnext line\n$/, `${fn} ${JSON.stringify(p)} off=${off}: the rest survives`);
+    else assert.match(r.text, /\nnext line\n$/, `${fn} ${JSON.stringify(p)} off=${off}: the next line survives`);
   }
   assert.deepEqual(broken, [], `${broken.length} of 372 split positions show the value`);
 });
