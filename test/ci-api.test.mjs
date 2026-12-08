@@ -29,6 +29,17 @@
 //   hide range (value shown, red). T47: filter record text but not job keys / names cut at 80 / host / session (red).
 //   T48: serve a full window that cuts a word of a running line (Q run of the token shown, red).
 //   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
+// Mutation results (5c029fb, 2026-12-08, each id's tests run alone on a scratch copy of the source, then restored):
+//   y = the id goes red. T5 y (first `)`); T6 y (running seconds hashed); T7 y (no read-back); T8 y (same-site
+//   accepted); T9 y (truthy enabled); T22 y (scan follows a symlinked run folder AND skips the inside check: either one
+//   alone stays green, the other guard holds); T23 y (open skips the folder re-check AND the log realpath check: either
+//   alone stays green); T24 y (8 MB piece cut at the byte cap AND no lead carry: either alone stays green, the space
+//   cut or the lead carry hides the token); T25 y; T26 y; T27 y; T28 y (no quoted JSON key form); T29 y; T30 y; T32 y;
+//   T33 y; T34 y (unbounded JWT, no word start); T35 y; T36 y (glpat- dropped); T37 y 1/2 (unfinished line served);
+//   T38 y + y (old reports scanned; growing log re-read whole); T39 y; T40 y (URLCRED regex restored); T41 y; T42 y;
+//   T43 y; T44 y (cap by name); T45 y; T46 y 3/4 (a piece ending on a key no longer hides the next word: the
+//   `API_KEY =` form stays hidden by its own run-on range); T47 y 2/2 (secret job keys kept); T47 session case y
+//   (session hidden whole); T48 y. No id stays green under its mutation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, openSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, lstatSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
