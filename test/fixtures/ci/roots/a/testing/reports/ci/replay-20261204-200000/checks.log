@@ -7,8 +7,6 @@
 ── run   pnpm install --frozen-lockfile
 Scope: all 9 workspace projects
 Lockfile is up to date, resolution step is skipped
-Progress: resolved 1, reused 0, downloaded 0, added 0
-+ vitest 3.2.7
 
 Done in 2.6s using pnpm v9.15.9
 ── ok    pnpm install --frozen-lockfile  exit 0 · 3.1s

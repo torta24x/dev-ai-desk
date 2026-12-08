@@ -1,8 +1,10 @@
 CI fixture tree for T-0112 (Dev Desk CI tab). Owner: test T-0112 W0. Everyone reads it, nobody else edits it.
 Built from REAL files, trimmed and scrubbed: the replay report replay-20261207-232458 of worktree scan-results
-(its JSON whole, its job logs cut to the first and last 3 lines of each section; every `──` / `══` marker line kept,
-the red vitest section keeps its last 45 lines), and dev-nightly logs. Host name, user home, GitHub org and
+(its JSON written compact with step commands cut to 120 characters, its job logs cut to the first and last 2 lines
+of each section, lines to 200 characters; every `──` / `══` marker line kept, the red vitest section keeps its last
+45 lines), and dev-nightly logs. Host name, user home, GitHub org and
 e-mails were replaced with fakes (fake-host, /home/ciuser, example-org, someone@example.com).
+Size cap 400 KB on disk (du -sb, directories included).
 Rules: NO .js / .mjs / .cjs file anywhere in here (npm test would run it). Tests copy this tree to a mkdtemp
 folder before anything that appends, renames or changes mtime; the tree itself is read-only.
 
@@ -41,7 +43,7 @@ nightly/                     dev-nightly logs (nightly source)
   dev-nightly-20261104-0100  REAL, passed ("already replay-green").
   dev-nightly-20261208-0100  REAL, failed (`replay exit 2`, "test-agent dispatch failed"). sha 6f5fa18e...
   dev-nightly-20261203-0100  edited, failed: `replay exit 1`, done line present.
-  dev-nightly-20261209-0100  edited, QUEUED: last line "waiting (try 2/24)", no done line (queued only if mtime < 6 min).
+  dev-nightly-20261208-0830  edited, QUEUED: last line "waiting (try 2/24)", no done line (queued only if mtime < 6 min).
   dev-nightly-20261202-0100  edited, NO DONE line (stops inside step 3): running if mtime < 15 min, else cancelled.
   dev-nightly-20261201-0100  edited, `== fetch from gh failed — stopping (..)` last line: run failed.
   dev-nightly-20261129-0100  edited, `== another dev-nightly run holds the lock — exiting (..)`: cancelled, one skipped step.

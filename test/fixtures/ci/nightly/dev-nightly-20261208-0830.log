@@ -1,7 +1,7 @@
-== 1. fetch GitHub dev (01:00:01)
+== 1. fetch GitHub dev (08:30:01)
 dev = 6f5fa18e6d99cc2b6e3d388d99885853741387b0  Merge pull request #306 from example-org/work/release-all
-== 2. Windmill mirror ~/code/my-ops/worktrees/dev-live -> 6f5fa18e6d99cc2b6e3d388d99885853741387b0 (01:00:04)
+== 2. Windmill mirror ~/code/my-ops/worktrees/dev-live -> 6f5fa18e6d99cc2b6e3d388d99885853741387b0 (08:30:04)
 6f5fa18e6 Merge pull request #306 from example-org/work/release-all
-== 3. test (CI replay) (01:00:04)
+== 3. test (CI replay) (08:30:04)
 a GitHub job is running on this box — waiting (try 1/24)
 a GitHub job is running on this box — waiting (try 2/24)

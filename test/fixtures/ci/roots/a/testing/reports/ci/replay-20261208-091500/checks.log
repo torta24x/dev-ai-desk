@@ -7,93 +7,72 @@
 ── run   pnpm install --frozen-lockfile
 Scope: all 9 workspace projects
 Lockfile is up to date, resolution step is skipped
-Progress: resolved 1, reused 0, downloaded 0, added 0
-+ vitest 3.2.7
 
 Done in 2.6s using pnpm v9.15.9
 ── ok    pnpm install --frozen-lockfile  exit 0 · 3.1s
 ── run   pnpm lint
 
 > maple-v2@0.0.0 lint /home/ciuser/.cache/ag-ci-replay/ws
-> node --max-old-space-size=12288 node_modules/eslint/bin/eslint.js .
-[boundaries][warning]: [boundaries/element-types] Detected legacy template syntax ${...} in the rule's general 'message'.
   Consider migrating to {{...}} syntax. More info: https://www.jsboundaries.dev/docs/releases/migration-guides/v5-to-v6/#new-template-syntax
 
 ── ok    pnpm lint  exit 0 · 561.8s
 ── run   pnpm typecheck
 
 > maple-v2@0.0.0 typecheck /home/ciuser/.cache/ag-ci-replay/ws
-> pnpm -r run typecheck && pnpm typecheck:e2e
-> maple-v2@0.0.0 typecheck:e2e /home/ciuser/.cache/ag-ci-replay/ws
 > tsc -p e2e/tsconfig.json
 
 ── ok    pnpm typecheck  exit 0 · 191.8s
 ── run   pnpm links:check
 
 > maple-v2@0.0.0 links:check /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/check-links.mjs
 
 md: 515 | links: 7490 | BROKEN: 0
 ── ok    pnpm links:check  exit 0 · 1.2s
 ── run   pnpm gate:test-ids
 
 > maple-v2@0.0.0 gate:test-ids /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/test-id-gate.mjs
-
 build sheets: 10 sheets · 10 reviewed/built · 109 ids declared in §J · 0 FAILING
 test-id gate: PASS
 ── ok    pnpm gate:test-ids  exit 0 · 1.2s
 ── run   pnpm gate:test-pair
 
 > maple-v2@0.0.0 gate:test-pair /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/test-pair-gate.mjs
-
 test-pair gate: 11 commit(s) in 5339d1087f..066220ca2a · 11 on or after 2026-11-03T00:00:00+05:30 · 0 with a No-Test trailer · 0 OWING
 test-pair gate: PASS
 ── ok    pnpm gate:test-pair  exit 0 · 2s
 ── run   pnpm gate:backlog
 
 > maple-v2@0.0.0 gate:backlog /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/backlog-gate.mjs
-
 backlog gate: 7 row(s) in docs/02-next/backlog.jsonl (3 ready, 0 doing, 1 review, 0 done, 3 held)
 backlog gate: PASS
 ── ok    pnpm gate:backlog  exit 0 · 2.3s
 ── run   pnpm gate:test-dates
 
 > maple-v2@0.0.0 gate:test-dates /home/ciuser/.cache/ag-ci-replay/ws
-> node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/date-bomb-gate.mjs
-  waived  apps/server/src/__tests__/fc-w18-engine-bindings.test.ts:130  received_date: '2026-07-30' — `movesFrom` is a pure function over a hand-built row — no save door, no clock, so the literal never ages (Δ 2026-10-08 ci-loop DATE-ROT)
-  waived  apps/server/src/__tests__/os-t27-business-date-tz.test.ts:227  due: '2026-08-10' — inside atFrozenInstant — Date is pinned to FROZEN, so this is that frozen day's yesterday for ever (Δ 2026-10-08 ci-loop DATE-ROT)
-date-bomb gate: clean — no hardcoded dates on 24 today-floored fields (actual_start, actual_finish, signed_date, cancel_date, raised_date, start_date, delivery_date, planned_completion, actual_completion, slab_cast_date, received_date, challan_date, sanction_date, needed_by, valid_till, valid_until,
+  waived  apps/server/src/__tests__/os-t27-business-date-tz.test.ts:227  due: '2026-08-10' — inside atFrozenInstant — Date is pinned to FROZEN, so this is that frozen day's yesterday for ever (Δ 2026-
+date-bomb gate: clean — no hardcoded dates on 24 today-floored fields (actual_start, actual_finish, signed_date, cancel_date, raised_date, start_date, delivery_date, planned_completion, actual_complet
 ── ok    pnpm gate:test-dates  exit 0 · 2.1s
 ── run   pnpm gate:e2e-severity
 
 > maple-v2@0.0.0 gate:e2e-severity /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/e2e-severity-gate.mjs
-
 e2e severity gate — 373 spec files · 919 tests · severe 224 · medium 592 · low 101 · 2 excluded (@shots)
 e2e severity gate: PASS
 ── ok    pnpm gate:e2e-severity  exit 0 · 1.1s
 ── run   env manifest drift (Tech Stack §9)
 
 > maple-v2@0.0.0 env:example /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/env-example-gen.mjs
 
 .env.example written (45 vars) — in sync with Tech Stack §9.
 ── ok    env manifest drift (Tech Stack §9)  exit 0 · 0.9s
 ── run   pnpm token:fake-value
 
 > maple-v2@0.0.0 token:fake-value /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/token-gates.mjs
-  ✓ 30 derived text colour(s) checked across all three themes
 
 token gates: all PASS.
 ── ok    pnpm token:fake-value  exit 0 · 1s
 ── run   pack-validate
 
 > @maple/server@0.0.0 pack:validate /home/ciuser/.cache/ag-ci-replay/ws/apps/server
-> tsx src/tools/pack-validate.ts
 
 pack validate: 96 pack(s) green
 ── ok    pack-validate  exit 0 · 2.2s

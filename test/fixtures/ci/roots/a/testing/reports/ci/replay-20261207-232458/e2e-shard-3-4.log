@@ -12,16 +12,12 @@ disk guard: 202 GB free on /home/ciuser/.cache/ag-ci-replay/ws, floor 20 GB
 ── run   pnpm install --frozen-lockfile
 Scope: all 9 workspace projects
 Lockfile is up to date, resolution step is skipped
-Progress: resolved 1, reused 0, downloaded 0, added 0
-+ vitest 3.2.7
 
 Done in 8s using pnpm v9.15.9
 ── ok    pnpm install --frozen-lockfile  exit 0 · 8.6s
 ── run   CI env (this runner's port block + compose project)
 
 > maple-v2@0.0.0 secrets:gen /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/secrets-gen.mjs
-  + VAPID_PRIVATE_KEY generated
 Secrets ready. (VAPID_SUBJECT is yours to set — a mailto: URL — before enabling push.)
 make-env: runner <local> -> ports 138xx, compose project ag-ci-local-138
 ── ok    CI env (this runner's port block + compose project)  exit 0 · 1.2s
@@ -30,24 +26,18 @@ make-env: runner <local> -> ports 138xx, compose project ag-ci-local-138
 ── run   pnpm ports:check
 
 > maple-v2@0.0.0 ports:check /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/ports-check.mjs
-  ✓ 13817 Postgres (ephemeral TEST db) (via AG_PORT_PG_TEST)
 
 All 48xx ports free — safe to `docker compose -f docker/dev.compose.yml --env-file .env up -d --wait`.
 ── ok    pnpm ports:check  exit 0 · 1.2s
 ── run   infra (pg, pg-test, minio, gotenberg, mailpit)
  Network ag-ci-local-138_default Creating 
  Network ag-ci-local-138_default Created 
- Volume ag-ci-local-138_ag-pg-data Creating 
- Container ag-ci-local-138-gotenberg-1 Healthy 
  Container ag-ci-local-138-minio-init-1 Healthy 
 wait-pg: pg accepts TCP connections on 127.0.0.1:13810 (attempt 1)
 ── ok    infra (pg, pg-test, minio, gotenberg, mailpit)  exit 0 · 11s
 ── run   migrate and seed (dev, demo, e2e)
 
 > maple-v2@0.0.0 db:migrate /home/ciuser/.cache/ag-ci-replay/ws
-> pnpm --filter @maple/server db:migrate
-{"level":30,"time":1796678160150,"pid":1385245,"hostname":"fake-host","component":"engine.metadata","orgId":"org-e2e","moduleApi":"fx_master","msg":"module pack applied"}
 {"level":30,"time":1796678160170,"pid":1385245,"hostname":"fake-host","packs":["fx_vendor","fx_po","fx_master"],"msg":"fixture packs applied to org-e2e"}
 {"level":30,"time":1796678160171,"pid":1385245,"hostname":"fake-host","msg":"org-e2e ready"}
 ── ok    migrate and seed (dev, demo, e2e)  exit 0 · 107.7s
@@ -56,8 +46,7 @@ wait-pg: pg accepts TCP connections on 127.0.0.1:13810 (attempt 1)
 ── run   scored e2e suite (any failed test fails the job, see comment above)
 e2e-shard 3/4: 75 spec files, ~22 min expected
 
-> maple-v2@0.0.0 e2e:scored /home/ciuser/.cache/ag-ci-replay/ws
-> bash testing/run-e2e-scored.sh e2e/approvals/apr-t44-table-geometry.spec.ts e2e/approvals/apr-t48-bulk-bar.spec.ts e2e/approvals/apr-t52-setup-frame-and-list.spec.ts e2e/approvals/apr-t56-no-native-controls.spec.ts e2e/approvals/apr-t69-bulk-mixed-outcome.spec.ts e2e/approvals/fw-t23-flow-buttons.
+> bash testing/run-e2e-scored.sh e2e/approvals/apr-t44-table-geometry.spec.ts e2e/approvals/apr-t48-bulk-bar.spec.ts e2e/approvals/apr-t52-setup-frame-and-list.spec.ts e2e/approvals/apr-t56-no-native-
 
 ── 1/5 severity gate (source, no browser) ──
 e2e severity gate — 373 spec files · 919 tests · severe 224 · medium 592 · low 101 · 2 excluded (@shots)
@@ -67,35 +56,26 @@ e2e severity gate: PASS
 ── 0/3 census · before ──
 {"level":30,"time":1796678173682,"pid":1392057,"hostname":"fake-host","target":"localhost:13810/maple","timeouts":{"connectMs":5000,"statementMs":30000,"idleInTxMs":0},"msg":"database target"}
 census before
-org                         units units_junk  units_off    records  recs_junk   recs_bin    modules mods_probe
-org-e2e                         2          0          0          0          0          0          3          0
 ALL                            16          0          0        597          0          0        106          0
 
 ── 1/3 litter sweep (naming conventions only) ──
 ../../.env not found. Continuing without it.
 {"level":30,"time":1796678175946,"pid":1392685,"hostname":"fake-host","target":"localhost:13810/maple","timeouts":{"connectMs":5000,"statementMs":0,"idleInTxMs":0},"msg":"database target"}
-{"level":30,"time":1796678176084,"pid":1392685,"hostname":"fake-host","org":"org-maple","sweep":"junk (naming conventions only; rule 1 and WIPE_ORGS refused)","keeping":[],"strayNodes":{"sub_company":0,"project":0,"sub_project":0},"records":0,"probeModules":[],"grants":0,"anchors":0,"configLitter
 {"level":30,"time":1796678176086,"pid":1392685,"hostname":"fake-host","tree":["company/active:1","project/active:5","sub_company/active:2","sub_project/active:6"],"msg":"org tree after"}
 
 ── 2/3 reseed ──
 
 > maple-v2@0.0.0 db:seed:dev /home/ciuser/.cache/ag-ci-replay/ws
-> pnpm --filter @maple/server db:seed:dev
-{"level":30,"time":1796678188403,"pid":1397103,"hostname":"fake-host","packs":["fx_vendor","fx_po","fx_master"],"msg":"fixture packs applied to org-e2e"}
 {"level":30,"time":1796678188405,"pid":1397103,"hostname":"fake-host","msg":"org-e2e ready"}
 
 ── 3/3 census · after ──
 {"level":30,"time":1796678190616,"pid":1398806,"hostname":"fake-host","target":"localhost:13810/maple","timeouts":{"connectMs":5000,"statementMs":30000,"idleInTxMs":0},"msg":"database target"}
 census after
-org                         units units_junk  units_off    records  recs_junk   recs_bin    modules mods_probe
-reset   : ok — swept, reseeded, censused (compare the two tables above)
 next    : ./testing/run-e2e-scored.sh
 
 ── 3/5 playwright ──
 super login: resolved from seed
 
-Running 217 tests using 1 worker
-[scoring] hold — partial run — 75 of 373 spec files; an agent is never turned loose on a slice, run the full suite first
 [scoring] testing/reports/e2e/score-20261208-031117.json
 
 ── 4/5 score + report + brief ──
@@ -106,8 +86,6 @@ Running 217 tests using 1 worker
 ── 5/5 residue census (what this run left standing) ──
 ../../.env not found. Continuing without it.
 {"level":30,"time":1796679679555,"pid":2033592,"hostname":"fake-host","target":"localhost:13810/maple","timeouts":{"connectMs":5000,"statementMs":0,"idleInTxMs":0},"msg":"database target"}
-
-!! Purge it now, or the next score is an argument about a number nobody can reproduce.
 owner report : testing/reports/e2e/latest.html
 claude brief : testing/reports/e2e/latest-brief.md
 ── ok    scored e2e suite (any failed test fails the job, see comment above)  exit 0 · 1511.5s
@@ -117,8 +95,6 @@ claude brief : testing/reports/e2e/latest-brief.md
 ── run   tear down the stack (this runner's block must be free for its next job)
  Container ag-ci-local-138-minio-init-1 Stopping 
  Container ag-ci-local-138-gotenberg-1 Stopping 
- Container ag-ci-local-138-pg-test-1 Stopping 
- Volume ag-ci-local-138_ag-minio-data Removed 
  Volume ag-ci-local-138_ag-pg-data Removed 
  Network ag-ci-local-138_default Removed 
 ── ok    tear down the stack (this runner's block must be free for its next job)  exit 0 · 11.3s

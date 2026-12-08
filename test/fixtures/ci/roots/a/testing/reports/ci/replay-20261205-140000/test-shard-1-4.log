@@ -12,16 +12,12 @@ disk guard: 203 GB free on /home/ciuser/.cache/ag-ci-replay/ws, floor 20 GB
 ── run   pnpm install --frozen-lockfile
 Scope: all 9 workspace projects
 Lockfile is up to date, resolution step is skipped
-Progress: resolved 1, reused 0, downloaded 0, added 0
-+ vitest 3.2.7
 
 Done in 2.6s using pnpm v9.15.9
 ── ok    pnpm install --frozen-lockfile  exit 0 · 3.2s
 ── run   CI env (this runner's port block + compose project)
 
 > maple-v2@0.0.0 secrets:gen /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/secrets-gen.mjs
-  + VAPID_PRIVATE_KEY generated
 Secrets ready. (VAPID_SUBJECT is yours to set — a mailto: URL — before enabling push.)
 make-env: runner <local> -> ports 138xx, compose project ag-ci-local-138
 ── ok    CI env (this runner's port block + compose project)  exit 0 · 0.9s
@@ -30,16 +26,12 @@ make-env: runner <local> -> ports 138xx, compose project ag-ci-local-138
 ── run   pnpm ports:check
 
 > maple-v2@0.0.0 ports:check /home/ciuser/.cache/ag-ci-replay/ws
-> node scripts/ports-check.mjs
-  ✓ 13817 Postgres (ephemeral TEST db) (via AG_PORT_PG_TEST)
 
 All 48xx ports free — safe to `docker compose -f docker/dev.compose.yml --env-file .env up -d --wait`.
 ── ok    pnpm ports:check  exit 0 · 1s
 ── run   start databases (pg-test for the suites, pg for the app pool)
  Network ag-ci-local-138_default Creating 
  Network ag-ci-local-138_default Created 
- Volume ag-ci-local-138_ag-pg-data Creating 
- Container ag-ci-local-138-pg-test-1 Waiting 
  Container ag-ci-local-138-pg-test-1 Healthy 
  Container ag-ci-local-138-pg-1 Healthy 
 ── ok    start databases (pg-test for the suites, pg for the app pool)  exit 0 · 6.7s
@@ -57,8 +49,6 @@ ELIFECYCLE  Command failed.
 ── run   tear down the stack (this runner's block must be free for its next job)
  Container ag-ci-local-138-pg-test-1 Stopping 
  Container ag-ci-local-138-pg-1 Stopping 
- Container ag-ci-local-138-pg-test-1 Stopped 
- Network ag-ci-local-138_default Removing 
  Volume ag-ci-local-138_ag-pg-data Removed 
  Network ag-ci-local-138_default Removed 
 ── ok    tear down the stack (this runner's block must be free for its next job)  exit 0 · 1.3s
