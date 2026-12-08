@@ -28,6 +28,11 @@
 //   T46..T48: adversarial re-attack of ecde4a4 (B7, B4, B2b). T46: let a piece that ends right after a key name drop its
 //   hide range (value shown, red). T47: filter record text but not job keys / names cut at 80 / host / session (red).
 //   T48: serve a full window that cuts a word of a running line (Q run of the token shown, red).
+//   T49..T54: round 4 review of 5c029fb (N1..N6). T49: hold every full running window with no space (a finished long
+//   line freezes the tail, red). T50: skip URL credentials when the next @ is far (password shown, red). T51: tool flags
+//   only for `curl -u` with a space (bundled / --user / path forms shown, red). T52: filter job names, not record keys
+//   (red). T53: hide a user-only URL whose `@` follows the host's path (npm scope mangled, red). T54: look for the tool
+//   name in the same piece only (mysql -pX after an 8 MB cut shown, red).
 //   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
 // Mutation results (5c029fb, 2026-12-08, each id's tests run alone on a scratch copy of the source, then restored):
 //   y = the id goes red. T5 y (first `)`); T6 y (running seconds hashed); T7 y (no read-back); T8 y (same-site
@@ -984,4 +989,73 @@ test('DCI-T47 local: a real session uuid still reaches the local run answer (the
   const run = await (await localDesk(t, ciHome(t))).ok('/api/ci/runs/prepush-20261208-091500-50100');
   const s = run.starter?.session;
   assert.ok(s === '0b6c1d2e-1111-4222-8333-944455556666' || s === '0b6c1d2e', `session shown whole or as its short id: ${s}`);
+});
+
+// ---- DCI-T49..T54 round 4 review findings -------------------------------------------------------------
+
+test('DCI-T49 a running job\'s FINISHED line over one window with no space (minified JSON) does not freeze the tail', { timeout: 60_000 }, async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, LIVE), `start\n${'{"a":1,'.repeat(50_000)}\nafter\n`); // 350 KB line, then a newline, then more
+  const d = await localDesk(t, dir);
+  let from = 0; let text = '';
+  for (let i = 0; i < 20 && !text.includes('after'); i++) {
+    const r = await d.ok(logUrl(LIVE, 'run', `&from=${from}`));
+    text += r.text; if (r.to === from) break; from = r.to;
+  }
+  assert.match(text, /^start\n/); assert.match(text, /\{"a":1,/); assert.match(text, /after\n$/, 'the poll reaches the line after the long one');
+});
+
+test('DCI-T50 URL credentials are hidden when another @ sits far along the line (JSON, a long query)', async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), [`{"url":"https://bob:ghTok3nValue@github.com/o/r", "x":"${'x'.repeat(1400)}", "mail":"a@b.c"}`,
+    `git clone https://bob:plantedPw9@host.example.com/x?q=${'a'.repeat(1300)}@y`, 'the end', ''].join('\n'));
+  const d = await localDesk(t, dir);
+  for (const text of [(await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text, (await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).text]) {
+    assert.doesNotMatch(text, /ghTok3nValue|plantedPw9/);
+    assert.match(text, /^\{"url":"https:\/\//); assert.match(text, /b\.c"\}\n/); assert.match(text, /git clone https:\/\//); assert.match(text, /the end/);
+  }
+});
+
+test('DCI-T51 tool flags in every spelling are hidden: path, $( ), bundled -sSu, --user, attached sshpass -p', async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), ['/usr/bin/curl -u a:plantedC1 https://h.example.com/x', 'out=$(curl -u a:plantedC2)', 'curl -sSu admin:plantedC3 https://h.example.com/y',
+    'curl --user a:plantedC4 https://h.example.com/z', 'sshpass -pplantedC5 ssh deploy@host.example.com', 'the end', ''].join('\n'));
+  const SEEN = /plantedC[1-5]/;
+  const d = await localDesk(t, dir);
+  for (const text of [(await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text, (await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).text]) {
+    assert.doesNotMatch(text, SEEN, text);
+    for (const keep of ['https://h.example.com/x', 'https://h.example.com/y', 'https://h.example.com/z', 'ssh deploy@host.example.com', 'the end']) assert.ok(text.includes(keep), keep);
+  }
+});
+
+test('DCI-T52 a job KEY holding a token (its name clean) never reaches a run or list answer', async (t) => {
+  const dir = ciHome(t);
+  const id = 'gate-20261208-170000-50020'; mkdirSync(join(dir, 'runs', id));
+  const rec = JSON.parse(readFileSync(join(dir, 'runs', SECRETS, 'run.json'), 'utf8'));
+  const key = `deploy-ghp_${'T'.repeat(30)}`;
+  rec.id = id; rec.jobs = [{ ...rec.jobs[0], key, name: 'deploy', group: 'deploy', log: 'log.txt' }];
+  writeFileSync(join(dir, 'runs', id, 'run.json'), JSON.stringify(rec)); writeFileSync(join(dir, 'runs', id, 'log.txt'), 'deploy ok\n');
+  for (const d of [await localDesk(t, dir), await publicDesk(t, dir)]) {
+    const run = await d.get(`/api/ci/runs/${id}`); const list = await d.get('/api/ci/runs');
+    assert.equal(run.status, 200); assert.doesNotMatch(run.text, /ghp_|TTTTTTTT/); assert.doesNotMatch(list.text, /ghp_|TTTTTTTT/);
+    assert.equal(run.body.jobs[0].name, 'deploy', 'the clean name stays');
+  }
+});
+
+test('DCI-T53 an npm scope in a URL path is not a user-only credential: the line stays as written', async (t) => {
+  const dir = ciHome(t);
+  const line = 'GET https://registry.npmjs.org/@types%2fnode 200 OK';
+  writeFileSync(fileOf(dir, SECRETS), `${line}\nthe end\n`);
+  const d = await localDesk(t, dir);
+  assert.equal((await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text, `${line}\nthe end\n`);
+  assert.equal((await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).text, `${line}\nthe end\n`);
+});
+
+test('DCI-T54 download: a line over 8 MB cut right after the tool name still hides the attached password (mysql -pX)', { timeout: 120_000 }, async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), `${'a'.repeat(MB8 - 100)} run mysql -u root -pplantedM6${'b'.repeat(200_000)} db\nthe end\n`);
+  const r = await (await localDesk(t, dir)).get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+  assert.equal(r.status, 200);
+  assert.ok(!r.text.includes('plantedM6'), 'the password after the cut is hidden');
+  assert.ok(r.text.includes(' run mysql -u root '), 'the command stays'); assert.match(r.text, / db\nthe end\n$/);
 });
