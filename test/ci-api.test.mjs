@@ -25,6 +25,9 @@
 //   download pipe (an EISDIR read after the headers is an unhandled rejection, red). T42: download the running tail whole
 //   (the half line goes out, red). T43: leave running/queued out of the list tag (304, red). T44: keep the last 2000 run
 //   folders by name (the newest gate run drops, red). T45: drop the argv rule (`-p x` shown, red).
+//   T46..T48: adversarial re-attack of ecde4a4 (B7, B4, B2b). T46: let a piece that ends right after a key name drop its
+//   hide range (value shown, red). T47: filter record text but not job keys / names cut at 80 / host / session (red).
+//   T48: serve a full window that cuts a word of a running line (Q run of the token shown, red).
 //   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -275,21 +278,19 @@ test('DCI-T7 a running log that grows: the next poll from the last `to` returns 
 });
 
 test('DCI-T7 a window with no newline is served whole, never splitting a UTF-8 character, and `to` moves', async (t) => {
-  const dir = ciHome(t); const file = fileOf(dir, LIVE);
-  const start = statSync(file).size;
-  appendFileSync(file, 'a' + 'é'.repeat(200_000)); // 400001 bytes, no newline: written at run time, never stored
+  // A FINISHED job: its long last line is served window by window. (A running job holds a window that would cut a
+  // word: DCI-T37 and DCI-T48.)
+  const dir = ciHome(t); const file = fileOf(dir, SECRETS);
+  writeFileSync(file, `start\n${'a'}${'é'.repeat(200_000)}`); // 400001 bytes after `start\n`, no newline: written at run time
+  const start = 6;
   const d = await localDesk(t, dir);
-  const a = await d.ok(logUrl(LIVE, 'run', `&from=${start}`));
+  const a = await d.ok(logUrl(SECRETS, 'run', `&from=${start}`));
   assert.ok(a.to > start && a.to - start <= 262144, `to ${a.to}`);
   assert.equal((a.to - start) % 2, 1, 'cut on a character boundary');
   assert.ok(a.text.length > 0); assert.ok(!a.text.includes('�'));
   assert.equal(Buffer.byteLength(a.text), a.to - start);
-  // the rest is under one window and its line is unfinished: a running job holds it back (DCI-T37) until the newline
-  const held = await d.ok(logUrl(LIVE, 'run', `&from=${a.to}`));
-  assert.deepEqual([held.text, held.to], ['', a.to]);
-  appendFileSync(file, '\n');
-  const b = await d.ok(logUrl(LIVE, 'run', `&from=${a.to}`));
-  assert.equal(b.to, statSync(file).size); assert.ok(!b.text.includes('�'));
+  const b = await d.ok(logUrl(SECRETS, 'run', `&from=${a.to}`));
+  assert.deepEqual([b.to, b.eof], [statSync(file).size, true]); assert.ok(!b.text.includes('�'));
 });
 
 test('DCI-T7 `from` inside the API_KEY value returns no byte of the secret', async (t) => {
@@ -879,4 +880,91 @@ test('DCI-T45 passwords given as argv flags are hidden in tail and download', as
   const dl = await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
   assert.equal(dl.status, 200); assert.doesNotMatch(dl.text, SEEN, dl.text);
   assert.match(dl.text, /registry\.example\.com/); assert.match(dl.text, /the end/);
+});
+
+// ---- DCI-T46..T48 adversarial re-attack findings --------------------------------------------------
+
+const MB8 = 8 * 1024 * 1024;
+for (const [name, mid] of [['API_KEY =value', 'API_KEY =plantedPieceA0123456789'], ['password value', 'password plantedPieceB0123456789'],
+  ['Bearer value', 'Bearer plantedPieceC0123456789xyz'], ['--password value', '--password plantedPieceD0123456789']]) {
+  test(`DCI-T46 download: "${name}" with the key ending one 8 MB read piece and the value starting the next stays hidden`, { timeout: 120_000 }, async (t) => {
+    const dir = ciHome(t);
+    const sp = mid.lastIndexOf(' ') + 1; const value = mid.slice(sp); const lead = mid.slice(0, sp);
+    writeFileSync(fileOf(dir, SECRETS), `${'a'.repeat(MB8 - 200)} ${lead}${value}${'v'.repeat(200_000)}\nnext\n`);
+    const r = await (await localDesk(t, dir)).get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+    assert.equal(r.status, 200);
+    assert.ok(!r.text.includes('plantedPiece'), `${name}: value shown`);
+    assert.equal((r.text.match(/v/g) ?? []).length, 0, `${name}: the rest of the line is hidden too`);
+    assert.match(r.text, /next\n$/);
+  });
+}
+
+const P = { cmd: 'plantedCmdTok0123', note: 'plantedNoteTok0123', name: 'plantedNameTok0123', cwd: 'plantedCwd0123', repo: 'plantedRepoTok0123', branch: 'plantedBranchTok0123',
+  host: 'plantedHost0123', user: 'plantedUserTok0123', agent: 'plantedAgentTok0123', session: 'plantedSession0123', jname: 'plantedJobNameTok0123', jgroup: 'plantedGroupTok0123',
+  jwhy: 'plantedJobWhyTok0123', jnote: 'plantedJobNoteTok0123', sname: 'plantedStepNameTok0123', swhy: 'plantedStepWhyTok0123', jlog: 'plantedLogTok0123',
+  ghpKey: `ghp_${'K'.repeat(36)}`, ghpName80: `ghp_${'N'.repeat(36)}`, rbranch: 'plantedReplayBranch0123', rjob: `ghp_${'J'.repeat(36)}`, rstep: 'plantedReplayStep0123',
+  rskip: 'plantedReplaySkip0123', rwhy: 'plantedReplayWhy0123', nstep: 'plantedNightlyStep0123', nstep2: 'plantedNightlyBearer0123456789' };
+// Secrets in every text field a run can carry, across the three sources (from the checker's attack2 B4).
+function plantEverywhere(dir) {
+  const id = 'gate-20261208-160000-50020'; mkdirSync(join(dir, 'runs', id));
+  const rj = JSON.parse(readFileSync(join(dir, 'runs', SECRETS, 'run.json'), 'utf8'));
+  Object.assign(rj, { id, name: `x token=${P.name}`, command: `deploy --token ${P.cmd}`, note: `password: ${P.note}`, cwd: `/srv/API_KEY=${P.cwd}`,
+    repo: `repo token=${P.repo}`, branch: `feature/secret=${P.branch}`, host: `host token=${P.host}`,
+    starter: { via: 'shell', user: `u token=${P.user}`, agent: `a token=${P.agent}`, session: P.session, ticket: null } });
+  rj.jobs = [{ key: 'run', name: `job token=${P.jname}`, group: `g token=${P.jgroup}`, state: 'failed', why: `why token=${P.jwhy}`, note: `note token=${P.jnote}`, log: 'log.txt',
+    steps: [{ name: `step token=${P.sname}`, state: 'failed', why: `token=${P.swhy}` }] },
+  { name: `curl Bearer ${P.ghpKey}`, state: 'passed', log: `API_KEY=${P.jlog}.log`, steps: [] }];
+  writeFileSync(join(dir, 'runs', id, 'run.json'), JSON.stringify(rj)); writeFileSync(join(dir, 'runs', id, 'log.txt'), 'x\n');
+  const id2 = 'gate-20261208-161000-50020'; mkdirSync(join(dir, 'runs', id2)); // named by its command, cut at 80 chars
+  writeFileSync(join(dir, 'runs', id2, 'run.json'), JSON.stringify({ ...rj, id: id2, name: undefined, command: `${'x'.repeat(60)} ${P.ghpName80} more`, jobs: undefined }));
+  writeFileSync(join(dir, 'runs', id2, 'log.txt'), 'x\n');
+  const rp = JSON.parse(readFileSync(join(dir, RA, 'replay-20261206-101500.json'), 'utf8'));
+  rp.branch = `b token=${P.rbranch}`; rp.jobs[0].job = `deploy ${P.rjob}`; rp.jobs[0].why = `token=${P.rwhy}`;
+  rp.jobs[0].steps = [{ index: 0, name: null, command: `curl --password ${P.rstep}\nsecond line`, exit: 0 }, { index: 1, name: null, command: 'x', exit: 1, skipped: `password=${P.rskip}` }];
+  writeFileSync(join(dir, RA, 'replay-20261206-101500.json'), JSON.stringify(rp));
+  const nf = join(dir, 'nightly', 'dev-nightly-20261208-0900.log');
+  writeFileSync(nf, `dev = ${'a'.repeat(40)}\n== deploy --token ${P.nstep} (09:00:01)\nhi\n== curl -H Bearer ${P.nstep2} (09:00:05)\n== done (09:00:09)\n`);
+  const old = new Date(NOW - 3 * 3600_000); utimesSync(nf, old, old);
+}
+const strings = (v, path, out) => {
+  if (Array.isArray(v)) v.forEach((x, i) => strings(x, `${path}[${i}]`, out));
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { out.keys.push(`${path}.${k}`); strings(x, `${path}.${k}`, out); }
+  else if (typeof v === 'string') out.text.push([path, v]);
+  return out;
+};
+for (const mode of ['local', 'public']) {
+  test(`DCI-T47 ${mode}: no planted secret in any string of the list or any run answer (keys, stages.fold/jobs, cut names, host, session)`, async (t) => {
+    const dir = ciHome(t); plantEverywhere(dir);
+    const d = mode === 'public' ? await publicDesk(t, dir, { config: { days: 90 } }) : await localDesk(t, dir, { config: { days: 90 } });
+    const list = await d.get('/api/ci/runs?days=90&limit=500'); assert.equal(list.status, 200);
+    const ids = list.body.runs.map((r) => r.id);
+    for (const id of ['gate-20261208-160000-50020', 'gate-20261208-161000-50020', 'replay-20261206-101500', 'nightly-20261208-0900']) assert.ok(ids.includes(id), id);
+    const answers = [['list', list.body]];
+    for (const r of list.body.runs) answers.push([r.id, (await d.get(`/api/ci/runs/${r.id}`)).body]);
+    const frag = Object.values(P).flatMap((s) => [s.slice(0, 12), s.slice(-12)]).concat(['KKKKKK', 'NNNNNN', 'JJJJJJ']);
+    const hits = []; const badKeys = [];
+    for (const [where, body] of answers) {
+      const acc = strings(body, where, { keys: [], text: [] });
+      if (mode === 'public') badKeys.push(...acc.keys.filter((k) => /\.(command|cwd|host|pid|pidStart)$|\.starter\.session$/.test(k)));
+      for (const [p, v] of acc.text) for (const f of frag) if (v.includes(f)) hits.push(`${p}=${JSON.stringify(v.slice(0, 90))}`);
+    }
+    if (mode === 'local') {
+      const dl = await d.get('/api/ci/runs/gate-20261208-160000-50020/log/download');
+      for (const f of frag) if (dl.text.includes(f) || String(dl.headers['content-disposition']).includes(f)) hits.push(`download all: ${f}`);
+    }
+    assert.deepEqual(badKeys, []); assert.deepEqual([...new Set(hits)], []);
+  });
+}
+
+test('DCI-T48 a running job tailed through a tiny window never serves a window that cuts a word (a token still being written)', async (t) => {
+  const dir = ciHome(t); const file = fileOf(dir, LIVE);
+  for (const tailBytes of [8, 16]) {
+    writeFileSync(file, `x ghp_${'Q'.repeat(18)}`); // the token is still being written: no newline, longer than the window
+    const d = await localDesk(t, dir, { config: { tailBytes } });
+    let from = 0; let text = '';
+    for (let i = 0; i < 20; i++) { const r = await d.ok(logUrl(LIVE, 'run', `&from=${from}`)); text += r.text; if (r.to === from) break; from = r.to; }
+    appendFileSync(file, `${'Q'.repeat(18)} done\n`);
+    for (let i = 0; i < 40; i++) { const r = await d.ok(logUrl(LIVE, 'run', `&from=${from}`)); text += r.text; if (r.to === from) break; from = r.to; }
+    assert.doesNotMatch(text, /QQQQ|ghp_/, `tailBytes ${tailBytes}: ${JSON.stringify(text)}`);
+  }
 });
