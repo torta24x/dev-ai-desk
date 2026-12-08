@@ -5,6 +5,7 @@
 //   T1: map `interrupted` to failed instead of cancelled (the interrupted test goes red).
 //   T2: match sections by label text instead of order and kind (the setup-node two-marker test goes red).
 //   T3: drop the "across midnight" day carry (the 23:50 run's step 3 seconds go negative, red).
+//   T31: pick the expected run from any root, newest first (root b's 1-job red run wins, nothing expected, red).
 //   T4: read the pid's start time from field 22 counted from the line start (the record checks go red).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -365,4 +366,33 @@ test('DCI-T4 a replay or nightly with no starter record takes the board ticket w
   const r = row(await d.list(), 'replay-20261204-200000');
   assert.equal(r.starter?.ticket ?? null, 'T-0091');
   assert.equal((await d.run('replay-20261204-200000')).ticketKey, 'T-0091');
+});
+
+// ---- DCI-T31 spec review: expected stages of a running replay --------------------------------------
+
+test('DCI-T31 (T1 case) a running replay draws its missing jobs as expected, from the newest finished run of its workflow in the SAME root', async (t) => {
+  const d = await ciDesk(t, ciHome(t));
+  const rec = await d.run('replay-20261208-091500');
+  // root a's newest finished run is the 14-job red one; root b's newer 1-job red run must not be the template
+  for (const key of ['test-shard-2-4', 'test-shard-4-4', 'test', 'image', 'e2e-shard-1-4', 'e2e', 'e2e-cad-dispatch', 'nuke-proof']) {
+    const j = job(rec, key);
+    assert.deepEqual([j.expected, j.state], [true, 'pending'], key);
+  }
+  assert.notEqual(job(rec, 'checks').expected, true); assert.notEqual(job(rec, 'test-shard-1-4').expected, true);
+  const r = row(await d.list(), 'replay-20261208-091500');
+  assert.deepEqual(r.stages.map((s) => s.group), ['checks', 'test', 'image', 'e2e', 'e2e-cad-dispatch', 'nuke-proof']);
+  assert.equal(rec.stages.find((s) => s.group === 'e2e').expected, true);
+});
+
+test('DCI-T31 (T1 case) with no finished run in its own root, the template is the finished run with the most jobs, not the newest', async (t) => {
+  const dir = ciHome(t);
+  for (const s of ['20261204-200000', '20261205-140000', '20261206-101500', '20261207-232458']) {
+    if (s === '20261206-101500') { // the 14-job green run moves to root b, older than root b's 1-job red run
+      cpSync(join(dir, RA, `replay-${s}.json`), join(dir, RB, `replay-${s}.json`));
+      cpSync(join(dir, RA, `replay-${s}`), join(dir, RB, `replay-${s}`), { recursive: true });
+    }
+    rmSync(join(dir, RA, `replay-${s}.json`)); rmSync(join(dir, RA, `replay-${s}`), { recursive: true });
+  }
+  const rec = await (await ciDesk(t, dir)).run('replay-20261208-091500');
+  for (const key of ['test-shard-2-4', 'image', 'e2e', 'nuke-proof']) assert.equal(job(rec, key).expected, true, key);
 });

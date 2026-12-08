@@ -13,6 +13,7 @@
 //   T24/T25: reset the "hide to end of line" state at each 8 MB read piece (z / S bytes shown, red).
 //   T26: redact log text only, not record fields (command/note/step name values shown, red).
 //   T27: pass cwd through unchanged (absolute path shown, red). T28: rule 1 without the quoted / flag forms (red).
+//   T32: leave `load` out of the list ETag again (the changed-load poll answers 304, red).
 //   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,9 +50,9 @@ function ciHome(t) {
 }
 const ciBlock = (dir, extra = {}) => ({ enabled: true, publicLogs: true, runsDir: join(dir, 'runs'), replayRoots: [join(dir, RA), join(dir, RB)],
   replayHome: join(dir, 'replay-home'), nightlyDir: join(dir, 'nightly'), ...extra });
-async function makeCi(dir, { config = {}, clock = { now: NOW }, home = dir } = {}) {
+async function makeCi(dir, { config = {}, clock = { now: NOW }, home = dir, loadavg } = {}) {
   const { openCi } = await import('../src/ci.mjs'); // inside the test, so a missing module is one red per test
-  return openCi(ciBlock(dir, config), { home, now: () => clock.now, procRoot: join(dir, 'proc'), tickets: () => [] });
+  return openCi(ciBlock(dir, config), { home, now: () => clock.now, procRoot: join(dir, 'proc'), tickets: () => [], ...(loadavg ? { loadavg } : {}) });
 }
 // Exact bytes on the wire: the raw path (no client-side dot-segment folding) and exactly the headers given.
 const raw = (port, path, headers = {}, method = 'GET') => new Promise((ok, no) => {
@@ -581,4 +582,20 @@ test('DCI-T30 a repeated job= on the log routes takes the LAST value, like the l
   assert.equal((await d.get(`/api/ci/runs/${SECRETS}/log?job=run&job=nope&from=0`)).status, 404);
   assert.equal((await d.get(`/api/ci/runs/${SECRETS}/log/download?job=nope&job=run`)).status, 200);
   assert.equal((await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run&job=nope`)).status, 404);
+});
+
+// ---- DCI-T32 spec review: the list ETag carries the load ------------------------------------------
+
+test('DCI-T32 (T6 case) the list ETag changes when the load (rounded to 1 decimal) changes; the same rounded load stays 304', async (t) => {
+  const la = { v: [5, 5, 5] }; const clock = { now: NOW };
+  const d = await localDesk(t, ciHome(t), { clock, loadavg: () => la.v });
+  const a = await d.get('/api/ci/runs');
+  assert.equal(a.status, 200); assert.ok(a.headers.etag);
+  la.v = [19.2, 7.1, 5]; clock.now += 60_000;
+  const b = await d.get('/api/ci/runs', { 'if-none-match': a.headers.etag });
+  assert.equal(b.status, 200, 'a new load is a change: a 304 would freeze Load and its over-18 mark');
+  assert.equal(b.body.load[0], 19.2); assert.notEqual(b.headers.etag, a.headers.etag);
+  la.v = [19.23, 7.14, 5.02]; clock.now += 60_000;
+  const c = await d.get('/api/ci/runs', { 'if-none-match': b.headers.etag });
+  assert.equal(c.status, 304, 'the same load at 1 decimal is no change');
 });
