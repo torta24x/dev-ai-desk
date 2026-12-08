@@ -968,3 +968,9 @@ test('DCI-T48 a running job tailed through a tiny window never serves a window t
     assert.doesNotMatch(text, /QQQQ|ghp_/, `tailBytes ${tailBytes}: ${JSON.stringify(text)}`);
   }
 });
+
+test('DCI-T47 local: a real session uuid still reaches the local run answer (the filter must not over-hide)', async (t) => {
+  const run = await (await localDesk(t, ciHome(t))).ok('/api/ci/runs/prepush-20261208-091500-50100');
+  const s = run.starter?.session;
+  assert.ok(s === '0b6c1d2e-1111-4222-8333-944455556666' || s === '0b6c1d2e', `session shown whole or as its short id: ${s}`);
+});
