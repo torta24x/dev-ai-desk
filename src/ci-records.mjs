@@ -2,6 +2,7 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { normaliseRecord } from './ci-schema.mjs';
+import { redactText } from './ci-redact.mjs';
 import { MAX_JSON, MAX_ENTRIES, DIED, LIVE, realOrNull, pinFolder, lsdir, readSmall, memo, alive } from './ci-files.mjs';
 
 export function runs(ctx) {
@@ -13,7 +14,15 @@ export function runs(ctx) {
   for (const name of folders) {
     const file = join(runs, name, 'run.json'); let st; try { st = lstatSync(file); } catch { continue; } // no run.json = not a run
     if (!st.isFile() || st.size > MAX_JSON) { ctx.skipped += 1; continue; }
-    const n = memo(ctx.caches.record, file, st, () => { try { return normaliseRecord(readSmall(file, MAX_JSON).toString('utf8'), { folder: name }); } catch { return { ok: false, why: 'unreadable' }; } });
+    const n = memo(ctx.caches.record, file, st, () => {
+      try {
+        let raw = readSmall(file, MAX_JSON).toString('utf8');
+        // B4: a record with no name is named by its command cut at 80 chars; the command is filtered BEFORE the cut,
+        // so a secret cut in half by it is still hidden.
+        try { const o = JSON.parse(raw); if (o && typeof o === 'object' && !o.name && typeof o.command === 'string') { o.name = redactText(o.command).slice(0, 80); raw = o; } } catch { /* normalise says why */ }
+        return normaliseRecord(raw, { folder: name });
+      } catch { return { ok: false, why: 'unreadable' }; }
+    });
     if (!n.ok) { ctx.skipped += 1; continue; }
     const record = structuredClone(n.record);
     // A live state is believed only while its pid lives AND is the same process (pidStart guards pid reuse).

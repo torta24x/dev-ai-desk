@@ -69,8 +69,12 @@ export function hiddenRanges(line, st) {
   urlRanges(line, r);
   for (const m of line.matchAll(BEARER)) r.push([m.index + m[0].length - m[1].length, m.index + m[0].length]);
   for (const re of [JWT, TOKENS]) for (const m of line.matchAll(re)) r.push([m.index, m.index + m[0].length]);
-  return r.filter(([a, b]) => b > a);
+  // B7: an empty "runs on" range is kept: a piece that ends right after `API_KEY=` still hides the next piece.
+  return r.filter(([a, b, on]) => b > a || on);
 }
+// B7: a piece that ends on a key name, a separator, `Bearer` or a flag (plus space) gives its value to the next piece,
+// whose first word is then hidden.
+const ENDS_ON_KEY = new RegExp(`(?:(?:${WORD}|bearer)[A-Za-z0-9_-]{0,64}["']?\\s{0,64}[=:]?\\s{0,64}|(?:^|\\s)--?[A-Za-z][A-Za-z0-9_-]{0,63}\\s{1,64})$`, 'i');
 // Characters [at, end) of the line, each hidden run (clipped to them) shown once as [hidden].
 export function render(line, ranges, at = 0, end = line.length) {
   const sorted = ranges.slice().sort((x, y) => x[0] - y[0]); let out = ''; let pos = at;
@@ -93,7 +97,11 @@ export function filterPiece(text, st, endsLine) {
     const ranges = hiddenRanges(c, st);
     if (st.lead) { const w = /^\S*/.exec(c)[0].length; if (w) ranges.push([0, w]); }
     st.lead = false;
-    if (endsLine || ranges.some((x) => x[2]) || /\s/.test(c.slice(-1))) { out = render(c, ranges); if (!endsLine && ranges.some((x) => x[2])) st.rest = true; }
+    if (endsLine || ranges.some((x) => x[2]) || /\s/.test(c.slice(-1))) {
+      out = render(c, ranges);
+      if (!endsLine && ranges.some((x) => x[2])) st.rest = true;
+      else if (!endsLine && ENDS_ON_KEY.test(c.slice(-400))) st.lead = true;
+    }
     else { out = '[hidden]'; st.lead = true; } // no word boundary to cut at: the piece is hidden whole
   }
   if (endsLine) { st.rest = false; st.lead = false; }
@@ -103,10 +111,10 @@ export function filterPiece(text, st, endsLine) {
 export const redactText = (v) => (typeof v === 'string' ? filterLine(v, { inKey: false }) : v);
 const scrub = redactText;
 export function scrubRecord(r) {
-  for (const k of ['name', 'command', 'note', 'cwd']) r[k] = scrub(r[k]);
+  for (const k of ['name', 'command', 'note', 'cwd', 'repo', 'branch', 'host']) r[k] = scrub(r[k]);
   if (r.starter) for (const k of ['agent', 'user', 'session']) r.starter[k] = scrub(r.starter[k]);
   for (const j of r.jobs ?? []) {
-    for (const k of ['name', 'group', 'why', 'note']) j[k] = scrub(j[k]);
+    for (const k of ['name', 'group', 'why', 'note', 'log']) j[k] = scrub(j[k]);
     for (const st of j.steps ?? []) { st.name = scrub(st.name); st.why = scrub(st.why); }
   }
   return r;

@@ -76,9 +76,10 @@ function tail(h, query, cap) {
       // F1: on a running job such a window is served only when it is full (a line longer than the cap): a short
       // line still being written waits for its newline (text '', to = from), so a token is never shown half-typed.
       const full = win.length >= cap;
-      if (h.running && !full) cut = 0;
+      const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
+      // B2b: a running job's full window with no space in it would cut a word (maybe a token being written): it waits too.
+      if (h.running && (!full || sp <= 0)) cut = 0;
       else {
-        const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
         cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
         if (cut === 0) cut = h.running && !full ? 0 : win.length; // N1: never a cut character as a replacement char
       }

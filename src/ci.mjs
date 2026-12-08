@@ -5,13 +5,13 @@
 import { lstatSync, statSync, realpathSync, openSync, closeSync, fstatSync, constants } from 'node:fs';
 import { join, basename, dirname, sep } from 'node:path';
 import os from 'node:os';
-import { ID_RE, KEY_RE } from './ci-schema.mjs';
+import { ID_RE, KEY_RE, jobKey } from './ci-schema.mjs';
 import { MAX_ENTRIES, LIVE, inside, lsdir } from './ci-files.mjs';
 import { runs as replayRuns } from './ci-replay.mjs';
 import { runs as nightlyRuns, NIGHTLY_FILE } from './ci-nightly.mjs';
 import { runs as recordRuns } from './ci-records.mjs';
 export { parsePidStart } from './ci-files.mjs';
-import { scrubRecord } from './ci-redact.mjs';
+import { scrubRecord, redactText } from './ci-redact.mjs';
 
 export const CI_DEFAULTS = Object.freeze({
   publicLogs: false, runsDir: '~/code/my-ops/ci-runs',
@@ -73,6 +73,9 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         if (t) r.starter.ticket = t.key;
       }
       r.ticketKey = r.starter.ticket ?? null;
+      hideKeys(e);
+      // B4: a session id is shown short (8 characters, enough to tell sessions apart), never whole.
+      if (typeof r.starter.session === 'string') r.starter.session = r.starter.session.slice(0, 8);
       scrubRecord(r); // B1: free text (command, names, note, why) is filtered once, at index time, for every answer
       // The server user's home is not shown (no absolute path of this machine leaves the server).
       if (typeof r.cwd === 'string' && (r.cwd === home || r.cwd.startsWith(home + sep))) r.cwd = `~${r.cwd.slice(home.length)}`;
@@ -88,7 +91,25 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     return scanning;
   }
 
-  const logPath = (entry, job) => (typeof job.log === 'string' && job.log && !/[/\\\0]/.test(job.log) && job.log !== '.' && job.log !== '..' ? join(entry.folder, job.log) : null);
+  // B4: a job key made from a job name that holds a secret would carry it into every answer (keys, stages, the
+  // download's file name): such a key is rebuilt from the filtered name. The log's file name on disk is kept apart in
+  // entry.logs (the record's own `log` field is filtered for the answers like any other text).
+  function hideKeys(entry) {
+    entry.logs = new Map(); const used = new Set();
+    for (const j of entry.record.jobs) {
+      const words = (s) => s.replace(/[-_.]+/g, ' ');
+      let key = j.key;
+      const fromName = key === jobKey(j.name) && redactText(j.name) !== j.name; // e.g. a replay job `deploy ghp_…`
+      if (fromName || redactText(words(key)) !== words(key)) key = jobKey(redactText(j.name)) ?? 'job';
+      const base = key; for (let n = 2; used.has(key); n += 1) key = `${base}-${n}`;
+      used.add(key);
+      entry.logs.set(key, j.log);
+      if (key !== j.key && typeof j.log === 'string') j.log = `${key}.log`; // the shown name follows the rebuilt key
+      j.key = key;
+    }
+  }
+  const diskLog = (entry, job) => (entry.logs?.has(job.key) ? entry.logs.get(job.key) : job.log);
+  const logPath = (entry, job) => { const f = diskLog(entry, job); return typeof f === 'string' && f && !/[/\\\0]/.test(f) && f !== '.' && f !== '..' ? join(entry.folder, f) : null; };
   // Seconds of what still runs are worked out at answer time (plan 3.1), on a copy so the index stays as scanned.
   function live(entry) {
     const e = entry;
