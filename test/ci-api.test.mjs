@@ -7,9 +7,16 @@
 //   T7: redact the window only, without the read-back to the line start (`from` inside API_KEY leaks, red).
 //   T8: accept `?user=` when sec-fetch-site is same-site (the same-site row goes red).
 //   T9: build `ci` for any truthy enabled (the "true" string row goes red).
+// DCI-T22..T30: the W1 adversarial checker's findings on f6790f0 (attack.test.mjs A3, A4, A9, A12, A13, A16, A18, M1, M2),
+// manager ruling "fix all, test-first". T21 is the whole-suite row of the plan table, so these start at T22.
+//   T22/T23: open the log by its scan-time path without the realpath + dev:ino check (outside text served, red).
+//   T24/T25: reset the "hide to end of line" state at each 8 MB read piece (z / S bytes shown, red).
+//   T26: redact log text only, not record fields (command/note/step name values shown, red).
+//   T27: pass cwd through unchanged (absolute path shown, red). T28: rule 1 without the quoted / flag forms (red).
+//   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, lstatSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, lstatSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { request } from 'node:http';
@@ -42,9 +49,9 @@ function ciHome(t) {
 }
 const ciBlock = (dir, extra = {}) => ({ enabled: true, publicLogs: true, runsDir: join(dir, 'runs'), replayRoots: [join(dir, RA), join(dir, RB)],
   replayHome: join(dir, 'replay-home'), nightlyDir: join(dir, 'nightly'), ...extra });
-async function makeCi(dir, { config = {}, clock = { now: NOW } } = {}) {
+async function makeCi(dir, { config = {}, clock = { now: NOW }, home = dir } = {}) {
   const { openCi } = await import('../src/ci.mjs'); // inside the test, so a missing module is one red per test
-  return openCi(ciBlock(dir, config), { home: dir, now: () => clock.now, procRoot: join(dir, 'proc'), tickets: () => [] });
+  return openCi(ciBlock(dir, config), { home, now: () => clock.now, procRoot: join(dir, 'proc'), tickets: () => [] });
 }
 // Exact bytes on the wire: the raw path (no client-side dot-segment folding) and exactly the headers given.
 const raw = (port, path, headers = {}, method = 'GET') => new Promise((ok, no) => {
@@ -455,4 +462,123 @@ test('DCI-T9 read-only: the whole CI home is byte-equal after every route was ca
     await d.get(`/api/ci/runs/${r.id}/log/download`);
   }
   assert.equal(treeHash(dir), before);
+});
+
+// ---- DCI-T22..T30 adversarial findings ----------------------------------------------------------
+
+const OUTSIDE = 'OUTSIDE-FILE-CONTENT-must-never-be-served';
+const outsideDir = (t) => { const o = mkdtempSync(join(tmpdir(), 'dci-out-')); t.after(() => rmSync(o, { recursive: true, force: true })); return o; };
+
+test('DCI-T22 a replay run FOLDER that is a symlink to an outside dir: no logs at scan, log and download 404', async (t) => {
+  const dir = ciHome(t); const o = outsideDir(t);
+  writeFileSync(join(o, 'checks.log'), `${OUTSIDE}\n`);
+  rmSync(join(dir, RA, RED), { recursive: true }); symlinkSync(o, join(dir, RA, RED));
+  const d = await localDesk(t, dir);
+  const rec = await d.get(`/api/ci/runs/${RED}`);
+  if (rec.status === 200) assert.ok(rec.body.jobs.every((j) => !j.logSize), `no job of a symlinked run folder has a log: ${JSON.stringify(rec.body.jobs.map((j) => [j.key, j.logSize]))}`);
+  for (const p of [logUrl(RED, 'checks', '&from=0'), logUrl(RED, 'checks', '&tail=1'), `/api/ci/runs/${RED}/log/download?job=checks`, `/api/ci/runs/${RED}/log/download`]) {
+    const r = await d.get(p);
+    assert.equal(r.status, 404, `${p} -> ${r.status}`); assert.ok(!r.text.includes(OUTSIDE), p);
+  }
+});
+
+test('DCI-T23 a record folder swapped for a symlink after the scan: log and download 404 (realpath and dev:ino from the scan)', async (t) => {
+  const dir = ciHome(t); const o = outsideDir(t);
+  const d = await localDesk(t, dir);
+  assert.equal((await d.get(`/api/ci/runs/${SECRETS}`)).status, 200, 'scanned');
+  const folder = join(dir, 'runs', SECRETS);
+  cpSync(folder, o, { recursive: true }); writeFileSync(join(o, 'log.txt'), `${OUTSIDE}\n`);
+  renameSync(folder, `${folder}.moved`); symlinkSync(o, folder);
+  for (const p of [logUrl(SECRETS, 'run', '&from=0'), `/api/ci/runs/${SECRETS}/log/download?job=run`, `/api/ci/runs/${SECRETS}/log/download`]) {
+    const r = await d.get(p);
+    assert.equal(r.status, 404, `${p} -> ${r.status}`); assert.ok(!r.text.includes(OUTSIDE), p);
+  }
+});
+
+test('DCI-T24 download: a token after an 8454134-byte run of "a" on one line is still hidden', { timeout: 60_000 }, async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), Buffer.concat([Buffer.alloc(8454134, 'a'), Buffer.from(` ghp_${'z'.repeat(30)} tail\nthe end\n`)]));
+  const r = await (await localDesk(t, dir)).get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.text, /zz/, 'no run of the token\'s z bytes');
+  assert.match(r.text, /the end/);
+});
+
+test('DCI-T25 download: API_KEY= then 9 MB of value then a newline shows 0 value bytes (hidden to the end of the line across pieces)', { timeout: 60_000 }, async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), `API_KEY=${'S'.repeat(9 * 1024 * 1024)}\nthe end\n`);
+  const r = await (await localDesk(t, dir)).get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+  assert.equal(r.status, 200);
+  assert.equal((r.text.match(/S/g) ?? []).length, 0);
+  assert.match(r.text, /API_KEY=/); assert.match(r.text, /the end/);
+});
+
+test('DCI-T26 secrets in record fields (command, note, step and job names) are redacted in run, list and the download header, both listeners', async (t) => {
+  const dir = ciHome(t);
+  const id = 'gate-20261208-140000-50020'; mkdirSync(join(dir, 'runs', id));
+  const rec = JSON.parse(readFileSync(join(dir, 'runs', SECRETS, 'run.json'), 'utf8'));
+  Object.assign(rec, { id, command: 'deploy --token=plantedcmdsecret999 --x', note: 'password=plantednotesecret' });
+  rec.jobs[0].name = 'deploy password=plantedjobname9';
+  rec.jobs[0].steps[0].name = `curl -H "Authorization: Bearer ghp_${'y'.repeat(30)}"`;
+  writeFileSync(join(dir, 'runs', id, 'run.json'), JSON.stringify(rec)); writeFileSync(join(dir, 'runs', id, 'log.txt'), 'x\n');
+  const SEEN = /plantedcmdsecret999|plantednotesecret|plantedjobname9|ghp_yyyy|yyyyyyyyyy/;
+  const local = await localDesk(t, dir); const pub = await publicDesk(t, dir); const pubOff = await publicDesk(t, dir, { config: { publicLogs: false } });
+  for (const [name, d] of [['local', local], ['public', pub], ['public, publicLogs false', pubOff]]) {
+    const run = await d.get(`/api/ci/runs/${id}`); const list = await d.get('/api/ci/runs');
+    assert.equal(run.status, 200); assert.equal(list.status, 200);
+    assert.doesNotMatch(run.text, SEEN, `${name} run answer`); assert.doesNotMatch(list.text, SEEN, `${name} list answer`);
+  }
+  for (const d of [local, pub]) {
+    const all = await d.get(`/api/ci/runs/${id}/log/download`);
+    assert.equal(all.status, 200); assert.match(all.text, /===== /); assert.doesNotMatch(all.text, SEEN, 'the ===== job name ===== header is filtered');
+  }
+});
+
+test('DCI-T27 a cwd outside the server home is its last folder name or null, never an absolute path', async (t) => {
+  const dir = ciHome(t);
+  const id = 'gate-20261208-150000-50020'; mkdirSync(join(dir, 'runs', id));
+  const rec = JSON.parse(readFileSync(join(dir, 'runs', SECRETS, 'run.json'), 'utf8'));
+  writeFileSync(join(dir, 'runs', id, 'run.json'), JSON.stringify({ ...rec, id, cwd: '/srv/elsewhere/checkout' })); writeFileSync(join(dir, 'runs', id, 'log.txt'), 'x\n');
+  const d = await localDesk(t, dir, { home: '/home/someoneelse' });
+  const list = await d.ok('/api/ci/runs?days=90');
+  const run = await d.ok(`/api/ci/runs/${id}`);
+  assert.ok(['checkout', null].includes(run.cwd), `run cwd ${run.cwd}`);
+  const row = list.runs.find((r) => r.id === id);
+  assert.ok(row.cwd === undefined || ['checkout', null].includes(row.cwd), `row cwd ${row.cwd}`);
+  for (const r of list.runs) {
+    const full = await d.ok(`/api/ci/runs/${r.id}`);
+    for (const c of [r.cwd, full.cwd]) assert.ok(c == null || !c.startsWith('/'), `${r.id} cwd ${c}`);
+    assert.doesNotMatch(JSON.stringify(full), /\/srv\/elsewhere|\/home\/ciuser/, r.id);
+  }
+});
+
+test('DCI-T28 rule 1 widened: JSON, flag, empty-user and @ or / in a URL password are hidden in tail and download', async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), ['{"token":"plantedjson3"}', '{"password": "plantedjson4"}', 'mysql -u root --password plantedflag5',
+    'https://:plantedemptyuser1@git.example.com/x', 'https://u:pl@ntedat2@git.example.com/x', 'https://u:a/plantedslash6@git.example.com/x',
+    'GITHUB_TOKEN = plantedspace7', 'the end', ''].join('\n'));
+  const SEEN = /plantedjson3|plantedjson4|plantedflag5|plantedemptyuser1|pl@nted|ntedat2|plantedslash6|plantedspace7/;
+  const d = await localDesk(t, dir);
+  const tail = await d.ok(logUrl(SECRETS, 'run', '&from=0'));
+  assert.doesNotMatch(tail.text, SEEN, tail.text);
+  const dl = await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+  assert.equal(dl.status, 200); assert.doesNotMatch(dl.text, SEEN, dl.text);
+  assert.match(dl.text, /git\.example\.com/); assert.match(dl.text, /the end/);
+});
+
+test('DCI-T29 the public listener refuses ?user= on the bare /api/ci too: 400 bad_query', async (t) => {
+  const pub = await publicDesk(t, ciHome(t));
+  for (const p of ['/api/ci?user=x', '/api/ci?user=owner', '/api/ci/?user=x']) {
+    const r = await pub.get(p);
+    assert.deepEqual([r.status, r.body?.error], [400, 'bad_query'], p);
+  }
+});
+
+test('DCI-T30 a repeated job= on the log routes takes the LAST value, like the list', async (t) => {
+  const d = await localDesk(t, ciHome(t));
+  const last = await d.get(`/api/ci/runs/${SECRETS}/log?job=nope&job=run&from=0`);
+  assert.deepEqual([last.status, last.body?.job], [200, 'run']);
+  assert.equal((await d.get(`/api/ci/runs/${SECRETS}/log?job=run&job=nope&from=0`)).status, 404);
+  assert.equal((await d.get(`/api/ci/runs/${SECRETS}/log/download?job=nope&job=run`)).status, 200);
+  assert.equal((await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run&job=nope`)).status, 404);
 });
