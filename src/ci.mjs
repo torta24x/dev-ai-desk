@@ -5,7 +5,7 @@
 import { readdirSync, lstatSync, statSync, realpathSync, openSync, closeSync, fstatSync, readSync, constants } from 'node:fs';
 import { join, basename, dirname, sep } from 'node:path';
 import os from 'node:os';
-import { normaliseRecord, jobKey, ID_RE, KEY_RE } from './ci-schema.mjs';
+import { normaliseRecord, jobKey, stageLine, ID_RE, KEY_RE } from './ci-schema.mjs';
 import { scrubRecord } from './ci-redact.mjs';
 
 export const CI_DEFAULTS = Object.freeze({
@@ -18,6 +18,8 @@ export const CI_DEFAULTS = Object.freeze({
 // Section 7 caps: a report or run.json over 2 MB is skipped, a log over 64 MB gets no step offsets, 2000 entries per root.
 const MAX_JSON = 2 * 1024 * 1024; const MAX_SCAN = 64 * 1024 * 1024; const MAX_ENTRIES = 2000;
 const DIED = 'runner died, no verdict';
+// replay.mjs result words, for a run and a job alike; no result = running while the runner lives, else cancelled.
+const RESULT_STATE = Object.freeze(Object.assign(Object.create(null), { green: 'passed', red: 'failed', interrupted: 'cancelled', skipped: 'skipped' }));
 const LIVE = new Set(['running', 'queued']);
 
 // /proc/<pid>/stat: the comm field (2) may hold spaces and brackets, so fields are counted after its LAST `)`.
@@ -136,7 +138,6 @@ function sectionsFor(tokens, rows) {
 
 // ---- nightly logs (plan 3.3) --------------------------------------------------------------------------------
 const NIGHTLY_FILE = /^dev-nightly-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})\.log$/;
-const STAGE = /^== (.*) \((\d{2}):(\d{2}):(\d{2})\)$/;
 const FETCH_FAILED = /fetch from gh failed — stopping/;
 const LOCKED = /another dev-nightly run holds the lock — exiting/;
 const stepFailed = (text) => /replay exit [1-9]\d*/.test(text) || /— stopping/.test(text) || /failed[ \t]*$/m.test(text) || /could not reach/.test(text);
@@ -144,13 +145,13 @@ function parseNightly(buf, startMs) {
   const lines = linesOf(buf); const marks = []; let dayShift = 0; let lastSec = null;
   const day0 = new Date(startMs); day0.setHours(0, 0, 0, 0);
   for (const l of lines) {
-    const m = STAGE.exec(l.text);
-    if (!m) continue;
-    const sec = Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4]);
+    const m = /^== /.test(l.text) ? stageLine(l.text) : null; // dev-nightly writes `== <title> (HH:MM:SS)` only
+    if (!m?.time) continue;
+    const [hh, mm, ss] = m.time; const sec = hh * 3600 + mm * 60 + ss;
     if (lastSec !== null && sec < lastSec) dayShift += 1; // past midnight
     lastSec = sec;
-    const d = new Date(day0); d.setDate(d.getDate() + dayShift); d.setHours(Number(m[2]), Number(m[3]), Number(m[4]), 0);
-    marks.push({ title: m[1], at: d.getTime(), start: l.start });
+    const d = new Date(day0); d.setDate(d.getDate() + dayShift); d.setHours(hh, mm, ss, 0);
+    marks.push({ title: m.title, at: d.getTime(), start: l.start });
   }
   const sections = marks.map((k, i) => decoder().decode(buf.subarray(k.start, marks[i + 1]?.start ?? buf.length)));
   return { marks, sections, size: buf.length, sha: /^dev = ([0-9a-f]{40})\b/m.exec(decoder().decode(buf))?.[1] ?? null,
@@ -260,17 +261,16 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     const checkout = dirname(dirname(dirname(root))); // <checkout>/testing/reports/ci
     const inWorktrees = basename(dirname(checkout)) === 'worktrees';
     const result = report.result ?? null;
-    const runState = result === 'green' ? 'passed' : result === 'red' ? 'failed' : result === 'interrupted' ? 'cancelled' : running ? 'running' : 'cancelled';
+    const runState = RESULT_STATE[result] ?? (running ? 'running' : 'cancelled');
     const startedAt = typeof report.startedAt === 'string' && Date.parse(report.startedAt) ? report.startedAt : stampTime(s);
     const workflow = typeof report.workflow === 'string' ? report.workflow : '.github/workflows/ci.yml';
-    const jobs = []; const extras = new Map(); let clock = Date.parse(startedAt);
+    const jobs = []; let clock = Date.parse(startedAt);
     for (const j of report.jobs) {
       if (!j || typeof j.job !== 'string') return null;
       const key = jobKey(j.job); if (!key) return null;
       const logName = `${key}.log`; const logPath = join(folder, logName); // never the report's own `log` field (plan 3.2)
       const finished = j.result != null;
-      const state = j.result === 'green' ? 'passed' : j.result === 'red' ? (j.continueOnError ? 'passed' : 'failed') : j.result === 'skipped' ? 'skipped'
-        : j.result === 'interrupted' ? 'cancelled' : running ? 'running' : 'cancelled';
+      const state = j.result === 'red' && j.continueOnError ? 'passed' : RESULT_STATE[j.result] ?? (running ? 'running' : 'cancelled');
       const rows = Array.isArray(j.steps) ? j.steps : [];
       const steps = rows.map((r, i) => replayStep(r, i, j.continueOnError === true));
       const scan = pin && !light ? await jobLog(logPath) : null;
@@ -283,8 +283,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
       const jobStart = b ?? clock; const secs = typeof j.seconds === 'number' && j.seconds >= 0 ? j.seconds : null;
       jobs.push({ key, name: j.job, state, startedAt: j.result === 'skipped' && b === null ? null : new Date(jobStart).toISOString(),
         endedAt: finished && secs !== null ? new Date(jobStart + secs * 1000).toISOString() : null, seconds: finished ? secs : null,
-        approx: b === null, log: logName, steps });
-      extras.set(key, { why: typeof j.why === 'string' ? j.why.slice(0, 500) : null, note: j.result === 'red' && j.continueOnError ? 'red, continue-on-error' : null });
+        approx: b === null, log: logName, steps, why: typeof j.why === 'string' ? j.why.slice(0, 500) : null, note: j.result === 'red' && j.continueOnError ? 'red, continue-on-error' : null });
       clock = jobStart + (secs ?? 0) * 1000;
     }
     // A job whose first step still runs is not in the report yet; its log file is (plan 1.2).
@@ -297,7 +296,6 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         const b = await birth(join(folder, e));
         jobs.push({ key, name: scan.jobName, state: running ? 'running' : 'cancelled', startedAt: new Date(b ?? clock).toISOString(), endedAt: null, seconds: null,
           approx: b === null, log: e, steps: open ? [{ index: 0, name: open.label, state: running ? 'running' : 'failed', why: running ? null : DIED, logFrom: open.from, logTo: null }] : [] });
-        extras.set(key, { why: null, note: null });
       }
     }
     const raw = { schema: 1, id, source: 'qserver', kind: 'replay', name: `ci:replay${workflow === '.github/workflows/ci.yml' ? '' : ` (${basename(workflow)})`}`,
@@ -307,7 +305,6 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
       state: runState, startedAt, endedAt: result === null ? null : report.endedAt ?? null, note: result === null && !running ? DIED : null, stamps, jobs };
     const n = normaliseRecord(raw);
     if (!n.ok) return null;
-    for (const j of n.record.jobs) Object.assign(j, extras.get(j.key));
     return { record: n.record, folder, pin, root, light, workflow, report, source: 'replay' };
   }
   function replayStep(r, i, soft = false) {
@@ -362,11 +359,9 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     const iso = (ms) => (ms === null ? null : new Date(ms).toISOString());
     const raw = { schema: 1, id, source: 'qserver', kind: 'nightly', name: 'dev-nightly', repo: 'AC_ERP', cwd: null, branch: 'dev', sha: p.sha,
       command: 'dev-nightly.sh', starter: { via: 'cron' }, host: null, state, startedAt: iso(startMs), endedAt: iso(endedAt), note,
-      jobs: [{ key: 'nightly', name: 'nightly', group: 'nightly', state, startedAt: iso(startMs), endedAt: iso(endedAt), log: name, steps: steps.map(({ at, ...x }) => x) }] };
+      jobs: [{ key: 'nightly', name: 'nightly', group: 'nightly', state, startedAt: iso(startMs), endedAt: iso(endedAt), log: name, steps: steps.map(({ at, ...x }) => ({ ...x, startedAt: iso(at) })) }] };
     const n = normaliseRecord(raw);
     if (!n.ok) return null;
-    const job = n.record.jobs[0]; Object.assign(job, { why: null, note: null });
-    job.steps.forEach((x, i) => { x.startedAt = iso(steps[i].at); });
     return { record: n.record, folder: dir(), pin: pinFolder(dir(), realOrNull(dir()), true), source: 'nightly' };
   }
   const dir = () => tilde(cfg.nightlyDir);
@@ -380,7 +375,6 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
       const n = memo(caches.record, file, st, () => { try { return normaliseRecord(readSmall(file, MAX_JSON).toString('utf8'), { folder: name }); } catch { return { ok: false, why: 'unreadable' }; } });
       if (!n.ok) { ctx.skipped += 1; continue; }
       const record = structuredClone(n.record);
-      for (const j of record.jobs) Object.assign(j, { why: null, note: null });
       // A live state is believed only while its pid lives AND is the same process (pidStart guards pid reuse).
       if (LIVE.has(record.state) && !alive(record.pid, record.pidStart)) {
         record.state = 'cancelled'; record.note = DIED;

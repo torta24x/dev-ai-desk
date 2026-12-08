@@ -95,6 +95,7 @@ function normStep(s, i, field) {
     seconds: num(s.seconds, `${field}.seconds`),
     exit: int(s.exit, `${field}.exit`, -1024),
     why: str(s.why, `${field}.why`, 500),
+    startedAt: iso(s.startedAt, `${field}.startedAt`), // known for nightly stages; null when not recorded
     logFrom, logTo,
   };
 }
@@ -118,6 +119,8 @@ function normJob(j, i) {
     approx: bool(j.approx, `${field}.approx`),
     expected: bool(j.expected, `${field}.expected`),
     log: bareFile(j.log, `${field}.log`),
+    why: str(j.why, `${field}.why`, 500), // a skipped job's reason (replay `if:` text)
+    note: str(j.note, `${field}.note`, 500), // e.g. "red, continue-on-error"
     steps,
   };
 }
@@ -335,8 +338,17 @@ export function preflightParser() {
 
 // Any command that prints `== <title>` (dev-nightly) or GitHub-style `::group::<title>` lines: each such line starts
 // a step and ends the one before as passed; `::endgroup::` ends the open one; the last open step takes the exit.
+// The one reading of a stage line, shared by genericParser (ci-run) and the dev-nightly source (src/ci.mjs):
+// `== <title>` with an optional ` (HH:MM:SS)` stamp, or `::group::<title>`. Returns { text, title, time: [h, m, s] | null }:
+// text is the whole line after the marker (a ci-run step's name keeps its stamp), title the text without the stamp.
+export function stageLine(text) {
+  const m = /^(?:== |::group::)(.*)$/.exec(String(text ?? ''));
+  if (!m) return null;
+  const t = /^(.*) \((\d{2}):(\d{2}):(\d{2})\)$/.exec(m[1]);
+  return t ? { text: m[1], title: t[1], time: [Number(t[2]), Number(t[3]), Number(t[4])] } : { text: m[1], title: m[1], time: null };
+}
+
 export function genericParser() {
-  const START = /^(?:== |::group::)(.*)$/;
   let open = null;
   const close = (ctx, offset, state = 'passed') => {
     if (open !== null) { ctx.emit({ type: 'end', name: open, state, at: ctx.at, offset }); open = null; }
@@ -345,10 +357,10 @@ export function genericParser() {
     partial() { return false; },
     line(text, ctx) {
       if (text === '::endgroup::') { close(ctx, ctx.end); return; }
-      const m = START.exec(text);
+      const m = stageLine(text);
       if (!m) return;
       close(ctx, ctx.start);
-      open = m[1].trim() || 'step';
+      open = m.text.trim() || 'step';
       ctx.emit({ type: 'start', name: open, at: ctx.at, offset: ctx.start });
     },
     end(code, ctx) { close(ctx, ctx.end, exitState(code)); },
