@@ -26,6 +26,11 @@ const BIN = join(ROOT, 'bin', 'ci-run.mjs');
 const FIX = join(ROOT, 'test', 'fixtures', 'ci-run');
 const REAL_RUNS = join(homedir(), 'code', 'my-ops', 'ci-runs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Budgets below are relative to the wrapper's own 500 ms post-exit grace (bin/ci-run.mjs GRACE_MS), counted from the
+// moment the test SEES the command's leader gone, so slow process start-up under load does not count against them.
+const GRACE_MS = 500;
+const AFTER_EXIT_MS = 3 * GRACE_MS + 1000; // grace, the SIGKILL, the pipe drop, plus the test's 20 ms polling
+
 
 // The real runs folder before any test: its entry list, or null when it does not exist (tolerated).
 const listing = (d) => { try { return readdirSync(d).sort(); } catch { return null; } };
@@ -388,12 +393,14 @@ test('DCI-T11 a command SIGKILLed by someone else is failed with exit 137, not c
 test('DCI-T11 a background child holding the pipe: the wrapper ends about 1 s after its command, leftovers killed', async () => {
   const dir = tmp('t11h');
   const pidFile = join(tmp('t11h-pids'), 'pids');
-  const t0 = Date.now();
   const { done } = run({ dir, cmd: ['sh', join(FIX, 'bg-holder.sh'), pidFile] });
-  const [, sleepPid] = await pidsFrom(pidFile);
-  const r = await Promise.race([done, sleep(10000).then(() => assert.fail('wrapper still running 10 s after its command exited'))]);
-  const took = Date.now() - t0;
-  assert.ok(took < 2500, `wrapper took ${took} ms; the command exits at once, so about 1 s at most`);
+  let ended = null; done.then(() => { ended = Date.now(); });
+  const [shPid, sleepPid] = await pidsFrom(pidFile);
+  await waitFor(() => !alive(shPid), 10000, 'the command itself to exit');
+  const leaderGone = Date.now();
+  await waitFor(() => ended, 10000, 'the wrapper to exit while a child still holds the pipe');
+  assert.ok(ended - leaderGone < AFTER_EXIT_MS, `wrapper took ${ended - leaderGone} ms after its command exited (budget ${AFTER_EXIT_MS})`);
+  const r = await done;
   assert.equal(r.code, 0, 'the command\'s own exit code is kept');
   assert.equal(r.stdout.toString(), 'hi\n');
   const { record: rec } = record(dir);
@@ -459,11 +466,15 @@ test('DCI-T11 cancel: after a signal the group is SIGKILLed once the leader exit
   const dir = tmp('t11e');
   const pidFile = join(tmp('t11e-pids'), 'pids');
   const { child, done } = run({ dir, cmd: ['sh', join(FIX, 'leader-exits.sh'), pidFile] });
-  const [shPid, sleepPid] = await pidsFrom(pidFile);
+  let ended = null; done.then(() => { ended = Date.now(); });
+  const [shPid, sleepPid] = await pidsFrom(pidFile); // written only after the leader's exit trap is set
   await waitFor(() => peek(dir), 5000, 'run.json at start');
   child.kill('SIGTERM'); // ONE signal: the leader exits on it, its TERM-proof sleep does not
-  await Promise.race([done, sleep(5000).then(() => assert.fail('wrapper did not exit within 5 s of one SIGTERM whose leader exited'))]);
-  await waitFor(() => !alive(shPid) && !alive(sleepPid), 2000, 'the TERM-proof background sleep to be SIGKILLed with the group');
+  await waitFor(() => !alive(shPid), 10000, 'the leader to exit on the forwarded SIGTERM');
+  const leaderGone = Date.now();
+  await waitFor(() => ended, 10000, 'the wrapper to exit');
+  assert.ok(ended - leaderGone < AFTER_EXIT_MS, `wrapper took ${ended - leaderGone} ms after its leader exited (budget ${AFTER_EXIT_MS})`);
+  await waitFor(() => !alive(sleepPid), 2000, 'the TERM-proof background sleep to be SIGKILLed with the group');
   assert.equal(record(dir).record.state, 'cancelled');
 });
 
