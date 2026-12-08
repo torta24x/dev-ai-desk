@@ -11,7 +11,7 @@ import { homedir, hostname, userInfo, constants } from 'node:os';
 import { join, resolve, basename } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { KINDS, normaliseRecord, prepushParser, preflightParser, genericParser } from '../src/ci-schema.mjs';
-import { redactText } from '../src/ci-redact.mjs';
+import { redactText, redactCommand } from '../src/ci-redact.mjs';
 
 const USAGE = 'usage: ci-run [--kind <kind>] [--name <text>] [--ticket T-n] [--dir <runs dir>] -- <command> [args…]';
 const TICKET_RE = /^T-\d{1,6}$/;
@@ -37,20 +37,10 @@ function parseArgs(argv) {
 // Shell-style text of the command, for the record and the default name.
 const quote = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
 
-// The CI API serves name and command, so argv secrets never reach run.json. On top of the log filter
-// (src/ci-redact.mjs): a `key=value` argument whose key merely CONTAINS a secret word
-// (aws_secret_access_key=…), and the argument after a bare secret flag (--password x), lose their value.
-const SECRET_KEY = /^(-{0,2}[\w.-]*(?:password|passwd|secret|token|api[_-]?key|auth|cookie|credential)[\w.-]*[=:])(.+)$/i;
-const SECRET_FLAG = /^--?[\w.-]*(?:password|passwd|secret|token|api[_-]?key|auth|cookie|credential)[\w.-]*$/i;
-function safeCommandText(argv) {
-  const parts = argv.map((a, i) => {
-    if (i > 0 && SECRET_FLAG.test(argv[i - 1])) return '[hidden]';
-    const m = SECRET_KEY.exec(a);
-    return quote(redactText(m ? `${m[1]}[hidden]` : a));
-  });
-  // Per argument: the log rule 1 hides to the end of the line, which on the joined text would eat the later args.
-  return parts.join(' ');
-}
+// The CI API serves name and command, so argv secrets never reach run.json: redactCommand (src/ci-redact.mjs)
+// filters the joined command, so a secret in the argument after its tool word or flag (curl -u, sshpass -p,
+// -H 'Authorization:' 'Bearer …', --db-pass x) is hidden too, and hands back one text per argument.
+const safeCommandText = (argv) => redactCommand(argv).map(quote).join(' ');
 
 function guessKind(text) {
   if (/ci:prepush|prepush\.sh/.test(text)) return 'prepush';
