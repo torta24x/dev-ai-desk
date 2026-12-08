@@ -225,7 +225,13 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
         run.source && run.source !== 'qserver' ? h('span', { className: 'cistamp', text: run.source }) : null),
       run.note ? h('p', { className: 'cinote', text: run.note }) : null,
       run.logs === false ? h('p', { className: 'cinote cilocal', text: 'Logs are readable on QServer only' }) : h('div', { className: 'cidls' }, dlLink(run.id, null, 'Download all logs')));
+    // The open log panes move into the new tree; moving a node drops its scroll, so each pane keeps and restores its own.
+    for (const p of S.panes.values()) p.keepScroll();
+    S.drawn = new Set();
     runBody.replaceChildren(crumb, head, strip(run), h('div', { className: 'cicols' }, jobsList(), jobView()));
+    // A pane no step drew any more (the job's whole-log pane once its steps appear) stops its tail and goes.
+    for (const [idx, p] of S.panes) if (!S.drawn.has(idx)) { p.close(); S.panes.delete(idx); }
+    for (const p of S.panes.values()) p.restoreScroll();
   }
   function stagesOf(run) {
     if (Array.isArray(run.stages)) return run.stages;
@@ -273,7 +279,7 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     wrap.append(btn);
     const open = (yes) => {
       btn.setAttribute('aria-expanded', yes ? 'true' : 'false');
-      if (yes) { let p = S.panes.get(idx); if (!p || p.job !== job.key) { p?.close(); p = pane(job, st); S.panes.set(idx, p); } else p.update(st, job); wrap.append(p.el); }
+      if (yes) { let p = S.panes.get(idx); if (!p || p.job !== job.key) { p?.close(); p = pane(job, st); S.panes.set(idx, p); } else p.update(st, job); wrap.append(p.el); S.drawn?.add(idx); }
       else { S.panes.get(idx)?.close(); S.panes.delete(idx); }
     };
     btn.addEventListener('click', () => { const yes = btn.getAttribute('aria-expanded') !== 'true'; if (yes) S.auto.add(idx); else S.auto.delete(idx); open(yes); });
@@ -284,7 +290,7 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
 
   // ---- one step's log: lines with numbers, error marks, load earlier, live tail, follow ----
   function pane(job, st) {
-    const P = { job: job.key, st, jobState: job.state, lines: [], base: 1, head: null, next: null, partial: false, following: true, cancel: null, busy: false, errAt: -1, done: false };
+    const P = { job: job.key, st, jobState: job.state, lines: [], base: 1, head: null, next: null, partial: false, following: true, cancel: null, busy: false, errAt: -1, done: false, errN: 0, scroll: null };
     const errCount = h('span', { className: 'cierrn' });
     const prev = h('button', { className: 'chip', text: 'Previous error', attrs: { type: 'button' }, on: { click: () => jump(-1) } });
     const next = h('button', { className: 'chip', text: 'Next error', attrs: { type: 'button' }, on: { click: () => jump(1) } });
@@ -301,8 +307,11 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     const tailing = () => Boolean(P.cancel);
     const toEnd = () => { if (P.following) box.scrollTop = box.scrollHeight ?? 0; };
     const lineEl = (text) => h('div', { className: isErrorLine(text) ? 'cil lerr' : 'cil', text });
-    const number = () => { P.lines.forEach((n, i) => { n.dataset.n = String(P.base + i); }); };
-    const paintErrors = () => { const n = P.lines.filter((x) => x.classList.contains('lerr')).length; errCount.textContent = `${n} error line${n === 1 ? '' : 's'}`; prev.disabled = next.disabled = n === 0; };
+    const isErr = (x) => x.classList.contains('lerr');
+    // Numbers: all lines after a prepend (everyone shifts), only the new ones on a tail append. The error count is kept, not recounted.
+    const number = (from = 0) => { for (let i = from; i < P.lines.length; i++) P.lines[i].dataset.n = String(P.base + i); };
+    const recount = () => { P.errN = P.lines.filter(isErr).length; };
+    const paintErrors = () => { const n = P.errN; errCount.textContent = `${n} error line${n === 1 ? '' : 's'}`; prev.disabled = next.disabled = n === 0; };
     function jump(dir) {
       const errs = P.lines.filter((x) => x.classList.contains('lerr'));
       if (!errs.length) return;
@@ -315,23 +324,33 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     function append(text) {
       const parts = splitLines(text);
       if (!parts.length) return;
-      if (P.partial && P.lines.length) { const last = P.lines[P.lines.length - 1]; last.textContent += parts.shift(); last.className = isErrorLine(last.textContent) ? 'cil lerr' : 'cil'; }
+      if (P.partial && P.lines.length) {
+        const last = P.lines[P.lines.length - 1]; const was = isErr(last);
+        last.textContent += parts.shift(); last.className = isErrorLine(last.textContent) ? 'cil lerr' : 'cil';
+        P.errN += Number(isErr(last)) - Number(was);
+      }
       const made = parts.map(lineEl);
+      const start = P.lines.length;
       P.lines.push(...made); box.append(...made);
+      P.errN += made.filter(isErr).length;
       P.partial = !/\n$/.test(text);
+      let from = start;
       if (P.lines.length > MAX_LINES) {
         const drop = P.lines.length - MAX_LINES;
-        for (const x of P.lines.splice(0, drop)) x.remove();
-        P.base += drop;
+        const gone = P.lines.splice(0, drop);
+        P.errN -= gone.filter(isErr).length;
+        for (const x of gone) x.remove();
+        P.base += drop; from = Math.max(0, start - drop);
         note.textContent = `Older lines left out to keep the page fast: the first ${P.base - 1} are in the download.`;
       }
-      number(); paintErrors(); toEnd();
+      number(from); paintErrors(); toEnd();
     }
     function prepend(text) {
       const made = splitLines(text).map(lineEl);
       if (!made.length) return;
       P.base = Math.max(1, P.base - made.length);
       P.lines.unshift(...made); box.prepend(...made);
+      P.errN += made.filter(isErr).length;
       number(); paintErrors();
     }
     const q = (o) => Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
@@ -361,7 +380,7 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
         err.hidden = true;
         const b = r.body;
         if (typeof b.size === 'number' && P.next != null && b.size < P.next) { // the file was rewritten smaller: start again
-          for (const x of P.lines) x.remove(); P.lines = []; P.base = 1; P.partial = false; P.next = 0; P.head = 0; paintErrors(); return;
+          for (const x of P.lines) x.remove(); P.lines = []; P.base = 1; P.partial = false; P.next = 0; P.head = 0; recount(); paintErrors(); return;
         }
         append(b.text ?? '');
         if (typeof b.to === 'number') P.next = b.to;
@@ -383,6 +402,12 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
       el, job: P.job,
       // A newer run answer: the step may have ended (its end byte known) or its job finished; the tail then runs to the end.
       update(st2, job2) { P.st = st2; P.jobState = job2.state; },
+      keepScroll() { P.scroll = { top: box.scrollTop ?? 0, left: box.scrollLeft ?? 0 }; },
+      restoreScroll() {
+        if (!P.scroll) return;
+        if (P.following && tailing()) box.scrollTop = box.scrollHeight ?? 0; else box.scrollTop = P.scroll.top;
+        box.scrollLeft = P.scroll.left; P.scroll = null;
+      },
       close() { P.done = true; stopTail(); el.remove(); },
     };
   }
