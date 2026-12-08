@@ -33,6 +33,9 @@
 //   only for `curl -u` with a space (bundled / --user / path forms shown, red). T52: filter job names, not record keys
 //   (red). T53: hide a user-only URL whose `@` follows the host's path (npm scope mangled, red). T54: look for the tool
 //   name in the same piece only (mysql -pX after an 8 MB cut shown, red).
+//   T55..T56: round 5, final adversarial pass on ffdaf63. T55: drop the carry of a key cut inside the piece end, or of the
+//   whitespace between key and value (value shown at some of the 372 split positions, red). T56: keep the word-start
+//   anchor on token rules (`repo-ghp_…`, `deploy-ghp_…`, `x_ghp_…` shown, red).
 //   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
 // Mutation results (5c029fb, 2026-12-08, each id's tests run alone on a scratch copy of the source, then restored):
 //   y = the id goes red. T5 y (first `)`); T6 y (running seconds hashed); T7 y (no read-back); T8 y (same-site
@@ -1058,4 +1061,59 @@ test('DCI-T54 download: a line over 8 MB cut right after the tool name still hid
   assert.equal(r.status, 200);
   assert.ok(!r.text.includes('plantedM6'), 'the password after the cut is hidden');
   assert.ok(r.text.includes(' run mysql -u root '), 'the command stays'); assert.match(r.text, / db\nthe end\n$/);
+});
+
+// ---- DCI-T55..T56 round 5 findings (final adversarial pass) --------------------------------------------
+
+// The checker's carry2.mjs sweep: a key phrase placed so the 8 MB download piece ends at every byte from before the
+// key to just after it, after a fill with spaces and one without; the value must never come out.
+const K8 = 129 * 65536; const VAL5 = 'Zq9SEKRETVALUEabcdefgh1234';
+const PHRASES5 = ['API_KEY=', 'API_KEY = ', 'API_KEY: ', 'API_KEY  =  ', 'password ', 'password  ', 'password: ', 'Bearer ', 'Bearer  ', '--password ', '--password  ',
+  'token: ', 'token:  ', 'token = ', 'client_secret ', 'npm_token  '];
+const FILLS5 = { spaced: (n) => 'y '.repeat(n / 2 + 1).slice(-n), semi: (n) => ';'.repeat(n) };
+const leaks5 = (s) => /SEKRET|VALUE|abcdefgh|Zq9S/.test(s);
+
+test('DCI-T55 the same 372 key lines, unsplit, are hidden in tail and download (the baseline the sweep relies on)', async (t) => {
+  const dir = ciHome(t); const lines = [];
+  for (const fill of Object.values(FILLS5)) for (const p of PHRASES5) for (let off = 0; off <= p.length + 1; off++) lines.push(`${fill(400).slice(-40)}${p}${VAL5} end`);
+  assert.equal(lines.length, 372);
+  writeFileSync(fileOf(dir, SECRETS), `${lines.join('\n')}\n`);
+  const d = await localDesk(t, dir);
+  for (const text of [(await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text, (await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).text]) {
+    assert.ok(!leaks5(text)); assert.equal((text.match(/ end\n/g) ?? []).length, 372, 'every line keeps its tail');
+  }
+});
+
+test('DCI-T55 download of a line over 8 MB: a value never shows, wherever the piece cut falls around its key (372 positions)', { timeout: 1_800_000 }, async (t) => {
+  const dir = ciHome(t); const d = await localDesk(t, dir); const broken = [];
+  for (const [fn, fill] of Object.entries(FILLS5)) for (const p of PHRASES5) for (let off = 0; off <= p.length + 1; off++) {
+    writeFileSync(fileOf(dir, SECRETS), `${fill(K8 - off)}${p}${VAL5} end\nnext line\n`);
+    const r = await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+    assert.equal(r.status, 200);
+    if (leaks5(r.text)) { const i = r.text.search(/SEKRET|VALUE|abcdefgh|Zq9S/); broken.push(`${fn} ${JSON.stringify(p)} off=${off}: ${JSON.stringify(r.text.slice(Math.max(0, i - 30), i + 30))}`); }
+    else assert.match(r.text, / end\nnext line\n$/, `${fn} ${JSON.stringify(p)} off=${off}: the rest survives`);
+  }
+  assert.deepEqual(broken, [], `${broken.length} of 372 split positions show the value`);
+});
+
+test('DCI-T56 a token glued to a word by - or _ is hidden in record fields, replay log names and log lines; normal names stay', async (t) => {
+  const dir = ciHome(t); const TOK = `ghp_${'R'.repeat(30)}`;
+  const base = JSON.parse(readFileSync(join(dir, 'runs', SECRETS, 'run.json'), 'utf8'));
+  for (const [id, repo] of [['gate-20261208-180000-50020', `repo-${TOK}`], ['gate-20261208-180100-50020', 'my-repo']]) {
+    mkdirSync(join(dir, 'runs', id)); writeFileSync(join(dir, 'runs', id, 'run.json'), JSON.stringify({ ...base, id, repo })); writeFileSync(join(dir, 'runs', id, 'log.txt'), 'x\n');
+  }
+  const rp = join(dir, RA, 'replay-20261206-101500.json'); const o = JSON.parse(readFileSync(rp, 'utf8'));
+  o.jobs[0].job = `deploy-ghp_${'J'.repeat(30)}`; writeFileSync(rp, JSON.stringify(o));
+  writeFileSync(fileOf(dir, SECRETS), [`export x_${TOK} done`, `push origin-${TOK}@github.com/org/repo.git`, 'the end', ''].join('\n'));
+  for (const d of [await localDesk(t, dir), await publicDesk(t, dir)]) {
+    const list = await d.get('/api/ci/runs?days=90&limit=500'); assert.equal(list.status, 200);
+    const texts = [list.text]; for (const id of ['gate-20261208-180000-50020', 'replay-20261206-101500']) texts.push((await d.get(`/api/ci/runs/${id}`)).text);
+    for (const x of texts) assert.doesNotMatch(x, /RRRRRRRR|JJJJJJJJ/);
+    assert.equal(list.body.runs.find((r) => r.id === 'gate-20261208-180100-50020').repo, 'my-repo');
+    assert.equal(list.body.runs.find((r) => r.id === 'prepush-20261208-091500-50100').repo, 'AC_ERP');
+  }
+  const d = await localDesk(t, dir);
+  for (const text of [(await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text, (await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).text]) {
+    assert.doesNotMatch(text, /RRRRRRRR/); assert.match(text, /export /); assert.match(text, /github\.com\/org\/repo\.git/); assert.match(text, /the end/);
+  }
 });
