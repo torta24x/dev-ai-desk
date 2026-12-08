@@ -200,9 +200,13 @@ function main(argv) {
     child = spawn(opts.command[0], opts.command.slice(1), { detached: true, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'pipe', 'pipe'] });
   } catch (e) { finish(127, null, e); return; }
 
+  // A reader that goes away (`ci-run … | head -1`) gives EPIPE on our own stdout: from then on that stream is
+  // dropped, while logging, the record and the command's exit code go on (the command itself is not touched).
   const pipe = (stream, out, isStdout) => {
+    let gone = false;
+    out.on('error', () => { gone = true; stream.resume(); });
     stream.on('data', (buf) => {
-      if (!out.write(buf)) { stream.pause(); out.once('drain', () => stream.resume()); }
+      if (!gone && !out.write(buf)) { stream.pause(); out.once('drain', () => stream.resume()); }
       const start = logBytes - carried; // where this stdout text starts in log.txt
       rec.log(buf); logBytes += buf.length;
       if (!isStdout) return;
@@ -231,7 +235,8 @@ function main(argv) {
     for (const s of SIGNALS) process.off(s, onSignal);
     if (err) process.stderr.write(`ci-run: cannot start ${opts.command[0]}: ${err.message}\n`);
     const exit = code ?? 128 + (constants.signals[signal] ?? 0);
-    const cancelled = Boolean(gotSignal) || ['SIGINT', 'SIGTERM', 'SIGKILL', 'SIGHUP'].includes(signal);
+    // Cancelled only when the wrapper itself was signalled; a command killed from outside (SIGKILL, OOM) failed.
+    const cancelled = Boolean(gotSignal);
     const at = Date.now();
     const tail = decoder.end(); // a cut UTF-8 sequence at the very end, already in the log
     if (tail) apply(parser.push(tail, at, logBytes - Buffer.byteLength(tail)));
