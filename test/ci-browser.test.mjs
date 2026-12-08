@@ -123,7 +123,7 @@ const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
 const DIRTY = /(password|passwd|secret|token|api[_-]?key|authorization|cookie)\s*[=:]|:\/\/[^\s/]*:[^\s/]*@|Bearer\s|eyJ[A-Za-z0-9_-]+\.eyJ|gh[pousr]_|sk-[A-Za-z0-9_-]{20}|AKIA|PRIVATE KEY|[\x00-\x08\x0b-\x1f\x7f]/i;
 
 test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file download, live tail within 5 s, phone width',
-  { skip: SKIP, timeout: 180_000 }, async (t) => {
+  { skip: SKIP, timeout: 240_000 }, async (t) => {
     assert.ok(pw, 'DD_SHOTS=1 but Playwright was not found');
     const s = await getStack();
     const { ctx, page, errors } = await newPage(s);
@@ -183,9 +183,10 @@ test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file
     await t.test('a running run: stage strip, and a line appended to its log is on screen within 5 s', async () => {
       await go(page, `#ci/${LIVE}`);
       await page.waitForSelector('#ciMain .cistrip .cistage.running', { timeout: 15_000 });
-      // No dashed "expected" stage is asserted here: the newest finished run before this one is root b's checks-only
-      // red run, so the fixture gives this run no pending stages (DCI-T17 pins the dashed stages with the fake DOM).
-      assert.deepEqual(await page.$$eval('#ciMain .cistrip .cistage', (l) => l.map((x) => `${x.dataset.stage}:${x.dataset.state}`)), ['checks:passed', 'test:running']);
+      // Stages still to come are drawn from the newest finished run of the same root (root a's red run): dashed, expected.
+      const stages = await page.$$eval('#ciMain .cistrip .cistage', (l) => l.map((x) => `${x.dataset.stage}:${x.dataset.state}${x.classList.contains('expected') ? ':expected' : ''}`));
+      assert.deepEqual(stages.slice(0, 2), ['checks:passed', 'test:running']);
+      assert.ok(stages.length > 2 && stages.slice(2).every((x) => x.endsWith(':expected')), stages.join(' '));
       await page.waitForSelector('#ciMain .cistep.running .cilogbox .cil', { timeout: 15_000 });
       await page.locator('#ciMain .cistrip').scrollIntoViewIfNeeded();
       await shot(page, 'ci-04-stage-strip.png');
@@ -196,6 +197,29 @@ test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file
       t.diagnostic(`tail showed the line after ${Date.now() - at} ms`);
       await page.locator('#ciMain .cistep.running .cilogbox .cil').last().scrollIntoViewIfNeeded();
       await shot(page, 'ci-05-live-tail.png');
+    });
+
+    // Review F4: a running run's answer changes as its log grows, and each 5 s run poll redraws the page; the open
+    // log box must keep the reader's place (scrolled up to an error, or sideways along a long line).
+    await t.test('a reader scrolled inside a running log keeps the place through the run polls (12 s)', async () => {
+      const file = join(s.dir, RA, LIVE, 'test-shard-1-4.log');
+      const last = `DCI-T19 scroll probe end ${process.pid}`;
+      appendFileSync(file, Array.from({ length: 300 }, (_, i) => `scroll probe ${i} ${'x'.repeat(400)}\n`).join('') + `${last}\n`);
+      const box = '#ciMain .cistep.running .cilogbox';
+      await page.waitForFunction(([sel, p]) => [...document.querySelectorAll(`${sel} .cil`)].some((n) => n.textContent === p), [box, last], { timeout: 10_000 });
+      const place = await page.$eval(box, async (b) => {
+        b.scrollTop = Math.floor((b.scrollHeight - b.clientHeight) / 2); b.scrollLeft = 200;
+        await new Promise((r) => setTimeout(r, 300));
+        return { top: b.scrollTop, left: b.scrollLeft, room: b.scrollHeight - b.clientHeight };
+      });
+      assert.ok(place.room > 1000 && place.top > 500 && place.left > 0, `the box scrolls: ${JSON.stringify(place)}`);
+      await page.evaluate(() => { window.__head = document.querySelector('#ciMain .cirunhead'); });
+      appendFileSync(file, 'scroll probe more output while the reader is up\n'); // the run moves on: its answer changes
+      // 12 s: the server rescans at most every 5 s and the page asks for the run every 5 s, so one changed answer lands.
+      await page.waitForTimeout(12_000);
+      t.diagnostic(`run page redrawn in the wait: ${await page.evaluate(() => window.__head !== document.querySelector('#ciMain .cirunhead'))}`);
+      const now = await page.$eval(box, (b) => ({ top: b.scrollTop, left: b.scrollLeft, attached: b.isConnected }));
+      assert.deepEqual(now, { top: place.top, left: place.left, attached: true }, `before ${JSON.stringify(place)}`);
     });
 
     await t.test('390 px wide: the runs list still lists the runs', async () => {
