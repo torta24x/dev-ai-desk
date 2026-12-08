@@ -20,10 +20,15 @@
 //   T37: serve a no-newline window of a running job before it is full (half a token goes out in clear, red).
 //   T38: stat/open every report's job logs whatever its age, and re-read a growing log whole each rescan (red).
 //   T39: leave `days` out of the list answer (red).
+//   T40..T45: round 3 review of ecde4a4 (M1, L5, L4, L2, L6, L3), manager ruling "fix test-first".
+//   T40: restore URLCRED's \S{0,1024} (a 1 MB `://x:` line takes seconds, red). T41: drop the try/catch round the
+//   download pipe (an EISDIR read after the headers is an unhandled rejection, red). T42: download the running tail whole
+//   (the half line goes out, red). T43: leave running/queued out of the list tag (304, red). T44: keep the last 2000 run
+//   folders by name (the newest gate run drops, red). T45: drop the argv rule (`-p x` shown, red).
 //   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, lstatSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, openSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, lstatSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { request, get as httpGet } from 'node:http';
@@ -786,4 +791,92 @@ test('DCI-T39 the list answer carries `days`: the configured ci.days, 14 when un
   const dir = ciHome(t);
   assert.equal((await (await localDesk(t, dir)).ok('/api/ci/runs')).days, 14);
   assert.equal((await (await localDesk(t, dir, { config: { days: 30 } })).ok('/api/ci/runs')).days, 30);
+});
+
+// ---- DCI-T40..T45 round 3 review findings ----------------------------------------------------------
+
+test('DCI-T40 (T34 case) 1 MB lines of `://` and of `://x:`: tail and download each answer in under 2000 ms', { timeout: 120_000 }, async (t) => {
+  const dir = ciHome(t); const d = await localDesk(t, dir);
+  for (const [name, line] of [['://', '://'.repeat(Math.ceil(1024 * 1024 / 3))], ['://x:', '://x:'.repeat(Math.ceil(1024 * 1024 / 5))]]) {
+    writeFileSync(fileOf(dir, SECRETS), `${line}\nthe end\n`);
+    for (const p of [logUrl(SECRETS, 'run', '&from=0'), logUrl(SECRETS, 'run', '&tail=1'), `/api/ci/runs/${SECRETS}/log/download?job=run`]) {
+      const t0 = performance.now(); const r = await d.get(p); const ms = performance.now() - t0;
+      assert.equal(r.status, 200, p); assert.ok(ms < 2000, `${name} x 1 MB, ${p}: ${Math.round(ms)} ms`);
+    }
+  }
+});
+
+test('DCI-T41 a read error after the download headers went out destroys that response and never crashes the server', async (t) => {
+  const dir = ciHome(t);
+  const rejections = []; const onRej = (e) => rejections.push(e); process.on('unhandledRejection', onRej); t.after(() => process.off('unhandledRejection', onRej));
+  // A log handle whose reads fail (a directory fd: EISDIR) once the 200 and its headers are sent.
+  const fd = openSync(dir, 'r'); // the server's download closes it (never closed here: a reused fd number is someone else's)
+  const real = await makeCi(dir);
+  const ci = Object.create(real);
+  ci.openLog = async (id, key) => (id === SECRETS ? { fd, size: 100, key: 'run', name: 'run', running: false } : real.openLog(id, key));
+  const d = await localDesk(t, dir, { ci });
+  const got = await new Promise((ok) => {
+    const req = httpGet({ host: '127.0.0.1', port: d.port, path: `/api/ci/runs/${SECRETS}/log/download?job=run`, agent: false, headers: { 'x-desk-user': 'manager' } }, (res) => {
+      res.on('data', () => {}); res.on('error', () => ok({ status: res.statusCode, complete: false }));
+      res.on('close', () => ok({ status: res.statusCode, complete: res.complete }));
+    });
+    req.on('error', () => ok({ status: 0, complete: false }));
+  });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(got.complete, false, 'a failed download is cut off, never ended as if whole');
+  assert.deepEqual(rejections, [], 'no unhandled rejection');
+  assert.equal((await d.get('/api/ci/runs')).status, 200, 'the server still answers');
+});
+
+test('DCI-T42 a download of a running log leaves out its unfinished last line, like the tail hold', async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, LIVE), 'line one\nline two\nhalf a line with ghp_ABCDEFGHIJ');
+  const d = await localDesk(t, dir);
+  const one = await d.get(`/api/ci/runs/${LIVE}/log/download?job=run`);
+  assert.equal(one.status, 200); assert.equal(one.text, 'line one\nline two\n');
+  const all = await d.get(`/api/ci/runs/${LIVE}/log/download`);
+  assert.equal(all.status, 200); assert.doesNotMatch(all.text, /half a line|ghp_/); assert.match(all.text, /line two\n/);
+});
+
+test('DCI-T43 a filtered list answer\'s ETag covers the running and queued counts: a run that starts is a change', async (t) => {
+  const dir = ciHome(t); const clock = { now: NOW };
+  const d = await localDesk(t, dir, { clock });
+  const a = await d.get('/api/ci/runs?state=failed');
+  assert.equal(a.status, 200); assert.ok(a.headers.etag);
+  // gate-...-50002 was "runner died"; its pid comes back with the same start time: it runs again
+  mkdirSync(join(dir, 'proc/50002'));
+  writeFileSync(join(dir, 'proc/50002/stat'), readFileSync(join(dir, 'proc/50001/stat'), 'utf8').replaceAll('50001', '50002').replace('700000001', '700000002'));
+  clock.now += 6000;
+  const b = await d.get('/api/ci/runs?state=failed', { 'if-none-match': a.headers.etag });
+  assert.equal(b.status, 200, 'Running n changed: a 304 would freeze it');
+  assert.equal(b.body.running, a.body.running + 1);
+});
+
+test('DCI-T44 past 2000 run folders the newest runs by time survive, whatever their names sort to', { timeout: 120_000 }, async (t) => {
+  const dir = ciHome(t);
+  const base = JSON.parse(readFileSync(join(dir, 'runs/prepush-20261208-091500-50100/run.json'), 'utf8'));
+  const old = new Date(NOW - 9 * 86400_000);
+  for (let i = 0; i < 2000; i++) {
+    const id = `prepush-20261130-000000-${60000 + i}`; const f = join(dir, 'runs', id); mkdirSync(f);
+    writeFileSync(join(f, 'run.json'), JSON.stringify({ ...base, id, pid: 60000 + i, startedAt: '2026-11-30T00:00:00.000Z', endedAt: '2026-11-30T00:01:00.000Z' }));
+    utimesSync(join(f, 'run.json'), old, old); utimesSync(f, old, old);
+  }
+  const newest = 'gate-20261208-235900-50999'; const f = join(dir, 'runs', newest); mkdirSync(f);
+  writeFileSync(join(f, 'run.json'), JSON.stringify({ ...base, id: newest, kind: 'gate', pid: 50999, startedAt: '2026-12-08T18:29:00.000Z', endedAt: '2026-12-08T18:30:00.000Z' }));
+  writeFileSync(join(f, 'log.txt'), 'x\n');
+  const l = await (await localDesk(t, dir)).ok('/api/ci/runs?days=90&limit=500&kind=gate');
+  assert.ok(l.runs.some((r) => r.id === newest), 'the newest gate run is listed');
+});
+
+test('DCI-T45 passwords given as argv flags are hidden in tail and download', async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), ['curl -u admin:plantedcurlpw https://api.example.com/x', 'sshpass -p plantedsshpw ssh deploy@host.example.com',
+    'docker login -u me -p planteddockerpw registry.example.com', 'redis-cli -a plantedredispw2 ping', 'mysql -uroot -pplantedmysqlpw appdb', 'the end', ''].join('\n'));
+  const SEEN = /plantedcurlpw|plantedsshpw|planteddockerpw|plantedredispw2|plantedmysqlpw/;
+  const d = await localDesk(t, dir);
+  const tail = await d.ok(logUrl(SECRETS, 'run', '&from=0'));
+  assert.doesNotMatch(tail.text, SEEN, tail.text);
+  const dl = await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+  assert.equal(dl.status, 200); assert.doesNotMatch(dl.text, SEEN, dl.text);
+  assert.match(dl.text, /registry\.example\.com/); assert.match(dl.text, /the end/);
 });
