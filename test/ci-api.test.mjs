@@ -14,13 +14,16 @@
 //   T26: redact log text only, not record fields (command/note/step name values shown, red).
 //   T27: pass cwd through unchanged (absolute path shown, red). T28: rule 1 without the quoted / flag forms (red).
 //   T32: leave `load` out of the list ETag again (the changed-load poll answers 304, red).
+//   T33..T36: security review of 099cc47 (B1..B4), manager ruling "fix all, test-first".
+//   T33: send command/cwd/host/pid/session on the public run answer (red). T34: an unbounded JWT regex (over 500 ms, red).
+//   T35: no 'close' cleanup of the download read stream (fds stay open, red). T36: drop one token family from rule 5 (red).
 //   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, lstatSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { request } from 'node:http';
+import { request, get as httpGet } from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -599,3 +602,79 @@ test('DCI-T32 (T6 case) the list ETag changes when the load (rounded to 1 decima
   const c = await d.get('/api/ci/runs', { 'if-none-match': b.headers.etag });
   assert.equal(c.status, 304, 'the same load at 1 decimal is no change');
 });
+
+// ---- DCI-T33..T36 security review findings ------------------------------------------------------
+
+test('DCI-T33 secrets in record text are hidden on both listeners; the public run answer drops command, cwd, host, pid and session', async (t) => {
+  const dir = ciHome(t);
+  const id = 'gate-20261208-160000-50020'; mkdirSync(join(dir, 'runs', id));
+  const rec = JSON.parse(readFileSync(join(dir, 'runs', SECRETS, 'run.json'), 'utf8'));
+  Object.assign(rec, { id, name: `deploy --token=ghp_${'a'.repeat(36)}`,
+    command: 'curl -H "Authorization: Bearer plantedbearerB1xyz0123456789" https://u:plantedurlpass@git.example.com/x',
+    note: 'password=plantednotepw', starter: { ...rec.starter, via: 'agent', session: '0b6c1d2e-1111-4222-8333-944455556666' } });
+  rec.jobs[0].steps[0].name = 'session eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJwbGFudGVkQjEifQ.cGxhbnRlZEIxc2ln';
+  rec.jobs[0].steps[1] = { ...rec.jobs[0].steps[1], state: 'failed', exit: 1, why: 'aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYPLANTEDB1' };
+  writeFileSync(join(dir, 'runs', id, 'run.json'), JSON.stringify(rec)); writeFileSync(join(dir, 'runs', id, 'log.txt'), 'x\n');
+  const SEEN = /ghp_aaaa|aaaaaaaaaa|plantedbearerB1|plantedurlpass|plantednotepw|eyJzdWIiOiJwbGFudGVkQjEifQ|cGxhbnRlZEIxc2ln|wJalrXUtnFEMI|PLANTEDB1/;
+  const local = await localDesk(t, dir); const pub = await publicDesk(t, dir);
+  for (const [name, d] of [['local', local], ['public', pub]]) {
+    const run = await d.get(`/api/ci/runs/${id}`); const list = await d.get('/api/ci/runs');
+    assert.equal(run.status, 200); assert.equal(list.status, 200);
+    assert.doesNotMatch(run.text, SEEN, `${name} run answer`); assert.doesNotMatch(list.text, SEEN, `${name} list answer`);
+  }
+  const body = (await pub.get(`/api/ci/runs/${id}`)).body;
+  for (const k of ['command', 'cwd', 'host', 'pid']) assert.ok(!(k in body), `public run answer has no ${k}`);
+  assert.ok(!body.starter || !('session' in body.starter), 'public run answer has no starter.session');
+  const row = (await pub.get('/api/ci/runs')).body.runs.find((r) => r.id === id);
+  for (const k of ['command', 'cwd', 'host', 'pid']) assert.ok(!(k in row), `public list row has no ${k}`);
+  assert.ok(!row.starter || !('session' in row.starter), 'public list row has no starter.session');
+  assert.ok('command' in (await local.get(`/api/ci/runs/${id}`)).body, 'the local listener keeps the command (redacted)');
+});
+
+test('DCI-T34 a 300 KB and an 8 MB line of repeated eyJ: tail and download each answer in under 500 ms', { timeout: 60_000 }, async (t) => {
+  const dir = ciHome(t); const d = await localDesk(t, dir);
+  for (const n of [300 * 1024, 8 * 1024 * 1024]) {
+    writeFileSync(fileOf(dir, SECRETS), `${'eyJ'.repeat(Math.ceil(n / 3))}\nthe end\n`);
+    for (const p of [logUrl(SECRETS, 'run', '&from=0'), logUrl(SECRETS, 'run', '&tail=1'), `/api/ci/runs/${SECRETS}/log/download?job=run`]) {
+      const t0 = performance.now(); const r = await d.get(p); const ms = performance.now() - t0;
+      assert.equal(r.status, 200, p);
+      assert.ok(ms < 500, `${n} bytes, ${p}: ${Math.round(ms)} ms`);
+    }
+  }
+});
+
+test('DCI-T35 a 30 MB download dropped after its first chunk, 5 times: every handler settles and no file stays open', { timeout: 60_000 }, async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), `${'x'.repeat(99)}\n`.repeat(300_000)); // 30 MB
+  const d = await localDesk(t, dir);
+  const fds = () => readdirSync('/proc/self/fd').length;
+  const settle = async (want) => { for (let i = 0; i < 40 && fds() !== want; i++) await new Promise((r) => setTimeout(r, 100)); return fds(); };
+  await new Promise((r) => setTimeout(r, 200));
+  const start = fds();
+  for (let i = 0; i < 5; i++) {
+    await new Promise((ok, no) => {
+      const req = httpGet({ host: '127.0.0.1', port: d.port, path: `/api/ci/runs/${SECRETS}/log/download?job=run`, agent: false, headers: { 'x-desk-user': 'manager' } }, (res) => {
+        assert.equal(res.statusCode, 200);
+        res.once('data', () => { req.destroy(); ok(); });
+      });
+      req.on('error', (e) => (e.code === 'ECONNRESET' ? ok() : no(e)));
+    });
+  }
+  assert.equal(await settle(start), start, 'open fds back to the start value');
+  const after = await d.get(`/api/ci/runs/${SECRETS}?x=1`); assert.equal(after.status, 200, 'the server still answers');
+});
+
+test('DCI-T36 more token families and URL forms are hidden in tail and download', async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), ['redis://:plantedredispw@cache.example.com:6379', 'aws_secret_access_key wJalrXUtnFEMI/K7MDENG/bPxRfiCYPLANTEDB4',
+    `npm token npm_PLANTEDnpm${'0'.repeat(30)}`, 'slack xoxb-1234567890-1234567890-plantedslackB4', `pat github_pat_11PLANTEDB4_${'g'.repeat(59)}`,
+    'gitlab glpat-plantedgitlabB4xyz', 'clone https://plantedusertokenB4@git.example.com/org/repo.git', 'the end', ''].join('\n'));
+  const SEEN = /plantedredispw|wJalrXUtnFEMI|PLANTEDB4|PLANTEDnpm|plantedslackB4|ggggggggggg|plantedgitlabB4|plantedusertokenB4/;
+  const d = await localDesk(t, dir);
+  const tail = await d.ok(logUrl(SECRETS, 'run', '&from=0'));
+  assert.doesNotMatch(tail.text, SEEN, tail.text);
+  const dl = await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+  assert.equal(dl.status, 200); assert.doesNotMatch(dl.text, SEEN, dl.text);
+  assert.match(dl.text, /cache\.example\.com/); assert.match(dl.text, /git\.example\.com\/org\/repo\.git/); assert.match(dl.text, /the end/);
+});
+
