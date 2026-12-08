@@ -327,6 +327,43 @@ test('DCI-T13 two wrappers started in the same second get different ids', async 
   for (const n of names) assert.ok(normaliseRecord(readFileSync(join(dir, n, 'run.json'), 'utf8'), { folder: n }).ok);
 });
 
+// Security review of 099cc47: argv went raw into run.json `name` and `command`, and the CI API serves both.
+// Each planted value below must be gone from the whole run.json (any field, note or step name), the run still valid.
+const ARGV_SECRETS = [
+  ['--token=ghp_' + 'A'.repeat(30), 'ghp_' + 'A'.repeat(30)],
+  ['Authorization: Bearer abcdefghijklmnop1234', 'abcdefghijklmnop1234'],
+  ['password=hunter2-planted', 'hunter2-planted'],
+  ['https://deploy-user:pw-planted-9@host.example/repo.git', 'pw-planted-9'],
+  ['eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJwbGFudGVkIn0.c2lnbmF0dXJlLXBsYW50ZWQ', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJwbGFudGVkIn0'],
+  ['aws_secret_access_key=wJalrXUtnFEMI-planted-K7MDENG', 'wJalrXUtnFEMI-planted-K7MDENG'],
+];
+
+test('DCI-T10 secrets in argv never reach run.json: name and command are redacted, the run still validates', async () => {
+  for (const [arg, secret] of ARGV_SECRETS) {
+    const dir = tmp('t10-secret');
+    // The secret first, so it sits inside the 80-character default name as well as in command.
+    const r = await run({ dir, cmd: ['sh', join(FIX, 'exit3.sh'), arg, 'tail-arg'] }).done;
+    assert.equal(r.code, 3, `${arg}: the command still runs and its exit comes through`);
+    const { path, record: rec } = record(dir); // fails here when the redacted record is not valid v1
+    const text = readFileSync(join(path, 'run.json'), 'utf8');
+    assert.ok(!text.includes(secret), `${arg}: run.json holds the secret: ${text.slice(0, 300)}`);
+    assert.ok(!rec.name.includes(secret) && !rec.command.includes(secret), `${arg}: name or command holds the secret`);
+    assert.ok(rec.command.includes('tail-arg'), `${arg}: the rest of the command is kept`);
+  }
+});
+
+test('DCI-T11 cancel: after a signal the group is SIGKILLed once the leader exits (README), nothing outlives the wrapper', async () => {
+  const dir = tmp('t11e');
+  const pidFile = join(tmp('t11e-pids'), 'pids');
+  const { child, done } = run({ dir, cmd: ['sh', join(FIX, 'leader-exits.sh'), pidFile] });
+  const [shPid, sleepPid] = await pidsFrom(pidFile);
+  await waitFor(() => peek(dir), 5000, 'run.json at start');
+  child.kill('SIGTERM'); // ONE signal: the leader exits on it, its TERM-proof sleep does not
+  await Promise.race([done, sleep(5000).then(() => assert.fail('wrapper did not exit within 5 s of one SIGTERM whose leader exited'))]);
+  await waitFor(() => !alive(shPid) && !alive(sleepPid), 2000, 'the TERM-proof background sleep to be SIGKILLed with the group');
+  assert.equal(record(dir).record.state, 'cancelled');
+});
+
 test('DCI-T10..T13 nothing was written to the real ~/code/my-ops/ci-runs', () => {
   assert.deepEqual(listing(REAL_RUNS), realBefore, `${basename(REAL_RUNS)} unchanged (absent counts as unchanged)`);
 });
