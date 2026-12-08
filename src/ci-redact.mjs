@@ -2,18 +2,27 @@
 // and download (src/ciapi.mjs), the record fields (src/ci.mjs) and the ci-run wrapper (bin/ci-run.mjs).
 // cleanLine strips ANSI and control bytes (tab and newline stay); hiddenRanges finds the six secret rules on one
 // cleaned line; render shows each hidden run once as [hidden]. Pure: no file system, no clock.
-const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+// Every quantifier is bounded and every token rule starts only at a word start (B2): a 300 KB or 8 MB line of `eyJ`,
+// letters or escapes is scanned in linear time.
+const ANSI = /\x1b(?:\[[0-?]{0,64}[ -/]{0,16}[@-~]|\][^\x07\x1b]{0,4096}(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g; // tab and newline stay
 export const cleanLine = (s) => s.replace(ANSI, '').replace(CONTROL, '');
-// Rule 1 also takes a quoted key ({"token":"x"}, {"password": "x"}) and a command-line flag (--password x).
-const KEYVAL = /(password|passwd|secret|token|api[_-]?key|authorization|cookie)["']?\s*[=:]\s*/i;
-const FLAG = /(?:^|\s)--?(?:password|passwd|secret|token|api[_-]?key)\s+/i;
-// Rule 2: an empty user (https://:tok@h/) and a password holding @ or / (up to the last @ of the run) are credentials too.
-const URLCRED = /:\/\/([^\s/@:]*):(\S*)@/g;
-const BEARER = /\bBearer\s+(\S{16,})/g;
-const JWT = /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?/g;
-const TOKENS = /gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}/g;
-const BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/; const END = /-----END [A-Z ]*PRIVATE KEY-----/;
+// Rule 1, widened (B4, W2 argv test): any key NAME that contains secret, token, password, passwd or key (API_KEY,
+// client_secret, aws_secret_access_key), optionally quoted ({"token":"x"}), then `=` or `:`; or, with a whitespace
+// separator, a name built around one of those words with `_` or `-` (npm_token x, aws_secret_access_key x),
+// Authorization, password or passwd (a bare "secrets are ..." in prose is not a key); or a --password style flag.
+const WORD = 'secret|token|passw(?:or)?d|key|authorization|cookie';
+const KEYVAL = new RegExp(`(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,64}?(?:${WORD})[A-Za-z0-9_-]{0,64}["']?\\s{0,64}[=:]\\s{0,64}`, 'i');
+const KEYWS = /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]{0,64}?[_-](?:secret|token|passw(?:or)?d|key)[A-Za-z0-9_-]{0,64}|(?:secret|token|passw(?:or)?d|key)[_-][A-Za-z0-9_-]{1,64}|authorization|password|passwd)["']?\s{1,64}(?=\S)/i;
+const FLAG = /(?:^|\s)--?(?:password|passwd|secret|token|api[_-]?key)\s{1,64}/i;
+// Rule 2: user:password@ up to the LAST @ before the host (a password may hold @ or /), an empty user
+// (https://:tok@h/), and a user-only URL (https://tok@h/) whose user is hidden.
+const URLCRED = /:\/\/([^\s/@:]{0,256}):(\S{0,1024})@/g;
+const URLUSER = /:\/\/([^\s/@:]{1,256})@/g;
+const BEARER = /\bBearer\s{1,16}(\S{16,4096})/g;
+const JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{1,4096}\.eyJ[A-Za-z0-9_-]{1,4096}(?:\.[A-Za-z0-9_-]{1,4096})?/g;
+const TOKENS = /(?<![A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{20,255}|glpat-[A-Za-z0-9_-]{16,255}|npm_[A-Za-z0-9]{20,255}|xox[abprs]-[A-Za-z0-9-]{10,255}|sk-[A-Za-z0-9_-]{20,255}|AKIA[0-9A-Z]{16})/g;
+const BEGIN = /-----BEGIN [A-Z ]{0,64}PRIVATE KEY-----/; const END = /-----END [A-Z ]{0,64}PRIVATE KEY-----/;
 // The character ranges of one cleaned line that are hidden. st.inKey carries rule 6 from line to line.
 export function hiddenRanges(line, st) {
   const r = []; let from = 0;
@@ -28,8 +37,9 @@ export function hiddenRanges(line, st) {
     if (e) r.push([s, s + e.index]); else { r.push([s, line.length]); st.inKey = true; }
   }
   // The value to the end of the line; `true` marks a range that runs on into the next piece of a split line.
-  for (const re of [KEYVAL, FLAG]) { const kv = re.exec(line); if (kv) r.push([kv.index + kv[0].length, line.length, true]); }
+  for (const re of [KEYVAL, KEYWS, FLAG]) { const kv = re.exec(line); if (kv) r.push([kv.index + kv[0].length, line.length, true]); }
   for (const m of line.matchAll(URLCRED)) { const u = m.index + 3; r.push([u, u + m[1].length], [u + m[1].length + 1, u + m[1].length + 1 + m[2].length]); }
+  for (const m of line.matchAll(URLUSER)) { const u = m.index + 3; r.push([u, u + m[1].length]); }
   for (const m of line.matchAll(BEARER)) r.push([m.index + m[0].length - m[1].length, m.index + m[0].length]);
   for (const re of [JWT, TOKENS]) for (const m of line.matchAll(re)) r.push([m.index, m.index + m[0].length]);
   return r.filter(([a, b]) => b > a);
