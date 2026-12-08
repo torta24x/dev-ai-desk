@@ -2,8 +2,8 @@
 // (last.json, lock, green/ and tried/ stamps). runs(ctx) returns { record, folder, pin, root, light, workflow, report }.
 import { lstatSync, realpathSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
-import { normaliseRecord, jobKey, KEY_RE } from './ci-schema.mjs';
-import { MAX_JSON, MAX_SCAN, MAX_ENTRIES, DIED, LIVE, decoder, realOrNull, pinFolder, isFile, lsdir, readSmall, readRange, memo, linesOf, alive } from './ci-files.mjs';
+import { normaliseRecord, expectedJob, jobKey, KEY_RE } from './ci-schema.mjs';
+import { MAX_JSON, MAX_SCAN, MAX_ENTRIES, DIED, realOrNull, pinFolder, isFile, lsdir, readSmall, readRange, memo, linesOf, alive } from './ci-files.mjs';
 // replay.mjs result words, for a run and a job alike; no result = running while the runner lives, else cancelled.
 const RESULT_STATE = Object.freeze(Object.assign(Object.create(null), { green: 'passed', red: 'failed', interrupted: 'cancelled', skipped: 'skipped' }));
 const birth = async (ctx, file) => { try { const st = await ctx.statFile(file); return st && st.birthtimeMs > 0 ? st.birthtimeMs : null; } catch { return null; } };
@@ -120,8 +120,7 @@ export async function runs(ctx) {
       ?? done.sort((a, b) => (b.record.jobs.length - a.record.jobs.length) || ((b.report.result === 'green') - (a.report.result === 'green')) || newer(a, b))[0];
     for (const j of prev?.record.jobs ?? []) {
       if (r.record.jobs.some((x) => x.key === j.key)) continue;
-      r.record.jobs.push({ key: j.key, name: j.name, group: j.group, shard: j.shard, state: 'pending', startedAt: null, endedAt: null, seconds: null,
-        approx: false, expected: true, log: null, steps: [], why: null, note: null });
+      r.record.jobs.push(expectedJob(j));
     }
   }
   return out;

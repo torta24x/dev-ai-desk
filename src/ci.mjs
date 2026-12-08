@@ -14,7 +14,7 @@ export { parsePidStart } from './ci-files.mjs';
 import { scrubRecord } from './ci-redact.mjs';
 
 export const CI_DEFAULTS = Object.freeze({
-  publicLogs: true, runsDir: '~/code/my-ops/ci-runs',
+  publicLogs: false, runsDir: '~/code/my-ops/ci-runs',
   replayRoots: ['~/code/AC_ERP/testing/reports/ci', '~/code/my-ops/worktrees/*/testing/reports/ci'],
   replayHome: '~/.cache/ag-ci-replay', nightlyDir: '~/code/my-ops/dev-nightly/logs',
   days: 14, limit: 200, loadLimit: 18, listMs: 10000, runMs: 5000, tailMs: 2000,
@@ -47,20 +47,20 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     // An open window reaches now only while the run lives; a dead one ends at its last known step.
     const end = (r) => (r.endedAt ? Date.parse(r.endedAt) : LIVE.has(r.state) ? now()
       : Math.max(Date.parse(r.startedAt), ...r.jobs.flatMap((j) => j.steps.map((s) => (s.startedAt ? Date.parse(s.startedAt) : 0)))));
-    const inside = (r, outer, slackMs = 0) => Date.parse(r.startedAt) >= Date.parse(outer.startedAt) - slackMs && Date.parse(r.startedAt) <= end(outer);
+    const within = (r, outer, slackMs = 0) => Date.parse(r.startedAt) >= Date.parse(outer.startedAt) - slackMs && Date.parse(r.startedAt) <= end(outer);
     const kept = [];
     for (const rec of records) {
       const r = rec.record;
       // A wrapped `pnpm ci:replay` (or dev-nightly) and the report it wrote are one row: the report's jobs and logs,
       // the wrapper's starter and command. A nightly file name has minutes only, hence 60 s of slack.
-      const twin = r.kind === 'replay' ? replays.find((x) => !x.merged && x.record.sha && x.record.sha === r.sha && inside(x.record, r))
-        : r.kind === 'nightly' ? nightlies.find((x) => !x.merged && (!x.record.sha || !r.sha || x.record.sha === r.sha) && inside(x.record, r, 60_000)) : null;
+      const twin = r.kind === 'replay' ? replays.find((x) => !x.merged && x.record.sha && x.record.sha === r.sha && within(x.record, r))
+        : r.kind === 'nightly' ? nightlies.find((x) => !x.merged && (!x.record.sha || !r.sha || x.record.sha === r.sha) && within(x.record, r, 60_000)) : null;
       if (twin) { twin.merged = true; twin.record.starter = r.starter; twin.record.command = r.command; continue; }
       kept.push(rec);
     }
     for (const x of replays) {
       if (x.merged) continue;
-      if (nightlies.some((n) => n.record.sha && n.record.sha === x.record.sha && inside(x.record, n.record)))
+      if (nightlies.some((n) => n.record.sha && n.record.sha === x.record.sha && within(x.record, n.record)))
         x.record.starter = { via: 'cron', user: null, session: null, agent: 'dev-nightly', ticket: null };
     }
     let board = []; try { board = (await tickets()) ?? []; } catch { board = []; }

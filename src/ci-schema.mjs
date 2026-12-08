@@ -191,6 +191,12 @@ export function normaliseRecord(raw, { folder } = {}) {
   }
 }
 
+// A stage still to come in a running run, drawn from an earlier run's job: pending, no times, no log, no steps.
+export function expectedJob(j) {
+  return { key: j.key, name: j.name, group: j.group ?? groupOf(j.name), shard: j.shard ?? shardOf(j.name), state: 'pending',
+    startedAt: null, endedAt: null, seconds: null, approx: false, expected: true, log: null, why: null, note: null, steps: [] };
+}
+
 // ---- stages -------------------------------------------------------------------------------------
 // Jobs grouped into stages in first-seen order. The fold job (the group's own name, no shard) is the
 // stage's verdict once it has one; otherwise the worst member decides. Shards become pills.

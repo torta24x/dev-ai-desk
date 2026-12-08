@@ -2,7 +2,7 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { normaliseRecord, stageLine } from './ci-schema.mjs';
-import { MAX_JSON, MAX_SCAN, MAX_ENTRIES, DIED, LIVE, decoder, realOrNull, pinFolder, isFile, lsdir, readSmall, readRange, memo, linesOf, alive } from './ci-files.mjs';
+import { MAX_SCAN, MAX_ENTRIES, LIVE, decoder, realOrNull, pinFolder, lsdir, readSmall, memo, linesOf } from './ci-files.mjs';
 const mtimeOf = async (ctx, file) => { try { return (await ctx.statFile(file)).mtimeMs; } catch { return null; } };
 
 // ---- nightly logs (plan 3.3) --------------------------------------------------------------------------------

@@ -2,11 +2,15 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { normaliseRecord } from './ci-schema.mjs';
-import { MAX_JSON, MAX_SCAN, MAX_ENTRIES, DIED, LIVE, decoder, realOrNull, pinFolder, isFile, lsdir, readSmall, readRange, memo, linesOf, alive } from './ci-files.mjs';
+import { MAX_JSON, MAX_ENTRIES, DIED, LIVE, realOrNull, pinFolder, lsdir, readSmall, memo, alive } from './ci-files.mjs';
 
 export function runs(ctx) {
   const runs = ctx.tilde(ctx.cfg.runsDir); const out = []; const runsReal = realOrNull(runs);
-  for (const name of lsdir(runs).filter((e) => e.isDirectory()).map((e) => e.name).sort().slice(-MAX_ENTRIES)) {
+  // L6: the cap keeps the newest folders by time (folder mtime), not by name.
+  const mtime = (n) => { try { return lstatSync(join(runs, n)).mtimeMs; } catch { return 0; } };
+  const folders = lsdir(runs).filter((e) => e.isDirectory()).map((e) => ({ name: e.name, at: mtime(e.name) }))
+    .sort((a, b) => a.at - b.at || (a.name < b.name ? -1 : 1)).slice(-MAX_ENTRIES).map((e) => e.name).sort();
+  for (const name of folders) {
     const file = join(runs, name, 'run.json'); let st; try { st = lstatSync(file); } catch { continue; } // no run.json = not a run
     if (!st.isFile() || st.size > MAX_JSON) { ctx.skipped += 1; continue; }
     const n = memo(ctx.caches.record, file, st, () => { try { return normaliseRecord(readSmall(file, MAX_JSON).toString('utf8'), { folder: name }); } catch { return { ok: false, why: 'unreadable' }; } });
