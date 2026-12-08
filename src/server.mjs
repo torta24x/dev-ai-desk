@@ -104,7 +104,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, { users: store.config.users.filter((u) => isPerson(store.config, u)) });
       // T-0112: a download link cannot carry x-desk-user, so the CI download route alone may name the caller in ?user=
       // (local listener only, same-origin requests only; plan section 7). The name still has to pass knownUser below.
-      if (path.startsWith('/api/ci/') && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
+      if ((path === '/api/ci' || path.startsWith('/api/ci/')) && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
       knownUser(who); // every other API call names someone on the user list
       if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode }) : null);
       if (req.method === 'GET' && path === '/api/board') {

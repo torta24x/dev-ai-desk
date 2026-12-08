@@ -28,8 +28,11 @@ export function ciCaller(req, url, who, { publicMode = false } = {}) {
 const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g; // tab and newline stay
 export const cleanLine = (s) => s.replace(ANSI, '').replace(CONTROL, '');
-const KEYVAL = /(password|passwd|secret|token|api[_-]?key|authorization|cookie)\s*[=:]\s*/i;
-const URLCRED = /:\/\/([^\s/@:]+):([^\s/@]*)@/g;
+// Rule 1 also takes a quoted key ({"token":"x"}, {"password": "x"}) and a command-line flag (--password x).
+const KEYVAL = /(password|passwd|secret|token|api[_-]?key|authorization|cookie)["']?\s*[=:]\s*/i;
+const FLAG = /(?:^|\s)--?(?:password|passwd|secret|token|api[_-]?key)\s+/i;
+// Rule 2: an empty user (https://:tok@h/) and a password holding @ or / (up to the last @ of the run) are credentials too.
+const URLCRED = /:\/\/([^\s/@:]*):(\S*)@/g;
 const BEARER = /\bBearer\s+(\S{16,})/g;
 const JWT = /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?/g;
 const TOKENS = /gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}/g;
@@ -47,7 +50,8 @@ function hiddenRanges(line, st) {
     const s = from + b.index + b[0].length; const e = END.exec(line.slice(s));
     if (e) r.push([s, s + e.index]); else { r.push([s, line.length]); st.inKey = true; }
   }
-  const kv = KEYVAL.exec(line); if (kv) r.push([kv.index + kv[0].length, line.length]); // the value to the end of the line
+  // The value to the end of the line; `true` marks a range that runs on into the next piece of a split line.
+  for (const re of [KEYVAL, FLAG]) { const kv = re.exec(line); if (kv) r.push([kv.index + kv[0].length, line.length, true]); }
   for (const m of line.matchAll(URLCRED)) { const u = m.index + 3; r.push([u, u + m[1].length], [u + m[1].length + 1, u + m[1].length + 1 + m[2].length]); }
   for (const m of line.matchAll(BEARER)) r.push([m.index + m[0].length - m[1].length, m.index + m[0].length]);
   for (const re of [JWT, TOKENS]) for (const m of line.matchAll(re)) r.push([m.index, m.index + m[0].length]);
@@ -65,6 +69,33 @@ function render(line, ranges, at = 0, end = line.length) {
   return out + line.slice(pos, end);
 }
 const filterLine = (text, st) => { const c = cleanLine(text); return render(c, hiddenRanges(c, st)); };
+// One piece of a line that may go on in the next piece (the download splits lines over 8 MB). st.rest: a value hidden
+// to the end of the line is still running (A13); st.lead: the piece before was hidden whole, so this piece's leading
+// word may be the rest of a token cut in two (A12).
+function filterPiece(text, st, endsLine) {
+  const c = cleanLine(endsLine ? text.replace(/\r$/, '') : text); let out;
+  if (st.rest) out = c ? '[hidden]' : '';
+  else {
+    const ranges = hiddenRanges(c, st);
+    if (st.lead) { const w = /^\S*/.exec(c)[0].length; if (w) ranges.push([0, w]); }
+    st.lead = false;
+    if (endsLine || ranges.some((x) => x[2]) || /\s/.test(c.slice(-1))) { out = render(c, ranges); if (!endsLine && ranges.some((x) => x[2])) st.rest = true; }
+    else { out = '[hidden]'; st.lead = true; } // no word boundary to cut at: the piece is hidden whole
+  }
+  if (endsLine) { st.rest = false; st.lead = false; }
+  return out;
+}
+// Free text of a record (names, command, note, why) goes through the same filter as log lines (A9).
+const scrub = (v) => (typeof v === 'string' ? filterLine(v, { inKey: false }) : v);
+function scrubRecord(r) {
+  for (const k of ['name', 'command', 'note', 'cwd']) r[k] = scrub(r[k]);
+  if (r.starter) for (const k of ['agent', 'user', 'session']) r.starter[k] = scrub(r.starter[k]);
+  for (const j of r.jobs ?? []) {
+    for (const k of ['name', 'group', 'why', 'note']) j[k] = scrub(j[k]);
+    for (const st of j.steps ?? []) { st.name = scrub(st.name); st.why = scrub(st.why); }
+  }
+  return r;
+}
 
 // ---- log reads ------------------------------------------------------------------------------------------------
 const READ_BACK = 64 * 1024;
@@ -84,7 +115,8 @@ function charSafe(buf, len) {
 const intParam = (v) => (v === null ? undefined : /^\d{1,15}$/.test(v) ? Number(v) : NaN);
 
 // GET …/log?job=&from=&to=&tail=1 (plan section 4).
-function tail(h, params, cap) {
+function tail(h, query, cap) {
+  const params = { get: (k) => query.getAll(k).at(-1) ?? null };
   const from = intParam(params.get('from')); const to = intParam(params.get('to')); const tailOn = params.get('tail') === '1';
   if (Number.isNaN(from) || Number.isNaN(to)) return bad('from and to are byte numbers');
   const size = h.size; let start = from ?? 0;
@@ -141,19 +173,28 @@ function tail(h, params, cap) {
 }
 
 // The whole log streamed through the same line filter; never read whole.
+// A line over 8 MB is cut at its last space or tab (filterPiece carries the hiding over the cut).
+const PIECE = 8 * 1024 * 1024;
 async function pipeLog(res, h, st) {
-  const chunk = Buffer.alloc(64 * 1024); let pos = 0; let carry = Buffer.alloc(0);
+  const chunk = Buffer.alloc(64 * 1024); let pos = 0; let parts = []; let partLen = 0;
   const write = async (s) => { if (s && !res.write(s)) await once(res, 'drain'); };
   while (pos < h.size && !res.destroyed) {
     const n = readSync(h.fd, chunk, 0, Math.min(chunk.length, h.size - pos), pos); if (!n) break; pos += n;
-    const buf = carry.length ? Buffer.concat([carry, chunk.subarray(0, n)]) : Buffer.from(chunk.subarray(0, n));
-    let at = 0; let out = ''; let nl;
-    while ((nl = buf.indexOf(10, at)) >= 0) { out += filterLine(buf.subarray(at, nl).toString('utf8').replace(/\r$/, ''), st) + '\n'; at = nl + 1; }
-    carry = buf.subarray(at);
-    if (carry.length > 8 * 1024 * 1024) { const k = charSafe(carry, carry.length); out += filterLine(carry.subarray(0, k).toString('utf8'), st); carry = carry.subarray(k); }
+    const b = Buffer.from(chunk.subarray(0, n)); let at = 0; let out = ''; let nl;
+    while ((nl = b.indexOf(10, at)) >= 0) {
+      parts.push(b.subarray(at, nl)); out += filterPiece(Buffer.concat(parts).toString('utf8'), st, true) + '\n';
+      parts = []; partLen = 0; at = nl + 1;
+    }
+    if (at < b.length) { parts.push(b.subarray(at)); partLen += b.length - at; }
+    if (partLen > PIECE) {
+      const c = Buffer.concat(parts); const ws = Math.max(c.lastIndexOf(0x20), c.lastIndexOf(0x09));
+      const k = ws >= 0 ? ws + 1 : charSafe(c, c.length);
+      out += filterPiece(c.subarray(0, k).toString('utf8'), st, false);
+      const rest = c.subarray(k); parts = rest.length ? [rest] : []; partLen = rest.length;
+    }
     await write(out);
   }
-  if (carry.length && !res.destroyed) await write(filterLine(carry.toString('utf8'), st));
+  if (partLen && !res.destroyed) await write(filterPiece(Buffer.concat(parts).toString('utf8'), st, true));
 }
 
 async function download(ci, id, key, max) {
@@ -171,8 +212,8 @@ async function download(ci, id, key, max) {
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-disposition': `attachment; filename="${id}${key === null ? '' : `-${key}`}.log"`,
           'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
         for (const h of handles) {
-          if (key === null) { const ok = res.write(`===== ${cleanLine(h.name)} =====\n`); if (!ok) await once(res, 'drain'); }
-          await pipeLog(res, h, { inKey: false });
+          if (key === null) { const ok = res.write(`===== ${scrub(h.name)} =====\n`); if (!ok) await once(res, 'drain'); }
+          await pipeLog(res, h, { inKey: false, rest: false, lead: false });
         }
         res.end();
       } finally { closeAll(); }
@@ -196,6 +237,7 @@ function listAnswer(ci, all, query, logs) {
   if (kind && !KINDS.includes(kind)) return bad(`kind is one of ${KINDS.join(', ')}`);
   if (text.length > 200) return bad('q is at most 200 characters');
   const since = ci.now() - q.days * 86400000;
+  all.runs.forEach(scrubRecord); // copies made by ci.list(): the scan's index is untouched
   const recent = all.runs.filter((r) => LIVE.has(r.state) || Date.parse(r.startedAt) >= since);
   const hit = (r) => (!state || state === 'all' || r.state === state) && (!kind || r.kind === kind)
     && (!text || [r.name, r.branch, r.starter?.ticket, r.ticketKey].some((v) => typeof v === 'string' && v.toLowerCase().includes(text)) || (r.sha ?? '').startsWith(text));
@@ -223,11 +265,12 @@ export async function ciRoute(ci, req, url, { publicMode = false } = {}) {
   const id = m[1];
   if (!m[2]) {
     const r = await ci.get(id); if (!r) return NOT_FOUND;
+    scrubRecord(r);
     const c = ci.config;
     return { status: 200, tag: true, body: { ...r, stages: stagesOf(r.jobs), timings: { listMs: Number(c.listMs), runMs: Number(c.runMs), tailMs: Number(c.tailMs) }, ticketKey: r.ticketKey ?? null, logs } };
   }
   if (!logs) return { status: 403, body: { error: 'local_only', message: 'Logs are readable on QServer only' } };
-  const key = url.searchParams.get('job');
+  const key = url.searchParams.getAll('job').at(-1) ?? null; // a repeated parameter: the last one counts (M2)
   if (m[3]) {
     if (key !== null && !KEY_RE.test(key)) return NOT_FOUND;
     return download(ci, id, key, Number(ci.config.downloadMaxBytes));

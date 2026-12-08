@@ -29,6 +29,19 @@ export function parsePidStart(text) {
 }
 
 const decoder = () => new TextDecoder('utf-8');
+const realOrNull = (p) => { try { return realpathSync(p); } catch { return null; } };
+const inside = (real, root) => Boolean(real && root && (real === root || real.startsWith(root + sep)));
+// A run folder as found at scan (A3/A4 of the W1 adversarial check): a real directory, not a symlink, whose realpath
+// sits inside its source root's realpath. Its dev:ino and realpath are kept so a later swap is refused at open.
+// isRoot: the folder IS the configured root (nightly), which may itself be reached through a symlink.
+function pinFolder(folder, rootReal, isRoot = false) {
+  try {
+    const st = isRoot ? statSync(folder) : lstatSync(folder);
+    if (!st.isDirectory()) return null;
+    const real = realpathSync(folder);
+    return inside(real, rootReal) ? { real, dev: st.dev, ino: st.ino, isRoot, rootReal } : null;
+  } catch { return null; }
+}
 const isFile = (p) => { try { return lstatSync(p).isFile(); } catch { return false; } };
 const lsdir = (dir) => { try { return readdirSync(dir, { withFileTypes: true }); } catch { return []; } };
 // A small regular file read whole through a no-follow fd; null when it is not a regular file or over max.
@@ -177,6 +190,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     const stamp = (sha, kind) => typeof sha === 'string' && /^[0-9a-f]{40}$/i.test(sha) && isFile(join(rhome, kind, `${sha.toLowerCase()}.json`));
     const seen = new Map(); const out = [];
     for (const root of (Array.isArray(cfg.replayRoots) ? cfg.replayRoots : []).flatMap(expand)) {
+      const rootReal = realOrNull(root); if (!rootReal) continue;
       const names = lsdir(root).filter((e) => e.isFile() && /^replay-\d{8}-\d{6}\.json$/.test(e.name)).map((e) => e.name).sort().slice(-MAX_ENTRIES);
       for (const name of names) {
         const file = join(root, name); let st; try { st = lstatSync(file); } catch { continue; }
@@ -190,7 +204,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         let real = null; try { real = realpathSync(file); } catch { real = null; }
         // Running = no verdict AND last.json names this report AND its pid is alive (plan 1.2).
         const running = report.result == null && lastAlive && real !== null && real === lastReal;
-        const built = await replayRecord({ id, file, root, report, running, stamps: { green: stamp(report.sha, 'green'), tried: stamp(report.sha, 'tried') } });
+        const built = await replayRecord({ id, file, root, rootReal, report, running, stamps: { green: stamp(report.sha, 'green'), tried: stamp(report.sha, 'tried') } });
         if (built) out.push(built); else ctx.skipped += 1;
       }
     }
@@ -207,8 +221,10 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     return out;
   }
 
-  async function replayRecord({ id, file, root, report, running, stamps }) {
+  async function replayRecord({ id, file, root, rootReal, report, running, stamps }) {
     const s = basename(file).slice(7, 22); const folder = join(dirname(file), `replay-${s}`);
+    // A run folder that is a symlink or leaves its root gives the run no logs at all (no offsets, no log route).
+    const pin = pinFolder(folder, rootReal);
     const checkout = dirname(dirname(dirname(root))); // <checkout>/testing/reports/ci
     const inWorktrees = basename(dirname(checkout)) === 'worktrees';
     const result = report.result ?? null;
@@ -225,13 +241,13 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         : j.result === 'interrupted' ? 'cancelled' : running ? 'running' : 'cancelled';
       const rows = Array.isArray(j.steps) ? j.steps : [];
       const steps = rows.map((r, i) => replayStep(r, i, j.continueOnError === true));
-      const scan = await jobLog(logPath);
+      const scan = pin ? await jobLog(logPath) : null;
       if (scan) {
         const { sections, open } = sectionsFor(scan.tokens, rows);
         sections?.forEach((sec, i) => { steps[i].logFrom = sec.from; steps[i].logTo = sec.to; });
         if (open && !finished) steps.push({ index: steps.length, name: open.label, state: running ? 'running' : 'failed', why: running ? null : DIED, seconds: null, exit: null, logFrom: open.from, logTo: null });
       }
-      const b = isFile(logPath) ? await birth(logPath) : null;
+      const b = pin && isFile(logPath) ? await birth(logPath) : null;
       const jobStart = b ?? clock; const secs = typeof j.seconds === 'number' && j.seconds >= 0 ? j.seconds : null;
       jobs.push({ key, name: j.job, state, startedAt: j.result === 'skipped' && b === null ? null : new Date(jobStart).toISOString(),
         endedAt: finished && secs !== null ? new Date(jobStart + secs * 1000).toISOString() : null, seconds: finished ? secs : null,
@@ -240,7 +256,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
       clock = jobStart + (secs ?? 0) * 1000;
     }
     // A job whose first step still runs is not in the report yet; its log file is (plan 1.2).
-    if (result === null) {
+    if (result === null && pin) {
       const known = new Set(jobs.map((j) => j.key));
       for (const e of lsdir(folder).filter((x) => x.isFile() && x.name.endsWith('.log')).map((x) => x.name).sort()) {
         const key = e.slice(0, -4); if (known.has(key) || !KEY_RE.test(key)) continue;
@@ -260,7 +276,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     const n = normaliseRecord(raw);
     if (!n.ok) return null;
     for (const j of n.record.jobs) Object.assign(j, extras.get(j.key));
-    return { record: n.record, folder, workflow, report, source: 'replay' };
+    return { record: n.record, folder, pin, workflow, report, source: 'replay' };
   }
   function replayStep(r, i, soft = false) {
     const exit = Number.isInteger(r?.exit) ? r.exit : null; const skipped = typeof r?.skipped === 'string' ? r.skipped : null;
@@ -319,13 +335,13 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     if (!n.ok) return null;
     const job = n.record.jobs[0]; Object.assign(job, { why: null, note: null });
     job.steps.forEach((x, i) => { x.startedAt = iso(steps[i].at); });
-    return { record: n.record, folder: dir(), source: 'nightly' };
+    return { record: n.record, folder: dir(), pin: pinFolder(dir(), realOrNull(dir()), true), source: 'nightly' };
   }
   const dir = () => tilde(cfg.nightlyDir);
 
   // ---- source: ci-run records (plan 3.4)
   function recordRuns(ctx) {
-    const runs = tilde(cfg.runsDir); const out = [];
+    const runs = tilde(cfg.runsDir); const out = []; const runsReal = realOrNull(runs);
     for (const name of lsdir(runs).filter((e) => e.isDirectory()).map((e) => e.name).sort().slice(-MAX_ENTRIES)) {
       const file = join(runs, name, 'run.json'); let st; try { st = lstatSync(file); } catch { continue; } // no run.json = not a run
       if (!st.isFile() || st.size > MAX_JSON) { ctx.skipped += 1; continue; }
@@ -338,7 +354,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         record.state = 'cancelled'; record.note = DIED;
         for (const j of record.jobs) if (LIVE.has(j.state) || j.state === 'pending') j.state = 'cancelled';
       }
-      out.push({ record, folder: join(runs, name), source: 'record' });
+      out.push({ record, folder: join(runs, name), pin: pinFolder(join(runs, name), runsReal), source: 'record' });
     }
     return out;
   }
@@ -381,6 +397,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
       r.ticketKey = r.starter.ticket ?? null;
       // The server user's home is not shown (no absolute path of this machine leaves the server).
       if (typeof r.cwd === 'string' && (r.cwd === home || r.cwd.startsWith(home + sep))) r.cwd = `~${r.cwd.slice(home.length)}`;
+      else if (typeof r.cwd === 'string' && r.cwd.startsWith('/')) r.cwd = basename(r.cwd) || null; // elsewhere: its last folder name only (A18)
       byId.set(r.id, e);
     }
     return { at: now(), byId, skipped: ctx.skipped };
@@ -395,6 +412,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
   const logPath = (entry, job) => (typeof job.log === 'string' && job.log && !/[/\\\0]/.test(job.log) && job.log !== '.' && job.log !== '..' ? join(entry.folder, job.log) : null);
   // Seconds of what still runs are worked out at answer time (plan 3.1), on a copy so the index stays as scanned.
   function live(entry) {
+    const e = entry;
     const t = now(); const r = structuredClone(entry.record);
     r.seconds = LIVE.has(r.state) ? Math.max(0, (t - Date.parse(r.startedAt)) / 1000)
       : r.endedAt ? Math.max(0, (Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 1000) : null;
@@ -407,25 +425,28 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         if (clock !== null) clock += (s.seconds ?? 0) * 1000;
       }
       const p = logPath(entry, j); j.logSize = null;
-      if (p) { try { const st = lstatSync(p); j.logSize = st.isFile() ? st.size : null; } catch { j.logSize = null; } }
+      if (p && e.pin) { try { const st = lstatSync(p); j.logSize = st.isFile() ? st.size : null; } catch { j.logSize = null; } }
     }
     return r;
   }
 
   // A job's log, opened for reading only after the section 7 checks: the path comes from the index, never from the
-  // request; its realpath must sit directly in its run folder's realpath; it must be a regular file. The opened fd is
-  // then checked to be that same file, so a folder or file swapped for a symlink between check and open is refused.
+  // request; the run folder must still be the very folder pinned at scan (same dev:ino and realpath, not a symlink,
+  // inside its root); the log must be a regular file (lstat, no symlink, no fifo) directly in it. lstat before and
+  // after the open and the fd's own fstat must agree, so a folder or file swapped between check and open is refused.
   function openChecked(entry, job) {
-    const p = logPath(entry, job); if (!p) return null;
+    const p = logPath(entry, job); const pin = entry.pin; if (!p || !pin) return null;
+    const same = (a, b) => a.dev === b.dev && a.ino === b.ino;
+    const folderNow = () => { const st = pin.isRoot ? statSync(entry.folder) : lstatSync(entry.folder); return st.isDirectory() && same(st, pin) && realpathSync(entry.folder) === pin.real; };
     let fd = null;
     try {
-      const folder = realpathSync(entry.folder); const real = realpathSync(p);
-      if (dirname(real) !== folder) return null;
-      if (entry.source === 'nightly' && !NIGHTLY_FILE.test(basename(real))) return null;
-      const st = lstatSync(real); if (!st.isFile()) return null;
-      fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-      const fst = fstatSync(fd);
-      if (fst.isFile() && fst.ino === st.ino && fst.dev === st.dev && realpathSync(p) === real && realpathSync(entry.folder) === folder) return { fd, size: fst.size };
+      if (!folderNow() || !inside(pin.real, pin.rootReal)) return null;
+      if (entry.source === 'nightly' && !NIGHTLY_FILE.test(basename(p))) return null;
+      const before = lstatSync(p); if (!before.isFile()) return null;
+      if (dirname(realpathSync(p)) !== pin.real) return null;
+      fd = openSync(p, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      const fst = fstatSync(fd); const after = lstatSync(p);
+      if (fst.isFile() && after.isFile() && same(fst, before) && same(after, before) && folderNow()) return { fd, size: fst.size };
       closeSync(fd); return null;
     } catch {
       if (fd !== null) try { closeSync(fd); } catch { /* closed already */ }
