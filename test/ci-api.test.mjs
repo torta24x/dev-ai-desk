@@ -1,0 +1,458 @@
+// Seam: the CI tab's HTTP API (T-0112, plan sections 4 and 7) on both listeners, over openCi and a temp copy
+// of test/fixtures/ci. DCI-T5 list and refusals, DCI-T6 run answer, ETag and gzip, DCI-T7 log tail, cleaning
+// and redaction, DCI-T8 download, traversal and ?user=, DCI-T9 assets, the opt-in helper and the read-only proof.
+// Written from the plan, not from src/ciapi.mjs. One mutation per id, to try once the API is green (result noted here):
+//   T5: parse the pid start time after the FIRST `)` (the `(a b) c)` record turns cancelled, red).
+//   T6: hash the running seconds into the list ETag (the "one second later" ETag check goes red).
+//   T7: redact the window only, without the read-back to the line start (`from` inside API_KEY leaks, red).
+//   T8: accept `?user=` when sec-fetch-site is same-site (the same-site row goes red).
+//   T9: build `ci` for any truthy enabled (the "true" string row goes red).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, lstatSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { request } from 'node:http';
+import { gunzipSync } from 'node:zlib';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openStore } from '../src/store.mjs';
+import { createDeskServer } from '../src/server.mjs';
+import { openPasscodes } from '../src/auth.mjs';
+
+const FIX = fileURLToPath(new URL('./fixtures/ci/', import.meta.url));
+const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
+const NOW = Date.parse('2026-12-09T00:00:00Z');
+const RA = 'roots/a/testing/reports/ci'; const RB = 'roots/b/testing/reports/ci';
+const SECRETS = 'gate-20261208-120000-50020'; // passed record whose log.txt holds one planted fake per redaction rule
+const LIVE = 'gate-20261208-110000-50001'; // running record (pid alive in the fake proc)
+const RED = 'replay-20261207-232458';
+
+function ciHome(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'dci-api-'));
+  cpSync(FIX, dir, { recursive: true });
+  const last = join(dir, 'replay-home/last.json');
+  writeFileSync(last, readFileSync(last, 'utf8').replaceAll('__FIXTURE_ROOT__', dir));
+  // nightly states read file mtimes against the clock: pin them 3 h before NOW, whatever day the suite runs
+  const old = new Date(NOW - 3 * 3600_000);
+  for (const n of readdirSync(join(dir, 'nightly'))) utimesSync(join(dir, 'nightly', n), old, old);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+const ciBlock = (dir, extra = {}) => ({ enabled: true, publicLogs: true, runsDir: join(dir, 'runs'), replayRoots: [join(dir, RA), join(dir, RB)],
+  replayHome: join(dir, 'replay-home'), nightlyDir: join(dir, 'nightly'), ...extra });
+async function makeCi(dir, { config = {}, clock = { now: NOW } } = {}) {
+  const { openCi } = await import('../src/ci.mjs'); // inside the test, so a missing module is one red per test
+  return openCi(ciBlock(dir, config), { home: dir, now: () => clock.now, procRoot: join(dir, 'proc'), tickets: () => [] });
+}
+// Exact bytes on the wire: the raw path (no client-side dot-segment folding) and exactly the headers given.
+const raw = (port, path, headers = {}, method = 'GET') => new Promise((ok, no) => {
+  const req = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
+    const parts = []; res.on('data', (c) => parts.push(c));
+    res.on('end', () => { const buf = Buffer.concat(parts); let body = null; try { body = JSON.parse(buf.toString('utf8')); } catch { /* text or gzip */ }
+      ok({ status: res.statusCode, headers: res.headers, buf, body, text: buf.toString('utf8') }); });
+  });
+  req.setTimeout(8000, () => req.destroy(new Error(`timeout on ${path}`))); req.on('error', no); req.end();
+});
+async function listen(t, server) {
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  return server.address().port;
+}
+// The local listener: x-desk-user trusted, Host/Origin checked.
+async function localDesk(t, dir, opts = {}) {
+  const ci = opts.ci === undefined ? await makeCi(dir, opts) : opts.ci;
+  const port = await listen(t, createDeskServer(openStore(':memory:', CONFIG), { ci, publicDir: opts.publicDir }));
+  const get = (path, headers = {}, user = 'manager') => raw(port, path, user ? { 'x-desk-user': user, ...headers } : headers);
+  return { port, get, ok: async (path) => { const r = await get(path); assert.equal(r.status, 200, `${path}: ${r.text.slice(0, 200)}`); return r.body ?? r.text; } };
+}
+// The public listener: session cookie only.
+async function publicDesk(t, dir, opts = {}) {
+  const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'dci-pass-')), 'passcodes.json'));
+  passcodes.set('owner', 'correct horse battery');
+  const ci = await makeCi(dir, opts);
+  const port = await listen(t, createDeskServer(openStore(':memory:', CONFIG), { publicMode: true, passcodes, ci }));
+  const login = await fetch(`http://127.0.0.1:${port}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: 'owner', passcode: 'correct horse battery' }) });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  return { port, get: (path, headers = {}) => raw(port, path, { cookie, ...headers }), anon: (path) => raw(port, path) };
+}
+const logUrl = (id, job, q = '') => `/api/ci/runs/${id}/log?job=${encodeURIComponent(job)}${q}`;
+const fileOf = (dir, id) => join(dir, 'runs', id, 'log.txt');
+
+// ---- DCI-T5 list, refusals --------------------------------------------------------------------------
+
+test('DCI-T5 the pid start time is read after the LAST `)` of /proc/<pid>/stat (comm "(a b) c)")', async (t) => {
+  const dir = ciHome(t);
+  const base = JSON.parse(readFileSync(join(dir, 'runs', LIVE, 'run.json'), 'utf8'));
+  for (const [id, pidStart] of [['gate-20261208-130000-31337', 987654321], ['gate-20261208-130100-31337', 987654320]]) {
+    mkdirSync(join(dir, 'runs', id));
+    writeFileSync(join(dir, 'runs', id, 'run.json'), JSON.stringify({ ...base, id, pid: 31337, pidStart }));
+    writeFileSync(join(dir, 'runs', id, 'log.txt'), 'x\n');
+  }
+  const l = await (await localDesk(t, dir)).ok('/api/ci/runs');
+  assert.equal(l.runs.find((r) => r.id === 'gate-20261208-130000-31337').state, 'running', 'same start time');
+  assert.equal(l.runs.find((r) => r.id === 'gate-20261208-130100-31337').state, 'cancelled', 'other start time');
+});
+
+test('DCI-T5 the list: running and queued first, then newest first; counts, load and threads', async (t) => {
+  const dir = ciHome(t);
+  const l = await (await localDesk(t, dir)).ok('/api/ci/runs?days=90');
+  const live = (r) => r.state === 'running' || r.state === 'queued';
+  const firstDone = l.runs.findIndex((r) => !live(r));
+  assert.ok(l.runs.slice(firstDone).every((r) => !live(r)), 'no running row after a finished one');
+  const done = l.runs.slice(firstDone).map((r) => Date.parse(r.startedAt));
+  assert.deepEqual(done, [...done].sort((a, b) => b - a), 'newest first');
+  assert.deepEqual(l.runs.filter((r) => r.state === 'running').map((r) => r.id).sort(), ['gate-20261208-110000-50001', 'nightly-20261209-0100', 'replay-20261208-091500']);
+  assert.equal(l.running, 3); assert.equal(l.queued, 0);
+  assert.equal(l.load.length, 3); assert.ok(l.load.every((n) => typeof n === 'number' && n >= 0));
+  assert.ok(Number.isInteger(l.threads) && l.threads > 0); assert.equal(l.loadLimit, 18);
+  assert.equal(typeof l.at, 'string');
+  assert.ok(l.runs.every((r) => !('jobs' in r) || r.jobs.every((j) => !j.steps)), 'a row carries no steps');
+});
+
+test('DCI-T5 filters: state, kind, q on name / branch / sha prefix / ticket (case-blind), days and limit', async (t) => {
+  const d = await localDesk(t, ciHome(t));
+  const ids = async (q) => (await d.ok(`/api/ci/runs?days=90&${q}`)).runs.map((r) => r.id);
+  const failed = (await d.ok('/api/ci/runs?days=90&state=failed')).runs;
+  assert.ok(failed.length >= 5 && failed.every((r) => r.state === 'failed'));
+  assert.ok((await d.ok('/api/ci/runs?days=90&kind=nightly')).runs.every((r) => r.kind === 'nightly'));
+  assert.deepEqual(await ids('q=066220CA'), [RED]);
+  assert.ok((await ids('q=FIX%2F2026-12-05')).includes(RED));
+  assert.ok((await ids('q=t-0112')).includes('prepush-20261208-091500-50100'));
+  assert.ok((await ids('q=PNPM%20PREFLIGHT')).includes('preflight-20261208-093000-50200'));
+  assert.equal((await ids('limit=2')).length, 2);
+  assert.ok(!(await ids('days=1')).includes('nightly-20261128-2350'));
+});
+
+test('DCI-T5 bad query values are 400 bad_query', async (t) => {
+  const d = await localDesk(t, ciHome(t));
+  for (const q of ['days=0', 'days=91', 'days=abc', 'limit=0', 'limit=501', 'limit=2.5', 'state=exploded', 'kind=deploy']) {
+    const r = await d.get(`/api/ci/runs?${q}`);
+    assert.deepEqual([r.status, r.body?.error], [400, 'bad_query'], q);
+  }
+  for (const q of ['days=90', 'days=1', 'limit=500', 'limit=1', 'state=cancelled', 'kind=prepush']) assert.equal((await d.get(`/api/ci/runs?${q}`)).status, 200, q);
+});
+
+test('DCI-T5 strangers, signed-out visitors, writes and boards without ci are all refused', async (t) => {
+  const dir = ciHome(t);
+  const d = await localDesk(t, dir);
+  const s = await d.get('/api/ci/runs', {}, 'stranger'); assert.deepEqual([s.status, s.body.error], [403, 'unknown_user']);
+  assert.equal((await d.get('/api/ci/runs', {}, '')).status, 403);
+  for (const [m, p] of [['POST', '/api/ci/runs'], ['DELETE', `/api/ci/runs/${RED}`], ['PUT', `/api/ci/runs/${RED}`], ['POST', `/api/ci/runs/${RED}/log?job=checks`]])
+    assert.equal((await raw(d.port, p, { 'x-desk-user': 'manager' }, m)).status, 404, `${m} ${p}`);
+  assert.equal((await d.get('/api/ci/runs/no-such-run')).status, 404);
+  const pub = await publicDesk(t, dir);
+  assert.equal((await pub.anon('/api/ci/runs')).status, 401);
+  assert.equal((await pub.anon(`/api/ci/runs/${SECRETS}/log?job=run`)).status, 401);
+  const off = await localDesk(t, dir, { ci: null });
+  for (const p of ['/api/ci/runs', '/api/ci', `/api/ci/runs/${RED}`, logUrl(SECRETS, 'run')]) assert.equal((await off.get(p)).status, 404, p);
+});
+
+// ---- DCI-T6 run answer, ETag, gzip --------------------------------------------------------------
+
+test('DCI-T6 the run answer: full record, stages, timings, jobs with key and logSize, no absolute path', async (t) => {
+  const dir = ciHome(t);
+  const rec = await (await localDesk(t, dir)).ok(`/api/ci/runs/${RED}`);
+  assert.equal(rec.id, RED); assert.equal(rec.schema, 1); assert.equal(rec.state, 'failed');
+  assert.ok(Array.isArray(rec.stages) && rec.stages.length === 6);
+  assert.equal(typeof rec.timings, 'object');
+  const checks = rec.jobs.find((j) => j.key === 'checks');
+  assert.equal(checks.logSize, statSync(join(dir, RA, RED, 'checks.log')).size);
+  assert.ok(!JSON.stringify(rec).includes(dir), 'no server path leaves the server');
+  assert.ok(!JSON.stringify(rec).includes('../../../../etc/passwd'));
+});
+
+test('DCI-T6 ETag: stable while nothing changes (running seconds aside), 304 on if-none-match, changes when a step lands', async (t) => {
+  const dir = ciHome(t); const clock = { now: NOW };
+  const d = await localDesk(t, dir, { clock });
+  const a = await d.get('/api/ci/runs');
+  assert.ok(a.headers.etag, 'list carries an ETag');
+  clock.now += 1000; // running rows tick, nothing on disk changed
+  const b = await d.get('/api/ci/runs');
+  assert.equal(b.headers.etag, a.headers.etag);
+  const nm = await d.get('/api/ci/runs', { 'if-none-match': a.headers.etag });
+  assert.equal(nm.status, 304); assert.equal(nm.buf.length, 0);
+  const r1 = await d.get('/api/ci/runs/replay-20261208-091500');
+  assert.equal((await d.get('/api/ci/runs/replay-20261208-091500', { 'if-none-match': r1.headers.etag })).status, 304);
+  // a step lands in the running replay
+  const file = join(dir, RA, 'replay-20261208-091500.json');
+  const o = JSON.parse(readFileSync(file, 'utf8')); const j = o.jobs.find((x) => x.job === 'test shard 1/4');
+  j.steps.push({ ...j.steps[9], index: 10, name: 'vitest (node:22-bookworm container)', exit: 0, seconds: 99 });
+  writeFileSync(file, JSON.stringify(o));
+  clock.now += 6000; // past the 5 s rescan
+  const r2 = await d.get('/api/ci/runs/replay-20261208-091500', { 'if-none-match': r1.headers.etag });
+  assert.equal(r2.status, 200); assert.notEqual(r2.headers.etag, r1.headers.etag);
+  assert.notEqual((await d.get('/api/ci/runs')).headers.etag, a.headers.etag);
+});
+
+test('DCI-T6 gzip when accepted and the answer is over 1 KB; plain otherwise', async (t) => {
+  const d = await localDesk(t, ciHome(t));
+  const z = await d.get(`/api/ci/runs/${RED}`, { 'accept-encoding': 'gzip' });
+  assert.equal(z.headers['content-encoding'], 'gzip');
+  assert.equal(JSON.parse(gunzipSync(z.buf).toString('utf8')).id, RED);
+  const p = await d.get(`/api/ci/runs/${RED}`);
+  assert.equal(p.headers['content-encoding'], undefined); assert.equal(p.body.id, RED);
+  const small = await d.get('/api/ci/runs?limit=1&q=no-such-run-anywhere', { 'accept-encoding': 'gzip' });
+  assert.equal(small.headers['content-encoding'], undefined, 'under 1 KB stays plain');
+});
+
+// ---- DCI-T7 log tail ----------------------------------------------------------------------------
+
+const HIDDEN = [/planted-fake-123/, /and more words after it/, /planted-bearer-token/, /rest of the line/, /planted-user/, /planted-pass/,
+  /plantedbearer0123456789abcdef/, /eyJhbGciOiJIUzI1NiJ9/, /eyJzdWIiOiJwbGFudGVkIn0/, /ghp_x{10}/, /sk-plantedplanted/, /AKIAPLANTEDFAKE00000/,
+  /plantedfakekeyline1/, /plantedfakekeyline2/];
+
+test('DCI-T7 a whole finished log: from, to, size, eof; ANSI and control bytes gone, tab and unicode kept', async (t) => {
+  const dir = ciHome(t);
+  const size = statSync(fileOf(dir, SECRETS)).size;
+  const r = await (await localDesk(t, dir)).ok(logUrl(SECRETS, 'run', '&from=0'));
+  assert.deepEqual([r.job, r.from, r.to, r.size, r.eof, r.truncatedHead], ['run', 0, size, size, true, false]);
+  assert.doesNotMatch(r.text, /\x1b|\x07/);
+  assert.match(r.text, /red ansi text and a bell and a tab\tkept/);
+  assert.match(r.text, /café — ✓ 日本語/);
+  assert.match(r.text, /the end/);
+});
+
+test('DCI-T7 each of the six redaction rules hides its planted value to the end of the line', async (t) => {
+  const r = await (await localDesk(t, ciHome(t))).ok(logUrl(SECRETS, 'run', '&from=0'));
+  for (const re of HIDDEN) assert.doesNotMatch(r.text, re);
+  assert.match(r.text, /\[hidden\]/);
+  assert.match(r.text, /API_KEY=/, 'the name stays, the value goes');
+  assert.match(r.text, /https:\/\/.*git\.example\.com\/org\/repo\.git/, 'scheme and host stay');
+  assert.match(r.text, /building with secrets/); assert.match(r.text, /== use/);
+});
+
+test('DCI-T7 windows cut at a line end, under the cap, and walk the file to eof', async (t) => {
+  const dir = ciHome(t); const buf = readFileSync(fileOf(dir, SECRETS));
+  const d = await localDesk(t, dir, { config: { tailBytes: 100 } });
+  let from = 0; let text = ''; let n = 0;
+  for (;;) {
+    const r = await d.ok(logUrl(SECRETS, 'run', `&from=${from}`));
+    assert.equal(r.from, from); assert.ok(r.to > from, 'to always moves'); assert.ok(r.to - from <= 100, 'cap');
+    if (r.to < buf.length) { assert.equal(buf[r.to - 1], 0x0a, `cut at a line end (${r.to})`); assert.equal(r.eof, false); }
+    text += r.text; from = r.to;
+    if (r.eof) break; assert.ok(++n < 50, 'walks to eof');
+  }
+  assert.match(text, /the end/);
+  for (const re of HIDDEN) assert.doesNotMatch(text, re);
+  const tail = await d.ok(logUrl(SECRETS, 'run', '&tail=1'));
+  assert.equal(tail.to, buf.length); assert.equal(tail.truncatedHead, true);
+  assert.ok(tail.from > 0 && buf.length - tail.from <= 100); assert.equal(buf[tail.from - 1], 0x0a, 'tail starts at a line start');
+  const past = await d.ok(logUrl(SECRETS, 'run', `&from=${buf.length + 50}`));
+  assert.equal(past.text, '');
+});
+
+test('DCI-T7 a running log that grows: the next poll from the last `to` returns only the new bytes', async (t) => {
+  const dir = ciHome(t); const file = fileOf(dir, LIVE);
+  const d = await localDesk(t, dir);
+  const a = await d.ok(logUrl(LIVE, 'run', '&from=0'));
+  assert.equal(a.eof, false, 'the job still runs');
+  appendFileSync(file, 'new line one\nnew line two\n');
+  const b = await d.ok(logUrl(LIVE, 'run', `&from=${a.to}`));
+  assert.equal(b.text, 'new line one\nnew line two\n'); assert.equal(b.to, statSync(file).size); assert.equal(b.eof, false);
+});
+
+test('DCI-T7 a window with no newline is served whole, never splitting a UTF-8 character, and `to` moves', async (t) => {
+  const dir = ciHome(t); const file = fileOf(dir, LIVE);
+  const start = statSync(file).size;
+  appendFileSync(file, 'a' + 'é'.repeat(200_000)); // 400001 bytes, no newline: written at run time, never stored
+  const d = await localDesk(t, dir);
+  const a = await d.ok(logUrl(LIVE, 'run', `&from=${start}`));
+  assert.ok(a.to > start && a.to - start <= 262144, `to ${a.to}`);
+  assert.equal((a.to - start) % 2, 1, 'cut on a character boundary');
+  assert.ok(a.text.length > 0); assert.ok(!a.text.includes('�'));
+  assert.equal(Buffer.byteLength(a.text), a.to - start);
+  const b = await d.ok(logUrl(LIVE, 'run', `&from=${a.to}`));
+  assert.ok(b.to > a.to); assert.ok(!b.text.includes('�'));
+});
+
+test('DCI-T7 `from` inside the API_KEY value returns no byte of the secret', async (t) => {
+  const dir = ciHome(t); const buf = readFileSync(fileOf(dir, SECRETS));
+  const at = buf.indexOf('planted-fake-123') + 4;
+  for (const tailBytes of [262144, 8]) {
+    const r = await (await localDesk(t, dir, { config: { tailBytes } })).ok(logUrl(SECRETS, 'run', `&from=${at}`));
+    assert.equal(r.from, at);
+    assert.doesNotMatch(r.text, /ted-fake|fake-123|-123|more words/, `tailBytes ${tailBytes}: ${JSON.stringify(r.text.slice(0, 60))}`);
+  }
+});
+
+test('DCI-T7 `from` inside the private key block returns no byte of the key (line start and mid-line)', async (t) => {
+  const dir = ciHome(t); const buf = readFileSync(fileOf(dir, SECRETS));
+  const d = await localDesk(t, dir);
+  for (const at of [buf.indexOf('plantedfakekeyline2'), buf.indexOf('plantedfakekeyline2') + 5, buf.indexOf('b3BlbnNzaC1rZXkt')]) {
+    const r = await d.ok(logUrl(SECRETS, 'run', `&from=${at}`));
+    assert.doesNotMatch(r.text, /plantedfakekeyline|edfakekeyline|b3BlbnNzaC1rZXkt/, `from ${at}: ${JSON.stringify(r.text.slice(0, 60))}`);
+    assert.match(r.text, /the end/, 'lines after the END line are back');
+  }
+});
+
+test('DCI-T7 publicLogs: true serves log text on the public listener; false = 403 local_only there, local still 200', async (t) => {
+  const dir = ciHome(t);
+  const on = await publicDesk(t, dir);
+  assert.equal((await on.get(logUrl(SECRETS, 'run', '&from=0'))).status, 200);
+  assert.notEqual((await on.get(`/api/ci/runs/${SECRETS}`)).body.logs, false);
+  const off = await publicDesk(t, dir, { config: { publicLogs: false } });
+  const refused = await off.get(logUrl(SECRETS, 'run', '&from=0'));
+  assert.deepEqual([refused.status, refused.body.error], [403, 'local_only']);
+  assert.ok(!refused.text.includes('the end'));
+  const runAnswer = await off.get(`/api/ci/runs/${SECRETS}`);
+  assert.deepEqual([runAnswer.status, runAnswer.body.logs], [200, false]);
+  const listAnswer = await off.get('/api/ci/runs');
+  assert.deepEqual([listAnswer.status, listAnswer.body.logs], [200, false]);
+  const local = await localDesk(t, dir, { config: { publicLogs: false } });
+  assert.equal((await local.get(logUrl(SECRETS, 'run', '&from=0'))).status, 200);
+  assert.equal((await local.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).status, 200);
+});
+
+// ---- DCI-T8 download, traversal, ?user= ---------------------------------------------------------
+
+test('DCI-T8 one job\'s log downloads whole, cleaned and redacted, as an attachment that never renders', async (t) => {
+  const dir = ciHome(t); const d = await localDesk(t, dir);
+  const r = await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-type'], 'text/plain; charset=utf-8');
+  assert.equal(r.headers['content-disposition'], `attachment; filename="${SECRETS}-run.log"`);
+  assert.equal(r.headers['x-content-type-options'], 'nosniff');
+  assert.equal(r.headers['cache-control'], 'no-store');
+  for (const re of HIDDEN) assert.doesNotMatch(r.text, re);
+  assert.doesNotMatch(r.text, /\x1b/);
+  assert.equal(r.text, (await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text, 'same text as the view');
+});
+
+test('DCI-T8 without job: every job log of the run in order, each under its ===== name ===== line', async (t) => {
+  const dir = ciHome(t);
+  const r = await (await localDesk(t, dir)).get(`/api/ci/runs/${RED}/log/download`);
+  assert.equal(r.status, 200);
+  const order = ['checks', 'test shard 1/4', 'test shard 2/4', 'test shard 3/4', 'test shard 4/4', 'test', 'image',
+    'e2e shard 1/4', 'e2e shard 2/4', 'e2e shard 3/4', 'e2e shard 4/4', 'e2e', 'e2e-cad-dispatch'];
+  const at = order.map((n) => r.text.indexOf(`===== ${n} =====`));
+  assert.ok(at.every((i) => i >= 0), JSON.stringify(at));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  assert.ok(r.text.indexOf('══ job checks') > at[0] && r.text.indexOf('══ job checks') < at[1]);
+  assert.match(r.text, /AssertionError: expected/);
+});
+
+test('DCI-T8 a download over downloadMaxBytes is 413 too_big', async (t) => {
+  const r = await (await localDesk(t, ciHome(t), { config: { downloadMaxBytes: 100 } })).get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+  assert.deepEqual([r.status, r.body?.error], [413, 'too_big']);
+});
+
+test('DCI-T8 traversal: no request text ever reaches a file outside its run folder', { timeout: 30_000 }, async (t) => {
+  const dir = ciHome(t);
+  const outside = join(dir, 'outside-secret.txt'); writeFileSync(outside, 'OUTSIDE-SECRET\n');
+  // a log that is a symlink (record and replay), a fifo, and a run.json whose log climbs out
+  rmSync(fileOf(dir, 'gate-20261208-120500-50021')); symlinkSync(outside, fileOf(dir, 'gate-20261208-120500-50021'));
+  const img = join(dir, RA, 'replay-20261206-101500/image.log'); rmSync(img); symlinkSync(outside, img);
+  rmSync(fileOf(dir, 'gate-20261208-110500-50002')); execFileSync('mkfifo', [fileOf(dir, 'gate-20261208-110500-50002')]);
+  const climb = join(dir, 'runs/gate-20261208-140000-50777'); mkdirSync(climb);
+  const rec = JSON.parse(readFileSync(join(dir, 'runs', SECRETS, 'run.json'), 'utf8'));
+  writeFileSync(join(climb, 'run.json'), JSON.stringify({ ...rec, id: 'gate-20261208-140000-50777', jobs: rec.jobs.map((j) => ({ ...j, log: '../x' })) }));
+  writeFileSync(join(dir, 'runs/x'), 'OUTSIDE-SECRET\n');
+  const d = await localDesk(t, dir);
+  const paths = [
+    '/api/ci/runs/..%2f..%2fetc%2fpasswd/log?job=run', '/api/ci/runs/%2e%2e%2f%2e%2e%2fetc/log?job=run', '/api/ci/runs/../../etc/passwd',
+    `/api/ci/runs/${SECRETS}/log?job=..%2frun.json`, `/api/ci/runs/${SECRETS}/log?job=%2fetc%2fpasswd`, `/api/ci/runs/${SECRETS}/log?job=run%00`,
+    `/api/ci/runs/${SECRETS}/log?job=log.txt`, `/api/ci/runs/${SECRETS}/log?job=checks`, `/api/ci/runs/${SECRETS}/log`,
+    `/api/ci/runs/${SECRETS}/log/download?job=..%2f..%2foutside-secret.txt`, `/api/ci/runs/${SECRETS}%2f..%2f..%2foutside-secret.txt/log?job=run`,
+    `/api/ci/runs/${encodeURIComponent(join(dir, 'runs', SECRETS))}/log?job=run`, '/api/ci/runs/invalid-log-dotdot/log?job=run',
+    '/api/ci/runs/gate-20261208-140000-50777/log?job=run', '/api/ci/runs/gate-20261208-140000-50777/log/download',
+    '/api/ci/runs/gate-20261208-120500-50021/log?job=run', '/api/ci/runs/gate-20261208-120500-50021/log/download?job=run',
+    '/api/ci/runs/replay-20261206-101500/log?job=image', '/api/ci/runs/gate-20261208-110500-50002/log?job=run',
+    '/api/ci/runs/gate-20261208-110500-50002/log/download?job=run'];
+  for (const p of paths) {
+    const r = await d.get(p);
+    assert.ok(r.status === 404 || r.status === 400, `${p} -> ${r.status}`);
+    assert.ok(!r.text.includes('OUTSIDE-SECRET') && !r.text.includes('root:x:'), p);
+  }
+  // the replay report's own `log` field (../../../../etc/passwd) is never used: the path comes from the job name
+  const own = await d.ok(logUrl('replay-20261207-232458-2', 'checks', '&from=0'));
+  assert.match(own.text, /══ job checks/); assert.doesNotMatch(own.text, /root:/);
+  // the folder that climbs out is not a run at all
+  assert.ok(!(await d.ok('/api/ci/runs?days=90')).runs.some((r) => r.id === 'gate-20261208-140000-50777'));
+});
+
+test('DCI-T8 ?user= names the caller on the local download only, and only for same-origin, none or no sec-fetch-site', async (t) => {
+  const dir = ciHome(t); const d = await localDesk(t, dir);
+  const dl = `/api/ci/runs/${SECRETS}/log/download?job=run&user=owner`;
+  assert.equal((await d.get(dl, {}, '')).status, 200, 'no sec-fetch-site');
+  assert.equal((await d.get(dl, { 'sec-fetch-site': 'same-origin' }, '')).status, 200);
+  assert.equal((await d.get(dl, { 'sec-fetch-site': 'none' }, '')).status, 200);
+  for (const site of ['same-site', 'cross-site']) {
+    const r = await d.get(dl, { 'sec-fetch-site': site }, '');
+    assert.deepEqual([r.status, r.body?.error], [403, 'bad_host'], site); assert.ok(!r.text.includes('the end'));
+  }
+  const stranger = await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run&user=stranger`, {}, '');
+  assert.deepEqual([stranger.status, stranger.body?.error], [403, 'unknown_user']);
+  const foreign = await d.get(dl, { host: 'evil.example' }, '');
+  assert.deepEqual([foreign.status, foreign.body?.error], [403, 'bad_host']);
+  for (const p of ['/api/ci/runs?user=owner', `/api/ci/runs/${SECRETS}?user=owner`, `${logUrl(SECRETS, 'run', '&from=0')}&user=owner`])
+    assert.equal((await d.get(p, {}, '')).status, 403, `?user= is for the download route only: ${p}`);
+  const pub = await publicDesk(t, dir);
+  for (const p of [dl, '/api/ci/runs?user=owner', `/api/ci/runs/${SECRETS}?user=owner`]) {
+    const r = await pub.get(p);
+    assert.deepEqual([r.status, r.body?.error], [400, 'bad_query'], p);
+  }
+});
+
+test('DCI-T8 publicLogs false: the public download is 403 local_only, the local one 200', async (t) => {
+  const dir = ciHome(t);
+  const off = await publicDesk(t, dir, { config: { publicLogs: false } });
+  const r = await off.get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+  assert.deepEqual([r.status, r.body?.error], [403, 'local_only']);
+  assert.equal((await off.get(`/api/ci/runs/${RED}/log/download`)).status, 403);
+  const local = await localDesk(t, dir, { config: { publicLogs: false } });
+  assert.equal((await local.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).status, 200);
+});
+
+// ---- DCI-T9 assets, opt-in, read-only -----------------------------------------------------------
+
+test('DCI-T9 the four CI assets are served from publicDir by name; nothing else new is', async (t) => {
+  const pub = mkdtempSync(join(tmpdir(), 'dci-pub-')); t.after(() => rmSync(pub, { recursive: true, force: true }));
+  const stubs = { 'ci.js': 'stub ci', 'ci.css': 'stub css', 'ci-log.js': 'stub ci-log', 'tabs.js': 'stub tabs', 'ci-secret.js': 'never', 'ci.txt': 'never' };
+  for (const [n, s] of Object.entries(stubs)) writeFileSync(join(pub, n), s);
+  writeFileSync(join(pub, 'index.html'), '<!doctype html>');
+  const d = await localDesk(t, ciHome(t), { publicDir: pub });
+  for (const [path, type, body] of [['/ci.js', 'text/javascript', 'stub ci'], ['/ci.css', 'text/css', 'stub css'], ['/ci-log.js', 'text/javascript', 'stub ci-log'], ['/tabs.js', 'text/javascript', 'stub tabs']]) {
+    const r = await d.get(path, {}, '');
+    assert.deepEqual([r.status, r.headers['content-type'], r.text], [200, `${type}; charset=utf-8`, body], path);
+  }
+  for (const path of ['/ci-secret.js', '/ci.txt', '/ci-schema.mjs', '/../src/ci.mjs', '/ci.js/../ci-secret.js']) assert.equal((await d.get(path, {}, '')).status, 404, path);
+});
+
+test('DCI-T9 the start block builds ci only for config.ci.enabled === true', async () => {
+  const { ciEnabled } = await import('../src/server.mjs');
+  assert.equal(typeof ciEnabled, 'function', 'src/server.mjs exports ciEnabled(config)');
+  assert.equal(ciEnabled({ ci: { enabled: true } }), true);
+  for (const c of [{}, { ci: null }, { ci: {} }, { ci: { enabled: false } }, { ci: { enabled: 'true' } }, { ci: { enabled: 1 } }, { ci: true }])
+    assert.equal(ciEnabled(c), false, JSON.stringify(c));
+});
+
+const treeHash = (root) => {
+  const h = createHash('sha256');
+  const walk = (rel) => {
+    for (const name of readdirSync(join(root, rel)).sort()) {
+      const p = join(rel, name); const s = lstatSync(join(root, p));
+      h.update(`${p}\0${s.mode}\0${s.size}\0${s.mtimeMs}\0`);
+      if (s.isDirectory()) walk(p); else if (s.isFile()) h.update(readFileSync(join(root, p)));
+    }
+  };
+  walk(''); return h.digest('hex');
+};
+
+test('DCI-T9 read-only: the whole CI home is byte-equal after every route was called', { timeout: 60_000 }, async (t) => {
+  const dir = ciHome(t);
+  const before = treeHash(dir);
+  const d = await localDesk(t, dir);
+  const l = await d.ok('/api/ci/runs?days=90');
+  for (const q of ['', '?state=failed', '?kind=nightly', '?q=dev', '?limit=1']) await d.get(`/api/ci/runs${q}`);
+  for (const r of l.runs) {
+    const rec = await d.ok(`/api/ci/runs/${r.id}`);
+    for (const j of rec.jobs) {
+      await d.get(logUrl(r.id, j.key, '&from=0')); await d.get(logUrl(r.id, j.key, '&tail=1'));
+      await d.get(`/api/ci/runs/${r.id}/log/download?job=${encodeURIComponent(j.key)}`);
+    }
+    await d.get(`/api/ci/runs/${r.id}/log/download`);
+  }
+  assert.equal(treeHash(dir), before);
+});
