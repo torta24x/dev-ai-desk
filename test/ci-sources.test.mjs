@@ -273,8 +273,8 @@ test('DCI-T3 nightly "holds the lock — exiting" is skipped: cancelled, one ski
 test('DCI-T3 nightly waiting: queued only inside 6 minutes, then running inside 15, then cancelled', async (t) => {
   const dir = ciHome(t);
   rmSync(join(dir, 'proc/422093'), { recursive: true }); // no running replay shares its sha
-  const file = join(dir, 'nightly/dev-nightly-20261209-0100.log');
-  const at = async (ms) => { ago(file, ms); return row(await (await ciDesk(t, dir)).list(), 'nightly-20261209-0100').state; };
+  const file = join(dir, 'nightly/dev-nightly-20261208-0830.log');
+  const at = async (ms) => { ago(file, ms); return row(await (await ciDesk(t, dir)).list(), 'nightly-20261208-0830').state; };
   assert.equal(await at(2 * 60_000), 'queued');
   assert.equal(await at(10 * 60_000), 'running');
   assert.equal(await at(20 * 60_000), 'cancelled');
@@ -282,8 +282,8 @@ test('DCI-T3 nightly waiting: queued only inside 6 minutes, then running inside 
 
 test('DCI-T3 nightly with no done line is running while a running replay has its sha, else by mtime', async (t) => {
   const dir = ciHome(t);
-  ago(join(dir, 'nightly/dev-nightly-20261209-0100.log'), 3 * 3600_000);
-  assert.equal(row(await (await ciDesk(t, dir)).list(), 'nightly-20261209-0100').state, 'running', 'replay 6f5fa18e is running');
+  ago(join(dir, 'nightly/dev-nightly-20261208-0830.log'), 3 * 3600_000);
+  assert.equal(row(await (await ciDesk(t, dir)).list(), 'nightly-20261208-0830').state, 'running', 'replay 6f5fa18e is running');
   const f2 = join(dir, 'nightly/dev-nightly-20261202-0100.log');
   ago(f2, 5 * 60_000);
   assert.equal(row(await (await ciDesk(t, dir)).list(), 'nightly-20261202-0100').state, 'running');
@@ -297,7 +297,7 @@ test('DCI-T3 only dev-nightly-<date>-<time>.log files are runs; days keeps old o
   const all = await d.list();
   const nightly = all.runs.filter((r) => r.kind === 'nightly').map((r) => r.id).sort();
   assert.deepEqual(nightly, ['nightly-20261104-0100', 'nightly-20261128-2350', 'nightly-20261129-0100', 'nightly-20261201-0100',
-    'nightly-20261202-0100', 'nightly-20261203-0100', 'nightly-20261208-0100', 'nightly-20261209-0100']);
+    'nightly-20261202-0100', 'nightly-20261203-0100', 'nightly-20261208-0100', 'nightly-20261208-0830']);
   assert.equal(row(all, 'nightly-20261104-0100').state, 'passed');
   const def = await d.list('');
   assert.ok(!def.runs.some((r) => r.id === 'nightly-20261104-0100'), '14 days by default');

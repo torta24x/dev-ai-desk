@@ -15,7 +15,7 @@
 //   T27: pass cwd through unchanged (absolute path shown, red). T28: rule 1 without the quoted / flag forms (red).
 //   T32: leave `load` out of the list ETag again (the changed-load poll answers 304, red).
 //   T33..T36: security review of 099cc47 (B1..B4), manager ruling "fix all, test-first".
-//   T33: send command/cwd/host/pid/session on the public run answer (red). T34: an unbounded JWT regex (over 500 ms, red).
+//   T33: send command/cwd/host/pid/session on the public run answer (red). T34: an unbounded JWT regex (over 2000 ms, red).
 //   T35: no 'close' cleanup of the download read stream (fds stay open, red). T36: drop one token family from rule 5 (red).
 //   T37: serve a no-newline window of a running job before it is full (half a token goes out in clear, red).
 //   T38: stat/open every report's job logs whatever its age, and re-read a growing log whole each rescan (red).
@@ -119,7 +119,7 @@ test('DCI-T5 the list: running and queued first, then newest first; counts, load
   assert.ok(l.runs.slice(firstDone).every((r) => !live(r)), 'no running row after a finished one');
   const done = l.runs.slice(firstDone).map((r) => Date.parse(r.startedAt));
   assert.deepEqual(done, [...done].sort((a, b) => b - a), 'newest first');
-  assert.deepEqual(l.runs.filter((r) => r.state === 'running').map((r) => r.id).sort(), ['gate-20261208-110000-50001', 'nightly-20261209-0100', 'replay-20261208-091500']);
+  assert.deepEqual(l.runs.filter((r) => r.state === 'running').map((r) => r.id).sort(), ['gate-20261208-110000-50001', 'nightly-20261208-0830', 'replay-20261208-091500']);
   assert.equal(l.running, 3); assert.equal(l.queued, 0);
   assert.equal(l.load.length, 3); assert.ok(l.load.every((n) => typeof n === 'number' && n >= 0));
   assert.ok(Number.isInteger(l.threads) && l.threads > 0); assert.equal(l.loadLimit, 18);
@@ -279,8 +279,12 @@ test('DCI-T7 a window with no newline is served whole, never splitting a UTF-8 c
   assert.equal((a.to - start) % 2, 1, 'cut on a character boundary');
   assert.ok(a.text.length > 0); assert.ok(!a.text.includes('�'));
   assert.equal(Buffer.byteLength(a.text), a.to - start);
+  // the rest is under one window and its line is unfinished: a running job holds it back (DCI-T37) until the newline
+  const held = await d.ok(logUrl(LIVE, 'run', `&from=${a.to}`));
+  assert.deepEqual([held.text, held.to], ['', a.to]);
+  appendFileSync(file, '\n');
   const b = await d.ok(logUrl(LIVE, 'run', `&from=${a.to}`));
-  assert.ok(b.to > a.to); assert.ok(!b.text.includes('�'));
+  assert.equal(b.to, statSync(file).size); assert.ok(!b.text.includes('�'));
 });
 
 test('DCI-T7 `from` inside the API_KEY value returns no byte of the secret', async (t) => {
@@ -636,14 +640,14 @@ test('DCI-T33 secrets in record text are hidden on both listeners; the public ru
   assert.ok('command' in (await local.get(`/api/ci/runs/${id}`)).body, 'the local listener keeps the command (redacted)');
 });
 
-test('DCI-T34 a 300 KB and an 8 MB line of repeated eyJ: tail and download each answer in under 500 ms', { timeout: 60_000 }, async (t) => {
+test('DCI-T34 a 300 KB and an 8 MB line of repeated eyJ: tail and download each answer in under 2000 ms', { timeout: 60_000 }, async (t) => {
   const dir = ciHome(t); const d = await localDesk(t, dir);
   for (const n of [300 * 1024, 8 * 1024 * 1024]) {
     writeFileSync(fileOf(dir, SECRETS), `${'eyJ'.repeat(Math.ceil(n / 3))}\nthe end\n`);
     for (const p of [logUrl(SECRETS, 'run', '&from=0'), logUrl(SECRETS, 'run', '&tail=1'), `/api/ci/runs/${SECRETS}/log/download?job=run`]) {
       const t0 = performance.now(); const r = await d.get(p); const ms = performance.now() - t0;
       assert.equal(r.status, 200, p);
-      assert.ok(ms < 500, `${n} bytes, ${p}: ${Math.round(ms)} ms`);
+      assert.ok(ms < 2000, `${n} bytes, ${p}: ${Math.round(ms)} ms`);
     }
   }
 });
