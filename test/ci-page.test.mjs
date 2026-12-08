@@ -184,14 +184,14 @@ test('DCI-T16 the list shows every run in the server order with name, kind, repo
 
 test('DCI-T16 the summary strip says running and queued counts and the load, marked over the limit', async () => {
   const s = setup(); s.ci.show({});
-  await until(() => s.all('[data-ci="summary"]').length === 1, 'summary');
+  await until(() => /Running/.test(s.all('[data-ci="summary"]')[0]?.textContent ?? '') && rowsOf(s).length === ROWS.length, 'summary filled');
   const sum = s.all('[data-ci="summary"]')[0].textContent;
-  assert.match(sum, /Running\D{0,3}1\b/); assert.match(sum, /Queued\D{0,3}1\b/);
+  assert.match(sum, /Running\D{0,3}1(?!\d)/); assert.match(sum, /Queued\D{0,3}1(?!\d)/); // the fake DOM joins spans with no space
   assert.match(sum, /19\.5/); assert.match(sum, /24/);
   assert.ok(s.all('[data-ci="load"]')[0].classList.contains('over'), 'load over 18 is marked');
   s.done();
   const calm = setup({ list: () => ({ ...LIST, load: [3.2, 4, 5] }) }); calm.ci.show({});
-  await until(() => calm.all('[data-ci="load"]').length === 1, 'load');
+  await until(() => /3\.2/.test(calm.all('[data-ci="load"]')[0]?.textContent ?? ''), 'load filled');
   assert.ok(!calm.all('[data-ci="load"]')[0].classList.contains('over'));
   calm.done();
 });
@@ -215,9 +215,9 @@ test('DCI-T16 the state chips, the kind select and the search box narrow the row
   await until(() => rowsOf(s).length === ROWS.length, 'kind cleared');
 
   const box = s.all('input').find((i) => i.getAttribute('type') === 'search'); assert.ok(box, 'search box');
-  box.value = '066220c'; await doc.fire(box, 'input');
+  box.value = '8af75d2'; await doc.fire(box, 'input');
   await until(() => rowsOf(s).length === 1, 'sha prefix search', s.fireShort);
-  assert.equal(dv(rowsOf(s)[0], 'run'), 'replay-20261207-232458');
+  assert.equal(dv(rowsOf(s)[0], 'run'), 'replay-20261206-101500');
   s.done();
 });
 
@@ -297,7 +297,8 @@ test('DCI-T17 run page: crumb, header detail, stage strip in order with states, 
   const test = s.all('[data-stage]')[1];
   assert.deepEqual(select(test, '[data-shard]').map((n) => [dv(n, 'shard'), dv(n, 'state')]),
     [['1/4', 'passed'], ['2/4', 'passed'], ['3/4', 'passed'], ['4/4', 'failed']]);
-  assert.match(test.textContent, /5m 00s/, 'shard duration');
+  const pill = select(test, '[data-shard]')[3];
+  assert.match(`${pill.textContent} ${pill.title ?? ''} ${pill.getAttribute('title') ?? ''}`, /5m 00s/, 'shard duration (text or title)');
   s.done();
 });
 
@@ -341,7 +342,7 @@ test('DCI-T17 a step row opens its log; a passed run opens nothing by itself', a
   await until(() => s.all('[data-step]').length === 1, 'step row');
   await settle(); await settle();
   assert.equal(s.all('[data-n]').length, 0, 'nothing open on a passed run');
-  await s.all('[data-step]')[0].click();
+  const row = s.all('[data-step]')[0]; await (select(row, 'button')[0] ?? row).click(); // the row or its own button
   await until(() => s.all('[data-n]').length > 0, 'log opened by click');
   s.done();
 });

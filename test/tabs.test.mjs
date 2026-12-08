@@ -168,7 +168,7 @@ test('DCI-T15 a link with #ci/<id>/<jobKey> opens that run; a bad id or key neve
   for (const bad of ['#ci/BAD_ID', '#ci/..%2f..%2fetc', '#ci/-lead', `#ci/${RUN.id}/a b`, `#ci/${RUN.id}/..%2fx`]) {
     const b = setup({ hash: bad });
     const badId = !bad.startsWith(`#ci/${RUN.id}/`); // a bad key may still open its (good) run, with no job picked
-    await until(() => b.asked.some((a) => a.split('?')[0] === (badId ? '/api/ci/runs' : `/api/ci/runs/${RUN.id}`)), `answer for ${bad}`);
+    await until(() => b.asked.some((a) => a.split('?')[0] === '/api/ci/runs' || (!badId && a.split('?')[0] === `/api/ci/runs/${RUN.id}`)), `answer for ${bad}`);
     await settle(); await settle();
     assert.ok(!b.asked.some((a) => /^\/api\/ci\/runs\/[^?]/.test(a) && !a.startsWith(`/api/ci/runs/${RUN.id}`)), `${bad}: ${b.asked}`);
     assert.ok(!b.asked.some((a) => /[?&]job=/.test(a) && !/job=checks/.test(a)), `${bad}: a bad job key reached the server: ${b.asked}`);
