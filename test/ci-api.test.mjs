@@ -17,6 +17,9 @@
 //   T33..T36: security review of 099cc47 (B1..B4), manager ruling "fix all, test-first".
 //   T33: send command/cwd/host/pid/session on the public run answer (red). T34: an unbounded JWT regex (over 500 ms, red).
 //   T35: no 'close' cleanup of the download read stream (fds stay open, red). T36: drop one token family from rule 5 (red).
+//   T37: serve a no-newline window of a running job before it is full (half a token goes out in clear, red).
+//   T38: stat/open every report's job logs whatever its age, and re-read a growing log whole each rescan (red).
+//   T39: leave `days` out of the list answer (red).
 //   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,6 +28,8 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { request, get as httpGet } from 'node:http';
 import { gunzipSync } from 'node:zlib';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -678,3 +683,103 @@ test('DCI-T36 more token families and URL forms are hidden in tail and download'
   assert.match(dl.text, /cache\.example\.com/); assert.match(dl.text, /git\.example\.com\/org\/repo\.git/); assert.match(dl.text, /the end/);
 });
 
+// ---- DCI-T37..T39 code review findings (live tail window, scan scope) and the list's days ------
+
+test('DCI-T37 live tail: a running job\'s unfinished line is held back until its newline, so half a token never goes out', async (t) => {
+  const dir = ciHome(t); const file = fileOf(dir, LIVE);
+  writeFileSync(file, 'step one ok\n');
+  const d = await localDesk(t, dir);
+  let at = (await d.ok(logUrl(LIVE, 'run', '&from=0'))).to;
+  assert.equal(at, Buffer.byteLength('step one ok\n'));
+  const cases = [['push with ghp_ABCDEFGHIJ', 'KLMNOPQRSTUVWXYZ0123 done', /ghp_|ABCDEFGHIJ/],
+    ['token eyJhbGciOiJIUzI1NiJ9', '.eyJzdWIiOiJ4In0.c2lnbmF0dXJl used', /eyJ|hbGciOiJIUzI1NiJ9/],
+    ['key sk-abcdefghij', 'klmnopqrstuvwxyz done', /sk-|abcdefghij/],
+    ['auth Bearer abcdefgh', 'ijklmnopqrstu done', /abcdefgh/]];
+  for (const [half, rest, seen] of cases) {
+    appendFileSync(file, half);
+    for (let i = 0; i < 2; i++) {
+      const r = await d.ok(logUrl(LIVE, 'run', `&from=${at}`));
+      assert.deepEqual([r.text, r.to], ['', at], `${half}: an unfinished line of a running job is not served yet`);
+    }
+    appendFileSync(file, `${rest}\n`);
+    const r = await d.ok(logUrl(LIVE, 'run', `&from=${at}`));
+    assert.doesNotMatch(r.text, seen, r.text); assert.match(r.text, /\[hidden\]/, half);
+    assert.equal(r.to, statSync(file).size); at = r.to;
+  }
+});
+
+test('DCI-T37 (N1) a running job\'s cut multi-byte character is never served as a replacement char; a finished job\'s last line with no newline is', async (t) => {
+  const dir = ciHome(t); const file = fileOf(dir, LIVE);
+  writeFileSync(file, Buffer.concat([Buffer.from('x\n'), Buffer.from('日').subarray(0, 2)]));
+  const d = await localDesk(t, dir);
+  const r = await d.ok(logUrl(LIVE, 'run', '&from=2'));
+  assert.ok(!r.text.includes('�')); assert.deepEqual([r.text, r.to], ['', 2]);
+  writeFileSync(fileOf(dir, SECRETS), 'a\nlast line with no newline');
+  const done = await d.ok(logUrl(SECRETS, 'run', '&from=2'));
+  assert.deepEqual([done.text, done.eof], ['last line with no newline', true]);
+});
+
+// Every path the collector touches through node:fs (and statFile), and the bytes it reads per path.
+function spyFs(t) {
+  const touched = []; const bytes = new Map(); const fdPath = new Map();
+  const orig = { openSync: fs.openSync, readSync: fs.readSync, readFileSync: fs.readFileSync, statSync: fs.statSync, lstatSync: fs.lstatSync };
+  const add = (p, n) => bytes.set(String(p), (bytes.get(String(p)) ?? 0) + n);
+  fs.openSync = function (p, ...a) { const fd = orig.openSync.call(this, p, ...a); touched.push(String(p)); fdPath.set(fd, String(p)); return fd; };
+  fs.readSync = function (fd, ...a) { const n = orig.readSync.call(this, fd, ...a); if (fdPath.has(fd)) add(fdPath.get(fd), n); return n; };
+  fs.readFileSync = function (p, ...a) { const v = orig.readFileSync.call(this, p, ...a); touched.push(String(p)); add(p, v.length); return v; };
+  fs.statSync = function (p, ...a) { touched.push(String(p)); return orig.statSync.call(this, p, ...a); };
+  fs.lstatSync = function (p, ...a) { touched.push(String(p)); return orig.lstatSync.call(this, p, ...a); };
+  syncBuiltinESMExports();
+  const restore = () => { Object.assign(fs, orig); syncBuiltinESMExports(); };
+  t.after(restore);
+  return { touched, bytes, restore };
+}
+
+test('DCI-T38 a replay report older than `days` never has its job logs opened or statted', async (t) => {
+  const dir = ciHome(t);
+  const old = '20261101-120000';
+  {
+    const o = JSON.parse(readFileSync(join(dir, RA, `${RED}.json`), 'utf8'));
+    Object.assign(o, { stamp: old, startedAt: '2026-11-01T06:30:00.000Z', endedAt: '2026-11-01T10:30:00.000Z' });
+    writeFileSync(join(dir, RA, `replay-${old}.json`), JSON.stringify(o));
+    cpSync(join(dir, RA, RED), join(dir, RA, `replay-${old}`), { recursive: true });
+  }
+  const spy = spyFs(t); const statted = [];
+  const { openCi } = await import('../src/ci.mjs');
+  const ci = openCi(ciBlock(dir), { home: dir, now: () => NOW, procRoot: join(dir, 'proc'), tickets: () => [], statFile: (p) => { statted.push(String(p)); return statSync(p); } });
+  const port = await listen(t, createDeskServer(openStore(':memory:', CONFIG), { ci }));
+  const l = await raw(port, '/api/ci/runs', { 'x-desk-user': 'manager' });
+  spy.restore();
+  assert.equal(l.status, 200);
+  assert.ok(!l.body.runs.some((r) => r.id === `replay-${old}`), 'outside 14 days');
+  const opened = [...spy.touched, ...statted].filter((p) => p.includes(`replay-${old}/`));
+  assert.deepEqual(opened, [], 'no job log of an out-of-window run is touched');
+});
+
+test('DCI-T38 a growing running log is scanned on from where the last scan stopped, not re-read whole', async (t) => {
+  const dir = ciHome(t); const clock = { now: NOW };
+  const file = join(dir, RA, 'replay-20261208-091500/test-shard-1-4.log');
+  appendFileSync(file, `${' ✓ a vitest line that keeps the open step busy\n'.repeat(40_000)}`); // ~2 MB inside the open vitest step
+  const { openCi } = await import('../src/ci.mjs');
+  const ci = openCi(ciBlock(dir), { home: dir, now: () => clock.now, procRoot: join(dir, 'proc'), tickets: () => [] });
+  const port = await listen(t, createDeskServer(openStore(':memory:', CONFIG), { ci }));
+  const get = (p) => raw(port, p, { 'x-desk-user': 'manager' });
+  assert.equal((await get('/api/ci/runs')).status, 200); // first scan reads it once
+  appendFileSync(file, ' ✓ one more line\n');
+  clock.now += 6000;
+  const spy = spyFs(t);
+  const l = await get('/api/ci/runs');
+  const rec = await get('/api/ci/runs/replay-20261208-091500');
+  spy.restore();
+  assert.equal(l.status, 200); assert.equal(rec.status, 200);
+  const read = [...spy.bytes].filter(([p]) => p.endsWith('replay-20261208-091500/test-shard-1-4.log')).reduce((n, [, b]) => n + b, 0);
+  assert.ok(read < 256 * 1024, `rescan read ${read} bytes of a ${statSync(file).size}-byte log`);
+  const j = rec.body.jobs.find((x) => x.key === 'test-shard-1-4');
+  assert.equal(j.steps.at(-1).state, 'running', 'the open step is still found');
+});
+
+test('DCI-T39 the list answer carries `days`: the configured ci.days, 14 when unset', async (t) => {
+  const dir = ciHome(t);
+  assert.equal((await (await localDesk(t, dir)).ok('/api/ci/runs')).days, 14);
+  assert.equal((await (await localDesk(t, dir, { config: { days: 30 } })).ok('/api/ci/runs')).days, 30);
+});
