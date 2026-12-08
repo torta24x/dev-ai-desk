@@ -4,8 +4,8 @@
 // DOM hooks are the test contract sent to the W3 builder: [data-run], [data-state], [data-stage], [data-shard], [data-job],
 // [data-step], [data-ci=summary|load], [data-log], line nodes with a data-n attribute, error lines class lerr, a[download].
 // DCI-T16 list, DCI-T17 run page, DCI-T18 live tail and the Activity pause.
-// Mutations tried (one per id): T16 render the run name with innerHTML -> the XSS row fails; T17 open the first step instead
-// of the failed ones -> "failed steps open" fails; T18 ask from=0 on every poll -> the from=<to> assertion fails.
+// Mutations tried (y, one per id, on e5a11e6+): T16 run name set by innerHTML -> 2 fail (columns, markup-as-text);
+// T17 failed steps not auto-opened -> 1 fail (failed steps open); T18 tail always from=0 -> 1 fail (from=<last to>).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';

@@ -4,7 +4,7 @@
 // DCI-T15: three tabs; Board and Activity focus the dual card; CI hides the cards and shows ciMain; hash in and out;
 // [ ] and a narrow-card click move the active tab; aria-selected; arrow keys; CI tab hidden on 404; the run id and job key
 // regex copies agree with src/ci-schema.mjs. (logs: false hiding log text and links is pinned in test/ci-page.test.mjs, DCI-T17.)
-// Mutation tried: tabs.js ID_RE without the leading-character rule -> the regex sample table goes red.
+// Mutation tried (y): tabs.js ID_RE without the leading-character rule -> 2 fail (regex sample table, bad hash '-lead').
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

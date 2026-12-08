@@ -1,6 +1,6 @@
 // Seam: public/ci-log.js, the pure helpers of the CI tab (no DOM, imports nothing, runs under node).
 // DCI-T14: isErrorLine table (plan section 5, hits and the `0 failed` misses), duration and time formats, state labels,
-// stage summary squares. Mutation tried: drop the `0 failed|0 errors` guard in isErrorLine -> the miss rows go red.
+// stage summary squares. Mutation tried (y): NOT_ERROR guard emptied in isErrorLine -> the miss test goes red (1 fail).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,6 +32,8 @@ const HITS = [
 const MISSES = [
   'Tests: 120 passed, 0 failed',
   'lint: 0 errors, 2 warnings',
+  'Summary: 0 failed, 0 timed out',   // hits "timed out", the 0 failed guard wins
+  'ELIFECYCLE check: 0 errors',        // hits ELIFECYCLE, the 0 errors guard wins
   '── ok    pnpm lint  exit 0 · 3.1s',
   'exit 0',
   'all good',
