@@ -118,9 +118,10 @@ async function newPage(s, viewport = { width: 1920, height: 1080 }) {
 const shot = (page, name) => (SHOTS ? page.screenshot({ path: join(SHOT_DIR, name) }) : null);
 const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
 
-// The six redaction rules of plan section 7 and the control bytes the server strips: a log line that holds none of
-// them must come down byte for byte.
-const DIRTY = /(password|passwd|secret|token|api[_-]?key|authorization|cookie)\s*[=:]|:\/\/[^\s/]*:[^\s/]*@|Bearer\s|eyJ[A-Za-z0-9_-]+\.eyJ|gh[pousr]_|sk-[A-Za-z0-9_-]{20}|AKIA|PRIVATE KEY|[\x00-\x08\x0b-\x1f\x7f]/i;
+// Lines the secret filter may touch: any secret word at all, any credential-like shape, any control byte. Kept wider
+// than the filter on purpose (it may grow, as W1's adversarial round widened rules 1 and 2): every other line must
+// come down byte for byte, and the line count must match, so the download is the whole file.
+const DIRTY = /password|passwd|secret|token|api[_-]?key|authorization|cookie|bearer|:\/\/[^\s]*@|eyJ|gh[pousr]_|sk-|AKIA|PRIVATE KEY|[\x00-\x08\x0b-\x1f\x7f]/i;
 
 test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file download, live tail within 5 s, phone width',
   { skip: SKIP, timeout: 240_000 }, async (t) => {
