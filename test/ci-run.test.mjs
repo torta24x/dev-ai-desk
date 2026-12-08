@@ -426,6 +426,35 @@ test('DCI-T11 a command that cannot start: valid failed run.json, exit 127 (not 
   }
 });
 
+// Round 5 (adversarial pass on ffdaf63): a tool word and its secret flag value in DIFFERENT argv entries. Per-argument
+// filtering never sees them together. The password must be gone from the whole run.json; the tool name and the
+// arguments that are not secret stay readable. `echo` runs them harmlessly.
+const PW = 'hunterPW12345';
+const ACROSS_ARGS = [
+  [['curl', '-u', `admin:${PW}`, 'https://h'], ['curl', 'https://h']],
+  [['sshpass', '-p', PW, 'ssh', 'h'], ['sshpass', 'ssh']],
+  [['mysql', `-p${PW}`, 'db'], ['mysql', 'db']],
+  [['redis-cli', '-a', PW, 'ping'], ['redis-cli', 'ping']],
+  [['docker', 'login', '-u', 'me', '-p', PW, 'registry.example'], ['docker', 'login', 'registry.example']],
+  [['curl', '-H', 'Authorization:', `Bearer ${PW}abcdefgh`, 'https://h'], ['curl', 'https://h']],
+  [['curl', '-H', 'Authorization:', 'Bearer', `${PW}abcdefgh`, 'https://h'], ['curl', 'https://h']],
+  [['deploy', '--db-pass', PW, 'tail-arg'], ['deploy', '--db-pass', 'tail-arg']],
+];
+
+test('DCI-T10 round 5: a secret in the argument AFTER its tool word or flag never reaches run.json', async () => {
+  for (const [argv, keep] of ACROSS_ARGS) {
+    const what = argv.join(' ');
+    const dir = tmp('t10-across');
+    const r = await run({ dir, cmd: ['echo', ...argv] }).done;
+    assert.equal(r.code, 0, `${what}: the command still runs`);
+    assert.equal(r.stdout.toString(), `${argv.join(' ')}\n`, `${what}: the command gets its arguments unchanged`);
+    const { path, record: rec } = record(dir); // fails when the filtered record is not valid v1
+    const text = readFileSync(join(path, 'run.json'), 'utf8');
+    assert.ok(!text.includes(PW), `${what}: run.json holds the password: name=${rec.name} command=${rec.command}`);
+    for (const k of keep) assert.ok(rec.command.includes(k), `${what}: '${k}' was hidden too: ${rec.command}`);
+  }
+});
+
 test('DCI-T11 cancel: after a signal the group is SIGKILLed once the leader exits (README), nothing outlives the wrapper', async () => {
   const dir = tmp('t11e');
   const pidFile = join(tmp('t11e-pids'), 'pids');
