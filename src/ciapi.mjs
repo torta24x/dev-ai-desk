@@ -39,6 +39,12 @@ function charSafe(buf, len) {
   const lead = buf[k]; const need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
   return k + need > len ? k : len;
 }
+// Is there a newline at or after byte `from`? Looked for 64 KB at a time, at most 8 MB ahead (a line still longer
+// than that counts as unfinished and waits, as before).
+function newlineAfter(fd, from, size) {
+  for (let at = from; at < size && at < from + 8 * 1024 * 1024; at += 65536) if (readAt(fd, at, Math.min(size, at + 65536)).indexOf(10) >= 0) return true;
+  return false;
+}
 const intParam = (v) => (v === null ? undefined : /^\d{1,15}$/.test(v) ? Number(v) : NaN);
 
 // GET …/log?job=&from=&to=&tail=1 (plan section 4).
@@ -78,10 +84,12 @@ function tail(h, query, cap) {
       const full = win.length >= cap;
       const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
       // B2b: a running job's full window with no space in it would cut a word (maybe a token being written): it waits too.
-      if (h.running && (!full || sp <= 0)) cut = 0;
+      // N1 (round 4): only while that line is still unfinished; a finished long line with no space is served whole.
+      const lineDone = newlineAfter(h.fd, winEnd, size);
+      if (h.running && (!full || (sp <= 0 && !lineDone))) cut = 0;
       else {
         cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
-        if (cut === 0) cut = h.running && !full ? 0 : win.length; // N1: never a cut character as a replacement char
+        if (cut === 0) cut = win.length; // a window of one cut character: served so `to` moves
       }
     }
   }
@@ -200,12 +208,12 @@ function listAnswer(ci, all, query, logs, publicMode) {
       stages: stagesOf(r.jobs).map((s) => ({ group: s.group, state: s.state, seconds: s.seconds, shards: s.shards.length, expected: s.expected })),
     }));
   const { load, threads, loadLimit } = ci.load();
+  const running = recent.filter((r) => r.state === 'running').length; const queued = recent.filter((r) => r.state === 'queued').length;
   // The ETag covers the whole of every listed run (a step that lands changes it), not only the row fields.
   const tagged = recent.filter(hit).map((r) => r.id);
   return { status: 200, tag: { runs: all.runs.filter((r) => tagged.includes(r.id)), logs, skipped: all.skipped, limit: q.limit,
     loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit,
-    running: recent.filter((r) => r.state === 'running').length, queued: recent.filter((r) => r.state === 'queued').length }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit,
-    running: recent.filter((r) => r.state === 'running').length, queued: recent.filter((r) => r.state === 'queued').length,
+    running, queued }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit, running, queued,
     skipped: all.skipped, logs, runs: rows } };
 }
 
