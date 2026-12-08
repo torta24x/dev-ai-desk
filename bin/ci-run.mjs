@@ -1,5 +1,231 @@
 #!/usr/bin/env node
-// ci-run (T-0112 W2, plan 3.5): runs any command, tees its output to a run-record folder for the Dev Desk CI tab.
-// Stub: the implementation lands in the next commit (the runner shows the red at this sha).
-process.stderr.write('ci-run: not built\n');
-process.exit(1);
+// ci-run (T-0112 W2, plan 3.5): runs any command and records it for the Dev Desk CI tab.
+//   ci-run [--kind <kind>] [--name <text>] [--ticket T-n] [--dir <runs dir>] -- <command> [args…]
+// The command's output goes through byte for byte and is appended to <runs dir>/<id>/log.txt; run.json
+// (schema v1, src/ci-schema.mjs) is written at start, on every stage marker and at the end. The wrapper exits
+// with the command's own exit code (signal = 128 + n). Recording is best effort: when it fails, one line goes to
+// stderr and the command still runs and its exit code still comes through.
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdirSync, openSync, writeSync, closeSync, writeFileSync, renameSync, readFileSync } from 'node:fs';
+import { homedir, hostname, userInfo, constants } from 'node:os';
+import { join, resolve, basename } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
+import { KINDS, normaliseRecord, prepushParser, preflightParser, genericParser } from '../src/ci-schema.mjs';
+
+const USAGE = 'usage: ci-run [--kind <kind>] [--name <text>] [--ticket T-n] [--dir <runs dir>] -- <command> [args…]';
+const TICKET_RE = /^T-\d{1,6}$/;
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+function parseArgs(argv) {
+  const opts = { kind: null, name: null, ticket: null, dir: null, command: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') { opts.command = argv.slice(i + 1); break; }
+    const m = /^--(kind|name|ticket|dir)(?:=(.*))?$/.exec(a);
+    if (!m) { opts.command = argv.slice(i); break; } // the first non-option starts the command
+    const v = m[2] ?? argv[++i];
+    if (v === undefined) throw new Error(`--${m[1]} needs a value`);
+    opts[m[1]] = v;
+  }
+  if (!opts.command.length) throw new Error('no command given');
+  if (opts.kind !== null && !KINDS.includes(opts.kind)) throw new Error(`--kind must be one of ${KINDS.join(', ')}`);
+  if (opts.ticket !== null && !TICKET_RE.test(opts.ticket)) throw new Error('--ticket must look like T-0112');
+  return opts;
+}
+
+// Shell-style text of the command, for the record and the default name.
+const quote = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+
+function guessKind(text) {
+  if (/ci:prepush|prepush\.sh/.test(text)) return 'prepush';
+  if (/preflight/.test(text)) return 'preflight';
+  if (/ci:replay|replay\.mjs/.test(text)) return 'replay';
+  if (/dev-nightly/.test(text)) return 'nightly';
+  return 'gate';
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+const stamp = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+
+// /proc/<pid>/stat after comm: comm (field 2) can hold spaces and brackets, so split after its LAST ')'.
+// The values then start at field 3: field 4 (ppid) is [1], field 22 (starttime, guards pid reuse) is [19].
+const statFields = (pid) => { const t = readFileSync(`/proc/${pid}/stat`, 'utf8'); return t.slice(t.lastIndexOf(')') + 1).trim().split(/\s+/); };
+function pidStart() {
+  try { const v = Number(statFields('self')[19]); return Number.isInteger(v) && v >= 0 ? v : null; } catch { return null; }
+}
+
+// A git pre-push hook somewhere above us: look at a few ancestors' command lines.
+function underPrePush() {
+  let pid = process.ppid;
+  for (let i = 0; i < 4 && pid > 1; i++) {
+    try {
+      if (readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('pre-push')) return true;
+      pid = Number(statFields(pid)[1]);
+    } catch { return false; }
+  }
+  return false;
+}
+
+// Who started it (plan D9): Claude env = agent; inside a git hook = hook; a terminal = shell; else cron.
+function starterOf(env, { ticket, tty, prePush }) {
+  const claude = Boolean(env.CLAUDE_CODE_SESSION_ID || env.CLAUDE_PID || env.AI_AGENT);
+  const hook = prePush || Boolean(env.GIT_DIR && (env.GIT_INDEX_FILE || env.GIT_EXEC_PATH));
+  let user = env.USER || null;
+  if (!user) { try { user = userInfo().username; } catch { user = null; } }
+  return {
+    via: claude ? 'agent' : hook ? 'hook' : tty ? 'shell' : 'cron',
+    user, session: env.CLAUDE_CODE_SESSION_ID || null, agent: env.AI_AGENT || null,
+    ticket: [ticket, env.DESK_TICKET, env.CI_RUN_TICKET].find((v) => v && TICKET_RE.test(v)) ?? null,
+  };
+}
+
+function git(cwd, args) {
+  try { return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim() || null; } catch { return null; }
+}
+
+function parserFor(kind) {
+  if (kind === 'prepush') return prepushParser();
+  if (kind === 'preflight') return preflightParser();
+  return genericParser(); // `== title` and `::group::` lines; a command with neither gets no steps
+}
+
+// Every write is best effort: the first failure turns recording off with one stderr line, the command goes on.
+class Recorder {
+  constructor(runsDir, record) {
+    this.record = record; this.on = true; this.logFd = null; this.folder = null;
+    try {
+      mkdirSync(runsDir, { recursive: true, mode: 0o700 });
+      for (let n = 1; ; n++) {
+        const id = n === 1 ? record.id : `${record.id}-${n}`;
+        try { mkdirSync(join(runsDir, id), { mode: 0o700 }); record.id = id; break; } catch (e) { if (e.code !== 'EEXIST' || n > 50) throw e; }
+      }
+      this.folder = join(runsDir, record.id);
+      this.logFd = openSync(join(this.folder, 'log.txt'), 'a', 0o600);
+      if (!normaliseRecord(record, { folder: record.id }).ok) throw new Error('record is not valid schema v1');
+      this.save();
+    } catch (e) { this.fail(e); }
+  }
+  fail(e) {
+    if (!this.on) return;
+    this.on = false;
+    process.stderr.write(`ci-run: recording off (${e.code ?? e.message}); the command runs as usual\n`);
+  }
+  log(buf) {
+    if (!this.on) return;
+    try { let off = 0; while (off < buf.length) off += writeSync(this.logFd, buf, off); } catch (e) { this.fail(e); }
+  }
+  // Atomic (tmp + rename): a reader never sees half a file.
+  save() {
+    if (!this.on) return;
+    try {
+      const tmp = join(this.folder, 'run.json.tmp');
+      writeFileSync(tmp, `${JSON.stringify(this.record, null, 2)}\n`, { mode: 0o600 });
+      renameSync(tmp, join(this.folder, 'run.json'));
+    } catch (e) { this.fail(e); }
+  }
+  close() { if (this.logFd !== null) { try { closeSync(this.logFd); } catch {} this.logFd = null; } }
+}
+
+function main(argv) {
+  let opts;
+  try { opts = parseArgs(argv); } catch (e) { process.stderr.write(`ci-run: ${e.message}\n${USAGE}\n`); process.exitCode = 2; return; }
+
+  const text = opts.command.map(quote).join(' ');
+  const kind = opts.kind ?? guessKind(text);
+  const runsDir = resolve(opts.dir ?? process.env.CI_RUNS_DIR ?? join(homedir(), 'code/my-ops/ci-runs'));
+  const cwd = process.cwd();
+  const top = git(cwd, ['rev-parse', '--show-toplevel']);
+  const sha = git(cwd, ['rev-parse', 'HEAD']);
+  const branch = git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const started = new Date();
+  const name = (opts.name ?? text).slice(0, 80);
+  const job = { key: 'run', name, group: name, state: 'running', startedAt: started.toISOString(), endedAt: null, seconds: null, approx: false, log: 'log.txt', steps: [] };
+  const record = {
+    schema: 1, id: `${kind}-${stamp(started)}-${process.pid}`, source: 'qserver', kind, name,
+    repo: top ? basename(top) : null, cwd,
+    branch: branch && branch !== 'HEAD' ? branch : null, sha: sha && /^[0-9a-f]{40}$/.test(sha) ? sha : null,
+    command: text.slice(0, 4000),
+    starter: starterOf(process.env, { ticket: opts.ticket, tty: Boolean(process.stdin.isTTY || process.stderr.isTTY), prePush: underPrePush() }),
+    host: hostname(), pid: process.pid, pidStart: pidStart(),
+    state: 'running', startedAt: started.toISOString(), endedAt: null, exit: null, note: null,
+    jobs: [job],
+  };
+  const rec = new Recorder(runsDir, record);
+
+  // Steps from the stage parser's events. A parser 'cancelled' end (signal) is a failed step with why "cancelled"
+  // (steps have no cancelled state). A second end for a step already ended (preflight FAIL* advisory) adds its why.
+  const parser = parserFor(kind);
+  const endStep = (s, state, why, at, offset) => {
+    Object.assign(s, { state, why, endedAt: new Date(at).toISOString(), seconds: Math.max(0, (at - Date.parse(s.startedAt)) / 1000), logTo: offset });
+  };
+  const apply = (events) => {
+    if (!events.length) return;
+    for (const ev of events) {
+      if (ev.type === 'start') {
+        job.steps.push({ index: job.steps.length, name: ev.name, state: 'running', startedAt: new Date(ev.at).toISOString(), endedAt: null, seconds: null, exit: null, why: null, logFrom: ev.offset, logTo: null });
+        continue;
+      }
+      const s = job.steps.findLast((x) => x.name === ev.name);
+      if (!s) continue;
+      if (s.state !== 'running') { if (ev.why && !(s.why ?? '').includes(ev.why)) s.why = s.why ? `${s.why}; ${ev.why}` : ev.why; continue; }
+      if (ev.state === 'cancelled') endStep(s, 'failed', 'cancelled', ev.at, ev.offset);
+      else endStep(s, ev.state, ev.why ?? null, ev.at, ev.offset);
+    }
+    rec.save();
+  };
+
+  // stdin: a pipe (a git hook's ref list) is passed on; a terminal is not, since the command runs in its own
+  // process group and a terminal read from there would stop it.
+  let logBytes = 0; let finished = false; let gotSignal = null;
+  const decoder = new StringDecoder('utf8'); let carried = 0; // stdout bytes the decoder still holds back
+  let child;
+  try {
+    child = spawn(opts.command[0], opts.command.slice(1), { detached: true, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'pipe', 'pipe'] });
+  } catch (e) { finish(127, null, e); return; }
+
+  const pipe = (stream, out, isStdout) => {
+    stream.on('data', (buf) => {
+      if (!out.write(buf)) { stream.pause(); out.once('drain', () => stream.resume()); }
+      const start = logBytes - carried; // where this stdout text starts in log.txt
+      rec.log(buf); logBytes += buf.length;
+      if (!isStdout) return;
+      // Markers come on stdout; stderr bytes in between only shift offsets, they never split a stdout line here.
+      const txt = decoder.write(buf);
+      carried += buf.length - Buffer.byteLength(txt);
+      if (txt) apply(parser.push(txt, Date.now(), start));
+    });
+  };
+  pipe(child.stdout, process.stdout, true);
+  pipe(child.stderr, process.stderr, false);
+
+  // First signal: forward to the command's group. Second: SIGKILL the group.
+  const killGroup = (sig) => { try { process.kill(-child.pid, sig); } catch {} };
+  const onSignal = (sig) => { if (gotSignal) { killGroup('SIGKILL'); return; } gotSignal = sig; killGroup(sig); };
+  for (const s of SIGNALS) process.on(s, onSignal);
+
+  child.on('error', (e) => finish(e.code === 'ENOENT' ? 127 : 126, null, e));
+  // Cancelled: leftovers of the group (a background job holding our pipes) are killed so 'close' can come.
+  child.on('exit', () => { if (gotSignal) killGroup('SIGKILL'); });
+  child.on('close', (code, signal) => finish(code, signal));
+
+  function finish(code, signal, err) {
+    if (finished) return;
+    finished = true;
+    for (const s of SIGNALS) process.off(s, onSignal);
+    if (err) process.stderr.write(`ci-run: cannot start ${opts.command[0]}: ${err.message}\n`);
+    const exit = code ?? 128 + (constants.signals[signal] ?? 0);
+    const cancelled = Boolean(gotSignal) || ['SIGINT', 'SIGTERM', 'SIGKILL', 'SIGHUP'].includes(signal);
+    const at = Date.now();
+    const tail = decoder.end(); // a cut UTF-8 sequence at the very end, already in the log
+    if (tail) apply(parser.push(tail, at, logBytes - Buffer.byteLength(tail)));
+    apply(parser.end(cancelled ? null : exit, at));
+    const state = cancelled ? 'cancelled' : exit === 0 ? 'passed' : 'failed';
+    const ended = new Date(at).toISOString();
+    Object.assign(job, { state, endedAt: ended, seconds: (at - started.getTime()) / 1000 });
+    Object.assign(record, { state, endedAt: ended, exit, note: err ? `could not start: ${err.code ?? err.message}`.slice(0, 500) : null });
+    rec.save(); rec.close();
+    process.exitCode = exit;
+  }
+}
+
+main(process.argv.slice(2));

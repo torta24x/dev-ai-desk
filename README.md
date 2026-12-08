@@ -13,3 +13,16 @@ One manager agent, one ticket board, every repo.
 - `src/mac-reporter.mjs` runs on the Mac (owner 2026-12-03): reads the Mac's Claude sessions every 30 s and pushes a short snapshot (ids, project, model, 100-char title and ask line, state, times; no paths, prompts or secrets) over ssh into `data/inbox/mac.json`. The board lists those agents with a Mac label and a machine filter; a snapshot older than 3 min shows them as ended. On the Mac: `node src/mac-reporter.mjs --print` to see what would be sent, `--once` for one push; launchd job `com.maple.devdesk-mac-reporter` keeps it running.
 
 Run: `npm start`. Test: `npm test`. Reach from another machine through an SSH tunnel: `ssh -L 4780:127.0.0.1:4780 Qserver_IP`.
+
+## CI tab and ci-run
+
+The CI tab (T-0112) shows the CI runs on QServer the way GitHub shows its runs: name, branch, sha, who started it, state, durations, stages, shards, steps and their logs. It is read-only and keeps no store: every answer comes from files the runners already write. `pnpm ci:replay` reports (`testing/reports/ci/replay-*.json` in the AC_ERP checkout and its worktrees, plus `~/.cache/ag-ci-replay`), dev-nightly logs (`~/code/my-ops/dev-nightly/logs`) and the run folders `ci-run` writes (`~/code/my-ops/ci-runs`).
+
+- `ci.enabled` (in `config.json`, default `false`): the tab and every `/api/ci` route exist only when it is `true`.
+- `ci.publicLogs` (default `true`): `false` keeps log text and downloads off the public listener; steps and durations still show there.
+
+`ci-run` records commands that write nothing of their own (pre-push, preflight, local gates):
+
+    ci-run [--kind <kind>] [--name <text>] [--ticket T-n] [--dir <runs dir>] -- <command> [args…]
+
+It runs the command in its own process group, passes its output through unchanged and appends it to `<runs dir>/<id>/log.txt`, writes `run.json` (schema v1, `src/ci-schema.mjs`) at start, on every stage marker and at the end, and exits with the command's own exit code. Runs dir: `--dir`, else `CI_RUNS_DIR`, else `~/code/my-ops/ci-runs` (folders 0700, files 0600). A first Ctrl-C or SIGTERM is passed to the command (the run is cancelled), a second one kills it. If recording fails, one line goes to stderr and the command still runs.
