@@ -383,6 +383,49 @@ test('DCI-T11 a command SIGKILLed by someone else is failed with exit 137, not c
   assert.equal(rec.exit, 137);
 });
 
+// Review round 3 L1: a child of the group that keeps the stdout pipe open must not hold the wrapper past its
+// command's own exit; the leftover group is SIGKILLed as on cancel (README).
+test('DCI-T11 a background child holding the pipe: the wrapper ends about 1 s after its command, leftovers killed', async () => {
+  const dir = tmp('t11h');
+  const pidFile = join(tmp('t11h-pids'), 'pids');
+  const t0 = Date.now();
+  const { done } = run({ dir, cmd: ['sh', join(FIX, 'bg-holder.sh'), pidFile] });
+  const [, sleepPid] = await pidsFrom(pidFile);
+  const r = await Promise.race([done, sleep(10000).then(() => assert.fail('wrapper still running 10 s after its command exited'))]);
+  const took = Date.now() - t0;
+  assert.ok(took < 2500, `wrapper took ${took} ms; the command exits at once, so about 1 s at most`);
+  assert.equal(r.code, 0, 'the command\'s own exit code is kept');
+  assert.equal(r.stdout.toString(), 'hi\n');
+  const { record: rec } = record(dir);
+  assert.equal(rec.state, 'passed');
+  assert.equal(rec.exit, 0);
+  assert.ok(rec.endedAt, 'the record is ended');
+  await waitFor(() => !alive(sleepPid), 2000, 'the leftover background child to be killed with the group');
+});
+
+// Review round 3 nit: a spawn that throws at once (empty command name) or fails to start (not found, not
+// executable) must still leave a valid, failed record and a shell-style exit code, never a ReferenceError.
+test('DCI-T11 a command that cannot start: valid failed run.json, exit 127 (not found, empty name) or 126 (not executable)', async () => {
+  const noExec = join(tmp('t11i-noexec'), 'not-executable.sh');
+  writeFileSync(noExec, '#!/bin/sh\necho never\n', { mode: 0o644 });
+  const cases = [
+    ['', 127, 'spawn throws synchronously on an empty command name'],
+    ['definitely-not-a-command-t0112', 127, 'ENOENT'],
+    [noExec, 126, 'EACCES'],
+  ];
+  for (const [cmd, want, what] of cases) {
+    const dir = tmp('t11i');
+    const r = await Promise.race([run({ dir, cmd: [cmd] }).done, sleep(5000).then(() => assert.fail(`${what}: wrapper did not exit`))]);
+    const err = r.stderr.toString();
+    assert.ok(!/ReferenceError|TypeError|at .*ci-run\.mjs/.test(err), `${what}: the wrapper crashed: ${err}`);
+    assert.equal(r.code, want, `${what}: exit ${r.code}, stderr: ${err}`);
+    const { record: rec } = record(dir);
+    assert.equal(rec.state, 'failed', what);
+    assert.equal(rec.exit, want, what);
+    assert.ok(rec.endedAt, what);
+  }
+});
+
 test('DCI-T11 cancel: after a signal the group is SIGKILLed once the leader exits (README), nothing outlives the wrapper', async () => {
   const dir = tmp('t11e');
   const pidFile = join(tmp('t11e-pids'), 'pids');
