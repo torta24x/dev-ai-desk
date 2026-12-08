@@ -70,6 +70,11 @@ export function mountDual({ root, cards, config = {}, storage = null, viewer = '
   const panels = new Map(cards.map((c) => [c.id, new Set()]));
   const saved = () => { try { const v = storage?.getItem(key()); return ids.includes(v) ? v : null; } catch { return null; } };
   let focused = saved() ?? ids[0];
+  // T-0112: onFocus(id), optional, called once at mount and after every focus change, so the page's tab strip follows
+  // the focused card. Read here on its own line so no existing line changes: T-0043 r2 puts root.dataset.front and a
+  // dual:front event in paint() (dual.js 99 to 101) for the same job; at the T-0112 rebase over it onFocus is deleted
+  // and tabs.js listens to dual:front instead.
+  const onFocus = typeof arguments[0]?.onFocus === 'function' ? arguments[0].onFocus : null;
 
   root.classList.add('dual');
   root.style.setProperty('--dual-ms', `${animateMs}ms`);
@@ -110,6 +115,7 @@ export function mountDual({ root, cards, config = {}, storage = null, viewer = '
     open.clear();
     focused = id; paint(); drawFocused(); drawMini();
     try { storage?.setItem(key(), id); } catch {}
+    onFocus?.(id); // T-0112
     return true;
   }
   const swap = () => focus(nextFocus({ focused, ids }));
@@ -124,6 +130,7 @@ export function mountDual({ root, cards, config = {}, storage = null, viewer = '
   const cancel = schedule(() => drawMini(), refreshMs);
 
   paint(); drawFocused(); drawMini();
+  onFocus?.(focused); // T-0112
 
   return {
     focused: () => focused,
