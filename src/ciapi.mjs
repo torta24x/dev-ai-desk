@@ -4,10 +4,9 @@
 import { readSync, closeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { once } from 'node:events';
 import { DeskError } from './store.mjs';
 import { ID_RE, KEY_RE, RUN_STATES, KINDS, stagesOf } from './ci-schema.mjs';
-import { cleanLine, hiddenRanges, render, filterPiece, redactText, scrubRecord } from './ci-redact.mjs';
+import { cleanLine, hiddenRanges, render, filterPiece, redactText } from './ci-redact.mjs';
 
 const NOT_FOUND = { status: 404, body: { error: 'not_found' } };
 const LIVE = new Set(['running', 'queued']);
@@ -74,9 +73,15 @@ function tail(h, query, cap) {
       // One line longer than the window (or a line still being written): served whole so `to` moves, cut back to a
       // space when there is one (a token is never cut in half) and always to a whole UTF-8 character. The plan says
       // UTF-8 boundary only; the cut at the last space is added on purpose (W1 adversarial check).
-      const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
-      cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
-      if (cut === 0) cut = win.length;
+      // F1: on a running job such a window is served only when it is full (a line longer than the cap): a short
+      // line still being written waits for its newline (text '', to = from), so a token is never shown half-typed.
+      const full = win.length >= cap;
+      if (h.running && !full) cut = 0;
+      else {
+        const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
+        cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
+        if (cut === 0) cut = h.running && !full ? 0 : win.length; // N1: never a cut character as a replacement char
+      }
     }
   }
   const stop = start - rb + cut; // end of what is served, in buf
@@ -102,11 +107,17 @@ function tail(h, query, cap) {
 }
 
 // The whole log streamed through the same line filter; never read whole.
+// B3: a write that must wait waits for drain OR the end of the connection, so a download the client drops settles
+// (pipeLog stops on res.destroyed) and its fds are closed in download()'s finally.
+const drained = (res) => new Promise((ok) => {
+  const done = () => { res.off('drain', done); res.off('close', done); res.off('error', done); ok(); };
+  res.on('drain', done); res.on('close', done); res.on('error', done);
+});
 // A line over 8 MB is cut at its last space or tab (filterPiece carries the hiding over the cut).
 const PIECE = 8 * 1024 * 1024;
 async function pipeLog(res, h, st) {
   const chunk = Buffer.alloc(64 * 1024); let pos = 0; let parts = []; let partLen = 0;
-  const write = async (s) => { if (s && !res.write(s)) await once(res, 'drain'); };
+  const write = async (s) => { if (s && !res.write(s)) await drained(res); };
   while (pos < h.size && !res.destroyed) {
     const n = readSync(h.fd, chunk, 0, Math.min(chunk.length, h.size - pos), pos); if (!n) break; pos += n;
     const b = Buffer.from(chunk.subarray(0, n)); let at = 0; let out = ''; let nl;
@@ -141,7 +152,8 @@ async function download(ci, id, key, max) {
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-disposition': `attachment; filename="${id}${key === null ? '' : `-${key}`}.log"`,
           'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
         for (const h of handles) {
-          if (key === null) { const ok = res.write(`===== ${redactText(h.name)} =====\n`); if (!ok) await once(res, 'drain'); }
+          if (res.destroyed) break;
+          if (key === null && !res.write(`===== ${redactText(h.name)} =====\n`)) await drained(res);
           await pipeLog(res, h, { inKey: false, rest: false, lead: false });
         }
         res.end();
@@ -151,7 +163,14 @@ async function download(ci, id, key, max) {
 }
 
 // ---- list and run --------------------------------------------------------------------------------------------
-function listAnswer(ci, all, query, logs) {
+// B1: the public listener gets no machine detail the page does not use: no command, cwd, host, pid or session id.
+function forPublic(r) {
+  for (const k of ['command', 'cwd', 'host', 'pid', 'pidStart']) delete r[k];
+  if (r.starter) delete r.starter.session;
+  return r;
+}
+function listAnswer(ci, all, query, logs, publicMode) {
+  if (publicMode) all.runs.forEach(forPublic); // copies made by ci.list(): the scan's index is untouched
   const cfg = ci.config; const q = {};
   const params = { get: (k) => query.getAll(k).at(-1) ?? null }; // a repeated parameter: the last one counts
   const range = (name, lo, hi, dflt) => {
@@ -166,7 +185,6 @@ function listAnswer(ci, all, query, logs) {
   if (kind && !KINDS.includes(kind)) return bad(`kind is one of ${KINDS.join(', ')}`);
   if (text.length > 200) return bad('q is at most 200 characters');
   const since = ci.now() - q.days * 86400000;
-  all.runs.forEach(scrubRecord); // copies made by ci.list(): the scan's index is untouched
   const recent = all.runs.filter((r) => LIVE.has(r.state) || Date.parse(r.startedAt) >= since);
   const hit = (r) => (!state || state === 'all' || r.state === state) && (!kind || r.kind === kind)
     && (!text || [r.name, r.branch, r.starter?.ticket, r.ticketKey].some((v) => typeof v === 'string' && v.toLowerCase().includes(text)) || (r.sha ?? '').startsWith(text));
@@ -180,7 +198,7 @@ function listAnswer(ci, all, query, logs) {
   // The ETag covers the whole of every listed run (a step that lands changes it), not only the row fields.
   const tagged = recent.filter(hit).map((r) => r.id);
   return { status: 200, tag: { runs: all.runs.filter((r) => tagged.includes(r.id)), logs, skipped: all.skipped, limit: q.limit,
-    loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit }, body: { at: new Date(ci.now()).toISOString(), load, threads, loadLimit,
+    loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit,
     running: recent.filter((r) => r.state === 'running').length, queued: recent.filter((r) => r.state === 'queued').length,
     skipped: all.skipped, logs, runs: rows } };
 }
@@ -189,13 +207,13 @@ function listAnswer(ci, all, query, logs) {
 export async function ciRoute(ci, req, url, { publicMode = false } = {}) {
   if (req.method !== 'GET') return NOT_FOUND;
   const logs = !publicMode || ci.config.publicLogs !== false;
-  if (url.pathname === '/api/ci/runs') return listAnswer(ci, await ci.list(), url.searchParams, logs);
+  if (url.pathname === '/api/ci/runs') return listAnswer(ci, await ci.list(), url.searchParams, logs, publicMode);
   const m = /^\/api\/ci\/runs\/([^/]+)(\/log(\/download)?)?$/.exec(url.pathname);
   if (!m || !ID_RE.test(m[1])) return NOT_FOUND;
   const id = m[1];
   if (!m[2]) {
     const r = await ci.get(id); if (!r) return NOT_FOUND;
-    scrubRecord(r);
+    if (publicMode) forPublic(r);
     const c = ci.config;
     return { status: 200, tag: true, body: { ...r, stages: stagesOf(r.jobs), timings: { listMs: Number(c.listMs), runMs: Number(c.runMs), tailMs: Number(c.tailMs) }, ticketKey: r.ticketKey ?? null, logs } };
   }
