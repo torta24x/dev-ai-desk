@@ -5,6 +5,7 @@
 // [ ] and a narrow-card click move the active tab; aria-selected; arrow keys; CI tab hidden on 404; the run id and job key
 // regex copies agree with src/ci-schema.mjs. (logs: false hiding log text and links is pinned in test/ci-page.test.mjs, DCI-T17.)
 // Mutation tried (y): tabs.js ID_RE without the leading-character rule -> 2 fail (regex sample table, bad hash '-lead').
+// available() probing on every call -> 1 fail (one probe).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -186,6 +187,26 @@ test('DCI-T15 hash out and in: #board or #activity after a hash change select th
   assert.deepEqual(p.selected(), ['activity']); assert.equal(p.dual.focused(), 'activity'); assert.equal(p.ciRoot.hidden, true);
   await p.hashchange('');
   assert.equal(p.cardsRoot.hidden, false);
+  p.done();
+});
+
+test('DCI-T15 ci.available() is the one 404 probe: true on 200, false on 404; tabs.ready resolves to the same answer', async () => {
+  const on = setup({ ciStatus: 200 });
+  assert.equal(await on.ci.available(), true); assert.equal(await on.tabs.ready, true);
+  assert.equal(on.asked.filter((a) => a === '/api/ci/runs').length <= 1, true, 'asked once, not per caller');
+  on.done();
+  const off = setup({ ciStatus: 404 });
+  assert.equal(await off.ci.available(), false); assert.equal(await off.tabs.ready, false);
+  off.done();
+});
+
+test('DCI-T15 sync() re-reads the address without a hashchange event', async () => {
+  const p = setup(); await p.tabs.ready;
+  p.location.hash = '#activity'; await p.tabs.sync(); await settle();
+  assert.deepEqual(p.selected(), ['activity']); assert.equal(p.dual.focused(), 'activity');
+  p.location.hash = `#ci/${RUN.id}`; await p.tabs.sync();
+  await until(() => p.asked.includes(`/api/ci/runs/${RUN.id}`), 'run on sync');
+  assert.deepEqual(p.selected(), ['ci']);
   p.done();
 });
 

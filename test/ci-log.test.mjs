@@ -1,11 +1,11 @@
 // Seam: public/ci-log.js, the pure helpers of the CI tab (no DOM, imports nothing, runs under node).
 // DCI-T14: isErrorLine table (plan section 5, hits and the `0 failed` misses), duration and time formats, state labels,
 // stage summary squares. Mutation tried (y): NOT_ERROR guard emptied in isErrorLine -> the miss test goes red (1 fail).
+// fmtWhen on getUTCHours -> 1 fail (zone cases).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-process.env.TZ = 'UTC'; // fmtWhen shows browser local time: pin the zone so the expected HH:MM is a literal
 const L = await import('../public/ci-log.js');
 
 const HITS = [
@@ -68,9 +68,19 @@ test('DCI-T14 fmtDuration: 1h 02m 05s, minutes with padded seconds, plain second
   assert.equal(L.fmtDuration(undefined), '');
 });
 
-test('DCI-T14 fmtWhen shows the local clock time of an ISO stamp, and nothing for none', () => {
-  assert.match(L.fmtWhen('2026-12-08T09:15:42Z'), /09:15/);
+// fmtWhen is browser local time, so each case names its zone (process.env.TZ set before the call; node re-reads it)
+// and the expected strings are literals for that zone: the test holds on any machine whatever its own zone.
+const inZone = (tz, fn) => { const was = process.env.TZ; process.env.TZ = tz; try { return fn(); } finally { process.env.TZ = was; } };
+test('DCI-T14 fmtWhen: local hh:mm:ss today, D Mon hh:mm another day, in the zone the page runs in; nothing for none', () => {
+  const at = '2026-12-08T09:15:42Z'; const sameDay = Date.parse('2026-12-08T10:00:00Z'); const nextDay = Date.parse('2026-12-09T10:00:00Z');
+  assert.equal(inZone('UTC', () => L.fmtWhen(at, sameDay)), '09:15:42');
+  assert.equal(inZone('Asia/Kolkata', () => L.fmtWhen(at, sameDay)), '14:45:42');
+  assert.equal(inZone('America/New_York', () => L.fmtWhen(at, sameDay)), '04:15:42');
+  assert.equal(inZone('UTC', () => L.fmtWhen(at, nextDay)), '8 Dec 09:15');
+  assert.equal(inZone('Asia/Kolkata', () => L.fmtWhen('2026-12-07T23:24:58Z', sameDay)), '04:54:58', 'already 8 Dec in Kolkata: today');
+  assert.equal(inZone('UTC', () => L.fmtWhen('2026-12-07T23:24:58Z', sameDay)), '7 Dec 23:24', 'the day before in UTC is another day');
   assert.equal(L.fmtWhen(null), '');
+  assert.equal(L.fmtWhen('not a time'), '');
 });
 
 test('DCI-T14 stateLabel names every run, job and step state in words', () => {

@@ -6,6 +6,7 @@
 // DCI-T16 list, DCI-T17 run page, DCI-T18 live tail and the Activity pause.
 // Mutations tried (y, one per id, on e5a11e6+): T16 run name set by innerHTML -> 2 fail (columns, markup-as-text);
 // T17 failed steps not auto-opened -> 1 fail (failed steps open); T18 tail always from=0 -> 1 fail (from=<last to>).
+// Later pins (y): seq guard removed -> search newest fails; finished run keeps reloading -> runMs fails; plural always -> 1 error line fails.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';
@@ -127,7 +128,7 @@ function setup({ list = () => LIST, runs = { [RED_RUN.id]: () => RED_RUN, [PASSE
     asked.push({ path, etag: opts.etag ?? null });
     const [p] = path.split('?');
     if (p === '/api/ci/runs') {
-      const a = list(path, opts); if (a.status) return a;
+      const a = await list(path, opts); if (a.status) return a;
       const want = q(path); let rows = a.runs;
       if (want.get('state')) rows = rows.filter((r) => r.state === want.get('state'));
       if (want.get('kind')) rows = rows.filter((r) => r.kind === want.get('kind'));
@@ -176,6 +177,7 @@ test('DCI-T16 the list shows every run in the server order with name, kind, repo
   assert.ok(select(red, '[data-state]').some((n) => dv(n, 'state') === 'failed'), 'state pill');
   assert.deepEqual(select(red, '[data-stage]').map((n) => [dv(n, 'stage'), dv(n, 'state')]), [['checks', 'passed'], ['test', 'failed'], ['nuke-proof', 'skipped']]);
   assert.match(red.textContent, /1h 40m 00s/, 'took');
+  assert.ok(walk(red, () => true).some((n) => (n.title || n.getAttribute('title')) === ROWS[2].startedAt), 'the ISO start time sits in a title');
   const run = rowsOf(s)[0];
   assert.match(run.textContent, /T-0112/); assert.match(run.textContent, /agent/i);
   assert.match(rowsOf(s)[1].textContent, /cron/i);
@@ -218,6 +220,19 @@ test('DCI-T16 the state chips, the kind select and the search box narrow the row
   box.value = '8af75d2'; await doc.fire(box, 'input');
   await until(() => rowsOf(s).length === 1, 'sha prefix search', s.fireShort);
   assert.equal(dv(rowsOf(s)[0], 'run'), 'replay-20261206-101500');
+  s.done();
+});
+
+test('DCI-T16 search asks per keystroke and only the newest answer is drawn (a slow older answer never wins)', async () => {
+  const s = setup({ list: async (path) => { if (q(path).get('q') === 'a') await new Promise((r) => setTimeout(r, 80)); return LIST; } }); s.ci.show({});
+  await until(() => rowsOf(s).length === ROWS.length, 'rows');
+  const box = s.all('input').find((i) => i.getAttribute('type') === 'search');
+  box.value = 'a'; await doc.fire(box, 'input');
+  box.value = '8af75d2'; await doc.fire(box, 'input');
+  await until(() => s.asked.some((a) => q(a.path).get('q') === '8af75d2'), 'newest asked', s.fireShort);
+  await until(() => rowsOf(s).length === 1, 'newest drawn', s.fireShort);
+  await new Promise((r) => setTimeout(r, 150)); // the slow 'a' answer lands now
+  assert.deepEqual(rowsOf(s).map((r) => dv(r, 'run')), ['replay-20261206-101500']);
   s.done();
 });
 
@@ -344,6 +359,30 @@ test('DCI-T17 a step row opens its log; a passed run opens nothing by itself', a
   assert.equal(s.all('[data-n]').length, 0, 'nothing open on a passed run');
   const row = s.all('[data-step]')[0]; await (select(row, 'button')[0] ?? row).click(); // the row or its own button
   await until(() => s.all('[data-n]').length > 0, 'log opened by click');
+  s.done();
+});
+
+test('DCI-T17 the run page reloads every runMs while the run is running, and never for a finished run', async () => {
+  const runs = (s) => s.asked.filter((a) => a.path === `/api/ci/runs/${ROWS[0].id}` || a.path === `/api/ci/runs/${PASSED_RUN.id}`).length;
+  const done = setup(); done.ci.show({ id: PASSED_RUN.id });
+  await until(() => done.all('[data-step]').length === 1, 'passed run drawn');
+  let n = runs(done); await done.fire(5000); await done.fire(5000);
+  assert.equal(runs(done), n, 'no reload of a passed run');
+  done.done();
+  const live = setup({ runs: { [ROWS[0].id]: () => RUN_RUN('running') }, logs: { 'test-shard-1-4': HEAD + 'a\n' }, running: () => true }); live.ci.show({ id: ROWS[0].id });
+  await until(() => live.all('[data-step]').length === 2, 'running run drawn');
+  n = runs(live); await live.fire(5000);
+  assert.equal(runs(live), n + 1, 'reloaded after runMs');
+  live.done();
+});
+
+test('DCI-T17 one error line is counted as "1 error line"; a job with no steps opens its whole log when failed', async () => {
+  const ONE = { ...PASSED_RUN, id: 'gate-20261208-120500-50021', state: 'failed',
+    jobs: [job('run', 'gate', 'failed', 12, [])], stages: [stage('gate', 'failed', ['run'])] };
+  const s = setup({ runs: { [ONE.id]: () => ONE }, logs: { run: 'starting\nError: boom\nbye\n' } }); s.ci.show({ id: ONE.id });
+  await until(() => s.all('[data-n]').length === 3, 'whole log open');
+  assert.match(s.el.textContent, /(?<!\d)1 error line(?!s)/); // the fake DOM joins texts with no space
+  assert.equal(s.all('[data-n]').filter((n) => n.classList.contains('lerr')).length, 1);
   s.done();
 });
 
