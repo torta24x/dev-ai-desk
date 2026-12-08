@@ -2,6 +2,7 @@
 // and the stage parsers the ci-run wrapper feeds. Pure: no file system, no clock, no process access,
 // so the server (src/ci.mjs), the wrapper (bin/ci-run.mjs) and the tests all share one truth.
 // public/tabs.js keeps its own copies of ID_RE and KEY_RE (it cannot import src/); DCI-T15 pins them equal.
+import { redactText } from './ci-redact.mjs'; // pure too: the run name cut from a command is filtered first
 
 export const RUN_STATES = Object.freeze(['queued', 'running', 'passed', 'failed', 'cancelled']);
 export const JOB_STATES = Object.freeze(['pending', 'queued', 'running', 'passed', 'failed', 'cancelled', 'skipped']);
@@ -148,7 +149,9 @@ export function normaliseRecord(raw, { folder } = {}) {
     if (r.schema !== 1) bad('schema: not 1');
     if (typeof r.id !== 'string' || !ID_RE.test(r.id)) bad('id: not a valid run id');
     if (folder !== undefined && folder !== null && r.id !== folder) bad('id: not equal to its folder name');
-    const name = str(r.name, 'name', 300) ?? str(r.command, 'command', 4000)?.slice(0, 80) ?? r.id;
+    // A run with no name is named by its command cut at 80 chars, filtered BEFORE the cut (a secret cut in half by
+    // the cut would no longer match the filter).
+    const name = str(r.name, 'name', 300) ?? redactText(str(r.command, 'command', 4000))?.slice(0, 80) ?? r.id;
     const state = oneOf(r.state, RUN_STATES, 'state');
     const startedAt = iso(r.startedAt, 'startedAt');
     if (!startedAt) bad('startedAt: missing');

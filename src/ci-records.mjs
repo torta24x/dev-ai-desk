@@ -2,7 +2,6 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { normaliseRecord } from './ci-schema.mjs';
-import { redactText } from './ci-redact.mjs';
 import { MAX_JSON, MAX_ENTRIES, DIED, LIVE, realOrNull, pinFolder, lsdir, readSmall, memo, alive } from './ci-files.mjs';
 
 export function runs(ctx) {
@@ -16,11 +15,7 @@ export function runs(ctx) {
     if (!st.isFile() || st.size > MAX_JSON) { ctx.skipped += 1; continue; }
     const n = memo(ctx.caches.record, file, st, () => {
       try {
-        let raw = readSmall(file, MAX_JSON).toString('utf8');
-        // B4: a record with no name is named by its command cut at 80 chars; the command is filtered BEFORE the cut,
-        // so a secret cut in half by it is still hidden.
-        try { const o = JSON.parse(raw); if (o && typeof o === 'object' && !o.name && typeof o.command === 'string') { o.name = redactText(o.command).slice(0, 80); raw = o; } } catch { /* normalise says why */ }
-        return normaliseRecord(raw, { folder: name });
+        return normaliseRecord(readSmall(file, MAX_JSON).toString('utf8'), { folder: name }); // the name cut is filtered in the schema
       } catch { return { ok: false, why: 'unreadable' }; }
     });
     if (!n.ok) { ctx.skipped += 1; continue; }

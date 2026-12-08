@@ -97,10 +97,10 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
   function hideKeys(entry) {
     entry.logs = new Map(); const used = new Set();
     for (const j of entry.record.jobs) {
-      const words = (s) => s.replace(/[-_.]+/g, ' ');
+      const words = (s) => s.replace(/[-.]+/g, ' '); // N4: `_` stays, it is part of token shapes (ghp_, API_KEY)
       let key = j.key;
       const fromName = key === jobKey(j.name) && redactText(j.name) !== j.name; // e.g. a replay job `deploy ghp_…`
-      if (fromName || redactText(words(key)) !== words(key)) key = jobKey(redactText(j.name)) ?? 'job';
+      if (fromName || redactText(key) !== key || redactText(words(key)) !== words(key)) key = jobKey(redactText(j.name)) ?? 'job';
       const base = key; for (let n = 2; used.has(key); n += 1) key = `${base}-${n}`;
       used.add(key);
       entry.logs.set(key, j.log);
