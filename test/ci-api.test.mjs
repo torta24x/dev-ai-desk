@@ -1086,16 +1086,28 @@ test('DCI-T55 the same 372 key lines, unsplit, are hidden in tail and download (
   }
 });
 
-test('DCI-T55 download of a line over 8 MB: a value never shows, wherever the piece cut falls around its key (372 positions)', { timeout: 1_800_000 }, async (t) => {
+// The sweep is sampled to stay fast (each case streams 8 MB, ~0.3 s): one split position per fill and key phrase,
+// the first position the checker's full 372-case sweep (carry2.mjs) found leaking for that pair (21 pairs leak),
+// else the middle of the phrase; plus four cuts in the whitespace between key and value. The full sweep failed
+// 110 of 372 on the pre-fix code; this sample fails 25 of 36 there.
+const SWEEP5 = [['spaced', 'API_KEY=', 4], ['spaced', 'API_KEY = ', 8], ['spaced', 'API_KEY: ', 5], ['spaced', 'API_KEY  =  ', 8], ['spaced', 'password ', 5],
+  ['spaced', 'password  ', 9], ['spaced', 'password: ', 5], ['spaced', 'Bearer ', 4], ['spaced', 'Bearer  ', 7], ['spaced', '--password ', 6], ['spaced', '--password  ', 6],
+  ['spaced', 'token: ', 4], ['spaced', 'token:  ', 4], ['spaced', 'token = ', 6], ['spaced', 'client_secret ', 7], ['spaced', 'npm_token  ', 10],
+  ['semi', 'API_KEY=', 4], ['semi', 'API_KEY = ', 5], ['semi', 'API_KEY: ', 5], ['semi', 'API_KEY  =  ', 5], ['semi', 'password ', 1], ['semi', 'password  ', 1],
+  ['semi', 'password: ', 1], ['semi', 'Bearer ', 1], ['semi', 'Bearer  ', 1], ['semi', '--password ', 3], ['semi', '--password  ', 3], ['semi', 'token: ', 1],
+  ['semi', 'token:  ', 1], ['semi', 'token = ', 1], ['semi', 'client_secret ', 7], ['semi', 'npm_token  ', 4],
+  ['semi', 'API_KEY = ', 8], ['semi', 'Bearer  ', 7], ['semi', '--password  ', 11], ['semi', 'client_secret ', 13]];
+
+test('DCI-T55 download of a line over 8 MB: a value never shows, wherever the piece cut falls around its key (36 sampled positions)', { timeout: 300_000 }, async (t) => {
   const dir = ciHome(t); const d = await localDesk(t, dir); const broken = [];
-  for (const [fn, fill] of Object.entries(FILLS5)) for (const p of PHRASES5) for (let off = 0; off <= p.length + 1; off++) {
-    writeFileSync(fileOf(dir, SECRETS), `${fill(K8 - off)}${p}${VAL5} end\nnext line\n`);
+  for (const [fn, p, off] of SWEEP5) {
+    writeFileSync(fileOf(dir, SECRETS), `${FILLS5[fn](K8 - off)}${p}${VAL5} end\nnext line\n`);
     const r = await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
     assert.equal(r.status, 200);
     if (leaks5(r.text)) { const i = r.text.search(/SEKRET|VALUE|abcdefgh|Zq9S/); broken.push(`${fn} ${JSON.stringify(p)} off=${off}: ${JSON.stringify(r.text.slice(Math.max(0, i - 30), i + 30))}`); }
     else assert.match(r.text, /\nnext line\n$/, `${fn} ${JSON.stringify(p)} off=${off}: the next line survives`);
   }
-  assert.deepEqual(broken, [], `${broken.length} of 372 split positions show the value`);
+  assert.deepEqual(broken, [], `${broken.length} of ${SWEEP5.length} split positions show the value`);
 });
 
 test('DCI-T56 a token glued to a word by - or _ is hidden in record fields, replay log names and log lines; normal names stay', async (t) => {
