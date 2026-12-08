@@ -144,7 +144,8 @@ function tail(h, query, cap) {
     if (nl >= 0) cut = nl + 1;
     else {
       // One line longer than the window (or a line still being written): served whole so `to` moves, cut back to a
-      // space when there is one (a token is never cut in half) and always to a whole UTF-8 character.
+      // space when there is one (a token is never cut in half) and always to a whole UTF-8 character. The plan says
+      // UTF-8 boundary only; the cut at the last space is added on purpose (W1 adversarial check).
       const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
       cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
       if (cut === 0) cut = win.length;
@@ -250,7 +251,8 @@ function listAnswer(ci, all, query, logs) {
   const { load, threads, loadLimit } = ci.load();
   // The ETag covers the whole of every listed run (a step that lands changes it), not only the row fields.
   const tagged = recent.filter(hit).map((r) => r.id);
-  return { status: 200, tag: { runs: all.runs.filter((r) => tagged.includes(r.id)), logs, skipped: all.skipped, limit: q.limit }, body: { at: new Date(ci.now()).toISOString(), load, threads, loadLimit,
+  return { status: 200, tag: { runs: all.runs.filter((r) => tagged.includes(r.id)), logs, skipped: all.skipped, limit: q.limit,
+    loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit }, body: { at: new Date(ci.now()).toISOString(), load, threads, loadLimit,
     running: recent.filter((r) => r.state === 'running').length, queued: recent.filter((r) => r.state === 'queued').length,
     skipped: all.skipped, logs, runs: rows } };
 }
@@ -283,7 +285,9 @@ export async function ciRoute(ci, req, url, { publicMode = false } = {}) {
 // ---- answering -----------------------------------------------------------------------------------------------
 // D6: a private weak ETag (304) and gzip for the list and run answers. T-0099's src/compress.mjs and
 // public/condget.js (riding on T-0043 r2) do this for every answer; at the T-0112 rebase over T-0043 r2 this helper
-// goes, the /api/ci paths join compress.mjs TAGGED and `at`, `load` and running seconds its unhashed keys.
+// goes, the /api/ci paths join compress.mjs TAGGED and `at` and running seconds its unhashed keys. NOT `load`: the plan's
+// D6 leaves load unhashed, but then a 304 would keep a stale load on the page; the list tag carries it rounded to
+// 0.1 (listAnswer), and the rebase must keep that (hash load rounded, never leave it out).
 function volatile(k, v) {
   if (k === 'at' || k === 'load') return undefined;
   if (k === 'seconds' && this && LIVE.has(this.state)) return undefined; // a running clock is not a change

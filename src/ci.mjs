@@ -208,10 +208,14 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
         if (built) out.push(built); else ctx.skipped += 1;
       }
     }
-    // Pending stages of a running run, drawn from the newest finished run of the same workflow (dashed, "expected").
+    // Pending stages of a running run (dashed, "expected"), drawn from a finished run of the same workflow: the newest
+    // one in the same checkout root (its workflow file is the same copy); else, from any root, the one with the most
+    // jobs, a green one first, then the newest (a short red run would hide the stages still to come).
+    const newer = (a, b) => (a.record.startedAt < b.record.startedAt ? 1 : a.record.startedAt > b.record.startedAt ? -1 : 0);
     for (const r of out.filter((x) => x.record.state === 'running')) {
-      const prev = out.filter((x) => x.workflow === r.workflow && x.report.result && x.record.startedAt < r.record.startedAt)
-        .sort((a, b) => (a.record.startedAt < b.record.startedAt ? 1 : -1))[0];
+      const done = out.filter((x) => x !== r && x.workflow === r.workflow && x.report.result && x.record.startedAt < r.record.startedAt);
+      const prev = done.filter((x) => x.root === r.root).sort(newer)[0]
+        ?? done.sort((a, b) => (b.record.jobs.length - a.record.jobs.length) || ((b.report.result === 'green') - (a.report.result === 'green')) || newer(a, b))[0];
       for (const j of prev?.record.jobs ?? []) {
         if (r.record.jobs.some((x) => x.key === j.key)) continue;
         r.record.jobs.push({ key: j.key, name: j.name, group: j.group, shard: j.shard, state: 'pending', startedAt: null, endedAt: null, seconds: null,
@@ -276,7 +280,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
     const n = normaliseRecord(raw);
     if (!n.ok) return null;
     for (const j of n.record.jobs) Object.assign(j, extras.get(j.key));
-    return { record: n.record, folder, pin, workflow, report, source: 'replay' };
+    return { record: n.record, folder, pin, root, workflow, report, source: 'replay' };
   }
   function replayStep(r, i, soft = false) {
     const exit = Number.isInteger(r?.exit) ? r.exit : null; const skipped = typeof r?.skipped === 'string' ? r.skipped : null;
