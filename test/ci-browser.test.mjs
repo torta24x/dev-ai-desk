@@ -1,0 +1,229 @@
+// DCI-T19 / DCI-T20 the CI tab in a real browser (T-0112 W4, plan sections 5 and 8)
+// Owner words (T-0112): "dev desk another tab like a horizontal tab with the CI pipeline ... what is running, what is the
+// name, how long it has been running ... what are the stages ... and what are the error logs. Or logs in general".
+// Seam: the board page served by the worktree's own createDeskServer (in-memory store) with `ci` = openCi over a mkdtemp
+// copy of test/fixtures/ci, driven only through what a person does in Chromium (click, address hash, download).
+// The running replay is made alive with a child `sleep` this test owns: its pid goes in replay-home/last.json and lock,
+// and openCi reads the real /proc. The server clock is the real one, held back to 2026-12-09 at the latest so the
+// fixture runs (2026-12-0x) stay inside the 14-day list window whatever day the suite runs.
+// DCI-T19: tab switch, runs list, failed run page with its failed step open and error lines marked, the job download
+//          is the whole file, a running run whose log the test appends to shows the new line within 5 s (live tail).
+// DCI-T20: a log line `<script>window.__x=1</script>` and a branch `"><img src=x onerror=window.__y=1>` stay text.
+// Screenshots (always, to DD_SHOT_DIR, default ~/code/my-ops/scratch/t0112/shots): ci-01-tabs, ci-02-runs-list,
+// ci-03-run-failed, ci-04-stage-strip, ci-05-live-tail at 1920x1080, ci-06-phone-390 at 390x844.
+// Red before: run at bc73c97 (page built, W1 server still the stub: /api/ci/runs never answers 200, the CI tab stays hidden).
+// Mutations (tried once in a throwaway worktree, never committed):
+//   T19: public/ci.js poll() drops the append of new text -> the live-tail step goes red (probe line never on screen).
+//   T20: public/ci.js h() sets `text` with innerHTML instead of textContent -> window.__y is set, red.
+// Skips with a reason when Playwright is not found; fails instead when DD_SHOTS=1 (same rule as DDI-T9).
+// Ports: first free of 4972-4975 on 127.0.0.1 only (plan section 9); never a 47xx or 48xx port.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { tmpdir, homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { openStore } from '../src/store.mjs';
+import { createDeskServer } from '../src/server.mjs';
+
+const FIX = fileURLToPath(new URL('./fixtures/ci/', import.meta.url));
+const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
+const SHOTS = process.env.DD_SHOTS === '1';
+const SHOT_DIR = process.env.DD_SHOT_DIR || join(homedir(), 'code', 'my-ops', 'scratch', 't0112', 'shots');
+const RA = 'roots/a/testing/reports/ci'; const RB = 'roots/b/testing/reports/ci';
+const RED = 'replay-20261207-232458';      // failed: test shard 4/4 red with vitest error lines
+const LIVE = 'replay-20261208-091500';     // running: test shard 1/4 log ends inside its running step
+const XSS = 'gate-20261208-120500-50021';  // name, branch and log written as markup
+const LATEST = Date.parse('2026-12-09T00:00:00Z');
+const SHIFT = Math.max(0, Date.now() - LATEST);
+const serverNow = () => Date.now() - SHIFT;
+
+// Playwright: DD_PLAYWRIGHT (a path to its index.js), the package by name, or the AC_ERP checkout's pnpm copy (as DDI-T9).
+async function loadPlaywright() {
+  const tries = [];
+  if (process.env.DD_PLAYWRIGHT) tries.push(pathToFileURL(process.env.DD_PLAYWRIGHT).href);
+  tries.push('playwright');
+  const pnpm = join(homedir(), 'code', 'AC_ERP', 'node_modules', '.pnpm');
+  if (existsSync(pnpm)) for (const d of readdirSync(pnpm).filter((n) => /^playwright@\d/.test(n)).sort().reverse())
+    tries.push(pathToFileURL(join(pnpm, d, 'node_modules', 'playwright', 'index.js')).href);
+  for (const spec of tries) { try { const m = await import(spec); const pw = m.default ?? m; if (pw.chromium) return pw; } catch { /* next */ } }
+  return null;
+}
+const pw = await loadPlaywright();
+const SKIP = !pw && !SHOTS ? 'Playwright not found (set DD_PLAYWRIGHT, or DD_SHOTS=1 to make this a failure)' : false;
+
+// The CI home: a temp copy of the fixture tree, the running replay pointed at a live child pid, nightly logs 3 h old.
+function ciHome(pid) {
+  const dir = mkdtempSync(join(tmpdir(), 'dci-browser-'));
+  cpSync(FIX, dir, { recursive: true });
+  const last = join(dir, 'replay-home/last.json');
+  const j = JSON.parse(readFileSync(last, 'utf8').replaceAll('__FIXTURE_ROOT__', dir));
+  writeFileSync(last, JSON.stringify({ ...j, pid }));
+  writeFileSync(join(dir, 'replay-home/lock'), `${pid}\n`);
+  const old = new Date(serverNow() - 3 * 3600_000);
+  for (const n of readdirSync(join(dir, 'nightly'))) utimesSync(join(dir, 'nightly', n), old, old);
+  return dir;
+}
+
+async function listenFree(server) {
+  for (let port = 4972; port <= 4975; port++) {
+    const ok = await new Promise((r) => {
+      const no = () => r(false);
+      server.once('error', no);
+      server.listen(port, '127.0.0.1', () => { server.off('error', no); r(true); });
+    });
+    if (ok) return port;
+  }
+  throw new Error('no free port in 4972-4975');
+}
+
+// One stack for both tests: server, child, browser; all closed in after() even when a test fails.
+// The setup runs once; a setup failure fails each test with the same cause.
+let stack = null; let ready = null;
+const getStack = () => (ready ??= setUp());
+async function setUp() {
+  const child = spawn('sleep', ['900'], { stdio: 'ignore' });
+  const s = { child, dir: null, server: null, browser: null };
+  stack = s;
+  s.dir = ciHome(child.pid);
+  const { openCi } = await import('../src/ci.mjs');
+  const ci = openCi({ enabled: true, publicLogs: true, runsDir: join(s.dir, 'runs'), replayRoots: [join(s.dir, RA), join(s.dir, RB)],
+    replayHome: join(s.dir, 'replay-home'), nightlyDir: join(s.dir, 'nightly') }, { home: s.dir, now: serverNow, procRoot: '/proc', tickets: () => [] });
+  s.server = createDeskServer(openStore(':memory:', CONFIG), { ci });
+  s.port = await listenFree(s.server);
+  s.base = `http://127.0.0.1:${s.port}`;
+  s.browser = await pw.chromium.launch();
+  mkdirSync(SHOT_DIR, { recursive: true });
+  return s;
+}
+after(async () => {
+  if (!stack) return;
+  const s = stack;
+  try { await s.browser?.close(); } finally {
+    try { if (s.server) { s.server.closeAllConnections(); s.server.close(); } } finally {
+      try { s.child.kill('SIGTERM'); } finally { if (s.dir) rmSync(s.dir, { recursive: true, force: true }); }
+    }
+  }
+});
+
+async function newPage(s, viewport = { width: 1920, height: 1080 }) {
+  const ctx = await s.browser.newContext({ viewport, acceptDownloads: true });
+  await ctx.addInitScript(() => { try { localStorage.setItem('desk-user', 'owner'); } catch {} });
+  const page = await ctx.newPage();
+  const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  return { ctx, page, errors };
+}
+const shot = (page, name) => page.screenshot({ path: join(SHOT_DIR, name) });
+const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
+
+// The six redaction rules of plan section 7 and the control bytes the server strips: a log line that holds none of
+// them must come down byte for byte.
+const DIRTY = /(password|passwd|secret|token|api[_-]?key|authorization|cookie)\s*[=:]|:\/\/[^\s/]*:[^\s/]*@|Bearer\s|eyJ[A-Za-z0-9_-]+\.eyJ|gh[pousr]_|sk-[A-Za-z0-9_-]{20}|AKIA|PRIVATE KEY|[\x00-\x08\x0b-\x1f\x7f]/i;
+
+test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file download, live tail within 5 s, phone width',
+  { skip: SKIP, timeout: 180_000 }, async (t) => {
+    assert.ok(pw, 'DD_SHOTS=1 but Playwright was not found');
+    const s = await getStack();
+    const { ctx, page, errors } = await newPage(s);
+    t.after(() => ctx.close());
+
+    await page.goto(s.base + '/', { waitUntil: 'load' });
+    await page.waitForSelector('#board .card, #board', { state: 'attached' });
+    const ciTab = page.locator('#tabs [data-tab="ci"]');
+    await t.test('the CI tab shows beside Board and Activity once /api/ci/runs answers 200', async () => {
+      await ciTab.waitFor({ state: 'visible', timeout: 15_000 });
+      assert.deepEqual(await page.$$eval('#tabs [role="tab"]', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent.trim())), ['Board', 'Activity', 'CI']);
+      await shot(page, 'ci-01-tabs.png');
+    });
+
+    await t.test('clicking CI hides the cards, shows the runs list and names it in the address', async () => {
+      await ciTab.click();
+      await page.waitForSelector(`#ciMain tr.cirow[data-run="${RED}"]`, { timeout: 15_000 });
+      assert.equal(await ciTab.getAttribute('aria-selected'), 'true');
+      assert.equal(await page.$eval('#cards', (e) => e.hidden), true, '#cards hidden');
+      assert.equal(await page.$eval('#ciMain', (e) => e.hidden), false, '#ciMain shown');
+      assert.equal(await page.evaluate(() => location.hash), '#ci');
+      const rows = await page.$$eval('#ciMain tr.cirow', (r) => r.map((x) => ({ id: x.dataset.run, state: x.dataset.state })));
+      assert.equal(rows.find((r) => r.id === LIVE)?.state, 'running', 'the replay with a live pid runs');
+      assert.equal(rows.find((r) => r.id === RED)?.state, 'failed');
+      assert.ok(rows.findIndex((r) => r.id === LIVE) < rows.findIndex((r) => r.id === RED), 'running row before finished rows');
+      assert.match(await page.textContent('#ciMain .cisummary'), /Running [1-9]/);
+      assert.ok(await page.$(`#ciMain tr.cirow[data-run="${RED}"] .cisq`), 'stage squares on the row');
+      await shot(page, 'ci-02-runs-list.png');
+    });
+
+    await t.test('the failed run opens with its failed step open and its error lines marked', async () => {
+      await page.click(`#ciMain tr.cirow[data-run="${RED}"]`);
+      await page.waitForSelector('#ciMain .cistep.failed .cilogbox .cil.lerr', { timeout: 15_000 });
+      assert.equal(await page.evaluate(() => location.hash), `#ci/${RED}`);
+      assert.match(await page.textContent('#ciMain .cicrumb'), /CI \/ ci:replay/);
+      assert.equal(await page.$eval('#ciMain .cijobbtn[aria-current="true"]', (b) => b.dataset.state), 'failed', 'the failed job is selected');
+      assert.equal(await page.$eval('#ciMain .cistep.failed .cisteph', (b) => b.getAttribute('aria-expanded')), 'true');
+      const marks = await page.$$eval('#ciMain .cistep.failed .cil.lerr', (l) => l.map((x) => x.textContent));
+      assert.ok(marks.length > 0 && marks.some((x) => /FAIL|AssertionError|Error:/.test(x)), `marked: ${marks.slice(0, 3).join(' | ')}`);
+      assert.match(await page.textContent('#ciMain .cistep.failed .cierrn'), new RegExp(`^${marks.length} error lines?$`));
+      assert.ok(await page.$('#ciMain .cistrip .cistage.failed'), 'a failed stage in the strip');
+      await shot(page, 'ci-03-run-failed.png');
+    });
+
+    await t.test("the job download is the whole log: every line, clean lines byte for byte", async () => {
+      const file = readFileSync(join(s.dir, RA, RED, 'test-shard-4-4.log'), 'utf8').split('\n');
+      const link = page.locator('#ciMain .cijobhead a.cidl');
+      assert.match(await link.getAttribute('href'), new RegExp(`^/api/ci/runs/${RED}/log/download\\?job=test-shard-4-4&user=owner$`));
+      const [dl] = await Promise.all([page.waitForEvent('download'), link.click()]);
+      const got = readFileSync(await dl.path(), 'utf8').split('\n');
+      assert.equal(got.length, file.length, 'same number of lines');
+      let clean = 0;
+      file.forEach((line, i) => { if (!DIRTY.test(line)) { clean += 1; assert.equal(got[i], line, `line ${i + 1}`); } });
+      assert.ok(clean > file.length / 2, `most lines are clean (${clean} of ${file.length})`);
+    });
+
+    await t.test('a running run: stage strip, and a line appended to its log is on screen within 5 s', async () => {
+      await go(page, `#ci/${LIVE}`);
+      await page.waitForSelector('#ciMain .cistrip .cistage.running', { timeout: 15_000 });
+      // No dashed "expected" stage is asserted here: the newest finished run before this one is root b's checks-only
+      // red run, so the fixture gives this run no pending stages (DCI-T17 pins the dashed stages with the fake DOM).
+      assert.deepEqual(await page.$$eval('#ciMain .cistrip .cistage', (l) => l.map((x) => `${x.dataset.stage}:${x.dataset.state}`)), ['checks:passed', 'test:running']);
+      await page.waitForSelector('#ciMain .cistep.running .cilogbox .cil', { timeout: 15_000 });
+      await page.locator('#ciMain .cistrip').scrollIntoViewIfNeeded();
+      await shot(page, 'ci-04-stage-strip.png');
+      const probe = `DCI-T19 tail probe ${process.pid} ${Date.now()}`;
+      const at = Date.now();
+      appendFileSync(join(s.dir, RA, LIVE, 'test-shard-1-4.log'), `${probe}\n`);
+      await page.waitForFunction((p) => [...document.querySelectorAll('#ciMain .cistep.running .cilogbox .cil')].some((n) => n.textContent === p), probe, { timeout: 5000 });
+      t.diagnostic(`tail showed the line after ${Date.now() - at} ms`);
+      await page.locator('#ciMain .cistep.running .cilogbox .cil').last().scrollIntoViewIfNeeded();
+      await shot(page, 'ci-05-live-tail.png');
+    });
+
+    await t.test('390 px wide: the runs list still lists the runs', async () => {
+      const phone = await newPage(s, { width: 390, height: 844 });
+      t.after(() => phone.ctx.close());
+      await phone.page.goto(s.base + '/#ci', { waitUntil: 'load' });
+      await phone.page.waitForSelector(`#ciMain tr.cirow[data-run="${RED}"]`, { timeout: 15_000 });
+      const wide = await phone.page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(wide <= 390, `no sideways page scroll at 390 px (scrollWidth ${wide})`);
+      await shot(phone.page, 'ci-06-phone-390.png');
+      assert.deepEqual(phone.errors, []);
+    });
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+test('DCI-T20: markup in a run name, branch and log line stays text and never runs', { skip: SKIP, timeout: 120_000 }, async (t) => {
+  assert.ok(pw, 'DD_SHOTS=1 but Playwright was not found');
+  const s = await getStack();
+  const { ctx, page, errors } = await newPage(s);
+  t.after(() => ctx.close());
+  await page.goto(s.base + '/#ci', { waitUntil: 'load' });
+  await page.waitForSelector(`#ciMain tr.cirow[data-run="${XSS}"]`, { timeout: 15_000 });
+  assert.equal(await page.textContent(`#ciMain tr.cirow[data-run="${XSS}"] .ciname`), '<img src=x onerror=1>');
+  assert.equal(await page.textContent(`#ciMain tr.cirow[data-run="${XSS}"] .cibranch`), '"><img src=x onerror=window.__y=1>');
+  await page.click(`#ciMain tr.cirow[data-run="${XSS}"]`);
+  await page.waitForFunction(() => [...document.querySelectorAll('#ciMain .cilogbox .cil')].some((n) => n.textContent === '<script>window.__x=1</script>'), null, { timeout: 15_000 });
+  assert.equal(await page.textContent('#ciMain .cirunhead .cibranch'), '"><img src=x onerror=window.__y=1>');
+  await page.waitForTimeout(500); // give any planted handler time to fire
+  assert.deepEqual(await page.evaluate(() => [typeof window.__x, typeof window.__y]), ['undefined', 'undefined']);
+  assert.equal(await page.$$eval('#ciMain img, #ciMain script', (n) => n.length), 0, 'no element made from data');
+  assert.deepEqual(errors, []);
+});
