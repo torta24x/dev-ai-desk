@@ -140,3 +140,30 @@ export function scrubRecord(r) {
   }
   return r;
 }
+
+// ---- the wrapper's command line (bin/ci-run.mjs) ----------------------------------------------------------------
+// argv of a command, filtered once as a whole and once per argument; returns the filtered argv (a string in, a string
+// out). The joined text catches what spans arguments (curl -u user:pass, sshpass -p x, Bearer x, --password x: only
+// the value is hidden, later arguments stay); per argument, the log rules, a key=value argument whose key holds a
+// secret word, and the argument after a bare secret flag.
+const SECRET_WORDS = 'password|passwd|pass|pwd|secret|token|api[_-]?key|auth|cookie|credential';
+const SECRET_KEY_ARG = new RegExp(`^(-{0,2}[\\w.-]{0,64}(?:${SECRET_WORDS})[\\w.-]{0,64}[=:])(.+)$`, 'i');
+export const SECRET_FLAG = new RegExp(`^--?[\\w.-]{0,64}(?:${SECRET_WORDS})[\\w.-]{0,64}$`, 'i');
+const FLAG_VALUE = /(?:^|\s)--?(?:password|passwd|pass|pwd|secret|token|api[_-]?key)(?:\s{1,64}|=)(\S{1,1024})/gi;
+export function redactCommand(argv) {
+  if (typeof argv === 'string') return redactText(argv);
+  if (!Array.isArray(argv)) return argv;
+  const args = argv.map((a) => cleanLine(String(a)));
+  const joined = args.join(' '); const starts = []; let p = 0;
+  for (const a of args) { starts.push(p); p += a.length + 1; }
+  const jr = []; toolFlagRanges(joined, jr, null);
+  for (const re of [USERFLAG, BEARER, FLAG_VALUE]) for (const m of joined.matchAll(re)) jr.push([m.index + m[0].length - m[1].length, m.index + m[0].length]);
+  return args.map((a, i) => {
+    if (i > 0 && SECRET_FLAG.test(args[i - 1])) return '[hidden]';
+    const s = starts[i]; const e = s + a.length;
+    const ranges = jr.filter(([x, y]) => y > s && x < e).map(([x, y]) => [Math.max(0, x - s), Math.min(a.length, y - s)]);
+    ranges.push(...hiddenRanges(a, { inKey: false }));
+    const k = SECRET_KEY_ARG.exec(a); if (k) ranges.push([k[1].length, a.length]);
+    return render(a, ranges);
+  });
+}
