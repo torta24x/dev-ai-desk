@@ -16,8 +16,8 @@ const LIVE = new Set(['running', 'queued']);
 // api(path, { etag }) -> { status, etag, body }: the page's GET (x-desk-user header, if-none-match when etag is given).
 // user() -> the name for a download link's ?user= (local listener only; null on the public one, which uses its cookie).
 // location: where the address hash lives (the run page writes #ci/<id>[/<job>]); schedule(fn, ms) -> cancel.
-export function createCi({ document: doc, api, now = () => Date.now(), schedule = every, storage = null, location = null, user = () => null }) {
-  void storage;
+// storage is accepted from callers and not used: the CI view keeps no per-viewer state yet.
+export function createCi({ document: doc, api, now = () => Date.now(), schedule = every, location = null, user = () => null }) {
   const h = (tag, props = {}, ...kids) => {
     const n = doc.createElement(tag);
     const { className, text, data, attrs, on, ...rest } = props;
@@ -99,7 +99,8 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     const seq = ++S.seq;
     let r; try { r = await getJson(listUrl()); } catch { r = { status: 0 }; }
     if (seq !== S.seq) return; // a newer filter asked since
-    if (r.status === 200 && r.body) { S.list = r.body; listErr.hidden = true; if (!r.same || !tbody.children.length) drawList(); else drawSummary(); }
+    // A 304 keeps the last rows and load, but the list was checked now: "updated" follows the clock.
+    if (r.status === 200 && r.body) { S.list = r.same ? { ...r.body, at: new Date(now()).toISOString() } : r.body; listErr.hidden = true; if (!r.same || !tbody.children.length) drawList(); else drawSummary(); }
     else { listErr.textContent = failText(r); listErr.hidden = false; } // the last list stays
   }
   function drawSummary() {
@@ -119,7 +120,7 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     const runs = (S.list?.runs ?? []).filter((r) => ID_RE.test(String(r.id)));
     tbody.replaceChildren(...runs.map(row));
     const filtered = S.filter.state || S.filter.kind || S.filter.q;
-    empty.textContent = filtered ? 'No run matches these filters.' : 'No CI run on QServer in the last 14 days.';
+    empty.textContent = filtered ? 'No run matches these filters.' : `No CI run on QServer in the last ${Number(S.list?.days) > 0 ? Number(S.list.days) : 14} days.`;
     empty.hidden = runs.length > 0;
     table.hidden = runs.length === 0;
   }

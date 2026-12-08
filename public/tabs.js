@@ -28,8 +28,8 @@ export function hashFor({ tab, id, job } = {}) {
 // nav: the <nav role="tablist"> holding three <button role="tab" data-tab>; cardsRoot: #cards; ciRoot: #ciMain.
 // dual: mountDual's handle (focused(), focus(id)); ci: createCi's handle; api: only used when ci has no available().
 // window: where 'hashchange' fires (the browser's window by default). storage: unused, the saved focus lives in dual.js.
-export function wireTabs({ document: doc, nav, cardsRoot, ciRoot, dual = null, ci = null, location = null, api = null, window: win = globalThis.window ?? null }) {
-  void doc;
+// document and storage are accepted from callers and not used here.
+export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, location = null, api = null, window: win = globalThis.window ?? null }) {
   const buttons = new Map(TABS.map((t) => [t, nav.querySelector(`[data-tab="${t}"]`)]));
   const ciBtn = buttons.get('ci');
   if (ciBtn) ciBtn.hidden = true;
@@ -72,7 +72,8 @@ export function wireTabs({ document: doc, nav, cardsRoot, ciRoot, dual = null, c
     return true;
   }
 
-  // dual.js calls this after every focus change (click on the narrow card, [ and ], saved focus on load).
+  // dual.js calls this after every focus change (click on the narrow card, [ and ], saved focus on load). At the T-0112
+  // rebase over T-0043 r2 this hook is replaced by a listener on dual.js's dual:front event (fired from paint()).
   // While CI is shown the cards are hidden (and cards.js keeps [ and ] off them), so the tab stays on CI.
   function onFocus(id) {
     if (id !== 'board' && id !== 'activity') return;
