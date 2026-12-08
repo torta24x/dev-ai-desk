@@ -9,7 +9,7 @@
 // DCI-T19: tab switch, runs list, failed run page with its failed step open and error lines marked, the job download
 //          is the whole file, a running run whose log the test appends to shows the new line within 5 s (live tail).
 // DCI-T20: a log line `<script>window.__x=1</script>` and a branch `"><img src=x onerror=window.__y=1>` stay text.
-// Screenshots (always, to DD_SHOT_DIR, default ~/code/my-ops/scratch/t0112/shots): ci-01-tabs, ci-02-runs-list,
+// Screenshots (only with DD_SHOTS=1, to DD_SHOT_DIR, default ~/code/my-ops/scratch/t0112/shots): ci-01-tabs, ci-02-runs-list,
 // ci-03-run-failed, ci-04-stage-strip, ci-05-live-tail at 1920x1080, ci-06-phone-390 at 390x844.
 // Red before: run at bc73c97 (page built, W1 server still the stub: /api/ci/runs never answers 200, the CI tab stays hidden).
 // Mutations (tried once in a throwaway worktree, never committed):
@@ -94,7 +94,7 @@ async function setUp() {
   s.port = await listenFree(s.server);
   s.base = `http://127.0.0.1:${s.port}`;
   s.browser = await pw.chromium.launch();
-  mkdirSync(SHOT_DIR, { recursive: true });
+  if (SHOTS) mkdirSync(SHOT_DIR, { recursive: true });
   return s;
 }
 after(async () => {
@@ -114,7 +114,8 @@ async function newPage(s, viewport = { width: 1920, height: 1080 }) {
   const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
   return { ctx, page, errors };
 }
-const shot = (page, name) => page.screenshot({ path: join(SHOT_DIR, name) });
+// Shots only on DD_SHOTS=1, so a plain `npm test` never rewrites the hand-off shots.
+const shot = (page, name) => (SHOTS ? page.screenshot({ path: join(SHOT_DIR, name) }) : null);
 const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
 
 // The six redaction rules of plan section 7 and the control bytes the server strips: a log line that holds none of
