@@ -90,7 +90,7 @@
   },
   "ci": {
     "enabled": false,
-    "publicLogs": true,
+    "publicLogs": false,
     "runsDir": "~/code/my-ops/ci-runs",
     "replayRoots": [
       "~/code/AC_ERP/testing/reports/ci",
