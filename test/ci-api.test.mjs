@@ -36,6 +36,9 @@
 //   T55..T56: round 5, final adversarial pass on ffdaf63. T55: drop the carry of a key cut inside the piece end, or of the
 //   whitespace between key and value (value shown at some of the 372 split positions, red). T56: keep the word-start
 //   anchor on token rules (`repo-ghp_…`, `deploy-ghp_…`, `x_ghp_…` shown, red).
+//   T57..T58: round 5 additions from the round-4 attack (last redaction round; the feature ships off). T57: drop the
+//   user-only URL rule for a token holding `/` (regression of 5c029fb), the grouped -pu/-au flags, quoted values, or the
+//   cheap tool forms (red). T58: hide --user for any tool, or a host before `/@` (alice, 1000:1000, localhost hidden, red).
 //   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
 // Mutation results (5c029fb, 2026-12-08, each id's tests run alone on a scratch copy of the source, then restored):
 //   y = the id goes red. T5 y (first `)`); T6 y (running seconds hashed); T7 y (no read-back); T8 y (same-site
@@ -1130,4 +1133,47 @@ test('DCI-T56 a token glued to a word by - or _ is hidden in record fields, repl
   for (const text of [(await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text, (await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).text]) {
     assert.doesNotMatch(text, /RRRRRRRR/); assert.match(text, /export /); assert.match(text, /github\.com\/org\/repo\.git/); assert.match(text, /the end/);
   }
+});
+
+// ---- DCI-T57..T58 round 5 additions from the round-4 attack ------------------------------------------
+
+const R4_LEAKS = [ // [line, secret that must not show, text that must stay]
+  ['clone https://S3cret/E7tok+x=@github.com/o/r', 'E7tok', 'github.com/o/r'],
+  ['curl -pu admin:S3cretA8 https://h.example.com/a', 'S3cretA8', 'https://h.example.com/a'],
+  ['curl -au admin:S3cretA9 https://h.example.com/b', 'S3cretA9', 'https://h.example.com/b'],
+  ['curl -fsSLpu admin:S3cretB1 https://h.example.com/c', 'S3cretB1', 'https://h.example.com/c'],
+  ['curl -u "admin:my S3cretA5" https://h.example.com/d', 'S3cretA5', 'https://h.example.com/d'],
+  ['curl --user "admin:my S3cretA4" https://h.example.com/e', 'S3cretA4', 'https://h.example.com/e'],
+  ['sshpass -p "my S3cretC3" ssh deploy@h.example.com', 'S3cretC3', 'ssh deploy@h.example.com'],
+  ['curl -U proxy:S3cretB2 -x http://p.example.com https://h.example.com/f', 'S3cretB2', 'https://h.example.com/f'],
+  ['curl --proxy-user proxy:S3cretB3 https://h.example.com/g', 'S3cretB3', 'https://h.example.com/g'],
+  ['MYSQL_PWD=S3cretC4 mysql -u root appdb', 'S3cretC4', 'mysql -u root appdb'],
+  ['mysqldump -u root -pS3cretC5 appdb', 'S3cretC5', 'appdb'],
+  ['mysqladmin -u root -pS3cretC6 ping', 'S3cretC6', 'ping'],
+  ['mariadb -u root -pS3cretC7 appdb', 'S3cretC7', 'appdb'],
+  ['docker login -u me -pS3cretD6 registry.example.com', 'S3cretD6', 'registry.example.com'],
+  ['redis-cli --pass S3cretD9 ping', 'S3cretD9', 'ping'],
+  ['REDISCLI_AUTH=S3cretE1 redis-cli ping', 'S3cretE1', 'redis-cli ping'],
+];
+const R4_KEEP = [ // lines that must come back exactly as written
+  'node app --user alice', 'docker run --user=1000:1000 img', 'open http://localhost:5173/@fs/home/x/a.ts', 'GET http://localhost:4873/@types/node 200'];
+
+test('DCI-T57 round-4 attack leaks are hidden in tail and download, and the rest of each line stays', async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), `${R4_LEAKS.map(([l]) => l).join('\n')}\nthe end\n`);
+  const d = await localDesk(t, dir);
+  for (const [where, text] of [['tail', (await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text], ['download', (await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).text]]) {
+    const lines = text.split('\n'); const shown = []; const lost = [];
+    R4_LEAKS.forEach(([line, secret, keep], i) => { if (lines[i].includes(secret)) shown.push(line); if (!lines[i].includes(keep)) lost.push(`${line} -> ${lines[i]}`); });
+    assert.deepEqual(shown, [], `${where}: secret shown`); assert.deepEqual(lost, [], `${where}: non-secret text lost`);
+    assert.match(text, /the end\n$/);
+  }
+});
+
+test('DCI-T58 no over-hiding: --user outside curl/wget and a host before `/@` stay readable', async (t) => {
+  const dir = ciHome(t);
+  writeFileSync(fileOf(dir, SECRETS), `${R4_KEEP.join('\n')}\n`);
+  const d = await localDesk(t, dir);
+  assert.equal((await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text, `${R4_KEEP.join('\n')}\n`);
+  assert.equal((await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).text, `${R4_KEEP.join('\n')}\n`);
 });
