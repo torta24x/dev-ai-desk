@@ -11,6 +11,7 @@ import { homedir, hostname, userInfo, constants } from 'node:os';
 import { join, resolve, basename } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { KINDS, normaliseRecord, prepushParser, preflightParser, genericParser } from '../src/ci-schema.mjs';
+import { redactText } from '../src/ci-redact.mjs';
 
 const USAGE = 'usage: ci-run [--kind <kind>] [--name <text>] [--ticket T-n] [--dir <runs dir>] -- <command> [args…]';
 const TICKET_RE = /^T-\d{1,6}$/;
@@ -35,6 +36,21 @@ function parseArgs(argv) {
 
 // Shell-style text of the command, for the record and the default name.
 const quote = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+
+// The CI API serves name and command, so argv secrets never reach run.json. On top of the log filter
+// (src/ci-redact.mjs): a `key=value` argument whose key merely CONTAINS a secret word
+// (aws_secret_access_key=…), and the argument after a bare secret flag (--password x), lose their value.
+const SECRET_KEY = /^(-{0,2}[\w.-]*(?:password|passwd|secret|token|api[_-]?key|auth|cookie|credential)[\w.-]*[=:])(.+)$/i;
+const SECRET_FLAG = /^--?[\w.-]*(?:password|passwd|secret|token|api[_-]?key|auth|cookie|credential)[\w.-]*$/i;
+function safeCommandText(argv) {
+  const parts = argv.map((a, i) => {
+    if (i > 0 && SECRET_FLAG.test(argv[i - 1])) return '[hidden]';
+    const m = SECRET_KEY.exec(a);
+    return quote(redactText(m ? `${m[1]}[hidden]` : a));
+  });
+  // Per argument: the log rule 1 hides to the end of the line, which on the joined text would eat the later args.
+  return parts.join(' ');
+}
 
 function guessKind(text) {
   if (/ci:prepush|prepush\.sh/.test(text)) return 'prepush';
@@ -130,15 +146,16 @@ function main(argv) {
   let opts;
   try { opts = parseArgs(argv); } catch (e) { process.stderr.write(`ci-run: ${e.message}\n${USAGE}\n`); process.exitCode = 2; return; }
 
-  const text = opts.command.map(quote).join(' ');
-  const kind = opts.kind ?? guessKind(text);
+  const raw = opts.command.map(quote).join(' ');
+  const kind = opts.kind ?? guessKind(raw);
+  const text = safeCommandText(opts.command);
   const runsDir = resolve(opts.dir ?? process.env.CI_RUNS_DIR ?? join(homedir(), 'code/my-ops/ci-runs'));
   const cwd = process.cwd();
   const top = git(cwd, ['rev-parse', '--show-toplevel']);
   const sha = git(cwd, ['rev-parse', 'HEAD']);
   const branch = git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
   const started = new Date();
-  const name = (opts.name ?? text).slice(0, 80);
+  const name = (opts.name !== null ? redactText(opts.name) : text).slice(0, 80);
   const job = { key: 'run', name, group: name, state: 'running', startedAt: started.toISOString(), endedAt: null, seconds: null, approx: false, log: 'log.txt', steps: [] };
   const record = {
     schema: 1, id: `${kind}-${stamp(started)}-${process.pid}`, source: 'qserver', kind, name,
@@ -162,14 +179,14 @@ function main(argv) {
     if (!events.length) return;
     for (const ev of events) {
       if (ev.type === 'start') {
-        job.steps.push({ index: job.steps.length, name: ev.name, state: 'running', startedAt: new Date(ev.at).toISOString(), endedAt: null, seconds: null, exit: null, why: null, logFrom: ev.offset, logTo: null });
+        job.steps.push({ index: job.steps.length, name: redactText(ev.name), state: 'running', startedAt: new Date(ev.at).toISOString(), endedAt: null, seconds: null, exit: null, why: null, logFrom: ev.offset, logTo: null });
         continue;
       }
-      const s = job.steps.findLast((x) => x.name === ev.name);
+      const s = job.steps.findLast((x) => x.name === redactText(ev.name));
       if (!s) continue;
       if (s.state !== 'running') { if (ev.why && !(s.why ?? '').includes(ev.why)) s.why = s.why ? `${s.why}; ${ev.why}` : ev.why; continue; }
       if (ev.state === 'cancelled') endStep(s, 'failed', 'cancelled', ev.at, ev.offset);
-      else endStep(s, ev.state, ev.why ?? null, ev.at, ev.offset);
+      else endStep(s, ev.state, ev.why ? redactText(ev.why) : null, ev.at, ev.offset);
     }
     rec.save();
   };
