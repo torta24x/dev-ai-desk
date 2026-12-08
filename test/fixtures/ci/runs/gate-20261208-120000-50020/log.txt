@@ -1,0 +1,18 @@
+== setup
+building with secrets (every line below is a PLANTED FAKE for the redaction tests)
+API_KEY=planted-fake-123 and more words after it
+Authorization: Bearer planted-bearer-token-0123456789 rest of the line
+clone https://planted-user:planted-pass@git.example.com/org/repo.git into ws
+header value Bearer plantedbearer0123456789abcdef seen
+session eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJwbGFudGVkIn0.cGxhbnRlZC1zaWduYXR1cmU used
+export GH_PAT=ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+gh login with ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx done
+also sk-plantedplantedplanted0123 and AKIAPLANTEDFAKE00000
+-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAAplantedfakekeyline1
+plantedfakekeyline2plantedfakekeyline2
+-----END OPENSSH PRIVATE KEY-----
+== use
+[31mred ansi text[0m and a bell and a tab	kept
+unicode: café — ✓ 日本語 ok
+the end

@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "id": "prepush-20261208-091500-50100",
+  "source": "qserver",
+  "repo": "AC_ERP",
+  "cwd": "/home/ciuser/code/my-ops/worktrees/x",
+  "branch": "feature/t-0112-x",
+  "sha": "8af75d218d68e391388b3f4b3360f03355f0c128",
+  "host": "qserver",
+  "note": null,
+  "kind": "prepush",
+  "name": "ci:prepush",
+  "command": "pnpm ci:prepush",
+  "starter": {
+    "via": "agent",
+    "user": "ciuser",
+    "session": "0b6c1d2e-1111-4222-8333-944455556666",
+    "agent": "run T-0112 r1: W0",
+    "ticket": "T-0112"
+  },
+  "pid": 50100,
+  "pidStart": 700000100,
+  "state": "failed",
+  "startedAt": "2026-12-08T03:45:00.000Z",
+  "endedAt": "2026-12-08T03:47:41.000Z",
+  "exit": 1,
+  "jobs": [
+    {
+      "key": "run",
+      "name": "ci:prepush",
+      "group": "run",
+      "shard": null,
+      "state": "failed",
+      "startedAt": "2026-12-08T03:45:00.000Z",
+      "endedAt": "2026-12-08T03:47:41.000Z",
+      "seconds": 161,
+      "approx": false,
+      "log": "log.txt",
+      "steps": [
+        {
+          "index": 0,
+          "name": "gate:test-ids",
+          "state": "passed",
+          "seconds": 1.2,
+          "exit": 0,
+          "why": null,
+          "logFrom": 129,
+          "logTo": 157
+        },
+        {
+          "index": 1,
+          "name": "gate:test-pair",
+          "state": "passed",
+          "seconds": 2,
+          "exit": 0,
+          "why": null,
+          "logFrom": 157,
+          "logTo": 186
+        },
+        {
+          "index": 2,
+          "name": "gate:backlog",
+          "state": "passed",
+          "seconds": 2.3,
+          "exit": 0,
+          "why": null,
+          "logFrom": 186,
+          "logTo": 213
+        },
+        {
+          "index": 3,
+          "name": "links:check",
+          "state": "failed",
+          "seconds": 1.1,
+          "exit": 1,
+          "why": null,
+          "logFrom": 213,
+          "logTo": 344
+        },
+        {
+          "index": 4,
+          "name": "token:gates",
+          "state": "passed",
+          "seconds": 1,
+          "exit": 0,
+          "why": null,
+          "logFrom": 344,
+          "logTo": 370
+        },
+        {
+          "index": 5,
+          "name": "typecheck",
+          "state": "passed",
+          "seconds": 190.2,
+          "exit": 0,
+          "why": null,
+          "logFrom": 370,
+          "logTo": 394
+        },
+        {
+          "index": 6,
+          "name": "lint",
+          "state": "passed",
+          "seconds": 540.7,
+          "exit": 0,
+          "why": null,
+          "logFrom": 394,
+          "logTo": 413
+        }
+      ]
+    }
+  ]
+}

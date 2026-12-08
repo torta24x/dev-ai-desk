@@ -1,0 +1,12 @@
+!! uncommitted tracked changes are in this tree; the checks below include them, and the push does not:
+      M apps/web/src/x.ts
+── gate:test-ids … ok
+── gate:test-pair … ok
+── gate:backlog … ok
+── links:check … RED
+docs/01-built/x.md: link to ./missing.md does not resolve
+ ELIFECYCLE  Command failed with exit code 1.
+── token:gates … ok
+── typecheck … ok
+── lint … ok
+PRE-PUSH: RED — fix the above before pushing (details: .github/CI.md)

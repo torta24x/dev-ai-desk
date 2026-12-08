@@ -1,0 +1,32 @@
+
+══ job image · ports 138xx · 30 min ══
+── run   runner disk guard (sweep stale temp, fail under DISK_GUARD_MIN_FREE_GB)
+::warning::disk guard: RUNNER_TEMP '/tmp/ag-ci-replay-3YXiGV' is not a runner _work/_temp; not swept
+disk guard: 55 GB free on /, floor 20 GB
+disk guard: 203 GB free on /home/ciuser/.cache/ag-ci-replay/ws, floor 20 GB
+── ok    runner disk guard (sweep stale temp, fail under DISK_GUARD_MIN_FREE_GB)  exit 0 · 0.9s
+── skip  actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  (the clean clone of the commit is the checkout (full history, cleaned before each job))
+── run   build the deploy image (docker/app.Dockerfile)
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from app.Dockerfile
+#22 writing image sha256:385e28e2e93bc72e20ac4083a7e20b614ed6c5440418eb7b4df3277a207e6e6e done
+#22 naming to docker.io/library/maple-app-ci:20261207232458-1 done
+#22 DONE 1.9s
+── ok    build the deploy image (docker/app.Dockerfile)  exit 0 · 65s
+── run   the image ships the PWA (what the server's static mount looks for)
+── ok    the image ships the PWA (what the server's static mount looks for)  exit 0 · 0.9s
+── run   the image leaves out the test console's case index (prod shape)
+── ok    the image leaves out the test console's case index (prod shape)  exit 0 · 0.9s
+── run   scan the deploy image for known vulnerabilities (trivy, informs only)
+2026-12-07T20:07:47Z	INFO	[vuln] Vulnerability scanning is enabled
+2026-12-07T20:07:47Z	INFO	[secret] Secret scanning is enabled
+2026-12-07T20:07:47Z	INFO	[secret] If your scanning is slow, please try '--scanners vuln' to disable secret scanning
+
+To suppress version checks, run Trivy scans with the --skip-version-check flag
+
+── ok    scan the deploy image for known vulnerabilities (trivy, informs only)  exit 0 · 20.8s
+── run   untag the ci image (this run's tag only)
+Untagged: maple-app-ci:20261207232458-1
+Deleted: sha256:385e28e2e93bc72e20ac4083a7e20b614ed6c5440418eb7b4df3277a207e6e6e
+── ok    untag the ci image (this run's tag only)  exit 0 · 0.3s

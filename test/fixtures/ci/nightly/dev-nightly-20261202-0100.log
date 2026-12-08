@@ -1,0 +1,6 @@
+== 1. fetch GitHub dev (01:00:01)
+dev = 8af75d218d68e391388b3f4b3360f03355f0c128  Merge pull request #298 from example-org/release/2026-12-03-3d-set
+== 2. Windmill mirror ~/code/my-ops/worktrees/dev-live -> 8af75d218d68e391388b3f4b3360f03355f0c128 (01:00:04)
+8af75d218 Merge pull request #298 from example-org/release/2026-12-03-3d-set
+== 3. test (CI replay) (01:00:04)
+[ci-replay] clean clone of dev@8af75d218d68 …

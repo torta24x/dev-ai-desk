@@ -1,0 +1,262 @@
+{
+  "stamp": "20261205-140000",
+  "sha": "393a010d059c5b81f8c79b12710d190a161f38e2",
+  "branch": "feature/t-0090-interrupted",
+  "workflow": ".github/workflows/ci.yml",
+  "event": "push",
+  "prefix": "138",
+  "workspace": "/home/ciuser/.cache/ag-ci-replay/ws",
+  "startedAt": "2026-12-05T08:30:00.000Z",
+  "endedAt": "2026-12-05T08:48:15.000Z",
+  "result": "interrupted",
+  "stamped": false,
+  "jobs": [
+    {
+      "job": "checks",
+      "timeoutMinutes": 25,
+      "result": "green",
+      "seconds": 771.2,
+      "log": "testing/reports/ci/replay-20261205-140000/checks.log",
+      "steps": [
+        {
+          "index": 0,
+          "name": null,
+          "command": "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+          "from": null,
+          "exit": null,
+          "seconds": 0,
+          "skipped": "the clean clone of the commit is the checkout (full history, cleaned before each job)",
+          "handled": true
+        },
+        {
+          "index": 1,
+          "name": null,
+          "command": "actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444",
+          "from": "./.github/actions/setup-pnpm",
+          "exit": 0,
+          "seconds": 0
+        },
+        {
+          "index": 2,
+          "name": null,
+          "command": "corepack enable",
+          "from": "./.github/actions/setup-pnpm",
+          "exit": 0,
+          "seconds": 0.5
+        },
+        {
+          "index": 3,
+          "name": null,
+          "command": "pnpm install --frozen-lockfile",
+          "from": "./.github/actions/setup-pnpm",
+          "exit": 0,
+          "seconds": 3.1
+        },
+        {
+          "index": 4,
+          "name": null,
+          "command": "pnpm lint",
+          "from": null,
+          "exit": 0,
+          "seconds": 561.8
+        },
+        {
+          "index": 5,
+          "name": null,
+          "command": "pnpm typecheck",
+          "from": null,
+          "exit": 0,
+          "seconds": 191.8
+        },
+        {
+          "index": 6,
+          "name": null,
+          "command": "pnpm links:check",
+          "from": null,
+          "exit": 0,
+          "seconds": 1.2
+        },
+        {
+          "index": 7,
+          "name": null,
+          "command": "pnpm gate:test-ids",
+          "from": null,
+          "exit": 0,
+          "seconds": 1.2
+        },
+        {
+          "index": 8,
+          "name": null,
+          "command": "pnpm gate:test-pair",
+          "from": null,
+          "exit": 0,
+          "seconds": 2
+        },
+        {
+          "index": 9,
+          "name": null,
+          "command": "pnpm gate:backlog",
+          "from": null,
+          "exit": 0,
+          "seconds": 2.3
+        },
+        {
+          "index": 10,
+          "name": null,
+          "command": "pnpm gate:test-dates",
+          "from": null,
+          "exit": 0,
+          "seconds": 2.1
+        },
+        {
+          "index": 11,
+          "name": null,
+          "command": "pnpm gate:e2e-severity",
+          "from": null,
+          "exit": 0,
+          "seconds": 1.1
+        },
+        {
+          "index": 12,
+          "name": "env manifest drift (Tech Stack §9)",
+          "command": "pnpm env:example\ngit diff --exit-code .env.example",
+          "from": null,
+          "exit": 0,
+          "seconds": 0.9
+        },
+        {
+          "index": 13,
+          "name": null,
+          "command": "pnpm token:fake-value",
+          "from": null,
+          "exit": 0,
+          "seconds": 1
+        },
+        {
+          "index": 14,
+          "name": "pack-validate",
+          "command": "pnpm --filter @maple/server run pack:validate",
+          "from": null,
+          "exit": 0,
+          "seconds": 2.2
+        }
+      ]
+    },
+    {
+      "job": "test shard 1/4",
+      "timeoutMinutes": 120,
+      "result": "interrupted",
+      "seconds": 312.4,
+      "log": "testing/reports/ci/replay-20261205-140000/test-shard-1-4.log",
+      "steps": [
+        {
+          "index": 0,
+          "name": "runner disk guard (sweep stale temp, fail under DISK_GUARD_MIN_FREE_GB)",
+          "command": "find /tmp -maxdepth 1 -name 'playwright_*' -user \"$(id -u)\" -mmin +120 -print0 | while IFS= read -r -d '' d; do pgrep -f -- \"$d\" >/dev/null || rm -rf -- \"$d\"; done || echo \"::warning::disk guard: could not sweep every stale /tmp/playwright_* dir\"\ncase \"${RUNNER_TEMP:-}\" in\n  */_work/_temp) find \"$RUNNER_TEMP\" -mindepth 1 -maxdepth 1 -mmin +720 -exec rm -rf -- {} + || echo \"::warning::disk guard: could not sweep every old entry in $RUNNER_TEMP\" ;;\n  *) echo \"::warning::disk guard: RUNNER_TEMP '${RUNNER_TEMP:-}' is not a runner _work/_temp; not swept\" ;;\nesac\nfloor=\"${DISK_GUARD_MIN_FREE_GB:-}\"\nif ! [[ \"$floor\" =~ ^[0-9]+$ ]]; then\n  echo \"::error::disk guard: DISK_GUARD_MIN_FREE_GB='${floor}' is not a whole number of GB; fix the workflow env.\"\n  exit 1\nfi\nfor mnt in / \"${GITHUB_WORKSPACE:-$PWD}\"; do\n  free_gb=$(df --output=avail -BG \"$mnt\" | tail -n 1 | tr -dc '0-9')\n  echo \"disk guard: ${free_gb:-?} GB free on ${mnt}, floor ${floor} GB\"\n  if ! [[ \"$free_gb\" =~ ^[0-9]+$ ]] || [ \"$free_gb\" -lt \"$DISK_GUARD_MIN_FREE_GB\" ]; then\n    echo \"::error::disk guard: only ${free_gb:-0} GB free on ${mnt} (need ${floor} GB). Free the box first (docker --context default system df; builder prune -a -f; stale ag-ci containers and volumes), then re-run this job.\"\n    exit 1\n  fi\ndone",
+          "from": null,
+          "exit": 0,
+          "seconds": 0.8
+        },
+        {
+          "index": 1,
+          "name": null,
+          "command": "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+          "from": null,
+          "exit": null,
+          "seconds": 0,
+          "skipped": "the clean clone of the commit is the checkout (full history, cleaned before each job)",
+          "handled": true
+        },
+        {
+          "index": 2,
+          "name": null,
+          "command": "actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444",
+          "from": "./.github/actions/setup-pnpm",
+          "exit": 0,
+          "seconds": 0
+        },
+        {
+          "index": 3,
+          "name": null,
+          "command": "corepack enable",
+          "from": "./.github/actions/setup-pnpm",
+          "exit": 0,
+          "seconds": 0.4
+        },
+        {
+          "index": 4,
+          "name": null,
+          "command": "pnpm install --frozen-lockfile",
+          "from": "./.github/actions/setup-pnpm",
+          "exit": 0,
+          "seconds": 3.2
+        },
+        {
+          "index": 5,
+          "name": "CI env (this runner's port block + compose project)",
+          "command": "bash scripts/ci/make-env.sh",
+          "from": null,
+          "exit": 0,
+          "seconds": 0.9
+        },
+        {
+          "index": 6,
+          "name": "clear leftovers from a crashed job on this runner",
+          "command": "docker compose -p \"${COMPOSE_PROJECT_NAME:?}\" -f docker/dev.compose.yml --env-file .env down -v --remove-orphans",
+          "from": null,
+          "exit": 0,
+          "seconds": 0.4
+        },
+        {
+          "index": 7,
+          "name": null,
+          "command": "pnpm ports:check",
+          "from": null,
+          "exit": 0,
+          "seconds": 1
+        },
+        {
+          "index": 8,
+          "name": "start databases (pg-test for the suites, pg for the app pool)",
+          "command": "docker compose -p \"${COMPOSE_PROJECT_NAME:?}\" -f docker/dev.compose.yml --env-file .env up -d --wait pg-test pg",
+          "from": null,
+          "exit": 0,
+          "seconds": 6.7
+        },
+        {
+          "index": 9,
+          "name": "job health gate (pg and pg-test accept TCP on their published ports)",
+          "command": "bash scripts/ci/wait-pg.sh pg AG_PORT_PG\nbash scripts/ci/wait-pg.sh pg-test AG_PORT_PG_TEST",
+          "from": null,
+          "exit": 0,
+          "seconds": 1.6
+        },
+        {
+          "index": 10,
+          "name": "vitest (node:22-bookworm container, see scripts/ci/vitest-in-container.sh)",
+          "command": "mkdir -p testing/reports/ci\nbash scripts/ci/vitest-in-container.sh --shard=\"1/4\" --reporter=default --reporter=json --outputFile=\"testing/reports/ci/vitest-shard-1.json\"",
+          "from": null,
+          "exit": 130,
+          "seconds": 290.1
+        },
+        {
+          "index": 11,
+          "name": null,
+          "command": "actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4",
+          "from": null,
+          "exit": null,
+          "seconds": 0,
+          "skipped": "a previous step was interrupted (no if: always())"
+        },
+        {
+          "index": 12,
+          "name": "tear down the stack (this runner's block must be free for its next job)",
+          "command": "if [ -f .env ] && [ -n \"${COMPOSE_PROJECT_NAME:-}\" ]; then\n  docker compose -p \"$COMPOSE_PROJECT_NAME\" -f docker/dev.compose.yml --env-file .env down -v --remove-orphans\nfi",
+          "from": null,
+          "exit": 0,
+          "seconds": 1.3
+        }
+      ]
+    }
+  ]
+}

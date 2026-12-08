@@ -1,0 +1,66 @@
+
+══ job test shard 4/4 · ports 138xx · 120 min ══
+── run   runner disk guard (sweep stale temp, fail under DISK_GUARD_MIN_FREE_GB)
+::warning::disk guard: RUNNER_TEMP '/tmp/ag-ci-replay-3YXiGV' is not a runner _work/_temp; not swept
+disk guard: 55 GB free on /, floor 20 GB
+disk guard: 203 GB free on /home/ciuser/.cache/ag-ci-replay/ws, floor 20 GB
+── ok    runner disk guard (sweep stale temp, fail under DISK_GUARD_MIN_FREE_GB)  exit 0 · 0.9s
+── skip  actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  (the clean clone of the commit is the checkout (full history, cleaned before each job))
+── ok    actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  (node 22.23.2 on PATH; the step asks for 22)
+── run   corepack enable
+── ok    corepack enable  exit 0 · 0.5s
+── run   pnpm install --frozen-lockfile
+Scope: all 9 workspace projects
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
++ vitest 3.2.7
+
+Done in 2.3s using pnpm v9.15.9
+── ok    pnpm install --frozen-lockfile  exit 0 · 2.8s
+── run   CI env (this runner's port block + compose project)
+
+> maple-v2@0.0.0 secrets:gen /home/ciuser/.cache/ag-ci-replay/ws
+> node scripts/secrets-gen.mjs
+  + VAPID_PRIVATE_KEY generated
+Secrets ready. (VAPID_SUBJECT is yours to set — a mailto: URL — before enabling push.)
+make-env: runner <local> -> ports 138xx, compose project ag-ci-local-138
+── ok    CI env (this runner's port block + compose project)  exit 0 · 1s
+── run   clear leftovers from a crashed job on this runner
+── ok    clear leftovers from a crashed job on this runner  exit 0 · 0.4s
+── run   pnpm ports:check
+
+> maple-v2@0.0.0 ports:check /home/ciuser/.cache/ag-ci-replay/ws
+> node scripts/ports-check.mjs
+  ✓ 13817 Postgres (ephemeral TEST db) (via AG_PORT_PG_TEST)
+
+All 48xx ports free — safe to `docker compose -f docker/dev.compose.yml --env-file .env up -d --wait`.
+── ok    pnpm ports:check  exit 0 · 0.9s
+── run   start databases (pg-test for the suites, pg for the app pool)
+ Network ag-ci-local-138_default Creating 
+ Network ag-ci-local-138_default Created 
+ Volume ag-ci-local-138_ag-pg-data Creating 
+ Container ag-ci-local-138-pg-1 Waiting 
+ Container ag-ci-local-138-pg-test-1 Healthy 
+ Container ag-ci-local-138-pg-1 Healthy 
+── ok    start databases (pg-test for the suites, pg for the app pool)  exit 0 · 6.5s
+── run   job health gate (pg and pg-test accept TCP on their published ports)
+wait-pg: pg accepts TCP connections on 127.0.0.1:13810 (attempt 1)
+wait-pg: pg-test accepts TCP connections on 127.0.0.1:13817 (attempt 1)
+── ok    job health gate (pg and pg-test accept TCP on their published ports)  exit 0 · 1.4s
+── run   vitest (node:22-bookworm container, see scripts/ci/vitest-in-container.sh)
+ ✓ apps/web/src/__tests__/ce-t02-foreign-5xx-report.test.ts (5 tests) 16ms
+
+ Test Files  1462 passed | 5 skipped (1467)
+      Tests  8009 passed | 14 skipped (8023)
+   Start at  01:10:52
+   Duration  1543.02s
+── ok    vitest (node:22-bookworm container, see scripts/ci/vitest-in-container.sh)  exit 0 · 1544.6s
+── skip  actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  (no local meaning; the job's reports are copied into the run folder)
+── run   tear down the stack (this runner's block must be free for its next job)
+ Container ag-ci-local-138-pg-test-1 Stopping 
+ Container ag-ci-local-138-pg-1 Stopping 
+ Container ag-ci-local-138-pg-1 Stopped 
+ Volume ag-ci-local-138_ag-pg-data Removing 
+ Volume ag-ci-local-138_ag-pg-data Removed 
+ Network ag-ci-local-138_default Removed 
+── ok    tear down the stack (this runner's block must be free for its next job)  exit 0 · 1.1s

@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "gate-20261208-111000-50003",
+  "source": "qserver",
+  "repo": "AC_ERP",
+  "cwd": "/home/ciuser/code/my-ops/worktrees/x",
+  "branch": "feature/t-0112-x",
+  "sha": "8af75d218d68e391388b3f4b3360f03355f0c128",
+  "host": "qserver",
+  "note": null,
+  "kind": "gate",
+  "name": "e2e shard 3/4",
+  "command": "pnpm e2e --shard 3/4",
+  "starter": {
+    "via": "shell",
+    "user": "ciuser",
+    "session": null,
+    "agent": null,
+    "ticket": null
+  },
+  "pid": 50003,
+  "pidStart": 700000003,
+  "state": "queued",
+  "startedAt": "2026-12-08T05:40:00.000Z",
+  "endedAt": null,
+  "exit": null,
+  "jobs": [
+    {
+      "key": "run",
+      "name": "e2e shard 3/4",
+      "group": "run",
+      "shard": null,
+      "state": "queued",
+      "startedAt": "2026-12-08T05:40:00.000Z",
+      "endedAt": null,
+      "seconds": 0,
+      "approx": false,
+      "log": "log.txt",
+      "steps": []
+    }
+  ]
+}

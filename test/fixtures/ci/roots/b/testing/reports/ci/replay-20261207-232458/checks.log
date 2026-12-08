@@ -1,0 +1,13 @@
+
+══ job checks · ports 138xx · 25 min ══
+── skip  actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  (the clean clone of the commit is the checkout (full history, cleaned before each job))
+── ok    actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  (node 22.23.2 on PATH; the step asks for 22)
+── RED   actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  (the GitHub runners use node 22.23.3, this shell has 22.23.2 — nvm install 22.23.3)
+── run   corepack enable
+── ok    corepack enable  exit 0 · 0.5s
+── RED   deploy hook  (secrets.DEPLOY_HOOK: secrets are not replayable here)
+── skip  pnpm lint  (a previous step failed (no if: always()))
+── run   tear down the stack (this runner's block must be free for its next job)
+ Network ag-ci-local-138_default Removing 
+ Network ag-ci-local-138_default Removed 
+── ok    tear down the stack (this runner's block must be free for its next job)  exit 0 · 1.2s

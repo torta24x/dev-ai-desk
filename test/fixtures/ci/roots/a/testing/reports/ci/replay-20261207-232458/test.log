@@ -1,0 +1,5 @@
+
+══ job test · ports 138xx · 5 min ══
+── run   every vitest shard green (vitest verdict of all four)
+test-shard: failure
+── RED   every vitest shard green (vitest verdict of all four)  exit 1 · 0.3s
