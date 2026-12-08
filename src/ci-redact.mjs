@@ -15,6 +15,8 @@ const WORD = 'secret|token|passw(?:or)?d|key|authorization|cookie';
 const KEYVAL = new RegExp(`(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,64}?(?:${WORD})[A-Za-z0-9_-]{0,64}["']?\\s{0,64}[=:]\\s{0,64}`, 'i');
 const KEYWS = /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]{0,64}?[_-](?:secret|token|passw(?:or)?d|key)[A-Za-z0-9_-]{0,64}|(?:secret|token|passw(?:or)?d|key)[_-][A-Za-z0-9_-]{1,64}|authorization|password|passwd)["']?\s{1,64}(?=\S)/i;
 const FLAG = /(?:^|\s)--?(?:password|passwd|secret|token|api[_-]?key)\s{1,64}/i;
+// --user user:pass (curl, wget): only the value word is hidden, the URL after it stays.
+const USERFLAG = /(?:^|\s)--user(?:\s{1,64}|=)(\S{1,1024})/g;
 // Rule 2: user:password@ up to the LAST @ before the host (a password may hold @ or /), an empty user
 // (https://:tok@h/), and a user-only URL (https://tok@h/) whose user is hidden. One pass: each `://` is followed to
 // the next whitespace or the next `://`, whichever comes first, and the scan goes on from there.
@@ -22,27 +24,42 @@ const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c 
 function urlRanges(line, r) {
   let at = line.indexOf('://');
   while (at >= 0) {
-    const s = at + 3; let e = s; let lastAt = -1;
-    while (e < line.length && !isSpace(line[e]) && !(line[e] === ':' && line.startsWith('://', e))) { if (line[e] === '@') lastAt = e; e += 1; }
-    if (lastAt > s - 1 && lastAt - s <= 1280) {
+    const s = at + 3; let e = s; let lastAt = -1; let nearAt = -1; let slash = -1; let colonFirst = false; let atFirst = -1;
+    while (e < line.length && !isSpace(line[e]) && !(line[e] === ':' && line.startsWith('://', e))) {
+      const c = line[e];
+      if (c === '@') { lastAt = e; if (e - s <= 1280) nearAt = e; if (slash < 0) atFirst = e; } // N2: the last @ in reach
+      else if (c === '/' && slash < 0) slash = e;
+      else if (c === ':' && slash < 0) colonFirst = true;
+      e += 1;
+    }
+    // N5: with no `:` before the first `/`, only an @ before that `/` is a user (registry.npmjs.org/@types stays).
+    const cut = slash >= 0 && !colonFirst ? atFirst : lastAt - s <= 1280 ? lastAt : nearAt;
+    if (cut >= s) {
       const colon = line.indexOf(':', s);
-      if (colon >= 0 && colon < lastAt) r.push([s, colon], [colon + 1, lastAt]); else r.push([s, lastAt]);
+      if (colon >= 0 && colon < cut) r.push([s, colon], [colon + 1, cut]); else r.push([s, cut]);
     }
     at = line.indexOf('://', e);
   }
 }
 // Rule 1 for tools that take a secret as a short flag: curl -u user:pass, sshpass -p x, docker login -p x,
 // redis-cli -a x, and mysql -pX (attached): the flag's value (one word) is hidden, the rest of the line stays.
-// Linear: each tool's first place is found once, then each short flag after it.
-const TOOLS = [['u', /(?:^|\s)curl\b/, 'any'], ['p', /(?:^|\s)sshpass\b/, 'spaced'], ['p', /(?:^|\s)docker\s{1,8}login\b/, 'spaced'],
-  ['a', /(?:^|\s)redis-cli\b/, 'spaced'], ['p', /(?:^|\s)mysql\b/, 'attached']];
-const SHORTFLAG = /(?:^|\s)-([upa])(?:\s{1,64}(\S{1,1024})|(\S{1,1024}))/g;
-function toolFlagRanges(line, r) {
-  const at = TOOLS.map(([f, re, how]) => { const m = re.exec(line); return m ? [f, m.index, how] : null; }).filter(Boolean);
+// Linear: each tool's first place is found once, then each short flag after it. A tool name starts a word (N3: also
+// after a quote or `;`); curl takes grouped flags (-su user:pass); sshpass takes -p spaced or attached.
+// st.tools: tools seen in the earlier pieces of a line cut in pieces (N6), so a tool before the cut still counts.
+const TOOLS = [['u', /(?<![A-Za-z0-9_-])curl\b/, 'any', true], ['p', /(?<![A-Za-z0-9_-])sshpass\b/, 'any', false],
+  ['p', /(?<![A-Za-z0-9_-])docker\s{1,8}login\b/, 'spaced', false], ['a', /(?<![A-Za-z0-9_-])redis-cli\b/, 'spaced', false],
+  ['p', /(?<![A-Za-z0-9_-])mysql\b/, 'attached', false]];
+const SHORTFLAG = /(?:^|\s)-([A-Za-z]{0,8}?)([upa])(?:\s{1,64}(\S{1,1024})|(?=\S)(\S{1,1024}))/g;
+function toolFlagRanges(line, r, st) {
+  const at = [];
+  TOOLS.forEach(([f, re, how, grouped], k) => {
+    if (st?.tools?.has(k)) at.push([f, -1, how, grouped]);
+    else { const m = re.exec(line); if (m) { at.push([f, m.index, how, grouped]); if (st) (st.toolsFound ??= new Set()).add(k); } }
+  });
   if (!at.length) return;
   for (const m of line.matchAll(SHORTFLAG)) {
-    const value = m[2] ?? m[3]; const spaced = m[2] !== undefined;
-    if (at.some(([f, i, how]) => f === m[1] && i < m.index && (how === 'any' || (how === 'spaced') === spaced)))
+    const value = m[3] ?? m[4]; const spaced = m[3] !== undefined;
+    if (at.some(([f, i, how, grouped]) => f === m[2] && (grouped || !m[1]) && i < m.index && (how === 'any' || (how === 'spaced') === spaced)))
       r.push([m.index + m[0].length - value.length, m.index + m[0].length]);
   }
 }
@@ -64,7 +81,8 @@ export function hiddenRanges(line, st) {
     if (e) r.push([s, s + e.index]); else { r.push([s, line.length]); st.inKey = true; }
   }
   // The value to the end of the line; `true` marks a range that runs on into the next piece of a split line.
-  toolFlagRanges(line, r);
+  toolFlagRanges(line, r, st);
+  for (const m of line.matchAll(USERFLAG)) r.push([m.index + m[0].length - m[1].length, m.index + m[0].length]);
   for (const re of [KEYVAL, KEYWS, FLAG]) { const kv = re.exec(line); if (kv) r.push([kv.index + kv[0].length, line.length, true]); }
   urlRanges(line, r);
   for (const m of line.matchAll(BEARER)) r.push([m.index + m[0].length - m[1].length, m.index + m[0].length]);
@@ -94,7 +112,9 @@ export function filterPiece(text, st, endsLine) {
   const c = cleanLine(endsLine ? text.replace(/\r$/, '') : text); let out;
   if (st.rest) out = c ? '[hidden]' : '';
   else {
+    st.tools = st.carry ?? null; st.toolsFound = null;
     const ranges = hiddenRanges(c, st);
+    if (!endsLine && st.toolsFound) st.carry = new Set([...(st.carry ?? []), ...st.toolsFound]);
     if (st.lead) { const w = /^\S*/.exec(c)[0].length; if (w) ranges.push([0, w]); }
     st.lead = false;
     if (endsLine || ranges.some((x) => x[2]) || /\s/.test(c.slice(-1))) {
@@ -104,7 +124,8 @@ export function filterPiece(text, st, endsLine) {
     }
     else { out = '[hidden]'; st.lead = true; } // no word boundary to cut at: the piece is hidden whole
   }
-  if (endsLine) { st.rest = false; st.lead = false; }
+  if (endsLine) { st.rest = false; st.lead = false; st.carry = null; }
+  st.tools = null;
   return out;
 }
 // Free text of a record (names, command, note, why) goes through the same filter as log lines (A9).
