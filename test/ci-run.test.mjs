@@ -352,6 +352,37 @@ test('DCI-T10 secrets in argv never reach run.json: name and command are redacte
   }
 });
 
+// Review N4: `ci-run … | head -1` closes the wrapper's stdout; an EPIPE must not kill it (the exit code and the
+// record would be lost while the detached command group runs on).
+test('DCI-T11 EPIPE on the wrapper\'s own stdout: it keeps logging and exits with the command\'s code', async () => {
+  const dir = tmp('t11f');
+  const { child, done } = run({ dir, cmd: ['sh', join(FIX, 'epipe.sh')] });
+  child.stdout.once('data', () => child.stdout.destroy()); // the reader goes away after the first line
+  const r = await Promise.race([done, sleep(10000).then(() => assert.fail('wrapper did not exit within 10 s'))]);
+  assert.equal(r.code, 3, `exit ${r.code} (signal ${r.signal}) is the command's 3`);
+  const { path, record: rec } = record(dir);
+  assert.equal(rec.state, 'failed');
+  assert.equal(rec.exit, 3);
+  assert.ok(rec.endedAt);
+  const log = readFileSync(join(path, 'log.txt'), 'utf8');
+  assert.ok(log.startsWith('first\n') && log.includes('later line 199\n'), 'log.txt holds the output written after stdout closed');
+});
+
+// Review N3: cancelled means the wrapper itself was signalled. A command killed from outside (SIGKILL, OOM) failed.
+test('DCI-T11 a command SIGKILLed by someone else is failed with exit 137, not cancelled', async () => {
+  const dir = tmp('t11g');
+  const pidFile = join(tmp('t11g-pids'), 'pids');
+  const { done } = run({ dir, cmd: ['sh', join(FIX, 'killed.sh'), pidFile] });
+  const [pid] = await pidsFrom(pidFile);
+  await waitFor(() => peek(dir), 5000, 'run.json at start');
+  process.kill(pid, 'SIGKILL');
+  const r = await Promise.race([done, sleep(5000).then(() => assert.fail('wrapper did not exit within 5 s of its command dying'))]);
+  assert.equal(r.code, 137, 'exit = 128 + 9');
+  const { record: rec } = record(dir);
+  assert.equal(rec.state, 'failed', 'the wrapper got no signal, so the run failed');
+  assert.equal(rec.exit, 137);
+});
+
 test('DCI-T11 cancel: after a signal the group is SIGKILLed once the leader exits (README), nothing outlives the wrapper', async () => {
   const dir = tmp('t11e');
   const pidFile = join(tmp('t11e-pids'), 'pids');
