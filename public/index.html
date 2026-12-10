@@ -40,6 +40,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <link rel="stylesheet" href="/board.css">
 <link rel="stylesheet" href="/dual.css">
 <link rel="stylesheet" href="/flow.css">
+<link rel="stylesheet" href="/usage.css">
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
@@ -47,15 +48,16 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <body>
 <header>
   <h1 id="title">Dev Desk</h1>
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Desk</button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
   <label>I am <select id="me"></select></label>
   <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
   <span class="spacer"></span><span class="count" id="count"></span>
-  <button id="actBtn" title="Open threads and the sessions on this machine">Threads</button>
-  <button id="accBtn">Accounts</button>
+  <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
   <button class="go" id="newBtn">New ticket</button>
   <button id="outBtn" hidden>Sign out</button>
 </header>
 <div id="cards"></div>
+<main id="usageMain" hidden data-testid="usage-main"></main>
 <section class="filters" id="filters" aria-label="Filters"></section>
 <main id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
@@ -392,6 +394,23 @@ import { wireCards } from '/cards.js';
 const B = globalThis.DeskBoard;
 let storage = null; try { storage = localStorage; } catch {}
 B.ready.then(() => wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }));
+// Δ 2026-12-10 (T-0117): the Trial usage tab, on the right of the slim tab bar; Desk on the left brings the cards back.
+import { mountUsage } from '/usage.js';
+const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: async (method, path) => {
+  const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value } });
+  if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
+  const out = await res.json(); if (!res.ok) throw new Error(out.message || out.error); return out; } });
+const tab = (which) => {
+  const onUsage = which === 'usage';
+  document.getElementById('cards').hidden = onUsage; document.getElementById('usageMain').hidden = !onUsage;
+  for (const [id, on] of [['deskTab', !onUsage], ['usageTab', onUsage]]) { const b = document.getElementById(id); b.setAttribute('aria-selected', String(on)); b.setAttribute('aria-pressed', String(on)); }
+  if (onUsage) usage.show(); else usage.hide();
+  try { storage?.setItem('desk-tab', which); } catch {}
+};
+document.getElementById('deskTab').onclick = () => tab('desk');
+document.getElementById('usageTab').onclick = () => tab('usage');
+let firstTab = 'desk'; try { firstTab = storage?.getItem('desk-tab') === 'usage' ? 'usage' : 'desk'; } catch {}
+if (firstTab === 'usage') B.ready.then(() => tab('usage'));
 </script>
 </body>
 </html>

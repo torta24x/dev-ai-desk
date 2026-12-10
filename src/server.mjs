@@ -11,15 +11,17 @@ import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute } from './flowapi.mjs';
 import { collect } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { existsSync } from 'node:fs';
+import { createUsage, dockerPsql } from './usage.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
 const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascript', '/panel.js': 'text/javascript', '/board.css': 'text/css',
-  '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/cards.js': 'text/javascript' };
+  '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/cards.js': 'text/javascript', '/usage.js': 'text/javascript', '/usage.css': 'text/css' };
 const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
-export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null, flow = null } = {}) {
+export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null, flow = null, usage = null } = {}) {
   // A session lives while its person may still sign in and their passcode is the one it started under.
   const sessions = openSessions({ stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
@@ -106,6 +108,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));
+      // Δ 2026-12-10 (T-0117): Trial usage, read-only counts from the ERP dev database, cached; Refresh reads it now.
+      if (path === '/api/usage' && req.method === 'GET') return send(res, 200, usage ? usage.view() : { off: true, orgs: [] });
+      if (path === '/api/usage/refresh' && req.method === 'POST') return send(res, 200, usage ? await usage.refresh() : { off: true, orgs: [] });
       if (req.method === 'GET' && path === '/api/similar')
         return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined));
       if (req.method === 'POST' && path === '/api/tickets')
@@ -178,11 +183,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
     run: () => collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }) }).status;
   const flow = { db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus };
+  // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
+  // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.
+  const usageEnv = process.env.DESK_USAGE_ENV ?? config.usage?.envFile;
+  const usage = usageEnv && existsSync(usageEnv) ? createUsage({ run: dockerPsql({ envFile: usageEnv }) }) : null;
+  usage?.refresh();
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   if (config.public) {
     const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
-    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), flow })
+    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), flow, usage })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }
