@@ -12,7 +12,7 @@ import { flowRefresher, flowRoute } from './flowapi.mjs';
 import { collect } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
-import { createUsage, dockerPsql } from './usage.mjs';
+import { createUsage, dockerPsql, usageIntervalMs } from './usage.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
@@ -186,7 +186,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
   // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.
   const usageEnv = process.env.DESK_USAGE_ENV ?? config.usage?.envFile;
-  const usage = usageEnv && existsSync(usageEnv) ? createUsage({ run: dockerPsql({ envFile: usageEnv }) }) : null;
+  const usage = usageEnv && existsSync(usageEnv) ? createUsage({ run: dockerPsql({ envFile: usageEnv }), intervalMs: usageIntervalMs(config) }) : null;
   usage?.refresh();
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   if (config.public) {

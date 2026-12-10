@@ -52,6 +52,7 @@ test('§3 Refresh button: shows the last read time, calls refresh, disabled whil
   const v = usageView(doc, VIEW, { now: NOW, onRefresh: () => { n += 1; } });
   assert.match(text(v), /Last read .*\(10 min ago\)/);
   assert.match(text(v), /every 30 min/);
+  assert.match(text(usageView(doc, { ...VIEW, refreshMinutes: 180 }, { now: NOW })), /Auto refresh every 3 hours/);
   const btn = all(v, (x) => x.dataset?.testid === 'usage-refresh')[0];
   btn.click();
   assert.equal(n, 1);

@@ -14,6 +14,12 @@ export const NOT_TRACKED = 'not tracked';
 // the IP cannot tell them apart (every sign-in reaches the ERP from its proxy's address). Fixed text, never request input.
 export const INTERNAL_AGENTS = 'HeadlessChrome|Playwright|curl/|node-fetch|undici|python-requests';
 
+/** Δ 2026-12-10 (T-0117, owner: "Let us make it 3 hours"): the auto refresh comes from config usage.refreshMinutes. */
+export function usageIntervalMs(config) {
+  const m = Number(config?.usage?.refreshMinutes);
+  return Number.isFinite(m) && m > 0 ? m * 60 * 1000 : USAGE_REFRESH_MS;
+}
+
 /** The one statement. Pure text; `tz` and `days` are fixed constants here, never request input. */
 export function usageSql({ days = USAGE_DAYS, tz = USAGE_TZ, internal = INTERNAL_AGENTS } = {}) {
   const d = Number(days) | 0;

@@ -26,7 +26,8 @@ export function usageView(document, view, { now = Date.now(), onRefresh = null }
   bar.append(el('b', 'utitle', 'Trial usage'));
   const when = view?.readAt ? `Last read ${fmtTime(view.readAt)} (${ago(view.readAt, now)})` : (view?.off ? 'Not set up on this desk' : 'Not read yet');
   bar.append(el('span', 'uwhen', when));
-  bar.append(el('span', 'uevery', `Auto refresh every ${view?.refreshMinutes ?? 30} min`));
+  const every = Number(view?.refreshMinutes) || 30;
+  bar.append(el('span', 'uevery', `Auto refresh every ${every % 60 ? `${every} min` : `${every / 60} ${every === 60 ? 'hour' : 'hours'}`}; Refresh reads now`));
   const btn = el('button', 'urefresh', view?.reading ? 'Reading...' : 'Refresh');
   btn.type = 'button'; btn.dataset.testid = 'usage-refresh';
   if (view?.reading || view?.off) btn.disabled = true;

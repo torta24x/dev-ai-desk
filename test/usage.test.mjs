@@ -137,3 +137,13 @@ test('§10 cache: keeps the last good numbers on a failed read; one read at a ti
   assert.equal(n, 3, 'two refreshes at once share one read');
   assert.deepEqual(a, b);
 });
+
+test('§11 the refresh interval comes from config usage.refreshMinutes (owner 12-10: 3 hours); the label reads it', async () => {
+  const { usageIntervalMs } = await import('../src/usage.mjs');
+  assert.equal(usageIntervalMs({ usage: { refreshMinutes: 180 } }), 3 * 60 * 60 * 1000);
+  assert.equal(usageIntervalMs({ usage: { refreshMinutes: 'x' } }), 30 * 60 * 1000, 'a bad value falls back to the default');
+  let ms = 0;
+  const u = createUsage({ run: async () => '[]', intervalMs: usageIntervalMs({ usage: { refreshMinutes: 180 } }), setTimer: (_f, m) => { ms = m; return null; }, clearTimer: () => {} });
+  assert.equal(ms, 10_800_000);
+  assert.equal((await u.refresh()).refreshMinutes, 180);
+});
