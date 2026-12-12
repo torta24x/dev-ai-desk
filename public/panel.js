@@ -34,6 +34,19 @@
   // Where a ticket lives, one part per level; a level nobody has picked yet reads "not set".
   const whereParts = (t) => [['category', t.category], ['feature', t.feature]].filter(([, x]) => x != null)
     .map(([key, x]) => ({ key, text: x === '' ? `${key} not set` : String(x) })).filter((p) => p.text);
+  // Δ 2026-12-13 (T-0122): one short line that says what the ticket is; the summary field, else the first owner line.
+  function summaryOf(t) {
+    const one = (x) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim() : '');
+    const first = String(t?.ownerWords ?? '').split('\n').map(one).find(Boolean) ?? '';
+    const s = one(t?.fields?.summary) || first;
+    return s.length > 90 ? s.slice(0, 87).trimEnd() + '...' : s;
+  }
+  // Δ 2026-12-13 (T-0122): no summary on the card when it only repeats the title.
+  function cardSummary(t) {
+    const sum = summaryOf(t); const norm = (x) => x.trim().toLowerCase().replace(/\.\.\.$/, '').trim();
+    if (typeof t.name === 'string' && t.name.trim() && sum) { const a = norm(sum), b = norm(t.name); if (a === b || b.startsWith(a)) return ''; }
+    return sum;
+  }
   // What a card says, in plain words: whose move is next, how old it is, and the blocker when there is one.
   function cardView(t, now = Date.now()) {
     const b = t.fields?.blocker; const hours = Math.max(0, Math.floor((now - Date.parse(t.createdAt)) / 3_600_000));
@@ -46,7 +59,7 @@
       : t.status === 'waiting_owner' ? 'Next: you'
       : ['building', 'review'].includes(t.status) ? `Next: ${t.agent || 'the builder'}` : 'Next: manager';
     return { key: t.key, title: t.name, status: LABEL[t.status] ?? t.status, next, model: t.model ?? '', blocker: b ? `Blocked: ${b.what || 'yes'}` : '',
-      eta: t.fields?.eta ? `ETA ${t.fields.eta}` : '', age, pause, where: whereParts(t).map((x) => x.text).join(' / ') };
+      eta: t.fields?.eta ? `ETA ${t.fields.eta}` : '', age, summary: cardSummary(t), pause, where: whereParts(t).map((x) => x.text).join(' / ') };
   }
 
   // The quick look: enough to know a ticket without opening it.
@@ -275,5 +288,5 @@
     };
     return api_;
   }
-  root.DeskPanel = { create, cardView, quickLook, moveMenu, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
+  root.DeskPanel = { create, cardView, summaryOf, quickLook, moveMenu, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
 })(globalThis);
