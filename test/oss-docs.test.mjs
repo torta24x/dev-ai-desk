@@ -64,7 +64,8 @@ test('OSS-T04d docs/config.md names every config key', () => {
   const fromSrc = new Set();
   for (const f of readdirSync(join(ROOT, 'src')).filter((n) => n.endsWith('.mjs')))
     for (const m of rd(`src/${f}`).matchAll(/\bconfig\.([A-Za-z]\w*)/g)) if (!['example', 'json'].includes(m[1])) fromSrc.add(m[1]);
-  for (const k of new Set([...example, ...C1_KEYS, ...fromSrc])) assert.ok(doc.includes(k), `docs/config.md misses key ${k}`);
+  const esc = (k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const k of new Set([...example, ...C1_KEYS, ...fromSrc])) assert.ok(new RegExp(`(\\| ${esc(k)} \\||^## ${esc(k)}$)`, 'm').test(doc), `docs/config.md misses key ${k} as a table cell or heading`);
 });
 
 test('OSS-T04e every DESK_* name is in docs/config.md and .env.example', () => {
@@ -88,4 +89,9 @@ test('OSS-T04g README links resolve and carries no ticket key', { todo: 'phase B
   const t = rd('README.md');
   assert.ok(!/T-\d{4}/.test(t), 'README names a ticket key');
   for (const { l, path } of linksOf('README.md')) assert.ok(existsSync(join(ROOT, path)), `README: broken link ${l}`);
+});
+
+test('OSS-T04h .env.example has no live assignment', () => {
+  for (const line of rd('.env.example').split('\n')) assert.ok(!/^\s*[A-Z_]+=/.test(line), `live line in .env.example: ${line}`);
+  assert.ok(/uncomment/i.test(rd('.env.example')));
 });
