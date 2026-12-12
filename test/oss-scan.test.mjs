@@ -4,7 +4,7 @@
 // OSS-T05 scan of this repo is clean (todo until phase B removes private values).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync, readFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ const put = (dir, rel, text) => {
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, text);
 };
-const run = (args) => spawnSync(process.execPath, ['--no-warnings', SCAN, ...args], { encoding: 'utf8' });
+const run = (args, env = {}) => spawnSync(process.execPath, ['--no-warnings', SCAN, ...args], { encoding: 'utf8', env: { ...process.env, DESK_OSS_DIR: '', DESK_OSS_DENY: '', ...env } });
 
 const FIX = {
   ip10: 'host = ' + '10.' + '1.2.3',
@@ -118,4 +118,73 @@ test('OSS-T05 this repo scans clean', { todo: 'phase B: W1 rows 1-15' }, () => {
   else console.log('deny list skipped: DESK_OSS_DENY not set');
   const r = run(args);
   assert.equal(r.status, 0, r.stdout);
+});
+
+const GL = 'tok = ' + 'ghp_' + 'R8sT1uV2wX3yZ4aB5cD6eF7gH8iJ9kL0mN1o' + '\n';
+const hasGitleaks = spawnSync('gitleaks', ['version']).status === 0;
+
+test('OSS-T06f3 scan() ignores DESK_OSS_DENY; only opts.deny counts, the CLI reads the env', async () => {
+  const { scan } = await load();
+  const deny = join(tmp(), 'deny.txt');
+  writeFileSync(deny, '192\\.168\\.\n');
+  const d = tmp();
+  put(d, 'a.txt', FIX.ip192 + '\n');
+  const saved = process.env.DESK_OSS_DENY;
+  process.env.DESK_OSS_DENY = deny;
+  try {
+    assert.equal(scan(d, { gitleaks: false }).length, 1);
+  } finally {
+    if (saved === undefined) delete process.env.DESK_OSS_DENY;
+    else process.env.DESK_OSS_DENY = saved;
+  }
+  const r = run([d, '--no-gitleaks'], { DESK_OSS_DENY: deny });
+  assert.match(r.stdout, /deny/, 'CLI still honours the env deny list');
+});
+
+test('OSS-T06f4 gitleaks hits show file, line and rule', { skip: !hasGitleaks && 'gitleaks not installed' }, async () => {
+  const { scan } = await load();
+  const d = tmp();
+  put(d, 'sub/k.txt', 'ok\n' + GL);
+  const hits = scan(d).filter((h) => h.rule.startsWith('gitleaks'));
+  assert.ok(hits.length >= 1, JSON.stringify(hits));
+  assert.equal(hits[0].file, join('sub', 'k.txt'));
+  assert.equal(hits[0].line, 2);
+  assert.match(hits[0].rule, /^gitleaks:/);
+});
+
+test('OSS-T06f4 gitleaks failing or printing junk is a hit (fail closed)', async () => {
+  const { scan } = await load();
+  const bin = tmp();
+  put(bin, 'gitleaks', '#!/bin/sh\necho junk\nexit 7\n');
+  chmodSync(join(bin, 'gitleaks'), 0o755);
+  const d = tmp();
+  put(d, 'a.txt', 'fine\n');
+  const saved = process.env.PATH;
+  process.env.PATH = bin + ':' + saved;
+  try {
+    const hits = scan(d);
+    assert.deepEqual(hits.map((h) => h.rule), ['gitleaks-error']);
+  } finally {
+    process.env.PATH = saved;
+  }
+});
+
+test('OSS-T06f4 --files-from-git: gitleaks does not see untracked files', { skip: !hasGitleaks && 'gitleaks not installed' }, async () => {
+  const { scan } = await load();
+  const d = tmp();
+  spawnSync('git', ['init', '-q', d]);
+  put(d, 'tracked.txt', 'fine\n');
+  put(d, 'untracked.txt', GL);
+  spawnSync('git', ['-C', d, 'add', 'tracked.txt']);
+  assert.deepEqual(scan(d, { filesFromGit: true }), []);
+  assert.ok(scan(d).length >= 1);
+});
+
+test('OSS-T06f7 strict argv: unknown flag, missing value and extra folder exit 2', () => {
+  const d = tmp();
+  put(d, 'a.txt', 'fine\n');
+  assert.equal(run([d, '--no-gitleaks', '--bogus']).status, 2);
+  assert.equal(run([d, '--no-gitleaks', '--deny']).status, 2);
+  assert.equal(run([d, d, '--no-gitleaks']).status, 2);
+  assert.equal(run([d, '--no-gitleaks']).status, 0);
 });

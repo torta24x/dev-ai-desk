@@ -4,7 +4,7 @@
 // OSS-T08 hygiene: no absolute home paths in code, no git push in scripts, package.json fields.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, existsSync, lstatSync, readdirSync, chmodSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,11 @@ const put = (dir, rel, text) => {
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, text);
 };
-const run = (args) => spawnSync(process.execPath, ['--no-warnings', EXPORT, ...args], { encoding: 'utf8' });
+// Isolated from the caller's env: DESK_OSS_DIR and DESK_OSS_DENY never leak in. Calls pass --no-deny unless they bring a deny file.
+const run = (args, env = {}, raw = false) => {
+  const a = raw || args.includes('--deny') || args.includes('--no-deny') ? args : [...args, '--no-deny'];
+  return spawnSync(process.execPath, ['--no-warnings', EXPORT, ...a], { encoding: 'utf8', env: { ...process.env, DESK_OSS_DIR: '', DESK_OSS_DENY: '', ...env } });
+};
 
 function makeSource() {
   const s = tmp();
@@ -122,6 +126,220 @@ test('OSS-T07 --fresh on a remote-less out restarts history', () => {
   git(s, 'commit', '-q', '-m', 'edit');
   assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out, '--fresh']).status, 0);
   assert.equal(count(out), 1);
+});
+
+// Every case below uses scratch temp dirs only. --out never points at a real folder.
+const scratchTree = () => {
+  const parent = realpathSync(tmp());
+  const src = join(parent, 'src');
+  mkdirSync(src);
+  const s = makeSource.at(src);
+  return { parent, s, sibling: join(parent, 'sibling') };
+};
+makeSource.at = (dir) => {
+  git(dir, 'init', '-q');
+  put(dir, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'node -e 0' } }));
+  put(dir, 'a.txt', 'one\n');
+  git(dir, 'add', 'package.json', 'a.txt');
+  git(dir, 'commit', '-q', '-m', 'init');
+  return dir;
+};
+
+test('OSS-T07f1 out = parent of source is refused, nothing deleted', () => {
+  const { parent, s, sibling } = scratchTree();
+  put(sibling, 'keep.txt', 'mine\n');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', parent]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.ok(existsSync(join(s, 'a.txt')) && existsSync(join(s, '.git')));
+  assert.ok(existsSync(join(sibling, 'keep.txt')));
+});
+
+test('OSS-T07f1 out = parent that is itself an export repo is still refused (source inside out)', () => {
+  const { parent, s } = scratchTree();
+  git(parent, 'init', '-q');
+  put(parent, 'x.txt', 'x\n');
+  git(parent, 'add', 'x.txt');
+  git(parent, 'commit', '-q', '-m', 'Dev Desk 0.1.0: first public cut');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', parent]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /source is inside out/);
+  assert.ok(existsSync(join(s, 'a.txt')));
+});
+
+test('OSS-T07f3 the copy test step does not see DESK_OSS_DENY or DESK_OSS_DIR', () => {
+  const s = makeSource();
+  put(s, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'node -e "process.exit(process.env.DESK_OSS_DENY || process.env.DESK_OSS_DIR ? 3 : 0)"' } }));
+  git(s, 'add', 'package.json');
+  git(s, 'commit', '-q', '-m', 'probe');
+  const deny = join(tmp(), 'deny.txt');
+  writeFileSync(deny, 'zzznomatch\n');
+  const out = join(tmp(), 'oss');
+  const r = run(['--ref', 'HEAD', '--source', s], { DESK_OSS_DENY: deny, DESK_OSS_DIR: out }, true);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('OSS-T07f1 out = non-empty non-repo dir is refused, nothing deleted', () => {
+  const s = makeSource();
+  const out = tmp();
+  put(out, 'precious.txt', 'x\n');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /not an export repo/);
+  assert.ok(existsSync(join(out, 'precious.txt')));
+});
+
+test('OSS-T07f1 out = foreign git repo is refused, files and history kept', () => {
+  const s = makeSource();
+  const out = tmp();
+  git(out, 'init', '-q');
+  put(out, 'theirs.txt', 'x\n');
+  git(out, 'add', 'theirs.txt');
+  git(out, 'commit', '-q', '-m', 'their work');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.ok(existsSync(join(out, 'theirs.txt')));
+  assert.equal(count(out), 1);
+});
+
+test('OSS-T07f1 symlinked out that resolves into the source is refused', () => {
+  const s = makeSource();
+  const link = join(tmp(), 'link');
+  symlinkSync(s, link);
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', join(link, 'sub')]).status, 2);
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', link]).status, 2);
+  assert.ok(existsSync(join(s, 'a.txt')));
+});
+
+test('OSS-T07f1 out = home dir is refused', () => {
+  const s = makeSource();
+  const home = realpathSync(tmp());
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', home], { HOME: home });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.deepEqual(readdirSync(home), []);
+});
+
+test('OSS-T07f1 only tracked files are replaced: an untracked file in out survives', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
+  put(out, 'notes-untracked.txt', 'keep me\n');
+  put(s, 'a.txt', 'two\n');
+  git(s, 'add', 'a.txt');
+  git(s, 'commit', '-q', '-m', 'edit');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
+  assert.equal(readFileSync(join(out, 'notes-untracked.txt'), 'utf8'), 'keep me\n');
+  assert.equal(readFileSync(join(out, 'a.txt'), 'utf8'), 'two\n');
+});
+
+test('OSS-T07f1 --fresh refused on a foreign repo', () => {
+  const s = makeSource();
+  const out = tmp();
+  git(out, 'init', '-q');
+  put(out, 'theirs.txt', 'x\n');
+  git(out, 'add', 'theirs.txt');
+  git(out, 'commit', '-q', '-m', 'their work');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out, '--fresh']).status, 2);
+  assert.ok(existsSync(join(out, 'theirs.txt')));
+});
+
+test('OSS-T07f2 caller DESK_OSS_DIR does not leak into the refusal case', () => {
+  const s = makeSource();
+  const real = join(tmp(), 'real-export');
+  const saved = process.env.DESK_OSS_DIR;
+  process.env.DESK_OSS_DIR = real;
+  try {
+    const r = run(['--ref', 'HEAD', '--source', s]);
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.ok(!existsSync(real));
+  } finally {
+    if (saved === undefined) delete process.env.DESK_OSS_DIR;
+    else process.env.DESK_OSS_DIR = saved;
+  }
+});
+
+test('OSS-T07f6 no --deny, no env, no --no-deny is refused; --no-deny warns and runs', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out], {}, true);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /--no-deny/);
+  assert.ok(!existsSync(out));
+  const r2 = run(['--ref', 'HEAD', '--source', s, '--out', out, '--no-deny'], {}, true);
+  assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+  assert.match(r2.stdout + r2.stderr, /warning.*no deny/i);
+  const deny = join(tmp(), 'deny.txt');
+  writeFileSync(deny, 'zzznomatch\n');
+  const out2 = join(tmp(), 'oss2');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out2], { DESK_OSS_DENY: deny }, true).status, 0);
+});
+
+test('OSS-T07f7 strict argv: unknown flag, missing value, flag as value all exit 2 and write nothing', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out, '--dryrun']).status, 2);
+  assert.ok(!existsSync(out));
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out, '--deny']).status, 2);
+  assert.equal(run(['--ref', '--fresh', '--source', s, '--out', out]).status, 2);
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out, 'stray']).status, 2);
+  assert.ok(!existsSync(out));
+});
+
+test('OSS-T07f9 a failure after out was touched rolls out back and leaves no temp folder', { skip: process.getuid && process.getuid() === 0 }, () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
+  put(s, 'a.txt', 'two\n');
+  git(s, 'add', 'a.txt');
+  git(s, 'commit', '-q', '-m', 'edit');
+  const tdir = tmp();
+  const heads = join(out, '.git', 'refs', 'heads');
+  chmodSync(heads, 0o555);
+  try {
+    const r = run(['--ref', 'HEAD', '--source', s, '--out', out], { TMPDIR: tdir });
+    assert.notEqual(r.status, 0);
+    assert.equal(readFileSync(join(out, 'a.txt'), 'utf8'), 'one\n');
+    assert.equal(git(out, 'status', '--porcelain').stdout, '');
+    assert.deepEqual(readdirSync(tdir).filter((n) => n.startsWith('oss-export-')), []);
+  } finally {
+    chmodSync(heads, 0o755);
+  }
+});
+
+test('OSS-T07f9 a refusal after the work folder exists (bad --author) leaves no temp folder', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  const tdir = tmp();
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out, '--author', 'nonsense'], { TMPDIR: tdir });
+  assert.equal(r.status, 2);
+  assert.deepEqual(readdirSync(tdir).filter((n) => n.startsWith('oss-export-')), []);
+  assert.ok(!existsSync(out));
+});
+
+test('OSS-T07f10 export-oss.mjs can be imported and exposes exportOss without running', async () => {
+  const m = await import('../scripts/export-oss.mjs');
+  assert.equal(typeof m.exportOss, 'function');
+  const r = await m.exportOss({ ref: 'HEAD', out: '', source: ROOT, noDeny: true });
+  assert.equal(r.code, 2);
+});
+
+test('OSS-T07f12 global git hooks and gpg signing do not touch the export commit', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  const cfgDir = tmp();
+  const hooks = join(cfgDir, 'hooks');
+  put(cfgDir, 'hooks/pre-commit', '#!/bin/sh\nexit 1\n');
+  chmodSync(join(hooks, 'pre-commit'), 0o755);
+  put(cfgDir, '.gitconfig', `[core]\n\thooksPath = ${hooks}\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /bin/false\n`);
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out], { HOME: cfgDir });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(count(out), 1);
+});
+
+test('OSS-T07f11 f15 package script is quiet and CI is least-privilege', () => {
+  const p = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.match(p.scripts['export:oss'], /--no-warnings/);
+  const y = readFileSync(join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8');
+  assert.match(y, /permissions:\s*\n\s+contents: read/);
 });
 
 function walk(dir, out = []) {

@@ -11,7 +11,7 @@
     "test": "node --no-warnings --test",
     "start": "node --no-warnings --env-file-if-exists=.env src/server.mjs",
     "scan": "node scripts/scan.mjs . --files-from-git",
-    "export:oss": "node scripts/export-oss.mjs"
+    "export:oss": "node --no-warnings scripts/export-oss.mjs"
   },
   "license": "MIT"
 }
