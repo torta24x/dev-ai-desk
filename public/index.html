@@ -14,6 +14,10 @@ h1{font-size:calc(17px + var(--fs-bump));margin:0 8px 0 0} select,input,textarea
 button{cursor:pointer} button.go{background:var(--qs);border-color:var(--qs);color:var(--surface);font-weight:600}
 :focus-visible{outline:2px solid var(--qs);outline-offset:1px}
 .spacer{flex:1} .count{color:var(--muted);font:calc(12px + var(--fs-bump)) var(--m)}
+/* Δ 2026-12-13 (T-0122): counts live in the tab labels; the old count line stays for screen readers and refusals */
+.count.quiet{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tabn{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted)}
+.csum{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
 main{padding:14px 16px;overflow-x:auto} .board{display:grid;grid-template-columns:repeat(6,minmax(190px,1fr));gap:10px;min-width:1180px;align-items:start}
 .col{border:1px solid var(--line);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:8px;min-height:120px}
 .col h2{font-size:calc(13px + var(--fs-bump));margin:0;display:flex;justify-content:space-between} .col h2 span{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);font-weight:400}
@@ -44,6 +48,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <link rel="stylesheet" href="/chainflow.css"><!-- Δ 2026-12-12 (T-0119) -->
 <link rel="stylesheet" href="/flowshapes.css"><!-- Δ 2026-12-13 (T-0121) -->
 <link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
+<link rel="stylesheet" href="/system.css"><!-- Δ 2026-12-13 (T-0122) -->
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
@@ -51,7 +56,8 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <body>
 <header>
   <h1 id="title">Dev Desk</h1>
-  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Desk</button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
+  <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
   <label>I am <select id="me"></select></label>
   <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
   <span class="spacer"></span><span class="count" id="count"></span>
@@ -62,6 +68,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 </header>
 <div id="cards"></div>
 <main id="usageMain" hidden data-testid="usage-main"></main>
+<main id="systemMain" hidden data-testid="system-main"></main><!-- Δ 2026-12-13 (T-0122) -->
 <section class="filters" id="filters" aria-label="Filters"></section>
 <main id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
@@ -108,6 +115,7 @@ function render() {
   renderFilters();
   const shown = DeskFilters.visible(data.tickets, off);
   const done = shown.filter((t) => t.status === 'done').length; const a = data.activity || {};
+  $('boardN').textContent = String(shown.length); $('flowN').textContent = String(a.agentsRunning ?? 0); $('count').className = 'count quiet'; // Δ 2026-12-13 (T-0122): counts in the tab labels
   $('count').textContent = `Agents running: ${a.agentsRunning ?? 0} | Tasks done: ${done} of ${shown.length}`;
   $('board').replaceChildren(...COLS.map(([status, title]) => {
     const mine = shown.filter((t) => t.status === status);
@@ -119,8 +127,13 @@ function render() {
     if (!mine.length) col.append(el('div', { className: 'empty', textContent: 'Nothing here.' }));
     for (const t of mine) {
       const v = DeskPanel.cardView(t); const auto = (k) => DeskPanel.autoBadge(document, t, k);
+      // Δ 2026-12-13 (T-0122): the card says less: id, title, one summary line, then chips (Next, Blocked, Pause, where) instead of lines
       const chips = el('div', { className: 'chips' }, el('span', { className: 'chip s', textContent: v.status }));
+      if (v.next) chips.append(el('span', { className: 'chip n' + (v.next.startsWith('Next: you') ? ' y' : ''), textContent: v.next }));
+      if (t.fields.blocker) chips.append(el('span', { className: 'chip b', title: v.blocker, textContent: 'Blocked' }));
+      if (v.pause) chips.append(el('span', { className: 'chip', textContent: 'Pause requested' }));
       if (v.model) chips.append(el('span', { className: 'chip o', textContent: v.model }));
+      for (const x of DeskPanel.whereParts(t)) chips.append(el('span', { className: 'chip', textContent: x.text }, auto(x.key)));
       if (t.repo) chips.append(el('span', { className: 'chip', textContent: t.repo }, auto('repo')));
       else if ((t.fields.autoPending || []).includes('repo')) chips.append(el('span', { className: 'chip', textContent: 'repo not set' }));
       if (t.priority !== 'normal') chips.append(el('span', { className: 'chip' + (t.priority === 'high' ? ' y' : ''), textContent: t.priority + ' priority' }, auto('priority')));
@@ -130,9 +143,7 @@ function render() {
           title: 'Click to open. Hover or press Space for a quick look.' },
         el('span', { className: 'ctop' }, el('span', { className: 'id', textContent: v.key }), el('span', { className: 'cage', textContent: v.age })),
         el('span', { className: 'ctitle', textContent: v.title }, auto('name')),
-        el('span', { className: 'path' }, ...DeskPanel.whereParts(t).flatMap((x, i) => [i ? ' / ' : '', x.text, auto(x.key)])),
-        v.blocker ? el('span', { className: 'cblock', textContent: v.blocker }) : '',
-        v.next ? el('span', { className: 'cnext' + (v.next.startsWith('Next: you') ? ' you' : ''), textContent: v.next }) : '',
+        v.summary ? el('span', { className: 'csum', textContent: v.summary }) : '',
         chips);
       card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); }
         if (e.key === 'm' || e.key === 'M') { e.preventDefault(); return moveMenuFor(t, card); }
@@ -153,8 +164,8 @@ async function load() {
   if (drag) return; // never redraw the board under a card being dragged
   let res; try { res = await fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; }
   if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
-  if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
-  if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').textContent = 'The desk refused: ' + (why || res.status); return; } // keep the last board on screen
+  if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); $('count').className = 'count'; $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
+  if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').className = 'count'; $('count').textContent = 'The desk refused: ' + (why || res.status); return; } // keep the last board on screen
   try { data = await res.json(); } catch { return; }
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
@@ -216,7 +227,7 @@ let toastTimer = null;
 function toast(msg) { toastBox.textContent = msg; toastBox.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.hidden = true; }, 6000); }
 document.body.append(panel.el);
 async function openTicket(key) {
-  try { panel.open(await api('GET', '/api/tickets/' + key)); } catch (e) { $('count').textContent = e.message; }
+  try { panel.open(await api('GET', '/api/tickets/' + key)); } catch (e) { $('count').className = 'count'; $('count').textContent = e.message; }
 }
 // Quick look: hover a card for a moment, or press Space on it. Closes on Esc, a click outside, or moving away.
 const lookBox = el('div', { className: 'quickpop' }); lookBox.hidden = true; document.body.append(lookBox);
@@ -371,24 +382,17 @@ import { wireAccounts } from '/accounts.js';
 const B = globalThis.DeskBoard;
 wireAccounts(B.acc);
 let storage = null; try { storage = localStorage; } catch {}
-B.ready.then(() => wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }));
-// Δ 2026-12-10 (T-0117): the Trial usage tab, on the right of the slim tab bar; Desk on the left brings the cards back.
+// Δ 2026-12-10 (T-0117): the Trial usage tab. Δ 2026-12-13 (T-0122): tabs.js owns the four tabs; System joins them.
 import { mountUsage } from '/usage.js';
-const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: async (method, path) => {
+import { mountSystem } from '/system.js';
+import { mountTabs } from '/tabs.js';
+const deskApi = async (method, path) => {
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value } });
   if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
-  const out = await res.json(); if (!res.ok) throw new Error(out.message || out.error); return out; } });
-const tab = (which) => {
-  const onUsage = which === 'usage';
-  document.getElementById('cards').hidden = onUsage; document.getElementById('usageMain').hidden = !onUsage;
-  for (const [id, on] of [['deskTab', !onUsage], ['usageTab', onUsage]]) { const b = document.getElementById(id); b.setAttribute('aria-selected', String(on)); b.setAttribute('aria-pressed', String(on)); }
-  if (onUsage) usage.show(); else usage.hide();
-  try { storage?.setItem('desk-tab', which); } catch {}
-};
-document.getElementById('deskTab').onclick = () => tab('desk');
-document.getElementById('usageTab').onclick = () => tab('usage');
-let firstTab = 'desk'; try { firstTab = storage?.getItem('desk-tab') === 'usage' ? 'usage' : 'desk'; } catch {}
-if (firstTab === 'usage') B.ready.then(() => tab('usage'));
+  const out = await res.json(); if (!res.ok) throw new Error(out.message || out.error); return out; };
+const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: deskApi });
+const system = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi });
+B.ready.then(() => { const { dual } = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }); mountTabs({ document, storage, dual, usage, system }); });
 </script>
 <script type="module">
 // Δ 2026-12-12 (T-0119): the chain flow switch (Medium / Advanced) in the header, owner only
