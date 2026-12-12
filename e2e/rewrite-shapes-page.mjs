@@ -84,6 +84,9 @@ await step('01 input rewrite plan', async () => {
   if (!(rb.width < pb.width && rb.height < pb.height)) throw new Error('disk is not smaller than the plan card');
   const id = await rw.getAttribute('data-node'); if ((await page.locator(`[data-edge^="${id}>"]`).count()) < 1) throw new Error('no edge out of the disk');
   if ((await page.locator('.fnode[data-shape="input"]').count()) < 1) throw new Error('no input shape');
+  const heads = await page.locator('.fcolhead').evaluateAll((a) => a.map((x) => { const b = x.getBBox(); return { t: x.textContent, l: b.x, r: b.x + b.width }; }).sort((p, q) => p.l - q.l));
+  heads.forEach((h, i) => { const nx = heads[i + 1]; if (!nx || h.r <= nx.l) return; if (h.t === 'REWRITE') throw new Error(`REWRITE head ends ${h.r.toFixed(1)} past "${nx.t}" at ${nx.l.toFixed(1)}`); console.log(`info: head overlap ${h.t} / ${nx.t}`); });
+  const fw = (await page.locator('.fsearch').first().boundingBox())?.width ?? 0; if (!(fw >= 110)) throw new Error(`Find box ${fw.toFixed(0)} px wide, want >= 110`);
   await shot('01-input-rewrite-plan.png');
 });
 await step('02 all shapes', async () => {
@@ -94,6 +97,8 @@ await step('02 all shapes', async () => {
 await step('03 legend shapes', async () => {
   const key = page.locator('.fshapekey'); const t = await key.textContent();
   for (const w of ['Input', 'Rewrite', 'Plan', 'Re-prompt', 'Check', 'Context', 'Build', 'Test cases', 'Test run', 'Review', 'Final', 'Rework']) if (!t.includes(w)) throw new Error(`legend lacks ${w}`);
+  if ((await page.locator('.fshapekey svg').count()) !== 0) throw new Error('svg inside .fshapekey');
+  const clips = await page.locator('.fshapekey .fshapeicon').evaluateAll((a) => a.map((x) => getComputedStyle(x).clipPath)); if (clips.length !== 12 || clips.some((c) => !c || c === 'none')) throw new Error(`fshapeicon clip-path: ${clips.length} icons, ${clips.filter((c) => c === 'none' || !c).length} unclipped`);
   await key.scrollIntoViewIfNeeded(); await shot('03-legend-shapes.png');
 });
 await step('04 model colours', async () => {

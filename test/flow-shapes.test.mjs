@@ -2,8 +2,10 @@
 // Owner words (2026-12-13, verbatim): "build the prompt rewrite step first with opus medium ... one of the nodes before the planning ... visible in the graph ... a smaller circular disk with rewrite kind of a remark ... different shapes for different kind of operations. So reviewing ... building ... testing ... test cases ... planning ... input ... reprompting will be separate ... a set of catalog for these, and then represent that in dev desk accordingly."
 // FLW-T41 catalog public/flowshapes.js: 12 kinds in order, labels, 12 distinct shapes and outlines, kindOf table, outline geometry (touches left and right middle, inside the box, bevel <= 12), no imports and no DOM.
 // FLW-T42 drawing: sh-<kind> class and data-shape, .fbox tag from the catalog, rewrite circle with REWRITE, model/blocked/mismatch classes, final card box 256 x 76, redraw keeps or rebuilds elements, no shape name literal in flow.js / activity.js.
-// FLW-T43 layout: no-rewrite graph deep-equals the fixture captured from base 5380dab; with a rewrite node the disk sits before plan r1, centred on its row, edges meet its left and right middle, REWRITE (OPUS) column head; loopHeads key 2.1.
-// FLW-T44 legend: .fshapekey with the 12 labels in catalog order, aria-hidden svg icons; the model legend is untouched.
+// FLW-T41 (r2) pathOf: one closed path d per kind, inside the box, same vertices as the polygon, two A 7 7 arcs for the disk, null kind a rounded rect, 12 distinct at 22 x 14.
+// FLW-T42 (r2) strip guard: .fstrip drawn for a loop-less agent only, never for the 12 shaped kinds.
+// FLW-T43 layout: no-rewrite graph deep-equals the fixture captured from base 5380dab; with a rewrite node the disk sits before plan r1, centred on its row, edges meet its left and right middle, REWRITE column head; loopHeads key 2.1; (r2) head words do not overlap their next head (9.2 px per char).
+// FLW-T44 legend: .fshapekey with the 12 labels in catalog order, (r2) aria-hidden span icons cut by --shape, no svg in the key, one svg (the graph) in the card; the model legend is untouched.
 // Seams: public/flowshapes.js exports (KINDS, SHAPES, kindOf, outline, legendItems), layoutFlow / drawFlow in public/flow.js, loopHeads in public/chainflow.js, the legend built by public/activity.js through wireCards.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -101,6 +103,24 @@ test('FLW-T41 outline geometry at 256 x 76 and 120 x 40: touches the left and ri
   }
 });
 
+test('FLW-T41 pathOf: a closed path per kind inside the box, polygon vertices in order, disk is two A 7 7 arcs, null kind a rounded rect, 12 distinct at 22 x 14', () => {
+  const S = fs(); assert.equal(typeof S.pathOf, 'function', 'pathOf is exported');
+  const nums = (d) => { const n = [...String(d).matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0])); return n; };
+  for (const [w, h] of [[256, 76], [22, 14]]) for (const k of KINDS) {
+    const d = S.pathOf(k, w, h); assert.equal(typeof d, 'string', `${k} d`); assert.match(d, /^M/, `${k} starts with M`); assert.match(d.trim(), /Z$/, `${k} ends with Z`); assert.doesNotMatch(d, /NaN/);
+    const o = S.outline(k, w, h);
+    if (o.tag === 'polygon') {
+      const want = String(o.attrs.points).trim().split(/[\s,]+/).map(Number); const got = nums(d);
+      assert.deepEqual(got, want, `${k} ${w}x${h} vertices equal outline points in order`);
+    }
+    if (o.tag !== 'circle') { const n = nums(d.replace(/A\s*[-\d.]+\s+[-\d.]+\s+[-\d.]+\s+[-\d.]+\s+[-\d.]+/g, 'A')); for (let i = 0; i + 1 < n.length; i += 2) assert.ok(n[i] >= -0.01 && n[i] <= w + 0.01 && n[i + 1] >= -0.01 && n[i + 1] <= h + 0.01, `${k} ${w}x${h} pair ${n[i]},${n[i + 1]} inside`); }
+    else { const [x0, y0] = nums(d); assert.ok(x0 >= -0.01 && y0 >= -0.01 && x0 <= w + 0.01 && y0 <= h + 0.01, `${k} start inside`); }
+  }
+  const disk = S.pathOf('rewrite', 22, 14); assert.equal((disk.match(/A 7 7/g) || []).length, 2, `disk ${disk}`);
+  const nul = S.pathOf(null, 256, 76); assert.match(nul, /^M10 0|^M 10 0/, `null kind ${nul}`); assert.match(nul, /[QA]/);
+  assert.equal(new Set(KINDS.map((k) => S.pathOf(k, 22, 14))).size, 12, '12 distinct strings at 22 x 14');
+});
+
 test('FLW-T41 the disk: a circle centred in the box, r = min(w, h) / 2, width and height kept; a null kind is today\'s rounded rect; legendItems follow KINDS', () => {
   const S = fs();
   const d = S.outline('rewrite', 56, 56); assert.equal(d.tag, 'circle'); assert.equal(Number(d.attrs.r), 28); assert.equal(Number(d.attrs.cx), 28); assert.equal(Number(d.attrs.cy), 28);
@@ -181,6 +201,14 @@ test('FLW-T42 a redraw with no change keeps the <g> and its .fbox; a plan r1 to 
   assert.equal(d2.group('p1'), g1, 'same <g>'); assert.notEqual(d2.box('p1'), box1, 'box rebuilt'); assert.ok(d2.cls('p1').includes('sh-reprompt'), `class ${d2.cls('p1')}`); assert.equal(d2.group('p1').dataset.shape, 'reprompt');
 });
 
+test('FLW-T42 the strip: a loop-less agent draws one .fstrip, each of the 12 shaped kinds draws none', () => {
+  fs(); const g = allKinds(); const L = { id: 'L', kind: 'lead', ticket: T, agentId: 'L', colour: 'green', model: MODEL.green, state: 'ended', blocked: false, label: 'lead', doing: 'ended' };
+  g.nodes.push(L); g.edges.push(E('ticket', 'L'));
+  const d = draw(g); assert.ok(d.group('L'), 'lead placed');
+  assert.equal(d.group('L').querySelectorAll('.fstrip').length, 1, 'null-kind node keeps its strip');
+  for (const id of Object.keys(KIND_OF_NODE)) assert.equal(d.group(id).querySelectorAll('.fstrip').length, 0, `${id} (${KIND_OF_NODE[id]}) has no strip`);
+});
+
 test('FLW-T42 flow.js and activity.js hold no shape name as a string literal (the catalog is the only list)', () => {
   const S = fs(); const skip = new Set(['path', 'circle', 'rect', 'polygon', 'text', 'g', 'title', 'line', 'ellipse', ...KINDS]);
   const names = [...new Set(KINDS.map((k) => S.SHAPES[k].shape))]; const tested = names.filter((n) => !skip.has(n) || n === 'disk');
@@ -212,8 +240,8 @@ test('FLW-T43 a rewrite disk sits in its own column between the ticket and plan 
   assert.ok(Math.abs(rw.y + rw.h / 2 - (p1.y + p1.h / 2)) <= 0.5, `centres ${rw.y + rw.h / 2} vs ${p1.y + p1.h / 2}`);
   assert.ok(p2.y > p1.y, 'plan r2 is on a later row'); assert.equal(p2.x, p1.x);
   for (const n of L.nodes) assert.ok(Number.isFinite(n.x) && Number.isFinite(n.y), `${n.id} placed`);
-  assert.ok(L.columns.some((c) => c.label === 'REWRITE (OPUS)'), `columns ${L.columns.map((c) => c.label)}`);
-  assert.equal(L.columns.find((c) => c.label === 'REWRITE (OPUS)').x, rw.x);
+  assert.ok(L.columns.some((c) => c.label === 'REWRITE'), `columns ${L.columns.map((c) => c.label)}`);
+  assert.equal(L.columns.find((c) => c.label === 'REWRITE').x, rw.x);
 });
 
 test('FLW-T43 the edges meet the disk\'s left and right middle (within the 7 px arrow gap)', () => {
@@ -225,7 +253,21 @@ test('FLW-T43 the edges meet the disk\'s left and right middle (within the 7 px 
 
 test('FLW-T43 loopHeads carries key 2.1 for medium, advanced and both', () => {
   const g = (flows) => ({ nodes: flows.map((f, i) => ({ id: `t${i}`, kind: 'ticket', flow: f })), edges: [] });
-  assert.equal(CF.loopHeads(g(['medium']))[2.1], 'REWRITE (OPUS)'); assert.equal(CF.loopHeads(g(['advanced']))[2.1], 'REWRITE (OPUS)'); assert.equal(CF.loopHeads(g(['medium', 'advanced']))[2.1], 'REWRITE');
+  assert.equal(CF.loopHeads(g(['medium']))[2.1], 'REWRITE'); assert.equal(CF.loopHeads(g(['advanced']))[2.1], 'REWRITE'); assert.equal(CF.loopHeads(g(['medium', 'advanced']))[2.1], 'REWRITE');
+});
+
+test('FLW-T43 column heads do not overlap: REWRITE clears the next head in every flow, and every adjacent pair for advanced and both (9.2 px per char)', () => {
+  fs();
+  for (const flow of ['advanced', 'medium', 'both']) {
+    const g = withRewrite(); const gt = g.nodes.find((n) => n.kind === 'ticket');
+    if (flow === 'both') g.nodes.push({ id: 'ticket2', kind: 'ticket', ticket: 'T-9303', label: 'T-9303 b', flow: 'advanced' });
+    gt.flow = flow === 'both' ? 'medium' : flow;
+    const cols = [...F.layoutFlow(g).columns].sort((a, b) => a.x - b.x);
+    const i = cols.findIndex((c) => c.label === 'REWRITE'); assert.ok(i >= 0 && i + 1 < cols.length, `${flow} columns ${cols.map((c) => c.label)}`);
+    const fits = (a, b) => a.label.length * 9.2 + 2 <= b.x - a.x;
+    assert.ok(fits(cols[i], cols[i + 1]), `${flow}: "${cols[i].label}" (${(cols[i].label.length * 9.2 + 2).toFixed(1)} px) runs into "${cols[i + 1].label}" ${cols[i + 1].x - cols[i].x} px away`);
+    if (flow !== 'medium') for (let k = 0; k + 1 < cols.length; k++) assert.ok(fits(cols[k], cols[k + 1]), `${flow}: "${cols[k].label}" runs into "${cols[k + 1].label}" (${cols[k + 1].x - cols[k].x} px)`);
+  }
 });
 
 // ---- FLW-T44 ----
@@ -243,7 +285,7 @@ async function mount() {
   return { root, cards, done: () => { cards.destroy(); root.remove(); } };
 }
 
-test('FLW-T44 the Colours section lists the 12 step shapes in catalog order with their labels; each icon is an aria-hidden svg named by kind', async () => {
+test('FLW-T44 the Colours section lists the 12 step shapes in catalog order with their labels; each icon is an aria-hidden span cut to its catalog shape, no svg', async () => {
   const S = fs(); const p = await mount();
   try {
     await p.cards.dual.focus('activity'); await settle();
@@ -251,10 +293,12 @@ test('FLW-T44 the Colours section lists the 12 step shapes in catalog order with
     assert.equal(key.getAttribute('aria-label'), 'Step shapes'); assert.equal(key.getAttribute('title'), 'Step shapes');
     const items = [...key.children]; assert.deepEqual(items.map((x) => x.textContent), LABELS);
     assert.deepEqual(items.map((x) => x.querySelectorAll('[data-kind]')[0]?.dataset.kind), KINDS);
-    for (const x of items) { const svg = x.querySelectorAll('[data-kind]')[0]; assert.equal(svg.tagName.toLowerCase(), 'svg'); assert.equal(svg.getAttribute('aria-hidden'), 'true'); assert.equal(svg.getAttribute('width'), '22'); assert.equal(svg.getAttribute('height'), '14');
-      assert.ok(svg.querySelectorAll('.fshapeicon').length === 1, 'one .fshapeicon outline'); }
-    assert.deepEqual(items.map((x) => x.textContent), S.legendItems().map((l) => l.label), 'the labels come from legendItems, the only source');
-    assert.equal(items[1].querySelectorAll('.fshapeicon')[0].tagName.toLowerCase(), 'circle', 'rewrite icon is a disk');
+    const legend = S.legendItems();
+    items.forEach((x, i) => { const ic = x.querySelectorAll('[data-kind]')[0]; assert.equal(ic.tagName.toLowerCase(), 'span', `${KINDS[i]} icon tag`); assert.ok(ic.className.split(/\s+/).includes('fshapeicon'), `${KINDS[i]} class`);
+      assert.equal(ic.getAttribute('aria-hidden'), 'true'); assert.equal(ic.style.getPropertyValue('--shape'), `path("${legend[i].d}")`, `${KINDS[i]} --shape`); });
+    assert.equal(key.querySelectorAll('svg').length, 0, 'no svg in the key');
+    assert.deepEqual(items.map((x) => x.textContent), legend.map((l) => l.label), 'the labels come from legendItems, the only source');
+    const rw = items[1].querySelectorAll('[data-kind]')[0]; assert.equal(rw.style.getPropertyValue('--shape'), `path("${S.pathOf('rewrite', 22, 14)}")`); assert.ok(legend[1].d.includes('A 7 7'), `rewrite d ${legend[1].d}`);
   } finally { p.done(); }
 });
 
@@ -266,5 +310,6 @@ test('FLW-T44 the model legend is untouched: four models first, ends with Blocke
     assert.deepEqual(words.slice(0, 4), ['Fable', 'Opus', 'Sonnet', 'Haiku']); assert.equal(words.at(-1), 'Blocked'); assert.ok(words.includes('Wrong model for flow'));
     assert.ok(!leg.querySelectorAll('.fshapekey').length, 'shapes key is not inside .flegend');
     const key = p.root.querySelectorAll('.fshapekey')[0]; assert.ok(key); assert.equal(key.parentNode, leg.parentNode, 'same section as the model legend');
+    assert.equal(p.root.querySelectorAll('svg').length, 1, 'the graph is the only svg in the card (mirrors cards.test.mjs:74)');
   } finally { p.done(); }
 });
