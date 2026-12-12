@@ -6,6 +6,7 @@
 // order of the agents alone cannot tell; without it the order of the agents gives the chain.
 // Δ 2026-12-05 (T-0097): final (Opus consolidator) and rework (Opus, sent back by final) are rounded roles; build, test,
 // run and rework read a module tag, W<n> as the first word after the colon ("build T-0097: W2 page" is module W2).
+import { ADVANCED, expectedModel } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): flow-aware stage models
 const ROUNDED = /^\s*(plan|check|context|run|final|rework)\s+(T-\d{4,})\s+r(\d+)\s*:(.*)$/is;
 const SINGLE = /^\s*(build|test|review)\s+(T-\d{4,})\s*:(.*)$/is;
 const ROLES = new Set(['plan', 'check', 'context', 'run', 'build', 'test', 'review', 'final', 'rework']);
@@ -160,16 +161,16 @@ export function chainEdges(agents, steps = []) {
 // ran, the ticket is closed, or the ticket records the skip). Slots in order; build and test share one slot.
 // Δ 2026-12-05 (T-0097): final is the last slot; rework is never a slot (like context when not needed). After the final
 // slot a Done card per chain ticket: done on a recorded clear for the newest final, or the ticket status done.
-export const STAGE_MODEL = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'opus', run: 'sonnet', review: 'opus', final: 'opus', rework: 'opus' };
+export const STAGE_MODEL = ADVANCED; // Δ 2026-12-12 (T-0119): the advanced map, unchanged contents
 const SLOTS = [['plan'], ['check'], ['context'], ['build', 'test'], ['run'], ['review'], ['final']];
 const CARD_ROLES = new Set(['plan', 'check', 'context']);
 
 // Model colours: from config.flow.colours only; these defaults apply when the config has none.
-export const DEFAULT_COLOURS = { orange: ['fable'], green: ['opus'] };
+export const DEFAULT_COLOURS = { orange: ['fable'], green: ['opus'], blue: ['sonnet'], purple: ['haiku'] }; // Δ 2026-12-12 (T-0119): blue and purple defaults
 export function modelColour(model, config = {}) {
   const c = config?.flow?.colours ?? {};
   const m = String(model ?? '').toLowerCase();
-  for (const cls of ['orange', 'green']) if ((c[cls] ?? DEFAULT_COLOURS[cls]).some((p) => m.includes(String(p).toLowerCase()))) return cls;
+  for (const cls of ['orange', 'green', 'blue', 'purple']) if ((c[cls] ?? DEFAULT_COLOURS[cls]).some((p) => m.includes(String(p).toLowerCase()))) return cls;
   return 'blue';
 }
 
@@ -199,7 +200,7 @@ export function finalReviews(config = {}) {
 // Wk gets stage:<T>:test:Wk / stage:<T>:run:Wk instead of the plain test / run placeholders.
 // Returns { nodes: placeholders, edges: their edges (never one chainEdges gave), accepted: ids of checks accepted as is }.
 export function chainStages(agents, edges = [], { ticket, closed = false, status = null, skips = null, steps = null, promptLoop = null,
-  hasContextStep = false, config = {}, perModule = false } = {}) {
+  hasContextStep = false, config = {}, perModule = false, flow = null } = {}) { // Δ 2026-12-12 (T-0119): flow option
   const loop = (Array.isArray(steps) ? steps : Array.isArray(promptLoop) ? promptLoop : []).filter((s) => s && typeof s === 'object');
   const list = [...agents].sort((x, y) => (x.started ?? 0) - (y.started ?? 0));
   const of = (role) => list.filter((a) => a.role === role);
@@ -230,7 +231,9 @@ export function chainStages(agents, edges = [], { ticket, closed = false, status
     const word = loop.module ? `${role} ${loop.module}` : role;
     const pid = done ? `done:${ticket}` : `${id(role)}${loop.module ? `:${loop.module}` : ''}${role === 'final' && loop.round != null ? `:r${loop.round}` : ''}`;
     const label = stage.state === 'done' ? `${word}: clear` : stage.state === 'pending' ? `${word}: pending` : `${word}: skipped by ${stage.by}`;
-    const n = { id: pid, kind: 'stage', ticket, loop, stage, label, colour: done ? null : modelColour(STAGE_MODEL[role], config), model: null, blocked: false };
+    const want = done ? null : expectedModel(flow ?? 'advanced', role, loop.round ?? 1); // Δ 2026-12-12 (T-0119): expected model per flow
+    const n = { id: pid, kind: 'stage', ticket, loop, stage, label, colour: done ? null : modelColour(want, config), model: null, blocked: false,
+      ...(flow && !done ? { expect: want } : {}) };
     return role === 'final' ? withReviews(n) : n;
   };
   const nodes = []; const state = new Map();
