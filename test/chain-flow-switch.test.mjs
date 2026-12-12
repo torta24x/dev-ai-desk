@@ -259,3 +259,18 @@ test('FLW-T21 a ticket flagged advanced draws as advanced in /api/flow while the
 test('FLW-T16 route unit: chainFlowRoute refuses a missing chain-flow object', () => {
   assert.throws(() => chainFlowRoute({ method: 'GET', path: '/api/chainflow', who: 'owner', owners: ['owner'], chainFlow: null }), { code: 'not_found' });
 });
+
+// ---- FLW-T23 ----
+test('FLW-T23 public listener: a signed-in non-owner POST is 403 owner_only and writes nothing', async (t) => {
+  const r = rig(t);
+  const passcodes = openPasscodes(join(r.tmp, 'passcodes.json')); passcodes.set('manager', 'another long passcode');
+  const base = await listen(t, createDeskServer(r.store, { publicMode: true, passcodes, flow: r.flow }));
+  const go = (path, opts = {}) => fetch(base + path, { redirect: 'manual', ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) } });
+  const ok = await go('/login', { method: 'POST', body: JSON.stringify({ user: 'manager', passcode: 'another long passcode' }) });
+  assert.equal(ok.status, 200);
+  const cookie = ok.headers.get('set-cookie').split(';')[0];
+  const res = await go('/api/chainflow', { method: 'POST', headers: { cookie }, body: JSON.stringify({ flow: 'advanced' }) });
+  assert.equal(res.status, 403); assert.equal((await res.json()).error, 'owner_only');
+  assert.equal(read(r.qsFile), 'medium\n'); assert.ok(!existsSync(r.outbox) || read(r.outbox) === 'medium\n');
+  assert.equal(r.chainFlow.log().some((e) => e.by === 'manager'), false);
+});
