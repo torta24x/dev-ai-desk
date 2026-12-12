@@ -41,6 +41,7 @@ const store = openStore(join(DESK, 'desk.sqlite'), cfg);
 const LONG = 'Rework the slab quantity takeoff so that every slab piece read from the drawing carries its thickness and its level and shows in the estimate sheet without the manual column fix the site team does today';
 const a = store.createTicket({ ownerWords: 'ticket with a rewrite', repo: 'dev-desk' }, 'owner1');
 const b = store.createTicket({ name: 'Long ticket', ownerWords: LONG, prompt: 'Build the takeoff test first, then wire it into the sheet.', acceptance: 'Sheet shows thickness and level for every slab piece.', repo: 'dev-desk' }, 'owner1');
+store.update(b.key, { version: 'R1', category: 'Estimation', feature: 'Slabs', agent: 'agent1', model: 'opus', branch: 'feature/t-0002', fields: { repeatCheck: 'clear' } }, 'owner1');
 store.move(b.key, 'ready', 'owner1'); store.move(b.key, 'building', 'owner1');
 store.createTicket({ ownerWords: 'ticket without a rewrite', repo: 'dev-desk' }, 'owner1');
 store.close();
