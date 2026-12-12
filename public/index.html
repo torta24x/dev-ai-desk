@@ -40,6 +40,8 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <link rel="stylesheet" href="/board.css">
 <link rel="stylesheet" href="/dual.css">
 <link rel="stylesheet" href="/flow.css">
+<link rel="stylesheet" href="/chainflow.css"><!-- Δ 2026-12-12 (T-0119) -->
+<link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
@@ -52,6 +54,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
   <span class="spacer"></span><span class="count" id="count"></span>
   <button id="actBtn" title="Open threads and the sessions on this machine">Threads</button>
   <button id="accBtn">Accounts</button>
+  <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
   <button class="go" id="newBtn">New ticket</button>
   <button id="outBtn" hidden>Sign out</button>
 </header>
@@ -356,6 +359,7 @@ load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 globalThis.DeskBoard = { acc: { el, api, $, showDlg, leaveActivity: () => { activityOpen = false; } }, ready: boardReady, get: (path) => api('GET', path),
   card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
     busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')] } };
+globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
 </script>
 <script type="module">
 // Two cards in one window: Board and Activity (T-0034), the Activity card being the live Flow view (T-0007).
@@ -365,6 +369,12 @@ const B = globalThis.DeskBoard;
 wireAccounts(B.acc);
 let storage = null; try { storage = localStorage; } catch {}
 B.ready.then(() => wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }));
+</script>
+<script type="module">
+// Δ 2026-12-12 (T-0119): the chain flow switch (Medium / Advanced) in the header, owner only
+import { mountFlowSwitch } from '/flowswitch.js';
+const B = globalThis.DeskBoard;
+B.ready.then(() => { const sw = mountFlowSwitch({ document, el: document.getElementById('flowSw'), call: B.call }); document.getElementById('me').addEventListener('change', () => sw.refresh()); });
 </script>
 </body>
 </html>
