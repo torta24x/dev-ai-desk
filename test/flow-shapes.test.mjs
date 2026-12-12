@@ -344,3 +344,28 @@ test('FLW-T42 (rework W3) a blocked rewrite disk shows the warning sign, a plain
   assert.ok(d.cls('rw').includes('blocked'));
   const ok = draw(allKinds()); assert.equal(ok.group('rw').querySelectorAll('.fwarn').length, 0);
 });
+
+// ---- FLW-T44 / FLW-T45 rework r2 (final-r2 F1 F2 F3) ----
+test('FLW-T44 (rework r2 F1) the open Shapes key registers with DeskOverlay: close() shuts it, closing forgets it', async () => {
+  fs(); const calls = [];
+  const prev = globalThis.DeskOverlay; globalThis.DeskOverlay = { open: (el, o) => calls.push(['open', el, o]), forget: (el) => calls.push(['forget', el]), isOpen: () => false, close: async () => true };
+  const p = await mount();
+  try {
+    await p.cards.dual.focus('activity'); await settle();
+    const key = p.root.querySelectorAll('.fshapekey')[0]; assert.ok(key);
+    key.open = true; await doc44.fire(key, 'toggle');
+    const op = calls.find((c) => c[0] === 'open'); assert.ok(op, 'overlay.open called on open'); assert.equal(op[1], key);
+    op[2].close(); assert.equal(key.open, false, 'close() sets open false');
+    calls.length = 0; key.open = false; await doc44.fire(key, 'toggle');
+    assert.ok(calls.some((c) => c[0] === 'forget' && c[1] === key), 'overlay.forget called on close');
+  } finally { p.done(); globalThis.DeskOverlay = prev; }
+});
+
+test('FLW-T44 (rework r2 F2 F3) the closed summary hangs under the COLOURS label (left, not right) and keeps a disclosure marker', () => {
+  const css = read('public/flowshapes.css');
+  const rule = /\.fshapekey\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  assert.ok(/left:0/.test(rule) && /right:auto/.test(rule), `anchored left: ${rule}`);
+  assert.ok(/top:calc\(50% \+ 8px\)/.test(rule), `under the label: ${rule}`);
+  assert.ok(!/inline-block/.test(css.split('\n').find((l) => l.startsWith('.fshapekey > summary')) ?? ''), 'summary keeps list-item marker');
+  assert.ok(/summary::before\{content:"\\25B8/.test(css) && /\[open\] > summary::before\{content:"\\25BE/.test(css), 'marker pseudo elements');
+});

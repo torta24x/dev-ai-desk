@@ -39,6 +39,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     icon.style.setProperty('--shape', `path("${it.d}")`);
     return h('span', {}, icon, it.label);
   }));
+  // Δ 2026-12-13 (T-0121 rework r2): the open key is an overlay like every other: Esc and a mousedown outside close it
+  shapekey.addEventListener('toggle', () => { if (shapekey.open) overlay?.open(shapekey, { close: () => { shapekey.open = false; } }); else overlay?.forget(shapekey); });
   // The legend says what the server's colour map says (config.flow.colours); blue is every other model.
   const DEFAULT_LEGEND = CF.DEFAULT_LEGEND; // Δ 2026-12-12 (T-0119): four models
   const drawLegend = () => legend.replaceChildren(...(S.flow.legend ?? DEFAULT_LEGEND).map((l) => h('span', {}, dot(l.colour),

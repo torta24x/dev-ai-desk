@@ -103,7 +103,21 @@ await step('03 legend shapes', async () => {
   if (await key.evaluate((e) => e.open)) throw new Error('shapes key is open by default');
   await key.locator('summary').click(); if (!(await key.evaluate((e) => e.open))) throw new Error('summary click did not open the key');
   await key.scrollIntoViewIfNeeded(); await shot('03-legend-shapes.png');
-  await key.locator('summary').click();
+  // r2 F1: Esc and an outside click close the open key (DeskOverlay)
+  await page.keyboard.press('Escape'); await sleep(150); if (await key.evaluate((e) => e.open)) throw new Error('Esc left the shapes key open');
+  await key.locator('summary').click(); if (!(await key.evaluate((e) => e.open))) throw new Error('key did not reopen');
+  await page.mouse.click(1000, 900); await sleep(150); if (await key.evaluate((e) => e.open)) throw new Error('outside click left the shapes key open');
+  // r2 F2: the closed summary overlaps no legend item at 1920 and 1280
+  for (const w of [1920, 1280]) {
+    await page.setViewportSize({ width: w, height: 1080 }); await sleep(200);
+    const hit = await page.evaluate(() => { const r = document.querySelector('.fshapekey > summary').getBoundingClientRect();
+      return [...document.querySelectorAll('.flegend > span')].filter((x) => { const b = x.getBoundingClientRect(); return b.width && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top; }).map((x) => x.textContent); });
+    if (hit.length) throw new Error(`Shapes summary overlaps legend at ${w}: ${hit}`);
+  }
+  await page.setViewportSize({ width: 1920, height: 1080 }); await sleep(200);
+  // r2 F3: a visible disclosure marker
+  const mark = await page.evaluate(() => getComputedStyle(document.querySelector('.fshapekey > summary'), '::before').content); if (!/\u25B8|▸/.test(mark)) throw new Error(`no disclosure marker: ${mark}`);
+  await key.locator('summary').click(); await key.scrollIntoViewIfNeeded(); await shot('03-legend-shapes.png'); await key.locator('summary').click();
 });
 await step('04 model colours', async () => {
   const has = async (loc, c) => (await loc.getAttribute('class')).split(/\s+/).includes(c);
