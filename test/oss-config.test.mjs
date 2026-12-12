@@ -108,3 +108,19 @@ test('OSS-T01h the no_tmux fix text names no private wrapper', async () => {
   const ACC = await import('../src/accounts.mjs');
   assert.equal(ACC.FIX.no_tmux(), 'Start sessions inside tmux, then try again.');
 });
+
+test('OSS-T01i a non-object file and a missing root give clear errors', async () => {
+  const { loadConfig } = await load();
+  for (const body of ['5', '"x"', '[1]', 'null']) {
+    const root = folder();
+    writeFileSync(join(root, 'config.json'), body);
+    await assert.rejects(loadConfig({ env: {}, root, home: HOME }), (e) => e.code === 'bad_config' && e.message.includes(join(root, 'config.json')), body);
+  }
+  const hm = folder();
+  put(hm, { port: 4780 });
+  const ok = await loadConfig({ env: { DESK_HOME: hm }, home: HOME });
+  assert.equal(ok.config.port, 4780);
+  const here = process.cwd();
+  process.chdir(folder());
+  try { await assert.rejects(loadConfig({ env: {}, home: HOME }), (e) => e.code === 'no_config' && !(e instanceof TypeError)); } finally { process.chdir(here); }
+});
