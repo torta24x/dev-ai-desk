@@ -61,3 +61,10 @@ test('FLW-T51 flowswitch.css gives the chip and the pressed button a fill', () =
   assert.match(rule('.fswchip'), /background\s*:/); assert.match(rule('button[aria-pressed="true"]'), /background\s*:/);
   for (const v of [...css.matchAll(/font-size\s*:\s*([^;}]+)/g)].map((m) => m[1])) assert.match(v, /var\(--fs-bump\)/, `font size ${v}`);
 });
+
+test('FLW-T51 F10 the chip title reads plan and context from the answer, not typed words', async () => {
+  const models = { medium: { ...MODELS.medium, plan: 'zeta', context: 'omega' }, advanced: MODELS.advanced };
+  const m = mount({ ...ANSWER, models }); await settle();
+  assert.ok(m.chip().title.includes('plan zeta'), m.chip().title); assert.ok(m.chip().title.includes('context omega'), m.chip().title);
+  assert.ok(!m.chip().title.includes('plan fable'), m.chip().title);
+});

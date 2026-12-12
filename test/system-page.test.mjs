@@ -111,3 +111,12 @@ test('FLW-T50 system.css: every font size is calc(<n>px + var(--fs-bump)) and th
   for (const v of shorthand) assert.match(v, /var\(--fs-bump\)/, `font shorthand ${v}`);
   assert.match(css, /\.sysmain/); assert.match(css, /var\(--line\)/);
 });
+
+test('FLW-T50 F7 before any answer the first refresh timer is armed at FIRST_REFRESH_MS (30 s); a failing first call keeps it live and firing it asks again', async () => {
+  const x = mount([new Error('boom'), ANSWER([machine()])]);
+  x.m.show(); await settle();
+  assert.equal(x.calls.length, 1); assert.equal(x.live().length, 1, 'one live timer after the failed first call');
+  assert.equal(x.live()[0].ms, sys().FIRST_REFRESH_MS); assert.equal(sys().FIRST_REFRESH_MS, 30000);
+  await x.live()[0].fn(); await settle();
+  assert.equal(x.calls.length, 2); assert.equal(x.sections().length, 1, 'second call drew the machine');
+});

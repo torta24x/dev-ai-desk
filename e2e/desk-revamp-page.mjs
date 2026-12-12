@@ -45,7 +45,7 @@ store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'Plain tic
 store.close();
 const macSystem = { cpu: 21.5, cores: 10, mem: { used: 9e9, total: 17179869184 }, load: [1.2, 1.5, 1.7],
   top: Array.from({ length: 10 }, (_, i) => ({ pid: 200 + i, cpu: 30 - i, mem: 1 + i / 10, cmd: `macproc${i}` })) };
-const writeMac = () => writeFileSync(MACFILE, JSON.stringify({ machine: 'mac', at: Date.now(), agents: [], system: macSystem }));
+const writeMac = () => writeFileSync(MACFILE, JSON.stringify({ machine: 'mac', at: Date.now(), agents: [], chainFlow: 'medium', system: macSystem }));
 writeMac();
 
 // ---- the stack, detached ----
@@ -96,6 +96,12 @@ await step('02 system tab', async () => {
   if (!(systemTop <= 162)) throw new Error(`first System panel top ${systemTop.toFixed(1)} px, want <= 162`);
   await shot(page, '02-system-tab.png');
 });
+await step('02b header agrees with the Mac panel', async () => {
+  // Δ 2026-12-13 (T-0122 F3): the Mac sends its flow word, so the header and the live Mac panel agree: reporting.
+  const mac = ((await page.locator('[data-machine]').filter({ hasText: 'Mac' }).first().textContent()) ?? '');
+  eq(/not reporting/.test(mac), false, 'Mac panel is live');
+  eq((await page.textContent('#flowSw [data-flow-mac]')).trim(), 'Mac synced', 'header agrees: Mac synced');
+});
 await step('03 system processes', async () => {
   const q = page.locator('[data-machine]').filter({ hasText: 'QServer' }).first();
   await q.locator('details.sysproc > summary').click();
@@ -123,7 +129,7 @@ await step('06 flow chip advanced', async () => {
   await page.waitForSelector('#flowSw [data-flow="advanced"][aria-pressed="true"]');
   eq((await page.textContent('#flowSw .fswchip')).trim(), 'Flow: Advanced', 'chip text');
   eq(rd(FLOWFILE), 'advanced', 'QServer file');
-  eq((await page.textContent('#flowSw [data-flow-mac]')).trim(), 'Mac not reporting', 'mac word');
+  eq((await page.textContent('#flowSw [data-flow-mac]')).trim(), 'Mac waiting', 'mac word (Mac sent medium, flow now advanced, file stale: not synced, flow word present)');
   await shot(page, '06-flow-chip-advanced.png');
   await page.click('#flowSw [data-flow="medium"]'); await page.waitForSelector('#flowSw [data-flow="medium"][aria-pressed="true"]');
   eq(rd(FLOWFILE), 'medium', 'back to medium');

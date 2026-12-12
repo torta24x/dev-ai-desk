@@ -15,7 +15,7 @@ export function mountFlowSwitch({ document, el, call, schedule = (fn, ms) => { c
     for (const f of Object.keys(btns)) { btns[f].setAttribute('aria-pressed', String(v.flow === f)); btns[f].disabled = !v.canSwitch; }
     label.textContent = `Flow: ${v.flow === 'advanced' ? 'Advanced' : 'Medium'}`; label.dataset.flowNow = v.flow;
     const m = v.models?.[v.flow];
-    label.title = m ? `plan fable, then ${m.planLater}; check ${m.check}; build ${m.build}; test ${m.test}; run ${m.run}; review ${m.review}; final ${m.final}; rework ${m.rework}` : '';
+    label.title = m ? `plan ${m.plan}, then ${m.planLater}; check ${m.check}; context ${m.context}; build ${m.build}; test ${m.test}; run ${m.run}; review ${m.review}; final ${m.final}; rework ${m.rework}` : '';
     el.title = v.pinned ? 'Set in config' : '';
     status.textContent = v.mac?.synced ? 'Mac synced' : v.mac?.flow == null ? 'Mac not reporting' : 'Mac waiting';
   };

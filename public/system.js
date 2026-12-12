@@ -6,6 +6,7 @@ export const fmtBytes = (n) => { const v = Math.round((Number(n) / GB) * 10) / 1
 export const pct = (n) => `${Math.round(Number(n) || 0)}%`;
 export const machineLabel = (name) => { const s = String(name ?? ''); return s.charAt(0).toUpperCase() + s.slice(1); };
 
+export const FIRST_REFRESH_MS = 30000; // until the server sends refreshMs
 export function mountSystem({ document, root, api, schedule = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); }, clock = (ms) => new Date(ms).toTimeString().slice(0, 5) }) {
   let view = null; let err = ''; let shown = false; let cancel = null; let curMs = null; const open = new Set();
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = String(text); return n; };
@@ -60,7 +61,7 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
     draw();
   }
   return {
-    show() { shown = true; draw(); arm(30000); return refresh(); },
+    show() { shown = true; draw(); arm(FIRST_REFRESH_MS); return refresh(); },
     hide() { shown = false; if (cancel) cancel(); cancel = null; curMs = null; },
     refresh,
     destroy() { shown = false; if (cancel) cancel(); cancel = null; },
