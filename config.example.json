@@ -88,5 +88,11 @@
     "focused": 0.9,
     "refreshMs": 30000,
     "animateMs": 400
+  },
+  "system": {
+    "refreshMs": 30000,
+    "topN": 10,
+    "staleMs": 90000,
+    "name": null
   }
 }

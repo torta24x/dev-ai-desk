@@ -17,3 +17,13 @@ One manager agent, one ticket board, every repo.
   After pulling on the Mac, restart the launchd job `com.maple.devdesk-mac-reporter`.
 
 Run: `npm start`. Test: `npm test`. Reach from another machine through an SSH tunnel: `ssh -L 4780:127.0.0.1:4780 Qserver_IP`.
+
+## System tab (T-0122)
+
+Shows CPU, RAM, load and the ten busiest command names for this machine and for every machine that reports into the inbox, refreshed every 30 s. A machine with no fresh report is marked stale. Config (`config.json`, block `system`): `refreshMs` (30000, floor 2000), `topN` (10, max 50), `staleMs` (90000), `name` (null = the host name). Served at `GET /api/system`.
+
+- Mac reporter: `src/mac-reporter.mjs` adds a `system` field (cpu, RAM, load, top command names, never arguments); `--top N` sets the count.
+- D3: on Linux the top list is the CPU used between two samples (read from /proc); the first 30 s after start it is the life-long ps average.
+- D4: on a Mac the used RAM is total minus free, inactive, speculative and purgeable pages from `vm_stat`.
+- Update the Mac copy (run on the Mac, inside its dev-desk folder): `scripts/mac-reporter-update.sh <ssh-host> <remote-dev-desk-dir> [launchd-label]`.
+- The Mac needs five files: `src/mac-reporter.mjs src/collector.mjs src/flow-chain.mjs src/chain-flow.mjs src/system.mjs` (`chain-flow.mjs` is imported by collector and flow-chain).

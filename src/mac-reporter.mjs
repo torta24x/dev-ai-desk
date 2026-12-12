@@ -5,6 +5,7 @@
 // PROMPT_MAX, all lines), state and times. Secrets and emails are masked, home folders become ~, IDE and hook blocks go.
 // Δ 2026-12-06 (T-0105, owner: "prompts in dev desk nodes are not visibale ... identify the gap and fix this"): the
 // 12-03 design sent no prompt; the whole prompt now travels Mac to QServer over ssh only, masked.
+// Sent also (T-0122): system = cpu, RAM, load and the top 10 command names (never their arguments).
 // Never sent: results, tool calls, files, tokens, emails.
 // Run: node src/mac-reporter.mjs [--once] [--print] [--every 30] [--days 1] [--max-bytes 8000000] [--host Qserver_IP] [--inbox code/my-ops/dev-desk/data/inbox]
 // Sent also: the one chain-flow word. Read back: the desk's chain-flow word (medium|advanced only).
@@ -14,6 +15,7 @@ import { join, basename, dirname } from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { parse, homeless, PROMPT_MAX } from './collector.mjs';
+import { createSampler } from './system.mjs'; // Δ 2026-12-13 (T-0122): system numbers
 
 const MAX = 100, DAY = 86_400_000, MAX_BYTES = 8_000_000;
 // The first line a person wrote: IDE and hook blocks go, command tags keep their text (/clear), home folders become ~.
@@ -67,7 +69,7 @@ function fit(snap, maxBytes) {
   return dropped;
 }
 
-export async function snapshot(projectsDir, { now = Date.now(), activeMs = 90_000, sinceMs = DAY, tasksDir = null, machine = 'mac', maxBytes = MAX_BYTES, flowFile = null } = {}) {
+export async function snapshot(projectsDir, { now = Date.now(), activeMs = 90_000, sinceMs = DAY, tasksDir = null, machine = 'mac', maxBytes = MAX_BYTES, flowFile = null, sampler = null } = {}) {
   const { agents } = await parse(projectsDir, now, { activeMs, since: now - sinceMs });
   const busy = busySessions(tasksDir, now, activeMs);
   const snap = { machine, at: now, chainFlow: readWord(flowFile), agents: agents.map((a) => ({
@@ -77,6 +79,7 @@ export async function snapshot(projectsDir, { now = Date.now(), activeMs = 90_00
     state: a.state === 'active' || (a.kind === 'lead' && busy.has(a.session)) ? 'active' : 'ended',
     started: a.started ?? null, last: a.last ?? null, machine,
   })) };
+  if (sampler) snap.system = await sampler.sample(); // Δ 2026-12-13 (T-0122): before fit, which never drops it
   const dropped = fit(snap, maxBytes);
   if (dropped) Object.defineProperty(snap, 'dropped', { value: dropped, enumerable: false }); // for the log, never sent
   return snap;
@@ -102,9 +105,10 @@ async function main(argv) {
   const every = Math.max(10, Number(opt('every', 30))) * 1000;
   const sinceMs = Math.max(1, Number(opt('days', 1)) || 1) * DAY; // --days 30: the one-off backfill
   const maxBytes = Number(opt('max-bytes', MAX_BYTES)) || MAX_BYTES;
+  const sampler = createSampler({ topN: Math.max(1, Number(opt('top', 10)) || 10) }); // Δ 2026-12-13 (T-0122)
   let lastErr, lastDropped = 0; // undefined, so the first push is logged either way
   const once = async () => {
-    const s = await snapshot(projectsDir, { tasksDir, machine, sinceMs, maxBytes, flowFile });
+    const s = await snapshot(projectsDir, { tasksDir, machine, sinceMs, maxBytes, flowFile, sampler });
     const dropped = s.dropped ?? 0;
     if (dropped !== lastDropped) console.error(`mac reporter: ${dropped} ended agents sent without their prompt (over ${maxBytes} bytes)`);
     lastDropped = dropped;
