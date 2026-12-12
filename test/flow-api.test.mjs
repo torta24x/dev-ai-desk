@@ -206,7 +206,7 @@ test('review: need you counts only open tickets; the legend comes from config co
   const tickets = () => [{ key: 'T-1', status: 'waiting_owner' }, { key: 'T-2', status: 'building', blocker: true }, { key: 'T-3', status: 'done', blocker: true }, { key: 'T-4', status: 'duplicate', blocker: true }];
   const f = flowRoute({ db, config: { flow: { colours: { orange: ['sonnet'], green: ['opus'] } } }, tickets }, '/api/flow', new URLSearchParams());
   assert.equal(f.summary.needYou, 2);
-  assert.deepEqual(f.legend, [{ colour: 'orange', models: ['sonnet'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }]);
+  assert.deepEqual(f.legend, [{ colour: 'orange', models: ['sonnet'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: ['sonnet'] }, { colour: 'purple', models: ['haiku'] }]);
 });
 
 test('review: usage per source names the folder by its last two parts, so same-named folders stay apart', async () => {

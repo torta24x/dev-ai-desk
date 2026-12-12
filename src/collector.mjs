@@ -6,6 +6,7 @@ import { createReadStream, readdirSync, readFileSync, readlinkSync, statSync } f
 import { createInterface } from 'node:readline';
 import { join, basename, sep } from 'node:path';
 import { execFile } from 'node:child_process';
+import { ticketFlow, modelMismatch } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): flow per ticket
 import { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_COLOURS } from './flow-chain.mjs';
 
 export { loopRole, modelColour, DEFAULT_COLOURS }; // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
@@ -446,7 +447,7 @@ export function searchNodes(nodes, byId, q) {
 const HANDED_OFF = new Set(['review', 'waiting_owner', 'done']);
 const timeOf = (v) => (typeof v === 'number' ? v : Date.parse(String(v ?? '')));
 const roleOf = (a) => loopRole(a.description) ?? loopRole(a.name);
-export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '' } = {}) {
+export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '', chainFlow = null } = {}) { // Δ 2026-12-12 (T-0119): chain flow object
   const since = from ?? now - endedWithinMs;
   const every = listAgents(db, { config });
   const chainSince = config?.flow?.chainSince != null ? timeOf(config.flow.chainSince) : NaN;
@@ -502,9 +503,12 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     const roleAgents = members.filter((a) => roles.has(a.id)).map((a) => ({ id: a.id, started: a.started, ...roles.get(a.id) }));
     const linked = roles.size ? chainEdges(roleAgents, t?.promptLoop) : [];
     const seq = isTicket && (roles.size > 0 || timeOf(t?.createdAt) >= chainSince); // NaN (no chainSince, no createdAt) is never >=
+    // Δ 2026-12-12 (T-0119): the ticket's flow, from when its plan r1 started
+    const cf = seq && chainFlow ? ticketFlow({ fieldFlow: t?.chainFlow, agents: roleAgents, createdAt: t?.createdAt, flowAt: chainFlow.flowAt, now }) : null;
+    if (cf) nodes.find((n) => n.id === `ticket:${g}`).flow = cf;
     // Δ 2026-12-05 (T-0097): per-module test and run placeholders only for a ticket created on or after config.flow.moduleSince
     const perModule = timeOf(t?.createdAt) >= moduleSince;
-    const st = seq ? chainStages(roleAgents, linked, { ticket: g, status: t?.status, skips: t?.chainSkips, steps: t?.promptLoop, config, perModule }) : { nodes: [], edges: [], accepted: [] };
+    const st = seq ? chainStages(roleAgents, linked, { ticket: g, status: t?.status, skips: t?.chainSkips, steps: t?.promptLoop, config, perModule, flow: cf }) : { nodes: [], edges: [], accepted: [] };
     const chainLinks = [...linked, ...st.edges];
     for (const id of [...roles.keys(), ...st.nodes.map((n) => n.id), next]) chainIds.add(id);
     const hasIn = new Set(chainLinks.map((e) => e.to)), hasOut = new Set(chainLinks.map((e) => e.from));
@@ -517,10 +521,12 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     const finalSlot = (a) => roleAgents.filter((x) => x.role === 'final' && (x.started ?? 0) > (a.started ?? 0) && x.id !== a.id)
       .sort((x, y) => (x.started ?? 0) - (y.started ?? 0))[0]?.id ?? finalPh ?? `done:${g}`;
     const visit = (a, kind) => {
+      const mm = cf && roles.has(a.id) ? modelMismatch({ flow: chainFlow.flowAt(a.started) ?? cf, role: roles.get(a.id).role, round: roles.get(a.id).round, model: a.model, ticket: g }) : null; // Δ 2026-12-12 (T-0119): wrong model flag
       nodes.push({ id: a.id, kind, ticket: isTicket ? g : null, agentId: a.id, label: a.name, doing: a.doing, model: a.model, colour: a.colour,
         blocked: Boolean(a.blocked), state: a.state, ...(a.newest ? { newest: true } : {}), ...(roles.has(a.id) ? { loop: roles.get(a.id) } : {}),
         ...(roles.get(a.id)?.role === 'final' && reviews ? { reviews: [...reviews] } : {}),
-        ...(accepted.has(a.id) ? { stage: { state: 'accepted' }, ...(a.state !== 'active' ? { doing: 'accepted as is' } : {}) } : {}) });
+        ...(accepted.has(a.id) ? { stage: { state: 'accepted' }, ...(a.state !== 'active' ? { doing: 'accepted as is' } : {}) } : {}),
+        ...(mm ? { mismatch: mm } : {}) });
       const c = kids(a.id);
       for (const k of c) { if (!hasIn.has(k.id) || k.id === firstCard) edge(a.id, k.id, roles.has(k.id) ? { loop: 'forward' } : {}); visit(k, 'helper'); }
       if (!c.length && !hasOut.has(a.id)) edge(a.id, seq && roles.has(a.id) ? finalSlot(a) : next);

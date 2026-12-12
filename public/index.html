@@ -40,6 +40,8 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <link rel="stylesheet" href="/board.css">
 <link rel="stylesheet" href="/dual.css">
 <link rel="stylesheet" href="/flow.css">
+<link rel="stylesheet" href="/chainflow.css"><!-- Δ 2026-12-12 (T-0119) -->
+<link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
@@ -53,6 +55,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
   <span class="spacer"></span><span class="count" id="count"></span>
   <button id="actBtn" title="Open threads and the sessions on this machine">Threads</button>
   <button id="accBtn">Accounts</button>
+  <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
   <button class="go" id="newBtn">New ticket</button>
   <button id="outBtn" hidden>Sign out</button>
 </header>
@@ -293,34 +296,6 @@ function newTicket() {
   $('dlgBody').replaceChildren(el('h3', { textContent: 'New ticket' }), el('div', { className: 'path', textContent: 'It lands in Inbox. The manager runs the repeat check, fills what you left empty (marked auto) and writes the brief.' }), form, err);
   showDlg(); prompt.focus();
 }
-async function accountsPage(note) {
-  activityOpen = false;
-  const err = el('div', { className: 'err', textContent: note || '' }); let list = [];
-  try { list = await api('GET', '/api/accounts'); } catch (e) { err.textContent = e.message; }
-  const rows = el('div', { style: 'display:flex;flex-direction:column;gap:6px' });
-  if (!list.length) rows.append(el('div', { className: 'empty', textContent: 'No accounts saved yet. Add the first one below.' }));
-  for (const a of list) rows.append(el('div', { className: 'row card' + (a.active ? ' you' : '') },
-    el('b', { textContent: a.name }), el('span', { className: 'path', textContent: [a.plan, a.email].filter(Boolean).join('  ') }),
-    a.active ? el('span', { className: 'chip y', textContent: 'in use for new sessions' })
-             : el('button', { textContent: 'Use this account', onclick: async () => { try { await api('POST', `/api/accounts/${a.name}/use`, {}); accountsPage('Now using ' + a.name + '. Running sessions keep their sign-in until restarted; they carry on with: claude --continue'); } catch (e) { err.textContent = e.message; } } })));
-  const name = el('input', { id: 'accName', placeholder: 'Short name, for example work' });
-  const step = el('div', { style: 'display:flex;flex-direction:column;gap:8px' });
-  const start = el('button', { className: 'go', textContent: 'Add account', onclick: async () => {
-    err.textContent = ''; start.disabled = true;
-    try { const { id, url } = await api('POST', '/api/accounts/login', { name: name.value.trim() });
-      const code = el('input', { id: 'accCode', placeholder: 'Paste the code shown after signing in' });
-      step.replaceChildren(el('div', { textContent: '1. Open this link on any device and sign in to the Claude account:' }),
-        el('a', { href: url, textContent: 'Sign in to Claude', target: '_blank', rel: 'noopener' }),
-        el('div', { textContent: '2. Paste the code it gives you:' }),
-        el('div', { className: 'row' }, code, el('button', { className: 'go', textContent: 'Save account', onclick: async () => {
-          try { const a = await api('POST', `/api/accounts/login/${id}/code`, { code: code.value }); accountsPage('Saved ' + a.name + '.'); } catch (e) { err.textContent = e.message; start.disabled = false; } } })));
-    } catch (e) { err.textContent = e.message; start.disabled = false; } } });
-  $('dlgBody').replaceChildren(el('h3', { textContent: 'Claude accounts on this machine' }),
-    el('div', { className: 'path', textContent: 'Switching changes only the sign-in. Conversations, memory and rules stay, so work continues where it stopped. Only an owner can add or switch.' }),
-    rows, el('div', { className: 'grp' }, el('b', { textContent: 'ADD' }), el('div', { className: 'row', style: 'margin-top:6px' }, name, start), step),
-    err, el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
-  showDlg();
-}
 // Open threads: one block per feature with its ask IDs, newest owner words first, and a row per ticket and sub-ask.
 // A block whose rows are all done folds into the Done list; a click there shows it again (nothing is deleted).
 const reopened = new Set(); let activityOpen = false; let redrawThreads = null; let redrawSessions = null;
@@ -369,7 +344,6 @@ async function activityPage() {
   showDlg();
 }
 $('actBtn').onclick = activityPage;
-$('accBtn').onclick = () => accountsPage();
 $('newBtn').onclick = newTicket;
 $('me').onchange = () => { try { localStorage.setItem('desk-user', me()); } catch {} };
 $('dlg').addEventListener('close', () => { DeskOverlay.forget($('dlgBody')); activityOpen = false; });
@@ -385,16 +359,25 @@ $('filtBtn').onclick = () => { const hide = !$('filters').hidden; $('filters').h
 load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 // What cards.js needs of the board: its parts to move into the Board card, its tickets for the mini view, and whether
 // a panel, quick look or dialog of its own is open (then the bracket keys leave the cards alone).
-globalThis.DeskBoard = { ready: boardReady, get: (path) => api('GET', path),
+globalThis.DeskBoard = { acc: { el, api, $, showDlg, leaveActivity: () => { activityOpen = false; } }, ready: boardReady, get: (path) => api('GET', path),
   card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
     busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')] } };
+globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
 </script>
 <script type="module">
 // Two cards in one window: Board and Activity (T-0034), the Activity card being the live Flow view (T-0007).
 import { wireCards } from '/cards.js';
+import { wireAccounts } from '/accounts.js';
 const B = globalThis.DeskBoard;
+wireAccounts(B.acc);
 let storage = null; try { storage = localStorage; } catch {}
 B.ready.then(() => wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }));
+</script>
+<script type="module">
+// Δ 2026-12-12 (T-0119): the chain flow switch (Medium / Advanced) in the header, owner only
+import { mountFlowSwitch } from '/flowswitch.js';
+const B = globalThis.DeskBoard;
+B.ready.then(() => { const sw = mountFlowSwitch({ document, el: document.getElementById('flowSw'), call: B.call }); document.getElementById('me').addEventListener('change', () => sw.refresh()); });
 </script>
 </body>
 </html>
