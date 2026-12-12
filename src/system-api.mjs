@@ -6,7 +6,7 @@ import os from 'node:os';
 import { DeskError } from './store.mjs';
 import { createSampler, cleanSystem } from './system.mjs';
 
-export function openSystem({ config = {}, inboxDir = null, sampler = null, now = Date.now, setTimer = setInterval, clearTimer = clearInterval, hostname = os.hostname } = {}) {
+export function openSystem({ config = {}, inboxDir = null, sampler = null, now = Date.now, setTimer = setInterval, clearTimer = clearInterval, hostname = os.hostname, readFile = (p) => readFileSync(p, 'utf8') } = {}) {
   const c = config.system ?? {};
   const refreshMs = Math.max(2000, Number(c.refreshMs) > 0 ? Number(c.refreshMs) : 30000);
   const topN = Math.min(50, Math.max(1, Number.isFinite(Number(c.topN)) && Number(c.topN) > 0 ? Math.floor(Number(c.topN)) : 10));
@@ -14,6 +14,7 @@ export function openSystem({ config = {}, inboxDir = null, sampler = null, now =
   const name = typeof c.name === 'string' && c.name ? c.name : hostname();
   const smp = sampler ?? createSampler({ topN });
   let last = null, timer = null;
+  const parsed = new Map(); // file path -> { at: mtimeMs, clean }; mac.json can be MBs, so parse only when its mtime moves
 
   async function sample() { try { last = await smp.sample(); } catch { /* keep the earlier sample */ } return last; }
 
@@ -32,8 +33,10 @@ export function openSystem({ config = {}, inboxDir = null, sampler = null, now =
       const m = /^([a-z0-9-]{1,20})\.json$/.exec(f);
       if (!m || m[1].toLowerCase() === name.toLowerCase()) continue;
       try {
-        const p = join(inboxDir, f), at = statSync(p).mtimeMs, body = JSON.parse(readFileSync(p, 'utf8'));
-        const clean = cleanSystem(body?.system, { topN }), stale = now() - at > staleMs;
+        const p = join(inboxDir, f), at = statSync(p).mtimeMs;
+        let hit = parsed.get(p);
+        if (!hit || hit.at !== at) { hit = { at, clean: cleanSystem(JSON.parse(readFile(p))?.system, { topN }) }; parsed.set(p, hit); }
+        const clean = hit.clean, stale = now() - at > staleMs;
         out.push(clean ? { name: m[1], at, stale, ...clean } : { name: m[1], at, stale, noSystem: true });
       } catch { /* unreadable or not json: skipped */ }
     }

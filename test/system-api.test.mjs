@@ -7,7 +7,7 @@
 // FLW-T49 e  start() registers one timer at refreshMs, stop() clears it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -127,4 +127,18 @@ test('FLW-T49 e timers: start() samples now and registers one timer at refreshMs
   system.stop();
   assert.equal(cleared.length, 1);
   assert.deepEqual(cleared[0], { id: 1 });
+});
+
+// FLW-T49 f (rework F6): an unchanged inbox file is parsed once; a changed mtime parses again.
+test('FLW-T49 f /api/system parses an inbox file once while its mtime is unchanged', () => {
+  const inbox = mkdtempSync(join(tmpdir(), 'sys-cache-'));
+  const file = join(inbox, 'mac.json'); writeFileSync(file, JSON.stringify(macBody())); aged(file, 10);
+  let reads = 0;
+  const system = openSystem({ config: { system: { staleMs: 90000, topN: 10, name: 'qs1' } }, inboxDir: inbox, sampler: { sample: async () => SAMPLE }, now: () => NOW, readFile: (p) => { reads++; return readFileSync(p, 'utf8'); } });
+  system.view(); system.view();
+  assert.equal(reads, 1, 'second view served from cache');
+  aged(file, 5);
+  system.view();
+  assert.equal(reads, 2, 'new mtime parses again');
+  assert.equal(system.view().machines.find((m) => m.name === 'mac').top.length, 10);
 });
