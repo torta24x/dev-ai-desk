@@ -554,7 +554,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
         ...(mm ? { mismatch: mm } : {}) });
       const c = kids(a.id);
       for (const k of c) { if (!hasIn.has(k.id) || k.id === firstCard) edge(a.id, k.id, roles.has(k.id) ? { loop: 'forward' } : {}); visit(k, 'helper'); }
-      if (!c.length && !hasOut.has(a.id)) edge(a.id, seq && roles.has(a.id) ? finalSlot(a) : next);
+      if (!c.length && !hasOut.has(a.id) && roles.get(a.id)?.role !== 'rewrite') edge(a.id, seq && roles.has(a.id) ? finalSlot(a) : next); // Δ 2026-12-13 (T-0121 r1): a late rewrite draws no long edge to final
     };
     for (const r of roots) {
       const role = roles.has(r.id);

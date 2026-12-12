@@ -77,6 +77,11 @@ test('FLW-T39 chainEdges: rewrite to plan r1 forward; a recorded hop labels it a
   assert.equal(late.some((x) => x.from === 'rw' || x.to === 'rw'), false, 'a rewrite after the plan has no edge');
 });
 
+test('FLW-T39 buildFlow: a rewrite recorded after plan r1 has no out edge to the final slot', () => {
+  const g = flowOf([ag('pl', `plan ${T} r1: x`, T, 1, FABLE), ag('rw', `rewrite ${T}: x`, T, 2, OPUS), ag('ck', `check ${T} r1: x`, T, 3, FABLE)]);
+  assert.equal(g.edges.some((e) => e.from === 'rw'), false, 'late rewrite draws nothing out');
+});
+
 // ---- FLW-T40 ----
 test('FLW-T40 no rewrite: graph equals the base fixture', () => {
   const rows = ['a-plan1|plan T-0200 r1: x|claude-fable-5-2|1', 'a-check1|check T-0200 r1: x|claude-fable-5-2|2', 'a-build|build T-0200: W1 x|claude-sonnet-5-5|3',
