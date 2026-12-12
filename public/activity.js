@@ -41,6 +41,14 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   }));
   // Δ 2026-12-13 (T-0121 rework r2): the open key is an overlay like every other: Esc and a mousedown outside close it
   shapekey.addEventListener('toggle', () => { if (shapekey.open) overlay?.open(shapekey, { close: () => { shapekey.open = false; } }); else overlay?.forget(shapekey); });
+  // Δ 2026-12-13 (T-0122): the colour key folds to four items; More opens all of it as an overlay (Esc and an outside mousedown close it)
+  const legendMore = h('button', { className: 'fkeymore', text: 'More', data: { legendMore: '' }, attrs: { type: 'button', 'aria-expanded': 'false', 'aria-label': 'Show the whole colour key' } });
+  const closeLegend = () => { legend.classList.remove('open'); legendMore.setAttribute('aria-expanded', 'false'); legendMore.textContent = 'More'; overlay?.forget(legend); };
+  legendMore.addEventListener('click', () => {
+    if (legend.classList.contains('open')) { closeLegend(); return; }
+    legend.classList.add('open'); legendMore.setAttribute('aria-expanded', 'true'); legendMore.textContent = 'Less';
+    overlay?.open(legend, { close: closeLegend });
+  });
   // The legend says what the server's colour map says (config.flow.colours); blue is every other model.
   const DEFAULT_LEGEND = CF.DEFAULT_LEGEND; // Δ 2026-12-12 (T-0119): four models
   const drawLegend = () => legend.replaceChildren(...(S.flow.legend ?? DEFAULT_LEGEND).map((l) => h('span', {}, dot(l.colour),
@@ -108,7 +116,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('div', { className: 'ftline' },
       sec('show', 'Show', showChips, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))),
       sec('find', 'Find', searchBox, searchN),
-      sec('colours', 'Colours', legend, shapekey),
+      sec('colours', 'Colours', legend, legendMore, shapekey),
       sec('time', 'Window', windowSel, upd)),
     h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip), sec('graph', 'Graph', crumbs)));
   const rootEl = h('div', { className: 'act' }, toolbar, err, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
