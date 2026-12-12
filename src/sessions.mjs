@@ -217,6 +217,9 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, pollMs = 
         await tmux('send-keys', '-t', p.pane, 'Enter');
       } else {
         await tmux('respawn-pane', '-k', '-t', p.pane, `bash -lc '${typed.replaceAll("'", "'\\''")}; exec bash -l'`);
+        // The respawned pane has a new pid; poll under that one.
+        const lp = await tmux('list-panes', '-a', '-F', '#{pane_id}\t#{session_name}\t#{window_index}.#{pane_index}\t#{pane_pid}\t#{pane_current_command}');
+        for (const l of (lp.stdout ?? '').split('\n')) { const f = l.split('\t'); const pid = f[3]; if (f[0] === p.pane && Number(pid)) p = { ...p, pid: Number(pid) }; }
       }
       for (let i = 0; i < steps(startWaitMs); i++) {
         const procs = await readPs();
