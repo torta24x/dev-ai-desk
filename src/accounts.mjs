@@ -155,6 +155,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     if (real === home || real.startsWith(home + '/')) badLive('is inside the accounts folder');
     return real;
   };
+  let liveCache = null; // {key, at, value}: no token in it
   const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
 
   return {
@@ -229,7 +230,6 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
       return { ...value, current: current() };
     },
   };
-  let liveCache = null; // {key, at, value}: no token in it
   // Refuses, before anything changes, a switch that cannot work; returns the live file's real place.
   function refuse(name) {
       check(name);
