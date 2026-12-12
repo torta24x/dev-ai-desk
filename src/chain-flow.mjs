@@ -70,12 +70,14 @@ export function openChainFlow({ file, logFile, outboxFile = null, inboxDir = nul
     entries.sort((a, b) => a.at - b.at);
     return entries;
   };
-  const append = (e) => { load(); mkdirSync(dirname(logFile), { recursive: true }); appendFileSync(logFile, JSON.stringify(e) + '\n'); entries.push(e); };
+  const append = (e) => { load(); mkdirSync(dirname(logFile), { recursive: true }); appendFileSync(logFile, JSON.stringify(e) + '\n'); entries.push(e); entries.sort((a, b) => a.at - b.at); };
+  let seen = null; // the file word and mtime already logged, so a stale mtime is not logged on every call
   const reconcile = () => {
     const r = readFlowWord(file);
     let mt = null; try { mt = statSync(file).mtimeMs; } catch { /* missing */ }
     const log = load();
-    if (!log.length || log[log.length - 1].flow !== r.flow) append({ at: mt == null ? now() : Math.min(now(), mt), flow: r.flow, by: 'file' });
+    const key = `${r.flow}@${mt}`;
+    if ((!log.length || log[log.length - 1].flow !== r.flow) && key !== seen) { seen = key; append({ at: mt == null ? now() : Math.min(now(), mt), flow: r.flow, by: 'file' }); }
     if (outboxFile && r.found) {
       let o = null; try { o = readFileSync(outboxFile, 'utf8').trim(); } catch { /* none */ }
       if (o !== r.flow) writeWhole(outboxFile, r.flow + '\n');
@@ -99,6 +101,7 @@ export function openChainFlow({ file, logFile, outboxFile = null, inboxDir = nul
   const set = (flow, by) => {
     if (!isFlow(flow)) throw Object.assign(new Error('flow is medium or advanced'), { code: 'bad_query' });
     if (pin) throw Object.assign(new Error('the chain flow is set in config'), { code: 'flow_pinned' });
+    reconcile();
     writeWhole(file, flow + '\n');
     if (outboxFile) writeWhole(outboxFile, flow + '\n');
     const log = load();

@@ -521,7 +521,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     const finalSlot = (a) => roleAgents.filter((x) => x.role === 'final' && (x.started ?? 0) > (a.started ?? 0) && x.id !== a.id)
       .sort((x, y) => (x.started ?? 0) - (y.started ?? 0))[0]?.id ?? finalPh ?? `done:${g}`;
     const visit = (a, kind) => {
-      const mm = cf && roles.has(a.id) ? modelMismatch({ flow: cf, role: roles.get(a.id).role, round: roles.get(a.id).round, model: a.model, ticket: g }) : null; // Δ 2026-12-12 (T-0119): wrong model flag
+      const mm = cf && roles.has(a.id) ? modelMismatch({ flow: chainFlow.flowAt(a.started) ?? cf, role: roles.get(a.id).role, round: roles.get(a.id).round, model: a.model, ticket: g }) : null; // Δ 2026-12-12 (T-0119): wrong model flag
       nodes.push({ id: a.id, kind, ticket: isTicket ? g : null, agentId: a.id, label: a.name, doing: a.doing, model: a.model, colour: a.colour,
         blocked: Boolean(a.blocked), state: a.state, ...(a.newest ? { newest: true } : {}), ...(roles.has(a.id) ? { loop: roles.get(a.id) } : {}),
         ...(roles.get(a.id)?.role === 'final' && reviews ? { reviews: [...reviews] } : {}),
