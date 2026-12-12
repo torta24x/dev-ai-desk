@@ -294,3 +294,49 @@ test('FLW-T10 colours, legend and the chainFlow answer of /api/flow', () => {
   assert.equal(r2.chainFlow.models.medium.planLater, 'opus');
   assert.equal(r2.chainFlow.models.advanced.check, 'fable');
 });
+
+// ---- FLW-T30 (review r1) a node is judged against the flow in force when the agent started ----
+test('FLW-T30 buildFlow: mismatch uses the flow at the agent spawn time; the ticket label stays the plan r1 flow', () => {
+  const S = NOW - 60 * MIN; // owner switches medium -> advanced at S
+  const chainFlow = { flowAt: (ms) => (ms < S ? 'medium' : 'advanced') };
+  const rows = [
+    ag('p1', 'plan T-0001 r1: a', 'T-0001', S - 10 * MIN, FABLE),
+    ag('b1', 'build T-0001: W1 a', 'T-0001', S + 5 * MIN, OPUS),
+    ag('r1', 'run T-0001 r1: W1 a', 'T-0001', S + 6 * MIN, SONNET),
+    ag('b2', 'build T-0001: W2 a', 'T-0001', S + 7 * MIN, SONNET),
+    ag('b0', 'build T-0001: W3 a', 'T-0001', S - 5 * MIN, SONNET), // before the switch, medium: fine
+  ];
+  const g = K.buildFlow(seed(rows), { now: NOW, from: NOW - 4 * 60 * MIN, tickets: [{ key: 'T-0001', name: 'one', status: 'in_progress' }], chainFlow });
+  const n = (id) => g.nodes.find((x) => x.id === id);
+  assert.equal(n('ticket:T-0001').flow, 'medium', 'label is the flow at plan r1');
+  assert.equal('mismatch' in n('b1'), false, 'opus build after the switch to advanced is right');
+  assert.equal('mismatch' in n('r1'), false, 'sonnet run after the switch to advanced is right');
+  assert.equal('mismatch' in n('b0'), false, 'sonnet build before the switch is right');
+  assert.deepEqual(n('b2').mismatch, { expected: 'opus', got: 'sonnet' }, 'sonnet build after the switch is wrong');
+});
+
+// ---- FLW-T31 (review r1) the log stays in time order ----
+test('FLW-T31 reconcile keeps the log sorted when the file mtime is older than the last entry', () => {
+  const d = tmp(); const file = join(d, 'chain-flow'), logFile = join(d, 'log.jsonl');
+  writeFileSync(file, 'medium\n'); setMtime(file, 700_000);
+  writeFileSync(logFile, `${JSON.stringify({ at: 2_000_000, flow: 'advanced', by: 'owner' })}\n`);
+  const cf = CF.openChainFlow({ file, logFile, now: () => 3_000_000 });
+  cf.current();
+  const at = cf.log().map((x) => x.at);
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), 'log ascending');
+  assert.equal(cf.flowAt(2_500_000), 'advanced');
+  assert.equal(cf.flowAt(800_000), 'medium');
+});
+
+// ---- FLW-T32 (review r1) the first ever action is a switch ----
+test('FLW-T32 set as the very first action records the old flow first', () => {
+  const d = tmp(); const file = join(d, 'chain-flow'), logFile = join(d, 'log.jsonl');
+  writeFileSync(file, 'medium\n'); setMtime(file, 100_000);
+  const cf = CF.openChainFlow({ file, logFile, now: () => 200_000 });
+  cf.set('advanced', 'owner');
+  const l = cf.log();
+  assert.equal(l.length, 2);
+  assert.equal(l[0].flow, 'medium'); assert.equal(l[1].flow, 'advanced');
+  assert.equal(cf.flowAt(150_000), 'medium');
+  assert.equal(cf.flowAt(200_000), 'advanced');
+});
