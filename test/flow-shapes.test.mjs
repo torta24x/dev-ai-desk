@@ -106,7 +106,7 @@ test('FLW-T41 outline geometry at 256 x 76 and 120 x 40: touches the left and ri
 test('FLW-T41 pathOf: a closed path per kind inside the box, polygon vertices in order, disk is two A 7 7 arcs, null kind a rounded rect, 12 distinct at 22 x 14', () => {
   const S = fs(); assert.equal(typeof S.pathOf, 'function', 'pathOf is exported');
   const nums = (d) => { const n = [...String(d).matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0])); return n; };
-  for (const [w, h] of [[256, 76], [22, 14]]) for (const k of KINDS) {
+  for (const [w, h] of [[256, 76], [30, 18]]) for (const k of KINDS) {
     const d = S.pathOf(k, w, h); assert.equal(typeof d, 'string', `${k} d`); assert.match(d, /^M/, `${k} starts with M`); assert.match(d.trim(), /Z$/, `${k} ends with Z`); assert.doesNotMatch(d, /NaN/);
     const o = S.outline(k, w, h);
     if (o.tag === 'polygon') {
@@ -116,9 +116,9 @@ test('FLW-T41 pathOf: a closed path per kind inside the box, polygon vertices in
     if (o.tag !== 'circle') { const n = nums(d.replace(/A\s*[-\d.]+\s+[-\d.]+\s+[-\d.]+\s+[-\d.]+\s+[-\d.]+/g, 'A')); for (let i = 0; i + 1 < n.length; i += 2) assert.ok(n[i] >= -0.01 && n[i] <= w + 0.01 && n[i + 1] >= -0.01 && n[i + 1] <= h + 0.01, `${k} ${w}x${h} pair ${n[i]},${n[i + 1]} inside`); }
     else { const [x0, y0] = nums(d); assert.ok(x0 >= -0.01 && y0 >= -0.01 && x0 <= w + 0.01 && y0 <= h + 0.01, `${k} start inside`); }
   }
-  const disk = S.pathOf('rewrite', 22, 14); assert.equal((disk.match(/A 7 7/g) || []).length, 2, `disk ${disk}`);
+  const disk = S.pathOf('rewrite', 30, 18); assert.equal((disk.match(/A 9 9/g) || []).length, 2, `disk ${disk}`);
   const nul = S.pathOf(null, 256, 76); assert.match(nul, /^M10 0|^M 10 0/, `null kind ${nul}`); assert.match(nul, /[QA]/);
-  assert.equal(new Set(KINDS.map((k) => S.pathOf(k, 22, 14))).size, 12, '12 distinct strings at 22 x 14');
+  assert.equal(new Set(KINDS.map((k) => S.pathOf(k, 30, 18))).size, 12, '12 distinct strings at 30 x 18');
 });
 
 test('FLW-T41 the disk: a circle centred in the box, r = min(w, h) / 2, width and height kept; a null kind is today\'s rounded rect; legendItems follow KINDS', () => {
@@ -128,8 +128,8 @@ test('FLW-T41 the disk: a circle centred in the box, r = min(w, h) / 2, width an
   const d2 = S.outline('rewrite', 40, 24); assert.equal(Number(d2.attrs.r), 12); assert.equal(Number(d2.attrs.cx), 20); assert.equal(Number(d2.attrs.cy), 12);
   assert.deepEqual(S.outline(null, 256, 76), { tag: 'rect', attrs: { width: 256, height: 76, rx: 10 } });
   const items = S.legendItems(); assert.deepEqual(items.map((i) => i.kind), KINDS); assert.deepEqual(items.map((i) => i.label), LABELS);
-  assert.deepEqual(items.map((i) => i.icon), KINDS.map((k) => S.outline(k, 22, 14)));
-  assert.equal(items.find((i) => i.kind === 'rewrite').icon.tag, 'circle'); assert.equal(Number(items.find((i) => i.kind === 'rewrite').icon.attrs.r), 7);
+  assert.deepEqual(items.map((i) => i.icon), KINDS.map((k) => S.outline(k, 30, 18)));
+  assert.equal(items.find((i) => i.kind === 'rewrite').icon.tag, 'circle'); assert.equal(Number(items.find((i) => i.kind === 'rewrite').icon.attrs.r), 9);
 });
 
 test('FLW-T41 public/flowshapes.js is data and geometry only: no import, no document', () => {
@@ -291,14 +291,15 @@ test('FLW-T44 the Colours section lists the 12 step shapes in catalog order with
     await p.cards.dual.focus('activity'); await settle();
     const key = p.root.querySelectorAll('.fshapekey')[0]; assert.ok(key, '.fshapekey exists');
     assert.equal(key.getAttribute('aria-label'), 'Step shapes'); assert.equal(key.getAttribute('title'), 'Step shapes');
-    const items = [...key.children]; assert.deepEqual(items.map((x) => x.textContent), LABELS);
+    assert.equal(key.tagName.toLowerCase(), 'details'); assert.ok(!key.hasAttribute('open'), 'closed by default'); assert.equal(key.children[0].tagName.toLowerCase(), 'summary'); assert.equal(key.children[0].textContent, 'Shapes');
+    const items = [...key.children].slice(1); assert.deepEqual(items.map((x) => x.textContent), LABELS);
     assert.deepEqual(items.map((x) => x.querySelectorAll('[data-kind]')[0]?.dataset.kind), KINDS);
     const legend = S.legendItems();
     items.forEach((x, i) => { const ic = x.querySelectorAll('[data-kind]')[0]; assert.equal(ic.tagName.toLowerCase(), 'span', `${KINDS[i]} icon tag`); assert.ok(ic.className.split(/\s+/).includes('fshapeicon'), `${KINDS[i]} class`);
       assert.equal(ic.getAttribute('aria-hidden'), 'true'); assert.equal(ic.style.getPropertyValue('--shape'), `path("${legend[i].d}")`, `${KINDS[i]} --shape`); });
     assert.equal(key.querySelectorAll('svg').length, 0, 'no svg in the key');
     assert.deepEqual(items.map((x) => x.textContent), legend.map((l) => l.label), 'the labels come from legendItems, the only source');
-    const rw = items[1].querySelectorAll('[data-kind]')[0]; assert.equal(rw.style.getPropertyValue('--shape'), `path("${S.pathOf('rewrite', 22, 14)}")`); assert.ok(legend[1].d.includes('A 7 7'), `rewrite d ${legend[1].d}`);
+    const rw = items[1].querySelectorAll('[data-kind]')[0]; assert.equal(rw.style.getPropertyValue('--shape'), `path("${S.pathOf('rewrite', 30, 18)}")`); assert.ok(legend[1].d.includes('A 9 9'), `rewrite d ${legend[1].d}`);
   } finally { p.done(); }
 });
 
@@ -312,4 +313,34 @@ test('FLW-T44 the model legend is untouched: four models first, ends with Blocke
     const key = p.root.querySelectorAll('.fshapekey')[0]; assert.ok(key); assert.equal(key.parentNode, leg.parentNode, 'same section as the model legend');
     assert.equal(p.root.querySelectorAll('svg').length, 1, 'the graph is the only svg in the card (mirrors cards.test.mjs:74)');
   } finally { p.done(); }
+});
+
+// ---- FLW-T44 / FLW-T42 rework r1 ----
+test('FLW-T44 (rework M1) the shapes key is a details "Shapes", closed by default, inside the Colours section: zero added height', async () => {
+  fs(); const p = await mount();
+  try {
+    await p.cards.dual.focus('activity'); await settle();
+    const key = p.root.querySelectorAll('.fshapekey')[0]; assert.ok(key);
+    assert.equal(key.tagName.toLowerCase(), 'details'); assert.equal(key.hasAttribute('open'), false);
+    assert.equal(key.children[0].tagName.toLowerCase(), 'summary'); assert.equal(key.children[0].textContent, 'Shapes');
+    assert.equal(key.children.length, 13, 'summary + 12 items');
+  } finally { p.done(); }
+});
+
+test('FLW-T44 (rework W3) legend icons are drawn at 30 x 18 in CSS and in the catalog', () => {
+  const S = fs(); const css = read('public/flowshapes.css');
+  assert.match(css, /\.fshapeicon\{[^}]*width:30px[^}]*height:18px/);
+  assert.equal(S.legendItems()[0].d, S.pathOf('input', 30, 18)); assert.equal(S.legendItems()[0].icon.attrs.width, 30);
+});
+
+test('FLW-T42 (rework W3) the REWRITE word is small enough to stay off the 56 px disk edge', () => {
+  const css = read('public/flowshapes.css'); const m = /\.fdisk\{[^}]*font-size:calc\((\d+(?:\.\d+)?)px/.exec(css); assert.ok(m, 'fdisk font-size');
+  assert.ok(Number(m[1]) <= 6.5, `base font ${m[1]}px`);
+});
+
+test('FLW-T42 (rework W3) a blocked rewrite disk shows the warning sign, a plain one does not', () => {
+  fs(); const d = draw(allKinds({ rw: { blocked: true } })); const g = d.group('rw');
+  assert.ok(g.querySelectorAll('.fwarn').length === 1, 'warning sign'); assert.ok(g.querySelectorAll('.fwarnmark').length === 1);
+  assert.ok(d.cls('rw').includes('blocked'));
+  const ok = draw(allKinds()); assert.equal(ok.group('rw').querySelectorAll('.fwarn').length, 0);
 });

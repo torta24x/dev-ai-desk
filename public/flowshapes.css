@@ -1,8 +1,9 @@
-/* T-0121: step shapes key under the model legend, and the rewrite disk's word. No new colour. */
-.fshapekey{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:calc(11px + var(--fs-bump));color:var(--muted)}
-.fshapekey > span{display:inline-flex;align-items:center;gap:5px}
-.fshapeicon{display:inline-block;flex:none;width:22px;height:14px;background:currentColor;clip-path:var(--shape)}
-/* r2: the key wraps under the model legend and adds no width, so Find keeps its room */
-.ftsec.fts-colours{flex-wrap:wrap}
-.fshapekey{flex:1 1 100%;width:0;min-width:100%}
-.fnode .fdisk{text-anchor:middle;font-size:calc(8.5px + var(--fs-bump))}
+/* T-0121: step shapes key: a closed details "Shapes" beside the model legend (taken out of the row: no added height or width, Find keeps its room); opened on demand it floats over the graph and moves nothing. No new colour. */
+.ftsec.fts-colours{position:relative}
+.fshapekey{position:absolute;right:0;top:0;z-index:7;font-size:calc(11px + var(--fs-bump));color:var(--muted)}
+.fshapekey > summary{cursor:pointer;display:inline-block;white-space:nowrap;font-size:calc(10px + var(--fs-bump))}
+.fshapekey[open]{display:flex;flex-wrap:wrap;max-width:min(640px,80vw);padding:6px 12px 10px;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.fshapekey[open] > summary{flex:1 1 100%}
+.fshapekey > span{flex:none;margin:0 14px 6px 0;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.fshapeicon{display:inline-block;flex:none;width:30px;height:18px;background:currentColor;clip-path:var(--shape)}
+.fnode .fdisk{text-anchor:middle;font-size:calc(6.5px + var(--fs-bump))}

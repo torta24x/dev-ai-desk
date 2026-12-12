@@ -56,4 +56,4 @@ export function pathOf(kind, w, h) {
   if (!r) return `M0 0 L${num(w)} 0 L${num(w)} ${num(h)} L0 ${num(h)} Z`;
   return `M${num(r)} 0 L${num(w - r)} 0 Q${num(w)} 0 ${num(w)} ${num(r)} L${num(w)} ${num(h - r)} Q${num(w)} ${num(h)} ${num(w - r)} ${num(h)} L${num(r)} ${num(h)} Q0 ${num(h)} 0 ${num(h - r)} L0 ${num(r)} Q0 0 ${num(r)} 0 Z`;
 }
-export const legendItems = () => KINDS.map((kind) => ({ kind, label: SHAPES[kind].label, icon: outline(kind, 22, 14), d: pathOf(kind, 22, 14) }));
+export const legendItems = () => KINDS.map((kind) => ({ kind, label: SHAPES[kind].label, icon: outline(kind, 30, 18), d: pathOf(kind, 30, 18) }));

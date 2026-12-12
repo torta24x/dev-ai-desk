@@ -33,7 +33,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const crumbs = h('nav', { className: 'fcrumbs', attrs: { 'aria-label': 'Where you are in the graph' } });
   const legend = h('div', { className: 'flegend', attrs: { 'aria-label': 'Model colours' } });
   // Δ 2026-12-13 (T-0121): the step shapes key, filled once from the catalog (it is static)
-  const shapekey = h('div', { className: 'fshapekey', attrs: { 'aria-label': 'Step shapes', title: 'Step shapes' } }, ...legendItems().map((it) => {
+  // Δ 2026-12-13 (T-0121 rework M1): a closed details, so the key adds no height to the toolbar
+  const shapekey = h('details', { className: 'fshapekey', attrs: { 'aria-label': 'Step shapes', title: 'Step shapes' } }, h('summary', { text: 'Shapes' }), ...legendItems().map((it) => {
     const icon = h('span', { className: 'fshapeicon', attrs: { 'aria-hidden': 'true' }, data: { kind: it.kind } });
     icon.style.setProperty('--shape', `path("${it.d}")`);
     return h('span', {}, icon, it.label);

@@ -426,7 +426,8 @@ function promptPill(doc, n) {
 const boxOf = (doc, n) => { const o = outline(kindOf(n), n.w, n.h); return mk(doc, o.tag, { class: 'fbox', ...o.attrs }); };
 function diskBody(doc, n, hover) {
   const kids = [boxOf(doc, n), mk(doc, 'text', { class: 'ft3 fdisk', x: n.w / 2, y: n.h / 2 + 3.5, 'text-anchor': 'middle' }, 'REWRITE')];
-  if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w / 2, cy: n.h - 8, r: 4 }));
+  if (n.blocked) { const cx = n.w / 2; kids.push(mk(doc, 'path', { class: 'fwarn', d: `M${cx - 8} ${n.h - 8} l8 -14 l8 14 z` }), mk(doc, 'path', { class: 'fwarnmark', d: `M${cx} ${n.h - 17.5} v5 M${cx} ${n.h - 10.5} v0.5` })); }
+  else if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w / 2, cy: n.h - 8, r: 4 }));
   if (hover) kids.push(mk(doc, 'title', {}, hover));
   return kids;
 }
