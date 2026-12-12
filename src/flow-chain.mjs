@@ -8,8 +8,9 @@
 // run and rework read a module tag, W<n> as the first word after the colon ("build T-0097: W2 page" is module W2).
 import { ADVANCED, expectedModel } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): flow-aware stage models
 const ROUNDED = /^\s*(plan|check|context|run|final|rework)\s+(T-\d{4,})\s+r(\d+)\s*:(.*)$/is;
+const REWRITE = /^\s*(rewrite)\s+(T-\d{4,})(?:\s+r\d+)?\s*:(.*)$/is; // Δ 2026-12-13 (T-0121): prompt rewrite step, no round
 const SINGLE = /^\s*(build|test|review)\s+(T-\d{4,})\s*:(.*)$/is;
-const ROLES = new Set(['plan', 'check', 'context', 'run', 'build', 'test', 'review', 'final', 'rework']);
+const ROLES = new Set(['plan', 'check', 'context', 'run', 'build', 'test', 'review', 'final', 'rework', 'rewrite']);
 const HAS_ROUND = new Set(['plan', 'check', 'context', 'run', 'final', 'rework']);
 const HAS_MODULE = new Set(['build', 'test', 'run', 'rework']);
 const MODULE_TAG = /^\s*(W\d{1,2})(?![\p{L}\p{N}_])/iu;
@@ -18,7 +19,7 @@ export function loopRole(s) {
   const t = String(s ?? '');
   let m = ROUNDED.exec(t); let r = null;
   if (m) r = { role: m[1].toLowerCase(), ticket: m[2].toUpperCase(), round: Number(m[3]) };
-  else if ((m = SINGLE.exec(t))) r = { role: m[1].toLowerCase(), ticket: m[2].toUpperCase(), round: null };
+  else if ((m = SINGLE.exec(t)) || (m = REWRITE.exec(t))) r = { role: m[1].toLowerCase(), ticket: m[2].toUpperCase(), round: null };
   if (!r) return null;
   const tag = HAS_MODULE.has(r.role) ? MODULE_TAG.exec(m.at(-1)) : null;
   return tag ? { ...r, module: tag[1].toUpperCase() } : r;
@@ -59,6 +60,7 @@ export function chainEdges(agents, steps = []) {
   const checkAtOrBelow = (round) => (Number.isInteger(round) ? list.filter((x) => x.role === 'check' && (x.round ?? 0) <= round).at(-1) ?? null : null);
   // a recorded step's two cards; a run step may name its module ("module": "W2") to pick the run of that module
   const ends = (s) => {
+    if (s.from === 'rewrite') { const a = last('rewrite'); return { a, b: a ? firstAfter(a, 'plan') : null, same: false }; } // Δ 2026-12-13 (T-0121)
     const mod = s.from === 'run' && typeof s.module === 'string' ? s.module.toUpperCase() : null;
     let a = mod ? list.filter((x) => x.role === 'run' && x.round === s.round && x.module === mod).at(-1) ?? null
       : HAS_ROUND.has(s.from) ? byRound(s.from, s.round) : null;
@@ -90,7 +92,8 @@ export function chainEdges(agents, steps = []) {
   };
   for (const a of list) {
     const r = rest(a);
-    if (a.role === 'plan') { const b = r.find((x) => x.role === 'check' && x.round >= a.round); if (b) put(a, b); }
+    if (a.role === 'rewrite') { const b = firstAfter(a, 'plan'); if (b) put(a, b); }
+    else if (a.role === 'plan') { const b = r.find((x) => x.role === 'check' && x.round >= a.round); if (b) put(a, b); }
     else if (a.role === 'context') { const b = r.find((x) => x.role === 'plan'); if (b) put(a, b); }
     else if (a.role === 'build' && a.module && list.some((x) => x.role === 'test' && x.module === a.module)) {
       for (const b of list) if (b.role === 'test' && b.module === a.module) put(a, b); // build Wk -> test Wk, either order
@@ -206,7 +209,8 @@ export function chainStages(agents, edges = [], { ticket, closed = false, status
   const of = (role) => list.filter((a) => a.role === role);
   const isClosed = Boolean(closed) || status === 'done' || status === 'duplicate';
   const contextSlot = of('context').length > 0 || Boolean(hasContextStep) || loop.some((s) => s.from === 'context' || s.to === 'context');
-  const slots = SLOTS.filter((s) => s[0] !== 'context' || contextSlot);
+  const rewriteSlot = of('rewrite').length > 0 || loop.some((s) => s.from === 'rewrite' || s.to === 'rewrite'); // Δ 2026-12-13 (T-0121)
+  const slots = [...(rewriteSlot ? [['rewrite']] : []), ...SLOTS].filter((s) => s[0] !== 'context' || contextSlot);
   const records = skipRecords(loop, skips);
   const rounds = list.filter((a) => CARD_ROLES.has(a.role) && Number.isInteger(a.round)).map((a) => a.round);
   const cardRound = rounds.length ? Math.max(...rounds) : 1;

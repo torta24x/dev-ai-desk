@@ -7,18 +7,21 @@ export const FLOWS = ['medium', 'advanced'];
 export const ADVANCED = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'opus', review: 'opus', run: 'sonnet', final: 'opus', rework: 'opus' };
 export const MEDIUM = { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' };
 export const MEDIUM_EFFORT = { build: 'medium', rework: 'medium' };
+// Δ 2026-12-13 (T-0121): steps before the nine-stage tables (kept apart so those tables stay as pinned)
+export const PRE_STEPS = { rewrite: { model: 'opus', effort: 'medium' } };
 export const isFlow = (w) => FLOWS.includes(w);
 
 export function expectedModel(flow, role, round = 1) {
+  if (role in PRE_STEPS) return PRE_STEPS[role].model;
   const map = flow === 'medium' ? MEDIUM : ADVANCED;
   if (!(role in map)) return null;
   if (role === 'plan' && (round == null || round <= 1)) return 'fable';
   return map[role];
 }
-export const expectedEffort = (flow, role) => (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null);
+export const expectedEffort = (flow, role) => PRE_STEPS[role]?.effort ?? (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null);
 
 export function stageModels(flow) {
-  const out = { plan: 'fable', planLater: expectedModel(flow, 'plan', 2) };
+  const out = { plan: 'fable', planLater: expectedModel(flow, 'plan', 2), rewrite: expectedModel(flow, 'rewrite') };
   for (const r of ['check', 'context', 'build', 'test', 'run', 'review', 'final', 'rework']) out[r] = expectedModel(flow, r, 1);
   return out;
 }

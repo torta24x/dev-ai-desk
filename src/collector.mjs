@@ -533,7 +533,9 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     const hasIn = new Set(chainLinks.map((e) => e.to)), hasOut = new Set(chainLinks.map((e) => e.from));
     const accepted = new Set(st.accepted);
     // the first card of the chain keeps its edge from the ticket card or its parent, whatever arrives at it
-    const firstCard = roleAgents.filter((a) => a.role === 'plan').sort((x, y) => (x.started ?? 0) - (y.started ?? 0))[0]?.id
+    const firstCard = roleAgents.filter((a) => a.role === 'rewrite').sort((x, y) => (x.started ?? 0) - (y.started ?? 0))[0]?.id // Δ 2026-12-13 (T-0121)
+      ?? st.nodes.find((n) => n.loop.role === 'rewrite')?.id
+      ?? roleAgents.filter((a) => a.role === 'plan').sort((x, y) => (x.started ?? 0) - (y.started ?? 0))[0]?.id
       ?? st.nodes.find((n) => n.loop.role === 'plan')?.id ?? null;
     // a chain-role agent with no chain edge out goes to the final slot (the first final after it, else the final placeholder)
     const finalPh = st.nodes.filter((n) => n.loop?.role === 'final').at(-1)?.id ?? null;
