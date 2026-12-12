@@ -247,6 +247,15 @@ test('ACS-T14 restart routes: owner only, checked bodies, a fake restarter, no_t
   assert.deepEqual([n.status, n.body.error, n.body.reason], [409, 'no_tmux', ACC.FIX.no_tmux()]);
 });
 
+test('ACS-T42 only an owner can force a fresh live check', async (t) => {
+  const e = await two(); const d = await deskWith(t, e.acc); reset();
+  await d.call('GET', '/api/accounts/live?fresh=1', undefined, 'manager');
+  await d.call('GET', '/api/accounts/live?fresh=1', undefined, 'manager');
+  assert.equal(asked.length, 1);
+  await d.call('GET', '/api/accounts/live?fresh=1', undefined, 'owner');
+  assert.equal(asked.length, 2);
+});
+
 test('ACS-T11 no result or meta on disk holds a token or a full email', async () => {
   assert.equal(ALL.length > 5, true);
   assert.doesNotMatch(JSON.stringify(ALL), /tok-|ref-/);

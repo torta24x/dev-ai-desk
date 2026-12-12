@@ -82,6 +82,8 @@ function world() {
       }
       if (sub === 'respawn-pane') {
         const pane = panes.get(r[r.indexOf('-t') + 1]); const cmdline = r[r.length - 1];
+        if (pane.respawnFail) return { code: 1, stdout: '', stderr: "can't find pane" };
+        if (pane.respawnSamePid) return { code: 0, stdout: '', stderr: '' };
         const outer = shellSplit(cmdline); const inner = outer[2].replace(/; exec bash -l$/, '');
         for (const p of [procs.get(pane.pid), ...under(pane.pid)]) if (p) procs.delete(p.pid);
         const sh = proc(1, ['bash', '-l'], pane.cwd); pane.pid = sh.pid; pane.cmd = 'claude';
@@ -91,7 +93,8 @@ function world() {
       return { code: 1, stdout: '', stderr: `unhandled tmux ${sub}` };
     }
     if (cmd === 'ps') return { code: 0, stdout: [...procs.values()].map((p) => `${p.pid} ${p.ppid} ${p.stat} ${p.argv.join(' ')}`).join('\n') + '\n', stderr: '' };
-    if (cmd === 'cat') { const p = procs.get(Number(/\/proc\/(\d+)\/cmdline/.exec(args[0])?.[1])); return p ? { code: 0, stdout: p.argv.join('\0') + '\0', stderr: '' } : { code: 1, stdout: '', stderr: 'gone' }; }
+    if (cmd === 'cat' && /cmdline$/.test(args[0])) { const p = procs.get(Number(/\/proc\/(\d+)\/cmdline/.exec(args[0])?.[1])); return p ? { code: 0, stdout: p.argv.join('\0') + '\0', stderr: '' } : { code: 1, stdout: '', stderr: 'gone' }; }
+    if (cmd === 'cat' && /\/proc\/\d+\/stat$/.test(args[0])) { const p = procs.get(Number(/\/proc\/(\d+)\/stat/.exec(args[0])[1])); return p ? { code: 0, stdout: `${p.pid} (claude) S ${p.ppid} ${'0 '.repeat(17)}${p.start ?? 5000 + p.pid} 0 0\n`, stderr: '' } : { code: 1, stdout: '', stderr: 'gone' }; }
     if (cmd === 'readlink') { const p = procs.get(Number(/\/proc\/(\d+)\/cwd/.exec(args[0])?.[1])); return p ? { code: 0, stdout: p.cwd + '\n', stderr: '' } : { code: 1, stdout: '', stderr: 'gone' }; }
     return { code: 127, stdout: '', stderr: 'unknown' };
   };
@@ -224,7 +227,7 @@ test('ACS-T24 a pane whose root is claude is respawned in place, never told /exi
   w.addPane('%1', { root: true, claude: ['--resume', U(1), '--remote-control', 'x'] });
   const r = await w.restarter().restart();
   assert.equal(row(r, '%1').result, 'restarted');
-  const respawns = w.calls.filter((c) => c[1] === 'respawn-pane');
+  const respawns = w.calls.filter((c) => c[1] === 'respawn-pane').map((c) => c.filter((a, i, all) => a !== '-c' && all[i - 1] !== '-c'));
   assert.deepEqual(respawns, [['tmux', 'respawn-pane', '-k', '-t', '%1', `bash -lc 'claude --resume ${U(1)} '\\''--remote-control'\\'' '\\''x'\\''; exec bash -l'`]]);
   assert.deepEqual(w.sendKeys('%1'), []);
   assert.equal(w.panes.has('%1'), true);
@@ -322,4 +325,48 @@ test('ACS-T25 nothing is ever killed: no kill call in any run, no kill word in t
   assert.deepEqual(ALLCALLS.filter((c) => c.some((a) => bad.test(a))), []);
   const src = readFileSync(join(ROOT, 'src', 'sessions.mjs'), 'utf8');
   for (const word of ['kill-session', 'kill-pane', 'kill-window', 'kill-server']) assert.equal(src.includes(word), false, word);
+});
+
+test('ACS-T40 a respawn that fails, or leaves the pane pid unchanged, is a failed row', async () => {
+  const mk = (opts) => { const w = world(); w.transcript('/home/x/code/AC_ERP', U(1), 5); w.addPane('%1', { root: true, claude: ['--resume', U(1), '--model', 'x'], opts }); return w; };
+  let w = mk({ respawnFail: true }); let r = await w.restarter().restart();
+  assert.deepEqual([row(r, '%1').result, row(r, '%1').why, r.counts.restarted], ['failed', 'respawn_failed', 0]);
+  w = mk({ respawnSamePid: true }); r = await w.restarter().restart();
+  assert.deepEqual([row(r, '%1').result, r.counts.restarted], ['failed', 0]);
+  assert.equal(typeof row(r, '%1').why, 'string');
+});
+
+test('ACS-T41 a permission dialog, or a session file that is not idle, counts as busy', async () => {
+  const cwd = '/home/x/code/AC_ERP';
+  let w = world(); w.transcript(cwd, U(1), 5);
+  w.addPane('%1', { claude: ['--resume', U(1)], text: 'Edit file x\n Do you want to proceed?\n 1. Yes\n 2. No\n Esc to cancel\n' });
+  let r = await w.restarter().restart();
+  assert.deepEqual([row(r, '%1').result, r.counts.skipped_busy], ['skipped_busy', 1]);
+  assert.deepEqual(w.anySend(), []);
+  w = world(); w.transcript(cwd, U(1), 5); const a = w.addPane('%1', { claude: ['--resume', U(1)], text: 'quiet\n' });
+  w.sessionFile(a.claudeProc.pid, { pid: a.claudeProc.pid, sessionId: U(1), status: 'waiting' });
+  assert.equal((await w.restarter().scan()).panes[0].busy, true);
+  w = world(); w.transcript(cwd, U(1), 5); const b = w.addPane('%1', { claude: ['--resume', U(1)], text: 'quiet\n' });
+  w.sessionFile(b.claudeProc.pid, { pid: b.claudeProc.pid, sessionId: U(1), status: 'idle' });
+  assert.equal((await w.restarter().scan()).panes[0].busy, false);
+});
+
+test('ACS-T43 a leftover sessions file is trusted only when its procStart matches the process', async () => {
+  const cwd = '/home/x/code/AC_ERP'; const mk = (procStart) => {
+    const w = world(); w.transcript(cwd, U(2), 5); w.transcript(cwd, U(1), 50);
+    const a = w.addPane('%1', { claude: [] }); a.claudeProc.start = 777;
+    w.sessionFile(a.claudeProc.pid, { pid: a.claudeProc.pid, sessionId: U(1), procStart }); return w;
+  };
+  let scan = await mk('777').restarter().scan();
+  assert.deepEqual([find(scan, '%1').sessionId, find(scan, '%1').why], [U(1), null]);
+  scan = await mk('999').restarter().scan();
+  assert.deepEqual([find(scan, '%1').sessionId, find(scan, '%1').why], [U(2), null]); // file ignored, newest transcript rule
+});
+
+test('ACS-T44 the respawn starts in the pane working folder', async () => {
+  const w = world(); w.transcript('/home/x/code/other', U(1), 5);
+  w.addPane('%1', { cwd: '/home/x/code/other', root: true, claude: ['--resume', U(1)] });
+  await w.restarter().restart();
+  const c = w.calls.find((x) => x[1] === 'respawn-pane'); const i = c.indexOf('-c');
+  assert.equal(i > 0 && c[i + 1] === '/home/x/code/other' && i < c.length - 1, true);
 });
