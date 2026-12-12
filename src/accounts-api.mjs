@@ -17,7 +17,7 @@ function restartOptions(b) {
 
 export async function accountsRoute({ method, path, query, isOwner, accounts, restarter, readBody }) {
   if (method === 'GET' && path === '/api/accounts/live') {
-    const live = await accounts.liveNow({ fresh: query?.get('fresh') === '1' });
+    const live = await accounts.liveNow({ fresh: isOwner && query?.get('fresh') === '1' });
     return { status: 200, body: isOwner ? live : { ...live, email: null } };
   }
   const us = /^\/api\/accounts\/([A-Za-z0-9_-]+)\/use$/.exec(path);
