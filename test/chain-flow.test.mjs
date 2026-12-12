@@ -242,7 +242,7 @@ test('FLW-T09 buildFlow: flow, mismatch and expect per ticket; no new keys witho
   const rows = [
     ag('a1', 'plan T-0001 r1: a', 'T-0001', S - 5 * MIN, FABLE),
     ag('a2', 'check T-0001 r1: a', 'T-0001', S - 3 * MIN, FABLE),
-    ag('a3', 'build T-0001: W1 x', 'T-0001', S + 5 * MIN, SONNET),
+    ag('a3', 'build T-0001: W1 x', 'T-0001', S + 5 * MIN, OPUS),
     ag('b1', 'plan T-0002 r1: b', 'T-0002', at(50), FABLE),
     ag('b2', 'check T-0002 r1: b', 'T-0002', at(48), OPUS),
     ag('b3', 'build T-0002: W1 b', 'T-0002', at(45), SONNET),
@@ -258,7 +258,7 @@ test('FLW-T09 buildFlow: flow, mismatch and expect per ticket; no new keys witho
   const g = K.buildFlow(seed(rows), { now: NOW, from: NOW - 4 * 60 * MIN, tickets, chainFlow });
   const n = (id) => g.nodes.find((x) => x.id === id);
   assert.equal(n('ticket:T-0001').flow, 'advanced');
-  assert.deepEqual(n('a3').mismatch, { expected: 'opus', got: 'sonnet' });
+  assert.deepEqual(n('a3').mismatch, { expected: 'sonnet', got: 'opus' }, 'judged by the flow at its own start (medium after S)');
   assert.equal('mismatch' in n('a1'), false); assert.equal('mismatch' in n('a2'), false);
   assert.equal(n('ticket:T-0002').flow, 'medium');
   for (const id of ['b3', 'b4', 'b5', 'b1', 'b2']) assert.equal('mismatch' in n(id), false, `${id} fine`);
