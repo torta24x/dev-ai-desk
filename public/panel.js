@@ -178,6 +178,13 @@
     }
 
     const card = (title, ...body) => el('section', { className: 'pcard' }, el('h4', { textContent: title }), ...body);
+    // Δ 2026-12-13 (T-0122): four long cards fold under a one-line title; the open ones are kept while the same ticket is shown.
+    const openFolds = new Set(); let foldKey = null;
+    const fold = (key, title, ...body) => {
+      const d = el('details', { className: 'pcard fold', dataset: { fold: key } }, el('summary', { textContent: title }), ...body);
+      d.open = openFolds.has(key); d.addEventListener('toggle', () => { if (d.open) openFolds.add(key); else openFolds.delete(key); });
+      return d;
+    };
     const textBlock = (v, cls = 'text') => (v == null || v === '' ? el('div', { className: 'muted', textContent: 'Nothing yet' }) : el('div', { className: cls, textContent: say(v) }));
 
     // Sub-asks of the owner's message, shown as T-00xx.n and edited in place. Edits go into one draft list and are
@@ -228,6 +235,8 @@
 
     function render() {
       boxes.clear(); const t = ticket; const f = t.fields ?? {};
+      if (foldKey !== t.key) { openFolds.clear(); foldKey = t.key; }
+      const sum = summaryOf(t);
       const b = f.blocker;
       const history = (t.history ?? []).slice().reverse().map((h) => el('li', {},
         el('span', { className: 'who', textContent: h.who }), ' ', el('span', { className: 'muted', textContent: when(h.at) }), el('br'),
@@ -241,11 +250,12 @@
           status[1],
           el('h2', { className: 'ptitle' }, editable(HEAD.name))),
         el('div', { className: 'pbody' },
+          sum ? el('div', { className: 'psum', textContent: sum, dataset: { role: 'summary' } }) : '',
           el('div', { className: 'grid' }, ...FIELDS.flatMap((x) => [el('span', { className: 'fl', textContent: x.label }), editable(x)])),
-          card('Owner words', textBlock(t.ownerWords, 'quote')),
+          fold('owner', 'Owner words', textBlock(t.ownerWords, 'quote')),
           asksCard(t),
-          card('Prompt', textBlock(t.prompt)),
-          card('Acceptance', textBlock(t.acceptance)),
+          fold('prompt', 'Prompt', textBlock(t.prompt)),
+          fold('acceptance', 'Acceptance', textBlock(t.acceptance)),
           b ? el('section', { className: 'pcard blocker' }, el('h4', { textContent: 'Blocked' }),
             ...[['What', b.what], ['Evidence', b.evidence], ['Solution', b.solution]].filter(([, v]) => v).map(([k, v]) => el('div', {}, el('b', { textContent: k + ': ' }), say(v))),
             b.word ? el('div', { className: 'word', textContent: 'Say: ' + b.word }) : '') : '',
@@ -266,7 +276,7 @@
             /^https?:\/\//.test(String(v)) ? el('a', { href: String(v), target: '_blank', rel: 'noopener', textContent: String(v) }) : textBlock(v))),
             ...[].concat(f.screenshots ?? []).filter((x) => /^(https?:|data:image\/)/.test(String(x))).map((x) => el('img', { className: 'shot', src: x, alt: `screenshot for ${t.key}` }))),
           card('File claims', (t.claims ?? []).length ? el('ul', { className: 'claims' }, ...t.claims.map((c) => el('li', { textContent: c }))) : el('div', { className: 'muted', textContent: 'No files claimed' })),
-          card('History', el('ol', { className: 'timeline' }, ...history))));
+          fold('history', 'History', el('ol', { className: 'timeline' }, ...history))));
     }
 
     async function beforeClose() {
