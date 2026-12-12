@@ -14,6 +14,7 @@ import { DeskError } from './store.mjs';
 import { FIX } from './accounts.mjs';
 
 export const BUSY = /esc to interrupt/i;
+const ASKING = /Do you want to proceed\?|Esc to cancel/i;
 export const BG_EXIT = /Move to background and exit/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const err = (code, message) => new DeskError(code, message, FIX[code]());
@@ -90,10 +91,15 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, pollMs = 
     }
     return out;
   }
-  const sessionFile = (pid) => {
+  // A leftover file from a dead process with a reused pid must not count: procStart has to match field 22 of /proc/<pid>/stat.
+  const sessionFile = async (pid) => {
     if (!sessionsDir) return null;
     const j = readJson(join(sessionsDir, `${pid}.json`));
-    return j && j.pid === pid ? j : null;
+    if (!j || j.pid !== pid) return null;
+    if (j.procStart == null) return j; // older Claude files carry no start time; nothing to compare
+    const st = (await exec('cat', [`/proc/${pid}/stat`])).stdout ?? '';
+    const start = st.slice(st.lastIndexOf(')') + 1).trim().split(/\s+/)[19];
+    return start && String(j.procStart) === start ? j : null;
   };
   const argvOf = async (pid) => {
     const r = await exec('cat', [`/proc/${pid}/cmdline`]);
@@ -104,7 +110,8 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, pollMs = 
   const paneBusy = async (pane, claudePid) => {
     const cap = await tmux('capture-pane', '-p', '-t', pane);
     const lines = (cap.stdout ?? '').split('\n').filter((l) => l.trim()).slice(-15);
-    return lines.some((l) => BUSY.test(l)) || sessionFile(claudePid)?.status === 'busy';
+    const st = (await sessionFile(claudePid))?.status;
+    return lines.some((l) => BUSY.test(l) || ASKING.test(l)) || (typeof st === 'string' && st !== 'idle');
   };
 
   async function scan() {
@@ -115,7 +122,7 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, pollMs = 
     const mainInfo = new Map(); // pid -> {argv, id, sfId}
     for (const p of mains) {
       const argv = await argvOf(p.pid);
-      const sf = sessionFile(p.pid);
+      const sf = await sessionFile(p.pid);
       mainInfo.set(p.pid, { argv, argvId: parseArgv(claudeRest(argv)).id, sfId: sf && UUID.test(sf.sessionId ?? '') ? sf.sessionId : null });
     }
     const panes = [];
@@ -216,7 +223,8 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, pollMs = 
         await tmux('send-keys', '-t', p.pane, '-l', typed);
         await tmux('send-keys', '-t', p.pane, 'Enter');
       } else {
-        await tmux('respawn-pane', '-k', '-t', p.pane, `bash -lc '${typed.replaceAll("'", "'\\''")}; exec bash -l'`);
+        const rp = await tmux('respawn-pane', '-k', '-t', p.pane, ...(p.cwd ? ['-c', p.cwd] : []), `bash -lc '${typed.replaceAll("'", "'\\''")}; exec bash -l'`);
+        if (rp.code !== 0) return row('failed', 'respawn_failed');
         // The respawned pane has a new pid; poll under that one.
         const lp = await tmux('list-panes', '-a', '-F', '#{pane_id}\t#{session_name}\t#{window_index}.#{pane_index}\t#{pane_pid}\t#{pane_current_command}');
         for (const l of (lp.stdout ?? '').split('\n')) { const f = l.split('\t'); const pid = f[3]; if (f[0] === p.pane && Number(pid)) p = { ...p, pid: Number(pid) }; }
@@ -224,7 +232,7 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, pollMs = 
       for (let i = 0; i < steps(startWaitMs); i++) {
         const procs = await readPs();
         for (const x of tree(procs, p.pid)) {
-          if (!x.claude || x.stat.includes('T')) continue;
+          if (!x.claude || x.stat.includes('T') || x.pid === p.claudePid) continue;
           const argv = await argvOf(x.pid);
           const k = argv.indexOf('--resume');
           if (k >= 0 && argv[k + 1] === p.sessionId) return row('restarted');
