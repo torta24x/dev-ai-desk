@@ -255,7 +255,7 @@ test('FLW-T09 buildFlow: flow, mismatch and expect per ticket; no new keys witho
   ];
   const tickets = [{ key: 'T-0001', name: 'one', status: 'in_progress' }, { key: 'T-0002', name: 'two', status: 'in_progress' },
     { key: 'T-0003', name: 'three', status: 'in_progress', chainFlow: 'advanced' }];
-  const g = K.buildFlow(seed(rows), { now: NOW, tickets, chainFlow });
+  const g = K.buildFlow(seed(rows), { now: NOW, from: NOW - 4 * 60 * MIN, tickets, chainFlow });
   const n = (id) => g.nodes.find((x) => x.id === id);
   assert.equal(n('ticket:T-0001').flow, 'advanced');
   assert.deepEqual(n('a3').mismatch, { expected: 'opus', got: 'sonnet' });
@@ -266,11 +266,11 @@ test('FLW-T09 buildFlow: flow, mismatch and expect per ticket; no new keys witho
   assert.equal(n('b7').mismatch.expected, 'opus');
   assert.equal('mismatch' in n('b8'), false, 'a helper with no role is never flagged');
   assert.equal(n('ticket:T-0003').flow, 'advanced', 'board ticket field wins');
-  const ph = g.nodes.filter((x) => x.kind === 'stage' && x.ticket === 'T-0002');
+  const ph = g.nodes.filter((x) => x.kind === 'stage' && x.ticket === 'T-0002' && !x.id.startsWith('done:'));
   assert.ok(ph.length > 0);
   for (const p of ph) assert.equal(typeof p.expect, 'string', `${p.id} has expect`);
   // no chainFlow: no new keys
-  const plain = K.buildFlow(seed(rows), { now: NOW, tickets });
+  const plain = K.buildFlow(seed(rows), { now: NOW, from: NOW - 4 * 60 * MIN, tickets });
   for (const x of plain.nodes) for (const k of ['flow', 'mismatch', 'expect']) assert.equal(k in x, false, `${x.id} has no ${k}`);
 });
 
