@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { DeskError, STATUSES, MOVES, openStore, isPerson, withTransitions } from './store.mjs';
 import { openAccounts } from './accounts.mjs';
+import { accountsRoute } from './accounts-api.mjs';
+import { openRestarter, realExec } from './sessions.mjs';
 import { scanActivity } from './activity.mjs';
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute } from './flowapi.mjs';
@@ -15,11 +17,11 @@ import { DatabaseSync } from 'node:sqlite';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
 const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascript', '/panel.js': 'text/javascript', '/board.css': 'text/css',
-  '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/cards.js': 'text/javascript' };
+  '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/cards.js': 'text/javascript', '/accounts.js': 'text/javascript' };
 const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
-export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null, flow = null } = {}) {
+export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null, flow = null, restarter = null } = {}) {
   // A session lives while its person may still sign in and their passcode is the one it started under.
   const sessions = openSessions({ stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
@@ -113,6 +115,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
 
       // Accounts page: anyone on the user list may see names and plans; only an owner adds or switches.
       if (accounts && path.startsWith('/api/accounts')) {
+        const r = await accountsRoute({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who), accounts, restarter, readBody: () => readBody(req) }); if (r) return send(res, r.status, r.body);
         if (req.method === 'GET' && path === '/api/accounts') return send(res, 200, accounts.list());
         ownerOnly(who);
         if (req.method === 'POST' && path === '/api/accounts/login') return send(res, 200, await accounts.startLogin((await readBody(req)).name));
@@ -167,6 +170,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const home = process.env.HOME;
   const accounts = config.loginCommand && openAccounts({ slotsDir: join(home, '.claude-accounts'),
     liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' });
+  const restarter = openRestarter({ exec: realExec, projectsDir: join(home, '.claude', 'projects'), sessionsDir: join(home, '.claude', 'sessions') });
   const activityDir = config.activityDir ?? join(home, '.claude', 'projects');
   // The Flow collector: one run every config.flow.refreshMs (30 s) for both listeners, into its own tables in the board
   // SQLite, through its own connection. It reads the same folders the activity view may see (config.repos).
@@ -181,8 +185,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   if (config.public) {
     const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
-    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), flow })
+    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), flow })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, restarter, flow }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }
