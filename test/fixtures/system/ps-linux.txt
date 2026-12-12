@@ -1,0 +1,7 @@
+    PID %CPU %MEM COMMAND
+    410  2.5  0.3 kworker/0:1-events
+    120 45.2  3.1 nodeapp
+    133 12.0  1.5 /home/someone/bin/tool --token=abc123secretvalue
+    777  0.0  0.1 idle thing
+      1  0.1  0.0 systemd
+    900 12.0  0.9 pgserver
