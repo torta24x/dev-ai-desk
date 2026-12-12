@@ -1,0 +1,222 @@
+/* T-0120 ui.css: the shell and the shared components. Loads after every old css file and after theme.css.
+   Colours come only from theme.css tokens. Type scale, spacing, sizes and motion: see the T-0120 plan, sections 1.4 to 1.9. */
+
+[hidden]{display:none!important}
+
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font-sans);font-size:var(--fs-base);line-height:22px;background:var(--bg);color:var(--text)}
+a{color:var(--brand)}
+
+/* Header: one row, the first row of the page. DOM order is fixed; order puts "I am" on the right. */
+body > header{display:flex;flex-wrap:nowrap;align-items:center;gap:var(--sp-2);min-height:44px;padding:0 var(--sp-3);
+  background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2}
+@media (max-width:1279px){body > header{flex-wrap:wrap}}
+body > header h1{margin:0 var(--sp-2) 0 0;font-size:var(--fs-lg);line-height:24px;font-weight:600;color:var(--text);order:0}
+body > header nav.tabs{order:1}
+body > header #filtBtn{order:2}
+body > header .spacer{order:3;flex:1 1 auto}
+body > header #count{order:4}
+body > header nav.tabs + #flowSw,body > header #flowSw{order:6}
+body > header .tabs:last-of-type{order:5}
+body > header label{order:7;display:inline-flex;align-items:center;gap:var(--sp-1);font-size:var(--fs-sm);line-height:18px;color:var(--text-muted)}
+body > header #newBtn{order:8}
+body > header #themeBtn{order:9}
+body > header #outBtn{order:10}
+body > header button,body > header select{height:var(--ctl);padding:0 var(--sp-3)}
+#count,.count{font-family:var(--font-sans);font-size:var(--fs-sm);line-height:18px;color:var(--text-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.spacer{flex:1 1 auto}
+body > header label select{color:var(--text)}
+
+/* The one tab style. */
+.tabs{display:flex;gap:2px;border:0;background:none;padding:0}
+.tabs button{height:var(--ctl);padding:0 var(--sp-3);border-radius:var(--radius);font-size:var(--fs-row);line-height:20px;font-weight:500;color:var(--text-muted);background:transparent;border:0;box-shadow:none}
+.tabs button:hover{background:var(--hover-tint);color:var(--text)}
+.tabs button:active{background:var(--sel-tint)}
+.tabs button[aria-selected="true"],.tabs button[data-open="true"]{color:var(--text);font-weight:600;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--border)}
+.tabn{margin-left:2px;font-size:var(--fs-xs);line-height:16px;font-weight:400;color:var(--text-muted);font-variant-numeric:tabular-nums}
+
+/* Segmented flow switch. */
+#flowSw{display:inline-flex;align-items:center;gap:var(--sp-1);height:var(--ctl-sm);padding:0 2px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius)}
+#flowSw .fswlabel{font-size:var(--fs-sm);line-height:18px;color:var(--text-muted);padding:0 var(--sp-1)}
+#flowSw button{height:var(--ctl-sm);padding:0 var(--sp-2);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-muted);font-size:var(--fs-sm);font-weight:500}
+#flowSw button:hover{background:var(--hover-tint);color:var(--text)}
+#flowSw button[aria-pressed="true"]{background:var(--surface-raised);color:var(--text);font-weight:600;border:0}
+#flowSw [data-flow-mac]{font-size:var(--fs-xs);color:var(--text-muted);font-weight:400}
+
+/* Button system: secondary is the default; primary and quiet below. */
+button,select,input:not([type=checkbox]):not([type=radio]),textarea{font-family:inherit;font-size:var(--fs-row);line-height:20px;color:var(--text)}
+button,select,input:not([type=checkbox]):not([type=radio]){height:var(--ctl)}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 var(--sp-3);white-space:nowrap;cursor:pointer;
+  background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);font-weight:500;
+  transition:background-color var(--t-base) var(--ease),border-color var(--t-base) var(--ease),color var(--t-base) var(--ease),box-shadow var(--t-base) var(--ease)}
+button:hover{background:var(--surface-raised);border-color:var(--border-strong)}
+button:active{background:var(--sel-tint)}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.go,.urefresh{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
+button.go:hover,.urefresh:hover{background:var(--brand);border-color:var(--brand);filter:brightness(1.08)}
+button.go:active,.urefresh:active{background:var(--brand);filter:brightness(.94)}
+button.link,.x,#filtBtn,#outBtn,#themeBtn{background:transparent;border-color:transparent;color:var(--text-muted)}
+button.link{color:var(--brand)}
+button.link:hover,.x:hover,#filtBtn:hover,#outBtn:hover,#themeBtn:hover{background:var(--hover-tint);border-color:transparent;color:var(--text)}
+button.link:active,.x:active,#filtBtn:active,#outBtn:active,#themeBtn:active{background:var(--sel-tint)}
+button.link,.x,.pill,.filters .fchip{height:var(--ctl-sm);padding:0 var(--sp-2)}
+.urefresh{margin-left:auto}
+.usage .uevery{display:none}
+select,input:not([type=checkbox]):not([type=radio]),textarea{background:var(--bg);border:1px solid var(--border-strong);border-radius:var(--radius);padding:0 var(--sp-2)}
+textarea{height:auto;padding:var(--sp-1) var(--sp-2)}
+select:hover,input:not([type=checkbox]):not([type=radio]):hover,textarea:hover{border-color:var(--text-muted)}
+::placeholder{color:var(--text-muted);opacity:1}
+.value{height:auto;min-height:var(--ctl-sm)}
+:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.card:focus-visible,.dcard.narrow:focus-visible{outline-offset:-2px}
+
+/* Two cards side by side (dual.js sets --share and the inline flex-basis). */
+#cards{--dual-height:calc(100vh - 44px)}
+.dual{padding:var(--sp-2) var(--sp-3);--dual-gap:var(--sp-3)}
+.dcard{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);transition-duration:var(--t-slow)!important}
+.dbody{background:var(--surface)}
+.dcard.narrow{background:var(--surface)}
+.dcard.narrow:hover{border-color:var(--brand)}
+.dcard.narrow::before{border-top-color:var(--text-muted);border-left-color:var(--text-muted)}
+.dcard.narrow:hover::before{border-color:var(--brand)}
+.dtitle{font-size:var(--fs-row);font-weight:600;color:var(--text-muted);letter-spacing:.04em}
+.dcard.narrow .dtitle{font-size:var(--fs-row);font-weight:600;letter-spacing:.04em;color:var(--text-muted)}
+.dcard.narrow:hover .dtitle{color:var(--text)}
+.dmrow{gap:6px;font-size:var(--fs-sm);color:var(--text)}
+.dmlabel{color:var(--text)}
+.dmcount{font-family:var(--font-sans);font-size:var(--fs-sm);font-weight:600;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.dmrow.blocked::before{width:8px;aspect-ratio:1;background:var(--status-critical)}
+.dmrunning,.dmblocked{font-family:var(--font-sans);font-size:var(--fs-sm);color:var(--text-muted)}
+.dmblocked.on{color:var(--status-critical)}
+.dmdots{gap:var(--sp-1)}
+.dmdot{width:10px;aspect-ratio:1;background:var(--m-other)}
+.dmdot.m-fable{background:var(--m-fable)}
+.dmdot.m-opus{background:var(--m-opus)}
+.dmdot.m-other{background:var(--m-other)}
+.dmdot.m-haiku{background:var(--m-haiku)}
+
+/* Board page. */
+main{padding:var(--sp-3);background:var(--bg)}
+.board{gap:var(--sp-2)}
+.col{border:0;background:transparent;padding:0;gap:var(--sp-2);transition:opacity var(--t-base) var(--ease),border-color var(--t-base) var(--ease)}
+.col h2{font-size:var(--fs-sm);line-height:18px;font-weight:600;color:var(--text-muted);padding:var(--sp-1) 2px}
+.col h2 span{font-family:var(--font-sans);font-size:var(--fs-xs);font-weight:400;font-variant-numeric:tabular-nums}
+.col.droppable{border:1px dashed var(--brand);border-radius:var(--radius);background:var(--sel-tint)}
+.col.nodrop{opacity:.55}
+.stop{gap:var(--sp-2);padding:var(--sp-2);border-radius:var(--radius);background:var(--surface-raised);border:1px solid var(--status-critical);color:var(--status-critical);font-size:var(--fs-sm);font-weight:600}
+.stop::before{width:14px;aspect-ratio:1}
+.card{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:var(--sp-2);gap:6px;font-size:var(--fs-row);line-height:20px;color:var(--text);
+  transition:box-shadow var(--t-base) var(--ease),border-color var(--t-base) var(--ease)}
+.card:hover{box-shadow:var(--elev-1);border-color:var(--border-strong)}
+.card.blocked{border-color:var(--status-critical);box-shadow:inset 3px 0 0 var(--status-critical)}
+.card.you{border-color:var(--status-warn);box-shadow:inset 3px 0 0 var(--status-warn)}
+.card .ctop{gap:6px}
+.card .id{font-family:var(--font-mono);font-size:var(--fs-xs);line-height:16px;color:var(--text-muted)}
+.card .cage{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-muted)}
+.card .ctitle{font-size:var(--fs-row);line-height:20px;font-weight:600;color:var(--text)}
+.card .path{font-family:var(--font-sans);font-size:var(--fs-xs);line-height:16px;color:var(--text-muted)}
+.card .cblock{font-size:var(--fs-sm);font-weight:600;color:var(--status-critical)}
+.card .cnext{font-size:var(--fs-sm);color:var(--text-muted)}
+.card .cnext.you{color:var(--status-warn);font-weight:600}
+.card .cpause{font-size:var(--fs-sm);font-weight:600;color:var(--violet)}
+.card .chips{gap:var(--sp-1)}
+.card .chip,.chip{font-family:var(--font-sans);font-size:var(--fs-xs);line-height:16px;font-weight:500;border:1px solid var(--border);border-radius:999px;padding:0 var(--sp-2);color:var(--text-muted)}
+.chip.b{border-color:var(--status-critical);color:var(--status-critical)}
+.chip.o{border-color:var(--violet);color:var(--violet)}
+.chip.y{border-color:var(--status-warn);color:var(--status-warn)}
+.chip.s{border-style:dashed}
+.abadge{margin-left:var(--sp-1);padding:0 var(--sp-1);border:1px dashed var(--violet);border-radius:var(--radius-sm);color:var(--violet);
+  font-family:var(--font-sans);font-size:var(--fs-xs);font-weight:400;letter-spacing:.02em}
+.chip .abadge{margin-left:2px;padding:0 2px}
+
+/* Filter sheet: a raised sheet over the board card, closed by default, never pushes the board. */
+.filters{position:absolute;top:var(--sp-2);left:var(--sp-2);right:var(--sp-2);z-index:4;max-height:60vh;overflow:auto;padding:var(--sp-3);gap:var(--sp-2);
+  background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--elev-2)}
+.fsec{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2);padding:var(--sp-2);gap:6px var(--sp-2)}
+.fhead{gap:var(--sp-2)}
+.fhead b{font-family:var(--font-sans);font-size:var(--fs-xs);line-height:16px;font-weight:600;letter-spacing:.04em;text-transform:none;color:var(--text-muted)}
+.filters .fchips{gap:var(--sp-1)}
+.filters .fchip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;font-size:var(--fs-xs);font-weight:500;color:var(--text-muted);background:var(--bg);border:1px dashed var(--border-strong);text-decoration:line-through}
+.filters .fchip.on{color:var(--text);background:var(--sel-tint);border:1px solid var(--brand);text-decoration:none}
+.filters .fchip .n{font-family:var(--font-sans);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;color:var(--text-muted);background:transparent;padding:0}
+.filters .fchip.on .n{color:var(--text)}
+
+/* Drawer (level 3). transform and open state stay with board.css. */
+.panel:not(.apanel){background:var(--surface-raised);border-right:1px solid var(--border);box-shadow:var(--elev-3);color:var(--text);
+  transition:transform var(--t-slow) var(--ease),visibility var(--t-slow)}
+.panel:not(.apanel) .phead{padding:var(--sp-3) var(--sp-4) var(--sp-2);border-bottom:1px solid var(--border);gap:6px}
+.prow{gap:var(--sp-2)}
+.prow .key{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-muted)}
+.plabel{font-family:var(--font-sans);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;color:var(--text-muted)}
+.ptitle{font-size:var(--fs-title);line-height:26px;font-weight:600;color:var(--text)}
+.ptitle .value{font-size:var(--fs-title);line-height:26px;font-weight:600}
+.ptitle .err,.fv .err{font-size:var(--fs-sm);font-weight:400}
+.pbody{padding:var(--sp-3) var(--sp-4) var(--sp-6);gap:var(--sp-3);font-size:var(--fs-base)}
+.grid{gap:2px var(--sp-3);font-size:var(--fs-base)}
+.fl{color:var(--text-muted);font-size:var(--fs-sm);padding:6px 0}
+.value{padding:var(--sp-1) 6px;border:1px solid transparent;border-radius:var(--radius-sm);background:none;color:var(--text);font-weight:400;justify-content:flex-start;white-space:normal}
+.value.edit:hover{border-color:var(--border);background:var(--hover-tint)}
+.pcard{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2);padding:var(--sp-2) var(--sp-3);gap:6px}
+.pcard h4{margin:0;font-family:var(--font-sans);font-size:var(--fs-xs);line-height:16px;font-weight:600;letter-spacing:.04em;text-transform:none;color:var(--text-muted)}
+.pcard .text{font-size:var(--fs-base)}
+.pcard .quote{border-left:3px solid var(--status-warn);padding:2px 0 2px var(--sp-2)}
+.pcard .code{font-family:var(--font-mono);font-size:var(--fs-sm);background:var(--bg);border-radius:var(--radius-sm);padding:6px var(--sp-2)}
+.pcard.blocker{border-color:var(--status-critical)}
+.pcard.blocker h4{color:var(--status-critical)}
+.pcard .word{font-weight:600;color:var(--status-critical)}
+.kv b{font-size:var(--fs-sm);color:var(--text-muted);font-weight:600}
+.claims{padding-left:var(--sp-4);font-family:var(--font-mono);font-size:var(--fs-sm)}
+.timeline{padding:0 0 0 var(--sp-3);border-left:2px solid var(--border);gap:var(--sp-2);font-size:var(--fs-sm)}
+.timeline li::before{width:8px;aspect-ratio:1;background:var(--brand)}
+.timeline .who{font-weight:600}
+.pill{border:1px solid var(--border-strong);background:var(--bg);color:var(--text);font-size:var(--fs-xs);font-weight:600;border-radius:999px}
+.pill.s-building{border-color:var(--violet);color:var(--violet)}
+.pill.s-review{border-color:var(--brand);color:var(--brand)}
+.pill.s-waiting_owner{border-color:var(--status-warn);color:var(--status-warn)}
+.pill.s-done{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.hist{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-muted)}
+dl{gap:var(--sp-1) var(--sp-2);font-size:var(--fs-base)}
+dt{color:var(--text-muted)}
+dd{color:var(--text)}
+
+/* Menus, quick look, toast (level 3, elev-2). */
+.menu{padding:var(--sp-1);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--elev-2)}
+.menu button{border:0;background:transparent;text-align:left;justify-content:flex-start;padding:0 var(--sp-2);border-radius:var(--radius-sm);font-weight:400}
+.menu button:hover{background:var(--hover-tint)}
+.mok,.mno{justify-content:flex-start;padding:0 var(--sp-2)}
+.movemenu .mhead{font-family:var(--font-sans);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;color:var(--text-muted);padding:var(--sp-1) var(--sp-2)}
+.movemenu button.mno{color:var(--text-muted);cursor:not-allowed}
+.quickpop{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--elev-2);padding:var(--sp-2) var(--sp-3)}
+.quick{gap:var(--sp-2);font-size:var(--fs-sm);color:var(--text)}
+.quick .key{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-muted)}
+.quick .quote{border-left:3px solid var(--status-warn)}
+.quick .qtext{color:var(--text)}
+.quick .qblock{color:var(--status-critical);font-weight:600}
+.toast{background:var(--surface-raised);color:var(--text);border:1px solid var(--border-strong);box-shadow:var(--elev-2);padding:var(--sp-2) var(--sp-3);border-radius:var(--radius);font-size:var(--fs-row)}
+
+/* Dialog, sheet, New ticket form. */
+dialog{background:var(--surface-raised);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-lg);width:min(760px,94vw);max-height:90vh;padding:0;box-shadow:var(--elev-3)}
+dialog::backdrop{background:var(--scrim)}
+.dlg{padding:var(--sp-4);gap:var(--sp-3)}
+.dlg h3,.sheet h3{margin:0;font-size:var(--fs-lg);line-height:24px;font-weight:600}
+.sheet{gap:var(--sp-2)}
+.grp{border-top:1px solid var(--border);padding-top:var(--sp-2)}
+.grp b{font-family:var(--font-sans);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;color:var(--text-muted)}
+.row{gap:var(--sp-2)}
+form.new{gap:var(--sp-2)}
+form.new .promptbox{font-size:var(--fs-base);line-height:22px}
+details.more{border:1px solid var(--border);border-radius:var(--radius);padding:6px var(--sp-2)}
+details.more summary{color:var(--text-muted);font-weight:600;font-size:var(--fs-row)}
+.moregrid{gap:var(--sp-2)}
+label.pick{gap:var(--sp-1);font-size:var(--fs-xs);color:var(--text-muted)}
+label.pick select,label.pick input{color:var(--text)}
+.err{color:var(--status-critical);font-size:var(--fs-sm)}
+.empty,.muted{color:var(--text-muted)}
+.empty{font-size:var(--fs-sm);text-align:center;padding:var(--sp-4) var(--sp-2)}
+.muted{font-size:var(--fs-sm)}
+
+/* Description lines under buttons, filters and cards stay out of the way (DSK-T05). */
+#dlgBody > h3 + .path,form.new .row > .path,.usage .uevery,.sheet p.muted,[data-role="asks"] > .muted{display:none}
+
+/* Motion: 100 / 150 / 200 ms tokens live in theme.css; reduced motion collapses all of it. */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
