@@ -9,7 +9,20 @@ import { join, dirname, basename } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { DeskError } from './store.mjs';
 
-const fail = (code, message) => { throw new DeskError(code, message); };
+// What to do next, per refusal code: the page and the API show it as the reason line.
+export const FIX = {
+  mismatch: (n) => `Sign in to ${n} again with Add account, then switch.`,
+  profile_failed: (n) => `Press Check again in a minute. If it still fails, sign in to ${n} again.`,
+  token_expired: () => 'Restart one Claude session so it signs in again, then press Check.',
+  profile_unavailable: () => 'Open Claude once so the live sign-in refreshes, then switch again.',
+  bad_live: () => 'Make ~/.claude/.credentials.json a plain file outside the accounts folder, then switch.',
+  bad_slot: () => 'Remove the linked file in the accounts folder, then sign in to that account again.',
+  wrong_account: () => 'Sign in to that account again with Add account.',
+  no_account: () => 'Add the account first with Add account.',
+  restart_running: () => 'Wait for the running restart to finish, then press Restart sessions again.',
+  no_tmux: () => 'Start sessions with cc-run so they live in tmux, then try again.',
+};
+const fail = (code, message, name) => { throw new DeskError(code, message, FIX[code]?.(name ?? 'that account')); };
 const NAME = /^[A-Za-z0-9_-]{1,40}$/;
 const LINK = /https:\/\/[^\s\x07\x1b]+/;
 const maskEmail = (e) => (e && e.includes('@') ? `${e[0]}***@${e.split('@')[1]}` : null);
@@ -35,7 +48,7 @@ const hasTokens = (file) => Boolean(readJson(file)?.claudeAiOauth?.accessToken);
 // profileUrl: Anthropic's profile endpoint, the one Claude Code itself asks. It says which account an access
 // token belongs to, so the desk never has to guess whose sign-in is live.
 export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs = 20_000, finishTimeoutMs = 90_000, pendingTtlMs = 15 * 60_000,
-  profileUrl, profileTimeoutMs = 10_000 }) {
+  profileUrl, profileTimeoutMs = 10_000, liveTtlMs = 60_000 }) {
   if (!profileUrl) throw new Error('openAccounts needs profileUrl: the server passes Anthropic\'s; tests pass a stub on 127.0.0.1');
   mkdirSync(slotsDir, { recursive: true, mode: 0o700 });
   const pending = new Map(); // sign-ins waiting for their code
@@ -84,20 +97,29 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
 
   // Who the live sign-in belongs to, from one profile call with its access token. The token is sent only there,
   // never logged or refreshed: an expired one is refused, so its tokens never rotate behind anyone's back.
-  async function whoIsLive() {
-    const o = readJson(liveFile)?.claudeAiOauth;
+  // One profile call for one oauth block: never throws; says ok with the account's ids, or why not.
+  async function askProfile(o) {
+    if (!o?.accessToken) return { ok: false, code: 'profile_failed', why: 'no sign-in token' };
     // An expiry that is not a plain future time counts as expired: the token is not sent.
-    if (!(typeof o.expiresAt === 'number' && Number.isFinite(o.expiresAt) && o.expiresAt > Date.now())) unavailable('the live sign-in has expired or has no expiry; open Claude once so it signs in again, then switch');
+    if (!(typeof o.expiresAt === 'number' && Number.isFinite(o.expiresAt) && o.expiresAt > Date.now())) return { ok: false, code: 'token_expired', why: 'the sign-in has expired or has no expiry' };
+    const bad = (why) => ({ ok: false, code: 'profile_failed', why });
     let res; try {
       res = await fetch(profileUrl, { headers: { Authorization: `Bearer ${o.accessToken}`, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
         redirect: 'error', signal: AbortSignal.timeout(profileTimeoutMs) }); // a redirect is refused, so the token never reaches another host
-    } catch (e) { unavailable(e?.name === 'TimeoutError' ? 'Anthropic did not answer in time' : `Anthropic could not be reached or redirected (${e?.cause?.code ?? e?.name ?? 'error'})`); }
-    if (!res.ok) unavailable(`Anthropic answered ${res.status}`);
+    } catch (e) { return bad(e?.name === 'TimeoutError' ? 'Anthropic did not answer in time' : `Anthropic could not be reached or redirected (${e?.cause?.code ?? e?.name ?? 'error'})`); }
+    if (!res.ok) return bad(`Anthropic answered ${res.status}`);
     const a = (await res.json().catch(() => null))?.account;
-    if (!a || (a.uuid != null && typeof a.uuid !== 'string') || (a.email != null && typeof a.email !== 'string')) unavailable('the answer named no account');
+    if (!a || (a.uuid != null && typeof a.uuid !== 'string') || (a.email != null && typeof a.email !== 'string')) return bad('the answer named no account');
     const ids = idsFor(a.uuid, a.email);
-    if (!ids.length) unavailable('the answer named no account');
-    return { ids, email: a.email ?? null };
+    if (!ids.length) return bad('the answer named no account');
+    return { ok: true, ids, email: a.email ?? null };
+  }
+  // Who the live sign-in belongs to. The token is sent only to the profile call, never logged or refreshed: an
+  // expired one is refused, so its tokens never rotate behind anyone's back.
+  async function whoIsLive() {
+    const r = await askProfile(readJson(liveFile)?.claudeAiOauth);
+    if (!r.ok) unavailable(r.code === 'token_expired' ? 'the live sign-in has expired or has no expiry; open Claude once so it signs in again, then switch' : r.why);
+    return { ids: r.ids, email: r.email };
   }
   // Where the live sign-in belongs: a slot of the same account (the current one first, then named slots, then kept
   // before-desk ones); else a slot saved without ids (by cc-account) that holds these very tokens. Never a guess:
@@ -133,6 +155,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     if (real === home || real.startsWith(home + '/')) badLive('is inside the accounts folder');
     return real;
   };
+  let liveCache = null; // {key, at, value}: no token in it
   const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
 
   return {
@@ -187,18 +210,63 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     // when the desk never saved that account). If that cannot be known, nothing changes.
     // Switches run one after the other: each reads the live sign-in and rewrites slots across an await.
     use: (name) => inTurn(() => switchTo(name)),
+
+    // Like use, then asks Anthropic whose sign-in is live now. The switch stands either way; a doubt is a problem field.
+    useVerified: (name) => inTurn(() => verifiedSwitch(name)),
+
+    // Who is live right now, from one profile call (cached a little). Read only: never writes, never throws for profile trouble.
+    async liveNow({ fresh = false } = {}) {
+      const o = readJson(liveFile)?.claudeAiOauth;
+      const key = tokenHash(liveFile);
+      if (!fresh && key && liveCache?.key === key && Date.now() - liveCache.at < (liveCache.value.verified ? liveTtlMs : Math.min(10_000, liveTtlMs))) return { ...liveCache.value, current: current() };
+      const checkedAt = new Date().toISOString(); let value;
+      if (!o?.accessToken) value = { verified: false, email: null, masked: null, plan: null, slot: null, checkedAt, problem: { code: 'no_account', message: 'no one is signed in on this machine', fix: FIX.no_account() } };
+      else {
+        const r = await askProfile(o);
+        if (r.ok) { const sl = homeOf({ ids: r.ids }); value = { verified: true, email: r.email, masked: maskEmail(r.email), plan: sl ? summary(sl).plan : (o.subscriptionType ?? null), slot: sl, checkedAt, problem: null }; }
+        else value = { verified: false, email: null, masked: null, plan: null, slot: null, checkedAt, problem: { code: r.code, message: r.why, fix: FIX[r.code]('the live account') } };
+      }
+      if (key) liveCache = { key, at: Date.now(), value };
+      return { ...value, current: current() };
+    },
   };
-  async function switchTo(name) {
+  // Refuses, before anything changes, a switch that cannot work; returns the live file's real place.
+  function refuse(name) {
       check(name);
       const target = liveTarget(); // checked before anything changes
-      if (isLink(slot(name)) || isLink(meta(name))) fail('bad_slot', `${name} is a link, not a saved sign-in; remove it and sign in to ${name} again`);
-      if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`);
-      if (!hasTokens(slot(name))) fail('no_account', `${name} holds no usable sign-in; it is kept only so nothing is lost`);
+      if (isLink(slot(name)) || isLink(meta(name))) fail('bad_slot', `${name} is a link, not a saved sign-in; remove it and sign in to ${name} again`, name);
+      if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`, name);
+      if (!hasTokens(slot(name))) fail('no_account', `${name} holds no usable sign-in; it is kept only so nothing is lost`, name);
       // A slot whose tokens were filed for another account is never put live under this name.
       const mine = tokenHash(slot(name)); const ids = idsOf(name);
       const holder = slotNames().find((n) => n !== name && readJson(meta(n))?.token === mine);
       if (holder && readJson(meta(name))?.token !== mine && !sameAccount(idsOf(holder), ids))
-        fail('wrong_account', `${name} holds the sign-in of ${holder}, not its own; sign in to ${name} again`);
+        fail('wrong_account', `${name} holds the sign-in of ${holder}, not its own; sign in to ${name} again`, name);
+      return target;
+  }
+  async function verifiedSwitch(name) {
+    refuse(name);
+    const probedHash = tokenHash(slot(name)); const probe = await askProfile(readJson(slot(name))?.claudeAiOauth);
+    if (probe.ok && idsOf(name).length && !sameAccount(idsOf(name), probe.ids)) fail('mismatch', `${name} holds the sign-in of another account; nothing was changed`, name);
+    const seen = {}; await switchTo(name, seen);
+    const liveHash = tokenHash(liveFile); let by = null; let problem = null;
+    if (liveHash === probedHash) { if (probe.ok) by = probe; else problem = { code: probe.code, why: probe.why }; }
+    else if (seen.home === name && seen.who && (!probe.ok || sameAccount(seen.who.ids, probe.ids))) by = seen.who; // newer tokens of this same account, already asked about
+    else problem = { code: 'profile_failed', why: 'the sign-in changed while it was checked' };
+    const plan = summary(name).plan; let out;
+    if (by) {
+      setMeta(name, { ids: [...new Set([...idsOf(name), ...by.ids])] });
+      out = { ...summary(name), verified: true, live: { email: by.email, masked: maskEmail(by.email), plan: summary(name).plan, slot: name }, problem: null };
+    } else {
+      const message = problem.code === 'token_expired' ? `the saved sign-in of ${name} has expired, so it was not sent to Anthropic` : `Anthropic did not confirm the new sign-in: ${problem.why}`;
+      out = { ...summary(name), verified: false, live: null, problem: { code: problem.code, message, fix: FIX[problem.code](name) } };
+    }
+    const lv = by ? { verified: true, email: by.email, masked: maskEmail(by.email), plan, slot: name } : { verified: false, email: null, masked: null, plan: null, slot: null, problem: out.problem };
+    if (liveHash) liveCache = { key: liveHash, at: Date.now(), value: { ...lv, problem: lv.problem ?? null, checkedAt: new Date().toISOString() } };
+    return out;
+  }
+  async function switchTo(name, seen = null) {
+      const target = refuse(name);
 
       if (existsSync(liveFile)) {
         if (hasTokens(liveFile)) {
@@ -209,6 +277,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
           if (liveHash !== asked) unavailable('the live sign-in changed while Anthropic was asked; switch again'); // the answer is about other tokens
           let home = homeOf(who);
           const fresh = !home; if (fresh) home = `before-desk-${when()}`;
+          if (seen) { seen.who = who; seen.home = home; }
           if (!fresh && tokenHash(slot(home)) !== liveHash) keepHistory(home);
           putBytes(liveBytes, slot(home)); // the meta is written only once the copy is safe
           setMeta(home, { ...(fresh ? { email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() } : {}), ids: [...new Set([...idsOf(home), ...who.ids])], token: liveHash });

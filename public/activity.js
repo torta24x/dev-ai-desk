@@ -4,6 +4,7 @@
 import * as F from './flow.js';
 import { miniActivity, drawMiniActivity } from './dual.js';
 import * as X from './flowexport.js';
+import * as CF from './chainflow.js'; // Δ 2026-12-12 (T-0119): four-model legend
 
 const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); };
 const CLICK_MS = 240; // a second click within this is a double click: zoom, not a panel
@@ -32,7 +33,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const crumbs = h('nav', { className: 'fcrumbs', attrs: { 'aria-label': 'Where you are in the graph' } });
   const legend = h('div', { className: 'flegend', attrs: { 'aria-label': 'Model colours' } });
   // The legend says what the server's colour map says (config.flow.colours); blue is every other model.
-  const DEFAULT_LEGEND = [{ colour: 'orange', models: ['fable'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }];
+  const DEFAULT_LEGEND = CF.DEFAULT_LEGEND; // Δ 2026-12-12 (T-0119): four models
   const drawLegend = () => legend.replaceChildren(...(S.flow.legend ?? DEFAULT_LEGEND).map((l) => h('span', {}, dot(l.colour),
     l.models.length ? l.models.map((m) => String(m).charAt(0).toUpperCase() + String(m).slice(1)).join(', ') : 'Other models')),
     h('span', {}, h('span', { className: 'mdot stagekey pend', attrs: { 'aria-hidden': 'true' } }), 'Pending step'), // Δ 2026-12-05 (T-0094)
@@ -41,6 +42,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('span', {}, h('span', { className: 'edgekey rework', attrs: { 'aria-hidden': 'true' } }), 'Rework: back to Opus'),
     h('span', {}, h('span', { className: 'edgekey clear', attrs: { 'aria-hidden': 'true' } }), 'Final clear'),
     h('span', {}, h('span', { className: 'mdot stagekey done', attrs: { 'aria-hidden': 'true' } }), 'Done'),
+    h('span', {}, h('span', { className: 'mdot miskey', attrs: { 'aria-hidden': 'true' } }), 'Wrong model for flow'), // Δ 2026-12-12 (T-0119): legend item
     h('span', {}, h('span', { className: 'mdot blockedkey', attrs: { 'aria-hidden': 'true' } }), 'Blocked'));
   const svg = doc.createElementNS(F.SVG, 'svg'); svg.setAttribute('class', 'fgraph'); svg.setAttribute('role', 'group'); svg.setAttribute('tabindex', '0');
   const zoomBy = (f) => { const r = size(); setView(F.zoomAt(view(), f, r.w / 2, r.h / 2)); };
@@ -382,7 +384,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     },
     async mini(el) {
       try { if (!S.at || now() - S.at > 5000) S.live = await api('/api/flow/agents?state=active'); else S.live = S.agents.filter((a) => a.state === 'active'); } catch { /* keep the last dots */ }
-      drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus' }, fallback: 'm-other' }));
+      drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }, fallback: 'm-other' }));
     },
     refresh,
     destroy() { cancel(); revokeKept(); revokeKept = () => {}; clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); },

@@ -2,6 +2,7 @@
 // Prompts and results go only to people the board already trusts (server.mjs checks who asks before any route here).
 import { readFileSync } from 'node:fs';
 import { buildFlow, getAgent, listAgents, listTasks, newestSession, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
+import { stageModels } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): stage models per flow
 import { DeskError } from './store.mjs';
 
 // Runs `run` every everyMs, first soon after start, never two at once. A failure is logged once per distinct
@@ -75,7 +76,7 @@ export function flowRoute(flow, path, params) {
   const now = flow?.now ? flow.now() : Date.now();
   if (path === '/api/flow') {
     const win = windowOf(params, DEFAULT_WINDOW); const from = now - windowMs(win);
-    const built = db ? buildFlow(db, { config, now, from, q: params.get('q') ?? '', tickets: tickets() }) : { nodes: [], edges: [], chains: [], agents: [], matches: [] };
+    const built = db ? buildFlow(db, { config, now, from, q: params.get('q') ?? '', tickets: tickets(), chainFlow: flow?.chainFlow ?? null }) : { nodes: [], edges: [], chains: [], agents: [], matches: [] };
     const { agents: inWin, chains, newest = null, ...graph } = built;
     const tasksDone = db ? listTasks(db, { since: from, config }).length : 0;
     const agents = graph.nodes.filter((n) => n.kind === 'lead' || n.kind === 'helper');
@@ -86,9 +87,10 @@ export function flowRoute(flow, path, params) {
       blocked: agents.filter((a) => a.blocked).length, tokens: live.reduce((n, a) => n + fresh(a.tokens), 0), models: Object.values(models),
       needYou: tickets().filter((t) => t.status === 'waiting_owner' || (t.blocker && !CLOSED.has(t.status))).length, counts: counts(db, from) };
     const colours = { ...DEFAULT_COLOURS, ...(config.flow?.colours ?? {}) };
-    const legend = [{ colour: 'orange', models: colours.orange }, { colour: 'green', models: colours.green }, { colour: 'blue', models: [] }];
+    const legend = ['orange', 'green', 'blue', 'purple'].map((c) => ({ colour: c, models: colours[c] ?? [] })); // Δ 2026-12-12 (T-0119): four colours
     return { ...graph, summary, legend, newest, window: win, windows: FLOW_WINDOWS.map(({ key, label }) => ({ key, label })),
-      windowSummary: windowSummary({ chains, agents: inWin }, tasksDone, from), collector: flow?.status ? flow.status() : null, at: Date.now() };
+      windowSummary: windowSummary({ chains, agents: inWin }, tasksDone, from), collector: flow?.status ? flow.status() : null, at: Date.now(),
+      ...(flow?.chainFlow ? { chainFlow: { ...flow.chainFlow.current(), models: { medium: stageModels('medium'), advanced: stageModels('advanced') } } } : {}) }; // Δ 2026-12-12 (T-0119): chain flow block
   }
   if (path === '/api/flow/agents') {
     const state = params.get('state') || 'active';

@@ -1,9 +1,10 @@
 // The Flow card's helpers: pure functions (layout, colours, chips and filters, camera, summary) and the SVG drawing.
 // The graph comes from GET /api/flow; colours arrive as words (orange, green, blue) and become page classes here only.
 export const SVG = 'http://www.w3.org/2000/svg';
+import * as CF from './chainflow.js'; // Δ 2026-12-12 (T-0119): chain-flow words and flags
 
 // ---- colours and labels ----
-const CLASS = { orange: 'm-fable', green: 'm-opus' };
+const CLASS = { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }; // Δ 2026-12-12 (T-0119): Haiku colour
 export const colourClass = (c) => CLASS[c] ?? 'm-other';
 export function modelLabel(model) {
   if (!model) return 'unknown';
@@ -239,7 +240,8 @@ export function layoutFlow(graph, dim = {}) {
   });
   routeAroundCards(edges, nodes, bands, D);
   const width = (used.length ? colX(used.at(-1)) : D.left) + D.nodeW + D.left; const height = Math.max(y, D.top + D.nodeH);
-  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : c === 3 && !helperCol3 ? 'BUILD (OPUS)' : LOOP_HEAD[c] ?? COLUMNS[Math.min(c, 4)] })), width, height };
+  const heads = CF.loopHeads(graph); // Δ 2026-12-12 (T-0119): column heads per flow
+  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : c === 3 && !helperCol3 ? (heads?.build ?? 'BUILD (OPUS)') : (heads?.[c] ?? LOOP_HEAD[c]) ?? COLUMNS[Math.min(c, 4)] })), width, height };
 }
 // A loop step: its verdict as the label; a back arrow (or any step that goes left) curves under or over the cards.
 function loopEdge(e, src, a, b) {
@@ -396,7 +398,7 @@ function layer(svg, doc, cls) {
 function nodeClass(n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
   return ['fnode', `k-${n.kind}`, n.loop || n.kind === 'stage' ? 'k-loop' : '', agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : '', n.newest ? 'newest' : '',
-    n.stage?.state ? `s-${n.stage.state}` : ''].filter(Boolean).join(' ');
+    n.stage?.state ? `s-${n.stage.state}` : '', n.mismatch ? 'mismatch' : ''].filter(Boolean).join(' ');
 }
 function nodeBody(doc, n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
@@ -423,9 +425,14 @@ function nodeBody(doc, n) {
     kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: n.h - 11, 'text-anchor': 'middle' }, label));
     if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - bw - 19, cy: n.h - 15, r: 5 }));
     const role = n.loop ? `${n.loop.role}${n.loop.round != null ? ' r' + n.loop.round : ''}${n.loop.module ? ' ' + n.loop.module : ''}`.toUpperCase() : null;
-    kids.push(...bottom(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), 14));
+    if (n.mismatch && !n.blocked) { // Δ 2026-12-12 (T-0119): wrong model for the flow: word on the bottom row
+      const liveGap = n.state === 'active' ? 30 : 6; // the live dot sits left of the badge
+      const room = Math.floor((n.w - bw - 8 - liveGap - 14) / 7); // chars that fit before the badge (7 px each)
+      kids.push(...bottom(CF.bottomWord(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), n, room), 14));
+      kids.push(mk(doc, 'title', {}, `${n.label ?? ''}${CF.mismatchLabel(n)}`.replace(/^, /, '')));
+    } else kids.push(...bottom(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), 14));
   } else {
-    kids.push(mk(doc, 'text', { class: 'ft3', x: 14, y: 21 }, KIND_LABEL[n.kind]?.toUpperCase() ?? ''));
+    kids.push(mk(doc, 'text', { class: 'ft3', x: 14, y: 21 }, CF.kindWord(n, KIND_LABEL[n.kind] ?? ''))); // Δ 2026-12-12 (T-0119): flow word on the ticket
     kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 46 }, fit(n.label, n.w, 9)));
     kids.push(...bottom('', 14));
   }
@@ -462,12 +469,12 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     let g = keep.get(n.id); keep.delete(n.id);
     if (!g) { g = mk(doc, 'g'); g.dataset.node = n.id; g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); }
     g.setAttribute('class', nodeClass(n) + (focus === n.id ? ' focus' : '') + (matches ? (matches.has(n.id) ? ' match' : ' dim') : ''));
-    g.setAttribute('aria-label', `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}`);
+    g.setAttribute('aria-label', `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${n.flow} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
     // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
     const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round, n.stage?.state, n.stage?.by,
-      n.loop?.module, n.reviews, n.stage?.note]);
+      n.loop?.module, n.reviews, n.stage?.note, ...CF.sigOf(n)]); // Δ 2026-12-12 (T-0119): redraw on flow change
     if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...(n.kind === 'stage' ? stageBody(doc, n) : nodeBody(doc, n)), ...stageMarks(doc, n)); }
     return g;
   });
@@ -493,7 +500,7 @@ function stageBody(doc, n) {
   const mod = n.loop?.module ? ` ${n.loop.module}` : '';
   const state = n.stage?.state; const skipped = state === 'skipped';
   const by = String(n.stage?.by ?? 'lead').toUpperCase();
-  const top = role === 'done' ? 'DONE' : `${role.toUpperCase()}${round}${mod}${STAGE_MODEL[role] ? ` (${STAGE_MODEL[role]})` : ''}`;
+  const top = role === 'done' ? 'DONE' : `${role.toUpperCase()}${round}${mod}${CF.stageModelWord(n, STAGE_MODEL[role]) ? ` (${CF.stageModelWord(n, STAGE_MODEL[role])})` : ''}`; // Δ 2026-12-12 (T-0119): expected model per flow
   const [mid, low] = role === 'done' ? DONE_WORDS[state] ?? DONE_WORDS.pending : [skipped ? 'no agent ran' : 'not started', 'PENDING'];
   const kids = [mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 10 }),
     mk(doc, 'text', { class: 'ft3', x: r1(n.w * 0.055), y: r1(n.h * 0.29) }, top),
