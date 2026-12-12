@@ -36,7 +36,7 @@ const ag = (id, desc, T, i, model) => ({ id, name: desc, ticket: T, model, start
 const nodeOf = (g, id) => g.nodes.find((n) => n.id === id);
 const edgeOf = (g, from, to) => g.edges.find((e) => e.from === from && e.to === to);
 const T = 'T-0200';
-const flowOf = (rows, extra = {}) => K.buildFlow(seed(rows), { now: NOW, config: { flow: { chainSince: '2026-12-01' } }, tickets: [{ key: T, name: 'x', status: 'in_progress', ...extra }] });
+const flowOf = (rows, extra = {}, chainFlow) => K.buildFlow(seed(rows), { now: NOW, config: { flow: { chainSince: '2026-12-01' } }, chainFlow, tickets: [{ key: T, name: 'x', status: 'in_progress', ...extra }] });
 
 // ---- FLW-T37 ----
 test('FLW-T37 loopRole reads rewrite with no round and no module', () => {
@@ -94,7 +94,7 @@ test('FLW-T40 rewrite agent: ticket -> rewrite -> plan r1, colour, mismatch, pla
   assert.equal(edgeOf(g, `ticket:${T}`, 'pl'), undefined, 'no ticket -> plan r1');
   assert.deepEqual(nodeOf(g, 'rw').loop, { role: 'rewrite', round: null });
   assert.equal(nodeOf(g, 'rw').colour, 'green');
-  const m = flowOf([ag('rw', `rewrite ${T}: x`, T, 1, SONNET), ...base], { flow: 'medium' });
+  const m = flowOf([ag('rw', `rewrite ${T}: x`, T, 1, SONNET), ...base], {}, { flowAt: () => 'medium' });
   assert.equal(nodeOf(m, 'rw').mismatch?.expected, 'opus');
   const ph = flowOf(base, { promptLoop: [{ round: 1, from: 'rewrite', to: 'plan' }] });
   const n = nodeOf(ph, `stage:${T}:rewrite`);
