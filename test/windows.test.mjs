@@ -59,7 +59,7 @@ test('window boundaries: an agent is in when it is running or its last record is
 test('window summary: chains started, done, failed, running; agents by model; tasks done; failures newest first', () => {
   const s = route(db(), '/api/flow', 'window=2h').windowSummary;
   assert.deepEqual(s.chains, { total: 3, started: 2, done: 1, failed: 1, running: 1 }); // T-0100 started before the window
-  assert.deepEqual(s.models.map((m) => [m.model, m.count, m.colour]).sort(), [['claude-fable-5', 1, 'orange'], ['claude-haiku-4-5', 1, 'blue'], ['claude-opus-5-5', 1, 'green'], ['claude-sonnet-5-5', 1, 'blue']]);
+  assert.deepEqual(s.models.map((m) => [m.model, m.count, m.colour]).sort(), [['claude-fable-5', 1, 'orange'], ['claude-haiku-4-5', 1, 'purple'], ['claude-opus-5-5', 1, 'green'], ['claude-sonnet-5-5', 1, 'blue']]);
   assert.equal(s.tasksDone, 1);
   assert.deepEqual(s.failures.map((f) => [f.id, f.name, f.blocked]), [['A2', 'reviewer', 'API error 529']]);
   const wide = route(db(), '/api/flow', 'window=48h').windowSummary;

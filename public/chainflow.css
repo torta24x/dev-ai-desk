@@ -1,0 +1,9 @@
+/* T-0119: Haiku colour, wrong-model flag. Model colours as dual.css (--m-*); warning colour --warn as flow.css. */
+.dual{--m-haiku:#7c3aed}
+@media (prefers-color-scheme:dark){.dual{--m-haiku:#a78bfa}}
+.act .m-haiku,.apanel .m-haiku{--mc:var(--m-haiku)}
+.fnode.m-haiku .fbox{stroke:var(--mc);stroke-width:1.6}
+.dmdot.m-haiku{background:var(--m-haiku)}
+.fnode.mismatch .fbox{stroke:var(--warn);stroke-width:2.4;stroke-dasharray:2 3}   /* dotted: blocked is dashed 6 3 */
+.fnode.mismatch .ft3{fill:var(--warn);font-weight:700}
+.mdot.miskey{background:none;border:2px dotted var(--warn)}

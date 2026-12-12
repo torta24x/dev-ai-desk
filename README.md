@@ -12,6 +12,9 @@ One manager agent, one ticket board, every repo.
 
 - `src/mac-reporter.mjs` runs on the Mac (owner 2026-12-03): reads the Mac's Claude sessions every 30 s and pushes a short snapshot (ids, project, model, 100-char title and ask line, state, times; no paths, prompts or secrets) over ssh into `data/inbox/mac.json`. The board lists those agents with a Mac label and a machine filter; a snapshot older than 3 min shows them as ended. On the Mac: `node src/mac-reporter.mjs --print` to see what would be sent, `--once` for one push; launchd job `com.maple.devdesk-mac-reporter` keeps it running.
 
+- Chain flow switch (T-0119): the owner-only Flow switch (Medium / Advanced) in the header writes `~/.claude/hooks/chain-flow` on QServer and the outbox `data/inbox/chain-flow`. The Mac reporter pulls that word on each push and writes the Mac's own file (up to 30 s).
+  After pulling on the Mac, restart the launchd job `com.maple.devdesk-mac-reporter`.
+
 Run: `npm start`. Test: `npm test`. Reach from another machine through an SSH tunnel: `ssh -L 4780:127.0.0.1:4780 Qserver_IP`.
 
 ## CI tab and ci-run

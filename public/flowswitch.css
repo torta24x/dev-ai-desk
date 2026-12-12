@@ -1,0 +1,5 @@
+#flowSw{display:inline-flex;align-items:center;gap:6px}
+#flowSw[hidden]{display:none}
+#flowSw .fswlabel{color:var(--muted);font-size:calc(12px + var(--fs-bump))}
+#flowSw button[aria-pressed="true"]{font-weight:700;border:2px solid var(--ink)}
+#flowSw [data-flow-mac]{color:var(--muted);font-size:calc(11.5px + var(--fs-bump))}
