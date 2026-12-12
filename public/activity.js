@@ -142,7 +142,10 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     S.focus = id; redraw();
     const n = nodeById(id); clearTimeout(clickTimer);
     if ((ev.detail ?? 1) > 1) return; // the second click of a double click zooms; it never opens a panel
-    if (n && (n.kind === 'lead' || n.kind === 'helper')) clickTimer = setTimeout(() => openAgent(n.agentId ?? n.id), CLICK_MS);
+    if (!(n && (n.kind === 'lead' || n.kind === 'helper'))) return;
+    // Δ 2026-12-06 (T-0105): a click on the PROMPT pill opens the panel at once, at its prompt; elsewhere on the card as before
+    if (ev.target?.closest?.('[data-prompt]')) { openAgent(n.agentId ?? n.id, null, { toPrompt: true }); return; }
+    clickTimer = setTimeout(() => openAgent(n.agentId ?? n.id), CLICK_MS);
   });
   svg.addEventListener('dblclick', (ev) => { clearTimeout(clickTimer); const id = nodeOf(ev.target); if (id) zoomInto(id); else zoomBy(1.5); });
   svg.addEventListener('contextmenu', (ev) => { ev.preventDefault(); clearTimeout(clickTimer); backOut(); });
@@ -263,7 +266,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
 
   // ---- the side panel for one agent or done task ----
   let openSeq = 0; // the newest open wins: a slower answer to an earlier click is dropped
-  async function openAgent(id, task = null) {
+  async function openAgent(id, task = null, { toPrompt = false } = {}) {
     const mine = ++openSeq;
     let a = null; try { a = await api(`/api/flow/agents/${encodeURIComponent(id)}`); } catch { a = null; }
     if (mine !== openSeq) return;
@@ -278,6 +281,11 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     const pct = ctx.window ? Math.min(100, Math.round((ctx.tokens / ctx.window) * 100)) : 0;
     const memNote = a.memScope === 'session' ? 'Helpers run inside their session\'s Claude process: this is the whole session.' : a.memScope === 'process' ? 'This session\'s Claude process tree.' : '';
     const sec = (label, ...kids) => h('div', { className: 'asec' }, h('div', { className: 'plabel', text: label }), ...kids);
+    // Δ 2026-12-06 (T-0105): the prompt is the panel's first section, with its size; "Not kept" hid a parse miss, so the
+    // empty case now says what it is. promptCut comes from the server at the cap (absent on an older server: no line).
+    const promptSec = sec(a.prompt ? `Prompt it was given (${a.prompt.length.toLocaleString('en-US')} characters)` : 'Prompt it was given',
+      a.prompt ? h('pre', { className: 'fprompt fprompt-full', text: a.prompt }) : h('div', { className: 'fnone', text: 'No prompt found in this agent\'s transcript.' }),
+      a.promptCut ? h('div', { className: 'fsub', text: 'Cut at 20,000 characters.' }) : '', a.prompt ? copy : '');
     panel.append(
       h('header', { className: 'phead' },
         h('div', { className: 'prow' }, dot(a.colour, a.state === 'active' ? 'live' : ''), h('span', { className: 'key', text: a.kind === 'lead' ? 'Lead agent' : 'Helper agent' }),
@@ -286,8 +294,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
         h('h3', { className: 'ptitle', text: a.name ?? a.id })),
       h('div', { className: 'pbody' },
         a.blocked ? sec('Blocked', h('div', { className: 'warn', text: a.blocked })) : '',
+        promptSec,
         sec('Doing now', h('div', { text: a.doing || (a.state === 'active' ? 'working' : 'ended') })),
-        sec('Prompt it was given', a.prompt ? h('pre', { className: 'fprompt', text: a.prompt }) : h('div', { className: 'fnone', text: 'Not kept for this task.' }), a.prompt ? copy : ''),
         sec('Memory', h('div', { text: `${F.fmtMem(a.memKb)} now, peak ${F.fmtMem(a.peakMemKb)}` }), memNote ? h('div', { className: 'fsub', text: memNote }) : ''),
         sec('Context', h('div', { text: ctx.tokens > ctx.window ? `${F.fmtTokens(ctx.tokens)}, more than the ${F.fmtTokens(ctx.window)} window set in config.flow` : `${F.fmtTokens(ctx.tokens)} of ${F.fmtTokens(ctx.window)} (${pct}%)` }), h('div', { className: 'utrack' }, h('i', { className: F.colourClass(a.colour), style: `width:${Math.max(2, pct)}%` }))),
         sec('Tokens', h('div', { className: 'fmono', text: `in ${F.fmtTokens(t.input)}, out ${F.fmtTokens(t.output)}, cache read ${F.fmtTokens(t.cacheRead)}, cache write ${F.fmtTokens(t.cacheWrite)}` })),
@@ -298,7 +306,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     S.panel = panel;
     const opened = await openPanel(panel, { close: () => { panel.remove(); if (S.panel === panel) S.panel = null; } });
     if (!opened) { if (S.panel === panel) S.panel = null; return; }
-    const show = () => panel.classList.add('open');
+    const show = () => { panel.classList.add('open'); if (toPrompt) promptSec.scrollIntoView?.({ block: 'nearest' }); };
     if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
   }
 

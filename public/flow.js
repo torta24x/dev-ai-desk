@@ -398,6 +398,17 @@ function nodeClass(n) {
   return ['fnode', `k-${n.kind}`, n.loop || n.kind === 'stage' ? 'k-loop' : '', agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : '', n.newest ? 'newest' : '',
     n.stage?.state ? `s-${n.stage.state}` : ''].filter(Boolean).join(' ');
 }
+// Δ 2026-12-06 (T-0105, owner: "prompts in dev desk nodes are not visibale"): an agent card whose payload says it has a
+// prompt (promptChars > 0) carries a PROMPT pill in its top right corner (a click on it opens the prompt at once) and the
+// prompt's first line on hover. An older payload (no promptChars) draws the card exactly as before.
+const PILL_W = 54, PILL_H = 16;
+function promptPill(doc, n) {
+  const g = mk(doc, 'g', { class: 'fpmark', transform: `translate(${n.w - PILL_W - 8} 6)` });
+  g.dataset.prompt = '1';
+  g.append(mk(doc, 'rect', { class: 'fpbox', width: PILL_W, height: PILL_H, rx: 8 }),
+    mk(doc, 'text', { class: 'fptext', x: PILL_W / 2, y: 11.5, 'text-anchor': 'middle' }, 'PROMPT'));
+  return g;
+}
 function nodeBody(doc, n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
   const kids = [mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 10 })];
@@ -412,13 +423,18 @@ function nodeBody(doc, n) {
     const title = n.loop ? String(n.label ?? '').replace(/^[^:]*:\s*/, '') : n.label; // the role and round are on the bottom row
     const doing = n.doing || (n.state === 'active' ? 'working' : 'ended');
     const reviews = reviewsOf(n);
+    const hasPrompt = n.promptChars > 0;
+    const room = hasPrompt ? PILL_W + 8 : 0; // the title and top lines stop short of the pill
+    const promptLine = hasPrompt ? ` | Prompt: ${n.ask ?? ''}` : '';
     if (reviews) { // Δ 2026-12-05 (T-0097 F8): the final card lists the reviews it runs (names from the payload); title and doing on hover
-      reviews.slice(0, 3).forEach((r, i) => kids.push(mk(doc, 'text', { class: 'ft3 freview', x: 14, y: 16 + i * 14 }, fit(r, n.w - 4))));
-      kids.push(mk(doc, 'title', {}, `${title} | ${doing}`));
+      reviews.slice(0, 3).forEach((r, i) => kids.push(mk(doc, 'text', { class: 'ft3 freview', x: 14, y: 16 + i * 14 }, fit(r, n.w - 4 - (i === 0 ? room : 0)))));
+      kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
     } else {
-      kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 24 }, fit(title, n.w - 4, 9)));
+      kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 24 }, fit(title, n.w - 4 - room, 9)));
       kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 44 }, fit(doing, n.w - 4, 8.2)));
+      if (hasPrompt) kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
     }
+    if (hasPrompt) kids.push(promptPill(doc, n));
     kids.push(mk(doc, 'rect', { class: 'badge', x: n.w - bw - 8, y: n.h - 25, width: bw, height: 20, rx: 10 }));
     kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: n.h - 11, 'text-anchor': 'middle' }, label));
     if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - bw - 19, cy: n.h - 15, r: 5 }));
@@ -467,7 +483,7 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
     // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
     const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round, n.stage?.state, n.stage?.by,
-      n.loop?.module, n.reviews, n.stage?.note]);
+      n.loop?.module, n.reviews, n.stage?.note, n.ask, n.promptChars]);
     if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...(n.kind === 'stage' ? stageBody(doc, n) : nodeBody(doc, n)), ...stageMarks(doc, n)); }
     return g;
   });

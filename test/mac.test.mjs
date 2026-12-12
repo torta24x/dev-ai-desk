@@ -42,12 +42,14 @@ function macFolder() {
   return { root, projects, proj };
 }
 
-test('the Mac snapshot keeps only ids, project, model, a 100-char title and ask line, state and times: no paths, prompts or secrets', async () => {
+// Δ 2026-12-06 (T-0105): the snapshot now carries the whole prompt, masked (owner: "prompts in dev desk nodes are not visibale ,
+// if they are ther but not visible then make them suraface to UI else identify the gap and fix this"); the 12-03 "never sent: prompts" rule is reversed.
+test('the Mac snapshot keeps ids, project, model, a 100-char title and ask line, the whole prompt masked, state and times: no paths or secrets', async () => {
   const f = macFolder();
   const s = await snapshot(f.projects, { now: NOW });
   assert.equal(s.machine, 'mac'); assert.equal(s.at, NOW);
   const lead = s.agents.find((a) => a.id === LEAD);
-  assert.deepEqual(Object.keys(lead).sort(), ['ask', 'id', 'kind', 'last', 'machine', 'model', 'parent', 'project', 'session', 'started', 'state', 'title']);
+  assert.deepEqual(Object.keys(lead).sort(), ['ask', 'id', 'kind', 'last', 'machine', 'model', 'parent', 'project', 'prompt', 'session', 'started', 'state', 'title']); // Δ 2026-12-06 (T-0105): + prompt
   assert.deepEqual([lead.kind, lead.project, lead.model, lead.title, lead.state, lead.machine], ['lead', 'AC_ERP', 'claude-opus-5-5', 'Login page fix', 'active', 'mac']);
   assert.ok(lead.ask.length <= 100, 'ask cut to 100');
   assert.doesNotMatch(lead.ask, /example\.com|sk-abc|second line/);
@@ -92,7 +94,10 @@ test('collect merges the Mac snapshot into the agents list as machine mac, ids p
   assert.deepEqual([lead.machine, lead.session, lead.kind, lead.name, lead.model, lead.colour, lead.state], ['mac', `mac-${LEAD}`, 'lead', 'Login page fix', 'claude-opus-5-5', 'green', 'active']);
   const h = all.find((a) => a.id === 'mac-a9000000000000009');
   assert.deepEqual([h.parent, h.colour, h.state], [`mac-${LEAD}`, 'orange', 'active']);
-  assert.ok(getAgent(b.db, `mac-${LEAD}`).prompt.length <= 100);
+  // Δ 2026-12-06 (T-0105, owner: "prompts in dev desk nodes are not visibale"): the board stores the whole Mac prompt, masked, not the 100-char line
+  const mp = getAgent(b.db, `mac-${LEAD}`).prompt;
+  assert.ok(mp.length > 100 && /second line never sent/.test(mp), 'the whole prompt, every line');
+  assert.doesNotMatch(mp, /me@example\.com|sk-abcdefghijklmnop123/);
   assert.deepEqual(listAgents(b.db, { machine: 'mac' }).length, 3);
   assert.deepEqual(listAgents(b.db, { machine: 'qserver' }).map((a) => a.machine), ['qserver', 'qserver', 'qserver', 'qserver']);
   const api = flowRoute({ db: b.db, config: {} }, '/api/flow/agents', new URLSearchParams('state=active&machine=mac'));

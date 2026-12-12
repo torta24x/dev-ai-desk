@@ -11,7 +11,9 @@ import { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_C
 export { loopRole, modelColour, DEFAULT_COLOURS }; // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
 
 const MB = 1024 * 1024;
-const DOING_MAX = 160, RESULT_MAX = 2000, PROMPT_MAX = 20000;
+const DOING_MAX = 160, RESULT_MAX = 2000;
+export const PROMPT_MAX = 20000; // Δ 2026-12-06 (T-0105): one cap, the Mac reporter reads it too
+const ASK_MAX = 160; // a graph card's prompt line
 const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
 // Claude writes and deletes these files while we read them: a folder or file that cannot be read is skipped.
@@ -32,6 +34,8 @@ export function redact(s) {
   if (!s) return s;
   return s.replace(SECRET[0], '[secret]').replace(SECRET[1], '$1 [secret]').replace(SECRET[2], '$1$2[secret]').replace(SECRET[3], '[email]');
 }
+// Δ 2026-12-06 (T-0105): home folders become ~ (the user name is not sent or kept); the Mac reporter and readInbox share it.
+export const homeless = (s) => (typeof s === 'string' ? s.replace(/\/(?:Users|home)\/[^/\s]+(\/|\b)/g, '~$1') : s);
 
 const textOf = (content) => (typeof content === 'string' ? content
   : Array.isArray(content) ? content.filter((c) => c?.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n') : '');
@@ -79,7 +83,14 @@ async function readTranscript(file, ranges = null) {
       continue;
     }
     if (d.type === 'user') {
-      if (d.isMeta) continue;
+      // Δ 2026-12-06 (T-0105, owner: "prompts in dev desk nodes are not visibale"): a helper started by a skill or a
+      // workflow gets its prompt as an isMeta record of its own; it counts while no prompt is known. Wrapped text
+      // (<system-reminder>, command tags) never does, and a lead's isMeta records stay skipped.
+      if (d.isMeta) {
+        const meta = !a.prompt && (d.isSidechain === true || typeof d.agentId === 'string') ? textOf(m?.content).trim() : '';
+        if (meta && !meta.startsWith('<')) a.prompt = meta;
+        continue;
+      }
       const text = textOf(m?.content);
       if (!a.prompt && text) a.prompt = text;
       a.lastKind = 'user'; a.blocked = null;
@@ -252,7 +263,12 @@ export function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_M
       if (!a || !id(a.id) || !id(a.session)) continue;
       const project = typeof a.project === 'string' ? clean(a.project.replace(/[/\\]/g, ''), 60) : null;
       agents.push({ id: id(a.id), session: id(a.session), parent: id(a.parent), kind: a.kind === 'helper' ? 'helper' : 'lead', machine,
-        name: clean(typeof a.title === 'string' ? firstLine(a.title) : null, TITLE_MAX) || a.id.slice(0, 8), prompt: clean(typeof a.ask === 'string' ? firstLine(a.ask) : null, TITLE_MAX) ?? null,
+        name: clean(typeof a.title === 'string' ? firstLine(a.title) : null, TITLE_MAX) || a.id.slice(0, 8),
+        // Δ 2026-12-06 (T-0105): the whole prompt when sent (masked and home-folded again here: the board never trusts the
+        // sender); an old reporter's ask line otherwise. full: false never replaces a longer stored prompt.
+        ...(typeof a.prompt === 'string'
+          ? { prompt: clean(homeless(a.prompt), PROMPT_MAX) || null, full: true }
+          : { prompt: clean(typeof a.ask === 'string' ? homeless(firstLine(a.ask)) : null, TITLE_MAX) ?? null, full: false }),
         model: typeof a.model === 'string' ? cut(a.model, 60) : null, state: fresh && a.state === 'active' ? 'active' : 'ended',
         started: num(a.started), last: num(a.last), cwd: project ? `${machine}/${project}` : machine });
     }
@@ -331,12 +347,14 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
     // Other machines' agents: as their snapshot says, no memory, tokens or done tasks (only the short facts are sent).
     const remoteUpsert = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, model, state, prompt, cwd, files, tokens, by_model, context, started, last, seen_at, machine, ticket)
       VALUES (?,?,?,?,?,?,?,?,?,'[]',?,'{}',0,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET session=excluded.session, parent=excluded.parent, kind=excluded.kind,
-      name=excluded.name, model=excluded.model, state=excluded.state, prompt=excluded.prompt, cwd=excluded.cwd, started=excluded.started, last=excluded.last,
-      seen_at=excluded.seen_at, machine=excluded.machine, ticket=coalesce(excluded.ticket, flow_agent.ticket)`);
+      name=excluded.name, model=excluded.model, state=excluded.state, cwd=excluded.cwd, started=excluded.started, last=excluded.last,
+      seen_at=excluded.seen_at, machine=excluded.machine, ticket=coalesce(excluded.ticket, flow_agent.ticket),
+      prompt=CASE WHEN ? OR length(coalesce(flow_agent.prompt, '')) <= length(coalesce(excluded.prompt, '')) THEN excluded.prompt ELSE flow_agent.prompt END`);
     for (const a of remote.agents) {
       if (a.state === 'active') active++;
       const p = prev.get(a.id);
-      remoteUpsert.run(a.id, a.session, a.parent, a.kind, a.name, a.model, a.state, a.prompt, a.cwd, JSON.stringify(EMPTY()), a.started, a.last, now, a.machine, a.ticket ?? null);
+      // Δ 2026-12-06 (T-0105): an ask-only row (old reporter, or a prompt dropped for size) never shrinks a stored prompt
+      remoteUpsert.run(a.id, a.session, a.parent, a.kind, a.name, a.model, a.state, a.prompt, a.cwd, JSON.stringify(EMPTY()), a.started, a.last, now, a.machine, a.ticket ?? null, a.full ? 1 : 0);
       if (a.state === 'active' || p?.state !== a.state) { snap.run(a.id, now, a.state, null, null, a.model, null, JSON.stringify(EMPTY()), 0); trim.run(a.id, a.id); }
     }
     // Backfill (T-0094): another machine's rows stored before they carried a ticket, from their stored name and prompt.
@@ -371,7 +389,8 @@ function contextWindow(model, config) {
 }
 function agentRow(r, config) {
   return { id: r.id, session: r.session, parent: r.parent, kind: r.kind, name: r.name, description: r.description, ticket: r.ticket,
-    model: r.model, colour: modelColour(r.model, config), state: r.state, blocked: r.blocked, doing: r.doing, prompt: r.prompt, result: r.result,
+    model: r.model, colour: modelColour(r.model, config), state: r.state, blocked: r.blocked, doing: r.doing, prompt: r.prompt,
+    ...(typeof r.prompt === 'string' && r.prompt.length >= PROMPT_MAX ? { promptCut: true } : {}), result: r.result,
     machine: r.machine ?? 'qserver', cwd: r.cwd, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
     context: { tokens: r.context ?? 0, window: contextWindow(r.model, config) }, memKb: r.mem_kb, peakMemKb: r.peak_mem_kb, started: r.started, last: r.last };
 }
@@ -517,7 +536,11 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     const finalSlot = (a) => roleAgents.filter((x) => x.role === 'final' && (x.started ?? 0) > (a.started ?? 0) && x.id !== a.id)
       .sort((x, y) => (x.started ?? 0) - (y.started ?? 0))[0]?.id ?? finalPh ?? `done:${g}`;
     const visit = (a, kind) => {
+      // Δ 2026-12-06 (T-0105): the card says a prompt is there (ask: its first line, promptChars: its size); the whole text stays in
+      // /api/flow/agents/<id>. No prompt: neither field (absent reads as 0), so a node without one is the payload it was (DDN-T12 pin).
+      const ask = String(a.prompt ?? '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, ASK_MAX) ?? null;
       nodes.push({ id: a.id, kind, ticket: isTicket ? g : null, agentId: a.id, label: a.name, doing: a.doing, model: a.model, colour: a.colour,
+        ...(a.prompt ? { ask, promptChars: a.prompt.length } : {}),
         blocked: Boolean(a.blocked), state: a.state, ...(a.newest ? { newest: true } : {}), ...(roles.has(a.id) ? { loop: roles.get(a.id) } : {}),
         ...(roles.get(a.id)?.role === 'final' && reviews ? { reviews: [...reviews] } : {}),
         ...(accepted.has(a.id) ? { stage: { state: 'accepted' }, ...(a.state !== 'active' ? { doing: 'accepted as is' } : {}) } : {}) });

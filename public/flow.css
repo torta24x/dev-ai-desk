@@ -57,6 +57,10 @@
 .fnode .badge{fill:var(--mc)} .fnode .badgetext{font:700 calc(10.5px + var(--fs-bump)) var(--f);fill:#fff}
 @media (prefers-color-scheme:dark){.fnode .badgetext{fill:#0b1220}}
 .fnode .ft1{font:600 calc(14px + var(--fs-bump)) var(--f);fill:var(--ink)}
+/* Δ 2026-12-06 (T-0105): the PROMPT pill on an agent card; a click on it opens the prompt */
+.fnode .fpmark{cursor:pointer} .fnode .fpbox{fill:var(--bg);stroke:var(--mc,var(--line));stroke-width:1.2}
+.fnode .fptext{font:700 calc(9px + var(--fs-bump)) var(--f);letter-spacing:.06em;fill:var(--ink)}
+.fnode .fpmark:hover .fpbox{fill:var(--mc,var(--muted))} .fnode .fpmark:hover .fptext{fill:#fff}
 .fnode .ft2{font:calc(11.5px + var(--fs-bump)) var(--m);fill:var(--muted)}
 .fnode .ft3{font:600 calc(10.5px + var(--fs-bump)) var(--m);letter-spacing:.06em;fill:var(--muted)}
 .fnode .flive{fill:var(--mc,var(--qs));animation:fbreath 1.8s ease-in-out infinite}
@@ -114,6 +118,7 @@
 /* the agent side panel, inside the Activity card */
 .apanel .pbody{gap:14px} .asec{display:flex;flex-direction:column;gap:5px}
 .fprompt{margin:0;max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:calc(11.5px + var(--fs-bump))/1.55 var(--m)}
+.fprompt.fprompt-full{max-height:min(60vh,640px)} /* Δ 2026-12-06 (T-0105): the prompt box reads long prompts; Result keeps 300px */
 .apanel .link{align-self:flex-start}
 .agrid{display:flex;flex-direction:column;font-size:calc(12.5px + var(--fs-bump))}
 .afiles{margin:0;padding-left:18px;max-height:180px;overflow:auto;font:calc(11px + var(--fs-bump)) var(--m)}
