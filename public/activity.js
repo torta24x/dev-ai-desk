@@ -96,7 +96,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const windowSel = h('select', { className: 'fwinsel', attrs: { 'aria-label': 'Time window' }, data: { window: '' }, on: { change: () => { S.window = windowSel.value; refresh(); } } });
   const searchN = h('span', { className: 'fsearchn', attrs: { 'aria-live': 'polite' } });
   let typing = null;
-  const searchBox = h('input', { className: 'fsearch', attrs: { type: 'search', placeholder: 'Search the graph', 'aria-label': 'Search the graph: name, task, ask, branch, ticket, model, machine' }, data: { search: '' },
+  const searchBox = h('input', { className: 'fsearch', attrs: { type: 'search', placeholder: 'Search', 'aria-label': 'Search the graph: name, task, ask, branch, ticket, model, machine' }, data: { search: '' },
     on: { input: () => { clearTimeout(typing); typing = setTimeout(() => { S.q = searchBox.value.trim(); refresh(); }, debounceMs); },
       keydown: (ev) => {
         if (ev.key === 'Enter') { ev.preventDefault?.(); stepMatch(1); }

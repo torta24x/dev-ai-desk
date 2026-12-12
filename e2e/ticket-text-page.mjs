@@ -68,8 +68,8 @@ for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/board', { hea
 
 // ---- the steps ----
 const browser = await chromium.launch();
-let passed = 0;
-async function step(name, fn) { try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); } }
+let passed = 0, total = 0;
+async function step(name, fn) { total++; try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); } }
 const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
 const page = await ctx.newPage(); await page.goto(BASE + '/', { waitUntil: 'load' });
 await page.waitForSelector('#me option', { state: 'attached' });
@@ -79,6 +79,12 @@ const shot = (f) => page.screenshot({ path: join(SHOTS, f) });
 const focus = async (id) => { if (await page.$(`[data-card="${id}"].narrow`)) await page.click(`[data-card="${id}"]`); await page.waitForTimeout(600); };
 const longCard = () => page.locator('.card').filter({ hasText: 'Long ticket' }).first();
 
+const line1 = () => page.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(); const tb = r('.ftoolbar'), tm = r('.fts-time'), fs = document.querySelector('.fsearch');
+  const q = [...document.querySelectorAll('.ftline:not(.ftline2) > .ftsec, .ftline:not(.ftline2) > .ftsec > *')].map((x) => [x, x.getBoundingClientRect()]).filter(([, b]) => b.width);
+  const bad = []; q.forEach(([x, a], i) => q.slice(i + 1).forEach(([y, b]) => { if (!x.contains(y) && !y.contains(x) && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) bad.push(`${x.className || x.tagName}/${y.className || y.tagName}`); }));
+  return { overlap: bad, find: fs.getBoundingClientRect().width, findCut: fs.scrollWidth > fs.clientWidth + 0.5, timeRight: tm.right, barRight: tb.right, top: r('.fgraph').top, crumbs: [...document.querySelectorAll('.crumb')].map((c) => c.textContent) }; });
+const line1Gate = (m, label) => { if (m.overlap.length) throw new Error(`${label}: line 1 items overlap: ${m.overlap.join(', ')}`);
+  if (!(m.find >= 110)) throw new Error(`${label}: Find ${m.find.toFixed(0)} px, want >= 110`); if (m.timeRight > m.barRight + 0.5) throw new Error(`${label}: WINDOW right ${m.timeRight.toFixed(0)} past bar ${m.barRight.toFixed(0)}`); };
 await focus('board');
 const boardTop = await page.evaluate(() => document.getElementById('board').getBoundingClientRect().top / 1080);
 console.log(`info: #board starts at ${(boardTop * 100).toFixed(1)}% of 1080`);
@@ -121,6 +127,7 @@ await step('04 graph top', async () => {
       overlap: !!sh && l2.some((b) => b.width && b.left < sh.right && b.right > sh.left && b.top < sh.bottom && b.bottom > sh.top) }; });
   console.log(`.fgraph top ${m.top.toFixed(0)} px = ${(m.top / 10.8).toFixed(1)}% of 1080; toolbar ${m.bar.toFixed(0)} px; Show past ${m.past.toFixed(0)} px; Find ${m.find.toFixed(0)} px; legend items ${m.legend}`);
   console.log(`shapes overlap line 2: ${m.overlap ? 'yes' : 'no'}`);
+  console.log('info: line1 widths ' + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.ftline:not(.ftline2) > .ftsec')].map((x) => [x.dataset.section, Math.round(x.getBoundingClientRect().width)]).concat([['bar', Math.round(document.querySelector('.ftoolbar').clientWidth)]]))));
   await shot('04-graph-top.png');
   if (m.clipped.length) throw new Error(`summary chips clip their text: ${m.clipped.join(' | ')}`);
   if (m.secOverlap.length) throw new Error(`line 1 items overlap: ${m.secOverlap.join(', ')}`);
@@ -129,6 +136,7 @@ await step('04 graph top', async () => {
   if (!(m.bar <= 100)) throw new Error(`toolbar ${m.bar.toFixed(0)} px, gate 100`);
   if (!(m.past < 26)) throw new Error(`Show past as active is ${m.past.toFixed(0)} px high, not one line`);
   if (!(m.find >= 110)) throw new Error(`Find box ${m.find.toFixed(0)} px, want >= 110`);
+  if ((await line1()).findCut) throw new Error('Find placeholder is cut');
   if (m.legend !== 4 || !m.more) throw new Error(`legend items ${m.legend}, More visible ${m.more}`);
 });
 await step('05 legend more', async () => {
@@ -142,13 +150,21 @@ await step('05 legend more', async () => {
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   if (await page.locator('.flegend.open').count()) throw new Error('Esc left the legend open');
 });
+await step('05b drilled in crumbs', async () => {
+  for (const sel of ['.fnode.k-ticket', '.fnode.k-helper']) { const n = page.locator(sel); if (await n.count()) { await n.first().dblclick({ force: true }); await page.waitForTimeout(500); } }
+  const m = await line1(); console.log(`info: drilled crumbs ${JSON.stringify(m.crumbs)}, graph top ${m.top.toFixed(0)} px`);
+  await shot('05b-drilled-in.png');
+  if (m.crumbs.length < 2) throw new Error(`no drill happened, crumbs ${JSON.stringify(m.crumbs)}`);
+  line1Gate(m, 'drilled 1920'); if (!(m.top <= 162)) throw new Error(`drilled .fgraph top ${m.top.toFixed(0)} px, gate 162`);
+});
 await step('06 graph top 1280', async () => {
   await page.setViewportSize({ width: 1280, height: 1080 }); await page.waitForTimeout(500);
-  const m = await page.evaluate(() => ({ top: document.querySelector('.fgraph').getBoundingClientRect().top, header: document.querySelector('header').getBoundingClientRect().height }));
-  console.log(`info: at 1280 .fgraph top ${m.top.toFixed(0)} px, header ${m.header.toFixed(0)} px high`);
+  const m = await line1(); const hd = await page.evaluate(() => document.querySelector('header').getBoundingClientRect().height);
+  console.log(`info: at 1280 .fgraph top ${m.top.toFixed(0)} px, header ${hd.toFixed(0)} px high, Find ${m.find.toFixed(0)} px`);
   await shot('06-graph-top-1280.png'); await page.setViewportSize({ width: 1920, height: 1080 });
+  line1Gate(m, '1280');
 });
 await browser.close();
 console.log(`TRY URL http://${HOST === '0.0.0.0' ? '<lan address>' : HOST}:${PORT}/  shots in ${SHOTS}`);
-console.log(`steps passed: ${passed} of 6`);
-process.exit(passed < 6 ? 1 : 0);
+console.log(`steps passed: ${passed} of ${total}`);
+process.exit(passed < total ? 1 : 0);

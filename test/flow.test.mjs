@@ -176,7 +176,7 @@ test('DDR4-T2 CSS: the time section is pushed to the right end (margin-left:auto
   const css = readFileSync(join(PUBLIC, 'flow.css'), 'utf8');
   const rule = (sel) => { const i = css.indexOf(sel + '{'); assert.ok(i >= 0, sel); return css.slice(i, css.indexOf('}', i)); };
   assert.match(rule('.ftsec.fts-time'), /margin-left:auto/);
-  assert.match(rule('.ftline'), /flex-wrap:nowrap/);
+  assert.match(rule('.ftline'), /flex-wrap:wrap/); // Δ 2026-12-13 (T-0122 r2 R1): line 1 wraps at 1280 instead of cutting WINDOW off
 });
 
 test('DDR4-T1 camera clamp: a pan never leaves the graph more than a margin away from the stage edges', () => {

@@ -82,12 +82,12 @@ test('FLW-T55 css: Show past stays on one line, the closed legend hides items 5 
   assert.match(cssRule(css, '.ftline2'), /flex-wrap:nowrap/);
   assert.match(cssRule(css, '.fstage'), /height:[^;]*100vh/); assert.doesNotMatch(cssRule(css, '.fstage'), /--stage-h/);
   assert.match(cssRule(css, '.ftoolbar'), /position:sticky/); assert.match(cssRule(css, '.ftoolbar'), /top:0/); assert.match(cssRule(css, '.ftoolbar'), /background/);
-  assert.match(cssRule(css, '.ftsec.fts-time'), /margin-left:auto/); assert.match(cssRule(css, '.ftline'), /flex-wrap:nowrap/);
+  assert.match(cssRule(css, '.ftsec.fts-time'), /margin-left:auto/); assert.match(cssRule(css, '.ftline'), /flex-wrap:wrap/); // Δ 2026-12-13 (T-0122 r2 R1): line 1 wraps when 1280 runs out
   assert.match(css, /\.flegend\.open\{[^}]*position:absolute/);
 });
 
 test('FLW-T59 [sev:high] summary chips never shrink (F1): .fwin children flex:none, the scrollbar is thin, Graph sits on line 1 before Window', async () => {
-  // Owner words (2026-12-13, verbatim): "Also reduce the text overall in the tickets"
+  // Owner words (2026-12-13, verbatim, brief T-0122): "deploy dev dash onto public URL ... we are planning to make this as the front UI for all the communication rather than using VS Code ... revamp the dev dash. It need to also carry ... the system information like queue server, htop information every 30 seconds, Mac htop information every 30 seconds. We should be able to give prompt for this particular window from there. We should be able to discuss and implement things from that window directly. Also reduce the text overall in the tickets ... advanced mode and normal mode of how the configuration is for the graph, where we use Fable or Sonnet ... explicitly specify on which mode we are right now in. We can switch back and forth."
   const css = read('public/flow.css');
   assert.match(css, /\.ftsec \.fwin > \*\{[^}]*flex:none/); assert.match(css, /\.ftsec \.fwin\{[^}]*scrollbar-width:thin/); assert.doesNotMatch(css, /scrollbar-width:none/);
   assert.match(cssRule(css, '.ftsec.fts-graph'), /min-width:0/); assert.match(css, /\.ftsec\.fts-graph \.fcrumbs\{[^}]*flex-wrap:nowrap/); assert.match(cssRule(css, '.crumb'), /white-space:nowrap/);
@@ -103,4 +103,14 @@ test('FLW-T59 [sev:high] summary chips never shrink (F1): .fwin children flex:no
 test('FLW-T59 the closed shapes key is inline after More (no absolute top on the closed key)', () => {
   const css = read('public/flowshapes.css');
   assert.match(css, /\.fshapekey:not\(\[open\]\)\{[^}]*position:static/); assert.match(css, /\.ftsec\.fts-colours\{[^}]*display:flex/);
+});
+
+test('FLW-T60 [sev:high] line 1 wraps instead of overflowing at 1280 (R1), Find keeps 110 px, drilled-in crumbs shrink with an ellipsis (R4), placeholder fits (R5)', () => {
+  // Owner words (2026-12-13, verbatim, brief T-0122): "put chunks in front of the user, not everything ... the tab has to be on top" (graph bar must stay whole at every supported width)
+  const css = read('public/flow.css');
+  assert.match(cssRule(css, '.ftline'), /flex-wrap:wrap/); assert.match(cssRule(css, '.ftline'), /row-gap:6px/);
+  assert.match(css, /\.fsearch\{[^}]*min-width:110px/);
+  assert.match(css, /\.ftline:not\(\.ftline2\) > \.ftsec\.fts-graph\{[^}]*flex:1 1 0[^}]*min-width:9rem[^}]*overflow:hidden/);
+  assert.match(cssRule(css, '.crumb'), /max-width:16ch/); assert.match(cssRule(css, '.crumb'), /text-overflow:ellipsis/); assert.match(cssRule(css, '.crumb'), /overflow:hidden/);
+  const js = read('public/activity.js'); assert.match(js, /placeholder: 'Search'/); assert.doesNotMatch(js, /placeholder: 'Search the graph'/);
 });
