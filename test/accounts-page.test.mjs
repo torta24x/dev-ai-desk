@@ -20,7 +20,8 @@ const PANES = { panes: [{ pane: '%1', session: 's1', busy: false }, { pane: '%2'
 const RESTARTED = { dryRun: false, counts: { restarted: 2, skipped_busy: 1, failed: 0 },
   sessions: [{ session: 's1', pane: '%1', result: 'restarted', why: null }, { session: 's2', pane: '%2', result: 'skipped_busy', why: 'busy' }, { session: 's3', pane: '%3', result: 'restarted', why: null }] };
 
-// answers: 'METHOD path' -> value, or a function (body) -> value; an Error value is thrown. A list of values is used in turn.
+class Seq { constructor(...items) { this.items = items; } }
+// answers: 'METHOD path' -> value, or a function (body) -> value; an Error value is thrown. A Seq of values is used in turn.
 function harness(answers = {}) {
   const doc = makeDocument();
   const h = { doc, log: [], showDlg: 0, leaveActivity: 0, confirmAsked: [], confirmAnswer: true, turns: {} };
@@ -39,7 +40,7 @@ function harness(answers = {}) {
     const key = `${method} ${path}`;
     h.log.push([method, path, body]);
     let a = answers[key];
-    if (Array.isArray(a)) { const i = (h.turns[key] = (h.turns[key] ?? -1) + 1); a = a[Math.min(i, a.length - 1)]; }
+    if (a instanceof Seq) { const i = (h.turns[key] = (h.turns[key] ?? -1) + 1); a = a.items[Math.min(i, a.items.length - 1)]; }
     if (typeof a === 'function') a = a(body);
     if (a instanceof Error) throw a;
     if (a === undefined) throw refuse(`no canned answer for ${key}`, 'test_gap');
@@ -93,9 +94,9 @@ test('ACS-P01 live header and the Live chip show only a confirmed live account',
 test('ACS-P02 Use posts, then shows the confirmed email as a note', async () => {
   const { accountsPage } = await page();
   const LIVE_A = { verified: true, email: 'a@example.com', masked: 'a***@example.com', plan: 'Max 5x', slot: 'a', current: 'a' };
-  const h = harness(std({ 'GET /api/accounts/live': [LIVE_B, LIVE_A],
+  const h = harness(std({ 'GET /api/accounts/live': new Seq(LIVE_B, LIVE_A),
     'POST /api/accounts/a/use': { name: 'a', active: true, verified: true, live: LIVE_A, problem: null },
-    'GET /api/accounts': [ROWS, [{ ...ROWS[0] }, { ...ROWS[1], active: false }]] }));
+    'GET /api/accounts': new Seq(ROWS, [{ ...ROWS[0] }, { ...ROWS[1], active: false }]) }));
   await accountsPage(h);
   const btn = useButton(h, 'a'); assert.ok(btn !== undefined);
   await click(btn);
@@ -107,20 +108,20 @@ test('ACS-P02 Use posts, then shows the confirmed email as a note', async () => 
 
 test('ACS-P03 a refused Use shows the message and the Fix line in an alert, and no success', async () => {
   const { accountsPage } = await page();
-  const fix = 'Sign in to b again with Add account, then switch.';
-  const h = harness(std({ 'POST /api/accounts/b/use': refuse('b is not the account in that slot', 'mismatch', fix) }));
+  const fix = 'Sign in to a again with Add account, then switch.';
+  const h = harness(std({ 'POST /api/accounts/a/use': refuse('a is not the account in that slot', 'mismatch', fix) }));
   await accountsPage(h);
-  await click(useButton(h, 'a') ? useButton(h, 'b') : useButton(h, 'b'));
+  await click(useButton(h, 'a'));
   const err = h.$('accErr'); assert.ok(err !== null);
   assert.equal(err.getAttribute('role'), 'alert');
   const lines = err.kids.map((k) => k.textContent);
-  assert.equal(lines[0], 'b is not the account in that slot');
+  assert.equal(lines[0], 'a is not the account in that slot');
   assert.equal(lines[1], `Fix: ${fix}`);
   assert.equal(has(h, 'accNote'), false);
   assert.equal(chipsY(h).some((c) => rowName(c) === 'a'), false, 'nothing claims the account that was not switched to');
   // a bare "Not allowed" reason has no Fix line
-  const h2 = harness(std({ 'POST /api/accounts/b/use': refuse('only an owner manages accounts', 'owner_only', 'Not allowed') }));
-  await accountsPage(h2); await click(useButton(h2, 'b'));
+  const h2 = harness(std({ 'POST /api/accounts/a/use': refuse('only an owner manages accounts', 'owner_only', 'Not allowed') }));
+  await accountsPage(h2); await click(useButton(h2, 'a'));
   assert.equal(h2.$('accErr').kids.length, 1);
   assert.equal(text(h2, 'accErr').includes('Fix:'), false);
 });
@@ -128,7 +129,7 @@ test('ACS-P03 a refused Use shows the message and the Fix line in an alert, and 
 test('ACS-P04 switched but not confirmed: warning box, no leftover email, no Live chip', async () => {
   const { accountsPage } = await page();
   const LIVE_A = { verified: true, email: 'a@example.com', masked: 'a***@example.com', plan: 'Max 5x', slot: 'a', current: 'a' };
-  const h = harness(std({ 'GET /api/accounts/live': [LIVE_A, NOT_CONFIRMED],
+  const h = harness(std({ 'GET /api/accounts/live': new Seq(LIVE_A, NOT_CONFIRMED),
     'POST /api/accounts/b/use': { name: 'b', active: true, verified: false, live: null, problem: { code: 'profile_failed', message: 'M', fix: 'F' } } }));
   await accountsPage(h);
   assert.equal(text(h, 'accLive'), 'Live now: a@example.com (Max 5x)');
