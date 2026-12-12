@@ -365,7 +365,9 @@ test('FLW-T44 (rework r2 F2 F3) the closed summary hangs under the COLOURS label
   const css = read('public/flowshapes.css');
   const rule = /\.fshapekey\{([^}]*)\}/.exec(css)?.[1] ?? '';
   assert.ok(/left:0/.test(rule) && /right:auto/.test(rule), `anchored left: ${rule}`);
-  assert.ok(/top:calc\(50% \+ 8px\)/.test(rule), `under the label: ${rule}`);
+  // Δ 2026-12-13 (T-0122 rework r1 F2): re-pinned. The old pin (top:calc(50% + 8px), a T-0121 rework r2 technical pin, not an owner ask) hung the closed key on the line seam of the shorter one-line colours section and overlapped line 2; the closed key now sits inline after More (position static), the open one drops below (top:100%).
+  assert.ok(/\.fshapekey:not\(\[open\]\)\{[^}]*position:static/.test(css), 'closed key inline after More');
+  assert.ok(/\.fshapekey\[open\]\{[^}]*top:100%/.test(css), 'open key drops below its section');
   assert.ok(!/inline-block/.test(css.split('\n').find((l) => l.startsWith('.fshapekey > summary')) ?? ''), 'summary keeps list-item marker');
   assert.ok(/summary::before\{content:"\\25B8/.test(css) && /\[open\] > summary::before\{content:"\\25BE/.test(css), 'marker pseudo elements');
 });

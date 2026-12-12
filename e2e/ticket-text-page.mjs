@@ -97,6 +97,7 @@ await step('02 panel folded', async () => {
   const folds = await page.locator('.panel.open details[data-fold]').evaluateAll((a) => a.map((d) => ({ f: d.dataset.fold, open: d.open })));
   if (folds.length !== 4 || folds.some((x) => x.open)) throw new Error(`folds ${JSON.stringify(folds)}`);
   if (await page.locator('.panel.open details[data-fold="prompt"] > :not(summary)').first().isVisible()) throw new Error('Prompt body is visible while folded');
+  await page.waitForFunction(() => Math.abs(document.querySelector('.panel.open').getBoundingClientRect().left) < 0.5, null, { timeout: 5000 });
   await shot('02-panel-folded.png');
 });
 await step('03 panel prompt open', async () => {
@@ -114,10 +115,16 @@ await step('04 graph top', async () => {
     const sh = r('.fshapekey > summary'); const l2 = [...document.querySelectorAll('.ftline2 *')].filter((x) => !x.children.length && x.textContent.trim()).map((x) => x.getBoundingClientRect());
     return { top: r('.fgraph').top, bar: r('.ftoolbar').height, past: r('[data-past-active]').height, find: r('.fsearch').width,
       legend: [...document.querySelectorAll('.flegend > span')].filter((x) => x.getBoundingClientRect().width).length, more: !!r('[data-legend-more]')?.width,
+      clipped: [...document.querySelectorAll('.ftsec .fwin > *')].filter((c) => c.scrollWidth > c.clientWidth + 0.5 || !/\d\s*$/.test(c.textContent.trim()) && /\d/.test(c.textContent)).map((c) => c.textContent.trim()),
+      secOverlap: (() => { const q = [...document.querySelectorAll('.ftline:not(.ftline2) > .ftsec, .ftline:not(.ftline2) > .ftsec > *')].map((x) => [x, x.getBoundingClientRect()]).filter(([, b]) => b.width);
+        const bad = []; q.forEach(([x, a], i) => q.slice(i + 1).forEach(([y, b]) => { if (!x.contains(y) && !y.contains(x) && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) bad.push(`${x.className || x.tagName}/${y.className || y.tagName}`); })); return bad; })(),
       overlap: !!sh && l2.some((b) => b.width && b.left < sh.right && b.right > sh.left && b.top < sh.bottom && b.bottom > sh.top) }; });
   console.log(`.fgraph top ${m.top.toFixed(0)} px = ${(m.top / 10.8).toFixed(1)}% of 1080; toolbar ${m.bar.toFixed(0)} px; Show past ${m.past.toFixed(0)} px; Find ${m.find.toFixed(0)} px; legend items ${m.legend}`);
   console.log(`shapes overlap line 2: ${m.overlap ? 'yes' : 'no'}`);
   await shot('04-graph-top.png');
+  if (m.clipped.length) throw new Error(`summary chips clip their text: ${m.clipped.join(' | ')}`);
+  if (m.secOverlap.length) throw new Error(`line 1 items overlap: ${m.secOverlap.join(', ')}`);
+  if (m.overlap) throw new Error('shapes key overlaps line 2');
   if (!(m.top <= 162)) throw new Error(`.fgraph top ${m.top.toFixed(0)} px, gate 162`);
   if (!(m.bar <= 100)) throw new Error(`toolbar ${m.bar.toFixed(0)} px, gate 100`);
   if (!(m.past < 26)) throw new Error(`Show past as active is ${m.past.toFixed(0)} px high, not one line`);

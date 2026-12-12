@@ -85,3 +85,22 @@ test('FLW-T55 css: Show past stays on one line, the closed legend hides items 5 
   assert.match(cssRule(css, '.ftsec.fts-time'), /margin-left:auto/); assert.match(cssRule(css, '.ftline'), /flex-wrap:nowrap/);
   assert.match(css, /\.flegend\.open\{[^}]*position:absolute/);
 });
+
+test('FLW-T59 [sev:high] summary chips never shrink (F1): .fwin children flex:none, the scrollbar is thin, Graph sits on line 1 before Window', async () => {
+  // Owner words (2026-12-13, verbatim): "Also reduce the text overall in the tickets"
+  const css = read('public/flow.css');
+  assert.match(css, /\.ftsec \.fwin > \*\{[^}]*flex:none/); assert.match(css, /\.ftsec \.fwin\{[^}]*scrollbar-width:thin/); assert.doesNotMatch(css, /scrollbar-width:none/);
+  assert.match(cssRule(css, '.ftsec.fts-graph'), /min-width:0/); assert.match(css, /\.ftsec\.fts-graph \.fcrumbs\{[^}]*flex-wrap:nowrap/); assert.match(cssRule(css, '.crumb'), /white-space:nowrap/);
+  const p = await mount();
+  try {
+    await p.cards.dual.focus('activity'); await settle();
+    const order = (ln) => [...ln.children].map((c) => c.dataset?.section ?? c.getAttribute('data-section'));
+    const lines = p.root.querySelectorAll('.ftline');
+    assert.deepEqual(order(lines[0]), ['show', 'find', 'colours', 'graph', 'time']); assert.deepEqual(order(lines[1]), ['summary']);
+  } finally { p.done(); }
+});
+
+test('FLW-T59 the closed shapes key is inline after More (no absolute top on the closed key)', () => {
+  const css = read('public/flowshapes.css');
+  assert.match(css, /\.fshapekey:not\(\[open\]\)\{[^}]*position:static/); assert.match(css, /\.ftsec\.fts-colours\{[^}]*display:flex/);
+});

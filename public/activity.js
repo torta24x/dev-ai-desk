@@ -117,8 +117,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       sec('show', 'Show', showChips, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))),
       sec('find', 'Find', searchBox, searchN),
       sec('colours', 'Colours', legend, legendMore, shapekey),
-      sec('time', 'Window', windowSel, upd)),
-    h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip), sec('graph', 'Graph', crumbs)));
+      sec('graph', 'Graph', crumbs), sec('time', 'Window', windowSel, upd)),
+    h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip)));
   const rootEl = h('div', { className: 'act' }, toolbar, err, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----

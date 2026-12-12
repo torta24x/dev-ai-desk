@@ -17,7 +17,7 @@
 
 /* breadcrumb and legend */
 .fcrumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
-.crumb{border:0;background:none;padding:2px 6px;border-radius:5px;color:var(--qs);font-size:calc(12.5px + var(--fs-bump))}
+.crumb{white-space:nowrap;border:0;background:none;padding:2px 6px;border-radius:5px;color:var(--qs);font-size:calc(12.5px + var(--fs-bump))}
 .crumb.here{color:var(--ink);font-weight:600}
 .fsep{display:inline-block;width:6px;height:6px;border-top:1.5px solid var(--muted);border-right:1.5px solid var(--muted);transform:rotate(45deg);margin:0 4px}
 .flegend{display:flex;flex-wrap:nowrap;gap:12px;font-size:calc(12px + var(--fs-bump));color:var(--muted)}
@@ -153,15 +153,18 @@
 .ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-direction:column;gap:6px;margin:-14px -16px 0;padding:6px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
 /* Δ 2026-12-04 (Dev Desk round 4): the bar is lines of labelled sections. Line 1 never wraps, and its last section, the
    time window and clock, is pushed to the right end; a long search box shrinks instead. Line 2 (summary, graph crumbs) may wrap. */
-.ftline{display:flex;flex-wrap:nowrap;align-items:center;gap:8px 20px;min-width:0}
+.ftline{display:flex;flex-wrap:nowrap;align-items:center;gap:8px 12px;min-width:0} /* Δ 2026-12-13 (T-0122 r1): column gap 20 to 12 so Graph fits on line 1 */
 .ftline2{flex-wrap:nowrap} /* Δ 2026-12-13 (T-0122): line 2 stays one line */
 .ftsec{display:flex;align-items:center;gap:8px;min-width:0}
 .ftlabel{flex:none;font:600 calc(10.5px + var(--fs-bump)) var(--m);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .ftsec.fts-time{margin-left:auto;flex:none}
-.ftsec.fts-graph{margin-left:auto;flex:none}
+.ftsec.fts-graph{margin-left:auto;min-width:0} /* Δ 2026-12-13 (T-0122 r1 F1): Graph on line 1 before Window */
 .ftsec.fts-summary{flex:1 1 auto;min-width:0}
-.ftsec .fwin{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.ftsec .fwin{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.ftline:not(.ftline2) > .ftsec{flex:none} .ftline:not(.ftline2) > .ftsec.fts-find{flex:0 1 auto} .ftsec .fchips{flex-wrap:nowrap} .ftsec.fts-find .fsearchn{min-width:0}
+.ftsec .fwin > *{flex:none} /* Δ 2026-12-13 (T-0122 r1 F1): a chip never shrinks, its number is its job */
 .ftsec .fwin{padding:0}
+.ftsec.fts-graph .fcrumbs{flex-wrap:nowrap}
 .fsecrows{display:flex;flex-direction:column;gap:2px}
 .fsechead{font:600 calc(10.5px + var(--fs-bump)) var(--m);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 8px 2px}
 .fpast{display:inline-flex;align-items:center;gap:6px;font-size:calc(12px + var(--fs-bump));color:var(--muted);cursor:pointer;white-space:nowrap}
