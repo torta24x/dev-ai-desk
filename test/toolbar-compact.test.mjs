@@ -112,5 +112,7 @@ test('FLW-T60 [sev:high] line 1 wraps instead of overflowing at 1280 (R1), Find 
   assert.match(css, /\.fsearch\{[^}]*min-width:110px/);
   assert.match(css, /\.ftline:not\(\.ftline2\) > \.ftsec\.fts-graph\{[^}]*flex:1 1 0[^}]*min-width:9rem[^}]*overflow:hidden/);
   assert.match(cssRule(css, '.crumb'), /max-width:16ch/); assert.match(cssRule(css, '.crumb'), /text-overflow:ellipsis/); assert.match(cssRule(css, '.crumb'), /overflow:hidden/);
+  assert.match(css, /\.crumb:first-child\{[^}]*max-width:none[^}]*flex:none/);
+  assert.match(read('public/activity.js'), /title: p\.label/);
   const js = read('public/activity.js'); assert.match(js, /placeholder: 'Search'/); assert.doesNotMatch(js, /placeholder: 'Search the graph'/);
 });

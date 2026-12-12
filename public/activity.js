@@ -134,7 +134,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     const parts = [{ label: 'All chains', depth: 0 }, ...S.crumbs.map((c, i) => ({ label: c.label, depth: i + 1 }))];
     crumbs.replaceChildren(...parts.flatMap((p, i) => [
       i ? h('span', { className: 'fsep', attrs: { 'aria-hidden': 'true' } }) : '',
-      h('button', { className: 'crumb' + (i === parts.length - 1 ? ' here' : ''), text: p.label, attrs: { type: 'button', 'aria-current': i === parts.length - 1 ? 'location' : null },
+      h('button', { className: 'crumb' + (i === parts.length - 1 ? ' here' : ''), text: p.label, title: p.label, attrs: { type: 'button', 'aria-current': i === parts.length - 1 ? 'location' : null },
         on: { click: () => backTo(p.depth) } })]));
   }
   function backTo(depth) {

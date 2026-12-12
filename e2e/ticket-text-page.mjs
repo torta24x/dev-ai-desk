@@ -155,6 +155,9 @@ await step('05b drilled in crumbs', async () => {
   const m = await line1(); console.log(`info: drilled crumbs ${JSON.stringify(m.crumbs)}, graph top ${m.top.toFixed(0)} px`);
   await shot('05b-drilled-in.png');
   if (m.crumbs.length < 2) throw new Error(`no drill happened, crumbs ${JSON.stringify(m.crumbs)}`);
+  const cr = await page.evaluate(() => [...document.querySelectorAll('.fcrumbs .crumb')].map((c) => ({ t: c.textContent.trim(), title: c.getAttribute('title'), cut: c.scrollWidth > c.clientWidth + 0.5 })));
+  if (cr[0].cut || cr[0].t !== 'All chains') throw new Error(`first crumb not readable: ${JSON.stringify(cr[0])}`);
+  const notitled = cr.filter((c) => c.title !== c.t); if (notitled.length) throw new Error(`crumbs without title = full label: ${JSON.stringify(notitled)}`);
   line1Gate(m, 'drilled 1920'); if (!(m.top <= 162)) throw new Error(`drilled .fgraph top ${m.top.toFixed(0)} px, gate 162`);
 });
 await step('06 graph top 1280', async () => {
