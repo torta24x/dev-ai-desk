@@ -23,6 +23,7 @@ const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascri
   '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/cards.js': 'text/javascript', '/accounts.js': 'text/javascript', '/usage.js': 'text/javascript', '/usage.css': 'text/css' };
 const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
 Object.assign(ASSETS, { '/chainflow.js': 'text/javascript', '/flowswitch.js': 'text/javascript', '/chainflow.css': 'text/css', '/flowswitch.css': 'text/css' }); // Δ 2026-12-12 (T-0119): new page files
+Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null } = {}) {

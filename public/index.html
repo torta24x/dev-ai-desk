@@ -37,12 +37,16 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 #cards{--dual-height:calc(100vh - 64px)} #cards:empty{display:none}
 @media (max-width:640px){form.new{grid-template-columns:1fr} dl{grid-template-columns:1fr}}
 </style>
+<script id="themeBoot">try{document.documentElement.dataset.theme=localStorage.getItem('desk-theme')==='light'?'light':'dark'}catch{document.documentElement.dataset.theme='dark'}</script>
 <link rel="stylesheet" href="/board.css">
 <link rel="stylesheet" href="/dual.css">
 <link rel="stylesheet" href="/flow.css">
 <link rel="stylesheet" href="/usage.css">
 <link rel="stylesheet" href="/chainflow.css"><!-- Δ 2026-12-12 (T-0119) -->
 <link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/ui-views.css">
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
@@ -52,7 +56,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
   <h1 id="title">Dev Desk</h1>
   <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Desk</button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
   <label>I am <select id="me"></select></label>
-  <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
+  <button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <span class="spacer"></span><span class="count" id="count"></span>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
   <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
@@ -61,7 +65,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 </header>
 <div id="cards"></div>
 <main id="usageMain" hidden data-testid="usage-main"></main>
-<section class="filters" id="filters" aria-label="Filters"></section>
+<section class="filters" id="filters" aria-label="Filters" hidden></section>
 <main id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 <script>
@@ -395,5 +399,6 @@ import { mountFlowSwitch } from '/flowswitch.js';
 const B = globalThis.DeskBoard;
 B.ready.then(() => { const sw = mountFlowSwitch({ document, el: document.getElementById('flowSw'), call: B.call }); document.getElementById('me').addEventListener('change', () => sw.refresh()); });
 </script>
+<script type="module" src="/shell.js"></script>
 </body>
 </html>
