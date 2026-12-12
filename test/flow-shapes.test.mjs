@@ -238,7 +238,7 @@ async function mount() {
   const filters = doc44.createElement('section'); filters.className = 'filters'; const main = doc44.createElement('main'); doc44.body.append(filters, main);
   const api = async (path) => { if (path === '/api/flow' || path.startsWith('/api/flow?')) return FLOW; if (path.startsWith('/api/flow/agents')) return []; if (path.startsWith('/api/flow/tasks')) return [];
     if (path === '/api/flow/usage') return { byModel: {}, bySource: {}, total: 0 }; throw new Error('no ' + path); };
-  const board = { config: () => ({ dual: { focused: 0.8 } }), tickets: () => [], cols: [['inbox', 'Inbox']], viewer: () => 'owner', busy: () => false, parts: [filters, main], render: () => {} };
+  const board = { config: () => ({ dual: { focused: 0.8 } }), tickets: () => [], cols: [['inbox', 'Inbox']], viewer: () => 'owner1', busy: () => false, parts: [filters, main], render: () => {} };
   const cards = wireCards({ document: doc44, root, board, api, storage: null, now: () => Date.parse('2026-12-13T12:00:00Z'), schedule: () => () => {} });
   return { root, cards, done: () => { cards.destroy(); root.remove(); } };
 }
