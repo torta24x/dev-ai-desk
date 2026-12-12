@@ -1,0 +1,30 @@
+# Contributing
+
+Thanks for helping. Dev Desk is a small Node project with no runtime dependencies.
+
+## Setup
+
+- Node 22.13 or newer.
+- `npm test` runs the whole suite (`node --test`). It must be green before you open a pull request.
+- Copy `config.example.json` to `config.json` and `.env.example` to `.env` to run the server (`npm start`).
+
+## Tests
+
+- Test files live in `test/<slug>.test.mjs`.
+- Each file starts with a header line: `// <IDs> [sev:high] Dev Desk: <what>`, then one line per test ID section.
+- Test IDs look like `AREA-T01`. Search the repo for the id before you use a new one.
+- Write the test first, see it fail, then write the code. Check each new assertion by breaking the code once and seeing it fail.
+- Do not put helper `.mjs` files under `test/`: `node --test` runs every `.mjs` file there.
+
+## Style
+
+- Plain ASCII in every file: no long dashes, arrows or other symbols.
+- No private values in tracked files: no personal names, machine names, home paths, LAN addresses, emails or tokens. Use `example.com`, `YOUR_HOST` and `/path/to/dev-desk`.
+- Run `npm run scan` before you push. It must print no hits.
+- Document any new config key in [docs/config.md](docs/config.md) and any new env name in `.env.example`.
+
+## Pull requests
+
+- One change per pull request, with its tests.
+- Say what changed and which tests prove it.
+- Report security problems as described in [SECURITY.md](SECURITY.md), not in a public issue.

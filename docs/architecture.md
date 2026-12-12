@@ -1,0 +1,31 @@
+# Architecture
+
+```
+  browser --> server (src/server.mjs) --> store (SQLite, rules)
+                 |  ^                          ^
+                 |  +-- public listener       |
+                 v      (sign-in required)    |
+            collector --reads--> Claude Code transcripts (~/.claude/projects)
+                 ^
+                 +-- inbox <-- ssh push <-- remote reporter (other machines)
+```
+
+## Store
+
+SQLite through `node:sqlite`. Tickets, their history and the move rules (`transitions` in the config) live here. A move is allowed only when a rule for that from-to pair exists; the rule also holds the label and the prompt sent to the agent.
+
+## Server
+
+Two listeners. The local one trusts the `x-desk-user` header and must stay on loopback (see [SECURITY.md](../SECURITY.md)). The public one is optional, ignores the header and needs sign-in. Both serve the same pages and API.
+
+## Collector
+
+Reads Claude Code transcript files and builds the activity and flow views: which agents ran, on which model, for which ticket. It only reads; it never writes to a transcript folder.
+
+## Remote reporter
+
+Runs on another machine, reads that machine's transcripts with the same parser and pushes a short masked snapshot over ssh into the inbox folder. The server merges inbox snapshots into the same views. See [remote-machines.md](remote-machines.md).
+
+## Pages
+
+Static modules under `public/`: board, ticket panel, activity, flow graph, accounts and usage. Each page calls the JSON API and holds no business rules; the server is the authority.

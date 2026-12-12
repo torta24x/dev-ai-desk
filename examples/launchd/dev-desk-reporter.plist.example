@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.dev-desk-reporter</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/node</string>
+    <string>/path/to/dev-desk/src/mac-reporter.mjs</string>
+    <string>--host</string>
+    <string>YOUR_HOST</string>
+    <string>--inbox</string>
+    <string>/path/to/dev-desk/data/inbox</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/tmp/dev-desk-reporter.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/dev-desk-reporter.log</string>
+</dict>
+</plist>
