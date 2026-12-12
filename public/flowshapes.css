@@ -1,5 +1,8 @@
 /* T-0121: step shapes key under the model legend, and the rewrite disk's word. No new colour. */
 .fshapekey{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:calc(11px + var(--fs-bump));color:var(--muted)}
 .fshapekey > span{display:inline-flex;align-items:center;gap:5px}
-.fshapeicon{fill:none;stroke:currentColor;stroke-width:1.2}
+.fshapeicon{display:inline-block;flex:none;width:22px;height:14px;background:currentColor;clip-path:var(--shape)}
+/* r2: the key wraps under the model legend and adds no width, so Find keeps its room */
+.ftsec.fts-colours{flex-wrap:wrap}
+.fshapekey{flex:1 1 100%;width:0;min-width:100%}
 .fnode .fdisk{text-anchor:middle;font-size:calc(8.5px + var(--fs-bump))}

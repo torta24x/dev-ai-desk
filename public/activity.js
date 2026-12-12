@@ -33,15 +33,10 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const crumbs = h('nav', { className: 'fcrumbs', attrs: { 'aria-label': 'Where you are in the graph' } });
   const legend = h('div', { className: 'flegend', attrs: { 'aria-label': 'Model colours' } });
   // Δ 2026-12-13 (T-0121): the step shapes key, filled once from the catalog (it is static)
-  const SVGNS = 'http://www.w3.org/2000/svg';
   const shapekey = h('div', { className: 'fshapekey', attrs: { 'aria-label': 'Step shapes', title: 'Step shapes' } }, ...legendItems().map((it) => {
-    const svg = doc.createElementNS(SVGNS, 'svg');
-    for (const [k, v] of Object.entries({ width: 22, height: 14, viewBox: '0 0 22 14', 'aria-hidden': 'true' })) svg.setAttribute(k, String(v));
-    svg.dataset.kind = it.kind;
-    const el = doc.createElementNS(SVGNS, it.icon.tag); el.setAttribute('class', 'fshapeicon');
-    for (const [k, v] of Object.entries(it.icon.attrs)) el.setAttribute(k, String(v));
-    svg.append(el);
-    return h('span', {}, svg, it.label);
+    const icon = h('span', { className: 'fshapeicon', attrs: { 'aria-hidden': 'true' }, data: { kind: it.kind } });
+    icon.style.setProperty('--shape', `path("${it.d}")`);
+    return h('span', {}, icon, it.label);
   }));
   // The legend says what the server's colour map says (config.flow.colours); blue is every other model.
   const DEFAULT_LEGEND = CF.DEFAULT_LEGEND; // Δ 2026-12-12 (T-0119): four models

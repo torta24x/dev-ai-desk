@@ -80,7 +80,8 @@ export const COLUMNS = ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (O
 // Δ 2026-12-05 (T-0097, owner: "a final agent that consolidates all of them"): test has its own column, then the final
 // review and Done after the review; a rework sits back in the build column on a new row.
 const LOOP_COL = { rewrite: 2.1, fold: 2.25, plan: 2.25, check: 2.5, context: 2.75, build: 3, rework: 3, test: 3.2, run: 3.4, review: 3.7, final: 3.8, done: 3.9 };
-const LOOP_HEAD = { 2.1: 'REWRITE (OPUS)', 2.25: 'PROMPT LOOP: PLAN (FABLE)', 2.5: 'CHECK (FABLE)', 2.75: 'CONTEXT (OPUS)', 3.2: 'TEST (OPUS, TDD)', 3.4: 'TEST RUN (SONNET)', 3.7: 'REVIEW', 3.8: 'FINAL REVIEW (OPUS)', 3.9: 'DONE' };
+// Δ 2026-12-13 (T-0121 r2): head fits the disk column; model shown by disk colour and title
+const LOOP_HEAD = { 2.1: 'REWRITE', 2.25: 'PROMPT LOOP: PLAN (FABLE)', 2.5: 'CHECK (FABLE)', 2.75: 'CONTEXT (OPUS)', 3.2: 'TEST (OPUS, TDD)', 3.4: 'TEST RUN (SONNET)', 3.7: 'REVIEW', 3.8: 'FINAL REVIEW (OPUS)', 3.9: 'DONE' };
 const MODULE_ROW = new Set(['build', 'test', 'run']); // a module's build, test and run share one row
 const modNum = (m) => Number(String(m).slice(1));
 const CARD = new Set(['plan', 'check', 'context', 'fold']);

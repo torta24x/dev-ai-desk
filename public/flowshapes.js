@@ -39,10 +39,21 @@ export function outline(kind, w, h) {
     case 'build': return { tag: 'rect', attrs: { ...box, rx: 2 } };
     case 'testwrite': return poly([[B, 0], [w, 0], [w, h], [0, h], [0, B]]);
     case 'testrun': return poly([[0, 0], [w - B, 0], [w, B], [w, h], [0, h]]);
-    case 'review': return { tag: 'path', attrs: { d: `M${B} 0 H${w - B} Q${w} 0 ${w} ${B} V${h - B} Q${w} ${h} ${w - B} ${h} H${B} Q0 ${h} 0 ${h - B} V${B} Q0 0 ${B} 0 Z`, ...box } };
+    case 'review': return { tag: 'path', attrs: { d: `M${B} 0 L${w - B} 0 Q${w} 0 ${w} ${B} L${w} ${h - B} Q${w} ${h} ${w - B} ${h} L${B} ${h} Q0 ${h} 0 ${h - B} L0 ${B} Q0 0 ${B} 0 Z`, ...box } };
     case 'final': return poly([[B, 0], [w, 0], [w, h - B], [w - B, h], [0, h], [0, B]]);
     case 'rework': return poly([[0, 0], [w - B, 0], [w, B], [w, h], [B, h], [0, h - B]]);
     default: return { tag: 'rect', attrs: { width: w, height: h, rx: 10 } };
   }
 }
-export const legendItems = () => KINDS.map((kind) => ({ kind, label: SHAPES[kind].label, icon: outline(kind, 22, 14) }));
+// Δ 2026-12-13 (T-0121 r2): one SVG path d per outline, for a CSS clip-path (no svg element in the card)
+const num = (v) => String(Math.round(v * 100) / 100);
+export function pathOf(kind, w, h) {
+  const o = outline(kind, w, h); const a = o.attrs;
+  if (o.tag === 'polygon') return `M${a.points.split(' ').join(' L')} Z`.replace(/,/g, ' ');
+  if (o.tag === 'circle') return `M${num(a.cx - a.r)} ${num(a.cy)} A ${num(a.r)} ${num(a.r)} 0 1 0 ${num(a.cx + a.r)} ${num(a.cy)} A ${num(a.r)} ${num(a.r)} 0 1 0 ${num(a.cx - a.r)} ${num(a.cy)} Z`;
+  if (o.tag === 'path') return a.d;
+  const r = Math.min(a.rx ?? 0, w / 2, h / 2);
+  if (!r) return `M0 0 L${num(w)} 0 L${num(w)} ${num(h)} L0 ${num(h)} Z`;
+  return `M${num(r)} 0 L${num(w - r)} 0 Q${num(w)} 0 ${num(w)} ${num(r)} L${num(w)} ${num(h - r)} Q${num(w)} ${num(h)} ${num(w - r)} ${num(h)} L${num(r)} ${num(h)} Q0 ${num(h)} 0 ${num(h - r)} L0 ${num(r)} Q0 0 ${num(r)} 0 Z`;
+}
+export const legendItems = () => KINDS.map((kind) => ({ kind, label: SHAPES[kind].label, icon: outline(kind, 22, 14), d: pathOf(kind, 22, 14) }));
