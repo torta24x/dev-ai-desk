@@ -252,6 +252,6 @@ test('ACS-T11 no result or meta on disk holds a token or a full email', async ()
   assert.doesNotMatch(JSON.stringify(ALL), /tok-|ref-/);
   for (const dir of dirs) {
     const slots = join(dir, 'slots'); let names = []; try { names = readdirSync(slots).filter((f) => f.endsWith('.meta')); } catch {}
-    for (const f of names) { const m = readFileSync(join(slots, f), 'utf8'); for (const em of m.match(/[\w.-]*@example\.com/g) ?? []) assert.match(em, /^.\*\*\*@/, f); }
+    for (const f of names) { const m = readFileSync(join(slots, f), 'utf8'); for (const em of m.match(/[\w.*-]*@example\.com/g) ?? []) assert.match(em, /^.\*\*\*@/, f); }
   }
 });
