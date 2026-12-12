@@ -11,12 +11,14 @@ import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute } from './flowapi.mjs';
 import { collect } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
 const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascript', '/panel.js': 'text/javascript', '/board.css': 'text/css',
   '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/cards.js': 'text/javascript' };
 const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
+Object.assign(ASSETS, { '/chainflow.js': 'text/javascript', '/flowswitch.js': 'text/javascript', '/chainflow.css': 'text/css', '/flowswitch.css': 'text/css' }); // Δ 2026-12-12 (T-0119): new page files
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, activityRepos = null, flow = null } = {}) {
@@ -108,6 +110,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));
       if (req.method === 'GET' && path === '/api/similar')
         return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined));
+      if (path === '/api/chainflow') return send(res, 200, chainFlowRoute({ method: req.method, path, who, owners: store.config.owners, body: req.method === 'POST' ? await readBody(req) : null, chainFlow: flow?.chainFlow ?? null })); // Δ 2026-12-12 (T-0119): flow switch
       if (req.method === 'POST' && path === '/api/tickets')
         return send(res, 201, store.createTicket(await readBody(req), who));
 
@@ -144,7 +147,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
 // What the Flow card needs of a ticket: its labels, and whether it waits on the owner.
 const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, name: t.name, ownerWords: t.ownerWords, status: t.status, blocker: Boolean(t.fields?.blocker),
   promptLoop: Array.isArray(t.fields?.promptLoop) ? t.fields.promptLoop : null, // Δ 2026-12-04 (Dev Desk prompt loop): verdicts for the graph
-  createdAt: t.createdAt ?? null, chainSkips: Array.isArray(t.fields?.chainSkips) ? t.fields.chainSkips : null }); // Δ 2026-12-05 (T-0094): every chain step drawn
+  createdAt: t.createdAt ?? null, chainSkips: Array.isArray(t.fields?.chainSkips) ? t.fields.chainSkips : null, chainFlow: t.fields?.chainFlow ?? null }); // Δ 2026-12-05 (T-0094): every chain step drawn; Δ 2026-12-12 (T-0119): ticket flow word
 
 // Started directly: `node src/server.mjs`. Config and data sit beside the code, outside git.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -175,9 +178,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const claudeProjectsDir = config.flow?.projectsDir ?? activityDir;
   // Other machines push <machine>.json here (src/mac-reporter.mjs); their agents join the list with a machine label.
   const inboxDir = config.flow?.inboxDir ?? join(H ?? join(ROOT, 'data'), 'inbox'); mkdirSync(inboxDir, { recursive: true, mode: 0o700 });
+  const chainFlow = openDeskChainFlow({ config, home, dataDir: H ?? join(ROOT, 'data'), inboxDir }); // Δ 2026-12-12 (T-0119): chain flow state
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: () => collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }) }).status;
-  const flow = { db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus };
+    run: async () => { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }); chainFlow.current(); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
+  const flow = { db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow }; // Δ 2026-12-12 (T-0119)
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   if (config.public) {
     const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
