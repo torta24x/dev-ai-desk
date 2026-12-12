@@ -4,6 +4,7 @@
 import * as F from './flow.js';
 import { miniActivity, drawMiniActivity } from './dual.js';
 import * as CF from './chainflow.js'; // Δ 2026-12-12 (T-0119): four-model legend
+import { legendItems } from './flowshapes.js'; // Δ 2026-12-13 (T-0121): step shapes key
 
 const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); };
 const CLICK_MS = 240; // a second click within this is a double click: zoom, not a panel
@@ -31,6 +32,17 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const upd = h('span', { className: 'fupd' });
   const crumbs = h('nav', { className: 'fcrumbs', attrs: { 'aria-label': 'Where you are in the graph' } });
   const legend = h('div', { className: 'flegend', attrs: { 'aria-label': 'Model colours' } });
+  // Δ 2026-12-13 (T-0121): the step shapes key, filled once from the catalog (it is static)
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const shapekey = h('div', { className: 'fshapekey', attrs: { 'aria-label': 'Step shapes', title: 'Step shapes' } }, ...legendItems().map((it) => {
+    const svg = doc.createElementNS(SVGNS, 'svg');
+    for (const [k, v] of Object.entries({ width: 22, height: 14, viewBox: '0 0 22 14', 'aria-hidden': 'true' })) svg.setAttribute(k, String(v));
+    svg.dataset.kind = it.kind;
+    const el = doc.createElementNS(SVGNS, it.icon.tag); el.setAttribute('class', 'fshapeicon');
+    for (const [k, v] of Object.entries(it.icon.attrs)) el.setAttribute(k, String(v));
+    svg.append(el);
+    return h('span', {}, svg, it.label);
+  }));
   // The legend says what the server's colour map says (config.flow.colours); blue is every other model.
   const DEFAULT_LEGEND = CF.DEFAULT_LEGEND; // Δ 2026-12-12 (T-0119): four models
   const drawLegend = () => legend.replaceChildren(...(S.flow.legend ?? DEFAULT_LEGEND).map((l) => h('span', {}, dot(l.colour),
@@ -98,7 +110,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('div', { className: 'ftline' },
       sec('show', 'Show', showChips, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))),
       sec('find', 'Find', searchBox, searchN),
-      sec('colours', 'Colours', legend),
+      sec('colours', 'Colours', legend, shapekey),
       sec('time', 'Window', windowSel, upd)),
     h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip), sec('graph', 'Graph', crumbs)));
   const rootEl = h('div', { className: 'act' }, toolbar, err, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
