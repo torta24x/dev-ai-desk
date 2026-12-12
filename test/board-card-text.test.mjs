@@ -64,14 +64,21 @@ test('FLW-T53 a blocked card has a Blocked chip whose title says why', async (t)
   assert.match(chip.title, /^Blocked:/); assert.equal(walk(card, (n) => cls(n, 'cblock')).length, 0);
 });
 
-test('FLW-T53 the summary is cut to 90 characters with "...", left out when it equals the title, and kept when the ticket has no title', async (t) => {
+test('FLW-T53 the summary is cut to 90 characters with "...", left out when it equals the title, kept when it only starts with it', async (t) => {
   const store = openStore(':memory:', CONFIG);
   const long = mk(store, { name: 'Long one', ownerWords: 'word '.repeat(40).trim() });
   const same = mk(store, { name: 'Same words', ownerWords: 'Same words' });
-  const noName = store.createTicket({ ownerWords: 'Simpler form', repo: 'AC_ERP' }, 'owner');
+  const prefix = mk(store, { name: 'Fix', ownerWords: 'Fix the login 500 on the first try' });
   const p = await runPage(t, store);
   const sum = (key) => walk(cardOf(p, key), (n) => cls(n, 'csum'))[0];
   assert.equal(sum(long.key)?.textContent.length, 90); assert.ok(sum(long.key)?.textContent.endsWith('...'));
   assert.equal(sum(same.key), undefined, 'summary equal to the title is left out');
-  assert.equal(sum(noName.key)?.textContent, 'Simpler form');
+  assert.equal(sum(prefix.key)?.textContent, 'Fix the login 500 on the first try', 'summary that only starts with the title is kept');
+});
+
+test('FLW-T53 cardView keeps the summary when the ticket has no title at all (the store names a prompt-only ticket after its words, so this is checked on cardView itself)', () => {
+  const ctx = { console }; vm.createContext(ctx); vm.runInContext(readFileSync(join(PUBLIC, 'panel.js'), 'utf8'), ctx);
+  const t = { key: 'T-0009', name: null, status: 'inbox', ownerWords: 'Simpler form', fields: {}, createdAt: new Date().toISOString() };
+  assert.equal(ctx.DeskPanel.cardView(t).summary, 'Simpler form');
+  assert.equal(ctx.DeskPanel.cardView({ ...t, name: '' }).summary, 'Simpler form');
 });
