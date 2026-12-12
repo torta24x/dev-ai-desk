@@ -56,7 +56,7 @@ export function ticketFlow({ fieldFlow = null, agents = [], createdAt = null, fl
   return flowAt(now);
 }
 
-export function openChainFlow({ file, logFile, outboxFile = null, inboxDir = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 180000 }) {
+export function openChainFlow({ file, logFile, outboxFile = null, inboxDir = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 90000 }) {
   const pin = isFlow(pinned) ? pinned : null;
   const bef = isFlow(before) ? before : 'advanced';
   let entries = null;
@@ -120,7 +120,8 @@ export function openChainFlow({ file, logFile, outboxFile = null, inboxDir = nul
       const j = JSON.parse(readFileSync(p, 'utf8'));
       const at = statSync(p).mtimeMs;
       const flow = isFlow(j?.chainFlow) ? j.chainFlow : null;
-      return { flow, at, synced: flow !== null && flow === fw && now() - at <= staleMs };
+      const stale = now() - at > staleMs; // Δ 2026-12-13 (T-0122 R3): one clock with the System tab
+      return { flow, at, synced: flow !== null && flow === fw && !stale, stale };
     } catch { return none; }
   };
   const log = () => [...load()];

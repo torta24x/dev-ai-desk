@@ -17,7 +17,7 @@ export function mountFlowSwitch({ document, el, call, schedule = (fn, ms) => { c
     const m = v.models?.[v.flow];
     label.title = m ? `plan ${m.plan}, then ${m.planLater}; check ${m.check}; context ${m.context}; build ${m.build}; test ${m.test}; run ${m.run}; review ${m.review}; final ${m.final}; rework ${m.rework}` : '';
     el.title = v.pinned ? 'Set in config' : '';
-    status.textContent = v.mac?.synced ? 'Mac synced' : v.mac?.flow == null ? 'Mac not reporting' : 'Mac waiting';
+    status.textContent = v.mac?.synced ? 'Mac synced' : (v.mac?.flow == null || v.mac?.stale) ? 'Mac not reporting' : 'Mac waiting';
   };
   const refresh = async () => {
     try { draw(await call('GET', '/api/chainflow')); el.hidden = false; } catch { el.hidden = true; }

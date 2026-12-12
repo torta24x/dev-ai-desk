@@ -57,8 +57,8 @@ for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/board', { hea
 
 // ---- the steps ----
 const browser = await chromium.launch();
-let passed = 0; let headerBottom = null, systemTop = null;
-async function step(name, fn) { try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); } }
+let passed = 0, total = 0; let headerBottom = null, systemTop = null;
+async function step(name, fn) { total++; try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); } }
 async function open(user) {
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   const p = await ctx.newPage(); await p.goto(BASE + '/', { waitUntil: 'load' });
@@ -110,6 +110,14 @@ await step('03 system processes', async () => {
   for (const c of cells) if (/\/home\/|\/Users\/| --/.test(c)) throw new Error(`process cell leaks "${c.slice(0, 60)}"`);
   await q.locator('details.sysproc').scrollIntoViewIfNeeded(); await shot(page, '03-system-processes.png');
 });
+await step('03b header waiting: fresh Mac, other word', async () => {
+  // Δ 2026-12-13 (T-0122 R3): "Mac waiting" means only a fresh Mac whose word differs from the desk word.
+  writeMac();
+  await page.click('#flowSw [data-flow="advanced"]'); await page.waitForSelector('#flowSw [data-flow="advanced"][aria-pressed="true"]');
+  eq((await page.textContent('#flowSw [data-flow-mac]')).trim(), 'Mac waiting', 'fresh Mac says medium, desk advanced');
+  await page.click('#flowSw [data-flow="medium"]'); await page.waitForSelector('#flowSw [data-flow="medium"][aria-pressed="true"]');
+  eq((await page.textContent('#flowSw [data-flow-mac]')).trim(), 'Mac synced', 'back to equal words');
+});
 await step('04 mac stale', async () => {
   const old = new Date(Date.now() - 10 * 60_000); utimesSync(MACFILE, old, old);
   await page.waitForFunction(() => document.body.textContent.includes('Mac not reporting (last'), null, { timeout: 8000 });
@@ -129,7 +137,7 @@ await step('06 flow chip advanced', async () => {
   await page.waitForSelector('#flowSw [data-flow="advanced"][aria-pressed="true"]');
   eq((await page.textContent('#flowSw .fswchip')).trim(), 'Flow: Advanced', 'chip text');
   eq(rd(FLOWFILE), 'advanced', 'QServer file');
-  eq((await page.textContent('#flowSw [data-flow-mac]')).trim(), 'Mac waiting', 'mac word (Mac sent medium, flow now advanced, file stale: not synced, flow word present)');
+  eq((await page.textContent('#flowSw [data-flow-mac]')).trim(), 'Mac not reporting', 'mac word (file stale since step 04: the header agrees with the System tab)');
   await shot(page, '06-flow-chip-advanced.png');
   await page.click('#flowSw [data-flow="medium"]'); await page.waitForSelector('#flowSw [data-flow="medium"][aria-pressed="true"]');
   eq(rd(FLOWFILE), 'medium', 'back to medium');
@@ -144,5 +152,5 @@ await step('07 flow chip non-owner', async () => {
 await browser.close();
 console.log(`header bottom ${headerBottom?.toFixed?.(1)} px, first System panel top ${systemTop?.toFixed?.(1)} px`);
 console.log(`TRY URL http://${HOST === '0.0.0.0' ? '<lan address>' : HOST}:${PORT}/  port ${PORT}  shots in ${SHOTS}`);
-console.log(`steps passed: ${passed} of 7`);
-process.exit(passed < 7 ? 1 : 0);
+console.log(`steps passed: ${passed} of ${total}`);
+process.exit(passed < total ? 1 : 0);

@@ -24,6 +24,7 @@ export function openDeskChainFlow({ config = {}, home, dataDir, inboxDir }) {
     logFile: join(dataDir, 'chain-flow-log.jsonl'),
     outboxFile: join(inboxDir, 'chain-flow'),
     inboxDir,
+    staleMs: Number(config.system?.staleMs) > 0 ? Number(config.system.staleMs) : 90000, // Δ 2026-12-13 (T-0122 R3): same clock as /api/system
     pinned: isFlow(config.chainFlow) ? config.chainFlow : null,
     before: config.flow?.chainFlowBefore ?? 'advanced' });
 }
