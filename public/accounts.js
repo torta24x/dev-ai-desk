@@ -69,7 +69,7 @@ export async function accountsPage(h, note, keep = {}) {
             } catch (e) { s.err = e; draw(); } } })));
       } catch (e) { s.err = e; draw(); }
     } });
-    const parts = [el('h3', { textContent: 'Claude accounts on this machine' }), top];
+    const parts = [top];
     if (warn) { const w = box('accWarn', 'warn', warn); parts.push(w); }
     if (s.note) parts.push(el('div', { id: 'accNote', className: 'ok', textContent: s.note }));
     parts.push(rows);
@@ -88,6 +88,12 @@ export async function accountsPage(h, note, keep = {}) {
     }
     parts.push(el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
     $('dlgBody').replaceChildren(...parts);
+    // Top of the screen, not the middle: the working area starts at once. Put back when the dialog closes.
+    const dlg = $('dlg');
+    if (dlg?.style?.setProperty && !dlg.dataset?.accTop) {
+      dlg.style.setProperty('margin-top', '8px'); if (dlg.dataset) dlg.dataset.accTop = '1';
+      dlg.addEventListener?.('close', () => { dlg.style.removeProperty('margin-top'); delete dlg.dataset.accTop; });
+    }
   };
   const resultTable = () => {
     const t = el('table', { id: 'accRestartResult' });
