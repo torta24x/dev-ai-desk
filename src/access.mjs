@@ -31,8 +31,9 @@ export function openAccess({ teamDomain, aud, emails, fetchJson, now = Date.now,
           if (k.alg !== undefined && k.alg !== 'RS256') continue;
           try { next.set(k.kid, createPublicKey({ key: k, format: 'jwk' })); } catch { /* unusable key */ }
         }
-        if (next.size) { keys = next; fetchedAt = now(); }
-      } catch { /* a failed fetch keeps whatever is still fresh */ }
+        if (!next.size) return false;
+        keys = next; fetchedAt = now(); return true;
+      } catch { return false; /* a failed fetch keeps whatever is still fresh */ }
     })().finally(() => { inflight = null; });
     return inflight;
   };
@@ -46,8 +47,7 @@ export function openAccess({ teamDomain, aud, emails, fetchJson, now = Date.now,
       if (!head || !pay || typeof head.kid !== 'string' || head.kid.length < 1 || head.kid.length > 128) return { ok: false, reason: 'bad_format' };
       if (head.alg !== 'RS256') return { ok: false, reason: 'bad_alg' };
       if (!fresh() || !keys.has(head.kid)) {
-        if (inflight || gapOpen()) await refetch();
-        else if (!fresh()) return { ok: false, reason: 'certs_down' };
+        if (inflight || gapOpen()) { if (!(await refetch()) && !(fresh() && keys.has(head.kid))) return { ok: false, reason: 'certs_down' }; }
         if (!fresh()) return { ok: false, reason: 'certs_down' };
       }
       const key = keys.get(head.kid);
