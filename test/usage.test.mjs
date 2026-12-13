@@ -11,6 +11,10 @@ const env = { ...process.env, DOCKER_HOST };
 let up = false;
 const psql = (sql) => execFileSync('docker', ['exec', '-i', NAME, 'psql', '-U', 'postgres', '-X', '-q', '-tA', '-v', 'ON_ERROR_STOP=1'], { input: sql, env }).toString();
 
+// Δ 2026-12-13 (T-0122 r4, T-0124, B22): one fixed instant for fixture rows AND the statement; USAGE_TEST_NOW overrides it.
+// Default is 19:00 UTC = 00:30 IST next day, the hour the real clock used to break the 7 bars.
+const NOW_ISO = new Date(process.env.USAGE_TEST_NOW || '2026-12-13T19:00:00Z').toISOString();
+const NOW_MS = Date.parse(NOW_ISO);
 const FIXTURE = `
 create table platform_settings (org_id text, key text, value jsonb);
 create table users (id text, org_id text, email text);
@@ -22,14 +26,14 @@ insert into platform_settings values ('org-a','org_access','{"endsAt":"2026-12-1
 insert into org_units values ('c-a','org-a','company','TTO A'), ('c-b','org-b','company','TTO B');
 -- org-a: owner u1 (email), a copied person u2 (no email)
 insert into users values ('u1','org-a','one@x.test'), ('u2','org-a',null), ('u3','org-b','three@x.test'), ('ux','org-x','x@x.test');
-insert into login_history values ('l1','org-a','u1',true, now() - interval '1 hour','Mozilla/5.0 Chrome/131'), ('l2','org-a','u1',true, now() - interval '2 days','Mozilla/5.0 Chrome/131'), ('l3','org-a','u1',false, now(),'Mozilla/5.0 Chrome/131'), ('l4','org-b','u3',true, now() - interval '3 hours',null), ('l5','org-x','ux',true, now(),'x'),
- ('l6','org-a','u1',true, now(),'Mozilla/5.0 HeadlessChrome/131'), ('l7','org-a','u1',true, now(),'curl/8.7.1'), ('l8','org-a','u1',false, now(),'Playwright/1.49'), ('l9','org-b','u3',false, now() - interval '1 hour','Mozilla/5.0 Safari');
+insert into login_history values ('l1','org-a','u1',true, '${NOW_ISO}'::timestamptz - interval '1 hour','Mozilla/5.0 Chrome/131'), ('l2','org-a','u1',true, '${NOW_ISO}'::timestamptz - interval '2 days','Mozilla/5.0 Chrome/131'), ('l3','org-a','u1',false, '${NOW_ISO}'::timestamptz,'Mozilla/5.0 Chrome/131'), ('l4','org-b','u3',true, '${NOW_ISO}'::timestamptz - interval '3 hours',null), ('l5','org-x','ux',true, '${NOW_ISO}'::timestamptz,'x'),
+ ('l6','org-a','u1',true, '${NOW_ISO}'::timestamptz,'Mozilla/5.0 HeadlessChrome/131'), ('l7','org-a','u1',true, '${NOW_ISO}'::timestamptz,'curl/8.7.1'), ('l8','org-a','u1',false, '${NOW_ISO}'::timestamptz,'Playwright/1.49'), ('l9','org-b','u3',false, '${NOW_ISO}'::timestamptz - interval '1 hour','Mozilla/5.0 Safari');
 insert into audit_log values
- ('a1','org-a','u1','create', now() - interval '1 hour'), ('a2','org-a','u1','update', now() - interval '30 minutes'), ('a3','org-a','u1','commit', now() - interval '20 minutes'),
- ('a4','org-a','u2','create', now() - interval '40 days'), ('a5','org-a','system','create', now()), ('a6','org-b','u3','update', now() - interval '2 hours');
+ ('a1','org-a','u1','create', '${NOW_ISO}'::timestamptz - interval '1 hour'), ('a2','org-a','u1','update', '${NOW_ISO}'::timestamptz - interval '30 minutes'), ('a3','org-a','u1','commit', '${NOW_ISO}'::timestamptz - interval '20 minutes'),
+ ('a4','org-a','u2','create', '${NOW_ISO}'::timestamptz - interval '40 days'), ('a5','org-a','system','create', '${NOW_ISO}'::timestamptz), ('a6','org-b','u3','update', '${NOW_ISO}'::timestamptz - interval '2 hours');
 insert into request_log values
- ('r1','org-a', now() - interval '10 minutes','GET','record','user','u1'), ('r2','org-a', now(),'GET','list','user','u1'), ('r3','org-a', now(),'POST','record','user','u1'),
- ('r4','org-a', now(),'GET','record','user','u2'), ('r5','org-b', now(),'GET','record','user','u3'), ('r6','org-b', now(),'GET','record','user','u3');
+ ('r1','org-a', '${NOW_ISO}'::timestamptz - interval '10 minutes','GET','record','user','u1'), ('r2','org-a', '${NOW_ISO}'::timestamptz,'GET','list','user','u1'), ('r3','org-a', '${NOW_ISO}'::timestamptz,'POST','record','user','u1'),
+ ('r4','org-a', '${NOW_ISO}'::timestamptz,'GET','record','user','u2'), ('r5','org-b', '${NOW_ISO}'::timestamptz,'GET','record','user','u3'), ('r6','org-b', '${NOW_ISO}'::timestamptz,'GET','record','user','u3');
 `;
 
 before(() => {
@@ -41,7 +45,7 @@ before(() => {
 });
 after(() => { try { execFileSync('docker', ['rm', '-f', NAME], { env, stdio: 'ignore' }); } catch {} });
 
-const read = () => parseUsage(psql(usageScript()));
+const read = () => parseUsage(psql(usageScript({ now: NOW_ISO })));
 const org = (id) => read().find((o) => o.orgId === id);
 
 test('§1 orgs: every org with an org_access setting, nothing else', (t) => {
@@ -56,7 +60,7 @@ test('§2 sign-ins: successful only, count and last time', (t) => {
   if (!up) return t.skip('docker not available');
   const a = org('org-a');
   assert.equal(a.signIns, 2, 'the failed sign-in is not counted');
-  assert.ok(a.lastSignIn && Date.parse(a.lastSignIn) > Date.now() - 2 * 3600e3);
+  assert.ok(a.lastSignIn && Date.parse(a.lastSignIn) > NOW_MS - 2 * 3600e3);
   assert.equal(org('org-b').signIns, 1);
 });
 
@@ -65,7 +69,7 @@ test('§2b our own test sign-ins (headless browser, Playwright, curl) are intern
   const a = org('org-a');
   assert.equal(a.signIns, 2, 'HeadlessChrome and curl sign-ins are not use');
   assert.equal(a.internal, 2);
-  assert.ok(Date.parse(a.lastSignIn) < Date.now() - 30 * 60e3, 'last sign-in is the last REAL one');
+  assert.ok(Date.parse(a.lastSignIn) < NOW_MS - 30 * 60e3, 'last sign-in is the last REAL one');
 });
 
 test('§2c failed sign-ins per org, internal ones left out', (t) => {
@@ -101,7 +105,7 @@ test('§6 clicks are not tracked; people counts only emailed users', (t) => {
 test('§7 last activity and the 7-day bars', (t) => {
   if (!up) return t.skip('docker not available');
   const a = org('org-a');
-  assert.ok(Date.parse(a.lastActivity) > Date.now() - 15 * 60e3, 'the newest of sign-in, action, view');
+  assert.ok(Date.parse(a.lastActivity) > NOW_MS - 15 * 60e3, 'the newest of sign-in, action, view');
   assert.equal(a.daily.length, 7);
   const sum = (k) => a.daily.reduce((s, d) => s + d[k], 0);
   assert.equal(sum('signIns'), 2);
