@@ -1,6 +1,8 @@
 // Dev Desk shell (T-0120): theme switch, tab keys, "/" to search or filter, counts in tab labels, filter sheet.
-// An ES module with no imports; the pure helpers are exported for the unit test. It never sets onclick:
+// An ES module with two imports (panes.js, tables.js); the pure helpers are exported for the unit test. It never sets onclick:
 // index.html and accounts.js own those handlers, so every listener here is an addEventListener.
+import { mountPanes } from './panes.js';
+import { mountTables } from './tables.js';
 const KEY = 'desk-theme';
 
 export function readTheme(storage) {
@@ -28,27 +30,52 @@ const defaultObserve = (el, cb) => {
 };
 
 export function mountShell({ document, storage, root = document.documentElement, board = globalThis.DeskBoard?.card,
-  filters = globalThis.DeskFilters, overlay = globalThis.DeskOverlay, observe = defaultObserve }) {
+  filters = globalThis.DeskFilters, overlay = globalThis.DeskOverlay, observe = defaultObserve, panes = mountPanes, tables = mountTables }) {
   const off = []; // undo functions
   const listen = (target, type, fn) => { target?.addEventListener(type, fn); off.push(() => target.removeEventListener(type, fn)); };
   const $ = (id) => document.getElementById(id);
   const bareLabel = (el) => (el ? String(el.textContent).replace(/\s*\d+$/, '').trim() : '');
 
-  // 1. theme
+  // 1. theme: a sun / moon pair
   let theme = readTheme(storage);
   root.dataset.theme = theme;
-  const old = $('themeBtn'); old?.remove();
-  const themeBtn = document.createElement('button');
-  themeBtn.setAttribute('id', 'themeBtn'); themeBtn.setAttribute('type', 'button');
-  themeBtn.title = 'Light / dark'; themeBtn.setAttribute('title', 'Light / dark');
-  themeBtn.textContent = 'Theme';
-  themeBtn.setAttribute('aria-pressed', String(theme === 'light'));
+  $('themeSw')?.remove(); $('themeBtn')?.remove();
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const icon = (shapes) => {
+    const svg = document.createElementNS(SVGNS, 'svg');
+    for (const [k, v] of Object.entries({ width: '16', height: '16', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.75', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+    for (const [tag, attrs] of shapes) {
+      const el = document.createElementNS(SVGNS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      svg.append(el);
+    }
+    return svg;
+  };
+  const rays = ['M12 2v2', 'M12 20v2', 'm4.93 4.93 1.41 1.41', 'm17.66 17.66 1.41 1.41', 'M2 12h2', 'M20 12h2', 'm6.34 17.66-1.41 1.41', 'm19.07 4.93-1.41 1.41'];
+  const sunSvg = icon([['circle', { cx: '12', cy: '12', r: '4' }], ...rays.map((d) => ['path', { d }])]);
+  const moonSvg = icon([['path', { d: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z' }]]);
+  const themeSw = document.createElement('span');
+  themeSw.setAttribute('id', 'themeSw'); themeSw.setAttribute('role', 'group'); themeSw.setAttribute('aria-label', 'Theme');
+  const mkBtn = (id, label, svg) => {
+    const b = document.createElement('button');
+    b.setAttribute('id', id); b.setAttribute('type', 'button'); b.setAttribute('aria-label', label); b.setAttribute('title', label);
+    b.append(svg); return b;
+  };
+  const dayBtn = mkBtn('themeDay', 'Day', sunSvg);
+  const nightBtn = mkBtn('themeNight', 'Night', moonSvg);
+  themeSw.append(dayBtn, nightBtn);
+  const syncTheme = () => { dayBtn.setAttribute('aria-pressed', String(theme === 'light')); nightBtn.setAttribute('aria-pressed', String(theme === 'dark')); };
+  syncTheme();
   const outBtn = $('outBtn');
-  if (outBtn?.parentNode) outBtn.parentNode.insertBefore(themeBtn, outBtn);
-  listen(themeBtn, 'click', () => {
-    theme = theme === 'light' ? 'dark' : 'light';
-    root.dataset.theme = theme; themeBtn.setAttribute('aria-pressed', String(theme === 'light')); writeTheme(storage, theme);
-  });
+  if (outBtn?.parentNode) outBtn.parentNode.insertBefore(themeSw, outBtn);
+  const setTheme = (t) => {
+    if (t === theme) return;
+    theme = t; root.dataset.theme = t; syncTheme(); writeTheme(storage, t);
+  };
+  listen(dayBtn, 'click', () => setTheme('light'));
+  listen(nightBtn, 'click', () => setTheme('dark'));
+  const ph = panes ? panes({ document, storage }) : null;
+  const th = tables ? tables({ document, storage }) : null;
 
   // 2. tabs: roving tabindex and arrow keys
   const tabButtons = () => {
@@ -76,7 +103,7 @@ export function mountShell({ document, storage, root = document.documentElement,
     if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey || isTyping(ev.target) || board?.busy?.()) return;
     const cards = $('cards'); if (!cards) return;
     let focused = null;
-    for (const c of cards.children) if (!c.classList.contains('narrow')) { focused = c; break; }
+    for (const c of cards.children) if (c.classList.contains('dcard') && !c.classList.contains('narrow')) { focused = c; break; }
     const which = focused?.dataset?.card;
     if (which === 'activity') { const s = document.querySelectorAll('.fsearch')[0]; if (!s) return; ev.preventDefault?.(); s.focus(); }
     else if (which === 'board') { ev.preventDefault?.(); openFilters(); filtersEl()?.querySelectorAll('.fchip')[0]?.focus(); }
@@ -137,7 +164,8 @@ export function mountShell({ document, storage, root = document.documentElement,
   const destroy = () => {
     for (const u of off.splice(0)) u();
     watcher?.disconnect?.();
-    themeBtn.remove();
+    ph?.destroy?.(); th?.destroy?.();
+    $('themeSw')?.remove();
   };
   return { refresh, destroy };
 }
