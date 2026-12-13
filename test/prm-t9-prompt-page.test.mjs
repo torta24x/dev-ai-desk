@@ -32,7 +32,7 @@ const msg = (n, role, state, text, who = role === 'agent' ? 'manager' : 'owner')
 // answers: { list, thread, post, postFollow, fail: { 'POST /api/prompts': Error } }
 function mount(answers = {}) {
   const document = makeDocument(); const root = document.createElement('main'); document.body.append(root);
-  const tab = document.createElement('button'); tab.hidden = true; document.body.append(tab);
+  const tab = document.createElement('button'); tab.hidden = answers.tabHidden ?? true; document.body.append(tab);
   const count = document.createElement('span'); document.body.append(count);
   const calls = []; const timers = []; const opened = [];
   const state = { list: answers.list ?? LIST(), thread: answers.thread ?? { ...THREAD, messages: [msg(1, 'owner', 'queued', 'hello there')] }, post: answers.post ?? { ...THREAD, lastAt: 'x', count: 1, waiting: true }, fail: answers.fail ?? {} };
@@ -58,9 +58,22 @@ function mount(answers = {}) {
 
 test('PRM-T9 §1 the tab stays hidden when the first GET is refused or says off', async () => {
   for (const list of [err('prompt_off', 404), err('owner_only', 403), new Error('network'), LIST({ on: false })]) {
-    const w = mount({ list }); await settle();
+    const w = mount({ list, tabHidden: false }); await settle(); // the tab starts shown, so prompt.js itself must hide it
     assert.equal(w.tab.hidden, true, String(list.message ?? list.on)); assert.deepEqual(w.calls.map((c) => c.slice(0, 2)), [['GET', '/api/prompts']], 'one GET on mount');
   }
+});
+
+test('PRM-T9 §1 the tab is hidden from the moment of mount, before the first answer comes', async () => {
+  const document = makeDocument(); const root = document.createElement('main'); document.body.append(root);
+  const tab = document.createElement('button'); tab.hidden = false; document.body.append(tab); const count = document.createElement('span');
+  page().mountPrompt({ document, root, tab, count, api: () => new Promise(() => {}), schedule: () => () => {}, openTicket() {} });
+  assert.equal(tab.hidden, true, 'hidden while the GET is pending');
+});
+
+test('PRM-T9 §1 a tab that was shown is hidden again when a later answer says prompts are off', async () => {
+  const w = mount(); await settle(); assert.equal(w.tab.hidden, false);
+  w.state.list = LIST({ on: false }); await w.m.refresh(); await settle();
+  assert.equal(w.tab.hidden, true);
 });
 
 test('PRM-T9 §1 on with 2 waiting threads: the tab shows and the count reads 2; on with none waiting: shown, count empty', async () => {
