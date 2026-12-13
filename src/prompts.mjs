@@ -109,9 +109,12 @@ export function openPrompts({ file, config, store, exec, now = Date.now }) {
       return { status: 201, body: { thread: id, ...msg } };
     }
     if (fresh) {
-      const ticket = store.createTicket({ ownerWords: text, receivedVia: 'desk page' }, who);
+      // The thread goes in first (its own commit), then the ticket: the store is a second connection to this file, so one transaction cannot span both.
       const tid = nextId();
-      db.prepare('INSERT INTO prompt_threads (id, target, ticket, title, created_at, by) VALUES (?,?,?,?,?,?)').run(tid, b.target, ticket.key, titleOf(text), iso(), who);
+      db.prepare('INSERT INTO prompt_threads (id, target, ticket, title, created_at, by) VALUES (?,?,?,?,?,?)').run(tid, b.target, null, titleOf(text), iso(), who);
+      let ticket;
+      try { ticket = store.createTicket({ ownerWords: text, receivedVia: 'desk page' }, who); } catch (e) { db.prepare('DELETE FROM prompt_threads WHERE id=?').run(tid); throw e; }
+      db.prepare('UPDATE prompt_threads SET ticket=? WHERE id=?').run(ticket.key, tid);
       addMsg(tid, who, 'owner', text, 'queued'); recent(who).push(now()); audit(who, 'sent', { thread: tid, target: b.target, chars });
       return { status: 201, body: { ...summary(threadRow(tid)), messages: messages(tid) } };
     }
@@ -132,8 +135,14 @@ export function openPrompts({ file, config, store, exec, now = Date.now }) {
       }
       const first = db.prepare("SELECT thread FROM prompt_messages WHERE state='queued' ORDER BY at, rowid LIMIT 1").get();
       if (!first) return;
-      const t = threadRow(first.thread); const pane = t && targets[t.target]; if (!pane || !ID.test(t.id)) return;
+      const t = threadRow(first.thread); const pane = t && targets[t.target];
+      if (t && !pane) { // the target left the config: fail it so it cannot block the threads behind it
+        db.prepare("UPDATE prompt_messages SET state='failed' WHERE thread=? AND state='queued'").run(t.id);
+        audit(null, 'failed', { thread: t.id, target: t.target, reason: 'target_gone' }); busy = false; return deliver();
+      }
+      if (!pane || !ID.test(t.id)) return;
       if ((await paneState(exec, pane, pc.inputLine)) !== 'idle') return;
+      // second capture right before typing, on purpose (draft race, check-r1 #1)
       if ((await paneState(exec, pane, pc.inputLine)) !== 'idle') return;
       await typeLine(exec, pane, `Desk prompt ${t.id}: run "desk prompt ${t.id}", answer with "desk reply ${t.id}"`);
       db.prepare("UPDATE prompt_messages SET state='delivered' WHERE thread=? AND state='queued'").run(t.id);

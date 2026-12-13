@@ -395,7 +395,8 @@ const deskApi = async (method, path, body) => {
 const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: deskApi });
 const system = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi });
 const prompt = mountPrompt({ document, root: document.getElementById('promptMain'), tab: document.getElementById('promptTab'), count: document.getElementById('promptN'), api: deskApi, openTicket: (k) => B.open(k) });
-B.ready.then(() => { const { dual } = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }); mountTabs({ document, storage, dual, usage, system, prompt }); });
+B.ready.then(async () => { await prompt.recheck(); const { dual } = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }); mountTabs({ document, storage, dual, usage, system, prompt }); });
+document.getElementById('me').addEventListener('change', () => prompt.recheck()); // Δ T-0128 rework r1
 </script>
 <script type="module">
 // Δ 2026-12-12 (T-0119): the chain flow switch (Medium / Advanced) in the header, owner only

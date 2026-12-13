@@ -145,6 +145,15 @@ await step('07 public with prompts off: no Prompts tab', async () => {
   await shot(p, '07-public-prompts-off.png'); await c.close();
 });
 
+await step('08 local listener: /api/people slow (800 ms), owner picked, the Prompts tab shows (T-0128 rework r1)', async () => {
+  const c = await ctx(); const p = await c.newPage();
+  await p.route('**/api/people', async (route) => { await new Promise((r) => setTimeout(r, 800)); await route.continue(); });
+  await p.goto(LOCAL + '/', { waitUntil: 'load' }); await p.waitForSelector('#me option', { state: 'attached', timeout: 8000 });
+  await p.selectOption('#me', 'owner1');
+  await p.waitForFunction(() => document.getElementById('promptTab')?.hidden === false, null, { timeout: 5000 });
+  eq(await p.isVisible('#promptTab'), true, 'tab visible for the owner'); await shot(p, '08-local-owner-tab.png'); await c.close();
+});
+
 await browser.close(); stop();
 console.log(`steps ${passed} of ${total}`); console.log(`shots in ${SHOTS}`);
 process.exit(passed === total ? 0 : 1);

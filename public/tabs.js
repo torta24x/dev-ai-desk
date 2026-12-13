@@ -5,7 +5,7 @@ export function mountTabs({ document, storage, dual, usage, system, prompt, Obse
   const TAB = { board: 'deskTab', activity: 'flowTab', system: 'sysTab', usage: 'usageTab', prompt: 'promptTab' };
   let cur = null;
   const mark = (view) => { for (const [v, id] of Object.entries(TAB)) { const b = $(id); if (!b) continue; const on = v === view; b.setAttribute('aria-selected', String(on)); b.setAttribute('aria-pressed', String(on)); } };
-  const save = (v) => { try { storage?.setItem('desk-tab', v === 'usage' || v === 'system' ? v : 'desk'); } catch { /* storage may be blocked */ } };
+  const save = (v) => { try { storage?.setItem('desk-tab', v === 'usage' || v === 'system' || v === 'prompt' ? v : 'desk'); } catch { /* storage may be blocked */ } };
   async function show(view) {
     const leaving = cur; cur = view;
     if (leaving === 'system' && view !== 'system') system.hide();
@@ -20,7 +20,7 @@ export function mountTabs({ document, storage, dual, usage, system, prompt, Obse
   }
   for (const [v, id] of Object.entries(TAB)) { const b = $(id); if (b) b.onclick = () => show(v); }
   let stored = null; try { stored = storage?.getItem('desk-tab') ?? null; } catch { /* ignore */ }
-  if (stored === 'usage' || stored === 'system') show(stored);
+  if (stored === 'usage' || stored === 'system' || (stored === 'prompt' && prompt && $('promptTab') && !$('promptTab').hidden)) show(stored); // prompt only once its tab is shown
   else { cur = dual.focused(); mark(cur); }
   if (Observer) {
     const obs = new Observer(() => { if (cur === 'system' || cur === 'usage' || cur === 'prompt') return; const f = dual.focused(); if (f !== cur) { cur = f; mark(f); } });

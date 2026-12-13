@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { openStore } from '../src/store.mjs';
 import { promptDesk, loadPrompts, PROMPT_DEFAULTS, USERS } from './fixtures/prompt-desk.mjs';
 import { fakeExec, SCREENS } from './fixtures/fake-pane.mjs';
@@ -193,4 +194,27 @@ test('PRM-T7 §7 no console call gets the text, the title or the body of a promp
   c.adv(2 * 3_600_000); await d.prompts.deliver();
   await me('POST', '/api/prompts', { target: 'manager', text: 'x'.repeat(9000) });
   const text = lines.join('\n'); for (const w of ['secret-delta', 'secret-epsilon', 'secret-zeta', 'secret-eta']) assert.ok(!text.includes(w), `console holds no ${w}`);
+});
+
+// Δ T-0128 rework r1 (finding 2): a thread whose target left the config must not block the queue.
+test('PRM-T7 §4 a queued thread whose target is gone from config is failed (target_gone) and the next thread still gets its nudge', async (t) => {
+  const d = await promptDesk(t, { prompt: { targets: { manager: PANE, helper: PANE2 } } }); const me = await d.as('owner'); await post(me, 'old', 'helper'); await post(me, 'new', 'manager');
+  delete d.config.prompt.targets.helper;
+  await d.prompts.deliver();
+  assert.deepEqual(await states(me, 'P-0001'), ['failed']); assert.deepEqual(await states(me, 'P-0002'), ['delivered']);
+  const row = d.audit().find((a) => a.action === 'failed' && a.thread === 'P-0001'); assert.ok(row); assert.equal(row.reason, 'target_gone');
+});
+
+// Δ T-0128 rework r1 (finding 3): a failed thread insert leaves no ticket behind.
+test('PRM-T7 §1 when the thread insert fails no ticket is filed', async (t) => {
+  const d = await promptDesk(t); const me = await d.as('owner'); const before = d.store.list().length;
+  const db = new DatabaseSync(d.file); db.exec("CREATE TRIGGER no_threads BEFORE INSERT ON prompt_threads BEGIN SELECT RAISE(ABORT, 'boom'); END"); db.close();
+  const r = await post(me, 'hello'); assert.ok(r.status >= 400, `refused, got ${r.status}`);
+  assert.equal(d.store.list().length, before, 'no orphan ticket');
+});
+
+test('PRM-T7 §1 when filing the ticket fails no thread is left behind', async (t) => {
+  const d = await promptDesk(t); const me = await d.as('owner'); d.store.createTicket = () => { throw new Error('boom'); };
+  const r = await post(me, 'hello'); assert.ok(r.status >= 400, `refused, got ${r.status}`);
+  assert.deepEqual((await me('GET', '/api/prompts')).json.threads, [], 'no thread');
 });

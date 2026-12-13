@@ -110,11 +110,13 @@ export function mountPrompt({ document, root, tab, count, api, schedule = (fn, m
     } catch { /* a failed poll keeps the last view */ }
     draw();
   }
+  // Δ T-0128 rework r1: on the local listener the first GET runs before the person is picked; the page asks again after the people load and on each change.
+  async function recheck() { try { return await load(); } catch { tab.hidden = true; return false; } }
   tab.hidden = true;
   const ready = load().catch(() => { tab.hidden = true; });
   return {
     show() { shown = true; draw(); arm(FIRST_POLL_MS); return refresh(); },
     hide() { shown = false; if (cancel) cancel(); cancel = null; curMs = null; },
-    refresh, ready,
+    refresh, ready, recheck,
   };
 }

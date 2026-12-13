@@ -56,11 +56,37 @@ function mount(answers = {}) {
   return { document, root, tab, count, calls, timers, opened, state, m, $, live, gets, type, send, msgs };
 }
 
+// Δ T-0128 rework r1: finding 9. "No retry" was a test-writer choice, not an owner ask; a refused GET still hides the tab, but recheck() asks again (see below).
 test('PRM-T9 §1 the tab stays hidden when the first GET is refused or says off', async () => {
   for (const list of [err('prompt_off', 404), err('owner_only', 403), new Error('network'), LIST({ on: false })]) {
     const w = mount({ list, tabHidden: false }); await settle(); // the tab starts shown, so prompt.js itself must hide it
     assert.equal(w.tab.hidden, true, String(list.message ?? list.on)); assert.deepEqual(w.calls.map((c) => c.slice(0, 2)), [['GET', '/api/prompts']], 'one GET on mount');
   }
+});
+
+test('PRM-T9 §1 refused, then shown: recheck() asks again once the people are loaded and the tab shows', async () => {
+  const w = mount({ list: err('unknown_user', 403) }); await settle(); assert.equal(w.tab.hidden, true);
+  w.state.list = LIST({ threads: [{ ...THREAD, lastAt: 'x', count: 1, waiting: true }] });
+  assert.equal(typeof w.m.recheck, 'function', 'recheck exported'); await w.m.recheck();
+  assert.equal(w.tab.hidden, false); assert.equal(w.count.textContent, '1'); assert.equal(w.gets().length, 2, 'a second GET');
+});
+
+test('PRM-T9 §1 a person change: recheck() shows the tab for an owner and hides it again for anyone else', async () => {
+  const w = mount(); await settle(); assert.equal(w.tab.hidden, false);
+  w.state.list = err('owner_only', 403); await w.m.recheck(); assert.equal(w.tab.hidden, true, 'hidden for a non-owner');
+  w.state.list = LIST(); await w.m.recheck(); assert.equal(w.tab.hidden, false, 'shown again for an owner');
+});
+
+test('PRM-T9 §7 index.html runs prompt.recheck() after B.ready and on every #me change', () => {
+  const html = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
+  assert.match(html, /B\.ready\.then\([^\n]*prompt\.recheck\(\)/, 'after B.ready');
+  assert.match(html, /getElementById\('me'\)\.addEventListener\('change',[^\n]*prompt\.recheck\(\)/, 'on #me change');
+});
+
+test('PRM-T9 §7 tabs.js: a stored "prompt" view is saved and restored once the tab is shown; hidden tab: falls back to the board', async () => {
+  const w = world(); await settle(); await w.t.show('prompt'); assert.equal(w.store.get('desk-tab'), 'prompt', 'saved as prompt');
+  const shown = world({ stored: 'prompt', tabHidden: false }); await settle(); assert.equal(shown.t.current(), 'prompt', 'restored');
+  const hid = world({ stored: 'prompt', tabHidden: true }); await settle(); assert.equal(hid.t.current(), 'board', 'tab hidden: not restored');
 });
 
 test('PRM-T9 §1 the tab is hidden from the moment of mount, before the first answer comes', async () => {
@@ -208,11 +234,11 @@ test('PRM-T9 §7 the desk serves /prompt.js to a signed-in person', async (t) =>
   assert.equal(r.status, 200); assert.match(r.headers['content-type'], /javascript/); assert.match(r.text, /mountPrompt/);
 });
 
-function world({ withPrompt = true } = {}) {
+function world({ withPrompt = true, stored = null, tabHidden = false } = {}) {
   const document = makeDocument(); const make = (tag, id, extra = {}) => { const n = document.createElement(tag); n.setAttribute('id', id); Object.assign(n, extra); document.body.append(n); return n; };
   const els = {}; for (const id of ['deskTab', 'flowTab', 'sysTab', 'usageTab', 'promptTab']) els[id] = make('button', id);
   els.cards = make('div', 'cards'); els.usageMain = make('main', 'usageMain', { hidden: true }); els.systemMain = make('main', 'systemMain', { hidden: true }); els.promptMain = make('main', 'promptMain', { hidden: true });
-  const store = new Map(); const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+  const store = new Map(); if (stored) store.set('desk-tab', stored); els.promptTab.hidden = tabHidden; const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
   const log = []; let foc = 'board';
   const dual = { focus: async (v) => { log.push(['focus', v]); foc = v; }, focused: () => foc };
   const usage = { show: () => log.push(['usage.show']), hide: () => log.push(['usage.hide']) }; const system = { show: () => log.push(['system.show']), hide: () => log.push(['system.hide']) };
@@ -220,7 +246,7 @@ function world({ withPrompt = true } = {}) {
   assert.ok(T, 'public/tabs.js exists');
   const t = T.mountTabs({ document, storage, dual, usage, system, ...(withPrompt ? { prompt } : {}), Observer: undefined });
   const selected = () => ['deskTab', 'flowTab', 'sysTab', 'usageTab', 'promptTab'].filter((id) => els[id].getAttribute('aria-selected') === 'true');
-  return { els, log, t, selected };
+  return { els, log, t, selected, store };
 }
 
 test('PRM-T9 §7 tabs.js: show("prompt") shows #promptMain, hides the cards and the other panes, starts the prompt view once and selects only Prompts', async () => {
