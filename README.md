@@ -27,3 +27,11 @@ Shows CPU, RAM, load and the ten busiest command names for this machine and for 
 - D4: on a Mac the used RAM is total minus free, inactive, speculative and purgeable pages from `vm_stat`.
 - Update the Mac copy (run on the Mac, inside its dev-desk folder): `scripts/mac-reporter-update.sh <ssh-host> <remote-dev-desk-dir> [launchd-label]`.
 - The Mac needs five files: `src/mac-reporter.mjs src/collector.mjs src/flow-chain.mjs src/chain-flow.mjs src/system.mjs` (`chain-flow.mjs` is imported by collector and flow-chain).
+
+## Prompts from the page (T-0128)
+- `access.enabled` (default false): the public listener then needs a valid Cloudflare Access JWT on every request; `access.teamDomain`, `access.aud` and `access.emails` (email to desk user) must be set or startup fails.
+- Header is believed only from the local tunnel; the JWT's user must be the person who signs in with the passcode.
+- `prompt.publicOn` (default false) shows the Prompts tab on the public listener; it needs `access.enabled`. The local listener always has it.
+- `prompt.targets` maps a name to a tmux target; the pane gets one fixed line with the thread id, never the owner's text.
+- `prompt.maxChars`, `maxReplyChars`, `perMinute`, `deliverMs`, `queueMinutes`, `pollMs`, `inputLine` tune limits and delivery.
+- The manager reads text with `desk prompts`, `desk prompt P-n`, `desk reply P-n <text>`.
