@@ -223,7 +223,7 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
 
   for (const p of PANES) if (p.id in saved) apply(p.id, saved[p.id]);
   ensure();
-  const obs = observe(body, ensure);
+  const obs = typeof observe === "function" ? observe(body, ensure) : null;
 
   const destroy = () => {
     alive = false; drag = null;
