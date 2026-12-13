@@ -1,0 +1,139 @@
+// The header's tab strip (T-0112): Board, Activity, CI. Board and Activity select and focus the existing dual card
+// (dual.js), so the narrow card, [ and ] and the saved focus keep working and move the active tab with them; CI hides
+// the two cards and shows the CI view (ci.js) full width. The address hash names the view: #board, #activity, #ci,
+// #ci/<runId>, #ci/<runId>/<jobKey>. The CI tab stays hidden until GET /api/ci/runs answers 200 (404 = off on this board).
+
+// Copies of src/ci-schema.mjs ID_RE and KEY_RE (the page cannot import src/); DCI-T15 pins that both agree.
+export const ID_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
+export const KEY_RE = /^[A-Za-z0-9._-]{1,120}$/;
+
+const TABS = ['board', 'activity', 'ci'];
+
+// '#ci/<id>/<key>' -> { tab: 'ci', id, job }. An id or key that fails its rule means the runs list, never a request.
+export function parseHash(hash) {
+  const parts = String(hash ?? '').replace(/^#/, '').split('/');
+  const tab = TABS.includes(parts[0]) ? parts[0] : null;
+  if (tab !== 'ci') return { tab };
+  const [, id, job, ...rest] = parts;
+  if (!id || rest.length || !ID_RE.test(id) || (job !== undefined && !KEY_RE.test(job))) return { tab };
+  return job === undefined ? { tab, id } : { tab, id, job };
+}
+
+export function hashFor({ tab, id, job } = {}) {
+  if (tab !== 'ci') return tab ? `#${tab}` : '';
+  if (!id || !ID_RE.test(id)) return '#ci';
+  return job && KEY_RE.test(job) ? `#ci/${id}/${job}` : `#ci/${id}`;
+}
+
+// nav: the <nav role="tablist"> holding three <button role="tab" data-tab>; cardsRoot: #cards; ciRoot: #ciMain.
+// dual: mountDual's handle (focused(), focus(id)); ci: createCi's handle; api: only used when ci has no available().
+// window: where 'hashchange' fires (the browser's window by default). storage: unused, the saved focus lives in dual.js.
+// document and storage are accepted from callers and not used here.
+export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, location = null, api = null, window: win = globalThis.window ?? null }) {
+  const buttons = new Map(TABS.map((t) => [t, nav.querySelector(`[data-tab="${t}"]`)]));
+  const ciBtn = buttons.get('ci');
+  if (ciBtn) ciBtn.hidden = true;
+  let active = null; let ciOn = false; let pending = null; let rendered = false;
+
+  function paint() {
+    for (const [t, b] of buttons) {
+      if (!b) continue;
+      const on = t === active;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.setAttribute('tabindex', on ? '0' : '-1');
+      b.classList.toggle('on', on);
+    }
+  }
+  const setHash = (h) => {
+    if (!location || (location.hash ?? '') === h) return;
+    location.hash = h;
+  };
+
+  function showCards() { if (cardsRoot) cardsRoot.hidden = false; if (ciRoot) ciRoot.hidden = true; ci?.hide?.(); }
+  function showCi(route) {
+    if (cardsRoot) cardsRoot.hidden = true;
+    if (ciRoot) ciRoot.hidden = false;
+    if (ci && !rendered) { ci.render(ciRoot); rendered = true; }
+    ci?.show(route);
+  }
+
+  // Select a tab; route = { id?, job? } for CI. Board and Activity also focus that card.
+  async function select(tab, route = {}, { hash = true } = {}) {
+    if (!TABS.includes(tab)) return false;
+    if (tab === 'ci') {
+      if (!ciOn) { pending = route; return false; }
+      active = 'ci'; paint(); showCi(route);
+      if (hash) setHash(hashFor({ tab: 'ci', ...route }));
+      return true;
+    }
+    active = tab; paint(); showCards();
+    if (hash) setHash(`#${tab}`);
+    if (dual && dual.focused?.() !== tab) await dual.focus(tab);
+    return true;
+  }
+
+  // dual.js calls this after every focus change (click on the narrow card, [ and ], saved focus on load). At the T-0112
+  // rebase over T-0043 r2 this hook is replaced by a listener on dual.js's dual:front event (fired from paint()).
+  // While CI is shown the cards are hidden (and cards.js keeps [ and ] off them), so the tab stays on CI.
+  function onFocus(id) {
+    if (id !== 'board' && id !== 'activity') return;
+    if (active === 'ci') return;
+    active = id; paint();
+  }
+
+  // The address bar decides: a hash naming a tab selects it; no hash leaves the dual card's own focus.
+  function sync() {
+    const r = parseHash(location?.hash);
+    if (r.tab === 'ci') return select('ci', { id: r.id, job: r.job }, { hash: false });
+    if (r.tab) return select(r.tab, {}, { hash: false });
+    if (active === 'ci') return select(dual?.focused?.() ?? 'board', {}, { hash: false });
+    return Promise.resolve(false);
+  }
+
+  const tabOf = (ev) => { const b = ev.target?.closest?.('[data-tab]'); return b && nav.contains(b) && !b.hidden ? b : null; };
+  const onClick = (ev) => { const b = tabOf(ev); if (!b) return; ev.preventDefault?.(); select(b.dataset.tab); };
+  const visible = () => TABS.filter((t) => buttons.get(t) && !buttons.get(t).hidden);
+  const onKey = (ev) => {
+    const b = tabOf(ev); if (!b) return;
+    const list = visible(); const i = list.indexOf(b.dataset.tab);
+    let to = null;
+    if (ev.key === 'ArrowRight') to = list[(i + 1) % list.length];
+    else if (ev.key === 'ArrowLeft') to = list[(i - 1 + list.length) % list.length];
+    else if (ev.key === 'Home') to = list[0];
+    else if (ev.key === 'End') to = list[list.length - 1];
+    else if (ev.key === 'Enter' || ev.key === ' ') to = b.dataset.tab;
+    if (!to) return;
+    ev.preventDefault?.();
+    buttons.get(to).focus?.();
+    select(to);
+  };
+  nav.addEventListener('click', onClick);
+  nav.addEventListener('keydown', onKey);
+  const onHash = () => { sync(); };
+  win?.addEventListener?.('hashchange', onHash);
+
+  active = dual?.focused?.() ?? 'board';
+  paint();
+  const first = parseHash(location?.hash);
+  if (first.tab === 'board' || first.tab === 'activity') select(first.tab, {}, { hash: false });
+  if (first.tab === 'ci') pending = { id: first.id, job: first.job };
+
+  // Probe once: 200 shows the CI tab (and opens it when the address asked for it); 404 or any failure keeps it hidden.
+  const probe = ci?.available ? ci.available() : api ? Promise.resolve(api('/api/ci/runs')).then((r) => r?.status === 200) : false;
+  const ready = Promise.resolve(probe).catch(() => false).then(async (ok) => {
+    ciOn = ok === true;
+    if (ciBtn) ciBtn.hidden = !ciOn;
+    if (ciOn && pending) { const r = pending; pending = null; await select('ci', r, { hash: false }); }
+    else if (!ciOn && first.tab === 'ci') { pending = null; await select(dual?.focused?.() ?? 'board', {}, { hash: false }); }
+    return ciOn;
+  });
+
+  return {
+    select: (tab, route) => select(tab, route),
+    onFocus,
+    current: () => active,
+    sync,
+    ready,
+    destroy() { nav.removeEventListener('click', onClick); nav.removeEventListener('keydown', onKey); win?.removeEventListener?.('hashchange', onHash); },
+  };
+}

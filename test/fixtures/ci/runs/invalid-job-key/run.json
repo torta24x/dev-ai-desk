@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "invalid-job-key",
+  "source": "qserver",
+  "kind": "gate",
+  "name": "x",
+  "repo": "AC_ERP",
+  "cwd": "/tmp/x",
+  "branch": "b",
+  "sha": null,
+  "command": "true",
+  "starter": {
+    "via": "shell",
+    "user": "ciuser",
+    "session": null,
+    "agent": null,
+    "ticket": null
+  },
+  "host": "qserver",
+  "pid": 1,
+  "pidStart": 1,
+  "state": "passed",
+  "startedAt": "2026-12-08T07:00:00.000Z",
+  "endedAt": "2026-12-08T07:00:01.000Z",
+  "exit": 0,
+  "note": null,
+  "jobs": [
+    {
+      "key": "a/b",
+      "name": "x",
+      "group": "run",
+      "shard": null,
+      "state": "passed",
+      "startedAt": null,
+      "endedAt": null,
+      "seconds": 1,
+      "approx": false,
+      "log": "log.txt",
+      "steps": []
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+  sha     : 8af75d218d68e391388b3f4b3360f03355f0c128
+  where   : /tmp/preflight-abc123
+  node    : v22.23.2 (engines: >=22)
+  mode    : full
+
+  → install              PASS  14.2s
+  → lint                 PASS  401.3s
+  → typecheck            PASS  188.0s
+  → vitest               FAIL  1210.9s
+  → image                SKIP (no docker)  0.0s
+
+══════════════════════════════════════════════════════════════════════════════
+  PREFLIGHT REPORT
+══════════════════════════════════════════════════════════════════════════════
+  install               PASS
+  vitest                FAIL  * ADVISORY
+
+PREFLIGHT: FAIL

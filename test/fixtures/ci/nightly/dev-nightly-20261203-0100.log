@@ -1,0 +1,14 @@
+== 1. fetch GitHub dev (01:00:02)
+dev = 9c2cd362bdac54b1b2c59e0dcb2f9911ccc252a0  Merge pull request #16 from example-org/feature/wbs-activity-rows-2026-12-03
+== 2. Windmill mirror ~/code/my-ops/worktrees/dev-live -> 9c2cd362bdac54b1b2c59e0dcb2f9911ccc252a0 (01:00:04)
+9c2cd362b Merge pull request #16 from example-org/feature/wbs-activity-rows-2026-10-16
+== 3. test (CI replay) (01:00:04)
+ci-replay 20261203-010004 · dev@9c2cd362bdac · .github/workflows/ci.yml · event push
+RESULT: RED
+replay exit 1
+== 4. AWS dev box (deploys itself on green GitHub CI, 01:00-05:00) (01:00:04)
+serving: 9c2cd362bdac54b1b2c59e0dcb2f9911ccc252a0
+AG_CHANNEL=dev
+AG_DEPLOY_WINDOW=01:00-05:00
+no hold
+== done (01:00:05)

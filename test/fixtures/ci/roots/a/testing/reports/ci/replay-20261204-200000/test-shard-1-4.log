@@ -1,0 +1,4 @@
+
+══ job test shard 1/4 · ports 138xx · 120 min ══
+── run   runner disk guard (sweep stale temp, fail under DISK_GUARD_MIN_FREE_GB)
+::warning::disk guard: RUNNER_TEMP '/tmp/ag-ci-replay-3YXiGV' is not a runner _work/_temp; not swept

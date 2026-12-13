@@ -88,5 +88,24 @@
     "focused": 0.9,
     "refreshMs": 30000,
     "animateMs": 400
+  },
+  "ci": {
+    "enabled": false,
+    "publicLogs": false,
+    "runsDir": "~/code/my-ops/ci-runs",
+    "replayRoots": [
+      "~/code/AC_ERP/testing/reports/ci",
+      "~/code/my-ops/worktrees/*/testing/reports/ci"
+    ],
+    "replayHome": "~/.cache/ag-ci-replay",
+    "nightlyDir": "~/code/my-ops/dev-nightly/logs",
+    "days": 14,
+    "limit": 200,
+    "loadLimit": 18,
+    "listMs": 10000,
+    "runMs": 5000,
+    "tailMs": 2000,
+    "tailBytes": 262144,
+    "downloadMaxBytes": 209715200
   }
 }

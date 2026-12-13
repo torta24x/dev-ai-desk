@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "gate-20261208-120000-50020",
+  "source": "qserver",
+  "repo": "AC_ERP",
+  "cwd": "/home/ciuser/code/my-ops/worktrees/x",
+  "branch": "feature/t-0112-x",
+  "sha": "8af75d218d68e391388b3f4b3360f03355f0c128",
+  "host": "qserver",
+  "note": null,
+  "kind": "gate",
+  "name": "secrets planted",
+  "command": "bash planted.sh",
+  "starter": {
+    "via": "shell",
+    "user": "ciuser",
+    "session": null,
+    "agent": null,
+    "ticket": null
+  },
+  "pid": 50020,
+  "pidStart": 700000020,
+  "state": "passed",
+  "startedAt": "2026-12-08T06:30:00.000Z",
+  "endedAt": "2026-12-08T06:30:02.000Z",
+  "exit": 0,
+  "jobs": [
+    {
+      "key": "run",
+      "name": "secrets planted",
+      "group": "run",
+      "shard": null,
+      "state": "passed",
+      "startedAt": "2026-12-08T06:30:00.000Z",
+      "endedAt": "2026-12-08T06:30:02.000Z",
+      "seconds": 2,
+      "approx": false,
+      "log": "log.txt",
+      "steps": [
+        {
+          "index": 0,
+          "name": "setup",
+          "state": "passed",
+          "seconds": 1,
+          "exit": 0,
+          "why": null,
+          "logFrom": 0,
+          "logTo": 741
+        },
+        {
+          "index": 1,
+          "name": "use",
+          "state": "passed",
+          "seconds": 1,
+          "exit": 0,
+          "why": null,
+          "logFrom": 741,
+          "logTo": 842
+        }
+      ]
+    }
+  ]
+}

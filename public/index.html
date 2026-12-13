@@ -41,6 +41,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <link rel="stylesheet" href="/dual.css">
 <link rel="stylesheet" href="/flow.css">
 <link rel="stylesheet" href="/usage.css">
+<link rel="stylesheet" href="/ci.css">
 <link rel="stylesheet" href="/chainflow.css"><!-- Δ 2026-12-12 (T-0119) -->
 <link rel="stylesheet" href="/flowshapes.css"><!-- Δ 2026-12-13 (T-0121) -->
 <link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
@@ -52,6 +53,11 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <header>
   <h1 id="title">Dev Desk</h1>
   <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Desk</button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
+  <nav id="tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-tab="board" aria-selected="true">Board</button>
+    <button type="button" role="tab" data-tab="activity" aria-selected="false" tabindex="-1">Activity</button>
+    <button type="button" role="tab" data-tab="ci" aria-selected="false" tabindex="-1" hidden>CI</button>
+  </nav>
   <label>I am <select id="me"></select></label>
   <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
   <span class="spacer"></span><span class="count" id="count"></span>
@@ -62,6 +68,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 </header>
 <div id="cards"></div>
 <main id="usageMain" hidden data-testid="usage-main"></main>
+<main id="ciMain" hidden></main>
 <section class="filters" id="filters" aria-label="Filters"></section>
 <main id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
@@ -367,11 +374,31 @@ globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch post
 <script type="module">
 // Two cards in one window: Board and Activity (T-0034), the Activity card being the live Flow view (T-0007).
 import { wireCards } from '/cards.js';
+// T-0112: the header's tab strip (Board, Activity, CI) and the CI view; the CI tab shows only when /api/ci/runs answers 200.
+import { wireTabs } from '/tabs.js';
+import { createCi } from '/ci.js';
 import { wireAccounts } from '/accounts.js';
 const B = globalThis.DeskBoard;
 wireAccounts(B.acc);
 let storage = null; try { storage = localStorage; } catch {}
-B.ready.then(() => wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }));
+const meSel = () => document.getElementById('me');
+// The CI view's GET: status, etag and body; sends if-none-match when it knows an etag (304 = unchanged).
+const ciGet = async (path, { etag = null } = {}) => {
+  const headers = { 'x-desk-user': meSel().value }; if (etag) headers['if-none-match'] = etag;
+  const res = await fetch(path, { headers });
+  if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
+  let body = null; if (res.status !== 304) { try { body = await res.json(); } catch {} }
+  return { status: res.status, etag: res.headers.get('etag'), body };
+};
+// A download link cannot carry the header: on the local listener it names the person in ?user=; the public one uses its cookie.
+const ci = createCi({ document, api: ciGet, storage, location, user: () => (meSel().disabled ? null : meSel().value || null) });
+let tabs = null;
+B.ready.then(() => {
+  const cards = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage,
+    onFocus: (id) => tabs?.onFocus(id), hidden: () => tabs?.current() === 'ci' });
+  tabs = wireTabs({ document, nav: document.getElementById('tabs'), cardsRoot: document.getElementById('cards'), ciRoot: document.getElementById('ciMain'),
+    dual: cards.dual, ci, location, storage, window });
+});
 // Δ 2026-12-10 (T-0117): the Trial usage tab, on the right of the slim tab bar; Desk on the left brings the cards back.
 import { mountUsage } from '/usage.js';
 const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: async (method, path) => {
@@ -380,7 +407,10 @@ const usage = mountUsage({ document, root: document.getElementById('usageMain'),
   const out = await res.json(); if (!res.ok) throw new Error(out.message || out.error); return out; } });
 const tab = (which) => {
   const onUsage = which === 'usage';
-  document.getElementById('cards').hidden = onUsage; document.getElementById('usageMain').hidden = !onUsage;
+  // Δ 2026-12-13 (go-live merge T-0112 + T-0117): the usage page hides the Board/Activity/CI strip and views; Desk brings back whichever of them was open
+  const onCi = tabs?.current() === 'ci';
+  document.getElementById('cards').hidden = onUsage || onCi; document.getElementById('ciMain').hidden = onUsage || !onCi;
+  document.getElementById('tabs').hidden = onUsage; document.getElementById('usageMain').hidden = !onUsage;
   for (const [id, on] of [['deskTab', !onUsage], ['usageTab', onUsage]]) { const b = document.getElementById(id); b.setAttribute('aria-selected', String(on)); b.setAttribute('aria-pressed', String(on)); }
   if (onUsage) usage.show(); else usage.hide();
   try { storage?.setItem('desk-tab', which); } catch {}

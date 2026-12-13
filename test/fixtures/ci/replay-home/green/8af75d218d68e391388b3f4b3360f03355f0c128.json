@@ -1,0 +1,64 @@
+{
+  "sha": "8af75d218d68e391388b3f4b3360f03355f0c128",
+  "branch": "dev",
+  "stamp": "20261206-101500",
+  "endedAt": "2026-12-06T09:06:21.000Z",
+  "jobs": [
+    {
+      "job": "checks",
+      "result": "green"
+    },
+    {
+      "job": "test shard 1/4",
+      "result": "green"
+    },
+    {
+      "job": "test shard 2/4",
+      "result": "green"
+    },
+    {
+      "job": "test shard 3/4",
+      "result": "green"
+    },
+    {
+      "job": "test shard 4/4",
+      "result": "green"
+    },
+    {
+      "job": "test",
+      "result": "green"
+    },
+    {
+      "job": "image",
+      "result": "green"
+    },
+    {
+      "job": "e2e shard 1/4",
+      "result": "green"
+    },
+    {
+      "job": "e2e shard 2/4",
+      "result": "green"
+    },
+    {
+      "job": "e2e shard 3/4",
+      "result": "green"
+    },
+    {
+      "job": "e2e shard 4/4",
+      "result": "green"
+    },
+    {
+      "job": "e2e",
+      "result": "green"
+    },
+    {
+      "job": "e2e-cad-dispatch",
+      "result": "green"
+    },
+    {
+      "job": "nuke-proof",
+      "result": "skipped"
+    }
+  ]
+}
