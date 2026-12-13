@@ -202,3 +202,14 @@ test('DSK-T05 .urefresh pushed right, owned by ui.css only', () => {
   assert.ok(!/\.urefresh\b/.test(views), 'ui-views.css mentions .urefresh');
   assert.ok(!/\.uevery\b/.test(views), 'ui-views.css mentions .uevery');
 });
+
+test('DSK-T06 hover changes background for primary, secondary and quiet buttons', () => {
+  const rs = rules(load('ui.css'));
+  const hov = (sel) => rs.filter((r) => selectors(r).some((s) => normSel(s) === sel) && decls(r.body).some((d) => (d.prop === 'background' || d.prop === 'background-color') && d.value !== 'var(--brand)' && d.value !== 'transparent'));
+  assert.ok(hov('button.go:hover').length, 'button.go:hover changes background off var(--brand)');
+  assert.ok(hov('#newBtn:hover').length || hov('button.go:hover').length, '#newBtn hover covered');
+  assert.ok(hov('button:hover').length, 'secondary button:hover background');
+  assert.ok(hov('button.link:hover').length, 'quiet button.link:hover background');
+  const t = rs.find((r) => selectors(r).some((s) => normSel(s) === 'button') && decls(r.body).some((d) => d.prop === 'transition'));
+  assert.ok(t && /background-color var\(--t-base\)/.test(decls(t.body).find((d) => d.prop === 'transition').value), 'button transitions background');
+});

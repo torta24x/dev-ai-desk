@@ -53,8 +53,8 @@ button:hover{background:var(--surface-raised);border-color:var(--border-strong)}
 button:active{background:var(--sel-tint)}
 button:disabled{opacity:.5;cursor:not-allowed}
 button.go,.urefresh{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
-button.go:hover,.urefresh:hover{background:var(--brand);border-color:var(--brand);filter:brightness(1.08)}
-button.go:active,.urefresh:active{background:var(--brand);filter:brightness(.94)}
+button.go:hover,.urefresh:hover{background:color-mix(in srgb,var(--brand) 82%,var(--text));border-color:color-mix(in srgb,var(--brand) 82%,var(--text))}
+button.go:active,.urefresh:active{background:color-mix(in srgb,var(--brand) 70%,var(--text));border-color:color-mix(in srgb,var(--brand) 70%,var(--text))}
 button.link,.x,#filtBtn,#outBtn,#themeBtn{background:transparent;border-color:transparent;color:var(--text-muted)}
 button.link{color:var(--brand)}
 button.link:hover,.x:hover,#filtBtn:hover,#outBtn:hover,#themeBtn:hover{background:var(--hover-tint);border-color:transparent;color:var(--text)}
