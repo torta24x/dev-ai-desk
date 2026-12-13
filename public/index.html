@@ -333,7 +333,7 @@ function sessionsView(a) {
       el('td', { textContent: Object.keys(s.tokens).map((m) => m.replace(/^claude-/, '')).join(', ') }), el('td', { textContent: String(1 + s.subagents) }), el('td', { textContent: when(s.lastAt) }), el('td', { textContent: fmt(s.total) }))));
   return [el('div', { className: 'path', textContent: `Agents running: ${a.summary.agentsRunning} | Sessions: ${a.summary.sessions} | Tokens: ${fmt(a.summary.total)} fresh, ${fmt(a.summary.cacheRead)} cache reads` }),
     bars('TOKENS BY REPO', a.summary.byRepo), bars('TOKENS BY MODEL', a.summary.byModel),
-    el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), el('div', { style: 'overflow-x:auto;margin-top:6px' }, table))];
+    el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), recent.length === 0 ? el('div', { className: 'empty', textContent: 'No sessions yet' }) : el('div', { style: 'overflow-x:auto;margin-top:6px' }, table))];
 }
 async function activityPage() {
   activityOpen = true;

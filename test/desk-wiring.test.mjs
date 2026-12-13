@@ -56,3 +56,12 @@ test('DSK-T07 index.html: link order, theme boot script, first-script guard, hea
   assert.ok(/:root\{[^}]*--fs-bump:2px/.test(html), '--fs-bump:2px in the inline :root');
   assert.ok(html.includes('>Threads</button>'));
 });
+
+test('DSK-T07b index.html: sessionsView shows an empty state when there are no sessions', () => {
+  const html = readFileSync(join(ROOT, 'public', 'index.html'), 'utf8');
+  const start = html.indexOf('function sessionsView(a)');
+  assert.ok(start >= 0, 'sessionsView exists');
+  const src = html.slice(start, html.indexOf('async function activityPage'));
+  assert.match(src, /recent\.length\s*===\s*0/, 'branches on no recent sessions');
+  assert.match(src, /className:\s*'empty'[^)]*textContent:\s*'No sessions yet'/, 'renders .empty "No sessions yet"');
+});
