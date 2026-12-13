@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dev Desk</title>
 <style>
-:root{--fs-bump:2px;--bg:#f3f6f9;--surface:#fff;--ink:#16202e;--muted:#5b6878;--line:#d2dae4;--qs:#0f766e;--mac:#4353c9;--star:#b98200;--warn:#b91c1c;
+:root{--fs-bump:2px;--bg:#f3f6f9;--surface:#fff;--ink:#16202e;--muted:#5b6878;--line:#d2dae4;--qs:#0f766e;--mac:#4353c9;--star:#b98200;--warn:#b91c1c;--accent:#0969dd;
   --f:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--m:ui-monospace,"IBM Plex Mono",Menlo,monospace}
-@media (prefers-color-scheme:dark){:root{--bg:#0e131a;--surface:#161d27;--ink:#e6ebf2;--muted:#96a3b4;--line:#2b3644;--qs:#2dd4bf;--mac:#93a2ff;--star:#f2c14e;--warn:#f87171;color-scheme:dark}}
+@media (prefers-color-scheme:dark){:root{--bg:#0e131a;--surface:#161d27;--ink:#e6ebf2;--muted:#96a3b4;--line:#2b3644;--qs:#2dd4bf;--mac:#93a2ff;--star:#f2c14e;--warn:#f87171;--accent:#4d9dff;color-scheme:dark}}
 *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:calc(14px + var(--fs-bump))/1.45 var(--f)}
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:2}
 h1{font-size:calc(17px + var(--fs-bump));margin:0 8px 0 0} select,input,textarea,button{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:5px 8px}
@@ -48,7 +48,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <link rel="stylesheet" href="/chainflow.css"><!-- Δ 2026-12-12 (T-0119) -->
 <link rel="stylesheet" href="/flowshapes.css"><!-- Δ 2026-12-13 (T-0121) -->
 <link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
-<link rel="stylesheet" href="/system.css"><!-- Δ 2026-12-13 (T-0122) -->
+<link rel="stylesheet" href="/system.css"><link rel="stylesheet" href="/prompt.css"><!-- Δ 2026-12-13 (T-0128) --><!-- Δ 2026-12-13 (T-0122) -->
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
@@ -57,7 +57,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <header>
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
-  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="promptTab" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
   <label>I am <select id="me"></select></label>
   <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
   <span class="spacer"></span><span class="count" id="count"></span>
@@ -68,7 +68,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 </header>
 <div id="cards"></div>
 <main id="usageMain" hidden data-testid="usage-main"></main>
-<main id="systemMain" hidden data-testid="system-main"></main><!-- Δ 2026-12-13 (T-0122) -->
+<main id="systemMain" hidden data-testid="system-main"></main><main id="promptMain" data-testid="prompt-main" hidden></main><!-- Δ 2026-12-13 (T-0128) --><!-- Δ 2026-12-13 (T-0122) -->
 <section class="filters" id="filters" aria-label="Filters"></section>
 <main id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
@@ -373,6 +373,7 @@ load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 globalThis.DeskBoard = { acc: { el, api, $, showDlg, leaveActivity: () => { activityOpen = false; } }, ready: boardReady, get: (path) => api('GET', path),
   card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
     busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')] } };
+globalThis.DeskBoard.open = openTicket; // Δ 2026-12-13 (T-0128): the Prompts tab opens a ticket from its thread
 globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
 </script>
 <script type="module">
@@ -385,14 +386,16 @@ let storage = null; try { storage = localStorage; } catch {}
 // Δ 2026-12-10 (T-0117): the Trial usage tab. Δ 2026-12-13 (T-0122): tabs.js owns the four tabs; System joins them.
 import { mountUsage } from '/usage.js';
 import { mountSystem } from '/system.js';
+import { mountPrompt } from '/prompt.js';
 import { mountTabs } from '/tabs.js';
-const deskApi = async (method, path) => {
-  const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value } });
+const deskApi = async (method, path, body) => {
+  const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
-  const out = await res.json(); if (!res.ok) throw new Error(out.message || out.error); return out; };
+  const out = await res.json(); if (!res.ok) { const e = new Error(out.message || out.error); e.code = out.error; e.status = res.status; throw e; } return out; };
 const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: deskApi });
 const system = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi });
-B.ready.then(() => { const { dual } = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }); mountTabs({ document, storage, dual, usage, system }); });
+const prompt = mountPrompt({ document, root: document.getElementById('promptMain'), tab: document.getElementById('promptTab'), count: document.getElementById('promptN'), api: deskApi, openTicket: (k) => B.open(k) });
+B.ready.then(() => { const { dual } = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage }); mountTabs({ document, storage, dual, usage, system, prompt }); });
 </script>
 <script type="module">
 // Δ 2026-12-12 (T-0119): the chain flow switch (Medium / Advanced) in the header, owner only
