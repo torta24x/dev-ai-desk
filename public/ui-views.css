@@ -10,11 +10,10 @@
 .act .m-other,.apanel .m-other{--mc:var(--m-other)}
 .act .m-haiku,.apanel .m-haiku{--mc:var(--m-haiku)}
 .act > .err:empty{display:none}
-.ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-direction:column;gap:6px;
-  margin:calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)) 0;padding:var(--sp-2) var(--sp-3);
+.ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-4);
+  margin:calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)) 0;padding:var(--sp-1) var(--sp-3);
   background:var(--surface);border-bottom:1px solid var(--border)}
-.ftline{display:flex;flex-wrap:nowrap;align-items:center;gap:var(--sp-2) var(--sp-4);min-width:0;min-height:var(--ctl-sm)}
-.ftline2{flex-wrap:nowrap}
+.ftline{display:contents}
 .ftsec{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
 .ftsec.fts-time{margin-left:auto;flex:none}
 .ftsec.fts-graph{margin-left:auto}
@@ -169,7 +168,8 @@
 .act .ulabel{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--fs-sm);color:var(--text-muted)}
 .utrack{display:block;height:8px;border-radius:4px;background:var(--bg);overflow:hidden}
 .utrack i{display:block;height:100%;border-radius:4px;background:var(--mc,var(--brand))}
-.act .unum{text-align:right;font-variant-numeric:tabular-nums}
+.act .unum{font-size:var(--fs-row);font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+body .path{font-size:var(--fs-xs)}
 .act .usub{grid-column:2 / -1;color:var(--text-muted);font-size:var(--fs-xs)}
 
 /* ---------- the agent side panel, inside the Activity card ---------- */

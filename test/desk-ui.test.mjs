@@ -213,3 +213,18 @@ test('DSK-T06 hover changes background for primary, secondary and quiet buttons'
   const t = rs.find((r) => selectors(r).some((s) => normSel(s) === 'button') && decls(r.body).some((d) => d.prop === 'transition'));
   assert.ok(t && /background-color var\(--t-base\)/.test(decls(t.body).find((d) => d.prop === 'transition').value), 'button transitions background');
 });
+
+const lastDecl = (rs, sel, prop) => { let v = null; for (const r of rs) if (selectors(r).some((s) => normSel(s) === sel)) for (const d of decls(r.body)) if (d.prop === prop) v = d.value; return v; };
+
+test('DSK-T06 .act .unum and .path sit on the type scale tokens', () => {
+  const rs = rules(load('ui-views.css'));
+  assert.match(lastDecl(rs, '.act .unum', 'font-size') ?? '', /^var\(--fs-(xs|sm|row|base|lg|title)\)$/, '.act .unum font-size token');
+  assert.match(lastDecl(rs, 'body .path', 'font-size') ?? '', /^var\(--fs-(xs|sm|row|base|lg|title)\)$/, 'body .path font-size token');
+});
+
+test('DSK-T06 activity options bar is one row, no row gap', () => {
+  const rs = rules(load('ui-views.css'));
+  assert.equal(lastDecl(rs, '.ftoolbar', 'flex-direction'), 'row', '.ftoolbar row');
+  assert.equal(lastDecl(rs, '.ftoolbar', 'flex-wrap'), 'wrap', '.ftoolbar wraps only when it must');
+  assert.equal(lastDecl(rs, '.ftline', 'display'), 'contents', '.ftline lines dissolve into the one row');
+});
