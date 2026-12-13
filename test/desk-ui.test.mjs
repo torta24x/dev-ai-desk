@@ -228,3 +228,9 @@ test('DSK-T06 activity options bar is one row, no row gap', () => {
   assert.equal(lastDecl(rs, '.ftoolbar', 'flex-wrap'), 'wrap', '.ftoolbar wraps only when it must');
   assert.equal(lastDecl(rs, '.ftline', 'display'), 'contents', '.ftline lines dissolve into the one row');
 });
+
+test('DSK-T06 activity options bar has no vertical padding, rows gap on tokens', () => {
+  const rs = rules(load('ui-views.css'));
+  assert.match(lastDecl(rs, '.ftoolbar', 'padding') ?? '', /^0 var\(--sp-3\)$/, '.ftoolbar padding 0 var(--sp-3)');
+  assert.match(lastDecl(rs, '.ftoolbar', 'gap') ?? '', /^var\(--sp-\d\) var\(--sp-\d\)$/, '.ftoolbar gap on tokens');
+});

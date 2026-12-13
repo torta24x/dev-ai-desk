@@ -4,14 +4,14 @@
    Flow graph animation timings (flow.css) are not touched. */
 
 /* ---------- Activity card: frame and the two-line options bar ---------- */
-.act{display:flex;flex-direction:column;gap:var(--sp-2);padding:var(--sp-3) var(--sp-3) var(--sp-6);min-width:0}
+.act{display:flex;flex-direction:column;gap:var(--sp-1);padding:var(--sp-3) var(--sp-3) var(--sp-6);min-width:0}
 .act .m-fable,.apanel .m-fable{--mc:var(--m-fable)}
 .act .m-opus,.apanel .m-opus{--mc:var(--m-opus)}
 .act .m-other,.apanel .m-other{--mc:var(--m-other)}
 .act .m-haiku,.apanel .m-haiku{--mc:var(--m-haiku)}
 .act > .err:empty{display:none}
 .ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-4);
-  margin:calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)) 0;padding:var(--sp-1) var(--sp-3);
+  margin:calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)) 0;padding:0 var(--sp-3);
   background:var(--surface);border-bottom:1px solid var(--border)}
 .ftline{display:contents}
 .ftsec{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
