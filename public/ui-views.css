@@ -69,8 +69,9 @@
 .edgekey.clear{border-top-style:solid}
 
 /* ---------- the graph stage ---------- */
-.fstage{position:relative;height:max(420px,calc(100vh - 190px));border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden;
+.fstage{position:relative;height:var(--pane-stage, max(420px, calc(100vh - 190px)));border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden;
   background-color:var(--stage);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+.act > .pane-handle{width:100%}
 .fgraph{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
 .fgraph.panning{cursor:grabbing}
 .fgraph:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
@@ -126,7 +127,8 @@
 .fempty[hidden]{display:none}
 
 /* ---------- panels: agents, done tasks, CLI ---------- */
-.fgrid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr));gap:var(--sp-3)}
+.fgrid2{display:grid;grid-template-columns:minmax(0, var(--pane-agents, 1fr)) 6px minmax(0, 1fr);column-gap:var(--sp-1);row-gap:var(--sp-3)}
+@media (max-width:1499px){.fgrid2{grid-template-columns:minmax(0,1fr)} .fgrid2 > .pane-handle{display:none}}
 .fpanel{border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2);min-width:0}
 .fpanel h2{margin:0;font-size:var(--fs-lg);font-weight:600;display:flex;align-items:baseline;gap:6px}
 .fpanel h2 code{font-family:var(--font-mono);font-size:var(--fs-sm);color:var(--text-muted);font-weight:400}
@@ -137,7 +139,7 @@
 .fsecrows{display:flex;flex-direction:column;gap:2px}
 .fsechead{font-family:var(--font-sans);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;text-transform:none;color:var(--text-muted);padding:6px var(--sp-2) 2px}
 .frows{display:flex;flex-direction:column;gap:2px;max-height:380px;overflow-y:auto}
-.frow{display:grid;grid-template-columns:12px minmax(0,1fr) 108px 70px 82px;gap:var(--sp-3);align-items:center;width:100%;height:auto;min-height:var(--row);text-align:left;
+.frow{display:grid;grid-template-columns:var(--frow-cols, 12px minmax(0,1fr) 108px 70px 82px);gap:var(--sp-3);align-items:center;width:100%;height:auto;min-height:var(--row);text-align:left;
   border:1px solid transparent;border-radius:var(--radius);background:transparent;padding:var(--sp-1) var(--sp-2);font-size:var(--fs-row);font-weight:400}
 .frow:hover{background:var(--hover-tint);border-color:var(--border)}
 .frow.fhdr{min-height:0;padding-top:0;padding-bottom:0;font-family:var(--font-sans);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;text-transform:none;color:var(--text-muted)}
@@ -180,13 +182,20 @@ body .path{font-size:var(--fs-xs)}
 .apanel .agrid{display:flex;flex-direction:column;font-size:var(--fs-row)}
 .apanel .fprompt{margin:0;max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:var(--sp-3);border:1px solid var(--border);border-radius:var(--radius);
   background:var(--bg);font-family:var(--font-mono);font-size:var(--fs-sm);line-height:1.55}
+.apanel > .pane-handle{position:absolute;top:0;right:0;bottom:0}
+.dcard .panel.apanel{width:min(var(--pane-drawer, 560px), 92%)}
 .apanel .fprompt.fprompt-full{max-height:min(60vh,640px)}
 .apanel .afiles{margin:0;padding-left:var(--sp-5);max-height:180px;overflow:auto;font-family:var(--font-mono);font-size:var(--fs-sm)}
 
 /* ---------- Threads dialog ---------- */
-dialog:has(.threadsholder){width:min(1100px,94vw)}
+dialog:has(.threadsholder){width:min(var(--pane-dlg-threads, 1100px), 94vw);overflow:hidden}
+dialog:has(#accLive){width:min(var(--pane-dlg-accounts, 760px), 94vw);overflow:hidden}
+dialog:has(.threadsholder) > .dlg, dialog:has(#accLive) > .dlg{max-height:calc(90vh - 2px);overflow:auto}
+#dlg > .pane-handle{position:absolute;top:0;right:0;bottom:0;display:none}
+dialog:has(.threadsholder) > [data-pane="dlg-threads"], dialog:has(#accLive) > [data-pane="dlg-accounts"]{display:block}
+#dlgBody > .threadsholder{height:var(--pane-threads, auto);overflow:auto}
 #dlgBody .threads{display:flex;flex-direction:column;gap:var(--sp-3)}
-#dlgBody .thread{border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface-2);padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-1)}
+#dlgBody .thread{overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface-2);padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-1)}
 #dlgBody .thread.closed{opacity:.7;border-style:dashed}
 #dlgBody .thread .thead{display:flex;gap:var(--sp-3);align-items:baseline;flex-wrap:wrap}
 #dlgBody .thread .ids{font-family:var(--font-mono);font-size:var(--fs-sm);color:var(--text-muted)}
@@ -240,8 +249,9 @@ table.act:not(:has(td))::after{content:"No sessions yet";display:block;padding:1
 .usage .utitle{font-size:var(--fs-lg);font-weight:600}
 .usage .uwhen{font-family:var(--font-mono);font-size:var(--fs-sm);color:var(--text);font-variant-numeric:tabular-nums}
 .usage .uerr{color:var(--status-critical);font-size:var(--fs-sm)}
-.usage .ugrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:var(--sp-3)}
-.usage .ucard{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-3)}
+.usage .ugrid{display:grid;grid-template-columns:repeat(auto-fit, minmax(min(100%, var(--pane-ucard, 420px)), 1fr));gap:var(--sp-3)}
+.usage .ucard > .pane-handle{position:absolute;top:0;right:-9px;bottom:0}
+.usage .ucard{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-3)}
 .usage .uhead{display:flex;align-items:baseline;gap:var(--sp-3);flex-wrap:wrap}
 .usage .uorg{font-size:var(--fs-lg);font-weight:600}
 .usage .uid,.usage .uend{font-family:var(--font-mono);font-size:var(--fs-sm);color:var(--text-muted)}
@@ -278,3 +288,4 @@ table.act:not(:has(td))::after{content:"No sessions yet";display:block;padding:1
   .frow > :nth-child(n+4){display:none}
   .usage .ustats{grid-template-columns:repeat(2,1fr)}
 }
+@media (max-width:1599px){.act > .ftoolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin} .act > .ftoolbar .ftsec{flex:none}}
