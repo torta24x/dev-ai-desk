@@ -233,6 +233,19 @@ test('DSK-T10 #filtBtn reads "Filters 2" with 2 chips off and plain "Filters" wi
   assert.equal(s.filtBtn.textContent, 'Filters');
 });
 
+test('DSK-T10b #filtBtn count works when querySelectorAll returns a NodeList (no filter/map)', () => {
+  const s = setup();
+  const real = s.filters.querySelectorAll.bind(s.filters);
+  s.filters.querySelectorAll = (sel) => {
+    const arr = [...real(sel)];
+    const nl = { length: arr.length, item: (i) => arr[i], forEach: (f) => arr.forEach(f), [Symbol.iterator]: () => arr[Symbol.iterator]() };
+    arr.forEach((x, i) => { nl[i] = x; });
+    return nl;
+  };
+  const h = s.mount(); h.refresh();
+  assert.equal(s.filtBtn.textContent, 'Filters 2');
+});
+
 test('DSK-T10 clicking #accBtn marks it data-open, clicking #actBtn moves the mark', async () => {
   const s = setup(); s.mount();
   await s.doc.fire(s.accBtn, 'click');

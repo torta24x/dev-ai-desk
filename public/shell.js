@@ -99,7 +99,7 @@ export function mountShell({ document, storage, root = document.documentElement,
     setCount('actBtn', labels.actBtn, open);
     const fb = $('filtBtn');
     if (fb) {
-      const n = (filtersEl()?.querySelectorAll('.fchip') ?? []).filter((c) => c.getAttribute('aria-pressed') === 'false').length;
+      const n = Array.from(filtersEl()?.querySelectorAll('.fchip') ?? []).filter((c) => c.getAttribute('aria-pressed') === 'false').length;
       if (n > 0) { fb.textContent = ''; const span = document.createElement('span'); span.className = 'tabn'; span.textContent = String(n); fb.append(document.createTextNode('Filters '), span); }
       else fb.textContent = 'Filters';
     }
