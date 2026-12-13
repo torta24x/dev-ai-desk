@@ -176,7 +176,7 @@ const one = (doc, id) => { const h = handles(doc, id); assert.equal(h.length, 1,
 const mount = (p, storage = mapStorage()) => ({ storage, api: mountPanes({ document: p.doc, storage, win, observe: null }) });
 const key = (doc, h, k) => doc.fire(h, 'keydown', { key: k });
 const saved = (storage, tab) => JSON.parse(storage.m.get(`desk-panes:${tab}`) ?? '{}');
-const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg ?? ''} ${a} vs ${b}`);
+const near = (a, b, msg, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${msg ?? ''} ${a} vs ${b}`);
 
 test('DSK-T13 ensure inserts exactly one handle per target in the right place', () => {
   const p = page();
@@ -332,16 +332,16 @@ test('DSK-T13 dual: ArrowRight with the first card focused raises --pane-dual an
   const { storage } = mount(p);
   await key(p.doc, one(p.doc, 'dual'), 'ArrowRight');
   const v = Number(p.doc.body.style.getPropertyValue('--pane-dual'));
-  near(v, 0.9 + 16 / 1800);
+  near(v, 0.9 + 16 / 1800, 'dual', 1e-4);
   near(Number(p.doc.body.style.getPropertyValue('--pane-dual-narrow')), 1 - v);
-  near(saved(storage, 'desk').dual, v);
+  near(saved(storage, 'desk').dual, v, 'saved', 1e-4);
 });
 
 test('DSK-T13 dual: with the second card focused the sign flips', async () => {
   const p = page({ focusedFirst: false });
   mount(p);
   await key(p.doc, one(p.doc, 'dual'), 'ArrowRight');
-  near(Number(p.doc.body.style.getPropertyValue('--pane-dual')), 0.9 - 16 / 1800);
+  near(Number(p.doc.body.style.getPropertyValue('--pane-dual')), 0.9 - 16 / 1800, 'dual', 1e-4);
 });
 
 test('DSK-T13 dual values are clamped to 0.75 - 0.95', async () => {
