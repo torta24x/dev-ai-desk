@@ -106,11 +106,12 @@ export function openCi(config = {}, {
       const base = key; for (let n = 2; used.has(key); n += 1) key = `${base}-${n}`;
       used.add(key);
       entry.logs.set(key, j.log);
-      if (key !== j.key && typeof j.log === 'string') j.log = `${key}.log`; // the shown name follows the rebuilt key
+      // log in an answer is a label; the file name on disk lives in entry.logs and never leaves the server
+      if (typeof j.log === 'string') j.log = `${key}.log`;
       j.key = key;
     }
   }
-  const diskLog = (entry, job) => (entry.logs?.has(job.key) ? entry.logs.get(job.key) : job.log);
+  const diskLog = (entry, job) => entry.logs.get(job.key);
   const logPath = (entry, job) => { const f = diskLog(entry, job); return typeof f === 'string' && f && !/[/\\\0]/.test(f) && f !== '.' && f !== '..' ? join(entry.folder, f) : null; };
   // Seconds of what still runs are worked out at answer time (plan 3.1), on a copy so the index stays as scanned.
   function live(entry) {
