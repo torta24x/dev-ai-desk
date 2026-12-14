@@ -19,7 +19,7 @@ Thanks for helping. Dev Desk is a small Node project with no runtime dependencie
 ## Style
 
 - Plain ASCII in every file: no long dashes, arrows or other symbols.
-- No private values in tracked files: no personal names, machine names, home paths, LAN addresses, emails or tokens. Use `example.com`, `YOUR_HOST` and `/path/to/dev-desk`.
+- No private values in tracked files: no personal names, machine names, home paths, LAN addresses, emails or tokens. Use `example.com`, `YOUR_HOST` and `/path/to/dev-ai-desk`.
 - Run `npm run scan` before you push. It must print no hits.
 - Document any new config key in [docs/config.md](docs/config.md) and any new env name in `.env.example`.
 

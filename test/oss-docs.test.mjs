@@ -17,7 +17,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const rd = (p) => readFileSync(join(ROOT, p), 'utf8');
 const OWNED = ['LICENSE', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md', '.env.example', 'docs/architecture.md', 'docs/config.md',
   'docs/remote-machines.md', 'docs/public-access.md', 'docs/graph-shapes.md', 'docs/chain-flows.md',
-  'examples/launchd/dev-desk-reporter.plist.example', 'examples/tunnel/tunnel-keep.sh.example', 'examples/systemd/dev-desk.service.example'];
+  'examples/launchd/dev-ai-desk-reporter.plist.example', 'examples/tunnel/tunnel-keep.sh.example', 'examples/systemd/dev-ai-desk.service.example'];
 const walk = (d, out = []) => {
   for (const n of readdirSync(join(ROOT, d))) {
     const rel = d ? `${d}/${n}` : n;
@@ -94,4 +94,18 @@ test('OSS-T04g README links resolve and carries no ticket key', { todo: 'phase B
 test('OSS-T04h .env.example has no live assignment', () => {
   for (const line of rd('.env.example').split('\n')) assert.ok(!/^\s*[A-Z_]+=/.test(line), `live line in .env.example: ${line}`);
   assert.ok(/uncomment/i.test(rd('.env.example')));
+});
+
+// Owner 2026-12-14: "name career-desk for repor based on carrer ops and dev-ai-desk for our dev desk"
+test('OSS-T04i the repo is named dev-ai-desk: package, README title, clone paths, example file names', () => {
+  assert.equal(JSON.parse(rd('package.json')).name, 'dev-ai-desk');
+  assert.equal(rd('README.md').split('\n')[0], '# dev-ai-desk');
+  for (const f of ['.env.example', 'CONTRIBUTING.md', 'docs/remote-machines.md', 'docs/public-access.md',
+    'examples/launchd/dev-ai-desk-reporter.plist.example', 'examples/systemd/dev-ai-desk.service.example']) {
+    assert.ok(existsSync(join(ROOT, f)), `${f} missing`);
+    assert.ok(!/\/path\/to\/dev-desk\b/.test(rd(f)), `${f} still names /path/to/dev-desk`);
+  }
+  assert.ok(rd('.env.example').includes('/path/to/dev-ai-desk/'));
+  for (const old of ['examples/launchd/dev-desk-reporter.plist.example', 'examples/systemd/dev-desk.service.example'])
+    assert.ok(!existsSync(join(ROOT, old)), `${old} should be renamed`);
 });
