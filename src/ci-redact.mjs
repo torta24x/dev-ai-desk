@@ -30,7 +30,8 @@ const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c 
 const SSH_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 function sshLogin(line, at, s, cut) {
   let b = at; while (b > 0 && /[A-Za-z0-9+.-]/.test(line[b - 1])) b -= 1;
-  return /ssh$/i.test(line.slice(b, at)) && cut - s <= 32 && SSH_USER.test(line.slice(s, cut));
+  const user = line.slice(s, cut); // scheme is `ssh` or `<word>+ssh` whole (not `fakessh`); a 32-char hex name is a token
+  return /^(?:[a-z]+\+)?ssh$/i.test(line.slice(b, at)) && cut - s <= 32 && SSH_USER.test(user) && !/^[0-9a-f]{32}$/.test(user);
 }
 const USERINFO = /[A-Za-z0-9._~%+/=:@!$&'()*,;-]/; // chars a userinfo run may hold (RFC 3986 plus the `/` of base64 tokens)
 function urlRanges(line, r) {
@@ -109,9 +110,14 @@ function toolFlagRanges(line, r, st) {
         if (v) break;
       }
     }
-    // `sudo -u www-data id` after a curl names the user to run as, not a secret: skipped only for -u and only when the
+    // `sudo` is a command word only at the line start or after `(`, `)`, a backtick, `;`, `&&` or `|` (`curl --data sudo -u K` hides K).
+function sudoUser(line, idx) {
+  const from = Math.max(0, idx - 64); const pre = line.slice(from, idx);
+  return (from === 0 ? /(?:^|[(`;|)]|&&)\s*sudo\s*$/ : /[(`;|)]\s*sudo\s*$|&&\s*sudo\s*$/).test(pre);
+}
+// `sudo -u www-data id` after a curl names the user to run as, not a secret: skipped only for -u and only when the
     // value holds no `:` (`sudo -u deploy:pw` still hides). Anything else errs on hiding.
-    if (v && word[0] === 'u' && /(?:^|\s)sudo\s*$/.test(line.slice(Math.max(0, m.index - 64), m.index)) && !line.slice(v[0], v[1]).includes(':')) v = null;
+    if (v && word[0] === 'u' && sudoUser(line, m.index) && !line.slice(v[0], v[1]).includes(':')) v = null;
     if (v) r.push(v);
   }
 }

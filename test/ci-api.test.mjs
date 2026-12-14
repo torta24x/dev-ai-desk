@@ -1335,3 +1335,24 @@ test('DCI-T70 pin: a job named `e2e password reset` is shown as `e2e password [h
   for (const x of [run.text, list.text, dl.headers['content-disposition']]) assert.doesNotMatch(String(x), /letters/);
   assert.ok(j2.name.startsWith('deploy password'));
 });
+
+// DCI-T75 [sev:medium] review r1 R1: `sudo` counts as a command word only at a command start; as a plain argument of curl it must not unhide -u.
+// Mutation tried (y): old regex (sudo preceded by whitespace or line start) -> case 1 red.
+test('DCI-T75 `curl --data sudo -u <key>` hides the key; `sudo -u www-data` after ; && | ` ( or a closed $( ) still shows', async (t) => {
+  const lines = ['curl --data sudo -u PlantedApiKeyNoColon https://h.example.com/x', 'curl -s https://h.example.com/x; sudo -u www-data id', 'curl -s https://h.example.com/x && sudo -u www-data id',
+    'curl -s https://h.example.com/x | sudo -u www-data id', 'x=`curl -s https://h.example.com/x` sudo -u www-data id', 'curl -s https://h.example.com/x (sudo -u www-data id)'];
+  for (const [w, ls] of await linesOf(t, lines)) {
+    assert.doesNotMatch(ls[0], /PlantedApiKeyNoColon/, `${w}: ${ls[0]}`);
+    for (let i = 1; i < lines.length; i++) assert.ok(ls[i].includes('-u www-data id'), `${w} line ${i + 1}: ${ls[i]}`);
+  }
+});
+
+// DCI-T76 [sev:low] review r1 L2: the ssh login exception needs a real ssh scheme and a name that is not a 32-char hex token.
+// Mutation tried (y): old sshLogin (suffix scheme, hex allowed) -> both planted cases red.
+test('DCI-T76 `fakessh://tok@h` and `ssh://<32 hex>@h` are hidden; `ssh://git@h` and `git+ssh://deploy@h` stay', async (t) => {
+  const lines = ['fakessh://plantedtokenuser@h.example.com/x', 'ssh://a1b2c3d4e5f60718293a4b5c6d7e8f90@h.example.com/x', 'ssh://git@h.example.com/x', 'git+ssh://deploy@h.example.com/x'];
+  for (const [w, ls] of await linesOf(t, lines)) {
+    assert.doesNotMatch(ls[0], /plantedtokenuser/, `${w}: ${ls[0]}`); assert.doesNotMatch(ls[1], /a1b2c3d4e5f6/, `${w}: ${ls[1]}`);
+    assert.ok(ls[2].includes('ssh://git@'), `${w}: ${ls[2]}`); assert.ok(ls[3].includes('ssh://deploy@'), `${w}: ${ls[3]}`);
+  }
+});
