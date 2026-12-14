@@ -203,13 +203,19 @@ export function finalReviews(config = {}) {
 // Wk gets stage:<T>:test:Wk / stage:<T>:run:Wk instead of the plain test / run placeholders.
 // Returns { nodes: placeholders, edges: their edges (never one chainEdges gave), accepted: ids of checks accepted as is }.
 export function chainStages(agents, edges = [], { ticket, closed = false, status = null, skips = null, steps = null, promptLoop = null,
-  hasContextStep = false, config = {}, perModule = false, flow = null } = {}) { // Δ 2026-12-12 (T-0119): flow option
+  hasContextStep = false, config = {}, perModule = false, flow = null, createdAt = null } = {}) { // Δ 2026-12-12 (T-0119): flow option
   const loop = (Array.isArray(steps) ? steps : Array.isArray(promptLoop) ? promptLoop : []).filter((s) => s && typeof s === 'object');
   const list = [...agents].sort((x, y) => (x.started ?? 0) - (y.started ?? 0));
   const of = (role) => list.filter((a) => a.role === role);
   const isClosed = Boolean(closed) || status === 'done' || status === 'duplicate';
   const contextSlot = of('context').length > 0 || Boolean(hasContextStep) || loop.some((s) => s.from === 'context' || s.to === 'context');
-  const rewriteSlot = of('rewrite').length > 0 || loop.some((s) => s.from === 'rewrite' || s.to === 'rewrite'); // Δ 2026-12-13 (T-0121)
+  // Δ 2026-12-15 (T-0094): a chain that started on or after config.flow.rewriteSince always shows its rewrite card; start = createdAt, else the earliest agent
+  const since = Date.parse(String(config?.flow?.rewriteSince ?? ''));
+  const asMs = (v) => (typeof v === 'number' ? v : Date.parse(String(v ?? '')));
+  const firstStart = list.map((x) => asMs(x.started)).filter(Number.isFinite)[0];
+  const chainStart = Number.isFinite(asMs(createdAt)) ? asMs(createdAt) : firstStart;
+  const sinceRule = Number.isFinite(since) && Number.isFinite(chainStart) && chainStart >= since;
+  const rewriteSlot = of('rewrite').length > 0 || loop.some((s) => s.from === 'rewrite' || s.to === 'rewrite') || sinceRule; // Δ 2026-12-13 (T-0121)
   const slots = [...(rewriteSlot ? [['rewrite']] : []), ...SLOTS].filter((s) => s[0] !== 'context' || contextSlot);
   const records = skipRecords(loop, skips);
   const rounds = list.filter((a) => CARD_ROLES.has(a.role) && Number.isInteger(a.round)).map((a) => a.round);
