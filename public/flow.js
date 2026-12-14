@@ -2,7 +2,7 @@
 // The graph comes from GET /api/flow; colours arrive as words (orange, green, blue) and become page classes here only.
 export const SVG = 'http://www.w3.org/2000/svg';
 import * as CF from './chainflow.js'; // Δ 2026-12-12 (T-0119): chain-flow words and flags
-import { kindOf, outline, SHAPES } from './flowshapes.js'; // Δ 2026-12-13 (T-0121): the one catalog of step shapes
+import { kindOf, outline, SHAPES, textBox, marks } from './flowshapes.js'; // Δ 2026-12-13 (T-0121): the one catalog of step shapes
 
 // ---- colours and labels ----
 const CLASS = { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }; // Δ 2026-12-12 (T-0119): Haiku colour
@@ -563,8 +563,8 @@ function nodeClass(n) {
 // prompt (promptChars > 0) carries a PROMPT pill in its top right corner (a click on it opens the prompt at once) and the
 // prompt's first line on hover. An older payload (no promptChars) draws the card exactly as before.
 const PILL_W = 54, PILL_H = 16;
-function promptPill(doc, n) {
-  const g = mk(doc, 'g', { class: 'fpmark', transform: `translate(${n.w - PILL_W - 8} 6)` });
+function promptPill(doc, n, right = n.w - 8) {
+  const g = mk(doc, 'g', { class: 'fpmark', transform: `translate(${right - PILL_W} 6)` });
   g.dataset.prompt = '1';
   g.append(mk(doc, 'rect', { class: 'fpbox', width: PILL_W, height: PILL_H, rx: 8 }),
     mk(doc, 'text', { class: 'fptext', x: PILL_W / 2, y: 11.5, 'text-anchor': 'middle' }, 'PROMPT'));
@@ -572,6 +572,14 @@ function promptPill(doc, n) {
 }
 // Δ 2026-12-13 (T-0121): the box is drawn from the catalog outline; the rewrite step is a small disk with the word REWRITE
 const boxOf = (doc, n) => { const o = outline(kindOf(n), n.w, n.h); return mk(doc, o.tag, { class: 'fbox', ...o.attrs }); };
+// Δ 2026-12-15 (T-0133): the extra strokes of a shape (final inner border, test-case fold), drawn right after the box
+const markEls = (doc, n) => marks(kindOf(n), n.w, n.h).map((m) => mk(doc, m.tag, { class: 'fmark', ...m.attrs }));
+// Δ 2026-12-15 (T-0133): text, badge and PROMPT pill stay inside the shape's text box: left edge L, right limit R. Where the box is
+// the old one (no kind, input, final) L is 14 and R is n.w - 8, so nothing moves; W is the width fit() reads (= n.w - 4 there).
+function room(n, left = 14) {
+  const tb = textBox(kindOf(n), n.w, n.h); const L = Math.max(left, tb.x), R = Math.min(n.w - 8, tb.x + tb.w);
+  return { L, R, W: R - L + 18 };
+}
 function diskBody(doc, n, hover) {
   const kids = [boxOf(doc, n), mk(doc, 'text', { class: 'ft3 fdisk', x: n.w / 2, y: n.h / 2 + 3.5, 'text-anchor': 'middle' }, 'REWRITE')];
   if (n.blocked) { const cx = n.w / 2; kids.push(mk(doc, 'path', { class: 'fwarn', d: `M${cx - 8} ${n.h - 8} l8 -14 l8 14 z` }), mk(doc, 'path', { class: 'fwarnmark', d: `M${cx} ${n.h - 17.5} v5 M${cx} ${n.h - 10.5} v0.5` })); }
@@ -612,7 +620,8 @@ function nodeBody(doc, n) {
     const doing = n.doing || (n.state === 'active' ? 'working' : 'ended');
     return diskBody(doc, n, `${String(n.label ?? '').replace(/^[^:]*:\s*/, '')} | ${doing} | ${modelLabel(n.model)}${n.promptChars > 0 ? ` | Prompt: ${n.ask ?? ''}` : ''}${CF.mismatchLabel(n)}`);
   }
-  const kids = [boxOf(doc, n)];
+  const kids = [boxOf(doc, n), ...markEls(doc, n)];
+  const { L, R, W } = room(n);
   // the bottom row: the step in words, or BLOCKED with a drawn warning sign (the non-colour cue besides the red dashed border)
   const bottom = (word, x) => (n.blocked
     ? [mk(doc, 'path', { class: 'fwarn', d: `M${x} ${n.h - 8} l8 -14 l8 14 z` }), mk(doc, 'path', { class: 'fwarnmark', d: `M${x + 8} ${n.h - 17.5} v5 M${x + 8} ${n.h - 10.5} v0.5` }),
@@ -621,35 +630,36 @@ function nodeBody(doc, n) {
   if (agent) {
     if (!kindOf(n)) kids.push(mk(doc, 'rect', { class: 'fstrip', width: 5, height: n.h, rx: 2 }));
     const label = modelLabel(n.model); const bw = Math.max(52, label.length * 8 + 16);
+    const bx = R - bw; // the badge's left edge
     const title = n.loop ? String(n.label ?? '').replace(/^[^:]*:\s*/, '') : n.label; // the role and round are on the bottom row
     const doing = n.doing || (n.state === 'active' ? 'working' : 'ended');
     const reviews = reviewsOf(n);
     const hasPrompt = n.promptChars > 0;
-    const room = hasPrompt ? PILL_W + 8 : 0; // the title and top lines stop short of the pill
+    const roomPill = hasPrompt ? PILL_W + 8 : 0; // the title and top lines stop short of the pill
     const promptLine = hasPrompt ? ` | Prompt: ${n.ask ?? ''}` : '';
     if (reviews) { // Δ 2026-12-05 (T-0097 F8): the final card lists the reviews it runs (names from the payload); title and doing on hover
-      reviews.slice(0, 3).forEach((r, i) => kids.push(mk(doc, 'text', { class: 'ft3 freview', x: 14, y: 16 + i * 14 }, fit(r, n.w - 4 - (i === 0 ? room : 0)))));
+      reviews.slice(0, 3).forEach((r, i) => kids.push(mk(doc, 'text', { class: 'ft3 freview', x: L, y: 16 + i * 14 }, fit(r, W - (i === 0 ? roomPill : 0)))));
       kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
     } else {
-      kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 24 }, fit(title, n.w - 4 - room, 9)));
-      kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 44 }, fit(doing, n.w - 4, 8.2)));
+      kids.push(mk(doc, 'text', { class: 'ft1', x: L, y: 24 }, fit(title, W - roomPill, 9)));
+      kids.push(mk(doc, 'text', { class: 'ft2', x: L, y: 44 }, fit(doing, W, 8.2)));
       if (hasPrompt) kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
     }
-    if (hasPrompt) kids.push(promptPill(doc, n));
-    kids.push(mk(doc, 'rect', { class: 'badge', x: n.w - bw - 8, y: n.h - 25, width: bw, height: 20, rx: 10 }));
-    kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: n.h - 11, 'text-anchor': 'middle' }, label));
-    if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - bw - 19, cy: n.h - 15, r: 5 }));
+    if (hasPrompt) kids.push(promptPill(doc, n, R));
+    kids.push(mk(doc, 'rect', { class: 'badge', x: bx, y: n.h - 25, width: bw, height: 20, rx: 10 }));
+    kids.push(mk(doc, 'text', { class: 'badgetext', x: R - bw / 2, y: n.h - 11, 'text-anchor': 'middle' }, label));
+    if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: bx - 11, cy: n.h - 15, r: 5 }));
     const role = n.loop ? `${n.loop.role}${n.loop.round != null ? ' r' + n.loop.round : ''}${n.loop.module ? ' ' + n.loop.module : ''}`.toUpperCase() : null;
     if (n.mismatch && !n.blocked) { // Δ 2026-12-12 (T-0119): wrong model for the flow: word on the bottom row
       const liveGap = n.state === 'active' ? 30 : 6; // the live dot sits left of the badge
-      const room = Math.floor((n.w - bw - 8 - liveGap - 14) / 7); // chars that fit before the badge (7 px each)
-      kids.push(...bottom(CF.bottomWord(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), n, room), 14));
+      const roomW = Math.floor((bx - liveGap - L) / 7); // chars that fit before the badge (7 px each)
+      kids.push(...bottom(CF.bottomWord(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), n, roomW), L));
       kids.push(mk(doc, 'title', {}, `${n.label ?? ''}${CF.mismatchLabel(n)}`.replace(/^, /, '')));
-    } else kids.push(...bottom(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), 14));
+    } else kids.push(...bottom(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), L));
   } else {
-    kids.push(mk(doc, 'text', { class: 'ft3', x: 14, y: 21 }, CF.kindWord(n, KIND_LABEL[n.kind] ?? ''))); // Δ 2026-12-12 (T-0119): flow word on the ticket
-    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 46 }, fit(n.label, n.w, 9)));
-    kids.push(...bottom('', 14));
+    kids.push(mk(doc, 'text', { class: 'ft3', x: L, y: 21 }, CF.kindWord(n, KIND_LABEL[n.kind] ?? ''))); // Δ 2026-12-12 (T-0119): flow word on the ticket
+    kids.push(mk(doc, 'text', { class: 'ft1', x: L, y: 46 }, fit(n.label, W + 4, 9)));
+    kids.push(...bottom('', L));
   }
   return kids;
 }
@@ -773,10 +783,11 @@ function stageBody(doc, n) {
   const by = String(n.stage?.by ?? 'lead').toUpperCase();
   const top = role === 'done' ? 'DONE' : `${role.toUpperCase()}${round}${mod}${CF.stageModelWord(n, STAGE_MODEL[role]) ? ` (${CF.stageModelWord(n, STAGE_MODEL[role])})` : ''}`; // Δ 2026-12-12 (T-0119): expected model per flow
   const [mid, low] = role === 'done' ? DONE_WORDS[state] ?? DONE_WORDS.pending : [skipped ? 'no agent ran' : 'not started', 'PENDING'];
-  const kids = [boxOf(doc, n),
-    mk(doc, 'text', { class: 'ft3', x: r1(n.w * 0.055), y: r1(n.h * 0.29) }, top),
-    mk(doc, 'text', { class: 'ft1', x: r1(n.w * 0.055), y: r1(n.h * 0.59) }, mid),
-    mk(doc, 'text', { class: 'ft3 fsword', x: r1(n.w * 0.055), y: r1(n.h * 0.86) }, skipped ? `SKIPPED BY ${by}` : low)];
+  const sx = r1(Math.max(n.w * 0.055, textBox(kindOf(n), n.w, n.h).x)); // Δ 2026-12-15 (T-0133): inside the shape's text box
+  const kids = [boxOf(doc, n), ...markEls(doc, n),
+    mk(doc, 'text', { class: 'ft3', x: sx, y: r1(n.h * 0.29) }, top),
+    mk(doc, 'text', { class: 'ft1', x: sx, y: r1(n.h * 0.59) }, mid),
+    mk(doc, 'text', { class: 'ft3 fsword', x: sx, y: r1(n.h * 0.86) }, skipped ? `SKIPPED BY ${by}` : low)];
   const reviews = reviewsOf(n);
   const hover = [n.stage?.note, reviews && `will run: ${reviews.join(', ')}`].filter(Boolean).join(' | ');
   if (hover) kids.push(mk(doc, 'title', {}, hover));
