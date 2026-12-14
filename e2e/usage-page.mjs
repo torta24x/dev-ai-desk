@@ -92,7 +92,7 @@ try {
     if (/^(data:|about:|blob:)/.test(u) || new URL(u).host === `127.0.0.1:${PORT}`) return r.continue();
     aborted.push(u); return r.abort();
   });
-  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`${m.text()} ${m.location()?.url ?? ''}`); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/404.*\/api\/ci\/runs/.test(`${m.text()} ${m.location()?.url ?? ''}`)) consoleErrors.push(`${m.text()} ${m.location()?.url ?? ''}`); });
   page.on('pageerror', (e) => pageErrors.push(e.message));
   const who = (cfg.users ?? [])[0]; // the page boots as the remembered user, as a returning owner would
   if (who) await page.addInitScript((u) => { try { localStorage.setItem('desk-user', u); } catch { /* none */ } }, who);

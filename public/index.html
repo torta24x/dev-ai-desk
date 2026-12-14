@@ -363,7 +363,7 @@ async function refreshActivity() {
 }
 setInterval(refreshActivity, 30000);
 $('filtBtn').onclick = () => { const hide = !$('filters').hidden; $('filters').hidden = hide; $('filtBtn').setAttribute('aria-expanded', String(!hide)); };
-load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
+(me() ? load() : pickPerson().then(load)); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 // What cards.js needs of the board: its parts to move into the Board card, its tickets for the mini view, and whether
 // a panel, quick look or dialog of its own is open (then the bracket keys leave the cards alone).
 globalThis.DeskBoard = { acc: { el, api, $, showDlg, leaveActivity: () => { activityOpen = false; } }, ready: boardReady, get: (path) => api('GET', path),
