@@ -10,6 +10,8 @@ import { cleanLine, hiddenRanges, render, filterPiece, redactText } from './ci-r
 
 const NOT_FOUND = { status: 404, body: { error: 'not_found' } };
 const DOWNLOAD = /^\/api\/ci\/runs\/[^/]+\/log\/download$/;
+// The poll timings the page follows (T-0114): one shape for the run answer and the list answer.
+const timingsOf = (c) => ({ listMs: Number(c.listMs), runMs: Number(c.runMs), tailMs: Number(c.tailMs) });
 const bad = (message) => ({ status: 400, body: { error: 'bad_query', message } });
 
 // ?user= on a CI route (server.mjs calls this only when the parameter is there). A download link cannot carry
@@ -222,8 +224,8 @@ function listAnswer(ci, all, query, logs, publicMode) {
   const tagged = recent.filter(hit).map((r) => r.id);
   return { status: 200, tag: { runs: all.runs.filter((r) => tagged.includes(r.id)), logs, skipped: all.skipped, limit: q.limit,
     loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit,
-    running, queued }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit, running, queued,
-    skipped: all.skipped, logs, runs: rows } };
+    running, queued, timings: timingsOf(cfg) }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit, running, queued,
+    timings: timingsOf(cfg), skipped: all.skipped, logs, runs: rows } };
 }
 
 // The four routes of plan section 4; anything else under /api/ci is 404 (no write route exists).
@@ -238,7 +240,7 @@ export async function ciRoute(ci, req, url, { publicMode = false } = {}) {
     const r = await ci.get(id); if (!r) return NOT_FOUND;
     if (publicMode) forPublic(r);
     const c = ci.config;
-    const timings = { listMs: Number(c.listMs), runMs: Number(c.runMs), tailMs: Number(c.tailMs) };
+    const timings = timingsOf(c);
     return { status: 200, tag: true, body: { ...r, stages: stagesOf(r.jobs), timings, ticketKey: r.ticketKey ?? null, logs } };
   }
   if (!logs) return { status: 403, body: { error: 'local_only', message: 'Logs are readable on QServer only' } };
