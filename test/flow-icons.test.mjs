@@ -1,7 +1,7 @@
 // ICN-T1 ICN-T2 ICN-T3 ICN-T4 ICN-T5 ICN-T6 ICN-T7 ICN-T8 ICN-T9 ICN-T10 [sev:high] Dev Desk T-0137: role icons, r14 look shapes and the look CSS (W1).
 // Owner words (2026-12-15, verbatim): "I believe the dev des icons for nodes can be still more creative. They still seem pretty much the same. In fact, I would say that is to be done for sure. I'm thinking we have 2 lines. So rather than having 2 different contexts, you can have the same context in 2 lines wrapped up, so that it is much more clearer to understand what is exactly happening with that node. Right now, I'm not able to understand what is happening with the node without clicking it, which is kind of a work. Second is when we hover on the node, it should highlight more details in simple language."
 // ICN-T1 ICONS has 13 keys (12 KINDS in order, then done); ICON_VIEW is 24.
-// ICN-T2 each icon: 1 to 6 nodes, allowed tags, no key attr, every number in 0..24.
+// ICN-T2 each icon: 1 to 8 nodes (lucide wand-sparkles has 8; K8 copies exactly), allowed tags, no key attr, every number in 0..24.
 // ICN-T3 the 13 icons are pairwise different and none is empty.
 // ICN-T4 iconOf maps each role on an agent node and a stage node to its key; done, ask; null for ticket, next, bare lead and helper, null.
 // ICN-T5 shapeOf: look off equals outline(); look r14 gives silhouette polygons; rings pass the left and right middle.
@@ -31,16 +31,18 @@ test('ICN-T1 ICONS has exactly 13 keys: the 12 KINDS in order, then done; ICON_V
   assert.equal(FS.ICON_VIEW, 24);
 });
 
-test('ICN-T2 each icon has 1 to 6 nodes, allowed tags, no key attr, every number within 0..24', () => {
+test('ICN-T2 each icon has 1 to 8 nodes, allowed tags, no key attr, every number within 0..24', () => {
   for (const [k, nodes] of Object.entries(icons())) {
-    assert.ok(Array.isArray(nodes) && nodes.length >= 1 && nodes.length <= 6, `${k} has 1 to 6 nodes, has ${nodes?.length}`);
+    assert.ok(Array.isArray(nodes) && nodes.length >= 1 && nodes.length <= 8, `${k} has 1 to 8 nodes, has ${nodes?.length}`);
     for (const n of nodes) {
       assert.ok(TAGS.has(n.tag), `${k} tag ${n.tag} is allowed`);
       assert.ok(n.attrs && typeof n.attrs === 'object', `${k} node has attrs`);
       assert.ok(!('key' in n.attrs), `${k} has no key attr`);
       for (const [a, v] of Object.entries(n.attrs)) {
         const nums = String(v).match(/-?\d*\.?\d+(?:e-?\d+)?/g) || [];
-        if (['d', 'points'].includes(a) || /^(x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|width|height)$/.test(a))
+        // d may hold relative commands (a2 2 0 0 0-2 2), so its numbers are checked by size only; every other attr must sit in 0..24
+        if (a === 'd') for (const s of nums) assert.ok(Math.abs(Number(s)) <= 24, `${k} d number ${s} within -24..24`);
+        else if (a === 'points' || /^(x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|width|height)$/.test(a))
           for (const s of nums) assert.ok(Number(s) >= 0 && Number(s) <= 24, `${k} ${a} number ${s} within 0..24`);
       }
     }
@@ -73,6 +75,7 @@ const inside = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i
 const dSeg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy; const t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
 const dRing = (r, p) => Math.min(...r.map((a, i) => dSeg(p, a, r[(i + 1) % r.length])));
 const ptsOf = (o) => String(o.attrs.points).trim().split(/\s+/).map((s) => s.split(',').map(Number));
+const noNegZero = (r) => r.map((p) => p.map((v) => v + 0)); // silhouette('context') holds -0
 
 test('ICN-T5 shapeOf: look off equals outline(); r14 polygons equal silhouette(); rings touch the left and right middle', () => {
   const shapeOf = need('shapeOf'), outline = need('outline'), silhouette = need('silhouette');
@@ -81,7 +84,7 @@ test('ICN-T5 shapeOf: look off equals outline(); r14 polygons equal silhouette()
     for (const k of STEPS) {
       const o = shapeOf(k, w, h, 'r14');
       assert.equal(o.tag, 'polygon', `${k} is a polygon`);
-      assert.deepEqual(ptsOf(o), silhouette(k, w, h), `${k} points equal silhouette()`);
+      assert.deepEqual(noNegZero(ptsOf(o)), noNegZero(silhouette(k, w, h)), `${k} points equal silhouette()`);
       assert.equal(Number(o.attrs.width), w); assert.equal(Number(o.attrs.height), h);
       const r = ptsOf(o);
       for (const p of [[0, h / 2], [w, h / 2]]) assert.ok(dRing(r, p) <= 1, `${k} ${w}x${h} misses ${p} by ${dRing(r, p).toFixed(2)}`);
