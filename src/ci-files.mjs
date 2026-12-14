@@ -6,7 +6,6 @@ import { join, sep } from 'node:path';
 // Section 7 caps: a report or run.json over 2 MB is skipped, a log over 64 MB gets no step offsets, 2000 entries per root.
 export const MAX_JSON = 2 * 1024 * 1024; export const MAX_SCAN = 64 * 1024 * 1024; export const MAX_ENTRIES = 2000;
 export const DIED = 'runner died, no verdict';
-export const LIVE = new Set(['running', 'queued']);
 
 export const decoder = () => new TextDecoder('utf-8');
 export const realOrNull = (p) => { try { return realpathSync(p); } catch { return null; } };

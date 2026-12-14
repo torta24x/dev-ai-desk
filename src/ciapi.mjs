@@ -5,11 +5,10 @@ import { readSync, closeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { DeskError } from './store.mjs';
-import { ID_RE, KEY_RE, RUN_STATES, KINDS, stagesOf } from './ci-schema.mjs';
+import { ID_RE, KEY_RE, RUN_STATES, KINDS, LIVE, stagesOf } from './ci-schema.mjs';
 import { cleanLine, hiddenRanges, render, filterPiece, redactText } from './ci-redact.mjs';
 
 const NOT_FOUND = { status: 404, body: { error: 'not_found' } };
-const LIVE = new Set(['running', 'queued']);
 const DOWNLOAD = /^\/api\/ci\/runs\/[^/]+\/log\/download$/;
 const bad = (message) => ({ status: 400, body: { error: 'bad_query', message } });
 

@@ -5,8 +5,8 @@
 import { lstatSync, statSync, realpathSync, openSync, closeSync, fstatSync, constants } from 'node:fs';
 import { join, basename, dirname, sep } from 'node:path';
 import os from 'node:os';
-import { ID_RE, KEY_RE, jobKey } from './ci-schema.mjs';
-import { MAX_ENTRIES, LIVE, inside, lsdir } from './ci-files.mjs';
+import { ID_RE, KEY_RE, LIVE, TICKET_RE, jobKey } from './ci-schema.mjs';
+import { MAX_ENTRIES, inside, lsdir } from './ci-files.mjs';
 import { runs as replayRuns } from './ci-replay.mjs';
 import { runs as nightlyRuns, NIGHTLY_FILE } from './ci-nightly.mjs';
 import { runs as recordRuns } from './ci-records.mjs';
@@ -69,7 +69,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
       if (byId.has(e.record.id)) { ctx.skipped += 1; continue; }
       const r = e.record;
       if (!r.starter.ticket && r.branch && Array.isArray(board)) {
-        const t = board.find((k) => k && typeof k.branch === 'string' && k.branch === r.branch && /^T-\d{1,6}$/.test(k.key));
+        const t = board.find((k) => k && typeof k.branch === 'string' && k.branch === r.branch && TICKET_RE.test(k.key));
         if (t) r.starter.ticket = t.key;
       }
       r.ticketKey = r.starter.ticket ?? null;

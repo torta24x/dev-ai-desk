@@ -5,6 +5,7 @@
 // A best-effort pattern filter, not a guarantee: do not put secrets in CI command lines or logs.
 // Every quantifier is bounded and every token rule starts only at a word start (B2); URL credentials are found by a
 // plain scan, not a regex (M1, round 3). A 300 KB or 8 MB line of `eyJ`, letters, `://` or escapes is linear time.
+// Strips every escape, bounded; ci-schema.mjs has its own ANSI for colour codes only (marker matching).
 const ANSI = /\x1b(?:\[[0-?]{0,64}[ -/]{0,16}[@-~]|\][^\x07\x1b]{0,4096}(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g; // tab and newline stay
 export const cleanLine = (s) => s.replace(ANSI, '').replace(CONTROL, '');

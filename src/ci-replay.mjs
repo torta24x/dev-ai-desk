@@ -2,7 +2,7 @@
 // (last.json, lock, green/ and tried/ stamps). runs(ctx) returns { record, folder, pin, root, light, workflow, report }.
 import { lstatSync, realpathSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
-import { normaliseRecord, expectedJob, jobKey, KEY_RE } from './ci-schema.mjs';
+import { normaliseRecord, expectedJob, jobKey, KEY_RE, SHA_RE } from './ci-schema.mjs';
 import { MAX_JSON, MAX_SCAN, MAX_ENTRIES, DIED, realOrNull, pinFolder, isFile, lsdir, readSmall, readRange, memo, linesOf, alive } from './ci-files.mjs';
 // replay.mjs result words, for a run and a job alike; no result = running while the runner lives, else cancelled.
 const RESULT_STATE = Object.freeze(Object.assign(Object.create(null), { green: 'passed', red: 'failed', interrupted: 'cancelled', skipped: 'skipped' }));
@@ -86,7 +86,7 @@ export async function runs(ctx) {
   try { const raw = readSmall(join(rhome, 'last.json'), MAX_JSON); if (raw) last = JSON.parse(raw.toString('utf8')); } catch { last = null; }
   let lastReal = null; try { if (last && typeof last.json === 'string') lastReal = realpathSync(last.json); } catch { lastReal = null; }
   const lastAlive = Boolean(last) && alive(ctx.procRoot, last.pid, null);
-  const stamp = (sha, kind) => typeof sha === 'string' && /^[0-9a-f]{40}$/i.test(sha) && isFile(join(rhome, kind, `${sha.toLowerCase()}.json`));
+  const stamp = (sha, kind) => typeof sha === 'string' && SHA_RE.test(sha) && isFile(join(rhome, kind, `${sha.toLowerCase()}.json`));
   const seen = new Map(); const out = [];
   for (const root of (Array.isArray(ctx.cfg.replayRoots) ? ctx.cfg.replayRoots : []).flatMap(ctx.expand)) {
     const rootReal = realOrNull(root); if (!rootReal) continue;
@@ -173,7 +173,7 @@ async function replayRecord(ctx, { id, file, root, rootReal, report, running, li
   const raw = { schema: 1, id, source: 'qserver', kind: 'replay', name: `ci:replay${workflow === '.github/workflows/ci.yml' ? '' : ` (${basename(workflow)})`}`,
     repo: inWorktrees ? 'AC_ERP' : basename(checkout), cwd: inWorktrees ? `worktrees/${basename(checkout)}` : basename(checkout),
     branch: typeof report.branch === 'string' ? report.branch : null,
-    sha: typeof report.sha === 'string' && /^[0-9a-f]{40}$/i.test(report.sha) ? report.sha : null, command: 'pnpm ci:replay', starter: null, host: null,
+    sha: typeof report.sha === 'string' && SHA_RE.test(report.sha) ? report.sha : null, command: 'pnpm ci:replay', starter: null, host: null,
     state: runState, startedAt, endedAt: result === null ? null : report.endedAt ?? null, note: result === null && !running ? DIED : null, stamps, jobs };
   const n = normaliseRecord(raw);
   if (!n.ok) return null;
