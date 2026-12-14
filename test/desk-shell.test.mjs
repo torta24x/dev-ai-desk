@@ -1,4 +1,4 @@
-// DSK-T08 DSK-T09 DSK-T10 [sev:med] Dev Desk T-0120: the shell (theme toggle, roving tabs, "/" shortcut, counts in labels, filter sheet, data-open).
+// DSK-T08 DSK-T09 DSK-T10 [sev:med] Dev Desk T-0120: the shell (theme sun/moon pair, roving tabs, "/" shortcut, counts in labels, filter sheet, data-open).
 // Seams: public/shell.js exports readTheme, writeTheme, nextTab, isTyping, mountShell, run on test/fake-dom.mjs.
 // data-open: asserted through getAttribute('data-open') OR dataset.open, either one counts.
 import { test } from 'node:test';
@@ -39,8 +39,8 @@ function setup({ storage = mapStorage(), tickets = 5, busy = false, activityFocu
   const calls = { open: [], forget: [] };
   const overlay = { open: (e, o) => { calls.open.push([e, o]); }, forget: (e) => { calls.forget.push(e); } };
   const root = { dataset: {} };
-  const mount = () => mountShell({ document: doc, storage, root, board: boardStub, filters: filterStub, overlay });
-  return { doc, storage, root, ctl, calls, mount, deskTab, actBtn, accBtn, usageTab, filtBtn, outBtn, filters, chips, boardCard, actCard, search, dlg, header };
+  const mount = () => mountShell({ document: doc, storage, root, board: boardStub, filters: filterStub, overlay, panes: null, tables: null });
+  return { doc, storage, root, ctl, calls, mount, cards, boardStub, filterStub, overlay, deskTab, actBtn, accBtn, usageTab, filtBtn, outBtn, filters, chips, boardCard, actCard, search, dlg, header };
 }
 
 test('DSK-T08 readTheme is dark for empty, throwing and junk storage, light only for "light"', () => {
@@ -63,31 +63,6 @@ test('DSK-T08 mount sets root.dataset.theme from storage', () => {
   const a = setup(); a.mount(); assert.equal(a.root.dataset.theme, 'dark');
   const b = setup({ storage: mapStorage({ 'desk-theme': 'light' }) }); b.mount(); assert.equal(b.root.dataset.theme, 'light');
   const c = setup({ storage: throwing }); c.mount(); assert.equal(c.root.dataset.theme, 'dark');
-});
-
-test('DSK-T08 #themeBtn is created once, right before #outBtn, even after a second mount', () => {
-  const s = setup(); s.mount(); s.mount();
-  const all = s.header.querySelectorAll('button').filter((b) => b.getAttribute('id') === 'themeBtn');
-  assert.equal(all.length, 1);
-  const kids = [...s.header.children];
-  assert.equal(kids.indexOf(s.doc.getElementById('themeBtn')) + 1, kids.indexOf(s.outBtn));
-});
-
-test('DSK-T08 clicking #themeBtn flips theme, aria-pressed and the stored value', async () => {
-  const s = setup(); s.mount();
-  const b = s.doc.getElementById('themeBtn');
-  assert.equal(b.textContent, 'Theme');
-  assert.notEqual(b.getAttribute('aria-pressed'), 'true');
-  await s.doc.fire(b, 'click');
-  assert.equal(s.root.dataset.theme, 'light'); assert.equal(b.getAttribute('aria-pressed'), 'true'); assert.equal(s.storage.m.get('desk-theme'), 'light');
-  await s.doc.fire(b, 'click');
-  assert.equal(s.root.dataset.theme, 'dark'); assert.equal(b.getAttribute('aria-pressed'), 'false'); assert.equal(s.storage.m.get('desk-theme'), 'dark');
-});
-
-test('DSK-T08 clicking #themeBtn on throwing storage still flips the theme', async () => {
-  const s = setup({ storage: throwing }); s.mount();
-  await s.doc.fire(s.doc.getElementById('themeBtn'), 'click');
-  assert.equal(s.root.dataset.theme, 'light');
 });
 
 test('DSK-T09 nextTab wraps on ArrowRight / ArrowLeft, Home and End, null for other keys', () => {
@@ -264,12 +239,107 @@ test('DSK-T10 the close event on #dlg clears data-open from both', async () => {
   assert.notEqual(openAttr(s.actBtn), 'true');
 });
 
-test('DSK-T10 destroy removes #themeBtn and the listeners', async () => {
+test('DSK-T10 destroy removes #themeSw and the listeners', async () => {
   const s = setup(); const h = s.mount();
-  assert.ok(s.doc.getElementById('themeBtn'));
+  assert.ok(s.doc.getElementById('themeSw'));
   h.destroy();
-  assert.equal(s.doc.getElementById('themeBtn'), null);
+  assert.equal(s.doc.getElementById('themeSw'), null);
   s.doc.activeElement = null;
   await s.doc.fire(s.deskTab, 'keydown', { key: 'ArrowRight' });
   assert.equal(s.doc.activeElement, null);
+});
+
+test('DSK-T10 mountShell with the default panes and tables does not throw, and destroy does not throw', () => {
+  const s = setup();
+  let h;
+  assert.doesNotThrow(() => { h = mountShell({ document: s.doc, storage: s.storage, root: s.root, board: s.boardStub, filters: s.filterStub, overlay: s.overlay }); });
+  assert.doesNotThrow(() => h.destroy());
+});
+
+// DSK-T17 theme pair (plan r2 3.1)
+const kids = (el) => [...el.children].filter((c) => c.tagName !== '#TEXT');
+const pair = (s) => ({ sw: s.doc.getElementById('themeSw'), day: s.doc.getElementById('themeDay'), night: s.doc.getElementById('themeNight') });
+
+test('DSK-T17 #themeSw (role group, aria-label Theme) holds #themeDay and #themeNight, right before #outBtn, once after a 2nd mount', () => {
+  const s = setup(); s.mount(); s.mount();
+  const { sw, day, night } = pair(s);
+  assert.ok(sw && day && night);
+  assert.equal(s.header.querySelectorAll('[id="themeSw"]').length, 1);
+  assert.equal(sw.getAttribute('role'), 'group');
+  assert.equal(sw.getAttribute('aria-label'), 'Theme');
+  assert.deepEqual(kids(sw), [day, night]);
+  const hk = kids(s.header);
+  assert.equal(hk.indexOf(sw) + 1, hk.indexOf(s.outBtn));
+  assert.equal(s.doc.getElementById('themeBtn'), null);
+});
+
+test('DSK-T17 each theme button holds an svg child, no text, aria-label Day / Night', () => {
+  const s = setup(); s.mount();
+  const { day, night } = pair(s);
+  for (const [b, label] of [[day, 'Day'], [night, 'Night']]) {
+    assert.equal(b.getAttribute('aria-label'), label);
+    assert.equal(b.textContent, '');
+    const svgs = kids(b).filter((c) => c.tagName.toLowerCase() === 'svg');
+    assert.equal(svgs.length, 1);
+  }
+});
+
+test('DSK-T17 default storage: night pressed true, day false, theme dark', () => {
+  const s = setup(); s.mount();
+  const { day, night } = pair(s);
+  assert.equal(night.getAttribute('aria-pressed'), 'true');
+  assert.equal(day.getAttribute('aria-pressed'), 'false');
+  assert.equal(s.root.dataset.theme, 'dark');
+});
+
+test('DSK-T17 click day -> light, pressed swap, stored light; click day again changes nothing and writes nothing', async () => {
+  const s = setup(); s.mount();
+  const { day, night } = pair(s);
+  await s.doc.fire(day, 'click');
+  assert.equal(s.root.dataset.theme, 'light');
+  assert.equal(day.getAttribute('aria-pressed'), 'true'); assert.equal(night.getAttribute('aria-pressed'), 'false');
+  assert.equal(s.storage.m.get('desk-theme'), 'light');
+  let writes = 0; const orig = s.storage.setItem; s.storage.setItem = (k, v) => { writes++; return orig(k, v); };
+  await s.doc.fire(day, 'click');
+  assert.equal(writes, 0);
+  assert.equal(s.root.dataset.theme, 'light');
+  assert.equal(day.getAttribute('aria-pressed'), 'true');
+});
+
+test('DSK-T17 click night -> dark, pressed swap, stored dark', async () => {
+  const s = setup({ storage: mapStorage({ 'desk-theme': 'light' }) }); s.mount();
+  const { day, night } = pair(s);
+  await s.doc.fire(night, 'click');
+  assert.equal(s.root.dataset.theme, 'dark');
+  assert.equal(night.getAttribute('aria-pressed'), 'true'); assert.equal(day.getAttribute('aria-pressed'), 'false');
+  assert.equal(s.storage.m.get('desk-theme'), 'dark');
+});
+
+test('DSK-T17 throwing storage still switches the theme', async () => {
+  const s = setup({ storage: throwing }); s.mount();
+  const { day } = pair(s);
+  await s.doc.fire(day, 'click');
+  assert.equal(s.root.dataset.theme, 'light');
+  assert.equal(day.getAttribute('aria-pressed'), 'true');
+});
+
+test('DSK-T17 stored light at mount -> day pressed', () => {
+  const s = setup({ storage: mapStorage({ 'desk-theme': 'light' }) }); s.mount();
+  const { day, night } = pair(s);
+  assert.equal(day.getAttribute('aria-pressed'), 'true');
+  assert.equal(night.getAttribute('aria-pressed'), 'false');
+});
+
+test('DSK-T17 C4: with a .pane-handle between the cards and Activity focused, "/" still focuses .fsearch', async () => {
+  const s = setup({ activityFocused: true });
+  const handle = s.doc.createElement('div'); handle.className = 'pane-handle';
+  s.cards.insertBefore(handle, s.actCard);
+  const order = kids(s.cards);
+  assert.deepEqual(order, [s.boardCard, handle, s.actCard]);
+  assert.ok(s.boardCard.classList.contains('narrow'));
+  s.mount();
+  const ev = await s.doc.fire(s.deskTab, 'keydown', { key: '/' });
+  assert.equal(s.doc.activeElement, s.search);
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(s.calls.open.length, 0);
 });
