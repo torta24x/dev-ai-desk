@@ -319,3 +319,18 @@ test('DSK-T18c ui.css: table.act is a real table, not the .act flex column', () 
   assert.ok(/display\s*:\s*table\b/.test(r.body), 'display:table');
   assert.ok(/padding\s*:\s*0/.test(r.body), 'padding:0');
 });
+
+test('DSK-T19 ui.css: header labels and the Mac note never wrap; only the summary ellipsizes', () => {
+  const rs = rules(load('ui.css'));
+  const find = (re) => rs.filter((r) => re.test(r.selector.trim()) && !r.inMedia).map((r) => r.body).join(';');
+  const nowrap = (body) => /white-space\s*:\s*nowrap/.test(body);
+  assert.ok(nowrap(find(/^body > header label$/)), 'header label (I am) white-space:nowrap');
+  assert.ok(/flex\s*:\s*none/.test(find(/^body > header label$/)), 'header label flex:none');
+  const mac = find(/^#flowSw \[data-flow-mac\]$/);
+  assert.ok(nowrap(mac), 'Mac note white-space:nowrap');
+  assert.ok(/overflow\s*:\s*hidden/.test(mac) && /text-overflow\s*:\s*ellipsis/.test(mac), 'Mac note ellipsizes');
+  assert.ok(/min-width\s*:\s*0/.test(mac), 'Mac note can shrink (min-width:0)');
+  assert.ok(nowrap(find(/^#flowSw$/)) && /min-width\s*:\s*0/.test(find(/^#flowSw$/)), '#flowSw nowrap and shrinkable');
+  const cnt = find(/^body > header #count$/);
+  assert.ok(/overflow\s*:\s*hidden/.test(cnt) && /text-overflow\s*:\s*ellipsis/.test(cnt) && /min-width\s*:\s*0/.test(cnt), '#count ellipsizes');
+});
