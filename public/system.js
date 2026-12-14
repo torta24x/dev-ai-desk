@@ -59,7 +59,7 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
     return g;
   };
   const table = (m) => {
-    const wrap = el('div', 'sysprocwrap'); wrap.dataset.machine = m.name;
+    const wrap = el('div', 'sysprocwrap');
     const n = Math.min(Number(view?.procN) > 0 ? Number(view.procN) : 25, 25);
     const rows = sortProcs(m.procs, sortKey).slice(0, n);
     const box = el('div', 'sysprocbox');
