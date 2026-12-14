@@ -303,3 +303,19 @@ test('DSK-T18 every var(--pane-*), var(--board-cols), var(--frow-cols) has a fal
     }
   });
 });
+
+test('DSK-T18b ui.css: .col-grip stacks above the neighbouring header cell', () => {
+  const rs = rules(load('ui.css'));
+  const g = rs.find((r) => r.selector.trim() === '.col-grip');
+  assert.ok(g, '.col-grip rule');
+  const m = /z-index\s*:\s*(\d+)/.exec(g.body);
+  assert.ok(m && Number(m[1]) >= 1, '.col-grip needs z-index >= 1 so the next th does not cover it');
+});
+
+test('DSK-T18c ui.css: table.act is a real table, not the .act flex column', () => {
+  const rs = rules(load('ui.css'));
+  const r = rs.find((x) => x.selector.trim() === 'table.act');
+  assert.ok(r, 'table.act rule in ui.css (the class .act on the sessions table would make it display:flex)');
+  assert.ok(/display\s*:\s*table\b/.test(r.body), 'display:table');
+  assert.ok(/padding\s*:\s*0/.test(r.body), 'padding:0');
+});
