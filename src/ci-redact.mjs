@@ -25,6 +25,13 @@ const FLAG = /(?:^|\s)--?(?:password|passwd|secret|token|api[_-]?key)\s{1,64}/i;
 // (https://:tok@h/), and a user-only URL (https://tok@h/) whose user is hidden. One pass: each `://` is followed to
 // the next whitespace or the next `://`, whichever comes first, and the scan goes on from there.
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f' || c === '\v';
+// ssh://git@host: a user-only cut after an ssh scheme is a login name, not a secret, when it looks like a Unix name
+// (lower case, 32 at most); anything else (mixed case, a token) is hidden as before.
+const SSH_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
+function sshLogin(line, at, s, cut) {
+  let b = at; while (b > 0 && /[A-Za-z0-9+.-]/.test(line[b - 1])) b -= 1;
+  return /ssh$/i.test(line.slice(b, at)) && cut - s <= 32 && SSH_USER.test(line.slice(s, cut));
+}
 function urlRanges(line, r) {
   let at = line.indexOf('://');
   while (at >= 0) {
@@ -40,7 +47,7 @@ function urlRanges(line, r) {
     const cut = lastAt - s <= 1280 ? lastAt : nearAt;
     if (cut >= s) {
       const colon = line.indexOf(':', s);
-      if (colon >= 0 && colon < cut) r.push([s, colon], [colon + 1, cut]); else r.push([s, cut]);
+      if (colon >= 0 && colon < cut) r.push([s, colon], [colon + 1, cut]); else if (!sshLogin(line, at, s, cut)) r.push([s, cut]);
     }
     at = line.indexOf('://', e);
   }
