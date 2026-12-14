@@ -149,7 +149,10 @@ async function replayRecord(ctx, { id, file, root, rootReal, report, running, li
     if (scan) {
       const { sections, open } = sectionsFor(scan.tokens, rows);
       sections?.forEach((sec, i) => { steps[i].logFrom = sec.from; steps[i].logTo = sec.to; });
-      if (open && !finished) steps.push({ index: steps.length, name: open.label, state: running ? 'running' : 'failed', why: running ? null : DIED, seconds: null, exit: null, logFrom: open.from, logTo: null });
+      if (open && !finished) {
+        steps.push({ index: steps.length, name: open.label, state: running ? 'running' : 'failed', why: running ? null : DIED,
+          seconds: null, exit: null, logFrom: open.from, logTo: null });
+      }
     }
     const b = pin && !light && isFile(logPath) ? await birth(ctx, logPath) : null;
     const jobStart = b ?? clock; const secs = typeof j.seconds === 'number' && j.seconds >= 0 ? j.seconds : null;

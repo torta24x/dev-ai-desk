@@ -15,7 +15,11 @@ export const cleanLine = (s) => s.replace(ANSI, '').replace(CONTROL, '');
 // Authorization, password or passwd (a bare "secrets are ..." in prose is not a key); or a --password style flag.
 const WORD = 'secret|token|passw(?:or)?d|key|authorization|cookie';
 const KEYVAL = new RegExp(`(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,64}?(?:${WORD})[A-Za-z0-9_-]{0,64}["']?\\s{0,64}[=:]\\s{0,64}`, 'i');
-const KEYWS = /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]{0,64}?[_-](?:secret|token|passw(?:or)?d|key)[A-Za-z0-9_-]{0,64}|(?:secret|token|passw(?:or)?d|key)[_-][A-Za-z0-9_-]{1,64}|authorization|password|passwd)["']?\s{1,64}(?=\S)/i;
+const KEYWS = new RegExp([
+  String.raw`(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]{0,64}?[_-](?:secret|token|passw(?:or)?d|key)[A-Za-z0-9_-]{0,64}`,
+  String.raw`(?:secret|token|passw(?:or)?d|key)[_-][A-Za-z0-9_-]{1,64}`,
+  String.raw`authorization|password|passwd)["']?\s{1,64}(?=\S)`,
+].join('|'), 'i');
 const FLAG = /(?:^|\s)--?(?:password|passwd|secret|token|api[_-]?key)\s{1,64}/i;
 // Rule 2: user:password@ up to the LAST @ before the host (a password may hold @ or /), an empty user
 // (https://:tok@h/), and a user-only URL (https://tok@h/) whose user is hidden. One pass: each `://` is followed to
@@ -101,7 +105,10 @@ const ENVSECRET = /(?<![A-Za-z0-9_])(?:MYSQL_PWD|REDISCLI_AUTH)=(\S{1,4096})/g;
 const BEARER = /\bBearer\s{1,16}(\S{16,})/g; // the whole word (a value cut by an 8 MB piece keeps no tail)
 const JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{1,4096}\.eyJ[A-Za-z0-9_-]{1,4096}(?:\.[A-Za-z0-9_-]{1,4096})?/g;
 // N5b: a token may follow `_` or `-` (x_ghp_…, origin-ghp_…, deploy-ghp_… in a job key or log name).
-const TOKENS = /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{20,255}|glpat-[A-Za-z0-9_-]{16,255}|npm_[A-Za-z0-9]{20,255}|xox[abprs]-[A-Za-z0-9-]{10,255}|sk-[A-Za-z0-9_-]{20,255}|AKIA[0-9A-Z]{16})/g;
+const TOKENS = new RegExp([
+  '(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,255}', 'github_pat_[A-Za-z0-9_]{20,255}', 'glpat-[A-Za-z0-9_-]{16,255}',
+  'npm_[A-Za-z0-9]{20,255}', 'xox[abprs]-[A-Za-z0-9-]{10,255}', 'sk-[A-Za-z0-9_-]{20,255}', 'AKIA[0-9A-Z]{16})',
+].join('|'), 'g');
 const BEGIN = /-----BEGIN [A-Z ]{0,64}PRIVATE KEY-----/; const END = /-----END [A-Z ]{0,64}PRIVATE KEY-----/;
 // Rule 6 alone on one cleaned line: the ranges of a private key block, st.inKey carried from line to line.
 function keyRanges(line, st) {

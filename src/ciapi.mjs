@@ -228,7 +228,8 @@ export async function ciRoute(ci, req, url, { publicMode = false } = {}) {
     const r = await ci.get(id); if (!r) return NOT_FOUND;
     if (publicMode) forPublic(r);
     const c = ci.config;
-    return { status: 200, tag: true, body: { ...r, stages: stagesOf(r.jobs), timings: { listMs: Number(c.listMs), runMs: Number(c.runMs), tailMs: Number(c.tailMs) }, ticketKey: r.ticketKey ?? null, logs } };
+    const timings = { listMs: Number(c.listMs), runMs: Number(c.runMs), tailMs: Number(c.tailMs) };
+    return { status: 200, tag: true, body: { ...r, stages: stagesOf(r.jobs), timings, ticketKey: r.ticketKey ?? null, logs } };
   }
   if (!logs) return { status: 403, body: { error: 'local_only', message: 'Logs are readable on QServer only' } };
   const key = url.searchParams.getAll('job').at(-1) ?? null; // a repeated parameter: the last one counts (M2)

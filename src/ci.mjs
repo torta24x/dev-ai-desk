@@ -20,7 +20,9 @@ export const CI_DEFAULTS = Object.freeze({
   days: 14, limit: 200, loadLimit: 18, listMs: 10000, runMs: 5000, tailMs: 2000,
   tailBytes: 262144, downloadMaxBytes: 209715200, rescanMs: 5000,
 });
-export function openCi(config = {}, { home = os.homedir(), now = Date.now, procRoot = '/proc', statFile = statSync, tickets = () => [], loadavg = os.loadavg, threads = os.availableParallelism } = {}) {
+export function openCi(config = {}, {
+  home = os.homedir(), now = Date.now, procRoot = '/proc', statFile = statSync, tickets = () => [], loadavg = os.loadavg, threads = os.availableParallelism,
+} = {}) {
   const cfg = { ...CI_DEFAULTS, ...(config ?? {}) };
   const tilde = (p) => (typeof p === 'string' && (p === '~' || p.startsWith('~/')) ? join(home, p.slice(1)) : p);
   // A root may hold `*` as a whole path segment (every worktree): expanded one level, sorted, capped.
