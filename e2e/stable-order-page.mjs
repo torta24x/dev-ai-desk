@@ -53,7 +53,7 @@ try {
     if (await page.$('[data-card="activity"].narrow')) await page.click('[data-card="activity"]');
     await page.waitForSelector('[data-show="all"]'); await page.click('[data-show="all"]');
   };
-  const shot = (f, dir = SHOTS) => page.screenshot({ path: join(dir, f) });
+  const shot = async (f, dir = SHOTS) => { await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().iterations === Infinity)); await page.screenshot({ path: join(dir, f) }); }; // Δ T-0065 r1: shots after fade-in ends
   await page.goto(BASE + '/', { waitUntil: 'load' });
   await page.waitForSelector('#me option', { state: 'attached' });
   await page.evaluate(() => { const me = document.getElementById('me'); if (![...me.options].some((o) => o.value === 'owner')) me.add(new Option('owner', 'owner')); me.value = 'owner'; me.dispatchEvent(new Event('change')); });
@@ -67,8 +67,7 @@ try {
   });
   await step('2 refresh keeps the order, new chain last, states update', async () => {
     current = fixture2; await page.clock.fastForward(31000);
-    try { await page.waitForFunction(() => document.querySelectorAll('[data-node^="ask:"]').length === 5, null, { timeout: 5000 }); }
-    catch { await page.selectOption('.fwinsel', '7d'); await page.waitForFunction(() => document.querySelectorAll('[data-node^="ask:"]').length === 5, null, { timeout: 5000 }); }
+    await page.waitForFunction(() => document.querySelectorAll('[data-node^="ask:"]').length === 5, null, { timeout: 5000 }); // Δ 2026-12-15 (T-0065 r1): no fallback; a refresh that does not land fails the step
     eq(await bands(), ['B', 'D', 'A', 'C', 'E'], 'kept order');
     const cls = (id) => page.$eval(`[data-node="${id}"]`, (g) => g.getAttribute('class'));
     if (!/\bactive\b/.test(await cls('lead-A'))) throw new Error('lead A not active');

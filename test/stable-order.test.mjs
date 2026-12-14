@@ -6,6 +6,7 @@
 // ORD-T4: a refresh moves nothing; boxes change state in place
 // ORD-T5: a fresh card orders again; cards do not share an order
 // ORD-T6: switching Active/All never reorders the chains
+// ORD-T8: a chain that leaves the view and returns takes its old slot (memory keeps gone ids)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';
@@ -108,4 +109,13 @@ test('ORD-T6 Active/All never reorder', async () => {
   await c.show('all');
   assert.deepEqual(c.bands(), ['B', 'D', 'A', 'C']);
   c.a.destroy();
+});
+
+test('ORD-T8 a chain that leaves the view returns to its old slot', () => {
+  const s1 = A.keepChainOrder(flowOf(chain('A', 'ended'), chain('B', 'active'), chain('C', 'ended'), chain('D', 'active')), null);
+  assert.deepEqual(asks(s1.graph), ['B', 'D', 'A', 'C']);
+  const s2 = A.keepChainOrder(flowOf(chain('A', 'ended'), chain('D', 'ended')), s1.memory);
+  assert.deepEqual(asks(s2.graph), ['D', 'A']);
+  const s3 = A.keepChainOrder(flowOf(chain('A', 'ended'), chain('B', 'ended'), chain('C', 'ended'), chain('D', 'ended')), s2.memory);
+  assert.deepEqual(asks(s3.graph), ['B', 'D', 'A', 'C']);
 });
