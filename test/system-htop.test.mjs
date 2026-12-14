@@ -314,3 +314,17 @@ test('SYS-T1 h sampler darwin (guard): every command failing still resolves with
     assert.equal(r.procs, undefined, platform);
   }
 });
+
+// ---- added after check r1 (mutants M1, M7 stayed green) ----
+test('SYS-T1 a2 corePercents: idle going backwards while busy grows is held at 100; busy going backwards is held at 0', () => {
+  assert.deepEqual(call('corePercents', [c(100, 0, 500)], [c(500, 0, 200)]), [100]);
+  assert.deepEqual(call('corePercents', [c(500, 0, 0)], [c(100, 0, 600)]), [0]);
+});
+
+test('SYS-T1 d2 parsePsWide: a wrong or short header over valid 8-column rows gives [], not rows', () => {
+  const body = fx('ps-mac-wide.txt').split('\n').slice(1).join('\n');
+  assert.equal(call('parsePsWide', fx('ps-mac-wide.txt')).length, 30);
+  assert.deepEqual(call('parsePsWide', '  PID  %CPU %MEM COMMAND\n' + body), []);
+  assert.deepEqual(call('parsePsWide', '  PID  %CPU %MEM    RSS STAT      TIME COMM\n' + body), []);
+  assert.deepEqual(call('parsePsWide', body), []);
+});
