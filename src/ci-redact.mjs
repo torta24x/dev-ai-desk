@@ -53,12 +53,12 @@ function urlRanges(line, r) {
 // (`;`, `|` or `&`: curl x | sudo -u www-data stays). A tool name starts a word (N3).
 // st.tools: tools seen in the earlier pieces of a line cut in pieces (N6), so a tool before the cut still counts.
 const TOOLS = [
-  { re: /(?<![A-Za-z0-9_-])curl\b/i, short: 'uU', group: true, spaced: true, attached: true, long: ['user', 'proxy-user'] },
-  { re: /(?<![A-Za-z0-9_-])wget\b/i, short: '', long: ['user'] },
-  { re: /(?<![A-Za-z0-9_-])sshpass\b/i, short: 'p', spaced: true, attached: true },
-  { re: /(?<![A-Za-z0-9_-])docker\s{1,8}login\b/i, short: 'p', spaced: true, attached: true },
-  { re: /(?<![A-Za-z0-9_-])redis-cli\b/i, short: 'a', spaced: true, long: ['pass'] },
-  { re: /(?<![A-Za-z0-9_-])(?:mysql|mysqldump|mysqladmin|mariadb)\b/i, short: 'p', attached: true },
+  { re: /(?<![A-Za-z0-9_-])curl(?![A-Za-z0-9_-])/i, short: 'uU', group: true, spaced: true, attached: true, long: ['user', 'proxy-user'] },
+  { re: /(?<![A-Za-z0-9_-])wget(?![A-Za-z0-9_-])/i, short: '', long: ['user'] },
+  { re: /(?<![A-Za-z0-9_-])sshpass(?![A-Za-z0-9_-])/i, short: 'p', spaced: true, attached: true },
+  { re: /(?<![A-Za-z0-9_-])docker\s{1,8}login(?![A-Za-z0-9_-])/i, short: 'p', spaced: true, attached: true },
+  { re: /(?<![A-Za-z0-9_-])redis-cli(?![A-Za-z0-9_-])/i, short: 'a', spaced: true, long: ['pass'] },
+  { re: /(?<![A-Za-z0-9_-])(?:mysql|mysqldump|mysqladmin|mariadb)(?![A-Za-z0-9_-])/i, short: 'p', attached: true },
 ];
 const DASHWORD = /(?:^|\s)-(\S{1,1024})/g;
 // The value starting at i: a quoted run (to its closing quote) or one word; [start, end) or null.
