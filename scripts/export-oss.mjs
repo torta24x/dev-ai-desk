@@ -131,7 +131,12 @@ const FRESH_BRANCH = 'oss-fresh';
 // Replace only the files git tracks in out. An untracked file where a new file would land stops the run; other untracked files stay.
 function writeOut(out, copy, list, o, sha, state) {
   const had = new Set(state.hasHead ? tracked(out) : []);
-  const clash = list.find((f) => !had.has(f) && lstatSync(join(out, f), { throwIfNoEntry: false }));
+  const parentTracked = (f) => { for (let d = dirname(f); d !== '.'; d = dirname(d)) if (had.has(d)) return true; return false; };
+  const onlyTracked = (f) => { const st = lstatSync(join(out, f)); return st.isDirectory() && listFiles(join(out, f)).every((x) => had.has(join(f, x))); };
+  const clash = list.find((f) => {
+    if (had.has(f) || parentTracked(f)) return false;
+    try { return !onlyTracked(f); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false; throw e; }
+  });
   if (clash) stop(2, `out has an untracked file where the export writes: ${clash} (move it away, then run again)`);
   state.touched = true;
   mkdirSync(out, { recursive: true });
@@ -147,6 +152,8 @@ function writeOut(out, copy, list, o, sha, state) {
     mustGit(out, 'git symbolic-ref', 'symbolic-ref', 'HEAD', `refs/heads/${FRESH_BRANCH}`);
   }
   for (const f of had) rmSync(join(out, f), { force: true });
+  // A tracked folder that becomes a file: drop the folders the removal emptied.
+  for (const f of list) if (!had.has(f) && existsSync(join(out, f)) && lstatSync(join(out, f)).isDirectory()) rmSync(join(out, f), { recursive: true, force: true });
   cpSync(copy, out, { recursive: true, verbatimSymlinks: true });
   for (let i = 0; i < list.length; i += 200) mustGit(out, 'git add', 'add', '-f', '--', ...list.slice(i, i + 200));
   mustGit(out, 'git add -u', 'add', '-u');

@@ -503,3 +503,30 @@ test('OSS-T07L8 export commit identity is dev-ai-desk unless --author is given',
   assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out2, '--author', 'Zed <zed@example.com>']).status, 0);
   assert.equal(git(out2, 'log', '-1', '--format=%an <%ae>').stdout.trim(), 'Zed <zed@example.com>');
 });
+
+test('OSS-T07L2d a tracked file that becomes a folder syncs', () => {
+  const s = makeSource();
+  put(s, 'docs', 'file\n');
+  git(s, 'add', 'docs'); git(s, 'commit', '-q', '-m', 'docs file');
+  const out = join(tmp(), 'oss');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
+  git(s, 'rm', '-q', 'docs');
+  edit(s, 'docs/a.md', 'now a folder\n', 'docs folder');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(git(out, 'ls-files').stdout.split('\n').includes('docs/a.md'));
+  assert.equal(readFileSync(join(out, 'docs/a.md'), 'utf8'), 'now a folder\n');
+});
+
+test('OSS-T07L2e a tracked folder that becomes a file syncs', () => {
+  const s = makeSource();
+  edit(s, 'docs/a.md', 'in folder\n', 'docs folder');
+  const out = join(tmp(), 'oss');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
+  git(s, 'rm', '-q', '-r', 'docs');
+  edit(s, 'docs', 'now a file\n', 'docs file');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(readFileSync(join(out, 'docs'), 'utf8'), 'now a file\n');
+  assert.deepEqual(git(out, 'ls-files').stdout.split('\n').filter((f) => f.startsWith('docs')), ['docs']);
+});
