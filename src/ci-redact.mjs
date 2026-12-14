@@ -107,6 +107,9 @@ function toolFlagRanges(line, r, st) {
         if (v) break;
       }
     }
+    // `sudo -u www-data id` after a curl names the user to run as, not a secret: skipped only for -u and only when the
+    // value holds no `:` (`sudo -u deploy:pw` still hides). Anything else errs on hiding.
+    if (v && word[0] === 'u' && /(?:^|\s)sudo\s*$/.test(line.slice(Math.max(0, m.index - 64), m.index)) && !line.slice(v[0], v[1]).includes(':')) v = null;
     if (v) r.push(v);
   }
 }
