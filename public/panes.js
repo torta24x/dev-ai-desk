@@ -95,9 +95,15 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
   const dualSign = () => { const dc = kidsOf(cardsEl()).filter((c) => hasClass(c, 'dcard')); return focusedCard() === dc[0] ? 1 : -1; };
   const prevSibling = (h) => { const k = kidsOf(h.parentNode); const i = k.indexOf(h); return i > 0 ? k[i - 1] : null; };
 
+  // The card basis is v * (content width - gap): .dual padding and gap come from the live style.
+  const dualSpace = () => {
+    const el = cardsEl(); const cs = el && win.getComputedStyle ? win.getComputedStyle(el) : null;
+    const n = (x) => parseFloat(x) || 0;
+    return rect(el).width - (cs ? n(cs.paddingLeft) + n(cs.paddingRight) + n(cs.columnGap) : 12);
+  };
   const unitPx = (p, h) => {
     if (p.unit === 'px') return 1;
-    const c = p.id === 'dual' ? rect(cardsEl()).width - 12 : rect(h?.parentNode).width / 100;
+    const c = p.id === 'dual' ? dualSpace() : rect(h?.parentNode).width / 100;
     return c > 0 ? c : 1;
   };
   const target = (p, h) => (p.id === 'dual' ? cardsEl() : p.id === 'filters' ? document.getElementById('filters')

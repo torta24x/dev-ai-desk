@@ -445,3 +445,12 @@ test('DSK-T13 destroy removes the handles and listeners, keeps the vars', async 
   assert.equal(p.doc.body.style.getPropertyValue('--pane-stage'), '516px', 'stale handle is inert');
   assert.equal(p.doc.listeners.filter((l) => ['pointermove', 'pointerup', 'pointercancel'].includes(l.type)).length, 0);
 });
+
+test('DSK-T13 dual: one arrow step is 16 px of card width, the unit is content width minus padding and gap', async () => {
+  const p = page({ focusedFirst: true });
+  const w = { ...win, getComputedStyle: () => ({ paddingLeft: '12px', paddingRight: '12px', columnGap: '12px' }) };
+  mountPanes({ document: p.doc, storage: mapStorage(), win: w, observe: null });
+  await key(p.doc, one(p.doc, 'dual'), 'ArrowRight');
+  const space = 1812 - 36;
+  near(Number(p.doc.body.style.getPropertyValue('--pane-dual')), 1620 / space + 16 / space, 'dual', 1e-4);
+});

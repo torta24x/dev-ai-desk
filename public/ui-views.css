@@ -192,8 +192,8 @@ dialog:has(.threadsholder){width:min(var(--pane-dlg-threads, 1100px), 94vw);over
 dialog:has(#accLive){width:min(var(--pane-dlg-accounts, 760px), 94vw);overflow:hidden}
 dialog:has(.threadsholder) > .dlg, dialog:has(#accLive) > .dlg{max-height:calc(90vh - 2px);overflow:auto}
 #dlg > .pane-handle{position:absolute;top:0;right:0;bottom:0;display:none}
-dialog:has(.threadsholder) > [data-pane="dlg-threads"], dialog:has(#accLive) > [data-pane="dlg-accounts"]{display:block}
-#dlgBody > .threadsholder{height:var(--pane-threads, auto);overflow:auto}
+#dlg:has(.threadsholder) > [data-pane="dlg-threads"], #dlg:has(#accLive) > [data-pane="dlg-accounts"]{display:block}
+#dlgBody > .threadsholder{height:var(--pane-threads, auto);flex:none;overflow:auto}
 #dlgBody .threads{display:flex;flex-direction:column;gap:var(--sp-3)}
 #dlgBody .thread{overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface-2);padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-1)}
 #dlgBody .thread.closed{opacity:.7;border-style:dashed}
