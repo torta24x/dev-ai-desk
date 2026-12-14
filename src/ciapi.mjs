@@ -47,54 +47,47 @@ function newlineAfter(fd, from, size) {
 const intParam = (v) => (v === null ? undefined : /^\d{1,15}$/.test(v) ? Number(v) : NaN);
 
 // GET …/log?job=&from=&to=&tail=1 (plan section 4).
-function tail(h, query, cap) {
+function tailQuery(query) {
   const params = { get: (k) => query.getAll(k).at(-1) ?? null };
   const from = intParam(params.get('from')); const to = intParam(params.get('to')); const tailOn = params.get('tail') === '1';
-  if (Number.isNaN(from) || Number.isNaN(to)) return bad('from and to are byte numbers');
-  const size = h.size; let start = from ?? 0;
-  const answer = (o) => ({ status: 200, body: { job: h.key, from: o.from, to: o.to, size, eof: !h.running && o.to === size, truncatedHead: Boolean(o.truncatedHead), text: o.text } });
-  if (start > size) return answer({ from: start, to: start, text: '' });
-  const end = Math.min(to ?? size, size);
-  if (end <= start) return answer({ from: start, to: start, text: '' });
+  if (Number.isNaN(from) || Number.isNaN(to)) return { error: bad('from and to are byte numbers') };
+  return { from, to, tailOn };
+}
+// Where the served window starts: `from` moved off a UTF-8 continuation byte, and with tail=1 the last cap bytes of
+// [from, end) moved forward to the next line start.
+function tailStart(h, from, end, tailOn, cap) {
+  let start = from; let truncatedHead = false;
   // Never start inside a UTF-8 character.
   const probe = readAt(h.fd, start, Math.min(end, start + 4)); let skip = 0; while (skip < probe.length && isCont(probe[skip])) skip += 1; start += skip;
-  let truncatedHead = false;
   if (tailOn && end - start > cap) {
-    // The last cap bytes of [from, to), moved forward to the next line start.
     const s = end - cap; const head = readAt(h.fd, s, end); const nl = head.indexOf(10);
     start = nl >= 0 && nl + 1 < head.length ? s + nl + 1 : s; truncatedHead = true;
     while (start < end && isCont(readAt(h.fd, start, start + 1)[0])) start += 1;
   }
-  const winEnd = Math.min(end, start + cap);
-  const rb = Math.max(0, start - READ_BACK);
-  // Read back to the line start and read ahead past the window: a line served in part is still redacted as a whole
-  // line, so a token cut by the window edge is recognised on both sides of the cut.
-  const ahead = readAt(h.fd, rb, Math.min(size, winEnd + READ_BACK)); const buf = ahead.subarray(0, winEnd - rb); const win = buf.subarray(start - rb);
-  let cut = win.length;
-  if (!(!h.running && start + win.length === size)) {
-    const nl = win.lastIndexOf(10);
-    if (nl >= 0) cut = nl + 1;
-    else {
-      // One line longer than the window (or a line still being written): served whole so `to` moves, cut back to a
-      // space when there is one (a token is never cut in half) and always to a whole UTF-8 character. The plan says
-      // UTF-8 boundary only; the cut at the last space is added on purpose (W1 adversarial check).
-      // F1: on a running job such a window is served only when it is full (a line longer than the cap): a short
-      // line still being written waits for its newline (text '', to = from), so a token is never shown half-typed.
-      const full = win.length >= cap;
-      const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
-      // B2b: a running job's full window with no space in it would cut a word (maybe a token being written): it waits too.
-      // N1 (round 4): only while that line is still unfinished; a finished long line with no space is served whole.
-      const lineDone = newlineAfter(h.fd, winEnd, size);
-      if (h.running && (!full || (sp <= 0 && !lineDone))) cut = 0;
-      else {
-        cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
-        if (cut === 0) cut = win.length; // a window of one cut character: served so `to` moves
-      }
-    }
-  }
-  const stop = start - rb + cut; // end of what is served, in buf
-  // Redaction runs on whole lines: from the read-back point (after its first newline, unless it is the file start
-  // or holds none: then the 64 KB point counts as a line start) through what is served; earlier lines feed state only.
+  return { start, truncatedHead };
+}
+// How many bytes of the window `win` (starting at `start`, at most up to winEnd) are served.
+function tailCut(h, win, start, winEnd, cap) {
+  if (!h.running && start + win.length === h.size) return win.length;
+  const nl = win.lastIndexOf(10);
+  if (nl >= 0) return nl + 1;
+  // One line longer than the window (or a line still being written): served whole so `to` moves, cut back to a
+  // space when there is one (a token is never cut in half) and always to a whole UTF-8 character. The plan says
+  // UTF-8 boundary only; the cut at the last space is added on purpose (W1 adversarial check).
+  // F1: on a running job such a window is served only when it is full (a line longer than the cap): a short
+  // line still being written waits for its newline (text '', to = from), so a token is never shown half-typed.
+  const full = win.length >= cap;
+  const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
+  // B2b: a running job's full window with no space in it would cut a word (maybe a token being written): it waits too.
+  // N1 (round 4): only while that line is still unfinished; a finished long line with no space is served whole.
+  const lineDone = newlineAfter(h.fd, winEnd, h.size);
+  if (h.running && (!full || (sp <= 0 && !lineDone))) return 0;
+  const cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
+  return cut === 0 ? win.length : cut; // a window of one cut character: served so `to` moves
+}
+// Redaction runs on whole lines: from the read-back point (after its first newline, unless it is the file start
+// or holds none: then the 64 KB point counts as a line start) through what is served; earlier lines feed state only.
+function redactWindow(ahead, buf, rb, start, stop) {
   let at = 0;
   if (rb > 0) { const nl = buf.subarray(0, start - rb).indexOf(10); if (nl >= 0) at = nl + 1; }
   const st = { inKey: false }; const dec = new TextDecoder('utf-8'); let text = '';
@@ -111,6 +104,23 @@ function tail(h, query, cap) {
     }
     at = next;
   }
+  return text;
+}
+function tail(h, query, cap) {
+  const q = tailQuery(query); if (q.error) return q.error;
+  const size = h.size;
+  const answer = (o) => ({ status: 200, body: { job: h.key, from: o.from, to: o.to, size, eof: !h.running && o.to === size, truncatedHead: Boolean(o.truncatedHead), text: o.text } });
+  if ((q.from ?? 0) > size) return answer({ from: q.from ?? 0, to: q.from ?? 0, text: '' });
+  const end = Math.min(q.to ?? size, size);
+  if (end <= (q.from ?? 0)) return answer({ from: q.from ?? 0, to: q.from ?? 0, text: '' });
+  const { start, truncatedHead } = tailStart(h, q.from ?? 0, end, q.tailOn, cap);
+  const winEnd = Math.min(end, start + cap);
+  const rb = Math.max(0, start - READ_BACK);
+  // Read back to the line start and read ahead past the window: a line served in part is still redacted as a whole
+  // line, so a token cut by the window edge is recognised on both sides of the cut.
+  const ahead = readAt(h.fd, rb, Math.min(size, winEnd + READ_BACK)); const buf = ahead.subarray(0, winEnd - rb); const win = buf.subarray(start - rb);
+  const cut = tailCut(h, win, start, winEnd, cap);
+  const text = redactWindow(ahead, buf, rb, start, start - rb + cut);
   return answer({ from: start, to: start + cut, truncatedHead, text });
 }
 
