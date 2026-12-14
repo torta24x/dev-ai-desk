@@ -75,7 +75,7 @@ test('DSK-T03 font shorthand only font:inherit, font-size only var(--fs-*) or in
   });
 });
 
-const CTL_NAMES = ['.zbtn', '.fchip', '.chip', '.crumb', '.x', '.link', '.pill', '.go', '.urefresh', '.ffail', '.mok', '.mno', '#themeBtn', '#filtBtn', '#newBtn', '#outBtn'];
+const CTL_NAMES = ['.zbtn', '.fchip', '.chip', '.crumb', '.x', '.link', '.pill', '.go', '.urefresh', '.ffail', '.mok', '.mno', '#themeDay', '#themeNight', '.th-sort', '#filtBtn', '#newBtn', '#outBtn'];
 const namesControl = (sel) => {
   if (/checkbox|radio|textarea/.test(sel)) return false;
   if (/(^|[^\w-])(button|select|input)\b/.test(sel)) return true;
@@ -233,4 +233,73 @@ test('DSK-T06 activity options bar has no vertical padding, rows gap on tokens',
   const rs = rules(load('ui-views.css'));
   assert.match(lastDecl(rs, '.ftoolbar', 'padding') ?? '', /^0 var\(--sp-3\)$/, '.ftoolbar padding 0 var(--sp-3)');
   assert.match(lastDecl(rs, '.ftoolbar', 'gap') ?? '', /^var\(--sp-\d\) var\(--sp-\d\)$/, '.ftoolbar gap on tokens');
+});
+
+// DSK-T18 T-0120 addendum: resizable panes, sortable tables, theme pair (plan r2 3.1, check r2 C3 C5-C9 C16 C18).
+const sels = (rs, sel) => rs.filter((r) => selectors(r).some((s) => normSel(s) === sel));
+const hasDecl = (rs, sel, prop, re) => sels(rs, sel).some((r) => decls(r.body).some((d) => d.prop === prop && (!re || re.test(d.value))));
+const mediaRules = (css, cond) => {
+  const src = strip(css), out = [];
+  let i = 0;
+  while ((i = src.indexOf('@media', i)) >= 0) {
+    const open = src.indexOf('{', i);
+    const prelude = src.slice(i, open).replace(/\s+/g, '');
+    let depth = 1, j = open + 1;
+    while (j < src.length && depth > 0) { if (src[j] === '{') depth++; else if (src[j] === '}') depth--; j++; }
+    if (prelude.includes(cond)) out.push(...rules(src.slice(open + 1, j - 1), true));
+    i = j;
+  }
+  return out;
+};
+
+test('DSK-T18 ui.css: pane handle, resizing, sort, grip and theme pair rules', () => {
+  const css = load('ui.css'), rs = rules(css), raw = strip(css);
+  assert.ok(sels(rs, '.pane-handle').length, '.pane-handle');
+  assert.ok(hasDecl(rs, '.pane-handle', 'cursor') || rs.some((r) => /\.pane-handle/.test(r.selector) && /col-resize|row-resize/.test(r.body)), 'col-resize / row-resize cursor');
+  assert.ok(/col-resize/.test(raw) && /row-resize/.test(raw), 'both resize cursors');
+  assert.ok(rs.some((r) => /\.pane-handle::before/.test(r.selector) && /var\(--border\)/.test(r.body)), '.pane-handle::before hairline var(--border)');
+  assert.ok(rs.some((r) => /\.pane-handle:(hover|focus)/.test(r.selector) && /var\(--brand\)/.test(r.body)), 'hover/focus var(--brand)');
+  assert.ok(rs.some((r) => /body\.resizing/.test(r.selector)), 'body.resizing');
+  for (const v of ['--pane-dual', '--pane-dual-narrow', '--pane-filters', '--pane-drawer', '--board-cols']) assert.ok(raw.includes(v), `ui.css uses ${v}`);
+  assert.ok(hasDecl(rs, '.th-sort', 'height', /^var\(--ctl-sm\)$/), '.th-sort height var(--ctl-sm)');
+  assert.ok(rs.some((r) => /\[aria-sort="ascending"\]/.test(r.selector)), 'aria-sort ascending rule');
+  assert.ok(rs.some((r) => /\[aria-sort="descending"\]/.test(r.selector)), 'aria-sort descending rule');
+  assert.ok(rs.some((r) => /\[data-sort-rank="2"\]/.test(r.selector)), 'data-sort-rank="2" rule');
+  assert.ok(sels(rs, '.col-grip').length, '.col-grip');
+  assert.ok(sels(rs, '#themeSw').length, '#themeSw');
+  assert.ok(hasDecl(rs, '#themeSw button', 'height', /^var\(--ctl-sm\)$/), '#themeSw button height var(--ctl-sm)');
+  assert.ok(sels(rs, '#themeSw button[aria-pressed="true"]').length, 'pressed rule');
+  assert.ok(hasDecl(rs, '#themeSw button[aria-pressed="true"]', 'box-shadow'), 'pressed has box-shadow (C18)');
+  assert.ok(!raw.includes('#themeBtn'), 'no #themeBtn in ui.css');
+  assert.ok(!/#themeSw button svg/.test(raw) && !/\.th-sort \.sort-ar/.test(raw), 'C16 selectors');
+});
+
+test('DSK-T18 ui.css: header one row at 1366 (C5), filters handle grid span (C9)', () => {
+  const rs = rules(load('ui.css'));
+  assert.ok(hasDecl(rs, 'body > header h1', 'white-space', /^nowrap\b/), 'body > header h1 white-space:nowrap');
+  assert.ok(hasDecl(rs, 'body > header #count', 'text-overflow', /^ellipsis\b/), '#count text-overflow:ellipsis');
+  assert.ok(hasDecl(rs, 'body > header #count', 'min-width', /^0\b/), '#count min-width:0');
+  assert.ok(hasDecl(rs, '.filters > .pane-handle', 'grid-column'), '.filters > .pane-handle grid-column');
+});
+
+test('DSK-T18 ui-views.css: pane vars, 1366 toolbar (C6), fgrid2 fallback (C7), drawer (C8), dialog (C3)', () => {
+  const css = load('ui-views.css'), rs = rules(css), raw = strip(css);
+  for (const v of ['--pane-stage', '--pane-agents', '--frow-cols', '--pane-dlg-threads', '--pane-dlg-accounts', '--pane-threads', '--pane-ucard']) assert.ok(raw.includes(v), `ui-views.css uses ${v}`);
+  const bar = mediaRules(css, '(max-width:1599px)');
+  assert.ok(hasDecl(bar, '.act > .ftoolbar', 'flex-wrap', /^nowrap\b/), '@media 1599 .act > .ftoolbar flex-wrap:nowrap');
+  assert.ok(hasDecl(bar, '.act > .ftoolbar', 'overflow-x', /^auto\b/), '@media 1599 .act > .ftoolbar overflow-x:auto');
+  const fg = mediaRules(css, '(max-width:1499px)');
+  assert.ok(fg.some((r) => /\.fgrid2 > \.pane-handle/.test(r.selector) && decls(r.body).some((d) => d.prop === 'display' && /^none\b/.test(d.value))), '.fgrid2 > .pane-handle hidden under 1499');
+  assert.ok(hasDecl(rs, '.dcard .panel.apanel', 'width', /var\(--pane-drawer/), '.dcard .panel.apanel width uses var(--pane-drawer');
+  assert.ok(hasDecl(rs, 'dialog:has(.threadsholder)', 'overflow', /^hidden\b/), 'dialog:has(.threadsholder) overflow:hidden');
+  assert.ok(!raw.includes('#themeBtn'), 'no #themeBtn in ui-views.css');
+});
+
+test('DSK-T18 every var(--pane-*), var(--board-cols), var(--frow-cols) has a fallback', () => {
+  each((f) => {
+    const raw = strip(load(f));
+    for (const m of raw.matchAll(/var\(\s*(--pane-[\w-]+|--board-cols|--frow-cols)\s*([,)])/g)) {
+      assert.equal(m[2], ',', `${f}: var(${m[1]}) has no fallback`);
+    }
+  });
 });

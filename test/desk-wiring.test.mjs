@@ -65,3 +65,17 @@ test('DSK-T07b index.html: sessionsView shows an empty state when there are no s
   assert.match(src, /recent\.length\s*===\s*0/, 'branches on no recent sessions');
   assert.match(src, /className:\s*'empty'[^)]*textContent:\s*'No sessions yet'/, 'renders .empty "No sessions yet"');
 });
+
+test('DSK-T19 the server serves panes.js and tables.js; shell.js imports them; index.html does not script them', async (t) => {
+  const get = await local(t);
+  for (const p of ['/panes.js', '/tables.js']) {
+    const r = await get(p); assert.equal(r.status, 200, p);
+    assert.ok(r.headers.get('content-type').startsWith('text/javascript'), p);
+    await r.text();
+  }
+  const shell = readFileSync(join(ROOT, 'public', 'shell.js'), 'utf8');
+  assert.ok(/from\s*['"]\.\/panes\.js['"]|import\(\s*['"]\.\/panes\.js['"]\s*\)|['"]\.\/panes\.js['"]/.test(shell), 'shell.js imports ./panes.js');
+  assert.ok(/['"]\.\/tables\.js['"]/.test(shell), 'shell.js imports ./tables.js');
+  const html = readFileSync(join(ROOT, 'public', 'index.html'), 'utf8');
+  for (const m of html.matchAll(/<script\b[^>]*>/g)) assert.ok(!/panes|tables/.test(m[0]), `index.html script tag names panes/tables: ${m[0]}`);
+});
