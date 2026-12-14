@@ -25,10 +25,10 @@ function node(tag) {
 }
 async function runPage(t, server, { slowTicket = 0, slowActivity = 0, login = null, stored = null } = {}) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
-  const base = `http://127.0.0.1:${server.address().port}`; const sent = [];
+  const base = `http://127.0.0.1:${server.address().port}`; const sent = []; const saved = [];
   let cookie = null; // Δ 2026-12-15 (T-0124 F1): a signed-in visitor on the public listener carries its session cookie
   if (login) cookie = (await fetch(base + '/login', { method: 'POST', body: JSON.stringify({ user: login[0], passcode: login[1] }) })).headers.get('set-cookie').split(';')[0]; const byId = new Map(); const location = { href: '/' };
-  const page = { location, console, sent, setInterval: () => 0, setTimeout, clearTimeout, localStorage: { getItem: (k) => (k === 'desk-user' ? stored : null), setItem: () => {} },
+  const page = { location, console, sent, setInterval: () => 0, setTimeout, clearTimeout, localStorage: { getItem: (k) => (k === 'desk-user' ? stored : null), setItem: (k, v) => { saved.push([k, v]); } },
     fetch: async (path, opts = {}) => { sent.push([path, opts.headers?.['x-desk-user'] ?? null]);
       if (slowTicket && path.startsWith('/api/tickets/')) await new Promise((r) => setTimeout(r, slowTicket));
       if (slowActivity && path === '/api/activity') await new Promise((r) => setTimeout(r, slowActivity)); return fetch(base + path, cookie ? { ...opts, headers: { ...opts.headers, cookie } } : opts); },
@@ -41,7 +41,7 @@ async function runPage(t, server, { slowTicket = 0, slowActivity = 0, login = nu
     if (i === 100) throw new Error('the page neither showed a board nor left for /login');
     await new Promise((r) => setTimeout(r, 20));
   }
-  return { location, sent, byId, page };
+  return { location, sent, byId, page, saved };
 }
 
 test('a signed-out visitor on the public board is sent to the sign-in page, not left on a frozen board', async (t) => {
@@ -409,4 +409,12 @@ test('T-0033 adversarial: a double press of File ticket (or two Ctrl+Enter) file
   await Promise.all([f.form.onsubmit({ preventDefault() {} }), f.prompt.onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} })]);
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(store.list().length, 1);
+});
+
+// Δ 2026-12-15 (T-0124 R1): a person picked after a refusal is stored, so the next load sends it and is not refused again.
+test('a first visit and a stale stored name both save the picked person, so the next load is not refused', async (t) => {
+  const first = await runPage(t, createDeskServer(openStore(':memory:', CONFIG)));
+  assert.deepEqual(first.saved, [['desk-user', 'owner']]);
+  const stale = await runPage(t, createDeskServer(openStore(':memory:', CONFIG)), { stored: 'gone' });
+  assert.deepEqual(stale.saved, [['desk-user', 'owner']]);
 });

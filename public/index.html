@@ -160,7 +160,8 @@ async function load() {
   if (drag) return; // never redraw the board under a card being dragged
   let res; try { res = await fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; }
   if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
-  if (res.status === 403 && (!me() || me() === bootName)) { bootName = ''; await pickPerson(); if (me()) return load(); $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
+  if (res.status === 403 && (!me() || me() === bootName)) { bootName = ''; await pickPerson(); try { if (me()) localStorage.setItem('desk-user', me()); } catch {} // Δ 2026-12-15 (T-0124 R1): remember the pick, no 403 on every load
+    if (me()) return load(); $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
   if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').textContent = 'The desk refused: ' + (why || res.status); return; } // keep the last board on screen
   try { data = await res.json(); } catch { return; }
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
