@@ -2,7 +2,7 @@
 // Sources: Claude transcripts (~/.claude/projects/<project>/<session>.jsonl and <session>/subagents/agent-*.jsonl
 // with .meta.json), /proc for memory per process tree, git for the branch, the board for tickets.
 // Paths found inside transcripts are data: shown, never opened.
-import { createReadStream, readdirSync, readFileSync, readlinkSync, statSync } from 'node:fs';
+import { createReadStream, readdirSync, readFileSync, readlinkSync, statSync, unlinkSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { join, basename, sep } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -244,22 +244,29 @@ function ensureTables(db) {
       took_ms INTEGER, tokens TEXT, peak_mem_kb INTEGER, result TEXT, prompt TEXT, saved_at INTEGER);
     CREATE INDEX IF NOT EXISTS flow_task_finished ON flow_task (finished);`);
   // machine: null is this machine (QServer); another machine's rows come from its snapshot in the inbox.
-  if (!db.prepare('PRAGMA table_info(flow_agent)').all().some((c) => c.name === 'machine')) db.exec('ALTER TABLE flow_agent ADD COLUMN machine TEXT');
+  const cols = new Set(db.prepare('PRAGMA table_info(flow_agent)').all().map((c) => c.name));
+  if (!cols.has('machine')) db.exec('ALTER TABLE flow_agent ADD COLUMN machine TEXT');
+  // Δ 2026-12-14 (T-0105 r14): prompt_full 1 = a whole prompt was sent; NULL = not known whole (old rows are never rewritten).
+  if (!cols.has('prompt_full')) db.exec('ALTER TABLE flow_agent ADD COLUMN prompt_full INTEGER');
 }
 // ---- other machines (owner 2026-12-03: "also even show the agents running on mac on the dev desk") ----
 // Each machine pushes <machine>.json ({machine, at, agents}) into the inbox (src/mac-reporter.mjs). When the file
 // last arrived, by this machine's clock, decides freshness: older than staleMs and every agent in it shows as ended.
 export const REMOTE_STALE_MS = 3 * 60_000;
-const MACHINE = /^[a-z0-9-]{1,20}$/, RID = /^[A-Za-z0-9_-]{1,60}$/, TITLE_MAX = 100;
+const MACHINE = /^[a-z0-9-]{1,20}$/, BATCH = /^([a-z0-9-]{1,20})\.bf-\d{1,15}-\d{1,4}\.json$/, RID = /^[A-Za-z0-9_-]{1,60}$/, TITLE_MAX = 100;
 const num = (v) => (Number.isFinite(v) ? v : null);
 export function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {}) {
-  const agents = [], warnings = [];
-  for (const f of names(inboxDir).filter((x) => x.endsWith('.json'))) {
-    const machine = f.slice(0, -5); const file = join(inboxDir, f);
+  const agents = [], warnings = [], consumed = [];
+  // Δ 2026-12-14 (T-0105 r14): <machine>.bf-<run>-<n>.json are backfill batches: read first (sorted), always 'ended', removed by collect after COMMIT.
+  const all = names(inboxDir).filter((x) => x.endsWith('.json')).sort();
+  const files = [...all.filter((x) => BATCH.test(x)), ...all.filter((x) => !BATCH.test(x))];
+  for (const f of files) {
+    const bm = BATCH.exec(f); const machine = bm ? bm[1] : f.slice(0, -5); const file = join(inboxDir, f);
     if (!MACHINE.test(machine) || machine === 'qserver') { warnings.push(`skipped ${file}: not a machine name`); continue; }
     let st, snap; try { st = statSync(file); snap = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { warnings.push(`skipped ${file}: ${e.code ?? 'not JSON'}`); continue; }
     if (!Array.isArray(snap?.agents)) { warnings.push(`skipped ${file}: no agents`); continue; }
-    const fresh = now - st.mtimeMs <= staleMs; const id = (x) => (typeof x === 'string' && RID.test(x) ? `${machine}-${x}` : null);
+    if (bm) consumed.push(file);
+    const fresh = !bm && now - st.mtimeMs <= staleMs; const id = (x) => (typeof x === 'string' && RID.test(x) ? `${machine}-${x}` : null);
     for (const a of snap.agents.slice(0, 2000)) {
       if (!a || !id(a.id) || !id(a.session)) continue;
       const project = typeof a.project === 'string' ? clean(a.project.replace(/[/\\]/g, ''), 60) : null;
@@ -274,7 +281,7 @@ export function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_M
         started: num(a.started), last: num(a.last), cwd: project ? `${machine}/${project}` : machine });
     }
   }
-  return { agents, warnings };
+  return { agents, warnings, consumed };
 }
 
 const SNAPSHOTS_KEPT = 200;
@@ -314,7 +321,7 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
   const byId = new Map(agents.map((a) => [a.id, a]));
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
   for (const a of agents) a.ticket = inherit(a);
-  const remote = inboxDir ? readInbox(inboxDir, now, { staleMs: remoteStaleMs }) : { agents: [], warnings: [] };
+  const remote = inboxDir ? readInbox(inboxDir, now, { staleMs: remoteStaleMs }) : { agents: [], warnings: [], consumed: [] };
   warnings.push(...remote.warnings);
   // Δ 2026-12-05 (T-0094): another machine's agent joins its ticket the same way (its name is the helper's description there)
   for (const a of remote.agents) a.ticket = ticketFor(a, boardTickets, { prompt: false }); // by name only; a stored ticket is kept by the upsert
@@ -346,16 +353,17 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
       }
     }
     // Other machines' agents: as their snapshot says, no memory, tokens or done tasks (only the short facts are sent).
-    const remoteUpsert = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, model, state, prompt, cwd, files, tokens, by_model, context, started, last, seen_at, machine, ticket)
-      VALUES (?,?,?,?,?,?,?,?,?,'[]',?,'{}',0,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET session=excluded.session, parent=excluded.parent, kind=excluded.kind,
+    const remoteUpsert = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, model, state, prompt, cwd, files, tokens, by_model, context, started, last, seen_at, machine, ticket, prompt_full)
+      VALUES (?,?,?,?,?,?,?,?,?,'[]',?,'{}',0,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET session=excluded.session, parent=excluded.parent, kind=excluded.kind,
       name=excluded.name, model=excluded.model, state=excluded.state, cwd=excluded.cwd, started=excluded.started, last=excluded.last,
       seen_at=excluded.seen_at, machine=excluded.machine, ticket=coalesce(excluded.ticket, flow_agent.ticket),
-      prompt=CASE WHEN ? OR length(coalesce(flow_agent.prompt, '')) <= length(coalesce(excluded.prompt, '')) THEN excluded.prompt ELSE flow_agent.prompt END`);
+      prompt=CASE WHEN ? OR length(coalesce(flow_agent.prompt, '')) <= length(coalesce(excluded.prompt, '')) THEN excluded.prompt ELSE flow_agent.prompt END,
+      prompt_full=CASE WHEN ? THEN 1 ELSE coalesce(flow_agent.prompt_full, 0) END`);
     for (const a of remote.agents) {
       if (a.state === 'active') active++;
       const p = prev.get(a.id);
       // Δ 2026-12-06 (T-0105): an ask-only row (old reporter, or a prompt dropped for size) never shrinks a stored prompt
-      remoteUpsert.run(a.id, a.session, a.parent, a.kind, a.name, a.model, a.state, a.prompt, a.cwd, JSON.stringify(EMPTY()), a.started, a.last, now, a.machine, a.ticket ?? null, a.full ? 1 : 0);
+      remoteUpsert.run(a.id, a.session, a.parent, a.kind, a.name, a.model, a.state, a.prompt, a.cwd, JSON.stringify(EMPTY()), a.started, a.last, now, a.machine, a.ticket ?? null, a.full ? 1 : 0, a.full ? 1 : 0, a.full ? 1 : 0);
       if (a.state === 'active' || p?.state !== a.state) { snap.run(a.id, now, a.state, null, null, a.model, null, JSON.stringify(EMPTY()), 0); trim.run(a.id, a.id); }
     }
     // Backfill (T-0094): another machine's rows stored before they carried a ticket, from their stored name and prompt.
@@ -376,6 +384,7 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
       for (const sql of ['DELETE FROM flow_agent WHERE id = ?', 'DELETE FROM flow_task WHERE id = ?', 'DELETE FROM flow_snapshot WHERE agent_id = ?']) db.prepare(sql).run(r.id);
     }
     db.exec('COMMIT');
+    for (const f of remote.consumed ?? []) { try { unlinkSync(f); } catch (e) { warnings.push(`could not remove ${f}: ${e.code ?? 'error'}`); } }
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   for (const w of warnings) { const k = w.split(': ')[0]; if (!warned.has(k)) { warned.add(k); console.warn(`flow collector: ${w}`); } } // once per file
   return { agents: agents.length + remote.agents.length, active, saved, warnings, ms: Date.now() - t0 };
@@ -391,7 +400,8 @@ function contextWindow(model, config) {
 function agentRow(r, config) {
   return { id: r.id, session: r.session, parent: r.parent, kind: r.kind, name: r.name, description: r.description, ticket: r.ticket,
     model: r.model, colour: modelColour(r.model, config), state: r.state, blocked: r.blocked, doing: r.doing, prompt: r.prompt,
-    ...(typeof r.prompt === 'string' && r.prompt.length >= PROMPT_MAX ? { promptCut: true } : {}), result: r.result,
+    ...(typeof r.prompt === 'string' && r.prompt.length >= PROMPT_MAX ? { promptCut: true } : {}),
+    ...(r.machine != null && typeof r.prompt === 'string' && r.prompt.length > 0 && r.prompt_full !== 1 && r.prompt.length <= TITLE_MAX ? { promptPartial: true } : {}), result: r.result,
     machine: r.machine ?? 'qserver', cwd: r.cwd, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
     context: { tokens: r.context ?? 0, window: contextWindow(r.model, config) }, memKb: r.mem_kb, peakMemKb: r.peak_mem_kb, started: r.started, last: r.last };
 }
