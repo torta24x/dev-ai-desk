@@ -161,7 +161,7 @@
 .ftsec.fts-time{margin-left:auto;flex:none}
 .ftsec.fts-graph{margin-left:auto;min-width:0} /* Δ 2026-12-13 (T-0122 r1 F1): Graph on line 1 before Window */
 .ftsec.fts-summary{flex:1 1 auto;min-width:0}
-.ftsec .fwin{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.ftsec .fwin{flex-wrap:wrap;overflow-x:visible;scrollbar-width:thin;row-gap:4px} /* Δ 2026-12-14 (T-0127): chips wrap at narrow widths, no inner scrollbar; need you stays visible. scrollbar-width kept for FLW-T59 */
 .ftline:not(.ftline2) > .ftsec{flex:none} .ftline:not(.ftline2) > .ftsec.fts-graph{flex:1 1 0;min-width:9rem;overflow:hidden} .ftsec .fchips{flex-wrap:nowrap} .ftsec.fts-find .fsearchn{min-width:0}
 .ftsec .fwin > *{flex:none} /* Δ 2026-12-13 (T-0122 r1 F1): a chip never shrinks, its number is its job */
 .ftsec .fwin{padding:0}
