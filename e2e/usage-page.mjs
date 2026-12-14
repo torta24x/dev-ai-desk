@@ -14,14 +14,18 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 for (const k of ['PLAYWRIGHT_DIR', 'DESK_E2E_SCRATCH', 'DESK_E2E_PORT', 'DESK_E2E_DATA_SRC', 'DESK_E2E_CONFIG_SRC']) if (!process.env[k]) { console.log(`need env ${k}`); process.exit(2); }
-const PORT = Number(process.env.DESK_E2E_PORT);
-if (!(Number.isInteger(PORT) && PORT >= 4790 && PORT <= 4799)) { console.log(`port ${process.env.DESK_E2E_PORT} is not in 4790-4799`); process.exit(2); }
+const WANT = Number(process.env.DESK_E2E_PORT);
+if (!(Number.isInteger(WANT) && WANT >= 4790 && WANT <= 4799)) { console.log(`port ${process.env.DESK_E2E_PORT} is not in 4790-4799`); process.exit(2); }
 const inside = (child, parent) => child === parent || child.startsWith(parent + sep);
 const SCR = resolve(process.env.DESK_E2E_SCRATCH);
 const DATA_SRC = resolve(process.env.DESK_E2E_DATA_SRC), CONFIG_SRC = resolve(process.env.DESK_E2E_CONFIG_SRC);
 for (const src of [DATA_SRC, CONFIG_SRC]) if (inside(SCR, dirname(src)) || inside(dirname(src), SCR)) { console.log(`scratch ${SCR} overlaps the source folder ${dirname(src)}`); process.exit(2); }
-const busy = await new Promise((res) => { const s = net.connect(PORT, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false)); });
-if (busy) { console.log(`port ${PORT} is busy`); process.exit(2); }
+const isBusy = (port) => new Promise((res) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false)); });
+// Δ 2026-12-15 (T-0124 F2): a busy port moves the run to the next free one in 4790-4799; none free fails loudly.
+let PORT = 0;
+for (let p = WANT; p <= 4799 && !PORT; p++) if (!(await isBusy(p))) PORT = p;
+if (!PORT) { console.log(`no free port from ${WANT} to 4799`); process.exit(2); }
+if (PORT !== WANT) console.log(`info: port ${WANT} busy, using ${PORT}`);
 
 const { chromium } = createRequire(process.env.PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@playwright/test');
 const WT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,6 +48,7 @@ src.exec(`VACUUM INTO '${join(DESK, 'desk.sqlite').replace(/'/g, "''")}'`); src.
 const cfg = JSON.parse(readFileSync(CONFIG_SRC, 'utf8'));
 for (const k of ['public', 'loginCommand', 'usage', 'ci', 'heldFile', 'activityDir', 'repos', 'allowedHosts']) delete cfg[k];
 if (cfg.flow) for (const k of ['projectsDir', 'inboxDir', 'credentialsFile']) delete cfg.flow[k];
+cfg.usage = { refreshMinutes: 180 }; // the owner's 3 h ruling (12-10), so the shot shows it; no paths in it
 cfg.host = '127.0.0.1'; cfg.port = PORT;
 (function walk(v) {
   if (typeof v === 'string') { if (v.startsWith('/') && !inside(resolve(v), SCR)) throw new Error(`config holds a path outside the scratch folder: ${v}`); }
@@ -81,6 +86,9 @@ let browser; let passed = 0;
 try {
   let up = false;
   for (let i = 0; i < 40 && !up; i++) { try { up = (await fetch(BASE + '/')).ok; } catch { await sleep(500); } }
+  // Δ 2026-12-15 (T-0124 F2): the answer must come from OUR child: alive, and its own log says it listens here.
+  const ours = () => child.exitCode === null && child.signalCode === null && readFileSync(join(SCR, 'stack.log'), 'utf8').includes(`Dev Desk on ${BASE}`);
+  if (up && !ours()) { console.log(`port ${PORT} answers but not from this run's server (child exited or never logged its listen); not testing someone else's build`); process.exitCode = 1; throw new Error('not ours'); }
   if (!up) { console.log('server did not answer in 20 s'); try { console.log(readFileSync(join(SCR, 'stack.log'), 'utf8').split('\n').slice(-15).join('\n')); } catch { /* none */ } process.exitCode = 1; throw new Error('boot'); }
 
   browser = await chromium.launch();
@@ -92,7 +100,7 @@ try {
     if (/^(data:|about:|blob:)/.test(u) || new URL(u).host === `127.0.0.1:${PORT}`) return r.continue();
     aborted.push(u); return r.abort();
   });
-  page.on('console', (m) => { if (m.type() === 'error' && !/404.*\/api\/ci\/runs/.test(`${m.text()} ${m.location()?.url ?? ''}`)) consoleErrors.push(`${m.text()} ${m.location()?.url ?? ''}`); });
+  page.on('console', (m) => { if (m.type() === 'error' && !(m.location()?.url === `${BASE}/api/ci/runs` && /^Failed to load resource.*404/.test(m.text()))) consoleErrors.push(`${m.text()} ${m.location()?.url ?? ''}`); });
   page.on('pageerror', (e) => pageErrors.push(e.message));
   const who = (cfg.users ?? [])[0]; // the page boots as the remembered user, as a returning owner would
   if (who) await page.addInitScript((u) => { try { localStorage.setItem('desk-user', u); } catch { /* none */ } }, who);
@@ -136,7 +144,7 @@ try {
   await step('04 refresh', async () => {
     const btn = page.locator('.urefresh').first();
     if ((await btn.textContent()).trim() !== 'Refresh') throw new Error('button text');
-    if (!(await page.locator('#usageMain').textContent()).includes('Auto refresh every')) throw new Error('no auto refresh text');
+    if (!(await page.locator('#usageMain').textContent()).includes('Auto refresh every 3 hours')) throw new Error('auto refresh text is not the 3 hours ruling');
     const before = callCount();
     const [resp] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/usage/refresh') && r.request().method() === 'POST', { timeout: 15000 }), btn.click()]);
     if (resp.status() !== 200) throw new Error(`refresh status ${resp.status()}`);
