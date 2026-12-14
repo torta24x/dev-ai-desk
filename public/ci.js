@@ -83,6 +83,10 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
   let probe = null;
   const available = () => (probe ??= getJson('/api/ci/runs').then((r) => { if (r.status === 200) S.list = r.body; return r.status === 200; }, () => false));
 
+  // The list poll follows the server: timings.listMs of the last list answer when a finite number over 0, else LIST_MS.
+  let listEvery = LIST_MS;
+  const listMs = () => { const m = Number(S.list?.timings?.listMs); return Number.isFinite(m) && m > 0 ? m : LIST_MS; };
+  const startList = (ms) => { stop('list'); listEvery = ms; timers.list = schedule(() => loadList(), ms); };
   async function loadList() {
     const seq = ++S.seq;
     let r; try { r = await getJson(listUrl()); } catch { r = { status: 0 }; }
@@ -90,6 +94,7 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     // A 304 keeps the last rows and load, but the list was checked now: "updated" follows the clock.
     if (r.status === 200 && r.body) { S.list = r.same ? { ...r.body, at: new Date(now()).toISOString() } : r.body; listErr.hidden = true; if (!r.same || !tbody.children.length) drawList(); else drawSummary(); }
     else { listErr.textContent = failText(r); listErr.hidden = false; } // the last list stays
+    if (timers.list && listEvery !== listMs()) startList(listMs());
   }
   function drawSummary() {
     const L = S.list ?? {};
@@ -421,7 +426,7 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
       runView.hidden = true; listView.hidden = false;
       if (S.list) drawList();
       loadList();
-      if (!timers.list) timers.list = schedule(() => loadList(), LIST_MS);
+      if (!timers.list) startList(LIST_MS);
       return;
     }
     stop('list');
