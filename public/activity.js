@@ -316,9 +316,12 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     const sec = (label, ...kids) => h('div', { className: 'asec' }, h('div', { className: 'plabel', text: label }), ...kids);
     // Δ 2026-12-06 (T-0105): the prompt is the panel's first section, with its size; "Not kept" hid a parse miss, so the
     // empty case now says what it is. promptCut comes from the server at the cap (absent on an older server: no line).
-    const promptSec = sec(a.prompt ? `Prompt it was given (${a.prompt.length.toLocaleString('en-US')} characters)` : 'Prompt it was given',
+    // Δ 2026-12-14 (T-0105): promptPartial (server, remote rows only) = the stored prompt is the old 100-character ask line.
+    const part = a.prompt && a.promptPartial === true;
+    const promptSec = sec(a.prompt ? `Prompt it was given (${part ? 'first part, ' : ''}${a.prompt.length.toLocaleString('en-US')} characters)` : 'Prompt it was given',
       a.prompt ? h('pre', { className: 'fprompt fprompt-full', text: a.prompt }) : h('div', { className: 'fnone', text: 'No prompt found in this agent\'s transcript.' }),
-      a.promptCut ? h('div', { className: 'fsub', text: 'Cut at 20,000 characters.' }) : '', a.prompt ? copy : '');
+      a.promptCut ? h('div', { className: 'fsub', text: 'Cut at 20,000 characters.' }) : '',
+      part ? h('div', { className: 'fsub', data: { promptPartial: '1' }, text: 'Only the first part reached the desk; the full prompt may be longer.' }) : '', a.prompt ? copy : '');
     panel.append(
       h('header', { className: 'phead' },
         h('div', { className: 'prow' }, dot(a.colour, a.state === 'active' ? 'live' : ''), h('span', { className: 'key', text: a.kind === 'lead' ? 'Lead agent' : 'Helper agent' }),
