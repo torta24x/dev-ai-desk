@@ -32,7 +32,7 @@ const defaultObserve = (el, cb) => {
 export function mountShell({ document, storage, root = document.documentElement, board = globalThis.DeskBoard?.card,
   filters = globalThis.DeskFilters, overlay = globalThis.DeskOverlay, observe = defaultObserve, panes = mountPanes, tables = mountTables }) {
   const off = []; // undo functions
-  const listen = (target, type, fn) => { target?.addEventListener(type, fn); off.push(() => target.removeEventListener(type, fn)); };
+  const listen = (target, type, fn) => { if (!target) return; target.addEventListener(type, fn); off.push(() => target.removeEventListener(type, fn)); };
   const $ = (id) => document.getElementById(id);
   const bareLabel = (el) => (el ? String(el.textContent).replace(/\s*\d+$/, '').trim() : '');
 

@@ -343,3 +343,13 @@ test('DSK-T17 C4: with a .pane-handle between the cards and Activity focused, "/
   assert.equal(ev.defaultPrevented, true);
   assert.equal(s.calls.open.length, 0);
 });
+
+test('DSK-T10 F7 destroy does not throw when filtBtn, #dlg, actBtn and accBtn are missing', () => {
+  const s = setup();
+  const miss = new Set(['filtBtn', 'dlg', 'actBtn', 'accBtn']);
+  const doc = Object.create(s.doc);
+  doc.getElementById = (id) => (miss.has(id) ? null : s.doc.getElementById(id));
+  let h;
+  assert.doesNotThrow(() => { h = mountShell({ document: doc, storage: s.storage, root: s.root, board: s.boardStub, filters: s.filterStub, overlay: s.overlay, panes: null, tables: null }); });
+  assert.doesNotThrow(() => h.destroy());
+});

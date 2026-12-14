@@ -436,3 +436,37 @@ test('DSK-T16 board: width clamps to 160 min and 640 max; dblclick removes; save
   await doc.fire(grips(board)[0], 'dblclick');
   assert.ok(board.style.getPropertyValue('--board-cols').split(' ').every((x) => x === 'minmax(165px,1fr)') || board.style.getPropertyValue('--board-cols') === '');
 });
+
+// ---------- F7 review fixes ----------
+test('DSK-T14 F7 a lowercase m is not a million', () => {
+  assert.equal(parseCell('5m').n, null);
+  assert.equal(parseCell('5M').n, 5e6);
+  assert.equal(parseCell('5k').n, 5e3);
+});
+test('DSK-T14 F7 ISO parses; a data-sort value wins over locale text in sortOrder', () => {
+  assert.equal(parseCell('14/12/2026, 10:00').n, null);
+  assert.equal(parseCell('2026-12-05').n, Date.parse('2026-12-05'));
+  const rows = [
+    { ord: 0, vals: [{ text: '14/12/2026, 10:00', sort: '1797242400000' }] },
+    { ord: 1, vals: [{ text: '05/12/2026, 10:00', sort: '1796464800000' }] },
+    { ord: 2, vals: [{ text: '20/12/2026, 10:00', sort: '1797760800000' }] },
+  ];
+  assert.deepEqual(sortOrder(rows, [{ col: 0, dir: 'asc' }]), [1, 0, 2]);
+});
+test('DSK-T15 F7 a cell with data-sort sorts by that value, not its locale text', async () => {
+  const doc = makeDocument(); const dlgBody = mk(doc, 'div', null); dlgBody.setAttribute('id', 'dlgBody');
+  const table = buildTable(doc, dlgBody, { head: ['ID', 'When'], rows: [['a', '14/12/2026'], ['b', '05/12/2026'], ['c', '20/12/2026']] });
+  const stamps = ['300', '100', '200'];
+  dataRows(table).forEach((tr, i) => { kids(tr)[1].dataset.sort = stamps[i]; });
+  mount(doc);
+  await doc.fire(sortBtn(table, 'When'), 'click', {});
+  assert.deepEqual(ids(table), ['b', 'c', 'a']);
+});
+test('DSK-T15 F7 a hidden table (0 width rects) is not frozen; no column collapses to 0px', () => {
+  const doc = makeDocument(); const dlgBody = mk(doc, 'div', null); dlgBody.setAttribute('id', 'dlgBody');
+  const table = buildTable(doc, dlgBody);
+  for (const th of headCells(table)) th.getBoundingClientRect = rect(0);
+  mount(doc, mapStorage({ 'desk-table:threads-asks': JSON.stringify({ sort: [], widths: { 1: 150 } }) }));
+  assert.equal(table.dataset.frozenPx, undefined);
+  for (const th of headCells(table)) assert.ok(!/^0px$/.test(th.style.getPropertyValue?.('width') ?? ''), 'no 0px width');
+});

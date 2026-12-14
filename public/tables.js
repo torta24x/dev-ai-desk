@@ -37,11 +37,17 @@ export function cycleSort(keys = [], col, shift = false) {
   return [ks[0], { col, dir: 'asc' }];
 }
 
-const SUFFIX = { '': 1, '%': 1, k: 1e3, m: 1e6, kb: 1e3, mb: 1e6, gb: 1e9 };
+const SUFFIX = { '': 1, '%': 1, k: 1e3, kb: 1e3, mb: 1e6, gb: 1e9 };
 const UNIT = { s: 1, min: 60, h: 3600, d: 86400 };
 
 // Text of a cell -> { n, s }: n is a number (plain, with suffix, a duration in seconds, a date in ms) or null.
 export function parseCell(text) {
+  if (text && typeof text === 'object') {
+    const out = parseCell(text.text);
+    const n = text.sort == null || text.sort === '' ? NaN : Number(text.sort);
+    if (Number.isFinite(n)) out.n = n;
+    return out;
+  }
   const t = String(text ?? '').trim();
   const s = t.toLowerCase();
   const out = { n: null, s };
@@ -53,13 +59,16 @@ export function parseCell(text) {
     out.n = sum;
     return out;
   }
-  let m = /^(-?\d[\d,]*(?:\.\d+)?|-?\.\d+)\s*(%|k|m|kb|mb|gb)?$/i.exec(t);
+  let m = /^(-?\d[\d,]*(?:\.\d+)?|-?\.\d+)\s*(%|k|M|kb|mb|gb)?$/i.exec(t);
   if (m) {
     const n = Number(m[1].replace(/,/g, ''));
-    if (Number.isFinite(n)) { out.n = n * SUFFIX[(m[2] ?? '').toLowerCase()]; return out; }
+    const suf = m[2] ?? '';
+    const mult = suf === 'M' ? 1e6 : suf === 'm' ? null : SUFFIX[suf.toLowerCase()];
+    if (Number.isFinite(n) && mult != null) { out.n = n * mult; return out; }
   }
   m = /^(\d[\d,]*)\s+of\s+\d/i.exec(t);
   if (m) { out.n = Number(m[1].replace(/,/g, '')); return out; }
+  // Machine value first (data-sort). Locale text is only a fallback: ISO, or the slash/dot form an older test pins.
   if (/\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}/.test(t)) {
     const d = Date.parse(t);
     if (Number.isFinite(d)) out.n = d;
@@ -142,6 +151,7 @@ const tag = (n) => String(n.tagName ?? '').toUpperCase();
 const cellValue = (cell) => {
   if (!cell) return '';
   const t = String(cell.textContent ?? '').trim();
+  if (t && cell.dataset?.sort != null && cell.dataset.sort !== '') return { text: t, sort: cell.dataset.sort };
   if (t) return t;
   const f = cell.querySelectorAll('input,select')[0];
   return f ? String(f.value ?? '').trim() : '';
@@ -245,7 +255,11 @@ export function mountTables({ document, storage, observe = defaultObserve } = {}
       delete table.dataset.frozenPx;
       return;
     }
-    if (table.dataset.frozenPx == null) table.dataset.frozenPx = JSON.stringify(ths.map(thRect));
+    if (table.dataset.frozenPx == null) {
+      const rects = ths.map(thRect);
+      if (rects.some((w) => !(w > 0))) return; // hidden table: nothing to freeze yet, retry on the next pass
+      table.dataset.frozenPx = JSON.stringify(rects);
+    }
     const frozen = JSON.parse(table.dataset.frozenPx);
     const px = ths.map((_, j) => (widths[j] != null ? Math.round(widths[j]) : frozen[j]));
     ths.forEach((th, j) => th.style.setProperty('width', `${px[j]}px`));
