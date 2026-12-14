@@ -176,6 +176,7 @@ const DIM = { nodeW: 256, nodeH: 76, colGap: 60, pitch: 94, top: 38, bandPad: 16
 const r1 = (n) => Math.round(n * 10) / 10;
 export function layoutFlow(graph, dim = {}) {
   const D = { ...DIM, ...dim };
+  const given = graph; // Δ 2026-12-15 (T-0132): drawFlow folds groups from the graph as it came, so the layout keeps it (hidden)
   graph = foldLoops(graph);
   const loopsOf = new Map(); const loopDone = new Set();
   for (const n of graph.nodes) if (isLoop(n)) { if (!loopsOf.has(n.ticket)) loopsOf.set(n.ticket, []); loopsOf.get(n.ticket).push(n); }
@@ -255,7 +256,9 @@ export function layoutFlow(graph, dim = {}) {
   routeAroundCards(edges, nodes, bands, D);
   const width = (used.length ? colX(used.at(-1)) + wOf(used.at(-1)) : D.left + D.nodeW) + D.left; const height = Math.max(y, D.top + D.nodeH);
   const heads = CF.loopHeads(graph); // Δ 2026-12-12 (T-0119): column heads per flow
-  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : c === 3 && !helperCol3 ? (heads?.build ?? 'BUILD (OPUS)') : (heads?.[c] ?? LOOP_HEAD[c]) ?? COLUMNS[Math.min(c, 4)] })), width, height };
+  const layout = { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : c === 3 && !helperCol3 ? (heads?.build ?? 'BUILD (OPUS)') : (heads?.[c] ?? LOOP_HEAD[c]) ?? COLUMNS[Math.min(c, 4)] })), width, height };
+  Object.defineProperty(layout, 'source', { value: { graph: given, dim }, enumerable: false, writable: true, configurable: true });
+  return layout;
 }
 // A loop step: its verdict as the label; a back arrow (or any step that goes left) curves under or over the cards.
 function loopEdge(e, src, a, b) {
@@ -650,8 +653,56 @@ function nodeBody(doc, n) {
   }
   return kids;
 }
+// Δ 2026-12-15 (T-0132, owner: "collapsible nodes which are already done or are yet to be done but not active"): drawFlow folds
+// runs of quiet cards into group cards by itself (activity.js is unchanged: it still calls layoutFlow, then drawFlow).
+// Per svg: the cards the person opened, the last call (to redraw on a click), the groups of the last draw, the click sequence.
+const GROUPED = new WeakMap();
+const DRAG_PX = 4; // a pointer move over this ends in a click that is not a toggle
+const groupIdOf = (t) => t?.closest?.('[data-group]')?.dataset.group ?? null;
 // matches: node ids a search found (null when no search): they get .match, the rest .dim.
-export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus = null, matches = null } = {}) {
+// opts.groups: true or false wins; default = the svg has class fgraph (the Activity graph), so a bare svg draws every card.
+export function drawFlow(svg, layout, opts = {}) {
+  const doc = opts.document ?? svg.ownerDocument;
+  const on = opts.groups ?? Boolean(svg.classList?.contains('fgraph'));
+  if (!on || !layout.source) return paintFlow(svg, layout, opts);
+  let st = GROUPED.get(svg);
+  if (!st) { st = { shown: new Set(), groups: [], last: null, dragged: false, down: null, clickToggled: false }; GROUPED.set(svg, st); wireGroups(svg, doc, st); }
+  const reveal = new Set([...(opts.matches ?? []), ...(opts.focus ? [opts.focus] : [])]);
+  const { graph, groups } = groupRuns(layout.source.graph, { shown: st.shown, reveal, off: svg.closest?.('.pastlive') != null });
+  Object.assign(layout, frameGroups(layoutFlow(graph, layout.source.dim), groups));
+  st.groups = groups; st.last = { layout, opts };
+  return paintFlow(svg, layout, opts);
+}
+function wireGroups(svg, doc, st) {
+  const redraw = () => { if (st.last) drawFlow(svg, st.last.layout, st.last.opts); };
+  const toggle = (id, focus) => {
+    const g = st.groups.find((x) => x.id === id); if (!g) return;
+    for (const m of g.ids) { if (g.open) st.shown.delete(m); else st.shown.add(m); }
+    redraw();
+    if (focus) { const el = Array.from(svg.querySelectorAll('[data-group]')).find((x) => x.dataset.group === id && (x.classList.contains('fgroup') === !g.open)); el?.focus?.(); }
+  };
+  svg.addEventListener('pointerdown', (ev) => { st.down = { x: ev.clientX, y: ev.clientY }; st.dragged = false; }, true);
+  svg.addEventListener('pointermove', (ev) => { if (st.down && Math.hypot((ev.clientX ?? 0) - st.down.x, (ev.clientY ?? 0) - st.down.y) > DRAG_PX) st.dragged = true; }, true);
+  // a toggle swaps the element under the pointer, so the later clicks and the dblclick of the same click sequence land on a member
+  // or on empty graph: they are swallowed until the next first click (detail 1). The browser's own double-click time decides.
+  svg.addEventListener('click', (ev) => {
+    if (st.dragged) { st.dragged = false; return; }
+    const first = (ev.detail ?? 1) <= 1;
+    if (first) st.clickToggled = false; else if (st.clickToggled) { ev.stopPropagation(); return; }
+    const gid = groupIdOf(ev.target); if (!gid) return;
+    ev.stopPropagation();
+    if (first) { toggle(gid, false); st.clickToggled = true; }
+  }, true);
+  svg.addEventListener('dblclick', (ev) => { if (st.clickToggled || groupIdOf(ev.target)) ev.stopPropagation(); }, true);
+  svg.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const gid = groupIdOf(ev.target); if (!gid) return;
+    ev.preventDefault(); ev.stopPropagation(); toggle(gid, true);
+  }, true);
+  // "Show past as active" (activity.js) sets .pastlive in the input's own listener; this runs after it, in the bubble phase
+  doc.addEventListener('change', (ev) => { if (svg.isConnected !== false && ev.target?.dataset?.pastActive !== undefined) redraw(); });
+}
+function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = null, matches = null } = {}) {
   if (!svg.querySelector?.('defs')) {
     const defs = mk(doc, 'defs');
     const m = mk(doc, 'marker', { id: 'flow-arrow', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
