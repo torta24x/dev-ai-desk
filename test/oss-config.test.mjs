@@ -1,5 +1,6 @@
 // OSS-T01 [sev:high] Dev Desk T-0123: the config loader (src/config.mjs) and the generic no_tmux text.
 // Owner words (2026-12-13, verbatim): "I would want this also to be open sourceable. So keep things structured, organized, documented, well crafted, and more importantly, an independent repo"
+// OSS-T01j [sev:low] empty DESK_HOME / DESK_CONFIG count as unset.
 // (a) defaults, (b) tilde and derived paths, (c) legacy key wins, (d) wrong types name their key, (e) file order,
 // (f) missing file and bad JSON codes, (g) no mutation and unknown keys kept, (h) generic no_tmux text.
 // All data is fake, in temp dirs. The loader is imported inside each test so a missing file is a red test.
@@ -123,4 +124,18 @@ test('OSS-T01i a non-object file and a missing root give clear errors', async ()
   const here = process.cwd();
   process.chdir(folder());
   try { await assert.rejects(loadConfig({ env: {}, home: HOME }), (e) => e.code === 'no_config' && !(e instanceof TypeError)); } finally { process.chdir(here); }
+});
+
+test('OSS-T01j empty DESK_HOME and DESK_CONFIG count as unset', async () => {
+  const { loadConfig } = await load();
+  const root = folder();
+  put(root, { port: 4791 });
+  const here = process.cwd();
+  process.chdir(folder());
+  try {
+    const a = await loadConfig({ env: { DESK_HOME: '' }, root, home: HOME });
+    assert.equal(a.config.port, 4791);
+    const b = await loadConfig({ env: { DESK_HOME: '', DESK_CONFIG: '' }, root, home: HOME });
+    assert.equal(b.config.port, 4791);
+  } finally { process.chdir(here); }
 });

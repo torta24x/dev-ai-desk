@@ -57,7 +57,7 @@ export function validateConfig(cfg) {
 
 // File order, as server.mjs always did: DESK_CONFIG, then DESK_HOME/config.json, then <root>/config.json.
 export async function loadConfig({ env = process.env, root, home = homedir() } = {}) {
-  const file = env.DESK_CONFIG ?? join(env.DESK_HOME ?? root ?? process.cwd(), 'config.json');
+  const file = env.DESK_CONFIG || join(env.DESK_HOME || root || process.cwd(), 'config.json');
   let text;
   try { text = await readFile(file, 'utf8'); } catch (e) {
     if (e.code === 'ENOENT') throw fail('no_config', `no config at ${file}: copy config.example.json to config.json`);

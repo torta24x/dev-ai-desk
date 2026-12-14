@@ -2,6 +2,7 @@
 // Owner words (2026-12-13): "I would want this also to be open sourceable. So keep things structured, organized, documented, well crafted, and more importantly, an independent repo"
 // OSS-T07 export makes a one-commit copy, refuses unsafe runs, never touches the source.
 // OSS-T08 hygiene: no absolute home paths in code, no git push in scripts, package.json fields.
+// OSS-T07L1-L8 [sev:low] r14 lows: undo failed runs, refuse dirty out, exit codes, dev-ai-desk identity.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, existsSync, lstatSync, readdirSync, chmodSync, realpathSync } from 'node:fs';
@@ -25,8 +26,8 @@ const run = (args, env = {}, raw = false) => {
   return spawnSync(process.execPath, ['--no-warnings', EXPORT, ...a], { encoding: 'utf8', env: { ...process.env, DESK_OSS_DIR: '', DESK_OSS_DENY: '', ...env } });
 };
 
-function makeSource() {
-  const s = tmp();
+function makeSource(dir = tmp()) {
+  const s = dir;
   git(s, 'init', '-q');
   put(s, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'node -e 0' } }));
   put(s, 'a.txt', 'one\n');
@@ -133,16 +134,8 @@ const scratchTree = () => {
   const parent = realpathSync(tmp());
   const src = join(parent, 'src');
   mkdirSync(src);
-  const s = makeSource.at(src);
+  const s = makeSource(src);
   return { parent, s, sibling: join(parent, 'sibling') };
-};
-makeSource.at = (dir) => {
-  git(dir, 'init', '-q');
-  put(dir, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'node -e 0' } }));
-  put(dir, 'a.txt', 'one\n');
-  git(dir, 'add', 'package.json', 'a.txt');
-  git(dir, 'commit', '-q', '-m', 'init');
-  return dir;
 };
 
 test('OSS-T07f1 out = parent of source is refused, nothing deleted', () => {
@@ -381,4 +374,132 @@ test('OSS-T08d package.json fields', () => {
   assert.equal(p.engines.node, '>=22.13');
   for (const k of ['test', 'start', 'scan', 'export:oss']) assert.ok(p.scripts[k], k);
   assert.ok(!p.dependencies && !p.devDependencies);
+});
+
+// r14 lows. BAD_DATE makes only the export's own commit fail ("invalid date format"); test-side git() calls are unaffected.
+const BAD_DATE = { GIT_AUTHOR_DATE: 'not a date' };
+const edit = (s, rel, text, msg = 'edit') => {
+  put(s, rel, text);
+  git(s, 'add', rel);
+  git(s, 'commit', '-q', '-m', msg);
+};
+
+test('OSS-T07L1 failed --fresh keeps the old commit', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
+  const before = git(out, 'rev-parse', 'HEAD').stdout.trim();
+  edit(s, 'a.txt', 'two\n');
+  edit(s, 'n.txt', 'new\n', 'add n');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out, '--fresh'], BAD_DATE);
+  assert.equal(git(out, 'rev-parse', 'HEAD').stdout.trim(), before);
+  assert.notEqual(r.status, 0);
+  assert.equal(readFileSync(join(out, 'a.txt'), 'utf8'), 'one\n');
+  assert.ok(!existsSync(join(out, 'n.txt')));
+  assert.equal(git(out, 'status', '--porcelain').stdout, '');
+  assert.equal(git(out, 'symbolic-ref', 'HEAD').stdout.trim(), 'refs/heads/main');
+  const r2 = run(['--ref', 'HEAD', '--source', s, '--out', out, '--fresh']);
+  assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+  assert.equal(count(out), 1);
+  assert.equal(readFileSync(join(out, 'a.txt'), 'utf8'), 'two\n');
+  assert.deepEqual(git(out, 'branch', '--format=%(refname:short)').stdout.trim().split('\n'), ['main']);
+  assert.notEqual(git(out, 'cat-file', '-e', before).status, 0);
+});
+
+test('OSS-T07L2a out with an uncommitted edit is refused', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  put(out, 'a.txt', 'local\n');
+  edit(s, 'a.txt', 'two\n');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /uncommitted/);
+  assert.equal(readFileSync(join(out, 'a.txt'), 'utf8'), 'local\n');
+  assert.equal(count(out), 1);
+});
+
+test('OSS-T07L2b out with a staged new file is refused', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  put(out, 'staged.txt', 'mine\n');
+  git(out, 'add', 'staged.txt');
+  edit(s, 'a.txt', 'two\n');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.equal(readFileSync(join(out, 'staged.txt'), 'utf8'), 'mine\n');
+});
+
+test('OSS-T07L2c an untracked file where the export writes is refused', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  put(out, 'b.txt', 'precious\n');
+  edit(s, 'b.txt', 'incoming\n', 'add b');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /untracked/);
+  assert.equal(readFileSync(join(out, 'b.txt'), 'utf8'), 'precious\n');
+  assert.equal(readFileSync(join(out, 'a.txt'), 'utf8'), 'one\n');
+  assert.equal(count(out), 1);
+});
+
+test('OSS-T07L3 failed run into an existing empty out leaves it empty', () => {
+  const s = makeSource();
+  const out = tmp();
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out], BAD_DATE);
+  assert.deepEqual(readdirSync(out), []);
+  assert.notEqual(r.status, 0);
+  const r2 = run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+  assert.equal(count(out), 1);
+});
+
+// Green before the fix too: the missing-out case was already undone.
+test('OSS-T07L3b failed run into a missing out creates nothing', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out], BAD_DATE);
+  assert.notEqual(r.status, 0);
+  assert.ok(!existsSync(out));
+});
+
+test('OSS-T07L4 a force-added file under an ignored folder exports', () => {
+  const s = makeSource();
+  put(s, '.gitignore', 'ignored.txt\nlogs/\n');
+  put(s, 'logs/.keep', '');
+  git(s, 'add', '-f', 'logs/.keep', '.gitignore');
+  git(s, 'commit', '-q', '-m', 'logs');
+  const out = join(tmp(), 'oss');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(git(out, 'ls-files').stdout.split('\n').includes('logs/.keep'));
+});
+
+test('OSS-T07L5a a missing --source exits 2 and creates no out', () => {
+  const out = join(tmp(), 'oss');
+  const r = run(['--ref', 'HEAD', '--source', join(tmp(), 'nope'), '--out', out]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /source not found/);
+  assert.ok(!existsSync(out));
+});
+
+test('OSS-T07L5b a missing --deny file exits 2 and creates no out', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out, '--deny', join(tmp(), 'missing.txt')]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /deny file not found/);
+  assert.ok(!existsSync(out));
+});
+
+test('OSS-T07L8 export commit identity is dev-ai-desk unless --author is given', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
+  assert.equal(git(out, 'log', '-1', '--format=%an <%ae>').stdout.trim(), 'dev-ai-desk <dev-ai-desk@users.noreply.github.com>');
+  const out2 = join(tmp(), 'oss2');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out2, '--author', 'Zed <zed@example.com>']).status, 0);
+  assert.equal(git(out2, 'log', '-1', '--format=%an <%ae>').stdout.trim(), 'Zed <zed@example.com>');
 });

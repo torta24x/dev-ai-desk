@@ -5,6 +5,7 @@
 // Env: DESK_OSS_DIR names the out folder, DESK_OSS_DENY the deny file (flags win).
 // Reads the source only with git archive and git rev-parse. Never pushes, never writes git config.
 // Refuses an out folder that is not empty and not an earlier export of this project.
+// Refuses an out with uncommitted changes, or with an untracked file where the export would write.
 // Exit: 0 ok or no change, 1 scan or test failed, 2 refused or bad usage.
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, lstatSync, rmSync, cpSync, existsSync, globSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -55,15 +56,16 @@ function checkOut(out, source, fresh) {
   if (inside(out, source)) stop(2, 'out is source or inside source');
   if (inside(source, out)) stop(2, 'source is inside out');
   if (out === realish(homedir()) || out === parsePath(out).root) stop(2, 'out is your home folder or the root');
-  if (!existsSync(out)) return { exists: false, hasHead: false };
+  if (!existsSync(out)) return { exists: false, hasHead: false, hadGit: false };
   if (!statSync(out).isDirectory()) stop(2, 'out is not a folder');
   const entries = readdirSync(out).filter((n) => n !== '.git');
   const hasGit = existsSync(join(out, '.git'));
   const hasHead = hasGit && git(out, 'rev-parse', '--verify', '--quiet', 'HEAD').status === 0;
   const marked = hasHead && isExportRepo(out);
   if ((entries.length > 0 || hasHead) && !marked) stop(2, 'out is not an export repo (it holds other files or history; only an earlier export of this project may be replaced)');
+  if (hasHead && git(out, 'status', '--porcelain', '--untracked-files=no').stdout.trim()) stop(2, 'out has uncommitted changes (commit or discard them in out, then run again)');
   if (fresh && hasGit && git(out, 'remote').stdout.trim()) stop(2, '--fresh refused: out has a git remote');
-  return { exists: true, hasHead };
+  return { exists: true, hasHead, hadGit: hasGit };
 }
 
 function archive(source, sha, work) {
@@ -124,39 +126,58 @@ const mustGit = (dir, what, ...a) => {
 };
 const tracked = (out) => git(out, 'ls-files', '-z').stdout.split('\0').filter(Boolean);
 
-// Replace only the files git tracks in out. Anything else in out stays.
+const FRESH_BRANCH = 'oss-fresh';
+
+// Replace only the files git tracks in out. An untracked file where a new file would land stops the run; other untracked files stay.
 function writeOut(out, copy, list, o, sha, state) {
+  const had = new Set(state.hasHead ? tracked(out) : []);
+  const clash = list.find((f) => !had.has(f) && lstatSync(join(out, f), { throwIfNoEntry: false }));
+  if (clash) stop(2, `out has an untracked file where the export writes: ${clash} (move it away, then run again)`);
   state.touched = true;
-  if (o.fresh && state.hasHead) {
-    for (const f of tracked(out)) rmSync(join(out, f), { force: true });
-    rmSync(join(out, '.git'), { recursive: true, force: true });
-    state.hasHead = false;
-  }
   mkdirSync(out, { recursive: true });
   if (!existsSync(join(out, '.git'))) {
     if (sh('git', ['init', '-q', out]).status !== 0) stop(1, 'git init failed');
     mustGit(out, 'git symbolic-ref', 'symbolic-ref', 'HEAD', 'refs/heads/main');
   }
-  state.added = list.filter((f) => !existsSync(join(out, f)));
-  if (state.hasHead) for (const f of tracked(out)) rmSync(join(out, f), { force: true });
+  state.added = list.filter((f) => !had.has(f));
+  // --fresh: the new first commit is built on an unborn branch, so a failure can still go back to main.
+  if (o.fresh && state.hasHead) {
+    git(out, 'update-ref', '-d', `refs/heads/${FRESH_BRANCH}`);
+    state.fresh = true;
+    mustGit(out, 'git symbolic-ref', 'symbolic-ref', 'HEAD', `refs/heads/${FRESH_BRANCH}`);
+  }
+  for (const f of had) rmSync(join(out, f), { force: true });
   cpSync(copy, out, { recursive: true, verbatimSymlinks: true });
-  for (let i = 0; i < list.length; i += 200) mustGit(out, 'git add', 'add', '--', ...list.slice(i, i + 200));
+  for (let i = 0; i < list.length; i += 200) mustGit(out, 'git add', 'add', '-f', '--', ...list.slice(i, i + 200));
   mustGit(out, 'git add -u', 'add', '-u');
-  if (!git(out, 'status', '--porcelain').stdout.trim()) return null;
-  let name = 'Dev Desk';
-  let email = 'dev-desk@users.noreply.github.com';
+  if (!state.fresh && !git(out, 'status', '--porcelain').stdout.trim()) return null;
+  let name = 'dev-ai-desk';
+  let email = 'dev-ai-desk@users.noreply.github.com';
   if (o.author) [, name, email] = o.author.match(AUTHOR);
-  const msg = state.hasHead ? `Sync from source ${sha.slice(0, 7)}` : FIRST_SUBJECT;
+  const msg = state.hasHead && !state.fresh ? `Sync from source ${sha.slice(0, 7)}` : FIRST_SUBJECT;
   const r = git(out, '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', `user.name=${name}`, '-c', `user.email=${email}`, 'commit', '-q', '-m', msg);
   if (r.status !== 0) stop(1, 'commit failed: ' + r.stderr.trim());
+  if (state.fresh) {
+    mustGit(out, 'git branch -M', 'branch', '-M', FRESH_BRANCH, 'main');
+    state.fresh = false;
+    git(out, 'reflog', 'expire', '--expire=now', '--all');
+    git(out, 'gc', '--prune=now', '-q');
+  }
   return git(out, 'rev-parse', 'HEAD').stdout.trim();
 }
 
-// Undo a half-done write inside out. Never touches the source. A --fresh restart is not undone.
+// Undo a half-done write inside out. Never touches the source.
 function rollback(out, state) {
   if (!state.touched) return;
   if (!state.exists) return rmSync(out, { recursive: true, force: true });
-  if (!state.hasHead) return;
+  if (!state.hasHead) {
+    for (const n of readdirSync(out)) if (n !== '.git' || !state.hadGit) rmSync(join(out, n), { recursive: true, force: true });
+    return;
+  }
+  if (state.fresh) {
+    git(out, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+    git(out, 'update-ref', '-d', `refs/heads/${FRESH_BRANCH}`);
+  }
   git(out, 'reset', '--hard', '-q', 'HEAD');
   for (const f of state.added || []) rmSync(join(out, f), { force: true });
 }
@@ -198,7 +219,10 @@ export function exportOss(o) {
     if (!o.deny && !o.noDeny) stop(2, 'say --deny <file> (or DESK_OSS_DENY), or --no-deny');
     if (o.deny && o.noDeny) stop(2, '--deny and --no-deny together make no sense');
     if (o.author && !AUTHOR.test(o.author)) stop(2, '--author must look like "Name <email>"');
-    const source = realpathSync(resolve(o.source || join(HERE, '..')));
+    const sourcePath = resolve(o.source || join(HERE, '..'));
+    if (!existsSync(sourcePath)) stop(2, 'source not found: ' + sourcePath);
+    if (o.deny && !existsSync(resolve(o.deny))) stop(2, 'deny file not found: ' + resolve(o.deny));
+    const source = realpathSync(sourcePath);
     out = realish(o.out);
     state = checkOut(out, source, o.fresh);
     const rp = git(source, 'rev-parse', '--verify', '--quiet', o.ref + '^{commit}');
