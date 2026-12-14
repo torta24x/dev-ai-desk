@@ -17,3 +17,9 @@ export function loopHeads(graph) {
   if (!flows.size) return null;
   return flows.size > 1 ? { ...BOTH } : flows.has('medium') ? { ...MED } : { ...ADV };
 }
+// Δ 2026-12-15 (T-0126): column heads contract for flow.js; never null, advanced words when no flow ticket
+export const COLUMN_WORDS = ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)', 'HANDS OFF TO', 'NEXT'];
+export function columnHeads(graph) {
+  const loop = loopHeads(graph) ?? { ...ADV };
+  return { 0: COLUMN_WORDS[0], 1: COLUMN_WORDS[1], 2: COLUMN_WORDS[2], 3: COLUMN_WORDS[3], 4: COLUMN_WORDS[4], next: COLUMN_WORDS[5], ...loop };
+}
