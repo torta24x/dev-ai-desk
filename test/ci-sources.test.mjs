@@ -400,3 +400,46 @@ test('DCI-T31 (T1 case) with no finished run in its own root, the template is th
   const rec = await (await ciDesk(t, dir)).run('replay-20261208-091500');
   for (const key of ['test-shard-2-4', 'image', 'e2e', 'nuke-proof']) assert.equal(job(rec, key).expected, true, key);
 });
+
+// ---- DCI-T59..T60 T-0114 W1: one home per shared constant, no line over 200, a short tail() ------------------
+// T-0114 [sev:low] manager follow-up filed from the T-0112 review rounds; not an owner ask. Lead ruling 12-14:
+// "redaction errs on hiding more". Mutation per ID (an inverse Edit, then back):
+//   T59: add a second `new Set(['running', 'queued'])` or a second 40-hex literal in any src/ci*.mjs (red).
+//   T60: join two lines of src/ciapi.mjs into one over 200 chars, or grow tail() past 29 lines (red).
+const SRC_DIR = fileURLToPath(new URL('../src/', import.meta.url));
+const ciSources = () => readdirSync(SRC_DIR).filter((n) => /^ci.*\.mjs$/.test(n)).sort().map((n) => [n, readFileSync(join(SRC_DIR, n), 'utf8')]);
+const countIn = (text, needle) => text.split(needle).length - 1;
+
+test('DCI-T59 one home each for LIVE, the 40-hex SHA, the ticket key and the two ANSI regexes (cross-referenced)', async () => {
+  const files = ciSources();
+  const where = (needle) => files.flatMap(([n, s]) => Array.from({ length: countIn(s, needle) }, () => n));
+  assert.deepEqual(where("new Set(['running', 'queued'])"), ['ci-schema.mjs'], 'LIVE set');
+  assert.deepEqual(where('[0-9a-f]{40}'), ['ci-nightly.mjs', 'ci-schema.mjs'], '40-hex literal: schema and nightly only');
+  assert.deepEqual(where('T-\\d{1,6}'), ['ci-schema.mjs'], 'ticket key regex');
+  const ansi = files.flatMap(([n, s]) => s.split('\n').map((l, i, all) => [n, i, l, all]).filter(([, , l]) => /\bANSI\b/.test(l) && l.includes('\\x1b')));
+  assert.deepEqual(ansi.map(([n]) => n).sort(), ['ci-redact.mjs', 'ci-schema.mjs']);
+  for (const [n, i, , all] of ansi) {
+    const other = n === 'ci-schema.mjs' ? 'ci-redact.mjs' : 'ci-schema.mjs';
+    assert.ok(all.slice(Math.max(0, i - 3), i).some((l) => /^\s*\/\//.test(l) && l.includes(other)), `${n}: a comment within 3 lines above names ${other}`);
+  }
+  const { LIVE, SHA_RE, TICKET_RE } = await import('../src/ci-schema.mjs');
+  assert.ok(LIVE.has('running') && !LIVE.has('passed'));
+  assert.ok(SHA_RE.test('a'.repeat(40)) && !SHA_RE.test('a'.repeat(39)));
+  assert.ok(TICKET_RE.test('T-0114') && !TICKET_RE.test('T-1234567'));
+});
+
+test('DCI-T60 no line over 200 chars in src/ci*.mjs; ciapi.mjs has tail() and every log-read function spans 29 lines or fewer', () => {
+  const long = ciSources().flatMap(([n, s]) => s.split('\n').flatMap((l, i) => (l.length > 200 ? [`${n}:${i + 1}`] : [])));
+  assert.deepEqual(long, [], 'lines over 200 chars');
+  const lines = readFileSync(join(SRC_DIR, 'ciapi.mjs'), 'utf8').split('\n');
+  const a = lines.findIndex((l) => l.startsWith('// ---- log reads')); const b = lines.findIndex((l) => l.startsWith('// The whole log streamed'));
+  assert.ok(a >= 0 && b > a, 'the two marker comments exist');
+  const region = lines.slice(a, b); const fns = []; let open = null;
+  region.forEach((l, i) => {
+    if (open === null && /^(?:async )?function\s+(\w+)/.test(l)) open = { name: /^(?:async )?function\s+(\w+)/.exec(l)[1], at: i };
+    if (open !== null && l === '}') { fns.push([open.name, i - open.at + 1]); open = null; } // one-line functions have no column-0 `}`: counted below
+    else if (open !== null && i === open.at && /\}\s*$/.test(l) && l.includes('{') && !l.endsWith('{')) { fns.push([open.name, 1]); open = null; }
+  });
+  assert.ok(fns.some(([n]) => n === 'tail'), `a function tail exists in the log-reads region (found ${fns.map(([n]) => n).join(', ')})`);
+  assert.deepEqual(fns.filter(([, n]) => n > 29), [], 'functions over 29 lines');
+});

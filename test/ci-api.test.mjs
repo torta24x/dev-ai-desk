@@ -1177,3 +1177,161 @@ test('DCI-T58 no over-hiding: --user outside curl/wget and a host before `/@` st
   assert.equal((await d.ok(logUrl(SECRETS, 'run', '&from=0'))).text, `${R4_KEEP.join('\n')}\n`);
   assert.equal((await d.get(`/api/ci/runs/${SECRETS}/log/download?job=run`)).text, `${R4_KEEP.join('\n')}\n`);
 });
+
+// ---- DCI-T61..T70 T-0114 W1: timings on the list, the shown log name, redaction round 6 ----------------------
+// T-0114: manager follow-up filed from the T-0112 review rounds; not an owner ask. Lead ruling 12-14: "redaction errs
+// on hiding more". [sev:low] T61, T62; [sev:high] T63..T70. Mutation per ID (an inverse Edit, then back):
+//   T61: leave `timings` off the list answer, or out of its ETag (red).
+//   T62: show the disk log file name in `log` again (red).
+//   T63: read back only 64 KB and treat that point as a line start (a flag or key before it is not seen, red).
+//   T64: cut the 8 MB download piece without carrying the tool name over (pin, green today; red if the carry drops).
+//   T65: hide to the FIRST eligible @ of a userinfo run, or stop looking after 1280 chars (red).
+//   T66: match tool names case-sensitively (CURL, SSHPASS, REDIS-CLI shown, red).
+//   T67: hide every user-only ssh URL, or none (git@github.com hidden, or a token user shown, red).
+//   T68: skip the `sudo -u` value only when no `:` is checked, or never (www-data hidden, or admin:pw shown, red).
+//   T69: take `-production` for `-p<password>` (mysql-client -production hidden, red).
+//   T70: rebuild the key from the unfiltered name (`reset` in the key, pin goes red).
+async function bothTexts(d, id, job, q = '&from=0') {
+  const tail = await d.get(logUrl(id, job, q)); assert.equal(tail.status, 200, tail.text.slice(0, 200));
+  const dl = await d.get(`/api/ci/runs/${id}/log/download?job=${encodeURIComponent(job)}`); assert.equal(dl.status, 200);
+  return { tail: tail.body.text, download: dl.text };
+}
+// Writes the lines as the SECRETS job log; returns [['tail'|'download', its lines]...].
+async function linesOf(t, lines) {
+  const dir = ciHome(t); writeFileSync(fileOf(dir, SECRETS), `${lines.join('\n')}\nthe end\n`);
+  const d = await localDesk(t, dir); const { tail, download } = await bothTexts(d, SECRETS, 'run');
+  for (const [w, x] of [['tail', tail], ['download', download]]) assert.match(x, /the end\n$/, `${w}: the last line survives`);
+  return [['tail', tail.split('\n')], ['download', download.split('\n')]];
+}
+
+test('DCI-T61 the list answer carries timings from the config (default 10000 / 5000 / 2000), on both listeners, and they change its ETag', async (t) => {
+  const dir = ciHome(t); const want = { listMs: 10000, runMs: 5000, tailMs: 2000 };
+  const mk = { local: (cfg) => localDesk(t, dir, { config: cfg }), public: (cfg) => publicDesk(t, dir, { config: cfg }) };
+  for (const mode of ['local', 'public']) {
+    const a = await (await mk[mode]({})).get('/api/ci/runs'); assert.equal(a.status, 200);
+    assert.deepEqual(a.body.timings, want, `${mode} default`);
+    const b = await (await mk[mode]({ listMs: 3000 })).get('/api/ci/runs');
+    assert.deepEqual(b.body.timings, { ...want, listMs: 3000 }, `${mode} listMs 3000`);
+    assert.ok(a.headers.etag && b.headers.etag && a.headers.etag !== b.headers.etag, `${mode}: the list ETag differs between the two configs`);
+  }
+});
+
+test('DCI-T62 the shown `log` is "<key>.log", never the disk file name (a real name in the record stays out of every answer)', async (t) => {
+  const dir = ciHome(t);
+  const d1 = await localDesk(t, dir);
+  const r1 = await d1.ok(`/api/ci/runs/${SECRETS}`);
+  assert.equal(r1.jobs[0].log, `${r1.jobs[0].key}.log`, 'a log.txt job answers its key plus .log');
+  const id = 'gate-20261208-190000-50020'; mkdirSync(join(dir, 'runs', id));
+  const rec = JSON.parse(readFileSync(join(dir, 'runs', SECRETS, 'run.json'), 'utf8'));
+  rec.id = id; rec.jobs = [{ ...rec.jobs[0], log: 'build-output-9f3.txt' }];
+  writeFileSync(join(dir, 'runs', id, 'run.json'), JSON.stringify(rec)); writeFileSync(join(dir, 'runs', id, 'build-output-9f3.txt'), 'line one\nline two\n');
+  const d = await localDesk(t, dir);
+  const run = await d.get(`/api/ci/runs/${id}`); const list = await d.get('/api/ci/runs?days=90&limit=500');
+  assert.equal(run.status, 200);
+  assert.doesNotMatch(run.text, /build-output-9f3/); assert.doesNotMatch(list.text, /build-output-9f3/);
+  const k = run.body.jobs[0].key;
+  assert.equal(run.body.jobs[0].log, `${k}.log`);
+  const both = await bothTexts(d, id, k); assert.equal(both.tail, 'line one\nline two\n'); assert.equal(both.download, 'line one\nline two\n');
+  // a job renamed by hideKeys keeps showing "<new key>.log"
+  const id3 = 'gate-20261208-190100-50020'; mkdirSync(join(dir, 'runs', id3));
+  rec.id = id3; rec.jobs = [{ ...rec.jobs[0], key: `deploy-ghp_${'U'.repeat(36)}`, name: `deploy ghp_${'U'.repeat(36)}`, log: 'log.txt' }];
+  writeFileSync(join(dir, 'runs', id3, 'run.json'), JSON.stringify(rec)); writeFileSync(join(dir, 'runs', id3, 'log.txt'), 'x\n');
+  const r3 = await (await localDesk(t, dir)).get(`/api/ci/runs/${id3}`); assert.equal(r3.status, 200);
+  assert.doesNotMatch(r3.text, /ghp_|UUUUUUUU/); assert.equal(r3.body.jobs[0].log, `${r3.body.jobs[0].key}.log`);
+});
+
+test('DCI-T63 tail: a flag or key far before `from` still hides its value (flag 80 KB in, key 80 KB of value, 9 MB line)', { timeout: 120_000 }, async (t) => {
+  const dir = ciHome(t); const d = await localDesk(t, dir); const file = fileOf(dir, SECRETS);
+  const a1pre = `curl ${'x '.repeat(40000)}`; const a1 = `${a1pre}-u admin:plantedA1 https://h.example.com/x\nthe end\n`;
+  writeFileSync(file, a1);
+  for (const from of [70000, 75000, a1pre.length - 5]) {
+    const r = await d.ok(logUrl(SECRETS, 'run', `&from=${from}`));
+    assert.doesNotMatch(r.text, /plantedA1/, `a1 from ${from}`); assert.ok(r.text.includes('https://h.example.com/x'), `a1 from ${from}: the URL stays`);
+  }
+  writeFileSync(file, `API_KEY=${'v'.repeat(80 * 1024)}plantedA2\nthe end\n`);
+  for (const from of [70000, 75000, 3]) {
+    const r = await d.ok(logUrl(SECRETS, 'run', `&from=${from}`));
+    assert.doesNotMatch(r.text, /plantedA2|vvvvvvvv/, `a2 from ${from}`);
+  }
+  writeFileSync(file, `${'x'.repeat(9 * 1024 * 1024)} token=plantedA3`);
+  const size = statSync(file).size; const t0 = Date.now();
+  const r3 = await d.ok(logUrl(SECRETS, 'run', `&from=${size - 200}`)); const ms = Date.now() - t0; console.log(`DCI-T63 a3 answered in ${ms} ms`);
+  assert.doesNotMatch(r3.text, /plantedA3|xxxxxxxx/, 'a3: no line start within 8 MB, so the served part is hidden'); assert.ok(ms < 2000, `a3 took ${ms} ms`);
+  // control: the DCI-T49 shape (a 350 KB minified line) polled from inside the line still shows its text
+  writeFileSync(file, `${'{"a":1,'.repeat(50_000)}\nthe end\n`);
+  assert.match((await d.ok(logUrl(SECRETS, 'run', '&from=200000'))).text, /\{"a":1,/);
+});
+
+test('DCI-T64 download: the 8 MB piece cut falls inside the word `curl` and the -u password is still hidden (pin, green on live)', { timeout: 120_000 }, async (t) => {
+  const dir = ciHome(t);
+  // pipeLog reads 64 KB chunks and cuts once the pending line is over 8 MB: after chunk 129, at byte 129 * 65536 = 8454144.
+  // With no space in front of the cut it falls at that byte itself, so `(cu` is the last 3 bytes of piece one.
+  const cutAt = (Math.floor(MB8 / 65536) + 1) * 65536; assert.equal(cutAt, 8454144);
+  const line = `${'x'.repeat(cutAt - 3)}(curl -u admin:plantedB1 https://h.example.com/x)`;
+  assert.ok(line.slice(0, cutAt).endsWith('(cu') && line.slice(cutAt).startsWith('rl -u'), 'the cut lands between cu and rl');
+  writeFileSync(fileOf(dir, SECRETS), `${line}\nthe end\n`);
+  const r = await (await localDesk(t, dir)).get(`/api/ci/runs/${SECRETS}/log/download?job=run`);
+  assert.equal(r.status, 200); assert.doesNotMatch(r.text, /plantedB1/); assert.match(r.text, /the end\n$/);
+});
+
+test('DCI-T65 URL userinfo: hide to the LAST eligible @, also beyond 1280 chars; controls stay', async (t) => {
+  const lines = [`git clone https://${'u'.repeat(1290)}plantedC6@host.example.com/x`,
+    `git clone https://${'u'.repeat(700)}:p@ss${'w'.repeat(700)}plantedC7@host.example.com/x`,
+    'git clone https://bob:plantedC8@host.example.com/x', `https://h.example.com/p?x=${'a'.repeat(1300)}@y`];
+  for (const [w, ls] of await linesOf(t, lines)) {
+    assert.doesNotMatch(ls[0], /plantedC6/, `${w} C6`); assert.doesNotMatch(ls[1], /plantedC7|ssw|wwww/, `${w} C7`);
+    assert.doesNotMatch(ls[2], /plantedC8/, `${w} C8`); assert.ok(ls[3].includes('h.example.com'), `${w}: the query line keeps its host`);
+  }
+});
+
+test('DCI-T66 tool names in any case: CURL -u, Curl -u, SSHPASS -p, REDIS-CLI -a are hidden; curl -u control too', async (t) => {
+  const lines = ['CURL -u admin:plantedD1 https://h.example.com/x', 'Curl -u admin:plantedD2 https://h.example.com/x', 'SSHPASS -p plantedD3 ssh h', 'REDIS-CLI -a plantedD4',
+    'curl -u admin:plantedD5 https://h.example.com/x'];
+  for (const [w, ls] of await linesOf(t, lines)) lines.forEach((_, i) => assert.doesNotMatch(ls[i], new RegExp(`plantedD${i + 1}`), `${w} line ${i + 1}: ${ls[i]}`));
+});
+
+test('DCI-T67 ssh URL: a user-only `git@` / `deploy@` stays; a user with password, a token or a mixed-case token as user is hidden', async (t) => {
+  const tok = `ghp_${'E4'.repeat(18)}`;
+  const keep = ['git clone ssh://git@github.com/o/r', 'git clone git+ssh://git@github.com/o/r', 'ssh://deploy@host.example.com/x'];
+  const lines = [...keep, 'ssh://git:plantedE1@host.example.com/x', 'https://plantedE2tok@host.example.com/x', 'ssh://PlantedE3MixedCaseUserTok0123456789@h/x', `ssh://${tok}@h/x`];
+  for (const [w, ls] of await linesOf(t, lines)) {
+    assert.ok(ls[0].includes('ssh://git@github.com'), `${w}: ${ls[0]}`); assert.ok(ls[1].includes('ssh://git@github.com'), `${w}: ${ls[1]}`);
+    assert.ok(ls[2].includes('ssh://deploy@host.example.com'), `${w}: ${ls[2]}`);
+    assert.doesNotMatch(ls[3], /plantedE1|ssh:\/\/git/, `${w} E1`); assert.doesNotMatch(ls[4], /plantedE2/, `${w} E2`);
+    assert.doesNotMatch(ls[5], /PlantedE3/, `${w} E3`); assert.doesNotMatch(ls[6], /ghp_E4E4/, `${w} E4`);
+  }
+});
+
+test('DCI-T68 `sudo -u <user>` after a curl on the line shows its user; `sudo -u user:pw` and curl -u still hide', async (t) => {
+  const lines = ['$(curl -s https://h.example.com/x) sudo -u www-data id', 'curl sudo -u admin:plantedF1 https://h.example.com/x', '$(curl -s https://h.example.com/x) sudo -u deploy:plantedF2 id',
+    'curl -u admin:plantedF3 https://h.example.com/x', 'sudo curl -u admin:plantedF4 https://h.example.com/x'];
+  for (const [w, ls] of await linesOf(t, lines)) {
+    assert.ok(ls[0].includes('-u www-data id'), `${w}: ${ls[0]}`);
+    for (let i = 1; i <= 4; i++) assert.doesNotMatch(ls[i], new RegExp(`plantedF${i}`), `${w} line ${i + 1}: ${ls[i]}`);
+  }
+});
+
+test('DCI-T69 `-production` in an install line stays readable; mysql -p<password> forms are hidden', async (t) => {
+  const lines = ['apt-get install mysql-client -production', 'mysql -pplantedG1 db', 'mysqldump -pplantedG2 db', '/usr/bin/mysql -pplantedG3 db'];
+  for (const [w, ls] of await linesOf(t, lines)) {
+    assert.ok(ls[0].includes('-production'), `${w}: ${ls[0]}`);
+    for (let i = 1; i <= 3; i++) assert.doesNotMatch(ls[i], new RegExp(`plantedG${i}`), `${w} line ${i + 1}: ${ls[i]}`);
+  }
+});
+
+test('DCI-T70 pin: a job named `e2e password reset` is shown as `e2e password [hidden]`, its key is rebuilt and still serves the log (green on live)', async (t) => {
+  const dir = ciHome(t); const { jobKey } = await import('../src/ci-schema.mjs'); const { KEY_RE } = await import('../src/ci-schema.mjs');
+  const id = 'gate-20261208-200000-50020'; mkdirSync(join(dir, 'runs', id));
+  const rec = JSON.parse(readFileSync(join(dir, 'runs', SECRETS, 'run.json'), 'utf8')); const n1 = 'e2e password reset'; const n2 = 'deploy password letters';
+  rec.id = id; rec.jobs = [{ ...rec.jobs[0], name: n1, key: jobKey(n1), log: 'log.txt' }, { ...rec.jobs[0], name: n2, key: jobKey(n2), log: 'log2.txt' }];
+  writeFileSync(join(dir, 'runs', id, 'run.json'), JSON.stringify(rec)); writeFileSync(join(dir, 'runs', id, 'log.txt'), 'first line\nsecond line\n'); writeFileSync(join(dir, 'runs', id, 'log2.txt'), 'other\n');
+  const d = await localDesk(t, dir);
+  const run = await d.get(`/api/ci/runs/${id}`); assert.equal(run.status, 200);
+  const [j1, j2] = run.body.jobs;
+  assert.equal(j1.name, 'e2e password [hidden]'); assert.doesNotMatch(j1.key, /reset/); assert.match(j1.key, KEY_RE); assert.equal(j1.log, `${j1.key}.log`);
+  const both = await bothTexts(d, id, j1.key); assert.equal(both.tail, 'first line\nsecond line\n'); assert.equal(both.download, 'first line\nsecond line\n');
+  const dl = await d.get(`/api/ci/runs/${id}/log/download?job=${j1.key}`); assert.ok(String(dl.headers['content-disposition']).includes(j1.key));
+  const list = await d.get('/api/ci/runs?days=90&limit=500');
+  for (const x of [run.text, list.text, dl.headers['content-disposition']]) assert.doesNotMatch(String(x), /letters/);
+  assert.ok(j2.name.startsWith('deploy password'));
+});
