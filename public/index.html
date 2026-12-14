@@ -14,6 +14,7 @@ h1{font-size:calc(17px + var(--fs-bump));margin:0 8px 0 0} select,input,textarea
 button{cursor:pointer} button.go{background:var(--qs);border-color:var(--qs);color:var(--surface);font-weight:600}
 :focus-visible{outline:2px solid var(--qs);outline-offset:1px}
 .spacer{flex:1} .count{color:var(--muted);font:calc(12px + var(--fs-bump)) var(--m)}
+.hright{display:flex;align-items:center;gap:8px;margin-left:auto} /* Δ 2026-12-14 (T-0135): the right group wraps as one piece and stays right */
 /* Δ 2026-12-13 (T-0122): counts live in the tab labels; the old count line stays for screen readers and refusals */
 .count.quiet{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .tabn{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted)}
@@ -58,13 +59,13 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
   <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
-  <label>I am <select id="me"></select></label>
   <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
-  <span class="spacer"></span><span class="count" id="count"></span>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
   <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
-  <button class="go" id="newBtn">New ticket</button>
-  <button id="outBtn" hidden>Sign out</button>
+  <span class="count" id="count"></span>
+  <!-- Δ 2026-12-14 (T-0135): one side. Controls left; right = I am, New ticket, Sign out -->
+  <span class="spacer"></span>
+  <span class="hright"><label>I am <select id="me"></select></label><button class="go" id="newBtn">New ticket</button><button id="outBtn" hidden>Sign out</button></span>
 </header>
 <div id="cards"></div>
 <main id="usageMain" hidden data-testid="usage-main"></main>
