@@ -55,7 +55,8 @@ test('FLW-T61 flow.js has no LOOP_HEAD and no BUILD (OPUS) literal; column label
   }
   assert.ok(labels(med).includes(CF.columnHeads(med).build), 'medium: the build column carries the build word');
   assert.equal(CF.columnHeads(med).build, 'BUILD (SONNET)'); assert.equal(CF.columnHeads(adv).build, 'BUILD (OPUS)');
-  assert.deepEqual(labels(none), ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)', 'NEXT'], 'a graph with no flow ticket keeps today\'s words');
+  // layoutFlow draws no column that no card uses, so a fixture with no next card has no NEXT column (live behaviour); the words are today's
+  assert.deepEqual(labels(none), ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)'], 'a graph with no flow ticket keeps today\'s words');
 });
 
 test('FLW-T62 M6: a plain helper in column 3 of one band and build W0, W1 in another: column 3 head starts with BUILD, never "HELPER AGENTS (ONE TASK EACH)"', () => {

@@ -234,7 +234,8 @@ const BASE = {
 
 test('GRP-T13 an old payload (no q, no group) gives the same class strings, positions and edge paths as the base 20664c6', () => {
   const L = F.layoutFlow(OLD); const { svg } = draw(L);
-  const cls = new Map(svg.querySelectorAll('[data-node]').map((g) => [g.dataset.node, g.getAttribute('class')]));
+  // live draws a shape class (sh-input, sh-plan ...) since T-0121; the rest of the string stays pinned token for token (lead default 12-15, follows live, not an owner pin)
+  const cls = new Map(svg.querySelectorAll('[data-node]').map((g) => [g.dataset.node, g.getAttribute('class').split(' ').filter((c) => !c.startsWith('sh-')).join(' ')]));
   assert.deepEqual(L.nodes.map((n) => [n.id, cls.get(n.id), n.x, n.y]), BASE.nodes);
   assert.deepEqual(svg.querySelectorAll('[data-edge]').map((p) => [p.dataset.edge, p.getAttribute('class'), p.getAttribute('d')]), BASE.edges);
   assert.equal(svg.querySelectorAll('.fgroup').length, 0);
