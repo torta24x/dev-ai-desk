@@ -73,15 +73,13 @@ export function windowPoints(ws, s = {}) {
 const KIND_LABEL = { ask: 'owner asked', ticket: 'ticket', lead: 'lead agent', helper: 'helper agent', next: 'next', fold: 'folded rounds', stage: 'chain step' };
 
 // ---- layout: one band per chain, one column per step ----
-export const COLUMNS = ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)', 'HANDS OFF TO', 'NEXT'];
+export const COLUMNS = CF.COLUMN_WORDS; // Δ 2026-12-15 (T-0126): the column words live in chainflow.js only
 // Δ 2026-12-04 (Dev Desk prompt loop): a ticket's fable-chain agents (node.loop = {role, round}) sit in their own stage
 // between the lead and the helpers: plan, check and context cards one row per round, then build and test, test runs and
 // the review. Columns are numbers so a chain without a loop keeps exactly the columns it had.
 // Δ 2026-12-05 (T-0097, owner: "a final agent that consolidates all of them"): test has its own column, then the final
 // review and Done after the review; a rework sits back in the build column on a new row.
 const LOOP_COL = { rewrite: 2.1, fold: 2.25, plan: 2.25, check: 2.5, context: 2.75, build: 3, rework: 3, test: 3.2, run: 3.4, review: 3.7, final: 3.8, done: 3.9 };
-// Δ 2026-12-13 (T-0121 r2): head fits the disk column; model shown by disk colour and title
-const LOOP_HEAD = { 2.1: 'REWRITE', 2.25: 'PROMPT LOOP: PLAN (FABLE)', 2.5: 'CHECK (FABLE)', 2.75: 'CONTEXT (OPUS)', 3.2: 'TEST (OPUS, TDD)', 3.4: 'TEST RUN (SONNET)', 3.7: 'REVIEW', 3.8: 'FINAL REVIEW (OPUS)', 3.9: 'DONE' };
 const MODULE_ROW = new Set(['build', 'test', 'run']); // a module's build, test and run share one row
 const modNum = (m) => Number(String(m).slice(1));
 const CARD = new Set(['plan', 'check', 'context', 'fold']);
@@ -231,7 +229,8 @@ export function layoutFlow(graph, dim = {}) {
   }
   // a step no chain uses (often HANDS OFF TO) takes no room
   const used = [...new Set(bands.flatMap((b) => b.members.map((m) => (m.col === 'next' ? maxCol : m.col))))].sort((a, b) => a - b);
-  const helperCol3 = bands.some((b) => b.members.some((m) => m.col === 3 && !isLoop(m.n))); // else column 3 holds only build and test
+  const helperCol3 = bands.some((b) => b.members.some((m) => m.col === 3 && !isLoop(m.n))); // a plain helper shares column 3
+  const buildCol3 = bands.some((b) => b.members.some((m) => m.col === 3 && isLoop(m.n))); // a loop build or rework card sits in column 3
   const slot = new Map(used.map((c, i) => [c, i]));
   const isDisk = (n) => kindOf(n) === 'rewrite'; // Δ 2026-12-13 (T-0121): a column of disks only is disk-wide
   const colW = new Map();
@@ -255,8 +254,9 @@ export function layoutFlow(graph, dim = {}) {
   });
   routeAroundCards(edges, nodes, bands, D);
   const width = (used.length ? colX(used.at(-1)) + wOf(used.at(-1)) : D.left + D.nodeW) + D.left; const height = Math.max(y, D.top + D.nodeH);
-  const heads = CF.loopHeads(graph); // Δ 2026-12-12 (T-0119): column heads per flow
-  const layout = { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : c === 3 && !helperCol3 ? (heads?.build ?? 'BUILD (OPUS)') : (heads?.[c] ?? LOOP_HEAD[c]) ?? COLUMNS[Math.min(c, 4)] })), width, height };
+  const heads = CF.columnHeads(graph); // Δ 2026-12-15 (T-0126): the ONE source of column heads (flow words from chainflow.js)
+  const label = (c) => (c === maxCol ? heads.next : c === 3 && buildCol3 ? (helperCol3 ? `${heads.build} + HELPERS` : heads.build) : heads[c] ?? heads[Math.min(c, 4)]);
+  const layout = { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: label(c) })), width, height };
   Object.defineProperty(layout, 'source', { value: { graph: given, dim }, enumerable: false, writable: true, configurable: true });
   return layout;
 }
