@@ -2,10 +2,9 @@
 // run), then a run page: header, stage strip with shard pills, jobs, steps, and per open step its log with error lines
 // marked, previous and next error, live tail while the job runs, and downloads. Read-only, GET only (plan sections 4, 5).
 // All text goes in with textContent; links are built only from ids and keys that passed the plan's rules.
-import { isErrorLine, splitLines, fmtDuration, fmtWhen, stateLabel, stageSquares } from './ci-log.js';
+import { isErrorLine, splitLines, fmtDuration, fmtWhen, stateLabel, stageSquares, every, makeH } from './ci-log.js';
 import { ID_RE, KEY_RE, parseHash, hashFor } from './tabs.js';
 
-const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); };
 const LIST_MS = 10000; const RUN_MS = 5000; const TAIL_MS = 2000; const TICK_MS = 1000;
 const MAX_LINES = 5000;
 const KINDS = ['replay', 'nightly', 'prepush', 'preflight', 'gate', 'other'];
@@ -18,18 +17,7 @@ const LIVE = new Set(['running', 'queued']);
 // location: where the address hash lives (the run page writes #ci/<id>[/<job>]); schedule(fn, ms) -> cancel.
 // storage is accepted from callers and not used: the CI view keeps no per-viewer state yet.
 export function createCi({ document: doc, api, now = () => Date.now(), schedule = every, location = null, user = () => null }) {
-  const h = (tag, props = {}, ...kids) => {
-    const n = doc.createElement(tag);
-    const { className, text, data, attrs, on, ...rest } = props;
-    if (className) n.className = className;
-    if (text != null) n.textContent = String(text);
-    for (const [k, v] of Object.entries(data ?? {})) if (v != null) n.dataset[k] = String(v);
-    for (const [k, v] of Object.entries(attrs ?? {})) if (v != null) n.setAttribute(k, String(v));
-    for (const [k, fn] of Object.entries(on ?? {})) n.addEventListener(k, fn);
-    Object.assign(n, rest);
-    for (const k of kids) if (k != null && k !== '') n.append(k);
-    return n;
-  };
+  const h = makeH(doc);
   const pill = (state) => h('span', { className: `cipill ${state}`, data: { state } }, h('span', { className: 'ciicon', text: ICON[state] ?? '?', attrs: { 'aria-hidden': 'true' } }), stateLabel(state));
   const secondsOf = (x) => (LIVE.has(x.state) && x.startedAt ? Math.max(0, (now() - Date.parse(x.startedAt)) / 1000) : x.seconds);
   const took = (x) => { const d = fmtDuration(secondsOf(x)); return d ? (x.approx ? `~${d}` : d) : ''; };

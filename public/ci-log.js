@@ -1,5 +1,6 @@
 // The CI tab's pure helpers (T-0112): which log lines are errors, durations, times, state labels and the stage
-// squares of a list row. No DOM and no imports, so node runs it as is (DCI-T14) and the page and tests share it.
+// squares of a list row. It also holds the element builder (makeH, given a doc by the caller) and the timer (every).
+// No global DOM and no imports, so node runs it as is (DCI-T14) and the page and tests share it.
 
 // A line that reads as an error in vitest, pnpm, playwright, replay and nightly logs (plan section 5).
 // Summary lines that count zero failures are never errors, though they hold the words.
@@ -59,3 +60,20 @@ export function stageSquares(stages) {
     return { group: String(s.group ?? ''), state, title: `${s.group}: ${stateLabel(state)}${took ? ` · ${took}` : ''}${shards}` };
   });
 }
+
+// every(fn, ms) -> cancel: the page's repeating timer.
+export const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); };
+
+// makeH(doc) -> h(tag, props, ...kids): builds one element. text goes in as text, never markup.
+export const makeH = (doc) => (tag, props = {}, ...kids) => {
+  const n = doc.createElement(tag);
+  const { className, text, data, attrs, on, ...rest } = props;
+  if (className) n.className = className;
+  if (text != null) n.textContent = String(text);
+  for (const [k, v] of Object.entries(data ?? {})) if (v != null) n.dataset[k] = String(v);
+  for (const [k, v] of Object.entries(attrs ?? {})) if (v != null) n.setAttribute(k, String(v));
+  for (const [k, fn] of Object.entries(on ?? {})) n.addEventListener(k, fn);
+  Object.assign(n, rest);
+  for (const k of kids) if (k != null && k !== '') n.append(k);
+  return n;
+};
