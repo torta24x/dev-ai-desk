@@ -51,3 +51,9 @@ export function columnHeads(graph) {
   const loop = loopHeads(graph) ?? headsFor(['advanced']);
   return { 0: COLUMN_WORDS[0], 1: COLUMN_WORDS[1], 2: COLUMN_WORDS[2], 3: COLUMN_WORDS[3], 4: COLUMN_WORDS[4], next: COLUMN_WORDS[5], ...loop };
 }
+// Δ 2026-12-15 (T-0137): contract stubs for the r14 look; bodies land after the red tests (T-0138 words, T-0139 hover rows)
+export const LOOKS = ['r14'];
+export const isLook = (v) => typeof v === 'string' && LOOKS.includes(v);
+export const lookOf = (graph) => (graph && isLook(graph.look) ? graph.look : null);
+export function storyOf(n, graph, opts) { return null; }
+export function hoverRows(n, graph, opts) { return []; }
