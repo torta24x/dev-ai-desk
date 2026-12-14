@@ -127,6 +127,22 @@ export const ICONS = {
   rework: [{ tag: 'path', attrs: { d:'m17 2 4 4-4 4' } }, { tag: 'path', attrs: { d:'M3 11v-1a4 4 0 0 1 4-4h14' } }, { tag: 'path', attrs: { d:'m7 22-4-4 4-4' } }, { tag: 'path', attrs: { d:'M21 13v1a4 4 0 0 1-4 4H3' } }],
   done: [{ tag: 'path', attrs: { d:'M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528' } }],
 };
-export function iconOf(n) { return null; }
-export function shapeOf(kind, w, h, look) { return outline(kind, w, h); }
-export function legendItemsFor(look) { return legendItems(); }
+export function iconOf(n) {
+  let key = kindOf(n);
+  if (!key && n?.kind === 'stage' && n.loop?.role === 'done') key = 'done';
+  return key ? { key, nodes: ICONS[key] } : null;
+}
+// look 'r14' draws the silhouette ring as a polygon; any other look, and the kinds without a ring, keep outline()
+export function shapeOf(kind, w, h, look) {
+  if (look !== 'r14' || !kind || kind === 'rewrite' || kind === 'input') return outline(kind, w, h);
+  return { tag: 'polygon', attrs: { points: pts(silhouette(kind, w, h)), width: w, height: h } };
+}
+export function legendItemsFor(look) {
+  if (look !== 'r14') return legendItems();
+  return KINDS.map((kind) => {
+    const item = { kind, label: SHAPES[kind].label, icon: shapeOf(kind, 30, 18, 'r14'), d: pathOf(kind, 30, 18) };
+    if (kind === 'input' || kind === 'rewrite') return item;
+    const r = silhouette(kind, 30, 18);
+    return { ...item, d: 'M' + r.map(([x, y]) => `${Math.round(x * 100) / 100} ${Math.round(y * 100) / 100}`).join(' L') + ' Z' };
+  });
+}
