@@ -108,3 +108,10 @@ export function marks(kind, w, h) {
   if (kind === 'testwrite') { const C = h * 0.29; return [{ tag: 'path', attrs: { d: `M${num(w - C)} 0 L${num(w - C)} ${num(C)} L${num(w)} ${num(C)}`, fill: 'none' } }]; }
   return [];
 }
+
+// Δ 2026-12-15 (T-0137): contract stubs for icons and the r14 look; bodies land after the tests are red
+export const ICON_VIEW = 24;
+export const ICONS = { input: [], rewrite: [], plan: [], reprompt: [], check: [], context: [], build: [], testwrite: [], testrun: [], review: [], final: [], rework: [], done: [] };
+export function iconOf(n) { return null; }
+export function shapeOf(kind, w, h, look) { return outline(kind, w, h); }
+export function legendItemsFor(look) { return legendItems(); }
