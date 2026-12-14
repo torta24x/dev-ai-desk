@@ -6,7 +6,7 @@
 <title>Dev Desk</title>
 <style>
 :root{--fs-bump:2px;--bg:#f3f6f9;--surface:#fff;--ink:#16202e;--muted:#5b6878;--line:#d2dae4;--qs:#0f766e;--mac:#4353c9;--star:#b98200;--warn:#b91c1c;
-  --f:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--m:ui-monospace,"IBM Plex Mono",Menlo,monospace}
+  --f:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--m:ui-monospace,Menlo,monospace}
 @media (prefers-color-scheme:dark){:root{--bg:#0e131a;--surface:#161d27;--ink:#e6ebf2;--muted:#96a3b4;--line:#2b3644;--qs:#2dd4bf;--mac:#93a2ff;--star:#f2c14e;--warn:#f87171;color-scheme:dark}}
 *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:calc(14px + var(--fs-bump))/1.45 var(--f)}
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:2}
@@ -52,7 +52,7 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 <link rel="stylesheet" href="/system.css"><!-- Δ 2026-12-13 (T-0122) -->
 <link rel="preconnect" href="https://fonts.googleapis.com"><!-- Δ 2026-12-14 (T-0135, for T-0134): IBM Plex for the System page; --f stays Inter here -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'"><noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript><!-- Δ 2026-12-15 (T-0127 r1 F1/F2): non-blocking; Plex Mono not in --m, System sets its own -->
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>

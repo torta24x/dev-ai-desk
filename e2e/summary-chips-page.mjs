@@ -82,6 +82,7 @@ const box = (sel) => page.evaluate((s) => { const e = document.querySelector(s);
 const widths = [[1920, ''], [1280, '']];
 
 async function headerSteps(W) {
+  await page.click("#deskTab"); await page.waitForTimeout(300); // Δ 2026-12-15 (T-0127 r1 nit): header shot shows the Board tab
   await page.setViewportSize({ width: W, height: 1080 }); await page.waitForTimeout(500);
   await step(`H1 header one side at ${W}`, async () => {
     const m = await page.evaluate((left) => {
