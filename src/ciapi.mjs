@@ -27,6 +27,7 @@ export function ciCaller(req, url, who, { publicMode = false } = {}) {
 
 // ---- log reads ------------------------------------------------------------------------------------------------
 const READ_BACK = 64 * 1024;
+const LINE_BACK = 8 * 1024 * 1024; // how far back a line start is looked for (T-0114 6a)
 function readAt(fd, start, end) {
   const buf = Buffer.alloc(Math.max(0, end - start)); let n = 0;
   while (n < buf.length) { const r = readSync(fd, buf, n, buf.length - n, start + n); if (!r) break; n += r; }
@@ -54,6 +55,17 @@ function tailQuery(query) {
   const from = intParam(params.get('from')); const to = intParam(params.get('to')); const tailOn = params.get('tail') === '1';
   if (Number.isNaN(from) || Number.isNaN(to)) return { error: bad('from and to are byte numbers') };
   return { from, to, tailOn };
+}
+// Start of the line holding byte `rb` (the byte right after the last newline before it), or -1 when none lies within 8 MB.
+function lineStartBefore(fd, rb) {
+  let p = rb;
+  while (p > 0) {
+    if (rb - p >= LINE_BACK) return -1;
+    const from = Math.max(0, p - READ_BACK); const nl = readAt(fd, from, p).lastIndexOf(10);
+    if (nl >= 0) return from + nl + 1;
+    p = from;
+  }
+  return 0;
 }
 // Where the served window starts: `from` moved off a UTF-8 continuation byte, and with tail=1 the last cap bytes of
 // [from, end) moved forward to the next line start.
@@ -87,17 +99,16 @@ function tailCut(h, win, start, winEnd, cap) {
   const cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
   return cut === 0 ? win.length : cut; // a window of one cut character: served so `to` moves
 }
-// Redaction runs on whole lines: from the read-back point (after its first newline, unless it is the file start
-// or holds none: then the 64 KB point counts as a line start) through what is served; earlier lines feed state only.
-function redactWindow(ahead, buf, rb, start, stop) {
-  let at = 0;
-  if (rb > 0) { const nl = buf.subarray(0, start - rb).indexOf(10); if (nl >= 0) at = nl + 1; }
+// Redaction runs on whole lines: from `at` (a line start in ahead; -1 = the first line has no known start, so what is
+// served of it is hidden whole) through what is served; earlier lines feed state only.
+function redactWindow(ahead, buf, rb, start, stop, at0) {
+  const hideFirst = at0 < 0; let at = Math.max(0, at0);
   const st = { inKey: false }; const dec = new TextDecoder('utf-8'); let text = '';
   while (at < stop) {
     const nl = ahead.indexOf(10, at); const whole = nl >= 0 ? nl : ahead.length; // the line's end, past the window if need be
     const lineEnd = Math.min(whole, stop); const next = whole < stop ? whole + 1 : stop;
     const line = cleanLine(dec.decode(ahead.subarray(at, whole)).replace(/\r$/, ''));
-    const ranges = hiddenRanges(line, st); const lineStart = rb + at;
+    const ranges = hideFirst && at === 0 ? [[0, line.length]] : hiddenRanges(line, st); const lineStart = rb + at;
     if (rb + next > start) {
       const charsTo = (b) => cleanLine(dec.decode(ahead.subarray(at, b))).length;
       const atChar = lineStart >= start ? 0 : charsTo(start - rb);
@@ -108,6 +119,20 @@ function redactWindow(ahead, buf, rb, start, stop) {
   }
   return text;
 }
+// The bytes redaction reads for the window [start, winEnd): read back to a line start and ahead past the window, so a
+// line served in part is still redacted as a whole line (a token cut by the window edge is recognised on both sides).
+// With no newline in the 64 KB read-back the line start is looked for further back, 64 KB at a time, 8 MB at most (the
+// file start counts as a line start). None found: `at` is -1 and the served part of that first line is hidden whole.
+function tailRead(h, start, winEnd) {
+  let rb = Math.max(0, start - READ_BACK); let ahead = readAt(h.fd, rb, Math.min(h.size, winEnd + READ_BACK));
+  let nl = rb > 0 ? ahead.subarray(0, start - rb).indexOf(10) : -1; let at = nl >= 0 ? nl + 1 : 0;
+  if (rb > 0 && nl < 0) {
+    const ls = lineStartBefore(h.fd, rb);
+    if (ls >= 0) { rb = ls; ahead = readAt(h.fd, rb, Math.min(h.size, winEnd + READ_BACK)); } else at = -1;
+  }
+  const buf = ahead.subarray(0, winEnd - rb);
+  return { rb, ahead, buf, win: buf.subarray(start - rb), at };
+}
 function tail(h, query, cap) {
   const q = tailQuery(query); if (q.error) return q.error;
   const size = h.size;
@@ -117,12 +142,9 @@ function tail(h, query, cap) {
   if (end <= (q.from ?? 0)) return answer({ from: q.from ?? 0, to: q.from ?? 0, text: '' });
   const { start, truncatedHead } = tailStart(h, q.from ?? 0, end, q.tailOn, cap);
   const winEnd = Math.min(end, start + cap);
-  const rb = Math.max(0, start - READ_BACK);
-  // Read back to the line start and read ahead past the window: a line served in part is still redacted as a whole
-  // line, so a token cut by the window edge is recognised on both sides of the cut.
-  const ahead = readAt(h.fd, rb, Math.min(size, winEnd + READ_BACK)); const buf = ahead.subarray(0, winEnd - rb); const win = buf.subarray(start - rb);
+  const { rb, ahead, buf, win, at } = tailRead(h, start, winEnd);
   const cut = tailCut(h, win, start, winEnd, cap);
-  const text = redactWindow(ahead, buf, rb, start, start - rb + cut);
+  const text = redactWindow(ahead, buf, rb, start, start - rb + cut, at);
   return answer({ from: start, to: start + cut, truncatedHead, text });
 }
 

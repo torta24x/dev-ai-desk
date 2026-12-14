@@ -73,7 +73,9 @@ const TOOLS = [
 const DASHWORD = /(?:^|\s)-(\S{1,1024})/g;
 // The value starting at i: a quoted run (to its closing quote) or one word; [start, end) or null.
 function valueAt(line, i) {
-  while (i < line.length && (line[i] === ' ' || line[i] === '\t') && i < 4096) i += 1;
+  // the 4096 cap counts from where the value search starts (an absolute index missed every value past byte 4096)
+  const lim = i + 4096;
+  while (i < line.length && (line[i] === ' ' || line[i] === '\t') && i < lim) i += 1;
   if (i >= line.length) return null;
   const q = line[i];
   if (q === '"' || q === "'") { const close = line.indexOf(q, i + 1); return [i, close > i && close - i <= 4096 ? close + 1 : Math.min(line.length, i + 4096)]; }
