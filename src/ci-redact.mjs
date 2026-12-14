@@ -32,19 +32,22 @@ function sshLogin(line, at, s, cut) {
   let b = at; while (b > 0 && /[A-Za-z0-9+.-]/.test(line[b - 1])) b -= 1;
   return /ssh$/i.test(line.slice(b, at)) && cut - s <= 32 && SSH_USER.test(line.slice(s, cut));
 }
+const USERINFO = /[A-Za-z0-9._~%+/=:@!$&'()*,;-]/; // chars a userinfo run may hold (RFC 3986 plus the `/` of base64 tokens)
 function urlRanges(line, r) {
   let at = line.indexOf('://');
   while (at >= 0) {
     // The user part ends at the last @ before any `?` or `#`; an @ right after `/` starts a path segment
     // (registry.npmjs.org/@types, /@fs, webpack://@scope) and is not one. A user may hold `/` (base64 tokens).
-    const s = at + 3; let e = s; let lastAt = -1; let nearAt = -1; let open = true;
+    const s = at + 3; let e = s; let lastAt = -1; let nearAt = -1; let okAt = -1; let open = true; let runOk = true;
     while (e < line.length && !isSpace(line[e]) && !(line[e] === ':' && line.startsWith('://', e))) {
       const c = line[e];
+      if (!USERINFO.test(c)) runOk = false;
       if (c === '?' || c === '#') open = false;
-      else if (open && c === '@' && line[e - 1] !== '/' && e > s) { lastAt = e; if (e - s <= 1280) nearAt = e; } // N2: the last @ in reach
+      else if (open && c === '@' && line[e - 1] !== '/' && e > s) { lastAt = e; if (e - s <= 1280) nearAt = e; if (runOk) okAt = e; } // N2: the last @ in reach
       e += 1;
     }
-    const cut = lastAt - s <= 1280 ? lastAt : nearAt;
+    // Past 1280 chars: the last @ of an unbroken userinfo run still counts (a password holding @ is hidden whole).
+    const cut = lastAt - s <= 1280 ? lastAt : Math.max(nearAt, okAt);
     if (cut >= s) {
       const colon = line.indexOf(':', s);
       if (colon >= 0 && colon < cut) r.push([s, colon], [colon + 1, cut]); else if (!sshLogin(line, at, s, cut)) r.push([s, cut]);
