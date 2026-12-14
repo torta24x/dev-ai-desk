@@ -88,9 +88,11 @@ const CARD = new Set(['plan', 'check', 'context', 'fold']);
 const LOOP_STEP = 1.5; // rows between rounds: room for a back arrow and its verdict
 export const LOOP_SHOWN = 4; // rounds shown in full; earlier ones fold into one card with a count
 const isLoop = (n) => Boolean(n?.loop) || n?.kind === 'fold';
+// Δ 2026-12-15 (T-0132, from T-0113): a folded group card is laid out as the kind of its first member (group.as)
+const layKind = (n) => (n?.kind === 'group' ? n.group?.as : n?.kind);
 export function foldLoops(graph) {
-  const byT = new Map();
-  for (const n of graph.nodes) if (n.loop && CARD.has(n.loop.role)) { if (!byT.has(n.ticket)) byT.set(n.ticket, []); byT.get(n.ticket).push(n); }
+  const byT = new Map(); const folded = new Set(graph.nodes.filter((n) => n.kind === 'fold').map((n) => n.ticket)); // Δ 2026-12-15 (T-0132): idempotent
+  for (const n of graph.nodes) if (n.loop && CARD.has(n.loop.role) && !folded.has(n.ticket)) { if (!byT.has(n.ticket)) byT.set(n.ticket, []); byT.get(n.ticket).push(n); }
   const hide = new Map(); const folds = [];
   for (const [t, cards] of byT) {
     const rounds = [...new Set(cards.map((n) => n.loop.round))].sort((a, b) => a - b);
@@ -182,7 +184,7 @@ export function layoutFlow(graph, dim = {}) {
   for (const e of graph.edges) { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); if (!parents.has(e.to)) parents.set(e.to, []); parents.get(e.to).push(e.from); }
   const placed = new Map(); const bands = []; let y = D.top; let maxCol = 5;
   // chains start at an owner ask; anything not reached from one (or caught in a loop) starts its own band
-  const starts = () => [...graph.nodes.filter((n) => n.kind === 'ask'), ...graph.nodes.filter((n) => !parents.has(n.id)), ...graph.nodes.filter((n) => n.kind !== 'next')];
+  const starts = () => [...graph.nodes.filter((n) => layKind(n) === 'ask'), ...graph.nodes.filter((n) => !parents.has(n.id)), ...graph.nodes.filter((n) => layKind(n) !== 'next')];
   const seen = new Set();
   for (const root of starts()) {
     if (seen.has(root.id)) continue;
@@ -208,11 +210,12 @@ export function layoutFlow(graph, dim = {}) {
     };
     const walk = (id, depth) => {
       const n = byId.get(id); if (!n || seen.has(id)) return null;
-      if (n.kind === 'next') { if (!nexts.includes(n)) nexts.push(n); return null; }
+      const kind = layKind(n);
+      if (kind === 'next') { if (!nexts.includes(n)) nexts.push(n); return null; }
       if (isLoop(n)) return loopDone.has(n.ticket) ? null : placeLoop(n);
       seen.add(id);
-      const col = n.kind === 'ask' ? 0 : n.kind === 'ticket' ? 1 : n.kind === 'lead' ? 2 : 2 + depth;
-      const rows = (out.get(id) ?? []).map((k) => walk(k, n.kind === 'helper' ? depth + 1 : 1)).filter((r) => r != null);
+      const col = kind === 'ask' ? 0 : kind === 'ticket' ? 1 : kind === 'lead' ? 2 : 2 + depth;
+      const rows = (out.get(id) ?? []).map((k) => walk(k, kind === 'helper' ? depth + 1 : 1)).filter((r) => r != null);
       const row = rows.length ? (rows[0] + rows.at(-1)) / 2 : leaf++;
       members.push({ n, col, row }); if (col > 4) maxCol = Math.max(maxCol, col + 1);
       return row;
@@ -258,7 +261,7 @@ export function layoutFlow(graph, dim = {}) {
 function loopEdge(e, src, a, b) {
   if (!src.loop) return e;
   const loop = src.loop;
-  const out = { ...e, loop, label: src.label ?? (a.kind === 'lead' ? e.label : ''), ...(src.note ? { note: src.note } : {}), ...(src.stage ? { stage: src.stage } : {}) }; // stage: T-0094
+  const out = { ...e, loop, label: src.label ?? (layKind(a) === 'lead' ? e.label : ''), ...(src.note ? { note: src.note } : {}), ...(src.stage ? { stage: src.stage } : {}) }; // stage: T-0094
   const right = b.x >= a.x + a.w;
   if (loop === 'ready') return { ...out, lx: r1(a.x + a.w + 6), ly: r1(a.y + a.h / 2 - 7), anchor: 'start' };
   if (right && loop !== 'back') return out;
@@ -331,9 +334,10 @@ function routeAroundCards(edges, nodes, bands, D) {
   }
 }
 function edgeLabel(a, b) {
-  if (a.kind === 'ticket' && b.kind === 'lead') return 'assigned';
-  if (a.kind === 'lead' && b.kind === 'helper') return 'started';
-  if (a.kind === 'helper' && b.kind === 'helper') return 'hands off';
+  const ka = layKind(a), kb = layKind(b);
+  if (ka === 'ticket' && kb === 'lead') return 'assigned';
+  if (ka === 'lead' && kb === 'helper') return 'started';
+  if (ka === 'helper' && kb === 'helper') return 'hands off';
   return '';
 }
 
@@ -391,6 +395,146 @@ export function fitView(layout, size) {
   return { x: Math.max(over, Math.min(0, size.w - (right + 16) * k)), y: 0, k };
 }
 
+// ---- groups: quiet cards (done, planned) and the runs folded into group cards (T-0113 ported into this file, T-0132) ----
+// Δ 2026-12-15 (T-0132, lead ruling L1: no new public file): code of T-0113's flowgroup.js, ported as it was. Pure data, no DOM.
+
+export const GROUP_MIN = 2;
+
+const ANCHOR = new Set(['ask', 'ticket', 'next']);
+const MEMBER = new Set(['lead', 'helper', 'stage']);
+
+// 'done' | 'planned' | null. live: the node's chain (cards joined by edges) holds a running agent or a blocked card.
+export function quietKind(node, live) {
+  if (!node || node.blocked) return null;
+  if (AGENT.has(node.kind)) return node.state === 'active' ? null : 'done';
+  if (node.kind === 'stage') return node.stage?.state === 'pending' ? 'planned' : 'done';
+  if (node.kind === 'fold') return 'done';
+  if (ANCHOR.has(node.kind)) return live ? null : 'done';
+  return null;
+}
+
+// "7 done" / "4 planned"
+export function groupLabel(kind, count) {
+  return `${count} ${kind}`;
+}
+
+// chain id per card: cards joined by edges, either direction
+function chainsOf(graph) {
+  const up = new Map(graph.nodes.map((n) => [n.id, n.id]));
+  const find = (id) => { while (up.get(id) !== id) { up.set(id, up.get(up.get(id))); id = up.get(id); } return id; };
+  for (const e of graph.edges) if (up.has(e.from) && up.has(e.to)) up.set(find(e.from), find(e.to));
+  return find;
+}
+
+// agents by model family, most first ("4 Opus, 3 Sonnet"); then step roles in order, no repeats ("test, run, review")
+function summaryOf(members) {
+  const models = new Map(); const steps = [];
+  for (const n of members) {
+    if (AGENT.has(n.kind)) { const m = modelLabel(n.model).split(' ')[0]; models.set(m, (models.get(m) ?? 0) + 1); }
+    else { const r = n.loop?.role ?? n.stage?.role; if (r && !steps.includes(r)) steps.push(r); }
+  }
+  const agents = [...models].sort((a, b) => b[1] - a[1]).map(([m, c]) => `${c} ${m}`);
+  return [...agents, ...steps].join(', ');
+}
+
+// runs of member cards, read from a first layout pass: per band, per column, top to bottom; a run holds one kind of one
+// ticket, so any other card between two (a running one, another kind, another ticket's) ends it
+function runsOf(layout, kindOf) {
+  const bands = layout.bands ?? [];
+  const bandOf = (n) => bands.findIndex((b) => n.y >= b.y && n.y <= b.y + b.h);
+  const cols = new Map();
+  for (const n of layout.nodes) {
+    const k = `${bandOf(n)}|${n.x}`;
+    if (!cols.has(k)) cols.set(k, []);
+    cols.get(k).push(n);
+  }
+  const runs = [];
+  for (const col of cols.values()) {
+    col.sort((a, b) => a.y - b.y);
+    let run = null;
+    for (const n of col) {
+      const q = MEMBER.has(n.kind) ? kindOf(n.id) : null;
+      if (q && run?.kind === q && run.ticket === n.ticket) { run.ids.push(n.id); continue; }
+      run = q ? { kind: q, ticket: n.ticket, ids: [n.id] } : null;
+      if (run) runs.push(run);
+    }
+  }
+  return runs;
+}
+
+// graph: { nodes, edges, ...rest } as narrowGraph gives it. Never changes it; a node it tags or replaces is a NEW object.
+// shown: Set of card ids the person opened. reveal: Set of card ids that must be visible (search matches, the selected card,
+// crumb ids). off: true = no kinds, no groups. Returns { graph, groups }.
+export function groupRuns(graph, { shown = new Set(), reveal = new Set(), off = false } = {}) {
+  if (off) return { graph, groups: [] };
+  const g0 = foldLoops(graph);
+  const chain = chainsOf(g0);
+  const live = new Set();
+  for (const n of g0.nodes) if ((AGENT.has(n.kind) && n.state === 'active') || n.blocked) live.add(chain(n.id));
+  const q = new Map();
+  for (const n of g0.nodes) { const k = quietKind(n, live.has(chain(n.id))); if (k) q.set(n.id, k); }
+
+  const byId = new Map(g0.nodes.map((n) => [n.id, n]));
+  const groups = []; const groupOf = new Map(); const openOf = new Map();
+  for (const { kind, ids } of runsOf(layoutFlow(g0), (id) => q.get(id) ?? null)) {
+    if (ids.length < GROUP_MIN) continue;
+    const id = `group:${ids[0]}`;
+    const open = ids.some((x) => shown.has(x) || reveal.has(x));
+    groups.push({ id, kind, count: ids.length, ids, open });
+    for (const x of ids) (open ? openOf : groupOf).set(x, id);
+  }
+
+  const groupNode = (gr) => {
+    const first = byId.get(gr.ids[0]);
+    return { id: gr.id, kind: 'group', q: gr.kind, ticket: first.ticket, repo: first.repo, label: groupLabel(gr.kind, gr.count),
+      group: { kind: gr.kind, count: gr.count, ids: gr.ids, as: first.kind, summary: summaryOf(gr.ids.map((x) => byId.get(x))) },
+      ...(first.loop ? { loop: { ...first.loop } } : {}) };
+  };
+  const firstOf = new Map(groups.filter((gr) => !gr.open).map((gr) => [gr.ids[0], gr]));
+  const nodes = [];
+  for (const n of g0.nodes) {
+    if (firstOf.has(n.id)) { nodes.push(groupNode(firstOf.get(n.id))); continue; }
+    if (groupOf.has(n.id)) continue;
+    if (!q.has(n.id)) { nodes.push(n); continue; }
+    nodes.push(openOf.has(n.id) ? { ...n, q: q.get(n.id), groupId: openOf.get(n.id) } : { ...n, q: q.get(n.id) });
+  }
+  let edges = g0.edges;
+  if (groupOf.size) {
+    const seen = new Set(); edges = [];
+    for (const e of g0.edges) {
+      const from = groupOf.get(e.from) ?? e.from, to = groupOf.get(e.to) ?? e.to;
+      if (from === e.from && to === e.to) { edges.push(e); continue; }
+      const k = `${from}>${to}`; // only an edge moved onto a group can repeat one already moved there
+      if (from === to || seen.has(k)) continue;
+      seen.add(k); edges.push({ ...e, from, to });
+    }
+  }
+  return { graph: { ...g0, nodes, edges }, groups };
+}
+
+// layout: what layoutFlow(groupRuns(...).graph) returned. Adds layout.groups (open groups only, with their frame and tab).
+// Never changes the layout it is given; nodes and edges are the same objects.
+// frame: members' box + PAD each side. tab: TAB_H high, TAB_IN in from the frame's left, its top TAB_UP above the first
+// member; width = label x CHAR (the 11px mono tab text, about 7.5 px a letter) + TAB_PAD (side room and the chevron), never
+// under TAB_MIN (section 3).
+const PAD = 6; const TAB_H = 22; const TAB_UP = 17; const TAB_IN = 10; const TAB_MIN = 84; const CHAR = 7.5; const TAB_PAD = 40;
+export function frameGroups(layout, groups) {
+  const byId = new Map(layout.nodes.map((n) => [n.id, n]));
+  const out = [];
+  for (const gr of groups ?? []) {
+    if (!gr.open) continue;
+    const ms = gr.ids.map((id) => byId.get(id)).filter(Boolean);
+    if (!ms.length) continue;
+    const x0 = Math.min(...ms.map((m) => m.x)) - PAD, y0 = Math.min(...ms.map((m) => m.y)) - PAD;
+    const x1 = Math.max(...ms.map((m) => m.x + m.w)) + PAD, y1 = Math.max(...ms.map((m) => m.y + m.h)) + PAD;
+    const first = byId.get(gr.ids[0]) ?? ms.reduce((a, m) => (m.y < a.y ? m : a));
+    const label = groupLabel(gr.kind, gr.count);
+    out.push({ id: gr.id, kind: gr.kind, count: gr.count, label, x: x0, y: y0, w: x1 - x0, h: y1 - y0,
+      tab: { x: x0 + TAB_IN, y: first.y - TAB_UP, w: Math.max(TAB_MIN, Math.ceil(label.length * CHAR + TAB_PAD)), h: TAB_H } });
+  }
+  return { ...layout, groups: out };
+}
+
 // ---- drawing: SVG built here, kept by node id so a redraw moves and recolours instead of flashing ----
 // a final step's review names (config.flow.finalReviews, carried on the node), or null when the payload has none
 const reviewsOf = (n) => (n.loop?.role === 'final' && Array.isArray(n.reviews) && n.reviews.length && n.reviews.every((r) => typeof r === 'string') ? n.reviews : null);
@@ -407,9 +551,10 @@ function layer(svg, doc, cls) {
   return g;
 }
 function nodeClass(n) {
+  if (n.kind === 'group') return `fnode k-group q-${n.q}`; // Δ 2026-12-15 (T-0132): a folded run
   const agent = n.kind === 'lead' || n.kind === 'helper';
   return ['fnode', `k-${n.kind}`, n.loop || n.kind === 'stage' ? 'k-loop' : '', agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : '', n.newest ? 'newest' : '',
-    n.stage?.state ? `s-${n.stage.state}` : '', n.mismatch ? 'mismatch' : ''].filter(Boolean).join(' ');
+    n.stage?.state ? `s-${n.stage.state}` : '', n.mismatch ? 'mismatch' : '', n.q ? `q-${n.q}` : ''].filter(Boolean).join(' ');
 }
 // Δ 2026-12-06 (T-0105, owner: "prompts in dev desk nodes are not visibale"): an agent card whose payload says it has a
 // prompt (promptChars > 0) carries a PROMPT pill in its top right corner (a click on it opens the prompt at once) and the
@@ -430,6 +575,33 @@ function diskBody(doc, n, hover) {
   else if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w / 2, cy: n.h - 8, r: 4 }));
   if (hover) kids.push(mk(doc, 'title', {}, hover));
   return kids;
+}
+// Δ 2026-12-15 (T-0132, from T-0113): a folded run: two card edges behind it, the count, what is inside, a down mark
+function groupBody(doc, n) {
+  return [mk(doc, 'rect', { class: 'fstack', x: 8, y: 8, width: n.w, height: n.h, rx: 10 }), mk(doc, 'rect', { class: 'fstack', x: 4, y: 4, width: n.w, height: n.h, rx: 10 }),
+    mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 10 }),
+    mk(doc, 'text', { class: 'ft1 fgcount', x: 14, y: 32 }, n.label), mk(doc, 'text', { class: 'ft2 fgsum', x: 14, y: 54 }, fit(n.group?.summary, n.w - 4, 8.2)),
+    mk(doc, 'path', { class: 'fgchev', d: `M${n.w - 30} ${r1(n.h / 2 - 3)} l6 6 l6 -6` })];
+}
+const groupAria = (n) => `Group: ${n.label}, folded. ${n.group?.summary ? n.group.summary + '. ' : ''}Show them.`;
+// an open group: a dashed frame round its cards and a tab with the count (layout.groups, from frameGroups)
+function drawGroups(svg, doc, groups = []) {
+  const box = layer(svg, doc, 'fgroups');
+  const keep = new Map(Array.from(box.children, (g) => [g.dataset.group, g]));
+  const next = groups.map((o) => {
+    let g = keep.get(o.id); keep.delete(o.id);
+    if (!g) { g = mk(doc, 'g', { tabindex: 0, role: 'button', 'aria-expanded': 'true' }); g.dataset.group = o.id; }
+    g.setAttribute('class', `fgroup q-${o.kind}`); g.setAttribute('aria-label', `Group: ${o.label}, shown. Fold them.`);
+    const t = o.tab; const sig = JSON.stringify([o.kind, o.label, o.x, o.y, o.w, o.h, t.x, t.y, t.w, t.h]);
+    if (g.dataset.sig !== sig) {
+      g.dataset.sig = sig;
+      g.replaceChildren(mk(doc, 'rect', { class: 'fgframe', x: o.x, y: o.y, width: o.w, height: o.h, rx: 14 }), mk(doc, 'rect', { class: 'fgtab', x: t.x, y: t.y, width: t.w, height: t.h, rx: 11 }),
+        mk(doc, 'text', { class: 'fgtabtext', x: r1(t.x + 10), y: r1(t.y + 15) }, o.label), mk(doc, 'path', { class: 'fgchev', d: `M${r1(t.x + t.w - 22)} ${r1(t.y + 14)} l5 -5 l5 5` }));
+    }
+    return g;
+  });
+  for (const g of keep.values()) g.remove();
+  for (const g of next) if (g.parentNode !== box) box.append(g);
 }
 function nodeBody(doc, n) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
@@ -494,11 +666,12 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
   bands.replaceChildren(...layout.bands.flatMap((b) => [mk(doc, 'rect', { class: 'fband', x: 4, y: b.y, width: layout.width - 8, height: b.h, rx: 12 }),
     mk(doc, 'text', { class: 'fbandlabel', x: 12, y: b.y + b.h - 6 }, '')]));
   heads.replaceChildren(...layout.columns.map((c) => mk(doc, 'text', { class: 'fcolhead', x: c.x + 2, y: 20 }, c.label)));
+  const quiet = new Set(layout.nodes.filter((n) => n.q).map((n) => n.id)); // Δ 2026-12-15 (T-0132): an edge between two quiet cards fades too
   edges.replaceChildren(...layout.edges.flatMap((e) => {
     // Δ 2026-12-06 (T-0097 rework r1, final review 3): a rework edge (into or out of an Opus rework) is known by edge.loop
     // alone, never by its label; it is drawn Opus green (.rework), not as a Fable orange back arrow
     const rework = e.loop === 'rework';
-    const kind = (e.loop === 'back' || e.loop === 'ready' || e.loop === 'clear' || rework ? ' ' + e.loop : '') + (e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '');
+    const kind = (e.loop === 'back' || e.loop === 'ready' || e.loop === 'clear' || rework ? ' ' + e.loop : '') + (e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '') + (quiet.has(e.from) && quiet.has(e.to) ? ' qfade' : '');
     const marker = rework ? 'url(#flow-rework)' : e.loop === 'back' ? 'url(#flow-back)' : 'url(#flow-arrow)';
     const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : '') + kind, d: e.d, 'marker-end': marker }); p.dataset.edge = `${e.from}>${e.to}`;
     if (e.note) p.append(mk(doc, 'title', {}, e.note));
@@ -510,17 +683,19 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
     if (!g) { g = mk(doc, 'g'); g.dataset.node = n.id; g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); }
     const sk = kindOf(n); if (sk) g.dataset.shape = sk; else delete g.dataset.shape;
     g.setAttribute('class', nodeClass(n) + (sk ? ` sh-${sk}` : '') + (focus === n.id ? ' focus' : '') + (matches ? (matches.has(n.id) ? ' match' : ' dim') : ''));
-    g.setAttribute('aria-label', `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${n.flow} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch
+    g.setAttribute('aria-label', n.kind === 'group' ? groupAria(n) : `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${n.flow} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch
+    if (n.kind === 'group') { g.setAttribute('aria-expanded', 'false'); g.dataset.group = n.id; } else { g.removeAttribute('aria-expanded'); delete g.dataset.group; } // Δ 2026-12-15 (T-0132)
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
     // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
     const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round, n.stage?.state, n.stage?.by,
-      kindOf(n), n.loop?.module, n.reviews, n.stage?.note, n.ask, n.promptChars, ...CF.sigOf(n)]); // Δ 2026-12-12 (T-0119): redraw on flow change
-    if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...(n.kind === 'stage' ? stageBody(doc, n) : nodeBody(doc, n)), ...stageMarks(doc, n)); }
+      kindOf(n), n.loop?.module, n.reviews, n.stage?.note, n.ask, n.promptChars, n.q, n.group?.count, n.group?.summary, ...CF.sigOf(n)]); // Δ 2026-12-12 (T-0119): redraw on flow change
+    if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...(n.kind === 'group' ? groupBody(doc, n) : n.kind === 'stage' ? stageBody(doc, n) : nodeBody(doc, n)), ...stageMarks(doc, n)); }
     return g;
   });
   for (const g of keep.values()) g.remove();
   for (const g of next) if (g.parentNode !== nodes) nodes.append(g);
+  drawGroups(svg, doc, layout.groups);
   svg.setAttribute('aria-label', `Flow graph, ${layout.nodes.length} steps in ${layout.bands.length} chains`);
   return layout;
 }
