@@ -94,16 +94,16 @@ export function silhouette(kind, w, h) {
 // the rectangle the title and body sit in, inside the ring; x 14 and y 0 where the ring is straight enough (final, input, null)
 export function textBox(kind, w, h) {
   const full = { x: 14, y: 0, w: w - 22, h };
-  const row = (x, rx, y = 0.1, bh = 0.8) => ({ x: x * h, y: y * h, w: w - x * h - rx * h, h: bh * h });
+  const row = (x, rx, y = 0.1, bh = 0.82) => ({ x: x * h, y: y * h, w: w - x * h - rx * h, h: bh * h });
   switch (kind) {
-    case 'plan': return row(0.22, 0.46);
+    case 'plan': return row(0.22, 0.46, 0.1, 0.82);
     case 'reprompt': return row(0.32, 0.1);
     case 'check': return row(0.32, 0.32);
     case 'context': return row(0.19, 0.1, 0.2, 0.8);
     case 'build': return row(0.2, 0.2);
     case 'testwrite': return row(0.19, 0.3);
-    case 'testrun': return row(0.1, 0.22);
-    case 'review': return row(0.27, 0.27);
+    case 'testrun': return row(0.1, 0.22, 0.1, 0.8);
+    case 'review': return row(0.36, 0.36, 0.1, 0.82);
     case 'rework': return row(0.2, 0.31);
     default: return full;
   }
