@@ -130,6 +130,13 @@ async function openGraph(page, base, { past = false } = {}) {
   if (past) await setPast(page, true);
   await settle(page);
 }
+// Show the whole chain (plan .. Done) before a shot (T-0094 rework r1 F1): Fit shows the active part at scale 1, so zoom out (the - button) until every card is inside the frame
+async function fitAll(page) {
+  await page.click('.fzoom .zfit'); await page.waitForTimeout(300);
+  const inside = () => page.$$eval('[data-node]', (l) => { const st = document.querySelector('svg.fgraph').getBoundingClientRect(); return l.every((g) => { const r = g.getBoundingClientRect(); return r.left >= st.left - 1 && r.right <= st.right + 1; }); });
+  for (let i = 0; i < 8 && !(await inside()); i++) { await page.click('.fzoom button[aria-label="Zoom out"]'); await page.waitForTimeout(150); }
+  await settle(page, 300);
+}
 async function setPast(page, on) { await page.$eval('[data-past-active]', (c, v) => { c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, on); await page.waitForTimeout(250); }
 const exists = (page, id) => page.$$eval(sel(id), (l) => l.length);
 const rect = (page, s) => page.$eval(s, (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
@@ -165,6 +172,10 @@ test('R14-T1 to T7: the graph at 1920 in a real browser, 6 shots', { skip: !pw &
     const heads = await page.$$eval('.fcolhead', (l) => l.map((x) => x.textContent));
     assert.equal(heads.some((h) => h.includes('HELPER AGENTS')), false, `no HELPER AGENTS head over build cards (${heads.join(' | ')})`);
     assert.ok(heads.some((h) => /^BUILD/.test(h)), `a BUILD head (${heads.join(' | ')})`);
+    await fitAll(page);
+    const vis = await page.$$eval('[data-node]', (l) => { const st = document.querySelector('svg.fgraph').getBoundingClientRect(); return l.filter((g) => { const r = g.getBoundingClientRect(); return r.left >= st.left - 1 && r.right <= st.right + 1; }).map((g) => g.getAttribute('data-node')); });
+    const fr = await rect(page, 'svg.fgraph'); const dbg = await page.$$eval('[data-node]', (l) => l.map((g) => { const r = g.getBoundingClientRect(); return `${g.getAttribute('data-node')}@${Math.round(r.left)}-${Math.round(r.right)}`; }).join(' '));
+    for (const id of ['zz31-bW1', 'zz31-rv', 'zz31-f1', `done:${T1}`]) assert.ok(vis.includes(id), `${JSON.stringify(fr)} ${dbg} ` + `${id} is inside the graph frame after Fit`);
     await keep(page, 'graph-chain-all-nodes-1920.png'); await ctx.close();
   });
 
@@ -219,6 +230,10 @@ test('R14-T1 to T7: the graph at 1920 in a real browser, 6 shots', { skip: !pw &
       const tb = S.textBox(kind, 256, 76);
       for (const x of m.texts) assert.ok(x.x >= tb.x - 1 && x.x + x.w <= tb.x + tb.w + 1 && x.y >= tb.y - 1 && x.y + x.h <= tb.y + tb.h + 1, `${kind}: text "${x.s}" ${JSON.stringify(x)} inside ${JSON.stringify(tb)}`);
     }
+    await fitAll(page);
+    await page.$eval('details.fshapekey', (d) => { d.open = true; }); await page.waitForTimeout(300); // the redraw closes it: open it again for the shot
+    const key = await rect(page, 'details.fshapekey'), pl = await rect(page, sel('zz31-p1'));
+    assert.ok(key.x + key.w <= pl.x + 1 || pl.x + pl.w <= key.x + 1 || key.y + key.h <= pl.y + 1 || pl.y + pl.h <= key.y + 1, `the open Shapes key (${JSON.stringify(key)}) does not cover the plan card (${JSON.stringify(pl)})`);
     await keep(page, 'graph-shapes-legend-1920.png'); await ctx.close();
   });
 

@@ -527,7 +527,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     if (cf) nodes.find((n) => n.id === `ticket:${g}`).flow = cf;
     // Δ 2026-12-05 (T-0097): per-module test and run placeholders only for a ticket created on or after config.flow.moduleSince
     const perModule = timeOf(t?.createdAt) >= moduleSince;
-    const st = seq ? chainStages(roleAgents, linked, { ticket: g, status: t?.status, skips: t?.chainSkips, steps: t?.promptLoop, config, perModule, flow: cf }) : { nodes: [], edges: [], accepted: [] };
+    const st = seq ? chainStages(roleAgents, linked, { ticket: g, status: t?.status, skips: t?.chainSkips, steps: t?.promptLoop, config, perModule, flow: cf, createdAt: t?.createdAt }) : { nodes: [], edges: [], accepted: [] };
     const chainLinks = [...linked, ...st.edges];
     for (const id of [...roles.keys(), ...st.nodes.map((n) => n.id), next]) chainIds.add(id);
     const hasIn = new Set(chainLinks.map((e) => e.to)), hasOut = new Set(chainLinks.map((e) => e.from));
