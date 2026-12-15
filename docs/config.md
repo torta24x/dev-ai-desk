@@ -61,6 +61,39 @@ Set `public` to open the second listener. See [public-access.md](public-access.m
 |---|---|---|---|---|
 | usage.envFile | string | none | Env file handed to the usage helper. DESK_USAGE_ENV wins. Off when neither is set. | "/path/to/usage.env" |
 
+## ci
+
+The CI tab (off by default). Keys sit under `ci` in config.json.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| enabled | boolean | false | Turns on the CI tab and every /api/ci route. | true |
+| publicLogs | boolean | false | false keeps log text and downloads off the public listener. | false |
+| runsDir | string | see example | Folder of runs recorded by ci-run. | "/path/to/ci-runs" |
+| replayRoots | string[] | see example | Folders (globs allowed) holding CI replay reports. | ["/path/to/reports/ci"] |
+| replayHome | string | see example | Cache folder of replay clones. | "/path/to/ci-replay" |
+| nightlyDir | string | see example | Folder of nightly run logs. | "/path/to/nightly/logs" |
+| days | integer | 14 | How many days of runs the list shows. | 14 |
+| limit | integer | 200 | Most runs the list returns. | 200 |
+| loadLimit | number | 18 | Load average shown as the machine's limit. | 18 |
+| listMs | integer | 10000 | How often the run list reloads. | 10000 |
+| runMs | integer | 5000 | How often an open run reloads. | 5000 |
+| tailMs | integer | 2000 | How often a live log tail reloads. | 2000 |
+| tailBytes | integer | 262144 | Most log bytes one tail read returns. | 262144 |
+| downloadMaxBytes | integer | 209715200 | Largest log a download serves. | 209715200 |
+
+## system
+
+The System tab and monitor page. Keys sit under `system` in config.json.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| refreshMs | integer | 5000 | How often this machine is sampled and the page reloads. | 5000 |
+| topN | integer | 10 | Busiest processes kept per sample. | 10 |
+| procN | integer 1-25 | 25 | Process rows the monitor page shows. | 25 |
+| staleMs | integer | 90000 | A machine with no report for this long is marked stale. | 90000 |
+| name | string or null | null | Label of this machine; null = the host name. | "Build box" |
+
 ## paths
 
 | Key | Type | Default | What it does | Example |
