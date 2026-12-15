@@ -40,6 +40,7 @@ dialog::backdrop{background:rgba(10,14,20,.5)} .dlg{padding:16px;display:flex;fl
 table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-bump))} table.act td,table.act th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left} table.act th{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted)}
 .err{color:var(--warn);font-size:calc(12.5px + var(--fs-bump));min-height:1.2em} a{color:var(--qs)} img.shot{max-width:100%;border:1px solid var(--line);border-radius:4px}
 #cards{--dual-height:calc(100vh - 64px)} #cards:empty{display:none}
+header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate): the T-0122 tab row wraps on a phone (DCI-T19 390 px, no sideways scroll) */
 @media (max-width:640px){form.new{grid-template-columns:1fr} dl{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="/board.css">
