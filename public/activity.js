@@ -9,6 +9,26 @@ import { legendItems } from './flowshapes.js'; // Δ 2026-12-13 (T-0121): step s
 const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); };
 const CLICK_MS = 240; // a second click within this is a double click: zoom, not a panel
 
+// Δ 2026-12-14 (T-0065): owner "keep the active task chain on top and dont shuffel untill reload, other wise it wiuld become jittery".
+// A chain = an ask node and the nodes up to the next ask. Rules: (1) no nodes: unchanged; (2) kept = ids of `order` still present, in
+// that sequence; (3) no order or none kept: running chains first, then the rest, each in server order; (4) else kept, then new ones.
+export function keepChainOrder(graph, order) {
+  const nodes = graph.nodes ?? [];
+  if (!nodes.length) return { graph, order, memory: order };
+  const runs = []; const byId = new Map();
+  for (const n of nodes) {
+    if (n.kind === 'ask' || !runs.length) { const r = { id: n.kind === 'ask' ? n.id : `lone:${n.id}`, nodes: [], running: false }; runs.push(r); byId.set(r.id, r); }
+    const r = runs[runs.length - 1]; r.nodes.push(n);
+    if ((n.kind === 'lead' || n.kind === 'helper') && n.state === 'active') r.running = true;
+  }
+  const kept = (order ?? []).filter((id) => byId.has(id));
+  let ids, memory;
+  if (!order || !kept.length) { ids = [...runs.filter((r) => r.running), ...runs.filter((r) => !r.running)].map((r) => r.id); memory = ids; }
+  else { const have = new Set(kept); const fresh = runs.filter((r) => !have.has(r.id)).map((r) => r.id); ids = [...kept, ...fresh]; memory = [...order, ...fresh]; }
+  // Δ 2026-12-15 (T-0065 rework r1): `order` is what shows; `memory` also keeps ids of chains out of view, so a returning chain takes its old slot
+  return { graph: { ...graph, nodes: ids.flatMap((id) => byId.get(id).nodes) }, order: ids, memory };
+}
+
 export function createActivity({ document: doc, api, openPanel, isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250 }) {
   const h = (tag, props = {}, ...kids) => {
     const n = doc.createElement(tag);
@@ -25,6 +45,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const badge = (model, colour) => h('span', { className: `mbadge ${F.colourClass(colour)}`, text: F.modelLabel(model) });
   const dot = (colour, extra = '') => h('span', { className: `mdot ${F.colourClass(colour)} ${extra}`.trim(), attrs: { 'aria-hidden': 'true' } });
 
+  let chainOrder = null; // per card, never stored: a new card (reload) orders again
   const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '',
     window: null, q: '', matchQ: '', matchIdx: 0, show: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
@@ -219,7 +240,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
 
   // ---- drawing ----
   function redraw() {
-    S.layout = F.layoutFlow(S.show === 'active' ? F.activeOnly(S.flow) : S.flow);
+    const kept = keepChainOrder(S.flow, chainOrder); chainOrder = kept.memory;
+    S.layout = F.layoutFlow(S.show === 'active' ? F.activeOnly(kept.graph) : kept.graph);
     F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: matches() ? new Set(matches()) : null });
     empty.hidden = S.layout.nodes.length > 0;
     empty.textContent = S.show === 'active' ? 'No agent is running now.' : 'No agent ran in this window.';
@@ -303,9 +325,12 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     const sec = (label, ...kids) => h('div', { className: 'asec' }, h('div', { className: 'plabel', text: label }), ...kids);
     // Δ 2026-12-06 (T-0105): the prompt is the panel's first section, with its size; "Not kept" hid a parse miss, so the
     // empty case now says what it is. promptCut comes from the server at the cap (absent on an older server: no line).
-    const promptSec = sec(a.prompt ? `Prompt it was given (${a.prompt.length.toLocaleString('en-US')} characters)` : 'Prompt it was given',
+    // Δ 2026-12-14 (T-0105): promptPartial (server, remote rows only) = the stored prompt is the old 100-character ask line.
+    const part = a.prompt && a.promptPartial === true;
+    const promptSec = sec(a.prompt ? `Prompt it was given (${part ? 'first part, ' : ''}${a.prompt.length.toLocaleString('en-US')} characters)` : 'Prompt it was given',
       a.prompt ? h('pre', { className: 'fprompt fprompt-full', text: a.prompt }) : h('div', { className: 'fnone', text: 'No prompt found in this agent\'s transcript.' }),
-      a.promptCut ? h('div', { className: 'fsub', text: 'Cut at 20,000 characters.' }) : '', a.prompt ? copy : '');
+      a.promptCut ? h('div', { className: 'fsub', text: 'Cut at 20,000 characters.' }) : '',
+      part ? h('div', { className: 'fsub', data: { promptPartial: '1' }, text: 'Only the first part reached the desk; the full prompt may be longer.' }) : '', a.prompt ? copy : '');
     panel.append(
       h('header', { className: 'phead' },
         h('div', { className: 'prow' }, dot(a.colour, a.state === 'active' ? 'live' : ''), h('span', { className: 'key', text: a.kind === 'lead' ? 'Lead agent' : 'Helper agent' }),
