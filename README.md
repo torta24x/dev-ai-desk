@@ -1,6 +1,6 @@
-# Dev Desk
+# dev-ai-desk
 
-One manager agent, one ticket board, every repo.
+Dev Desk: one manager agent, one ticket board, every repo.
 
 - `src/store.mjs` ticket store and every rule (SQLite file in `data/`, built into Node 22, no packages to install)
 - `src/server.mjs` HTTP API and the board page, binds 127.0.0.1 only

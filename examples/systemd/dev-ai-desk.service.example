@@ -1,0 +1,13 @@
+[Unit]
+Description=Dev Desk
+After=network.target
+
+[Service]
+WorkingDirectory=/path/to/dev-ai-desk
+EnvironmentFile=/path/to/dev-ai-desk/.env
+ExecStart=/usr/bin/node --no-warnings src/server.mjs
+Restart=on-failure
+User=user
+
+[Install]
+WantedBy=multi-user.target

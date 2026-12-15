@@ -209,7 +209,7 @@ test('ACS-P07 every failed call is shown, and a non-owner sees no full email and
   const { accountsPage } = await page();
   const cases = [['GET /api/accounts', 'list failed'], ['GET /api/accounts/live', 'live failed'], ['GET /api/accounts/sessions', 'restarting sessions is off on this desk']];
   for (const [key, msg] of cases) {
-    const h = harness(std({ [key]: refuse(msg, key.endsWith('sessions') ? 'no_tmux' : 'boom', 'Start sessions with cc-run so they live in tmux, then try again.') }));
+    const h = harness(std({ [key]: refuse(msg, key.endsWith('sessions') ? 'no_tmux' : 'boom', 'Start sessions inside tmux, then try again.') }));
     await accountsPage(h);
     assert.equal(has(h, 'accErr'), true, key);
     assert.equal(text(h, 'accErr').includes(msg), true, key);
