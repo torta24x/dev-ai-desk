@@ -26,7 +26,13 @@ export function kindOf(n) {
 }
 const pts = (a) => a.map((p) => p.join(',')).join(' ');
 // corner cuts at most 12 deep; points are listed clockwise from the top left
+// Δ 2026-12-15 (T-0094, FLW-T41 re-pinned under gate): the ten step kinds are drawn from silhouette(); input, rewrite and unknown kinds keep the live shape.
 export function outline(kind, w, h) {
+  if (STEP_KINDS.has(kind)) return { tag: 'polygon', attrs: { points: pts(silhouette(kind, w, h)), width: w, height: h } };
+  return liveOutline(kind, w, h);
+}
+const STEP_KINDS = new Set(['plan', 'reprompt', 'check', 'context', 'build', 'testwrite', 'testrun', 'review', 'final', 'rework']);
+function liveOutline(kind, w, h) {
   const B = Math.min(12, Math.round(h * 0.3)); const m = h / 2; const box = { width: w, height: h };
   const poly = (a) => ({ tag: 'polygon', attrs: { points: pts(a), ...box } });
   switch (kind) {
