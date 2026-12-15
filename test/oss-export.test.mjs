@@ -530,3 +530,51 @@ test('OSS-T07L2e a tracked folder that becomes a file syncs', () => {
   assert.equal(readFileSync(join(out, 'docs'), 'utf8'), 'now a file\n');
   assert.deepEqual(git(out, 'ls-files').stdout.split('\n').filter((f) => f.startsWith('docs')), ['docs']);
 });
+
+test('OSS-T07L2f an untracked file on a parent path of a new file refuses cleanly', () => {
+  const s = makeSource();
+  const out = join(tmp(), 'oss');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
+  put(out, 'docs', 'mine\n');
+  edit(s, 'docs/a.md', 'new\n', 'docs folder');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /docs/);
+  assert.equal(git(out, 'status', '--porcelain', '--untracked-files=no').stdout.trim(), '');
+  assert.equal(readFileSync(join(out, 'docs'), 'utf8'), 'mine\n');
+});
+
+test('OSS-T07L2g failed commit on a folder->file swap rolls back cleanly', () => {
+  const s = makeSource();
+  edit(s, 'docs/a.md', 'in folder\n', 'docs folder');
+  const out = join(tmp(), 'oss');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
+  const head = git(out, 'rev-parse', 'HEAD').stdout.trim();
+  git(s, 'rm', '-q', '-r', 'docs');
+  edit(s, 'docs', 'now a file\n', 'docs file');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out], BAD_DATE);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /commit failed/);
+  assert.doesNotMatch(r.stderr, /ERR_FS|ENOTDIR|EISDIR|at /);
+  assert.equal(git(out, 'rev-parse', 'HEAD').stdout.trim(), head);
+  assert.equal(git(out, 'status', '--porcelain').stdout.trim(), '');
+  assert.equal(readFileSync(join(out, 'docs/a.md'), 'utf8'), 'in folder\n');
+});
+
+test('OSS-T07L2h failed commit on a file->folder swap rolls back cleanly', () => {
+  const s = makeSource();
+  put(s, 'docs', 'file\n');
+  git(s, 'add', 'docs'); git(s, 'commit', '-q', '-m', 'docs file');
+  const out = join(tmp(), 'oss');
+  assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
+  const head = git(out, 'rev-parse', 'HEAD').stdout.trim();
+  git(s, 'rm', '-q', 'docs');
+  edit(s, 'docs/a.md', 'now a folder\n', 'docs folder');
+  const r = run(['--ref', 'HEAD', '--source', s, '--out', out], BAD_DATE);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /commit failed/);
+  assert.doesNotMatch(r.stderr, /ERR_FS|ENOTDIR|EISDIR|at /);
+  assert.equal(git(out, 'rev-parse', 'HEAD').stdout.trim(), head);
+  assert.equal(git(out, 'status', '--porcelain').stdout.trim(), '');
+  assert.equal(readFileSync(join(out, 'docs'), 'utf8'), 'file\n');
+});

@@ -135,7 +135,7 @@ function writeOut(out, copy, list, o, sha, state) {
   const onlyTracked = (f) => { const st = lstatSync(join(out, f)); return st.isDirectory() && listFiles(join(out, f)).every((x) => had.has(join(f, x))); };
   const clash = list.find((f) => {
     if (had.has(f) || parentTracked(f)) return false;
-    try { return !onlyTracked(f); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false; throw e; }
+    try { return !onlyTracked(f); } catch (e) { if (e.code === 'ENOENT') return false; if (e.code === 'ENOTDIR') return true; throw e; }
   });
   if (clash) stop(2, `out has an untracked file where the export writes: ${clash} (move it away, then run again)`);
   state.touched = true;
@@ -186,7 +186,10 @@ function rollback(out, state) {
     git(out, 'update-ref', '-d', `refs/heads/${FRESH_BRANCH}`);
   }
   git(out, 'reset', '--hard', '-q', 'HEAD');
-  for (const f of state.added || []) rmSync(join(out, f), { force: true });
+  // reset restored tracked content; a swapped path may now be a folder (or sit under a file): leave it.
+  for (const f of state.added || []) {
+    try { if (!lstatSync(join(out, f)).isDirectory()) rmSync(join(out, f), { force: true }); } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e; }
+  }
 }
 
 export function parseOptions(argv) {
