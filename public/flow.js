@@ -659,6 +659,7 @@ function nodeBody(doc, n, ctx = {}) {
   const kids = [boxOf(doc, n, ctx.look), ...markEls(doc, n)];
   const { L, R, W } = room(n);
   // the bottom row: the step in words, or BLOCKED with a drawn warning sign (the non-colour cue besides the red dashed border)
+  const tbx = textBox(kindOf(n), n.w, n.h);
   const bottom = (word, x) => (n.blocked
     ? [mk(doc, 'path', { class: 'fwarn', d: `M${x} ${n.h - 8} l8 -14 l8 14 z` }), mk(doc, 'path', { class: 'fwarnmark', d: `M${x + 8} ${n.h - 17.5} v5 M${x + 8} ${n.h - 10.5} v0.5` }),
       mk(doc, 'text', { class: 'fblocked', x: x + 22, y: n.h - 10 }, 'BLOCKED')]
@@ -681,8 +682,8 @@ function nodeBody(doc, n, ctx = {}) {
       reviews.slice(0, 3).forEach((r, i) => kids.push(mk(doc, 'text', { class: 'ft3 freview', x: L, y: 16 + i * 14 }, fit(r, W - (i === 0 ? roomPill : 0)))));
       kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
     } else {
-      kids.push(mk(doc, 'text', { class: 'ft1', x: L, y: 24 }, fit(title, W - roomPill, 9)));
-      kids.push(mk(doc, 'text', { class: 'ft2', x: L, y: 44 }, fit(doing, W, 8.2)));
+      kids.push(mk(doc, 'text', { class: 'ft1', x: L, y: Math.max(24, r1(tbx.y + 14.4)) }, fit(title, W - roomPill, 9))); // Δ 2026-12-15 (T-0133 R14-T4): a text box that starts lower pushes the title down
+      kids.push(mk(doc, 'text', { class: 'ft2', x: L, y: Math.max(44, r1(tbx.y + 14.4) + 16) }, fit(doing, W, 8.2)));
       if (hasPrompt) kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
     }
     if (hasPrompt) kids.push(promptPill(doc, n, R));
