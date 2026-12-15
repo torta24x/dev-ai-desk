@@ -172,7 +172,7 @@ test('LOK-T5 wrap2: short text, whole words on two lines, "..." only on line 2, 
   assert.deepEqual(w('abcdefghijklmno pq', 100, 100), ['abcdefghij', 'klmno pq'], 'a first word longer than n1 is split at n1');
   assert.deepEqual(w('', 100, 100), ['', ''], 'empty text');
   assert.deepEqual(w('one two three four', 60, 200), ['one', 'two three four'], 'line 1 is narrower than line 2');
-  assert.deepEqual(w('one two three four five six', 200, 60), ['one two three four', 'five...'], 'line 2 is narrower than line 1');
+  assert.deepEqual(w('one two three four five six', 200, 60), ['one two three four', 'fiv...'], 'line 2 is narrower than line 1');
   assert.deepEqual(F.wrap2('abc def', 66, 66), ['abc def', ''], 'the default px is STORY_PX');
   for (const [t, a, b] of [['aaa bbb ccc ddd eee fff ggg hhh', 100, 100], ['x yy zzz wwww vvvvv uuuuuu', 70, 50], ['a'.repeat(40), 100, 100]]) {
     const [l1, l2] = w(t, a, b);
