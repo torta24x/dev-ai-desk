@@ -542,6 +542,29 @@ export function frameGroups(layout, groups) {
 // a final step's review names (config.flow.finalReviews, carried on the node), or null when the payload has none
 const reviewsOf = (n) => (n.loop?.role === 'final' && Array.isArray(n.reviews) && n.reviews.length && n.reviews.every((r) => typeof r === 'string') ? n.reviews : null);
 const fit = (s, w, px = 7) => { const n = Math.max(4, Math.floor((w - 20) / px)); s = String(s ?? ''); return s.length > n ? s.slice(0, n - 3).trimEnd() + '...' : s; };
+// Δ 2026-12-15 (T-0138): the two-line sentence. Whole words; line 2 ends in "..." when the rest is too long; "..." never on line 1.
+export const STORY_PX = 6.6; // px per char of .fstory at 12.5 px
+export function wrap2(text, w1, w2, px = STORY_PX) {
+  const s = String(text ?? '').trim(); const n1 = Math.floor(w1 / px), n2 = Math.floor(w2 / px);
+  if (s.length <= n1) return [s, ''];
+  let l1 = ''; const words = s.split(/\s+/); let i = 0;
+  for (; i < words.length; i++) { const t = l1 ? l1 + ' ' + words[i] : words[i]; if (t.length > n1) break; l1 = t; }
+  if (!l1) { l1 = words[0].slice(0, n1); words[0] = words[0].slice(n1); i = 0; }
+  const rest = words.slice(i).join(' ');
+  return [l1, rest.length <= n2 ? rest : rest.slice(0, Math.max(0, n2 - 3)).trimEnd() + '...'];
+}
+// Δ 2026-12-15 (T-0139): where the hover card goes: right of the card, else left, else below; always inside the view
+export function placeHover(card, tip, view, gap = 8) {
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  let left = card.right + gap, top = card.top;
+  if (left + tip.width > view.width - gap) {
+    left = card.left - gap - tip.width;
+    if (left < gap) { left = clamp(card.right + gap, gap, view.width - tip.width - gap); top = card.bottom + gap; }
+  }
+  top = clamp(top, gap, view.height - tip.height - gap);
+  return { left: Math.round(left), top: Math.round(top) };
+}
+export const HOVER = { openMs: 300, closeMs: 150 };
 function mk(doc, tag, attrs = {}, text) {
   const n = doc.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) if (v != null) n.setAttribute(k, String(v));
