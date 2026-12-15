@@ -544,7 +544,7 @@ export function frameGroups(layout, groups) {
 const reviewsOf = (n) => (n.loop?.role === 'final' && Array.isArray(n.reviews) && n.reviews.length && n.reviews.every((r) => typeof r === 'string') ? n.reviews : null);
 const fit = (s, w, px = 7) => { const n = Math.max(4, Math.floor((w - 20) / px)); s = String(s ?? ''); return s.length > n ? s.slice(0, n - 3).trimEnd() + '...' : s; };
 // Δ 2026-12-15 (T-0138): the two-line sentence. Whole words; line 2 ends in "..." when the rest is too long; "..." never on line 1.
-export const STORY_PX = 6.6; // px per char of .fstory at 12.5 px
+export const STORY_PX = 6.6; // px per char of .fstory at 11.2 px (about 6.45 px per char)
 export function wrap2(text, w1, w2, px = STORY_PX) {
   const s = String(text ?? '').trim(); const n1 = Math.floor(w1 / px), n2 = Math.floor(w2 / px);
   if (s.length <= n1) return [s, ''];
@@ -562,6 +562,7 @@ export function placeHover(card, tip, view, gap = 8) {
     left = card.left - gap - tip.width;
     if (left < gap) { left = clamp(card.right + gap, gap, view.width - tip.width - gap); top = card.bottom + gap; }
   }
+  left = clamp(left, gap, view.width - tip.width - gap); // T-0137 r1 (M1): a card outside the view still gets its card inside it
   top = clamp(top, gap, view.height - tip.height - gap);
   return { left: Math.round(left), top: Math.round(top) };
 }
@@ -783,8 +784,12 @@ function wireHover(svg, doc) {
   };
   const place = () => {
     if (!st.el || !st.card) return;
-    const view = doc.defaultView ?? {}; const at = placeHover(st.card.getBoundingClientRect(), st.el.getBoundingClientRect(), { width: view.innerWidth || 1920, height: view.innerHeight || 1080 });
-    st.el.style.setProperty('left', `${at.left}px`); st.el.style.setProperty('top', `${at.top}px`);
+    st.el.style.setProperty('left', '0px'); st.el.style.setProperty('top', '0px'); // measure unconstrained: a fixed box near the right edge wraps to a sliver (T-0137 r1 M1)
+    // a fixed box inside a contain:layout paint card is placed from that card's corner and clipped by it (T-0137 r1 M1): shift by its origin, clamp to the card
+    const o = st.el.getBoundingClientRect(); const box = st.el.parentNode?.closest?.('.dcard')?.getBoundingClientRect?.() ?? null; const view = doc.defaultView ?? {};
+    const vw = Math.min(view.innerWidth || 1920, box?.right ?? Infinity), vh = Math.min(view.innerHeight || 1080, box?.bottom ?? Infinity);
+    const at = placeHover(st.card.getBoundingClientRect(), o, { width: vw, height: vh });
+    st.el.style.setProperty('left', `${at.left - Math.round(o.left)}px`); st.el.style.setProperty('top', `${at.top - Math.round(o.top)}px`);
   };
   const close = () => {
     stopOpen(); stopClose();
@@ -832,7 +837,7 @@ function wireHover(svg, doc) {
   // after a repaint (also the 30 s refresh): the same card still drawn stays open and is refilled in place; a card that is gone closes
   st.repaint = (layout) => {
     st.layout = layout; if (!st.id) return;
-    const card = svg.querySelectorAll('[data-node]').find((x) => x.dataset.node === st.id);
+    const card = Array.from(svg.querySelectorAll('[data-node]')).find((x) => x.dataset.node === st.id);
     if (!card) { close(); return; }
     const moved = card !== st.card; if (moved) { st.card = card; }
     if (!fill(layout.nodes.find((n) => n.id === st.id), layout.source?.graph ?? null)) { close(); return; }

@@ -10,13 +10,16 @@
 // GSH-T3 graph-hover-1920.png: mouse on the build card: .fhover within 600 ms, 3+ rows, a Who row with the model, inside the viewport and near the card; no jitter; a click leaves no hover card (K1); Escape hides it and the side panel stays shut.
 // GSH-T4 graph-focus-hover-1920.png: focus on the run card: .fhover at once, aria-describedby, a Result row "Tests: 41 pass, 2 fail"; focus elsewhere hides it.
 // GSH-T5 graph-after-dark-1920.png: icon stroke and story fill differ from the card fill; the hover card background is not white.
+// GSH-T6 graph-all-icons-1920.png (T-0137 r1 M2): zoomed out so one 1920 shot holds every step icon, each at least 5 css px wide and inside the view, shot at device scale 2 so the glyphs read.
+// GSH-T7 (T-0137 r1 H1): hover open, then a redraw (Show past as active toggled twice): no page error and the hover card still open or cleanly closed.
+// GSH-T4 also (M1): the run card sits right of the 1920 view; its hover card lies inside the view.
 // Seams: this worktree's createDeskServer on 127.0.0.1 (first free of 4790-4799), a temp store and an in-memory flow db (every label "ZZ probe"), real Chromium.
-// Skips with a reason when Playwright is missing; DD_SHOTS=1 makes that a failure. Shots: DD_SHOT_DIR or ~/code/my-ops/dev-desk-work/T-0137/shots/.
+// Skips with a reason when Playwright is missing; DD_SHOTS=1 makes that a failure. Shots are kept only when DD_SHOT_DIR is set (T-0137 r1: a plain suite run never overwrites the handoff shots); else they go to a temp folder that is removed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir, homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -27,7 +30,7 @@ import * as K from '../src/collector.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = process.env.DD_SHOTS === '1';
-const SHOT_DIR = process.env.DD_SHOT_DIR || join(homedir(), 'code/my-ops/dev-desk-work/T-0137/shots');
+const KEEP_DIR = process.env.DD_SHOT_DIR || null;
 const PORTS = [4790, 4791, 4792, 4793, 4794, 4795, 4796, 4797, 4798, 4799];
 const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
 const MIN = 60_000;
@@ -114,14 +117,14 @@ async function center(page, id) { const r = await rect(page, `${sel(id)} .fbox`)
 
 test('GSH-T1 to T5: the card look and the hover card at 1920 in a real browser, 5 shots', { skip: !pw && !SHOTS ? 'Playwright not found (DD_SHOTS=1 makes this a failure)' : false, timeout: 900_000 }, async (t) => {
   assert.ok(pw, 'DD_SHOTS=1 but Playwright was not found');
-  const tmp = mkdtempSync(join(tmpdir(), 'desk-gsh-')); mkdirSync(SHOT_DIR, { recursive: true });
+  const tmp = mkdtempSync(join(tmpdir(), 'desk-gsh-')); const SHOT_DIR = KEEP_DIR ?? join(tmp, 'shots'); mkdirSync(SHOT_DIR, { recursive: true });
   const stops = []; const written = [];
   const browser = await pw.chromium.launch();
   t.after(async () => { await browser.close(); for (const s of stops) s(); rmSync(tmp, { recursive: true, force: true }); console.log(`GSH shots: ${written.join(' ')}`); });
   const A = await startServer({ tmp }); stops.push(A.stop);
   const B = await startServer({ look: 'r14', tmp }); stops.push(B.stop);
-  const mk = async (base, { scheme = 'light' } = {}) => {
-    const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, colorScheme: scheme });
+  const mk = async (base, { scheme = 'light', dsf = 1 } = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: dsf, colorScheme: scheme });
     await ctx.addInitScript(() => { try { localStorage.setItem('desk-user', 'owner'); } catch {} });
     const page = await ctx.newPage(); page.setDefaultTimeout(8000); page.on('pageerror', (e) => t.diagnostic(`page error: ${e?.message ?? e}`)); return { ctx, page, base };
   };
@@ -188,6 +191,7 @@ test('GSH-T1 to T5: the card look and the hover card at 1920 in a real browser, 
     const id = await page.$eval('.fhover:not([hidden])', (e) => e.id); assert.equal(await page.$eval(sel(RUN), (g) => g.getAttribute('aria-describedby')), id, 'aria-describedby is the hover id');
     const rows = await page.$$eval('.fhover:not([hidden]) .fhrow', (l) => l.map((r) => ({ k: r.querySelector('.fhk').textContent, v: r.querySelector('.fhv').textContent })));
     const res = rows.find((r) => r.k === 'Result'); assert.ok(res && res.v.includes('Tests: 41 pass, 2 fail'), `a Result row "Tests: 41 pass, 2 fail" (${JSON.stringify(rows)})`);
+    const ft = await rect(page, '.fhover:not([hidden])'); assert.ok(ft.left >= 0 && ft.top >= 0 && ft.right <= 1920 && ft.bottom <= 1080, `the focus hover card is inside the 1920 x 1080 view ${JSON.stringify(ft)}`);
     await keep(page, 'graph-focus-hover-1920.png');
     await page.focus(sel(BUILD)); await page.$eval(sel(BUILD), (g) => g.blur()); await page.waitForTimeout(400);
     assert.equal(await visibleTip(page), 0, 'focus elsewhere hides it'); await ctx.close();
@@ -201,5 +205,25 @@ test('GSH-T1 to T5: the card look and the hover card at 1920 in a real browser, 
     const bg = await page.$eval('.fhover:not([hidden])', (e) => getComputedStyle(e).backgroundColor); assert.doesNotMatch(bg, /^rgb\(255, 255, 255\)$|^rgba\(255, 255, 255, 1\)$/, `hover card background ${bg} is not white`);
     await page.mouse.move(5, 5); await page.waitForTimeout(500);
     await keep(page, 'graph-after-dark-1920.png'); await ctx.close();
+  });
+  await t.test('GSH-T6 all icons: zoomed out, one 1920 shot holds every step icon inside the view', async () => {
+    const { ctx, page, base } = await mk(B.base, { dsf: 2 }); await openGraph(page, base);
+    const want = ['plan', 'check', 'context', 'build', 'testwrite', 'testrun', 'review', 'final', 'rework', 'done']; // the owner's ten
+    const seen = async () => page.$$eval('.fnode', (gs) => gs.map((g) => { const ic = g.querySelector('.ficon'); const r = ic?.getBoundingClientRect(); return { kind: g.dataset.shape || String(g.dataset.node).split(':')[0], ok: Boolean(r) && r.width >= 5 && r.left >= 0 && r.top >= 0 && r.right <= 1920 && r.bottom <= 1080 }; }));
+    const sb = await rect(page, 'svg.fgraph'); await page.mouse.move(sb.left + 4, sb.top + sb.h / 2); await page.keyboard.down('Control'); // ctrl + wheel zooms around the left edge: the graph shrinks toward the left
+    for (let i = 0; i < 10; i++) { const all = await seen(); if (want.every((k) => all.some((x) => x.kind === k && x.ok))) break; await page.mouse.wheel(0, 100); await page.waitForTimeout(150); }
+    await page.keyboard.up('Control'); await page.mouse.move(5, 5);
+    await settle(page, 300);
+    const all = await seen(); const miss = want.filter((k) => !all.some((x) => x.kind === k && x.ok));
+    assert.deepEqual(miss, [], `every step icon is inside the 1920 view (kinds drawn: ${[...new Set(all.map((x) => x.kind))].join(',')})`);
+    await keep(page, 'graph-all-icons-1920.png'); await ctx.close();
+  });
+
+  await t.test('GSH-T7 redraw with the hover card open: no page error', async () => {
+    const { ctx, page, base } = await mk(B.base); const errs = []; page.on('pageerror', (e) => errs.push(String(e?.message ?? e)));
+    await openGraph(page, base);
+    const c = await center(page, BUILD); await page.mouse.move(c.x - 40, c.y); await page.mouse.move(c.x, c.y); await page.waitForSelector('.fhover:not([hidden])', { timeout: 600 });
+    for (let i = 0; i < 2; i++) { await page.$eval('[data-past-active]', (e) => { e.checked = !e.checked; e.dispatchEvent(new Event('change', { bubbles: true })); }); await page.waitForTimeout(250); }
+    assert.deepEqual(errs, [], 'no page error on a redraw while the hover card is open'); await ctx.close();
   });
 });

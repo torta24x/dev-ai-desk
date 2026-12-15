@@ -47,17 +47,17 @@ const mkGraph = (look = 'r14', mut = (g) => g) => mut({ ...seedGraph(), ...(look
 
 // a page: svg inside a host div inside body, the clock stopped at NOW, the timers short
 function page({ look = 'r14', cls = null, graph = null, attach = true, open = 0, close = 0 } = {}) {
-  const doc = makeDocument(); const host = doc.createElement('div'); doc.body.append(host);
+  const doc = makeDocument({ strictLists: true }); const host = doc.createElement('div'); doc.body.append(host);
   const svg = doc.createElementNS(F.SVG, 'svg'); if (cls) svg.setAttribute('class', cls); if (attach) host.append(svg);
   const g = graph ?? mkGraph(look);
   const redraw = (gr = g) => { const lay = F.layoutFlow(gr); F.drawFlow(svg, lay, { document: doc }); return lay; };
   F.HOVER.openMs = open; F.HOVER.closeMs = close;
   return { doc, host, svg, g, lay: redraw(), redraw };
 }
-const cardOf = (svg, id) => svg.querySelectorAll('[data-node]').find((x) => x.dataset.node === id);
-const tips = (host) => host.querySelectorAll('.fhover');
+const cardOf = (svg, id) => Array.from(svg.querySelectorAll('[data-node]')).find((x) => x.dataset.node === id);
+const tips = (host) => Array.from(host.querySelectorAll('.fhover'));
 const shown = (host) => tips(host).filter((x) => !x.hidden);
-const rowsOf = (tip) => tip.querySelectorAll('.fhrow').map((r) => ({ k: r.querySelector('.fhk').textContent, v: r.querySelector('.fhv').textContent }));
+const rowsOf = (tip) => Array.from(tip.querySelectorAll('.fhrow')).map((r) => ({ k: r.querySelector('.fhk').textContent, v: r.querySelector('.fhv').textContent }));
 const kid = (card, i = 0) => card.kids[i];
 const over = (doc, card, related = null) => doc.fire(kid(card), 'pointerover', { relatedTarget: related });
 const out = (doc, card, related = null) => doc.fire(kid(card), 'pointerout', { relatedTarget: related });
@@ -149,6 +149,10 @@ test('HOV-T7 placeHover table (right, flip left, below, clamps, whole numbers) a
   const card = { left: 100, top: 50, right: 356, bottom: 126 };
   assert.deepEqual(F.placeHover(card, tip, view), { left: 364, top: 50 }, 'right of the card, gap 8, same top');
   assert.deepEqual(F.placeHover({ left: 1500, top: 50, right: 1756, bottom: 126 }, tip, view), { left: 1192, top: 50 }, 'no room on the right: left of the card');
+  const off = F.placeHover({ left: 2192, top: 300, right: 2400, bottom: 376 }, { width: 116, height: 200 }, view); // T-0137 r1 M1: a card right of the view
+  assert.ok(off.left >= 8 && off.left + 116 <= 1920 - 8 && off.top >= 8 && off.top + 200 <= 1080 - 8, `a card off the right edge still gets a card inside the view (${JSON.stringify(off)})`);
+  const offL = F.placeHover({ left: -400, top: 300, right: -140, bottom: 376 }, { width: 116, height: 200 }, view);
+  assert.ok(offL.left >= 8 && offL.left + 116 <= 1912, `and one off the left edge (${JSON.stringify(offL)})`);
   assert.deepEqual(F.placeHover({ left: 300, top: 50, right: 560, bottom: 126 }, { width: 600, height: 200 }, { width: 700, height: 1080 }), { left: 92, top: 134 }, 'neither side: below, left clamped');
   assert.equal(F.placeHover({ left: 100, top: 1000, right: 356, bottom: 1076 }, tip, view).top, 872, 'top clamped to view.height - tip.height - gap');
   assert.equal(F.placeHover({ left: 100, top: -50, right: 356, bottom: 26 }, tip, view).top, 8, 'top clamped to the gap');
@@ -164,7 +168,7 @@ test('HOV-T7 placeHover table (right, flip left, below, clamps, whole numbers) a
 }));
 
 test('HOV-T8 while open the svg title text is moved to dataset.keep; after close it is back', () => withClock(async () => {
-  const p = page(); const card = cardOf(p.svg, 'b1'); const titles = () => card.querySelectorAll('title');
+  const p = page(); const card = cardOf(p.svg, 'b1'); const titles = () => Array.from(card.querySelectorAll('title'));
   const before = titles().map((x) => x.textContent); assert.ok(before.length >= 1 && before.every((x) => x.length > 0), 'the build card has a title with text (PROMPT)');
   await over(p.doc, card);
   assert.deepEqual(titles().map((x) => x.textContent), before.map(() => ''), 'title text is empty while open'); assert.deepEqual(titles().map((x) => x.dataset.keep), before, 'dataset.keep holds it');
@@ -174,7 +178,7 @@ test('HOV-T8 while open the svg title text is moved to dataset.keep; after close
 
 test('HOV-T9 a group card and a card with no rows never open; pointerdown and wheel close at once', () => withClock(async () => {
   need('hoverRows', CF);
-  const p = page({ cls: 'fgraph' }); const group = p.svg.querySelectorAll('[data-group]').find((x) => x.dataset.node?.startsWith('group:'));
+  const p = page({ cls: 'fgraph' }); const group = Array.from(p.svg.querySelectorAll('[data-group]')).find((x) => x.dataset.node?.startsWith('group:'));
   assert.ok(group, 'the fixture draws a group card');
   await over(p.doc, group); await p.doc.fire(group, 'focusin'); assert.equal(shown(p.host).length, 0, 'a group card never opens');
   const fold = cardOf(p.svg, 'fold:T-9304'); assert.ok(fold, 'the fixture draws a fold card');
