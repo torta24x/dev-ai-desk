@@ -754,6 +754,90 @@ function wireGroups(svg, doc, st) {
   // "Show past as active" (activity.js) sets .pastlive in the input's own listener; this runs after it, in the bubble phase
   doc.addEventListener('change', (ev) => { if (svg.isConnected !== false && ev.target?.dataset?.pastActive !== undefined) redraw(); });
 }
+// ---- the hover card (T-0139, both looks): a few plain rows about the card under the pointer or the keyboard focus ----
+// Δ 2026-12-15 (T-0139, owner: "when we hover on the node, it should highlight more details in simple language"): one div per svg,
+// made on the first open and appended to the svg's parent (never when the svg has none); rows come from chainflow's hoverRows.
+// Position comes from the card's box, set once per open (never from the mouse), so the card does not jitter.
+const HOVERS = new WeakMap();
+let hoverSeq = 0;
+const CLICK_FOCUS_MS = 600; // K1: a focusin this soon after a pointerdown is a click, not the keyboard
+const hoverCardOf = (t) => t?.closest?.('[data-node]') ?? null;
+function wireHover(svg, doc) {
+  const st = { doc, el: null, id: null, card: null, pend: null, openT: null, closeT: null, down: -Infinity, layout: null, onKey: null };
+  HOVERS.set(svg, st);
+  const stopOpen = () => { if (st.openT) clearTimeout(st.openT); st.openT = null; st.pend = null; };
+  const stopClose = () => { if (st.closeT) clearTimeout(st.closeT); st.closeT = null; };
+  const strip = (card) => { for (const t of card?.querySelectorAll?.('title') ?? []) if (t.dataset.keep === undefined) { t.dataset.keep = t.textContent; t.textContent = ''; } }; // the native tooltip would double the card
+  const restore = (card) => { for (const t of card?.querySelectorAll?.('title') ?? []) if (t.dataset.keep !== undefined) { t.textContent = t.dataset.keep; delete t.dataset.keep; } };
+  const fill = (node, graph) => {
+    const rows = CF.hoverRows(node, graph, { now: Date.now(), modelLabel });
+    st.el?.replaceChildren(...rows.map((r) => {
+      const row = doc.createElement('div'); row.setAttribute('class', 'fhrow');
+      const k = doc.createElement('span'); k.setAttribute('class', 'fhk'); k.textContent = r.k;
+      const v = doc.createElement('span'); v.setAttribute('class', 'fhv'); v.textContent = r.v;
+      row.append(k, v); return row;
+    }));
+    return rows.length;
+  };
+  const place = () => {
+    if (!st.el || !st.card) return;
+    const view = doc.defaultView ?? {}; const at = placeHover(st.card.getBoundingClientRect(), st.el.getBoundingClientRect(), { width: view.innerWidth || 1920, height: view.innerHeight || 1080 });
+    st.el.style.setProperty('left', `${at.left}px`); st.el.style.setProperty('top', `${at.top}px`);
+  };
+  const close = () => {
+    stopOpen(); stopClose();
+    if (st.el) st.el.hidden = true;
+    if (st.card) { restore(st.card); st.card.removeAttribute?.('aria-describedby'); }
+    if (st.onKey) { doc.removeEventListener('keydown', st.onKey, true); st.onKey = null; }
+    st.id = null; st.card = null;
+  };
+  const open = (card) => {
+    stopOpen(); stopClose();
+    const parent = svg.parentNode; const node = st.layout?.nodes.find((n) => n.id === card.dataset.node);
+    if (!parent || !node) return;
+    if (!st.el) { st.el = doc.createElement('div'); st.el.setAttribute('class', 'fhover'); st.el.setAttribute('role', 'tooltip'); st.el.id = `fhover-${++hoverSeq}`; st.el.hidden = true; parent.append(st.el); wireTip(); }
+    if (st.card && st.card !== card) { restore(st.card); st.card.removeAttribute?.('aria-describedby'); }
+    if (!fill(node, st.layout.source?.graph ?? null)) { close(); return; }
+    st.id = node.id; st.card = card; st.el.hidden = false;
+    card.setAttribute('aria-describedby', st.el.id); strip(card); place();
+    if (!st.onKey) { st.onKey = (ev) => { if (ev.key === 'Escape' && st.id) { close(); ev.stopPropagation(); } }; doc.addEventListener('keydown', st.onKey, true); }
+  };
+  const later = (ms, fn) => (ms > 0 ? setTimeout(fn, ms) : (fn(), null));
+  const startClose = () => { stopOpen(); if (st.id && !st.closeT) { st.closeT = later(HOVER.closeMs, () => { st.closeT = null; close(); }); } };
+  const inside = (rel) => Boolean(rel && ((st.card && st.card.contains(rel)) || (st.el && st.el.contains(rel))));
+  function wireTip() {
+    st.el.addEventListener('pointerover', stopClose);
+    st.el.addEventListener('pointerout', (ev) => { if (!inside(ev.relatedTarget)) startClose(); });
+  }
+  svg.addEventListener('pointerover', (ev) => {
+    const card = hoverCardOf(ev.target); if (!card) return;
+    if (st.card === card && st.id) { stopClose(); return; }
+    if (st.pend === card) return;
+    stopClose(); stopOpen(); st.pend = card;
+    st.openT = later(HOVER.openMs, () => { st.openT = null; st.pend = null; open(card); });
+  });
+  svg.addEventListener('pointerout', (ev) => {
+    const card = hoverCardOf(ev.target); const rel = ev.relatedTarget;
+    if (rel && ((card && card.contains(rel)) || inside(rel))) return;
+    if (st.pend && st.pend === card) { stopOpen(); if (!st.id) return; }
+    if (st.card && card !== st.card) return; // leaving some other card says nothing about the open one
+    startClose();
+  });
+  svg.addEventListener('pointerdown', () => { st.down = Date.now(); close(); }, true);
+  svg.addEventListener('wheel', () => close());
+  svg.addEventListener('focusin', (ev) => { const card = hoverCardOf(ev.target); if (card && Date.now() - st.down >= CLICK_FOCUS_MS) open(card); });
+  svg.addEventListener('focusout', (ev) => { if (st.card && !(ev.relatedTarget && st.card.contains(ev.relatedTarget))) close(); });
+  // after a repaint (also the 30 s refresh): the same card still drawn stays open and is refilled in place; a card that is gone closes
+  st.repaint = (layout) => {
+    st.layout = layout; if (!st.id) return;
+    const card = svg.querySelectorAll('[data-node]').find((x) => x.dataset.node === st.id);
+    if (!card) { close(); return; }
+    const moved = card !== st.card; if (moved) { st.card = card; }
+    if (!fill(layout.nodes.find((n) => n.id === st.id), layout.source?.graph ?? null)) { close(); return; }
+    st.card.setAttribute('aria-describedby', st.el.id); strip(st.card); if (moved) place();
+  };
+  return st;
+}
 function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = null, matches = null } = {}) {
   const graph = layout.source?.graph ?? null; const look = CF.lookOf(graph); const ctx = { look, graph }; // Δ 2026-12-15 (T-0137): config flow.look r14
   if (look) svg.classList?.add('look-r14'); else svg.classList?.remove('look-r14');
@@ -801,6 +885,7 @@ function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = nul
   for (const g of keep.values()) g.remove();
   for (const g of next) if (g.parentNode !== nodes) nodes.append(g);
   drawGroups(svg, doc, layout.groups);
+  (HOVERS.get(svg) ?? wireHover(svg, doc)).repaint(layout); // Δ 2026-12-15 (T-0139)
   svg.setAttribute('aria-label', `Flow graph, ${layout.nodes.length} steps in ${layout.bands.length} chains`);
   return layout;
 }
