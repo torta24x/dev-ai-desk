@@ -12,7 +12,9 @@ export const VIAS = Object.freeze(['cron', 'agent', 'shell', 'hook']);
 export const ID_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 export const KEY_RE = /^[A-Za-z0-9._-]{1,120}$/;
 const SHARD_RE = /^(.*) shard (\d+)\/(\d+)$/;
-const SHA_RE = /^[0-9a-f]{40}$/i;
+export const SHA_RE = /^[0-9a-f]{40}$/i;
+export const TICKET_RE = /^T-\d{1,6}$/;
+export const LIVE = new Set(['running', 'queued']); // a run or job still going
 
 // Roll-up order of plan 2 / 3.1: the worst member decides. Warned steps count as passed (continue-on-error).
 const RANK = ['failed', 'cancelled', 'running', 'queued', 'pending', 'passed', 'skipped'];
@@ -130,7 +132,7 @@ function normStarter(s) {
   if (s === undefined || s === null) return { via: null, user: null, session: null, agent: null, ticket: null };
   if (!isObj(s)) bad('starter: not an object');
   const ticket = str(s.ticket, 'starter.ticket', 20);
-  if (ticket !== null && !/^T-\d{1,6}$/.test(ticket)) bad('starter.ticket: not a ticket key');
+  if (ticket !== null && !TICKET_RE.test(ticket)) bad('starter.ticket: not a ticket key');
   return {
     via: s.via === undefined || s.via === null ? null : oneOf(s.via, VIAS, 'starter.via'),
     user: str(s.user, 'starter.user', 100), session: str(s.session, 'starter.session', 200),
@@ -237,6 +239,7 @@ export function stagesOf(jobs) {
 // events { type: 'start' | 'end', name, state?, why?, at, offset }: a start's offset is the first byte of its
 // marker line, an end's offset is the first byte after the step's section. A line may arrive in pieces.
 // end(exitCode): 0 = the open step passed, null/undefined = cancelled (killed by a signal), anything else = failed.
+// Colour codes only, for marker matching; ci-redact.mjs has its own ANSI that strips every escape, bounded.
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const enc = new TextEncoder();
 const bytes = (s) => enc.encode(s).length;

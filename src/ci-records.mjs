@@ -1,8 +1,8 @@
 // CI source `record` (T-0112, plan 3.4): the run folders bin/ci-run.mjs writes (run.json + logs), schema v1 as written.
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { normaliseRecord } from './ci-schema.mjs';
-import { MAX_JSON, MAX_ENTRIES, DIED, LIVE, realOrNull, pinFolder, lsdir, readSmall, memo, alive } from './ci-files.mjs';
+import { normaliseRecord, LIVE } from './ci-schema.mjs';
+import { MAX_JSON, MAX_ENTRIES, DIED, realOrNull, pinFolder, lsdir, readSmall, memo, alive } from './ci-files.mjs';
 
 export function runs(ctx) {
   const runs = ctx.tilde(ctx.cfg.runsDir); const out = []; const runsReal = realOrNull(runs);

@@ -1,8 +1,8 @@
 // CI source `nightly` (T-0112, plan 3.3): the dev-nightly logs, one run each, its `== title (HH:MM:SS)` stages as steps.
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { normaliseRecord, stageLine } from './ci-schema.mjs';
-import { MAX_SCAN, MAX_ENTRIES, LIVE, decoder, realOrNull, pinFolder, lsdir, readSmall, memo, linesOf } from './ci-files.mjs';
+import { normaliseRecord, stageLine, LIVE } from './ci-schema.mjs';
+import { MAX_SCAN, MAX_ENTRIES, decoder, realOrNull, pinFolder, lsdir, readSmall, memo, linesOf } from './ci-files.mjs';
 const mtimeOf = async (ctx, file) => { try { return (await ctx.statFile(file)).mtimeMs; } catch { return null; } };
 
 // ---- nightly logs (plan 3.3) --------------------------------------------------------------------------------
@@ -23,6 +23,7 @@ function parseNightly(buf, startMs) {
     marks.push({ title: m.title, at: d.getTime(), start: l.start });
   }
   const sections = marks.map((k, i) => decoder().decode(buf.subarray(k.start, marks[i + 1]?.start ?? buf.length)));
+  // capture form (the sha inside a line), not SHA_RE
   return { marks, sections, size: buf.length, sha: /^dev = ([0-9a-f]{40})\b/m.exec(decoder().decode(buf))?.[1] ?? null,
     lastLine: [...lines].reverse().find((l) => l.text.trim())?.text ?? '' };
 }
@@ -68,7 +69,8 @@ function nightlyRecord(ctx, { id, name, p, startMs, mtime, runningShas }) {
   const iso = (ms) => (ms === null ? null : new Date(ms).toISOString());
   const raw = { schema: 1, id, source: 'qserver', kind: 'nightly', name: 'dev-nightly', repo: 'AC_ERP', cwd: null, branch: 'dev', sha: p.sha,
     command: 'dev-nightly.sh', starter: { via: 'cron' }, host: null, state, startedAt: iso(startMs), endedAt: iso(endedAt), note,
-    jobs: [{ key: 'nightly', name: 'nightly', group: 'nightly', state, startedAt: iso(startMs), endedAt: iso(endedAt), log: name, steps: steps.map(({ at, ...x }) => ({ ...x, startedAt: iso(at) })) }] };
+    jobs: [{ key: 'nightly', name: 'nightly', group: 'nightly', state, startedAt: iso(startMs), endedAt: iso(endedAt), log: name,
+      steps: steps.map(({ at, ...x }) => ({ ...x, startedAt: iso(at) })) }] };
   const n = normaliseRecord(raw);
   if (!n.ok) return null;
   return { record: n.record, folder: ctx.tilde(ctx.cfg.nightlyDir), pin: pinFolder(ctx.tilde(ctx.cfg.nightlyDir), realOrNull(ctx.tilde(ctx.cfg.nightlyDir)), true), source: 'nightly' };

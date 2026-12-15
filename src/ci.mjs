@@ -5,8 +5,8 @@
 import { lstatSync, statSync, realpathSync, openSync, closeSync, fstatSync, constants } from 'node:fs';
 import { join, basename, dirname, sep } from 'node:path';
 import os from 'node:os';
-import { ID_RE, KEY_RE, jobKey } from './ci-schema.mjs';
-import { MAX_ENTRIES, LIVE, inside, lsdir } from './ci-files.mjs';
+import { ID_RE, KEY_RE, LIVE, TICKET_RE, jobKey } from './ci-schema.mjs';
+import { MAX_ENTRIES, inside, lsdir } from './ci-files.mjs';
 import { runs as replayRuns } from './ci-replay.mjs';
 import { runs as nightlyRuns, NIGHTLY_FILE } from './ci-nightly.mjs';
 import { runs as recordRuns } from './ci-records.mjs';
@@ -20,7 +20,9 @@ export const CI_DEFAULTS = Object.freeze({
   days: 14, limit: 200, loadLimit: 18, listMs: 10000, runMs: 5000, tailMs: 2000,
   tailBytes: 262144, downloadMaxBytes: 209715200, rescanMs: 5000,
 });
-export function openCi(config = {}, { home = os.homedir(), now = Date.now, procRoot = '/proc', statFile = statSync, tickets = () => [], loadavg = os.loadavg, threads = os.availableParallelism } = {}) {
+export function openCi(config = {}, {
+  home = os.homedir(), now = Date.now, procRoot = '/proc', statFile = statSync, tickets = () => [], loadavg = os.loadavg, threads = os.availableParallelism,
+} = {}) {
   const cfg = { ...CI_DEFAULTS, ...(config ?? {}) };
   const tilde = (p) => (typeof p === 'string' && (p === '~' || p.startsWith('~/')) ? join(home, p.slice(1)) : p);
   // A root may hold `*` as a whole path segment (every worktree): expanded one level, sorted, capped.
@@ -69,7 +71,7 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
       if (byId.has(e.record.id)) { ctx.skipped += 1; continue; }
       const r = e.record;
       if (!r.starter.ticket && r.branch && Array.isArray(board)) {
-        const t = board.find((k) => k && typeof k.branch === 'string' && k.branch === r.branch && /^T-\d{1,6}$/.test(k.key));
+        const t = board.find((k) => k && typeof k.branch === 'string' && k.branch === r.branch && TICKET_RE.test(k.key));
         if (t) r.starter.ticket = t.key;
       }
       r.ticketKey = r.starter.ticket ?? null;
@@ -104,11 +106,12 @@ export function openCi(config = {}, { home = os.homedir(), now = Date.now, procR
       const base = key; for (let n = 2; used.has(key); n += 1) key = `${base}-${n}`;
       used.add(key);
       entry.logs.set(key, j.log);
-      if (key !== j.key && typeof j.log === 'string') j.log = `${key}.log`; // the shown name follows the rebuilt key
+      // log in an answer is a label; the file name on disk lives in entry.logs and never leaves the server
+      if (typeof j.log === 'string') j.log = `${key}.log`;
       j.key = key;
     }
   }
-  const diskLog = (entry, job) => (entry.logs?.has(job.key) ? entry.logs.get(job.key) : job.log);
+  const diskLog = (entry, job) => entry.logs.get(job.key);
   const logPath = (entry, job) => { const f = diskLog(entry, job); return typeof f === 'string' && f && !/[/\\\0]/.test(f) && f !== '.' && f !== '..' ? join(entry.folder, f) : null; };
   // Seconds of what still runs are worked out at answer time (plan 3.1), on a copy so the index stays as scanned.
   function live(entry) {

@@ -5,12 +5,13 @@ import { readSync, closeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { DeskError } from './store.mjs';
-import { ID_RE, KEY_RE, RUN_STATES, KINDS, stagesOf } from './ci-schema.mjs';
+import { ID_RE, KEY_RE, RUN_STATES, KINDS, LIVE, stagesOf } from './ci-schema.mjs';
 import { cleanLine, hiddenRanges, render, filterPiece, redactText } from './ci-redact.mjs';
 
 const NOT_FOUND = { status: 404, body: { error: 'not_found' } };
-const LIVE = new Set(['running', 'queued']);
 const DOWNLOAD = /^\/api\/ci\/runs\/[^/]+\/log\/download$/;
+// The poll timings the page follows (T-0114): one shape for the run answer and the list answer.
+const timingsOf = (c) => ({ listMs: Number(c.listMs), runMs: Number(c.runMs), tailMs: Number(c.tailMs) });
 const bad = (message) => ({ status: 400, body: { error: 'bad_query', message } });
 
 // ?user= on a CI route (server.mjs calls this only when the parameter is there). A download link cannot carry
@@ -26,6 +27,7 @@ export function ciCaller(req, url, who, { publicMode = false } = {}) {
 
 // ---- log reads ------------------------------------------------------------------------------------------------
 const READ_BACK = 64 * 1024;
+const LINE_BACK = 8 * 1024 * 1024; // how far back a line start is looked for (T-0114 6a)
 function readAt(fd, start, end) {
   const buf = Buffer.alloc(Math.max(0, end - start)); let n = 0;
   while (n < buf.length) { const r = readSync(fd, buf, n, buf.length - n, start + n); if (!r) break; n += r; }
@@ -48,62 +50,65 @@ function newlineAfter(fd, from, size) {
 const intParam = (v) => (v === null ? undefined : /^\d{1,15}$/.test(v) ? Number(v) : NaN);
 
 // GET …/log?job=&from=&to=&tail=1 (plan section 4).
-function tail(h, query, cap) {
+function tailQuery(query) {
   const params = { get: (k) => query.getAll(k).at(-1) ?? null };
   const from = intParam(params.get('from')); const to = intParam(params.get('to')); const tailOn = params.get('tail') === '1';
-  if (Number.isNaN(from) || Number.isNaN(to)) return bad('from and to are byte numbers');
-  const size = h.size; let start = from ?? 0;
-  const answer = (o) => ({ status: 200, body: { job: h.key, from: o.from, to: o.to, size, eof: !h.running && o.to === size, truncatedHead: Boolean(o.truncatedHead), text: o.text } });
-  if (start > size) return answer({ from: start, to: start, text: '' });
-  const end = Math.min(to ?? size, size);
-  if (end <= start) return answer({ from: start, to: start, text: '' });
+  if (Number.isNaN(from) || Number.isNaN(to)) return { error: bad('from and to are byte numbers') };
+  return { from, to, tailOn };
+}
+// Start of the line holding byte `rb` (the byte right after the last newline before it), or -1 when none lies within 8 MB.
+function lineStartBefore(fd, rb) {
+  let p = rb;
+  while (p > 0) {
+    if (rb - p >= LINE_BACK) return -1;
+    const from = Math.max(0, p - READ_BACK); const nl = readAt(fd, from, p).lastIndexOf(10);
+    if (nl >= 0) return from + nl + 1;
+    p = from;
+  }
+  return 0;
+}
+// Where the served window starts: `from` moved off a UTF-8 continuation byte, and with tail=1 the last cap bytes of
+// [from, end) moved forward to the next line start.
+function tailStart(h, from, end, tailOn, cap) {
+  let start = from; let truncatedHead = false;
   // Never start inside a UTF-8 character.
   const probe = readAt(h.fd, start, Math.min(end, start + 4)); let skip = 0; while (skip < probe.length && isCont(probe[skip])) skip += 1; start += skip;
-  let truncatedHead = false;
   if (tailOn && end - start > cap) {
-    // The last cap bytes of [from, to), moved forward to the next line start.
     const s = end - cap; const head = readAt(h.fd, s, end); const nl = head.indexOf(10);
     start = nl >= 0 && nl + 1 < head.length ? s + nl + 1 : s; truncatedHead = true;
     while (start < end && isCont(readAt(h.fd, start, start + 1)[0])) start += 1;
   }
-  const winEnd = Math.min(end, start + cap);
-  const rb = Math.max(0, start - READ_BACK);
-  // Read back to the line start and read ahead past the window: a line served in part is still redacted as a whole
-  // line, so a token cut by the window edge is recognised on both sides of the cut.
-  const ahead = readAt(h.fd, rb, Math.min(size, winEnd + READ_BACK)); const buf = ahead.subarray(0, winEnd - rb); const win = buf.subarray(start - rb);
-  let cut = win.length;
-  if (!(!h.running && start + win.length === size)) {
-    const nl = win.lastIndexOf(10);
-    if (nl >= 0) cut = nl + 1;
-    else {
-      // One line longer than the window (or a line still being written): served whole so `to` moves, cut back to a
-      // space when there is one (a token is never cut in half) and always to a whole UTF-8 character. The plan says
-      // UTF-8 boundary only; the cut at the last space is added on purpose (W1 adversarial check).
-      // F1: on a running job such a window is served only when it is full (a line longer than the cap): a short
-      // line still being written waits for its newline (text '', to = from), so a token is never shown half-typed.
-      const full = win.length >= cap;
-      const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
-      // B2b: a running job's full window with no space in it would cut a word (maybe a token being written): it waits too.
-      // N1 (round 4): only while that line is still unfinished; a finished long line with no space is served whole.
-      const lineDone = newlineAfter(h.fd, winEnd, size);
-      if (h.running && (!full || (sp <= 0 && !lineDone))) cut = 0;
-      else {
-        cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
-        if (cut === 0) cut = win.length; // a window of one cut character: served so `to` moves
-      }
-    }
-  }
-  const stop = start - rb + cut; // end of what is served, in buf
-  // Redaction runs on whole lines: from the read-back point (after its first newline, unless it is the file start
-  // or holds none: then the 64 KB point counts as a line start) through what is served; earlier lines feed state only.
-  let at = 0;
-  if (rb > 0) { const nl = buf.subarray(0, start - rb).indexOf(10); if (nl >= 0) at = nl + 1; }
+  return { start, truncatedHead };
+}
+// How many bytes of the window `win` (starting at `start`, at most up to winEnd) are served.
+function tailCut(h, win, start, winEnd, cap) {
+  if (!h.running && start + win.length === h.size) return win.length;
+  const nl = win.lastIndexOf(10);
+  if (nl >= 0) return nl + 1;
+  // One line longer than the window (or a line still being written): served whole so `to` moves, cut back to a
+  // space when there is one (a token is never cut in half) and always to a whole UTF-8 character. The plan says
+  // UTF-8 boundary only; the cut at the last space is added on purpose (W1 adversarial check).
+  // F1: on a running job such a window is served only when it is full (a line longer than the cap): a short
+  // line still being written waits for its newline (text '', to = from), so a token is never shown half-typed.
+  const full = win.length >= cap;
+  const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
+  // B2b: a running job's full window with no space in it would cut a word (maybe a token being written): it waits too.
+  // N1 (round 4): only while that line is still unfinished; a finished long line with no space is served whole.
+  const lineDone = newlineAfter(h.fd, winEnd, h.size);
+  if (h.running && (!full || (sp <= 0 && !lineDone))) return 0;
+  const cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
+  return cut === 0 ? win.length : cut; // a window of one cut character: served so `to` moves
+}
+// Redaction runs on whole lines: from `at` (a line start in ahead; -1 = the first line has no known start, so what is
+// served of it is hidden whole) through what is served; earlier lines feed state only.
+function redactWindow(ahead, buf, rb, start, stop, at0) {
+  const hideFirst = at0 < 0; let at = Math.max(0, at0);
   const st = { inKey: false }; const dec = new TextDecoder('utf-8'); let text = '';
   while (at < stop) {
     const nl = ahead.indexOf(10, at); const whole = nl >= 0 ? nl : ahead.length; // the line's end, past the window if need be
     const lineEnd = Math.min(whole, stop); const next = whole < stop ? whole + 1 : stop;
     const line = cleanLine(dec.decode(ahead.subarray(at, whole)).replace(/\r$/, ''));
-    const ranges = hiddenRanges(line, st); const lineStart = rb + at;
+    const ranges = hideFirst && at === 0 ? [[0, line.length]] : hiddenRanges(line, st); const lineStart = rb + at;
     if (rb + next > start) {
       const charsTo = (b) => cleanLine(dec.decode(ahead.subarray(at, b))).length;
       const atChar = lineStart >= start ? 0 : charsTo(start - rb);
@@ -112,6 +117,34 @@ function tail(h, query, cap) {
     }
     at = next;
   }
+  return text;
+}
+// The bytes redaction reads for the window [start, winEnd): read back to a line start and ahead past the window, so a
+// line served in part is still redacted as a whole line (a token cut by the window edge is recognised on both sides).
+// With no newline in the 64 KB read-back the line start is looked for further back, 64 KB at a time, 8 MB at most (the
+// file start counts as a line start). None found: `at` is -1 and the served part of that first line is hidden whole.
+function tailRead(h, start, winEnd) {
+  let rb = Math.max(0, start - READ_BACK); let ahead = readAt(h.fd, rb, Math.min(h.size, winEnd + READ_BACK));
+  let nl = rb > 0 ? ahead.subarray(0, start - rb).indexOf(10) : -1; let at = nl >= 0 ? nl + 1 : 0;
+  if (rb > 0 && nl < 0) {
+    const ls = lineStartBefore(h.fd, rb);
+    if (ls >= 0) { rb = ls; ahead = readAt(h.fd, rb, Math.min(h.size, winEnd + READ_BACK)); } else at = -1;
+  }
+  const buf = ahead.subarray(0, winEnd - rb);
+  return { rb, ahead, buf, win: buf.subarray(start - rb), at };
+}
+function tail(h, query, cap) {
+  const q = tailQuery(query); if (q.error) return q.error;
+  const size = h.size;
+  const answer = (o) => ({ status: 200, body: { job: h.key, from: o.from, to: o.to, size, eof: !h.running && o.to === size, truncatedHead: Boolean(o.truncatedHead), text: o.text } });
+  if ((q.from ?? 0) > size) return answer({ from: q.from ?? 0, to: q.from ?? 0, text: '' });
+  const end = Math.min(q.to ?? size, size);
+  if (end <= (q.from ?? 0)) return answer({ from: q.from ?? 0, to: q.from ?? 0, text: '' });
+  const { start, truncatedHead } = tailStart(h, q.from ?? 0, end, q.tailOn, cap);
+  const winEnd = Math.min(end, start + cap);
+  const { rb, ahead, buf, win, at } = tailRead(h, start, winEnd);
+  const cut = tailCut(h, win, start, winEnd, cap);
+  const text = redactWindow(ahead, buf, rb, start, start - rb + cut, at);
   return answer({ from: start, to: start + cut, truncatedHead, text });
 }
 
@@ -213,8 +246,8 @@ function listAnswer(ci, all, query, logs, publicMode) {
   const tagged = recent.filter(hit).map((r) => r.id);
   return { status: 200, tag: { runs: all.runs.filter((r) => tagged.includes(r.id)), logs, skipped: all.skipped, limit: q.limit,
     loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit,
-    running, queued }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit, running, queued,
-    skipped: all.skipped, logs, runs: rows } };
+    running, queued, timings: timingsOf(cfg) }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit, running, queued,
+    timings: timingsOf(cfg), skipped: all.skipped, logs, runs: rows } };
 }
 
 // The four routes of plan section 4; anything else under /api/ci is 404 (no write route exists).
@@ -229,7 +262,8 @@ export async function ciRoute(ci, req, url, { publicMode = false } = {}) {
     const r = await ci.get(id); if (!r) return NOT_FOUND;
     if (publicMode) forPublic(r);
     const c = ci.config;
-    return { status: 200, tag: true, body: { ...r, stages: stagesOf(r.jobs), timings: { listMs: Number(c.listMs), runMs: Number(c.runMs), tailMs: Number(c.tailMs) }, ticketKey: r.ticketKey ?? null, logs } };
+    const timings = timingsOf(c);
+    return { status: 200, tag: true, body: { ...r, stages: stagesOf(r.jobs), timings, ticketKey: r.ticketKey ?? null, logs } };
   }
   if (!logs) return { status: 403, body: { error: 'local_only', message: 'Logs are readable on QServer only' } };
   const key = url.searchParams.getAll('job').at(-1) ?? null; // a repeated parameter: the last one counts (M2)

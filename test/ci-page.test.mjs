@@ -517,3 +517,44 @@ test('DCI-T18 the Activity card stops its poll while the CI tab is shown (wireCa
   hidden = false; await fireAll(); assert.ok(flows() > n, 'polls again after');
   cards.destroy(); root.remove(); filters.remove(); main.remove();
 });
+
+// ---- T-0114 W2 (3): the list poll follows timings.listMs from the server ----
+// DCI-T72 Mutation tried (y): listMs ignored (always 10000) -> case 1 red.
+test('DCI-T72 the list timer follows timings.listMs, falls back to 10000, and stops on hide', async () => {
+  const live = (s, ms) => s.timers.filter((t) => t.live && t.ms === ms);
+  const withMs = (v) => ({ ...LIST, timings: { listMs: v } });
+  { // (1) 4000
+    const s = setup({ list: () => withMs(4000) }); s.ci.show({});
+    await until(() => rowsOf(s).length === ROWS.length, 'rows');
+    assert.equal(live(s, 4000).length, 1); assert.equal(live(s, 10000).length, 0);
+    const n = s.asked.filter((a) => a.path.startsWith('/api/ci/runs?') || a.path === '/api/ci/runs').length;
+    await s.fire(4000);
+    assert.ok(s.asked.filter((a) => a.path.startsWith('/api/ci/runs?') || a.path === '/api/ci/runs').length > n, 'asks the list again');
+    s.done();
+  }
+  { // (2) no timings
+    const s = setup(); s.ci.show({});
+    await until(() => rowsOf(s).length === ROWS.length, 'rows');
+    assert.equal(live(s, 10000).length, 1); s.done();
+  }
+  { // (3) 4000 then 7000
+    let ms = 4000;
+    const s = setup({ list: () => withMs(ms) }); s.ci.show({});
+    await until(() => rowsOf(s).length === ROWS.length, 'rows');
+    assert.equal(live(s, 4000).length, 1);
+    ms = 7000; await s.fire(4000);
+    await until(() => live(s, 7000).length === 1, 'seven seconds');
+    assert.equal(live(s, 4000).length, 0); assert.equal(live(s, 7000).length, 1); s.done();
+  }
+  for (const bad of [0, -5, 'x', null]) { // (4)
+    const s = setup({ list: () => withMs(bad) }); s.ci.show({});
+    await until(() => rowsOf(s).length === ROWS.length, 'rows');
+    assert.equal(live(s, 10000).length, 1, `listMs ${JSON.stringify(bad)}`); s.done();
+  }
+  { // (5) hide
+    const s = setup({ list: () => withMs(4000) }); s.ci.show({});
+    await until(() => rowsOf(s).length === ROWS.length, 'rows');
+    s.ci.hide();
+    assert.equal(live(s, 4000).length, 0); assert.equal(live(s, 10000).length, 0); s.done();
+  }
+});

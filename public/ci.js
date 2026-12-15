@@ -2,10 +2,9 @@
 // run), then a run page: header, stage strip with shard pills, jobs, steps, and per open step its log with error lines
 // marked, previous and next error, live tail while the job runs, and downloads. Read-only, GET only (plan sections 4, 5).
 // All text goes in with textContent; links are built only from ids and keys that passed the plan's rules.
-import { isErrorLine, splitLines, fmtDuration, fmtWhen, stateLabel, stageSquares } from './ci-log.js';
+import { isErrorLine, splitLines, fmtDuration, fmtWhen, stateLabel, stageSquares, every, makeH } from './ci-log.js';
 import { ID_RE, KEY_RE, parseHash, hashFor } from './tabs.js';
 
-const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); };
 const LIST_MS = 10000; const RUN_MS = 5000; const TAIL_MS = 2000; const TICK_MS = 1000;
 const MAX_LINES = 5000;
 const KINDS = ['replay', 'nightly', 'prepush', 'preflight', 'gate', 'other'];
@@ -18,19 +17,9 @@ const LIVE = new Set(['running', 'queued']);
 // location: where the address hash lives (the run page writes #ci/<id>[/<job>]); schedule(fn, ms) -> cancel.
 // storage is accepted from callers and not used: the CI view keeps no per-viewer state yet.
 export function createCi({ document: doc, api, now = () => Date.now(), schedule = every, location = null, user = () => null }) {
-  const h = (tag, props = {}, ...kids) => {
-    const n = doc.createElement(tag);
-    const { className, text, data, attrs, on, ...rest } = props;
-    if (className) n.className = className;
-    if (text != null) n.textContent = String(text);
-    for (const [k, v] of Object.entries(data ?? {})) if (v != null) n.dataset[k] = String(v);
-    for (const [k, v] of Object.entries(attrs ?? {})) if (v != null) n.setAttribute(k, String(v));
-    for (const [k, fn] of Object.entries(on ?? {})) n.addEventListener(k, fn);
-    Object.assign(n, rest);
-    for (const k of kids) if (k != null && k !== '') n.append(k);
-    return n;
-  };
-  const pill = (state) => h('span', { className: `cipill ${state}`, data: { state } }, h('span', { className: 'ciicon', text: ICON[state] ?? '?', attrs: { 'aria-hidden': 'true' } }), stateLabel(state));
+  const h = makeH(doc);
+  const pill = (state) => h('span', { className: `cipill ${state}`, data: { state } },
+    h('span', { className: 'ciicon', text: ICON[state] ?? '?', attrs: { 'aria-hidden': 'true' } }), stateLabel(state));
   const secondsOf = (x) => (LIVE.has(x.state) && x.startedAt ? Math.max(0, (now() - Date.parse(x.startedAt)) / 1000) : x.seconds);
   const took = (x) => { const d = fmtDuration(secondsOf(x)); return d ? (x.approx ? `~${d}` : d) : ''; };
   // A running duration ticks every second from the clock, without a request.
@@ -95,13 +84,20 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
   let probe = null;
   const available = () => (probe ??= getJson('/api/ci/runs').then((r) => { if (r.status === 200) S.list = r.body; return r.status === 200; }, () => false));
 
+  // The list poll follows the server: timings.listMs of the last list answer when a finite number over 0, else LIST_MS.
+  let listEvery = LIST_MS;
+  const listMs = () => { const m = Number(S.list?.timings?.listMs); return Number.isFinite(m) && m > 0 ? m : LIST_MS; };
+  const startList = (ms) => { stop('list'); listEvery = ms; timers.list = schedule(() => loadList(), ms); };
   async function loadList() {
     const seq = ++S.seq;
     let r; try { r = await getJson(listUrl()); } catch { r = { status: 0 }; }
     if (seq !== S.seq) return; // a newer filter asked since
     // A 304 keeps the last rows and load, but the list was checked now: "updated" follows the clock.
-    if (r.status === 200 && r.body) { S.list = r.same ? { ...r.body, at: new Date(now()).toISOString() } : r.body; listErr.hidden = true; if (!r.same || !tbody.children.length) drawList(); else drawSummary(); }
-    else { listErr.textContent = failText(r); listErr.hidden = false; } // the last list stays
+    if (r.status === 200 && r.body) {
+      S.list = r.same ? { ...r.body, at: new Date(now()).toISOString() } : r.body; listErr.hidden = true;
+      if (!r.same || !tbody.children.length) drawList(); else drawSummary();
+    } else { listErr.textContent = failText(r); listErr.hidden = false; } // the last list stays
+    if (timers.list && listEvery !== listMs()) startList(listMs());
   }
   function drawSummary() {
     const L = S.list ?? {};
@@ -131,14 +127,16 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     return h('tr', { className: `cirow ${r.state}`, data: { run: r.id, state: r.state }, attrs: { tabindex: '0' },
       on: { click: open, keydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault?.(); open(); } } } },
     cell('State', pill(r.state)),
-    cell('Name', h('span', { className: 'ciname', text: r.name ?? r.id }), h('span', { className: 'cikind', text: r.kind ?? '' }), r.source && r.source !== 'qserver' ? h('span', { className: 'cikind', text: r.source }) : null),
+    cell('Name', h('span', { className: 'ciname', text: r.name ?? r.id }), h('span', { className: 'cikind', text: r.kind ?? '' }),
+      r.source && r.source !== 'qserver' ? h('span', { className: 'cikind', text: r.source }) : null),
     cell('Repo', r.repo ?? ''),
     cell('Branch', h('span', { className: 'cibranch', text: r.branch ?? '' })),
     cell('Sha', h('code', { text: sha.slice(0, 7), title: sha })),
     cell('Started by', starterText(r.starter)),
     cell('Started', when(r.startedAt)),
     cell('Running for / took', dur(r)),
-    cell('Stages', h('span', { className: 'cisquares' }, ...stageSquares(r.stages).map((s) => h('span', { className: `cisq ${s.state}`, data: { stage: s.group, state: s.state }, title: s.title, attrs: { 'aria-label': s.title } })))));
+    cell('Stages', h('span', { className: 'cisquares' }, ...stageSquares(r.stages).map((s) =>
+      h('span', { className: `cisq ${s.state}`, data: { stage: s.group, state: s.state }, title: s.title, attrs: { 'aria-label': s.title } })))));
   }
 
   // ---- the run page ----
@@ -244,7 +242,8 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
       const keys = s.jobs ?? [];
       const target = keys.map(jobBy).find((j) => j && (j.state === 'failed' || j.state === 'running')) ?? jobBy(s.fold) ?? jobBy(keys[0]);
       return h('li', { className: `cistage ${s.state}${s.expected ? ' expected' : ''}`, data: { stage: s.group, state: s.state, expected: s.expected ? 'true' : null } },
-        h('button', { className: 'cistagebtn', attrs: { type: 'button', 'aria-label': `${s.group}: ${stateLabel(s.state)}${s.expected ? ', expected' : ''}` }, on: { click: () => { if (target) selectJob(target.key); } } },
+        h('button', { className: 'cistagebtn',
+          attrs: { type: 'button', 'aria-label': `${s.group}: ${stateLabel(s.state)}${s.expected ? ', expected' : ''}` }, on: { click: () => { if (target) selectJob(target.key); } } },
           h('span', { className: 'cistagename', text: s.group }),
           h('span', { className: 'cistagestate' }, h('span', { className: 'ciicon', text: ICON[s.state] ?? '?', attrs: { 'aria-hidden': 'true' } }), s.expected ? 'expected' : stateLabel(s.state)),
           dur({ ...s, startedAt: null })),
@@ -273,7 +272,9 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     const idx = String(st.index);
     const wrap = h('div', { className: `cistep ${st.state}`, data: { step: idx, state: st.state } });
     const why = st.why ? h('span', { className: 'ciwhy', text: st.why }) : null;
-    const headKids = [h('span', { className: 'ciicon', text: ICON[st.state] ?? '?', attrs: { 'aria-hidden': 'true' } }), h('span', { className: 'cistepname', text: st.name ?? `step ${idx}` }), why, dur(st)];
+    const headKids = [
+      h('span', { className: 'ciicon', text: ICON[st.state] ?? '?', attrs: { 'aria-hidden': 'true' } }),
+      h('span', { className: 'cistepname', text: st.name ?? `step ${idx}` }), why, dur(st)];
     if (!logs) { wrap.append(h('div', { className: 'cisteph' }, ...headKids)); return wrap; }
     const btn = h('button', { className: 'cisteph', attrs: { type: 'button', 'aria-expanded': 'false' } }, ...headKids);
     wrap.append(btn);
@@ -290,7 +291,8 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
 
   // ---- one step's log: lines with numbers, error marks, load earlier, live tail, follow ----
   function pane(job, st) {
-    const P = { job: job.key, st, jobState: job.state, lines: [], base: 1, head: null, next: null, partial: false, following: true, cancel: null, busy: false, errAt: -1, done: false, errN: 0, scroll: null };
+    const P = {
+      job: job.key, st, jobState: job.state, lines: [], base: 1, head: null, next: null, partial: false, following: true, cancel: null, busy: false, errAt: -1, done: false, errN: 0, scroll: null };
     const errCount = h('span', { className: 'cierrn' });
     const prev = h('button', { className: 'chip', text: 'Previous error', attrs: { type: 'button' }, on: { click: () => jump(-1) } });
     const next = h('button', { className: 'chip', text: 'Next error', attrs: { type: 'button' }, on: { click: () => jump(1) } });
@@ -433,7 +435,7 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
       runView.hidden = true; listView.hidden = false;
       if (S.list) drawList();
       loadList();
-      if (!timers.list) timers.list = schedule(() => loadList(), LIST_MS);
+      if (!timers.list) startList(LIST_MS);
       return;
     }
     stop('list');

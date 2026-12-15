@@ -106,3 +106,52 @@ test('DCI-T14 ci-log.js imports nothing (it runs under node and in the page alik
   assert.doesNotMatch(src, /\bimport\s*\(/);
   assert.doesNotMatch(src, /\bdocument\b|\bwindow\b/);
 });
+
+// ---- T-0114 W2 (2b, 5): h() and every() live in ci-log.js ----
+// DCI-T71 "h() and every() move to ci-log.js; ci.js holds no createElement and no setInterval" (plan 2b, lead 12-14).
+// Mutation tried (y): makeH sets text with innerHTML -> the markup-stays-text case goes red.
+test('DCI-T71 makeH builds elements (text as text, data, attrs, on, kids) and every repeats until cancelled', async () => {
+  const { makeH, every } = await import('../public/ci-log.js');
+  const { makeDocument } = await import('./fake-dom.mjs');
+  const d = makeDocument();
+  const hh = makeH(d);
+  let clicked = 0;
+  const kid = hh('i', { text: 'k' });
+  const n = hh('div', { className: 'a b', text: '<b>x</b>', data: { runId: 'r1', gone: null }, attrs: { role: 'row', skip: null }, on: { click: () => { clicked++; } } });
+  assert.equal(n.className, 'a b');
+  assert.equal(n.textContent, '<b>x</b>');
+  assert.equal([...(n.children ?? [])].filter((c) => c.tagName !== '#TEXT').length, 0, 'markup is text, no child element');
+  assert.equal(n.dataset.runId, 'r1');
+  assert.equal(n.dataset.gone, undefined);
+  assert.equal(n.getAttribute('role'), 'row');
+  assert.equal(n.getAttribute('skip') ?? null, null);
+  n.dispatchEvent?.({ type: 'click' }) ?? n.click?.();
+  assert.equal(clicked, 1, 'on.click listener called');
+  const p = hh('ul', {}, kid, null, '', hh('b', { text: 'z' }));
+  const kids = [...p.children].filter((c) => c.tagName !== '#TEXT');
+  assert.equal(kids.length, 2);
+  assert.equal(kids[0], kid);
+  assert.equal(kids[1].textContent, 'z');
+  let calls = 0;
+  const cancel = every(() => { calls++; }, 5);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(calls >= 2, `fired ${calls} times`);
+  cancel();
+  const after = calls;
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(calls, after, 'none after cancel');
+  const ci = readFileSync(new URL('../public/ci.js', import.meta.url), 'utf8');
+  const lg = readFileSync(new URL('../public/ci-log.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(ci, /createElement/);
+  assert.doesNotMatch(ci, /setInterval/);
+  assert.equal((lg.match(/createElement/g) ?? []).length, 1);
+});
+
+// DCI-T73 "no line over 200 chars" in the three CI page files (plan 5). Mutation tried (y): one 201-char line added -> red.
+test('DCI-T73 no line in public/ci.js, public/ci-log.js, public/ci.css is over 200 characters', () => {
+  const bad = [];
+  for (const f of ['ci.js', 'ci-log.js', 'ci.css']) {
+    readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8').split('\n').forEach((l, i) => { if (l.length > 200) bad.push(`public/${f}:${i + 1}`); });
+  }
+  assert.deepEqual(bad, []);
+});
