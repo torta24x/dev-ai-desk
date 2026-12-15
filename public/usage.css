@@ -45,4 +45,4 @@ header button,header select{padding:3px 9px}
 .tabs button{border:0;background:transparent;border-radius:5px;color:var(--muted);font-weight:500}
 .tabs button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
 .tabs button:hover{color:var(--ink)}
-#usageMain[hidden],#cards[hidden]{display:none}
+#usageMain[hidden],#cards[hidden],#tabs[hidden]{display:none}

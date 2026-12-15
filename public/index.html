@@ -177,7 +177,8 @@ async function load() {
   if (drag) return; // never redraw the board under a card being dragged
   let res; try { res = await fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; }
   if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
-  if (res.status === 403 && !me()) { await pickPerson(); if (me()) return load(); $('count').className = 'count'; $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
+  if (res.status === 403 && (!me() || me() === bootName)) { bootName = ''; await pickPerson(); try { if (me()) localStorage.setItem('desk-user', me()); } catch {} // Δ 2026-12-15 (T-0124 R1): remember the pick, no 403 on every load
+    if (me()) return load(); $('count').className = 'count'; $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
   if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').className = 'count'; $('count').textContent = 'The desk refused: ' + (why || res.status); return; } // keep the last board on screen
   try { data = await res.json(); } catch { return; }
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
@@ -380,6 +381,10 @@ async function refreshActivity() {
 }
 setInterval(refreshActivity, 30000);
 $('filtBtn').onclick = () => { const hide = !$('filters').hidden; $('filters').hidden = hide; $('filtBtn').setAttribute('aria-expanded', String(!hide)); };
+// Δ 2026-12-15 (T-0124 F1): boot on the remembered name (the public listener ignores it and answers by its cookie);
+// never ask /api/people here, the public listener answers it 404. A name the desk no longer knows is dropped in load().
+try { const u = localStorage.getItem('desk-user'); if (u) $('me').replaceChildren(el('option', { value: u, textContent: u })); } catch {}
+let bootName = me();
 load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 // What cards.js needs of the board: its parts to move into the Board card, its tickets for the mini view, and whether
 // a panel, quick look or dialog of its own is open (then the bracket keys leave the cards alone).

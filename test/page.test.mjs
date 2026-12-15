@@ -23,13 +23,15 @@ function node(tag) {
   own.children = own.kids; // the same list, as the page reads it
   return new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
 }
-async function runPage(t, server, { slowTicket = 0, slowActivity = 0 } = {}) {
+async function runPage(t, server, { slowTicket = 0, slowActivity = 0, login = null, stored = null } = {}) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
-  const base = `http://127.0.0.1:${server.address().port}`; const sent = []; const byId = new Map(); const location = { href: '/' };
-  const page = { location, console, sent, setInterval: () => 0, setTimeout, clearTimeout, localStorage: { getItem: () => null, setItem: () => {} },
+  const base = `http://127.0.0.1:${server.address().port}`; const sent = []; const saved = [];
+  let cookie = null; // Δ 2026-12-15 (T-0124 F1): a signed-in visitor on the public listener carries its session cookie
+  if (login) cookie = (await fetch(base + '/login', { method: 'POST', body: JSON.stringify({ user: login[0], passcode: login[1] }) })).headers.get('set-cookie').split(';')[0]; const byId = new Map(); const location = { href: '/' };
+  const page = { location, console, sent, setInterval: () => 0, setTimeout, clearTimeout, localStorage: { getItem: (k) => (k === 'desk-user' ? stored : null), setItem: (k, v) => { saved.push([k, v]); } },
     fetch: async (path, opts = {}) => { sent.push([path, opts.headers?.['x-desk-user'] ?? null]);
       if (slowTicket && path.startsWith('/api/tickets/')) await new Promise((r) => setTimeout(r, slowTicket));
-      if (slowActivity && path === '/api/activity') await new Promise((r) => setTimeout(r, slowActivity)); return fetch(base + path, opts); },
+      if (slowActivity && path === '/api/activity') await new Promise((r) => setTimeout(r, slowActivity)); return fetch(base + path, cookie ? { ...opts, headers: { ...opts.headers, cookie } } : opts); },
     document: { createElement: (tag) => node(tag), body: node('body'), addEventListener: () => {},
       getElementById: (id) => byId.get(id) ?? byId.set(id, node(id === 'me' ? 'select' : 'div')).get(id) } };
   vm.createContext(page);
@@ -39,7 +41,7 @@ async function runPage(t, server, { slowTicket = 0, slowActivity = 0 } = {}) {
     if (i === 100) throw new Error('the page neither showed a board nor left for /login');
     await new Promise((r) => setTimeout(r, 20));
   }
-  return { location, sent, byId, page };
+  return { location, sent, byId, page, saved };
 }
 
 test('a signed-out visitor on the public board is sent to the sign-in page, not left on a frozen board', async (t) => {
@@ -53,6 +55,26 @@ test('the local board page picks a person first, then loads the board as that pe
   assert.equal(p.byId.get('me').value, 'owner');
   assert.deepEqual(p.sent.at(-1), ['/api/board', 'owner']);
   assert.match(p.byId.get('count').textContent, /Tasks done: 0 of 0/);
+});
+
+// Δ 2026-12-15 (T-0124 F1): /api/people is local only; the public listener answers it 404, a console error on every load.
+test('a signed-in visitor on the public board never asks /api/people and sees the board as themselves', async (t) => {
+  const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'desk-page-')), 'passcodes.json')); passcodes.set('owner', 'correct horse battery');
+  const p = await runPage(t, createDeskServer(openStore(':memory:', CONFIG), { publicMode: true, passcodes }), { login: ['owner', 'correct horse battery'] });
+  assert.deepEqual(p.sent.filter(([path]) => path === '/api/people'), []);
+  assert.equal(p.byId.get('me').value, 'owner');
+  assert.match(p.byId.get('count').textContent, /Tasks done: 0 of 0/);
+});
+
+test('a returning local visitor boots on the stored name: one board call, no people call, no refusal', async (t) => {
+  const p = await runPage(t, createDeskServer(openStore(':memory:', CONFIG)), { stored: 'owner' });
+  assert.deepEqual(p.sent.filter(([path]) => path === '/api/people' || path === '/api/board'), [['/api/board', 'owner']]);
+});
+
+test('a stored name the desk no longer knows falls back to picking a person', async (t) => {
+  const p = await runPage(t, createDeskServer(openStore(':memory:', CONFIG)), { stored: 'gone' });
+  assert.equal(p.byId.get('me').value, 'owner');
+  assert.deepEqual(p.sent.at(-1), ['/api/board', 'owner']);
 });
 
 test('when the desk refuses the page, the page says why instead of staying blank', async (t) => {
@@ -387,4 +409,12 @@ test('T-0033 adversarial: a double press of File ticket (or two Ctrl+Enter) file
   await Promise.all([f.form.onsubmit({ preventDefault() {} }), f.prompt.onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} })]);
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(store.list().length, 1);
+});
+
+// Δ 2026-12-15 (T-0124 R1): a person picked after a refusal is stored, so the next load sends it and is not refused again.
+test('a first visit and a stale stored name both save the picked person, so the next load is not refused', async (t) => {
+  const first = await runPage(t, createDeskServer(openStore(':memory:', CONFIG)));
+  assert.deepEqual(first.saved, [['desk-user', 'owner']]);
+  const stale = await runPage(t, createDeskServer(openStore(':memory:', CONFIG)), { stored: 'gone' });
+  assert.deepEqual(stale.saved, [['desk-user', 'owner']]);
 });
