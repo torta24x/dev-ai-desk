@@ -134,9 +134,10 @@ test('SHP-T7 rewrite: silhouette() is the circle outline() draws', () => {
   const r = ring('rewrite', 56, 56); const c = FS.outline('rewrite', 56, 56).attrs;
   for (const p of resample(r)) assert.ok(Math.abs(Math.hypot(p[0] - c.cx, p[1] - c.cy) - c.r) <= 0.6, `point ${p} off the circle`);
 });
-// FLW-T41 pins "bevel at most 12" (test/flow-shapes.test.mjs:89-104): every T-0133 shape breaks it. outline()/pathOf() switch only on the owner's word.
-for (const k of STEPS) test(`SHP-T7 ${k}: outline() and pathOf() describe the same ring as silhouette()`, { todo: 'waits for the owner word on the FLW-T41 re-pin (results-W2.md, re-pin request); R14-T4 may stay red until then' }, () => {
+// FLW-T41 re-pinned to cap h/2 under gate approved 12-15 (owner: "approved FLW-T41 new shapes").
+for (const k of STEPS) test(`SHP-T7 ${k}: outline() and pathOf() describe the same ring as silhouette()`, () => {
   const r = ring(k, 256, 76); const o = FS.outline(k, 256, 76);
+  if (o.tag === 'polygon') { const v = ringOfOutline(o); assert.equal(v.length, r.length, 'same vertex count'); v.forEach((q, i) => assert.ok(Math.hypot(q[0] - r[i][0], q[1] - r[i][1]) <= 0.5, `vertex ${i} ${q} vs ${r[i]}`)); }
   assert.ok(xor(r, ringOfOutline(o) ?? pathRing(FS.pathOf(k, 256, 76)), 256, 76) < 0.005, 'outline');
   assert.ok(xor(r, pathRing(FS.pathOf(k, 256, 76)), 256, 76) < 0.005, 'pathOf');
 });
