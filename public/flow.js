@@ -457,8 +457,9 @@ function runsOf(layout, kindOf) {
     let run = null;
     for (const n of col) {
       const q = MEMBER.has(n.kind) ? kindOf(n.id) : null;
-      if (q && run?.kind === q && run.ticket === n.ticket) { run.ids.push(n.id); continue; }
-      run = q ? { kind: q, ticket: n.ticket, ids: [n.id] } : null;
+      const r0 = n.loop?.role ?? n.stage?.role ?? null; const role = LOOP_COL[r0] ?? r0; // Δ 2026-12-15 (T-0094 R14-T2): a run is also one step column (build and rework share one), so a run agent never joins the builds above it
+      if (q && run?.kind === q && run.ticket === n.ticket && run.role === role) { run.ids.push(n.id); continue; }
+      run = q ? { kind: q, ticket: n.ticket, role, ids: [n.id] } : null;
       if (run) runs.push(run);
     }
   }
