@@ -1,7 +1,13 @@
 // Just enough of a browser page for the card and Flow tests: a node tree with attributes, classes, data attributes,
 // style variables, simple selectors (tag, .class, [data-x], [attr="v"]) and events with capture and bubble.
 const collection = (list) => { const c = { length: list.length, item: (i) => list[i] ?? null, [Symbol.iterator]: () => list[Symbol.iterator]() }; list.forEach((x, i) => { c[i] = x; }); return Object.freeze(c); };
-export function makeDocument() {
+// Δ 2026-12-15 (T-0137 r1): opt-in makeDocument({ strictLists: true }) returns this from querySelectorAll; a real NodeList has item, length, forEach, entries, iteration and index access, but no find, map, filter or some.
+function nodeList(items) {
+  const l = { length: items.length, item: (i) => items[i] ?? null, forEach: (f, a) => items.forEach((x, i) => f.call(a, x, i, l)), entries: () => items.entries(), keys: () => items.keys(), values: () => items.values(), [Symbol.iterator]: () => items.values() };
+  items.forEach((x, i) => { l[i] = x; });
+  return l;
+}
+export function makeDocument({ strictLists = false } = {}) {
   const doc = { listeners: [], activeElement: null };
   const on = (owner) => ({
     addEventListener(type, fn, opt) { owner.listeners.push({ type, fn, capture: opt === true || Boolean(opt?.capture) }); },
@@ -44,7 +50,7 @@ export function makeDocument() {
       replaceChildren(...kids) { for (const k of n.kids) k.parentNode = null; n.kids = []; n._text = ''; n.append(...kids); },
       remove() { if (n.parentNode) n.parentNode.kids = n.parentNode.kids.filter((k) => k !== n); n.parentNode = null; },
       contains(x) { for (let y = x; y; y = y.parentNode) if (y === n) return true; return false; },
-      querySelectorAll(sel) { const out = []; const walk = (x) => { for (const c of x.kids) { if (c.tagName !== '#TEXT' && matches(c, sel)) out.push(c); walk(c); } }; walk(n); return out; },
+      querySelectorAll(sel) { const out = []; const walk = (x) => { for (const c of x.kids) { if (c.tagName !== '#TEXT' && matches(c, sel)) out.push(c); walk(c); } }; walk(n); return strictLists ? nodeList(out) : out; },
       querySelector(sel) { return n.querySelectorAll(sel)[0] ?? null; },
       closest(sel) { for (let y = n; y && y !== doc; y = y.parentNode) if (y.tagName && matches(y, sel)) return y; return null; },
       getBoundingClientRect: () => ({ left: 0, top: 0, right: 1000, bottom: 600, width: 1000, height: 600 }),

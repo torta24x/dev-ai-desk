@@ -38,16 +38,6 @@ function liveOutline(kind, w, h) {
   switch (kind) {
     case 'rewrite': { const r = Math.min(w, h) / 2; return { tag: 'circle', attrs: { cx: w / 2, cy: h / 2, r, ...box } }; }
     case 'input': return poly([[B, 0], [w, 0], [w, h], [B, h], [0, m]]);
-    case 'plan': return poly([[B, 0], [w - B, 0], [w, B], [w, h - B], [w - B, h], [B, h], [0, h - B], [0, B]]);
-    case 'reprompt': return poly([[0, 0], [w - B, 0], [w, m], [w - B, h], [0, h]]);
-    case 'check': return poly([[B, 0], [w - B, 0], [w, m], [w - B, h], [B, h], [0, m]]);
-    case 'context': return poly([[B, 0], [w, 0], [w, h], [B, h], [0, h - B], [0, B]]);
-    case 'build': return { tag: 'rect', attrs: { ...box, rx: 2 } };
-    case 'testwrite': return poly([[B, 0], [w, 0], [w, h], [0, h], [0, B]]);
-    case 'testrun': return poly([[0, 0], [w - B, 0], [w, B], [w, h], [0, h]]);
-    case 'review': return { tag: 'path', attrs: { d: `M${B} 0 L${w - B} 0 Q${w} 0 ${w} ${B} L${w} ${h - B} Q${w} ${h} ${w - B} ${h} L${B} ${h} Q0 ${h} 0 ${h - B} L0 ${B} Q0 0 ${B} 0 Z`, ...box } };
-    case 'final': return poly([[B, 0], [w, 0], [w, h - B], [w - B, h], [0, h], [0, B]]);
-    case 'rework': return poly([[0, 0], [w - B, 0], [w, B], [w, h], [B, h], [0, h - B]]);
     default: return { tag: 'rect', attrs: { width: w, height: h, rx: 10 } };
   }
 }
@@ -64,7 +54,7 @@ export function pathOf(kind, w, h) {
 }
 export const legendItems = () => KINDS.map((kind) => ({ kind, label: SHAPES[kind].label, icon: outline(kind, 30, 18), d: pathOf(kind, 30, 18) }));
 // Δ 2026-12-15 (T-0133): one ring of points per kind (silhouette), plus the text rectangle inside it and the extra strokes drawn over it.
-// outline() and pathOf() above stay as live until the owner re-pins FLW-T41. Every measure is a share of h, so the 30 x 18 legend icon is the same shape.
+// Every measure is a share of h, so the 30 x 18 legend icon is the same shape.
 // Every ring passes through the left-middle and right-middle of the card (FLW-T41 pass rule), so slants and points sit symmetric about the middle.
 const RING_SEG = 16;
 const arc = (cx, cy, rx, ry, a0, a1, n = RING_SEG) => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + ((a1 - a0) * i) / n; return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]; });

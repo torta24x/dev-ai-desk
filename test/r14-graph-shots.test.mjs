@@ -130,6 +130,39 @@ async function openGraph(page, base, { past = false } = {}) {
   if (past) await setPast(page, true);
   await settle(page);
 }
+// Show the whole chain (plan .. Done) before a shot (T-0094 rework r1 F1): Fit shows the active part at scale 1, so zoom out (the - button) until every card is inside the frame
+async function fitAll(page) {
+  await page.click('.fzoom .zfit'); await page.waitForTimeout(300);
+  const inside = () => page.$$eval('[data-node]', (l) => { const st = document.querySelector('svg.fgraph').getBoundingClientRect(); return l.every((g) => { const r = g.getBoundingClientRect(); return r.left >= st.left - 1 && r.right <= st.right + 1 && r.top >= st.top - 1 && r.bottom <= st.bottom + 1; }); });
+  let tries = 0;
+  for (; tries < 8 && !(await inside()); tries++) { await page.click('.fzoom button[aria-label="Zoom out"]'); await page.waitForTimeout(150); }
+  assert.ok(await inside(), `fitAll: not every card is inside the frame (left, right, top, bottom) after ${tries} zoom-outs`);
+  await settle(page, 300);
+}
+// T-0094 rework r2: a close-up at Fit scale (cards at full size), panned with the wheel until every named card is inside the frame on all four edges
+const inFrame = (page, ids) => page.evaluate((list) => { const st = document.querySelector('svg.fgraph').getBoundingClientRect();
+  return list.map((id) => { const g = document.querySelector(`[data-node="${id.replace(/"/g, '\\"')}"]`); if (!g) return { id, ok: false, why: 'no card' }; const r = g.getBoundingClientRect();
+    return { id, ok: r.left >= st.left - 1 && r.right <= st.right + 1 && r.top >= st.top - 1 && r.bottom <= st.bottom + 1, left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), frame: [Math.round(st.left), Math.round(st.right), Math.round(st.top), Math.round(st.bottom)] }; }); }, ids);
+async function closeUp(page, ids, name) {
+  await page.click('.fzoom .zfit'); await page.waitForTimeout(300); await settle(page, 300);
+  const frame = await rect(page, 'svg.fgraph'); await page.mouse.move(frame.x + frame.w / 2, frame.y + frame.h / 2);
+  const scale = async () => Number((await camOf(page)).match(/scale\(([\d.]+)\)/)?.[1] ?? 0);
+  const state = async () => (await inFrame(page, ids));
+  const pan = async () => { for (let i = 0; i < 12; i++) {
+    const st = await state(); if (st.every((x) => x.ok)) return true;
+    const dx = st.some((x) => x.right > x.frame?.[1]) ? 200 : st.some((x) => x.left < x.frame?.[0]) ? -200 : 0;
+    const dy = st.some((x) => x.bottom > x.frame?.[3]) ? 200 : st.some((x) => x.top < x.frame?.[2]) ? -200 : 0;
+    if (!dx && !dy) return false; await page.mouse.wheel(dx, dy); await page.waitForTimeout(120);
+  } return (await state()).every((x) => x.ok); };
+  let k = await scale(); assert.ok(k >= 0.8, `${name}: Fit scale ${k} keeps the cards near full size (FIT_MIN 0.85)`);
+  if (!(await pan())) { // the span is a few px wider than the frame at Fit: one zoom-out step, never more
+    await page.click('.fzoom button[aria-label="Zoom out"]'); await page.waitForTimeout(200); k = await scale(); assert.ok(k >= 0.65, `${name}: one zoom-out step leaves scale ${k} readable`); await pan();
+  }
+  const fin = await state(); assert.ok(fin.every((x) => x.ok), `${name}: every card is inside the frame (left, right, top, bottom): ${JSON.stringify(fin.filter((x) => !x.ok))}`);
+  assert.equal(await scale(), k, `${name}: the zoom did not change while panning`);
+  const w = await page.$eval(sel(ids[0]), (g) => g.getBoundingClientRect().width); assert.ok(w >= 170, `${name}: a card is ${w} px wide, readable`);
+  await settle(page, 300); return fin;
+}
 async function setPast(page, on) { await page.$eval('[data-past-active]', (c, v) => { c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, on); await page.waitForTimeout(250); }
 const exists = (page, id) => page.$$eval(sel(id), (l) => l.length);
 const rect = (page, s) => page.$eval(s, (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
@@ -165,7 +198,14 @@ test('R14-T1 to T7: the graph at 1920 in a real browser, 6 shots', { skip: !pw &
     const heads = await page.$$eval('.fcolhead', (l) => l.map((x) => x.textContent));
     assert.equal(heads.some((h) => h.includes('HELPER AGENTS')), false, `no HELPER AGENTS head over build cards (${heads.join(' | ')})`);
     assert.ok(heads.some((h) => /^BUILD/.test(h)), `a BUILD head (${heads.join(' | ')})`);
-    await keep(page, 'graph-chain-all-nodes-1920.png'); await ctx.close();
+    await fitAll(page);
+    const vis = await page.$$eval('[data-node]', (l) => { const st = document.querySelector('svg.fgraph').getBoundingClientRect(); return l.filter((g) => { const r = g.getBoundingClientRect(); return r.left >= st.left - 1 && r.right <= st.right + 1; }).map((g) => g.getAttribute('data-node')); });
+    const fr = await rect(page, 'svg.fgraph'); const dbg = await page.$$eval('[data-node]', (l) => l.map((g) => { const r = g.getBoundingClientRect(); return `${g.getAttribute('data-node')}@${Math.round(r.left)}-${Math.round(r.right)}`; }).join(' '));
+    for (const id of ['zz31-bW1', 'zz31-rv', 'zz31-f1', `done:${T1}`]) assert.ok(vis.includes(id), `${JSON.stringify(fr)} ${dbg} ` + `${id} is inside the graph frame after Fit`);
+    await keep(page, 'graph-chain-all-nodes-1920.png');
+    await closeUp(page, [`ask:${T1}`, `ticket:${T1}`, 'zz31-lead', 'zz31-rw', 'zz31-p1', 'zz31-c1', 'zz31-cx'], 'ask-to-context'); await keep(page, 'graph-chain-ask-to-context-1920.png');
+    await closeUp(page, ['zz31-bW1', 'zz31-tW1', 'zz31-rnW1', 'zz31-rv', 'zz31-f1', 'zz31-rwk', `done:${T1}`], 'build-to-done'); await keep(page, 'graph-chain-build-to-done-1920.png');
+    await ctx.close();
   });
 
   // ---------- R14-T2 and T3: groups, chain A ----------
@@ -219,6 +259,10 @@ test('R14-T1 to T7: the graph at 1920 in a real browser, 6 shots', { skip: !pw &
       const tb = S.textBox(kind, 256, 76);
       for (const x of m.texts) assert.ok(x.x >= tb.x - 1 && x.x + x.w <= tb.x + tb.w + 1 && x.y >= tb.y - 1 && x.y + x.h <= tb.y + tb.h + 1, `${kind}: text "${x.s}" ${JSON.stringify(x)} inside ${JSON.stringify(tb)}`);
     }
+    await fitAll(page);
+    await page.$eval('details.fshapekey', (d) => { d.open = true; }); await page.waitForTimeout(300); // the redraw closes it: open it again for the shot
+    const key = await rect(page, 'details.fshapekey'), pl = await rect(page, sel('zz31-p1'));
+    assert.ok(key.x + key.w <= pl.x + 1 || pl.x + pl.w <= key.x + 1 || key.y + key.h <= pl.y + 1 || pl.y + pl.h <= key.y + 1, `the open Shapes key (${JSON.stringify(key)}) does not cover the plan card (${JSON.stringify(pl)})`);
     await keep(page, 'graph-shapes-legend-1920.png'); await ctx.close();
   });
 

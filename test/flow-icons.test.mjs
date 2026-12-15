@@ -6,6 +6,7 @@
 // ICN-T4 iconOf maps each role on an agent node and a stage node to its key; done, ask; null for ticket, next, bare lead and helper, null.
 // ICN-T5 shapeOf: look off equals outline(); look r14 gives silhouette polygons; rings pass the left and right middle.
 // ICN-T6 legendItemsFor(null) equals legendItems(); r14 gives 12 closed, finite, distinct items.
+// ICN-T8 public/LUCIDE-LICENSE.txt holds the full ISC permission and warranty text (T-0137 r1 L1).
 // ICN-T7 flowshapes.js source: lucide + ISC License comment, no import, no document word, no fetch.
 // ICN-T8 flow.css: .ficon, .fstory, .fhover rules.
 // ICN-T9 the T-0137 block of flow.css has no hex colour and no max-width media query.
@@ -140,4 +141,11 @@ test('ICN-T10 (K3) the 10 r14 rings at 256 x 76 differ pairwise in at least 400 
     if (d < min) { min = d; pair = `${STEPS[a]} vs ${STEPS[b]}`; }
   }
   assert.ok(min >= 400, `closest pair ${pair} differs in ${min} px, needs >= 400`);
+});
+
+test('ICN-T8 the lucide ISC permission notice sits next to the icons (T-0137 r1 L1)', async () => {
+  const { readFileSync } = await import('node:fs'); const { fileURLToPath } = await import('node:url');
+  const txt = readFileSync(fileURLToPath(new URL('../public/LUCIDE-LICENSE.txt', import.meta.url)), 'utf8');
+  assert.match(txt, /Permission to use, copy, modify, and\/or distribute this software for any purpose with or without fee is hereby granted/, 'permission text');
+  assert.match(txt, /Copyright \(c\)/, 'copyright line'); assert.match(txt, /THE SOFTWARE IS PROVIDED "AS IS"/, 'warranty text');
 });
