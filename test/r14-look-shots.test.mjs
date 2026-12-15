@@ -138,9 +138,9 @@ test('GSH-T1 to T5: the card look and the hover card at 1920 in a real browser, 
     const { ctx, page, base } = await mk(B.base); await openGraph(page, base);
     assert.ok(await page.$eval('svg.fgraph', (s) => s.classList.contains('look-r14')), 'svg has class look-r14');
     const info = await page.$$eval('.fnode[data-shape]', (gs) => gs.map((g) => {
-      const c = g.querySelector('.fbox').getBBox(); const ic = g.querySelector('.ficon'); const b = ic?.getBBox();
-      const sc = ic ? Number((/scale\(([\d.]+)/.exec(ic.getAttribute('transform')) ?? [])[1]) : null;
-      return { id: g.dataset.node, shape: g.dataset.shape, w: c.width, h: c.height, pts: g.querySelector('.fbox').getAttribute('points'), icon: ic ? { w: (b.width || 0) * (sc || 1), x: ic.getBoundingClientRect().left - g.getBoundingClientRect().left, y: ic.getBoundingClientRect().top - g.getBoundingClientRect().top, bw: ic.getBoundingClientRect().width } : null,
+      const c = g.querySelector('.fbox').getBBox(); const ic = g.querySelector('.ficon');
+      const tr = ic ? /translate\(\s*(-?[\d.]+)[ ,]\s*(-?[\d.]+)\s*\)\s*scale\(\s*([\d.]+)/.exec(ic.getAttribute('transform') ?? '') : null;
+      return { id: g.dataset.node, shape: g.dataset.shape, w: c.width, h: c.height, pts: g.querySelector('.fbox').getAttribute('points'), icon: tr ? { x: Number(tr[1]), y: Number(tr[2]), bw: Number(tr[3]) * 24 } : null, // the 24 grid times the scale = the 16 px icon box (not the glyph's own bbox)
         story: [...g.querySelectorAll('.fstory')].map((e) => { const q = e.getBBox(); return { s: e.textContent, x: q.x, y: q.y, w: q.width, h: q.height }; }) };
     }));
     const byKind = new Map(); for (const x of info) if (!byKind.has(x.shape)) byKind.set(x.shape, x);
@@ -149,7 +149,7 @@ test('GSH-T1 to T5: the card look and the hover card at 1920 in a real browser, 
       assert.ok(x.icon, `${kind}: has an icon`); assert.ok(Math.abs(x.icon.bw - 16) <= 1, `${kind}: icon is 16 px wide (got ${x.icon.bw})`);
       assert.ok(x.icon.x >= 0 && x.icon.y >= 0 && x.icon.x + 16 <= x.w + 1 && x.icon.y + 16 <= x.h + 1, `${kind}: icon inside its card ${JSON.stringify(x.icon)}`);
       assert.ok(x.story.length >= 1, `${kind}: story lines`);
-      for (const s of x.story) assert.ok(s.x >= 0 && s.x + s.w <= x.w + 1 && s.y >= 0 && s.y + s.h <= x.h + 1, `${kind}: "${s.s}" inside its card`);
+      for (const s of x.story) assert.ok(s.x >= 0 && s.x + s.w <= x.w + 1 && s.y >= 0 && s.y + s.h <= x.h + 1, `${kind}: "${s.s}" inside its card ${x.w} x ${x.h}: ${JSON.stringify(s)}`);
     }
     assert.equal(new Set(STEP_KINDS.map((k) => byKind.get(k).pts)).size, 10, '10 distinct shapes');
     const build = await page.$$eval(`${sel(BUILD)} .fstory`, (l) => l.map((e) => e.textContent).join(' ')); assert.match(build, /^Building/, `the build sentence starts "Building" (${build})`);
@@ -198,7 +198,7 @@ test('GSH-T1 to T5: the card look and the hover card at 1920 in a real browser, 
     const c = await page.$eval(sel(BUILD), (g) => { const cs = (e, p) => getComputedStyle(e)[p]; const ic = g.querySelector('.ficon *'); return { fill: cs(g.querySelector('.fbox'), 'fill'), stroke: cs(ic, 'stroke'), text: cs(g.querySelector('.fstory'), 'fill') }; });
     assert.notEqual(c.stroke, c.fill, `icon stroke ${c.stroke} differs from the card fill ${c.fill}`); assert.notEqual(c.text, c.fill, `story fill ${c.text} differs from the card fill ${c.fill}`);
     const m = await center(page, BUILD); await page.mouse.move(m.x - 30, m.y); await page.mouse.move(m.x, m.y); await page.waitForSelector('.fhover:not([hidden])', { timeout: 800 });
-    const bg = await page.$eval('.fhover:not([hidden])', (e) => getComputedStyle(e).backgroundColor); assert.notMatch(bg, /^rgb\(255, 255, 255\)$|^rgba\(255, 255, 255, 1\)$/, `hover card background ${bg} is not white`);
+    const bg = await page.$eval('.fhover:not([hidden])', (e) => getComputedStyle(e).backgroundColor); assert.doesNotMatch(bg, /^rgb\(255, 255, 255\)$|^rgba\(255, 255, 255, 1\)$/, `hover card background ${bg} is not white`);
     await page.mouse.move(5, 5); await page.waitForTimeout(500);
     await keep(page, 'graph-after-dark-1920.png'); await ctx.close();
   });
