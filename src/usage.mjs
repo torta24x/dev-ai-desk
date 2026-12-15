@@ -21,7 +21,12 @@ export function usageIntervalMs(config) {
 }
 
 /** The one statement. Pure text; `tz` and `days` are fixed constants here, never request input. */
-export function usageSql({ days = USAGE_DAYS, tz = USAGE_TZ, internal = INTERNAL_AGENTS } = {}) {
+// Δ 2026-12-13 (T-0122 r4, T-0124, B22): `now` (a Date or ISO text) fixes the clock for the day bars; default = the database clock.
+// The bars used current_date (the SESSION zone's date) against buckets in `tz`, so from 18:30 to 24:00 UTC the newest IST day was missing.
+export function usageSql({ days = USAGE_DAYS, tz = USAGE_TZ, internal = INTERNAL_AGENTS, now = null } = {}) {
+  const t = now == null ? NaN : new Date(now).getTime();
+  if (now != null && !Number.isFinite(t)) throw new Error('usage: now is not a date');
+  const clock = now == null ? 'now()' : `'${new Date(t).toISOString()}'::timestamptz`;
   const d = Number(days) | 0;
   const z = String(tz).replace(/'/g, '');
   const ia = String(internal).replace(/'/g, '');
@@ -44,7 +49,7 @@ views as (
   where r.method = 'GET' and r.level = 'record' and r.principal_kind = 'user'
 ),
 days as (
-  select (current_date at time zone '${z}')::date - g as day from generate_series(0, ${d - 1}) g
+  select (${clock} at time zone '${z}')::date - g as day from generate_series(0, ${d - 1}) g
 )
 select coalesce(json_agg(json_build_object(
   'orgId', o.org_id,

@@ -1,7 +1,7 @@
 /* The Activity card (activity.js, flow.js). Colours come from the page tokens; model colours from dual.css (--m-*).
    Every text size is calc(N + var(--fs-bump)). Motion is gentle and stops under reduced motion. */
 .act{--stage:#f7f9fc;--grid:rgba(67,83,201,.07);--node:#fff;--band:rgba(67,83,201,.035);--edge:#8a97ab;
-  display:flex;flex-direction:column;gap:12px;padding:14px 16px 24px;min-width:0}
+  display:flex;flex-direction:column;gap:8px;padding:14px 16px 24px;min-width:0} /* Δ 2026-12-13 (T-0122): gap 12 to 8, the graph starts higher */
 @media (prefers-color-scheme:dark){.act{--stage:#0b1220;--grid:rgba(147,162,255,.07);--node:#131c2b;--band:rgba(147,162,255,.04);--edge:#5d6b85}}
 .act .m-fable,.apanel .m-fable{--mc:var(--m-fable)} .act .m-opus,.apanel .m-opus{--mc:var(--m-opus)} .act .m-other,.apanel .m-other{--mc:var(--m-other)}
 
@@ -17,18 +17,23 @@
 
 /* breadcrumb and legend */
 .fcrumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
-.crumb{border:0;background:none;padding:2px 6px;border-radius:5px;color:var(--qs);font-size:calc(12.5px + var(--fs-bump))}
+.crumb{white-space:nowrap;max-width:16ch;overflow:hidden;text-overflow:ellipsis;border:0;background:none;padding:2px 6px;border-radius:5px;color:var(--qs);font-size:calc(12.5px + var(--fs-bump))}
+.crumb:first-child{max-width:none;flex:none}
 .crumb.here{color:var(--ink);font-weight:600}
 .fsep{display:inline-block;width:6px;height:6px;border-top:1.5px solid var(--muted);border-right:1.5px solid var(--muted);transform:rotate(45deg);margin:0 4px}
-.flegend{display:flex;flex-wrap:wrap;gap:12px;font-size:calc(12px + var(--fs-bump));color:var(--muted)}
-.flegend > span{display:inline-flex;align-items:center;gap:6px}
+.flegend{display:flex;flex-wrap:nowrap;gap:12px;font-size:calc(12px + var(--fs-bump));color:var(--muted)}
+.flegend > span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+/* Δ 2026-12-13 (T-0122): the colour key shows four items; More opens the whole key over the graph */
+.flegend:not(.open) > span:nth-child(n+5){display:none}
+.flegend.open{position:absolute;z-index:7;top:100%;left:0;flex-wrap:wrap;max-width:min(640px,80vw);padding:6px 12px 10px;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.fkeymore{font:calc(11px + var(--fs-bump)) var(--f);color:var(--muted);background:none;border:1px solid var(--line);border-radius:6px;padding:1px 8px;cursor:pointer}
 .mdot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--mc,var(--m-other))}
 .mdot.live{box-shadow:0 0 0 3px color-mix(in srgb,var(--mc) 25%,transparent);animation:fbreath 2.4s ease-in-out infinite}
 .mdot.blockedkey{background:none;border:2px dashed var(--warn)}
 
 /* the graph stage */
 /* owner 12-04: the stage fills the window below the options bar and the summary row; a taller graph scrolls inside it */
-.fstage{position:relative;height:max(420px,calc(100vh - 250px));border:1px solid var(--line);border-radius:12px;overflow:hidden;
+.fstage{position:relative;height:max(420px,calc(100vh - 170px));border:1px solid var(--line);border-radius:12px;overflow:hidden;
   background-color:var(--stage);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
 .fgraph{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
 .fgraph.panning{cursor:grabbing}
@@ -136,7 +141,7 @@
 .fmach.other{color:var(--mac);border-color:var(--mac)}
 /* time window, window summary strip and graph search (owner 12-04) */
 .fwinsel,.fsearch{font:calc(12px + var(--fs-bump)) var(--f);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 8px}
-.fsearch{width:clamp(160px,16vw,280px);min-width:0;flex:0 1 auto}
+.fsearch{width:clamp(110px,6vw,200px);min-width:110px;flex:0 1 auto}
 .fsearchn{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);min-width:5em}
 .fwin{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 2px;font-size:calc(12px + var(--fs-bump))}
 .fwin .fwk{font:600 calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);text-transform:uppercase;margin-left:6px}
@@ -146,20 +151,24 @@
 .fnode.dim > *{opacity:.22} .fnode.match .fbox{stroke:var(--star);stroke-width:3}
 
 /* owner 12-04: the options bar stays at the top of the card while it scrolls */
-.ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-direction:column;gap:8px;margin:-14px -16px 0;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-direction:column;gap:6px;margin:-14px -16px 0;padding:6px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
 /* Δ 2026-12-04 (Dev Desk round 4): the bar is lines of labelled sections. Line 1 never wraps, and its last section, the
    time window and clock, is pushed to the right end; a long search box shrinks instead. Line 2 (summary, graph crumbs) may wrap. */
-.ftline{display:flex;flex-wrap:nowrap;align-items:center;gap:8px 20px;min-width:0}
-.ftline2{flex-wrap:wrap}
+.ftline{display:flex;flex-wrap:wrap;row-gap:6px;align-items:center;column-gap:10px;min-width:0} /* Δ 2026-12-13 (T-0122 r1): column gap 20 to 12 so Graph fits on line 1 */
+.ftline2{flex-wrap:nowrap;row-gap:0} /* Δ 2026-12-13 (T-0122): line 2 stays one line */
 .ftsec{display:flex;align-items:center;gap:8px;min-width:0}
 .ftlabel{flex:none;font:600 calc(10.5px + var(--fs-bump)) var(--m);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .ftsec.fts-time{margin-left:auto;flex:none}
-.ftsec.fts-graph{margin-left:auto}
-.ftsec.fts-summary{flex:1 1 auto}
+.ftsec.fts-graph{margin-left:auto;min-width:0} /* Δ 2026-12-13 (T-0122 r1 F1): Graph on line 1 before Window */
+.ftsec.fts-summary{flex:1 1 auto;min-width:0}
+.ftsec .fwin{flex-wrap:wrap;overflow-x:visible;scrollbar-width:thin;row-gap:4px} /* Δ 2026-12-14 (T-0127): chips wrap at narrow widths, no inner scrollbar; need you stays visible. scrollbar-width kept for FLW-T59 */
+.ftline:not(.ftline2) > .ftsec{flex:none} .ftline:not(.ftline2) > .ftsec.fts-graph{flex:1 1 0;min-width:9rem;overflow:hidden} .ftsec .fchips{flex-wrap:nowrap} .ftsec.fts-find .fsearchn{min-width:0}
+.ftsec .fwin > *{flex:none} /* Δ 2026-12-13 (T-0122 r1 F1): a chip never shrinks, its number is its job */
 .ftsec .fwin{padding:0}
+.ftsec.fts-graph .fcrumbs{flex-wrap:nowrap;min-width:0}
 .fsecrows{display:flex;flex-direction:column;gap:2px}
 .fsechead{font:600 calc(10.5px + var(--fs-bump)) var(--m);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 8px 2px}
-.fpast{display:inline-flex;align-items:center;gap:6px;font-size:calc(12px + var(--fs-bump));color:var(--muted);cursor:pointer}
+.fpast{display:inline-flex;align-items:center;gap:6px;font-size:calc(12px + var(--fs-bump));color:var(--muted);cursor:pointer;white-space:nowrap}
 /* not running now looks inactive unless "Show past as active" is on */
 .act:not(.pastlive) .fnode.ended{filter:grayscale(1);opacity:.55}
 .act:not(.pastlive) .frow.ended .mdot{background:var(--muted);box-shadow:none;animation:none}

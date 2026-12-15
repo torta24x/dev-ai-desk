@@ -34,6 +34,19 @@
   // Where a ticket lives, one part per level; a level nobody has picked yet reads "not set".
   const whereParts = (t) => [['category', t.category], ['feature', t.feature]].filter(([, x]) => x != null)
     .map(([key, x]) => ({ key, text: x === '' ? `${key} not set` : String(x) })).filter((p) => p.text);
+  // Δ 2026-12-13 (T-0122): one short line that says what the ticket is; the summary field, else the first owner line.
+  function summaryOf(t) {
+    const one = (x) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim() : '');
+    const first = String(t?.ownerWords ?? '').split('\n').map(one).find(Boolean) ?? '';
+    const s = one(t?.fields?.summary) || first;
+    return s.length > 90 ? s.slice(0, 87).trimEnd() + '...' : s;
+  }
+  // Δ 2026-12-13 (T-0122): no summary on the card when it only repeats the title.
+  function cardSummary(t) {
+    const sum = summaryOf(t); const norm = (x) => x.trim().toLowerCase().replace(/\.\.\.$/, '').trim();
+    if (typeof t.name === 'string' && t.name.trim() && sum) { const a = norm(sum), b = norm(t.name); if (a === b || b.startsWith(a)) return ''; }
+    return sum;
+  }
   // What a card says, in plain words: whose move is next, how old it is, and the blocker when there is one.
   function cardView(t, now = Date.now()) {
     const b = t.fields?.blocker; const hours = Math.max(0, Math.floor((now - Date.parse(t.createdAt)) / 3_600_000));
@@ -46,7 +59,7 @@
       : t.status === 'waiting_owner' ? 'Next: you'
       : ['building', 'review'].includes(t.status) ? `Next: ${t.agent || 'the builder'}` : 'Next: manager';
     return { key: t.key, title: t.name, status: LABEL[t.status] ?? t.status, next, model: t.model ?? '', blocker: b ? `Blocked: ${b.what || 'yes'}` : '',
-      eta: t.fields?.eta ? `ETA ${t.fields.eta}` : '', age, pause, where: whereParts(t).map((x) => x.text).join(' / ') };
+      eta: t.fields?.eta ? `ETA ${t.fields.eta}` : '', age, summary: cardSummary(t), pause, where: whereParts(t).map((x) => x.text).join(' / ') };
   }
 
   // The quick look: enough to know a ticket without opening it.
@@ -165,6 +178,13 @@
     }
 
     const card = (title, ...body) => el('section', { className: 'pcard' }, el('h4', { textContent: title }), ...body);
+    // Δ 2026-12-13 (T-0122): four long cards fold under a one-line title; the open ones are kept while the same ticket is shown.
+    const openFolds = new Set(); let foldKey = null;
+    const fold = (key, title, ...body) => {
+      const d = el('details', { className: 'pcard fold', dataset: { fold: key } }, el('summary', { textContent: title }), ...body);
+      d.open = openFolds.has(key); d.addEventListener('toggle', () => { if (d.open) openFolds.add(key); else openFolds.delete(key); });
+      return d;
+    };
     const textBlock = (v, cls = 'text') => (v == null || v === '' ? el('div', { className: 'muted', textContent: 'Nothing yet' }) : el('div', { className: cls, textContent: say(v) }));
 
     // Sub-asks of the owner's message, shown as T-00xx.n and edited in place. Edits go into one draft list and are
@@ -215,6 +235,8 @@
 
     function render() {
       boxes.clear(); const t = ticket; const f = t.fields ?? {};
+      if (foldKey !== t.key) { openFolds.clear(); foldKey = t.key; }
+      const sum = summaryOf(t);
       const b = f.blocker;
       const history = (t.history ?? []).slice().reverse().map((h) => el('li', {},
         el('span', { className: 'who', textContent: h.who }), ' ', el('span', { className: 'muted', textContent: when(h.at) }), el('br'),
@@ -228,11 +250,12 @@
           status[1],
           el('h2', { className: 'ptitle' }, editable(HEAD.name))),
         el('div', { className: 'pbody' },
+          sum ? el('div', { className: 'psum', textContent: sum, dataset: { role: 'summary' } }) : '',
           el('div', { className: 'grid' }, ...FIELDS.flatMap((x) => [el('span', { className: 'fl', textContent: x.label }), editable(x)])),
-          card('Owner words', textBlock(t.ownerWords, 'quote')),
+          fold('owner', 'Owner words', textBlock(t.ownerWords, 'quote')),
           asksCard(t),
-          card('Prompt', textBlock(t.prompt)),
-          card('Acceptance', textBlock(t.acceptance)),
+          fold('prompt', 'Prompt', textBlock(t.prompt)),
+          fold('acceptance', 'Acceptance', textBlock(t.acceptance)),
           b ? el('section', { className: 'pcard blocker' }, el('h4', { textContent: 'Blocked' }),
             ...[['What', b.what], ['Evidence', b.evidence], ['Solution', b.solution]].filter(([, v]) => v).map(([k, v]) => el('div', {}, el('b', { textContent: k + ': ' }), say(v))),
             b.word ? el('div', { className: 'word', textContent: 'Say: ' + b.word }) : '') : '',
@@ -253,7 +276,7 @@
             /^https?:\/\//.test(String(v)) ? el('a', { href: String(v), target: '_blank', rel: 'noopener', textContent: String(v) }) : textBlock(v))),
             ...[].concat(f.screenshots ?? []).filter((x) => /^(https?:|data:image\/)/.test(String(x))).map((x) => el('img', { className: 'shot', src: x, alt: `screenshot for ${t.key}` }))),
           card('File claims', (t.claims ?? []).length ? el('ul', { className: 'claims' }, ...t.claims.map((c) => el('li', { textContent: c }))) : el('div', { className: 'muted', textContent: 'No files claimed' })),
-          card('History', el('ol', { className: 'timeline' }, ...history))));
+          fold('history', 'History', el('ol', { className: 'timeline' }, ...history))));
     }
 
     async function beforeClose() {
@@ -275,5 +298,5 @@
     };
     return api_;
   }
-  root.DeskPanel = { create, cardView, quickLook, moveMenu, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
+  root.DeskPanel = { create, cardView, summaryOf, quickLook, moveMenu, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
 })(globalThis);

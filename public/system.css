@@ -1,0 +1,22 @@
+/* Δ 2026-12-13 (T-0122): System tab panels. Page tokens only; every font size on --fs-bump. */
+.sysmain{padding:12px 16px}
+.sysmain[hidden]{display:none}
+.sysgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;align-items:start}
+.sysm{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.sysm.stale{opacity:.6}
+.syshead{display:flex;align-items:center;gap:8px;font-size:calc(14px + var(--fs-bump))}
+.sysdot{width:8px;height:8px;border-radius:50%;background:var(--line);display:inline-block} .sysdot.on{background:var(--qs)}
+.sysm.stale .sysdot{background:var(--warn)}
+.systime{margin-left:auto;font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted)}
+.systiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.systile{display:flex;flex-direction:column;gap:3px;min-width:0}
+.sysk{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted)}
+.sysv{font:700 calc(15px + var(--fs-bump)) var(--m);color:var(--ink)}
+.syssub{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted)}
+.sysbar{height:4px;border-radius:2px;background:var(--line);overflow:hidden} .sysbar i{display:block;height:100%;background:var(--qs)}
+.sysproc summary{cursor:pointer;color:var(--muted);font:calc(11.5px + var(--fs-bump)) var(--m)}
+.systable{border-collapse:collapse;width:100%;font:calc(11.5px + var(--fs-bump)) var(--m);margin-top:6px}
+.systable th,.systable td{padding:3px 6px;border-bottom:1px solid var(--line);text-align:left}
+.systable th{color:var(--muted);font-weight:400} .syscmd{overflow-wrap:anywhere}
+.sysoff{color:var(--muted);font-size:calc(13px + var(--fs-bump));padding:6px 2px}
+.syserr{color:var(--warn);font-size:calc(11.5px + var(--fs-bump));margin-top:8px}

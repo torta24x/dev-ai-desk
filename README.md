@@ -33,3 +33,13 @@ Secret hiding is a best-effort pattern filter, not a guarantee: do not put secre
 
 It runs the command in its own process group, passes its output through unchanged and appends it to `<runs dir>/<id>/log.txt`, writes `run.json` (schema v1, `src/ci-schema.mjs`) at start, on every stage marker and at the end, and exits with the command's own exit code. Runs dir: `--dir`, else `CI_RUNS_DIR`, else `~/code/my-ops/ci-runs` (folders 0700, files 0600). A first Ctrl-C or SIGTERM is passed to the command's whole process group (the run is cancelled), a second one kills the group. On cancel, the whole group is SIGKILLed as soon as the command itself exits, so cleanup a trap starts in the background dies with it; do cleanup in the foreground of the trap. The run ends when the command itself exits: anything it left running in its group (a background job, a dev server) gets 500 ms to finish its output and is then SIGKILLed; the exit code stays the command's. `command` in `run.json` is filtered with `redactCommand` from `src/ci-redact.mjs`, which reads the joined command line, so a secret in the argument after its flag or tool word (`curl -u`, `sshpass -p`, `--db-pass x`) is stored as `[hidden]`.
 The default `name` is cut from that filtered command; a `--name` and the step names go through the same filter as log lines. If recording fails, one line goes to stderr and the command still runs.
+
+## System tab (T-0122)
+
+Shows CPU, RAM, load and the ten busiest command names for this machine and for every machine that reports into the inbox, refreshed every 30 s. A machine with no fresh report is marked stale. Config (`config.json`, block `system`): `refreshMs` (30000, floor 2000), `topN` (10, max 50), `staleMs` (90000), `name` (null = the host name). Served at `GET /api/system`.
+
+- Mac reporter: `src/mac-reporter.mjs` adds a `system` field (cpu, RAM, load, top command names, never arguments); `--top N` sets the count.
+- D3: on Linux the top list is the CPU used between two samples (read from /proc); the first 30 s after start it is the life-long ps average.
+- D4: on a Mac the used RAM is total minus free, inactive, speculative and purgeable pages from `vm_stat`.
+- Update the Mac copy (run on the Mac, inside its dev-desk folder): `scripts/mac-reporter-update.sh <ssh-host> <remote-dev-desk-dir> [launchd-label]`.
+- The Mac needs five files: `src/mac-reporter.mjs src/collector.mjs src/flow-chain.mjs src/chain-flow.mjs src/system.mjs` (`chain-flow.mjs` is imported by collector and flow-chain).

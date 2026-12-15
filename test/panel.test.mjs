@@ -116,7 +116,7 @@ const loadPanel = () => { const { document } = dom(); const box = { document }; 
 test('a card says what it is, where it is, whose move is next, and how old it is, in plain words', () => {
   const { P } = loadPanel(); const card = (o) => JSON.parse(JSON.stringify(P.cardView({ ...TICKET, createdAt: '2026-11-17T12:00:00Z', ...o }, NOW)));
   assert.deepEqual(card({}), { key: 'T-0007', title: 'Slab pieces', status: 'Testing, review', next: 'Next: you, say "sample sent"', model: 'opus',
-    blocker: 'Blocked: needs DWG sample', eta: '', age: '3 days old', pause: '', where: 'Estimation / Slabs' });
+    blocker: 'Blocked: needs DWG sample', eta: '', age: '3 days old', pause: '', where: 'Estimation / Slabs', summary: 'read slabs' }); // Δ 2026-12-13 (T-0122): contract key summary, lead-approved
   const free = { fields: {} };
   assert.equal(card({ ...free, status: 'building' }).next, 'Next: builder-1');
   assert.equal(card({ ...free, status: 'waiting_owner' }).next, 'Next: you');

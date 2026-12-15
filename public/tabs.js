@@ -29,7 +29,7 @@ export function hashFor({ tab, id, job } = {}) {
 // dual: mountDual's handle (focused(), focus(id)); ci: createCi's handle; api: only used when ci has no available().
 // window: where 'hashchange' fires (the browser's window by default). storage: unused, the saved focus lives in dual.js.
 // document and storage are accepted from callers and not used here.
-export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, location = null, api = null, window: win = globalThis.window ?? null }) {
+export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, location = null, api = null, onSelect = null, window: win = globalThis.window ?? null }) {
   const buttons = new Map(TABS.map((t) => [t, nav.querySelector(`[data-tab="${t}"]`)]));
   const ciBtn = buttons.get('ci');
   if (ciBtn) ciBtn.hidden = true;
@@ -64,10 +64,12 @@ export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, locat
       if (!ciOn) { pending = route; return false; }
       active = 'ci'; paint(); showCi(route);
       if (hash) setHash(hashFor({ tab: 'ci', ...route }));
+      onSelect?.('ci');
       return true;
     }
     active = tab; paint(); showCards();
     if (hash) setHash(`#${tab}`);
+    onSelect?.(tab);
     if (dual && dual.focused?.() !== tab) await dual.focus(tab);
     return true;
   }
@@ -128,12 +130,57 @@ export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, locat
     return ciOn;
   });
 
+  // Δ 2026-12-15 (r14 integrate T-0112 + T-0122): another tab row (tabs.js mountTabs: System, Trial usage) took the page.
+  // view 'board' | 'activity' marks that tab; anything else marks none. A shown CI view is closed and its hash dropped.
+  function leave(view) {
+    const wasCi = active === 'ci';
+    active = view === 'board' || view === 'activity' ? view : null; paint();
+    if (wasCi) { if (ciRoot) ciRoot.hidden = true; ci?.hide?.(); setHash(''); }
+  }
+
   return {
     select: (tab, route) => select(tab, route),
+    leave,
     onFocus,
     current: () => active,
     sync,
     ready,
     destroy() { nav.removeEventListener('click', onClick); nav.removeEventListener('keydown', onKey); win?.removeEventListener?.('hashchange', onHash); },
   };
+}
+
+// Δ 2026-12-13 (T-0122): the tab row on top: Board, Activity, System, Trial usage. One selected at a time.
+// Board and Activity are the two cards (dual.js); System and Trial usage take the page under the tabs.
+export function mountTabs({ document, storage, dual, usage, system, Observer = globalThis.MutationObserver }) {
+  const $ = (id) => document.getElementById(id);
+  const TAB = { board: 'deskTab', activity: 'flowTab', system: 'sysTab', usage: 'usageTab' };
+  let cur = null;
+  const handle = { onShow: null }; // onShow(view): set by the page so the CI tab row hears every show() (r14 integrate)
+  const mark = (view) => { for (const [v, id] of Object.entries(TAB)) { const b = $(id); if (!b) continue; const on = v === view; b.setAttribute('aria-selected', String(on)); b.setAttribute('aria-pressed', String(on)); } };
+  const save = (v) => { try { storage?.setItem('desk-tab', v === 'usage' || v === 'system' ? v : 'desk'); } catch { /* storage may be blocked */ } };
+  async function show(view) {
+    const leaving = cur; cur = view;
+    if (leaving === 'system' && view !== 'system') system.hide();
+    if (leaving === 'usage' && view !== 'usage') usage.hide();
+    $('cards').hidden = view === 'system' || view === 'usage';
+    $('usageMain').hidden = view !== 'usage'; $('systemMain').hidden = view !== 'system';
+    mark(view); save(view); handle.onShow?.(view);
+    if (view === 'system') system.show(); else if (view === 'usage') usage.show(); else await dual.focus(view);
+    if (cur === view && (view === 'board' || view === 'activity')) mark(view);
+  }
+  for (const [v, id] of Object.entries(TAB)) { const b = $(id); if (b) b.onclick = () => show(v); }
+  let stored = null; try { stored = storage?.getItem('desk-tab') ?? null; } catch { /* ignore */ }
+  if (stored === 'usage' || stored === 'system') show(stored);
+  else { cur = dual.focused(); mark(cur); }
+  if (Observer) {
+    const obs = new Observer(() => { if (cur === 'system' || cur === 'usage') return; const f = dual.focused(); if (f !== cur) { cur = f; mark(f); } });
+    for (const c of document.querySelectorAll('#cards .dcard')) obs.observe(c, { attributes: true, attributeFilter: ['class'] });
+  }
+  // Δ 2026-12-15 (r14 integrate T-0112 + T-0122): the CI view (wireTabs) took the page: close System / Trial usage, mark none.
+  function leave() {
+    if (cur === 'system') system.hide(); if (cur === 'usage') usage.hide();
+    $('usageMain').hidden = true; $('systemMain').hidden = true;
+    cur = null; mark(null); save('desk');
+  }
+  return Object.assign(handle, { show, current: () => cur, leave });
 }

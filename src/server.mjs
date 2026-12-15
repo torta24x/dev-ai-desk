@@ -17,6 +17,7 @@ import { existsSync } from 'node:fs';
 import { createUsage, dockerPsql, usageIntervalMs } from './usage.mjs';
 import { openCi } from './ci.mjs'; // T-0112: the CI tab
 import { ciCaller, ciRoute, writeCi } from './ciapi.mjs';
+import { systemRoute, openSystem } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -33,8 +34,10 @@ export const ciEnabled = (config) => config?.ci?.enabled === true;
 Object.assign(ASSETS, { '/chainflow.js': 'text/javascript', '/flowswitch.js': 'text/javascript', '/chainflow.css': 'text/css', '/flowswitch.css': 'text/css' }); // Δ 2026-12-12 (T-0119): new page files
 Object.assign(ASSETS, { '/flowshapes.js': 'text/javascript', '/flowshapes.css': 'text/css' }); // Δ 2026-12-13 (T-0121): step shape catalog
 
+Object.assign(ASSETS, { '/system.js': 'text/javascript', '/system.css': 'text/css', '/tabs.js': 'text/javascript' }); // Δ 2026-12-13 (T-0122): System tab and tab strip files
+
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
-export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null } = {}) {
+export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null, system = null } = {}) {
   // Δ 2026-12-12 (owner: public URL, grill Q6 "7 days"): one length for the session and its cookie, from config.
   const hours = Number(sessionHours) > 0 ? Number(sessionHours) : 12;
   // A session lives while its person may still sign in and their passcode is the one it started under.
@@ -128,6 +131,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));
+      if (path === '/api/system') return send(res, 200, systemRoute({ method: req.method, path, system })); // Δ 2026-12-13 (T-0122)
       // Δ 2026-12-10 (T-0117): Trial usage, read-only counts from the ERP dev database, cached; Refresh reads it now.
       if (path === '/api/usage' && req.method === 'GET') return send(res, 200, usage ? usage.view() : { off: true, orgs: [] });
       if (path === '/api/usage/refresh' && req.method === 'POST') return send(res, 200, usage ? await usage.refresh() : { off: true, orgs: [] });
@@ -214,11 +218,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   usage?.refresh();
   // T-0112: the CI tab reads QServer's CI files (read-only); off unless this board's config says ci.enabled true.
   const ci = ciEnabled(config) ? openCi({ ...(example.ci ?? {}), ...config.ci }, { home, tickets: () => store.list() }) : null;
+  const system = openSystem({ config, inboxDir }); system.start(); // Δ 2026-12-13 (T-0122): local sample every config.system.refreshMs
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   if (config.public) {
     const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
-    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci })
+    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

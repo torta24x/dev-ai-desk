@@ -107,5 +107,11 @@
     "tailMs": 2000,
     "tailBytes": 262144,
     "downloadMaxBytes": 209715200
+  },
+  "system": {
+    "refreshMs": 30000,
+    "topN": 10,
+    "staleMs": 90000,
+    "name": null
   }
 }

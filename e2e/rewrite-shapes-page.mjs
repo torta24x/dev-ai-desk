@@ -63,8 +63,8 @@ for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/board', { hea
 
 // ---- the steps ----
 const browser = await chromium.launch();
-let passed = 0;
-async function step(name, fn) { try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); } }
+let passed = 0, total = 0;
+async function step(name, fn) { total++; try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); } }
 const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
 const page = await ctx.newPage(); await page.goto(BASE + '/', { waitUntil: 'load' });
 await page.waitForSelector('#me option', { state: 'attached' });
@@ -136,10 +136,10 @@ await step('05 old ticket no rewrite', async () => {
 await step('06 dark', async () => { console.log('dark: no switch, skipped'); });
 
 const top = await page.evaluate(() => ({ graph: document.querySelector('.fgraph').getBoundingClientRect().top / 1080, cards: document.getElementById('cards').getBoundingClientRect().top / 1080 }));
-const BASE_GRAPH_TOP = 0.231; // base graph canvas top at 1920 x 1080 before T-0121; the 15% target is a known miss owned by T-0122
-console.log(`graph canvas starts at ${(top.graph * 100).toFixed(1)}% of 1080 (gate: at or under base ${(BASE_GRAPH_TOP * 100).toFixed(1)}%); known miss, target 15%, owned by T-0122; #cards at ${(top.cards * 100).toFixed(1)}%`);
-if (!(top.graph <= BASE_GRAPH_TOP + 0.0005)) { passed = Math.min(passed, 5); console.log('FAIL graph canvas starts below the base 23.1% of 1080'); }
+const GRAPH_TOP_MAX = 0.15; // Δ 2026-12-13 (T-0122): hard gate, was the 23.1% base
+console.log(`graph canvas starts at ${(top.graph * 100).toFixed(1)}% of 1080 (hard gate: at or under 15.0%); #cards at ${(top.cards * 100).toFixed(1)}%`);
+total++; if (top.graph <= GRAPH_TOP_MAX + 0.0005) passed++; else console.log('FAIL graph canvas starts below 15% of 1080');
 await browser.close();
 console.log(`TRY URL http://${HOST === '0.0.0.0' ? '<lan address>' : HOST}:${PORT}/  shots in ${SHOTS}`);
-console.log(`steps passed: ${passed} of 6`);
-process.exit(passed < 6 ? 1 : 0);
+console.log(`steps passed: ${passed} of ${total}`);
+process.exit(passed < total ? 1 : 0);

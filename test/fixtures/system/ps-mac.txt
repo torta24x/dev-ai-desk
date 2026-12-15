@@ -1,0 +1,5 @@
+  PID  %CPU %MEM COMMAND
+  501   8.4  2.2 Google Chrome Helper
+  222  30.1  5.0 WindowServer
+  333   0.0  0.2 launchd
+  444  12.7  1.1 /Users/someone/bin/tool --api-key=zzzsecret99999
