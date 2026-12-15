@@ -109,8 +109,9 @@
     "downloadMaxBytes": 209715200
   },
   "system": {
-    "refreshMs": 30000,
+    "refreshMs": 5000,
     "topN": 10,
+    "procN": 25,
     "staleMs": 90000,
     "name": null
   }
