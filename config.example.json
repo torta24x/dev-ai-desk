@@ -67,6 +67,7 @@
     "refreshMs": 30000,
     "chainSince": "2026-12-04",
     "moduleSince": "2026-12-05T09:00:00Z",
+    "rewriteSince": "2026-12-13",
     "finalReviews": [
       "code-review",
       "mattpocock code-review",

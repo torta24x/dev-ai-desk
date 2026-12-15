@@ -86,7 +86,7 @@ test('FLW-T41 kindOf: every role to its kind, plan r1 / no round to plan, plan r
   assert.equal(S.kindOf({ kind: 'helper', loop: { role: 'done', round: null } }), null);
 });
 
-test('FLW-T41 outline geometry at 256 x 76 and 120 x 40: touches the left and right middle, stays in the box, bevel at most 12, width and height attributes', () => {
+test('FLW-T41 outline geometry at 256 x 76 and 120 x 40: touches the left and right middle, stays in the box, bevel at most h/2, width and height attributes', () => {
   const S = fs();
   for (const [w, h] of [[256, 76], [120, 40]]) for (const k of KINDS) {
     if (k === 'rewrite') continue; // the disk is its own size, below
@@ -98,7 +98,7 @@ test('FLW-T41 outline geometry at 256 x 76 and 120 x 40: touches the left and ri
     for (const [x, y] of sh.pts) assert.ok(x >= -0.5 && x <= w + 0.5 && y >= -0.5 && y <= h + 0.5, `${k} ${w}x${h} point ${x},${y} inside the box`);
     for (const [edge, onEdge] of [['top', (y) => y <= 1], ['bottom', (y) => y >= h - 1]]) {
       const xs = sh.pts.filter(([, y]) => onEdge(y)).map(([x]) => x); assert.ok(xs.length, `${k} has a ${edge} edge`);
-      assert.ok(Math.min(...xs) <= 12.5 && Math.max(...xs) >= w - 12.5, `${k} ${edge} edge runs ${Math.min(...xs)}..${Math.max(...xs)}: bevel deeper than 12`);
+      assert.ok(Math.min(...xs) <= h / 2 + 0.5 && Math.max(...xs) >= w - h / 2 - 0.5, `${k} ${edge} edge runs ${Math.min(...xs)}..${Math.max(...xs)}: bevel deeper than h/2`); // Δ 2026-12-15 (T-0133 re-pin, owner 12-14: "the review node, the code node, the planning node need to be different shape altogether"; gate approved: owner 2026-12-15 "approved FLW-T41 new shapes"): was bevel cap 12 (<= 12.5, >= w - 12.5)
     }
   }
 });
