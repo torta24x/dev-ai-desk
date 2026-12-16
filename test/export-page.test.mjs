@@ -103,10 +103,10 @@ test('EXP-T5 one Export image button sits in the graph\'s corner; disabled with 
   p.a.destroy();
 });
 
-test('EXP-T6 the legend goes to the image as plain values: nine items in order, shape by key class, paint read from each span\'s first element child at the tap', async () => {
+test('EXP-T6 the legend goes to the image as plain values: eleven items in order (r14 legend: four models, T-0119 wrong-model key), shape by key class, paint read from each span\'s first element child at the tap', async () => {
   const p = page({ slow: true }); await p.ready;
   const spans = [...p.el.querySelectorAll('.flegend')[0].children]; const keys = spans.map((s) => s.firstElementChild);
-  assert.equal(keys.length, 9); assert.ok(keys.every(Boolean));
+  assert.equal(keys.length, 11); // Δ 2026-12-16 (ship): r14 legend has 4 model groups (T-0119) and the Wrong model key assert.ok(keys.every(Boolean));
   p.styled.length = 0;
   const run = p.doc.fire(button(p.el), 'click');
   // the tap's synchronous part is over: from here a legend element styled again, or kept in an item, would throw
@@ -116,8 +116,8 @@ test('EXP-T6 the legend goes to the image as plain values: nine items in order, 
   for (const [i, k] of keys.entries()) assert.ok(atTap.has(k), `key ${i} (${k.getAttribute('class')}) styled at the tap`);
   assert.deepEqual(p.saved, [`T-0007-${TIME}.png`], 'the export went through');
   const xml = p.shown[0]; assert.ok(xml);
-  const LABELS = ['Fable', 'Opus', 'Other models', 'Pending step', 'Skipped step', 'Rework: back to Opus', 'Final clear', 'Done', 'Blocked'];
-  const SHAPES = ['dot', 'dot', 'dot', 'box', 'box', 'line', 'line', 'box', 'dot'];
+  const LABELS = ['Fable', 'Opus', 'Sonnet', 'Haiku', 'Pending step', 'Skipped step', 'Rework: back to Opus', 'Final clear', 'Done', 'Wrong model for flow', 'Blocked'];
+  const SHAPES = ['dot', 'dot', 'dot', 'dot', 'box', 'box', 'line', 'line', 'box', 'dot', 'dot'];
   let at = xml.indexOf(`>${TIME.slice(0, 10)} 21:50<`); assert.ok(at > 0, 'time line');
   const got = []; const fills = [];
   for (const l of LABELS) {
@@ -129,7 +129,7 @@ test('EXP-T6 the legend goes to the image as plain values: nine items in order, 
   assert.deepEqual(got, SHAPES);
   assert.match(fills[0], /rgb\(232, 121, 40\)/, 'Fable dot painted from its own key');
   assert.match(fills[1], /rgb\(46, 160, 67\)/, 'Opus dot painted from its own key');
-  assert.match(fills[6], /rgb\(232, 121, 40\)/, 'Final clear line painted from the .edgekey.clear key');
+  assert.match(fills[7], /rgb\(232, 121, 40\)/, 'Final clear line painted from the .edgekey.clear key');
   p.a.destroy();
 });
 

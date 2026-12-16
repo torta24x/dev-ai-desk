@@ -5,6 +5,7 @@
 
 /* ---------- Activity card: frame and the two-line options bar ---------- */
 .act{display:flex;flex-direction:column;gap:var(--sp-1);padding:var(--sp-3) var(--sp-3) var(--sp-6);min-width:0}
+.act .fexpmsg{margin-bottom:calc(-1 * var(--sp-1))} /* Δ 2026-12-16 (ship, SHIP-T02): T-0040 status line cancels the T-0120 .act gap */
 .act .m-fable,.apanel .m-fable{--mc:var(--m-fable)}
 .act .m-opus,.apanel .m-opus{--mc:var(--m-opus)}
 .act .m-other,.apanel .m-other{--mc:var(--m-other)}

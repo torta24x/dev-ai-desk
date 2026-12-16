@@ -24,8 +24,9 @@ export function exportScale(w, h, { maxSide = LIMITS.maxSide, maxArea = LIMITS.m
 
 // ---- the standalone SVG as text: only drawing tags and attributes are written, so a label can never become markup
 // and nothing in the image points outside it (the one link is the arrow head's internal marker) ----
-const TAGS = new Set(['svg', 'g', 'defs', 'marker', 'rect', 'path', 'circle', 'line', 'text']);
-const ATTRS = ['id', 'width', 'height', 'viewBox', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'rx', 'cx', 'cy', 'r', 'd', 'transform', 'text-anchor', 'refX', 'refY',
+// Δ 2026-12-16 (ship): T-0121 draws step shapes as polygon and polyline; the image keeps them
+const TAGS = new Set(['svg', 'g', 'defs', 'marker', 'rect', 'path', 'circle', 'line', 'polygon', 'polyline', 'text']);
+const ATTRS = ['id', 'width', 'height', 'viewBox', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'rx', 'ry', 'points', 'cx', 'cy', 'r', 'd', 'transform', 'text-anchor', 'refX', 'refY',
   'markerWidth', 'markerHeight', 'orient', 'marker-end', 'style'];
 // the graph's three arrow heads (forward, Fable back, Opus rework): the only ids and the only links an image keeps
 const MARKERS = new Set(['flow-arrow', 'flow-back', 'flow-rework']);
