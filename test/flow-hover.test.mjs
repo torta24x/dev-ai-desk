@@ -1,4 +1,4 @@
-// HOV-T1 HOV-T2 HOV-T3 HOV-T4 HOV-T5 HOV-T6 HOV-T7 HOV-T8 HOV-T9 HOV-T10 HOV-T11 [sev:high] Dev Desk T-0139: the hover card on a graph card.
+// HOV-T1 HOV-T2 HOV-T3 HOV-T4 HOV-T5 HOV-T6 HOV-T7 HOV-T8 HOV-T9 HOV-T10 HOV-T11 HOV-T12 [sev:high] Dev Desk T-0139: the hover card on a graph card.
 // Owner words (2026-12-15, verbatim): "I believe the dev des icons for nodes can be still more creative. They still seem
 // pretty much the same. In fact, I would say that is to be done for sure. I'm thinking we have 2 lines. So rather than
 // having 2 different contexts, you can have the same context in 2 lines wrapped up, so that it is much more clearer to
@@ -15,6 +15,7 @@
 // HOV-T8 while open the card's svg title text is moved to dataset.keep and emptied; after close it is back.
 // HOV-T9 a group card and a card with no rows never open; pointerdown and wheel on the svg close at once.
 // HOV-T10 the same open and close with look off and with look r14.
+// HOV-T12 (T-0137 r2 N1) placeHover with a view that has an origin (the Activity card, left 217 top 59): a card left of or above it still gets a hover card whose whole box is inside the view, gap kept on all four sides.
 // HOV-T11 a click is not keyboard focus: focusin right after a pointerdown does not open; a focusin with no pointerdown does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -166,6 +167,14 @@ test('HOV-T7 placeHover table (right, flip left, below, clamps, whole numbers) a
   await p.doc.fire(kid(c), 'pointermove', { clientX: 5, clientY: 5 }); await over(p.doc, c, kid(c, 1)); await p.doc.fire(kid(c, 1), 'pointermove', { clientX: 9, clientY: 9 });
   assert.deepEqual([t.style.getPropertyValue('left'), t.style.getPropertyValue('top')], pos, 'pointermove and a second pointerover leave left and top unchanged');
 }));
+
+test('HOV-T12 placeHover inside a view with an origin: all four sides clamp to the view, not to the window', () => {
+  const view = { left: 217, top: 59, width: 1400, height: 800 }, tip = { width: 300, height: 200 };
+  const inside = (a) => a.left >= 217 + 8 && a.left + 300 <= 217 + 1400 - 8 && a.top >= 59 + 8 && a.top + 200 <= 59 + 800 - 8;
+  const l = F.placeHover({ left: -100, top: 300, right: 150, bottom: 376 }, tip, view); assert.ok(inside(l), `a card off the left edge (${JSON.stringify(l)})`);
+  const t = F.placeHover({ left: 500, top: -60, right: 760, bottom: 20 }, tip, view); assert.ok(inside(t), `a card above the top (${JSON.stringify(t)})`);
+  const ok = F.placeHover({ left: 400, top: 200, right: 656, bottom: 276 }, tip, view); assert.deepEqual(ok, { left: 664, top: 200 }, 'a card inside the view: right of it, as before');
+});
 
 test('HOV-T8 while open the svg title text is moved to dataset.keep; after close it is back', () => withClock(async () => {
   const p = page(); const card = cardOf(p.svg, 'b1'); const titles = () => Array.from(card.querySelectorAll('title'));

@@ -557,13 +557,14 @@ export function wrap2(text, w1, w2, px = STORY_PX) {
 // Δ 2026-12-15 (T-0139): where the hover card goes: right of the card, else left, else below; always inside the view
 export function placeHover(card, tip, view, gap = 8) {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const x0 = view.left ?? 0, y0 = view.top ?? 0, x1 = x0 + view.width, y1 = y0 + view.height; // T-0137 r2 (N1): the view has an origin; every side clamps to it
   let left = card.right + gap, top = card.top;
-  if (left + tip.width > view.width - gap) {
+  if (left + tip.width > x1 - gap) {
     left = card.left - gap - tip.width;
-    if (left < gap) { left = clamp(card.right + gap, gap, view.width - tip.width - gap); top = card.bottom + gap; }
+    if (left < x0 + gap) { left = clamp(card.right + gap, x0 + gap, x1 - tip.width - gap); top = card.bottom + gap; }
   }
-  left = clamp(left, gap, view.width - tip.width - gap); // T-0137 r1 (M1): a card outside the view still gets its card inside it
-  top = clamp(top, gap, view.height - tip.height - gap);
+  left = clamp(left, x0 + gap, x1 - tip.width - gap); // T-0137 r1 (M1): a card outside the view still gets its card inside it
+  top = clamp(top, y0 + gap, y1 - tip.height - gap);
   return { left: Math.round(left), top: Math.round(top) };
 }
 export const HOVER = { openMs: 300, closeMs: 150 };
@@ -765,6 +766,11 @@ const HOVERS = new WeakMap();
 let hoverSeq = 0;
 const CLICK_FOCUS_MS = 600; // K1: a focusin this soon after a pointerdown is a click, not the keyboard
 const hoverCardOf = (t) => t?.closest?.('[data-node]') ?? null;
+// the rect that clips the hover card: the graph stage (.fstage, overflow hidden) cut by its card (.dcard, contain: paint); null when neither exists
+function stageBox(parent) {
+  const rs = [parent?.closest?.('.fstage'), parent?.closest?.('.dcard')].map((e) => e?.getBoundingClientRect?.() ?? null).filter(Boolean);
+  return rs.length ? { left: Math.max(...rs.map((r) => r.left)), top: Math.max(...rs.map((r) => r.top)), right: Math.min(...rs.map((r) => r.right)), bottom: Math.min(...rs.map((r) => r.bottom)) } : null;
+}
 function wireHover(svg, doc) {
   const st = { doc, el: null, id: null, card: null, pend: null, openT: null, closeT: null, down: -Infinity, layout: null, onKey: null };
   HOVERS.set(svg, st);
@@ -786,9 +792,10 @@ function wireHover(svg, doc) {
     if (!st.el || !st.card) return;
     st.el.style.setProperty('left', '0px'); st.el.style.setProperty('top', '0px'); // measure unconstrained: a fixed box near the right edge wraps to a sliver (T-0137 r1 M1)
     // a fixed box inside a contain:layout paint card is placed from that card's corner and clipped by it (T-0137 r1 M1): shift by its origin, clamp to the card
-    const o = st.el.getBoundingClientRect(); const box = st.el.parentNode?.closest?.('.dcard')?.getBoundingClientRect?.() ?? null; const view = doc.defaultView ?? {};
-    const vw = Math.min(view.innerWidth || 1920, box?.right ?? Infinity), vh = Math.min(view.innerHeight || 1080, box?.bottom ?? Infinity);
-    const at = placeHover(st.card.getBoundingClientRect(), o, { width: vw, height: vh });
+    const o = st.el.getBoundingClientRect(); const box = stageBox(st.el.parentNode); const view = doc.defaultView ?? {};
+    const vl = Math.max(0, box?.left ?? 0), vt = Math.max(0, box?.top ?? 0); // the stage is the card (contain: paint clips it): clamp to its rect on all four sides
+    const vr = Math.min(view.innerWidth || 1920, box?.right ?? Infinity), vb = Math.min(view.innerHeight || 1080, box?.bottom ?? Infinity);
+    const at = placeHover(st.card.getBoundingClientRect(), o, { left: vl, top: vt, width: vr - vl, height: vb - vt });
     st.el.style.setProperty('left', `${at.left - Math.round(o.left)}px`); st.el.style.setProperty('top', `${at.top - Math.round(o.top)}px`);
   };
   const close = () => {
