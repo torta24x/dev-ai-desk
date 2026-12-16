@@ -313,3 +313,15 @@ test('round 10 review: a late field answer never rolls back the asks the panel a
   await p.fire(st, 'change'); release(); await fieldSave;
   assert.deepEqual([p.p.ticket.fields.asksRev, p.p.ticket.fields.asks[0].state, p.p.ticket.agent], [2, 'done', 'b9']);
 });
+
+test('DG-P1 a ticket panel has a "Where in the pipeline" link that opens the deploy graph on that ticket (T-0072)', async () => {
+  const { document } = dom(); const box = { document }; const shown = [];
+  vm.runInNewContext(readFileSync(join(DIR, 'overlay.js'), 'utf8'), box); vm.runInNewContext(readFileSync(join(DIR, 'panel.js'), 'utf8'), box);
+  const p = box.DeskPanel.create({ document, api: async () => TICKET, moves: MOVES, isOwner: () => false, showInGraph: (key) => shown.push(key) });
+  document.body.append(p.el); p.open(TICKET);
+  const link = one(p.el, (n) => n.dataset?.role === 'pipeline');
+  assert.equal(link.textContent, 'Where in the pipeline'); await link.onclick();
+  assert.deepEqual(shown, ['T-0007']);
+  const plain = box.DeskPanel.create({ document, api: async () => TICKET, moves: MOVES, isOwner: () => false }); plain.open(TICKET);
+  assert.equal(one(plain.el, (n) => n.dataset?.role === 'pipeline'), undefined); // no graph on the page, no link
+});

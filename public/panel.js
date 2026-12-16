@@ -107,7 +107,7 @@
     return { ...had, ...saved, fields: keep ? { ...saved.fields, asks: had.fields.asks, asksRev: had.fields.asksRev } : saved.fields };
   };
 
-  function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q), requestPause = null }) {
+  function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q), requestPause = null, showInGraph = null }) {
     const el = (tag, props = {}, ...kids) => {
       const n = document.createElement(tag); const { dataset, ...rest } = props; Object.assign(n, rest);
       if (dataset) Object.assign(n.dataset, dataset); for (const k of kids) if (k !== '' && k != null) n.append(k); return n;
@@ -246,6 +246,9 @@
         el('header', { className: 'phead' },
           el('div', { className: 'prow' }, el('span', { className: 'key', textContent: t.key }), status[0],
             el('span', { className: 'plabel', textContent: 'Priority' }), editable(HEAD.priority),
+            // T-0072: the deploy graph opens with this ticket's marker picked out
+            showInGraph ? el('button', { className: 'link pgraph', textContent: 'Where in the pipeline', dataset: { role: 'pipeline' }, title: 'Open the deployment graph on this ticket',
+              onclick: async () => { const key = t.key; await root.DeskOverlay.close(panel); showInGraph(key); } }) : '',
             el('button', { className: 'x', textContent: 'Close', ariaLabel: 'Close panel', onclick: () => root.DeskOverlay.close(panel) })),
           status[1],
           el('h2', { className: 'ptitle' }, editable(HEAD.name))),
