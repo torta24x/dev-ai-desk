@@ -13,6 +13,7 @@ import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute } from './flowapi.mjs';
 import { collect } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { DEFAULT_FILE as PIPELINE_FILE, readState, pipelineView } from './pipeline.mjs'; // Δ 2026-12-16 (T-0072): deploy graph state
 import { existsSync } from 'node:fs';
 import { createUsage, dockerPsql, usageIntervalMs } from './usage.mjs';
 import { openCi } from './ci.mjs'; // T-0112: the CI tab
@@ -37,6 +38,7 @@ export const ciEnabled = (config) => config?.ci?.enabled === true;
 Object.assign(ASSETS, { '/chainflow.js': 'text/javascript', '/flowswitch.js': 'text/javascript', '/chainflow.css': 'text/css', '/flowswitch.css': 'text/css' }); // Δ 2026-12-12 (T-0119): new page files
 Object.assign(ASSETS, { '/flowshapes.js': 'text/javascript', '/flowshapes.css': 'text/css', '/LUCIDE-LICENSE.txt': 'text/plain' }); // Δ 2026-12-13 (T-0121): step shape catalog
 Object.assign(ASSETS, { '/favicon.svg': 'image/svg+xml', '/favicon.ico': 'image/x-icon', '/apple-touch-icon.png': 'image/png' }); // Δ 2026-12-15 (T-0136): tab icon
+Object.assign(ASSETS, { '/deploy.js': 'text/javascript', '/deploy.css': 'text/css' }); // Δ 2026-12-16 (T-0072): deployment architecture segment
 
 Object.assign(ASSETS, { '/system.js': 'text/javascript', '/system.css': 'text/css', '/tabs.js': 'text/javascript' }); // Δ 2026-12-13 (T-0122): System tab and tab strip files
 Object.assign(ASSETS, { '/grid.css': 'text/css' }); // Δ 2026-12-16 (T-0140): the shared background grid
@@ -48,6 +50,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const hours = Number(sessionHours) > 0 ? Number(sessionHours) : 12;
   // A session lives while its person may still sign in and their passcode is the one it started under.
   const ci = arguments[1]?.ci ?? null; // T-0112: openCi(...) or null (CI tab off); read here so the signature line stays as other branches edit it
+  const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
   const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
   // A page elsewhere that rebinds its own name to 127.0.0.1 still sends its own Host and Origin, and is refused.
@@ -137,6 +140,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: store.config, activity: { ...summary, agentsRunning: live }, me: publicMode ? who : null });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
+      // Deployment architecture (T-0072): the two graphs and where each item is now, read fresh from the loop's state file
+      if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipelineView(readState(pipelineFile)));
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));

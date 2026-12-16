@@ -56,6 +56,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/flowshapes.css"><!-- Δ 2026-12-13 (T-0121) -->
 <link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
 <link rel="stylesheet" href="/system.css"><!-- Δ 2026-12-13 (T-0122) -->
+<link rel="stylesheet" href="/deploy.css"><!-- Δ 2026-12-16 (T-0072) -->
 <link rel="preconnect" href="https://fonts.googleapis.com"><!-- Δ 2026-12-14 (T-0135, for T-0134): IBM Plex for the System page; --f stays Inter here -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'"><noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript><!-- Δ 2026-12-15 (T-0127 r1 F1/F2): non-blocking; Plex Mono not in --m, System sets its own -->
@@ -66,13 +67,14 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
+<script src="/deploy.js"></script><!-- Δ 2026-12-16 (T-0072): DeskDeploy -->
 <script src="/condget.js"></script>
 </head>
 <body class="g-page">
 <header>
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
-  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
   <button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
   <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
@@ -85,6 +87,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <main class="g-page" id="usageMain" hidden data-testid="usage-main"></main>
 <main class="g-page" id="ciMain" hidden></main>
 <main class="g-page" id="systemMain" hidden data-testid="system-main"></main><!-- Δ 2026-12-13 (T-0122) -->
+<main class="g-page" id="deployMain" hidden data-testid="deploy-main"></main><!-- Δ 2026-12-16 (T-0072) -->
 <section class="filters" id="filters" aria-label="Filters" hidden></section><!-- Δ 2026-12-16 (ship T-0120): filters open as a sheet from #filtBtn -->
 <main class="g-page" id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
@@ -214,7 +217,8 @@ async function load() {
 }
 // The side panel on the left; the board stays in view behind it.
 const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),
-  onChange: () => load(), confirm: (q) => confirm(q), requestPause: (t) => pauseSheetFor(t) });
+  onChange: () => load(), confirm: (q) => confirm(q), requestPause: (t) => pauseSheetFor(t),
+  showInGraph: (key) => globalThis.DeskBoard.deployOpen?.(key) }); // Δ 2026-12-16 (T-0072): "Where in the pipeline"
 
 // Moving a card: drag it to a column, or focus it and press M. Both ask the store first (GET .../moves, the same
 // rules as the move itself): a column the card cannot go to dims and shows the store's reason, and a drop there does nothing.
@@ -429,6 +433,7 @@ globalThis.DeskBoard = { acc: { el, api, $, showDlg, leaveActivity: () => { acti
     busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')],
     openTicket: openFromActivity, allTickets: () => data.tickets } };
 globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
+globalThis.DeskBoard.openTicket = (key) => openTicket(key); // Δ 2026-12-16 (T-0072): a ticket in the deploy panel opens here
 </script>
 <script type="module">
 // Two cards in one window: Board and Activity (T-0034), the Activity card being the live Flow view (T-0007).
@@ -464,7 +469,7 @@ const system = mountSystem({ document, root: document.getElementById('systemMain
 // Δ 2026-12-15 (r14 integrate T-0112 + T-0122): two tab rows share the page under them. wireTabs (Board, Activity, CI)
 // and mountTabs (Board, Activity, System, Trial usage): CI closes System / Trial usage and the other way round.
 let tabs = null; let pages = null;
-const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage';
+const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy';
 B.ready.then(() => {
   const { dual } = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage,
     onFocus: (id) => tabs?.onFocus(id), hidden: () => tabs?.current() === 'ci' || onPage() });
@@ -473,6 +478,20 @@ B.ready.then(() => {
     dual, ci, location, storage, window, onSelect: (t) => { if (t === 'ci') pages?.leave(); else if (onPage()) pages.show(t); } });
   pages = mountTabs({ document, storage, dual, usage, system });
   pages.onShow = (view) => tabs.leave(view);
+  // Δ 2026-12-16 (T-0072): Deployment architecture, a page under the tabs like System. #deploy opens it,
+  // #deploy=T-0072 opens it on that item; the ticket panel's "Where in the pipeline" calls deployOpen(key).
+  let deploySeg = null;
+  const deployPage = {
+    show() { deploySeg ??= DeskDeploy.mount({ document, api: deskApi, openTicket: (k) => B.openTicket(k) });
+      const box = document.getElementById('deployMain'); if (!deploySeg.el.parentNode) box.append(deploySeg.el);
+      return deploySeg.start(); },
+    hide() { deploySeg?.stopPolling(); },
+  };
+  B.deployOpen = async (key = null) => { await pages.show('deploy'); if (key) await deploySeg.show(key);
+    try { history.replaceState(null, '', key ? '#deploy=' + encodeURIComponent(key) : '#deploy'); } catch {} };
+  const dm = /^#deploy(?:=(.+))?$/.exec(location.hash);
+  pages.add('deploy', { tab: 'depTab', main: 'deployMain', page: deployPage });
+  if (dm) B.deployOpen(dm[1] ? decodeURIComponent(dm[1]) : null);
   if (onPage()) tabs.leave(pages.current());
 });
 </script>
