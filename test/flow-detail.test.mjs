@@ -116,7 +116,8 @@ test('FAP-T5 payload nodes are buildFlow nodes, untouched; no db means no detail
   const { now, db } = seed();
   const p = route(db, now, '/api/flow', { flow: { look: 'r14' } });
   const built = K.buildFlow(db, { config: { flow: { look: 'r14' } }, now, from: now - K.windowMs(K.DEFAULT_WINDOW), q: '', tickets: [], chainFlow: null });
-  assert.deepEqual(p.nodes, built.nodes);
+  // Δ 2026-12-16 (T-0043 on r14): the route also tags each box with its repo (repoOf, T-0043 W1); the rest is buildFlow's, untouched
+  assert.deepEqual(p.nodes.map(({ repo, ...n }) => n), built.nodes);
   for (const n of p.nodes) for (const k of ['started', 'last', 'blockedText', 'runCounts', 'detail']) assert.equal(k in n, false, `${n.id} has no ${k}`);
   let q;
   assert.doesNotThrow(() => { q = flowRoute({ db: null, config: { flow: { look: 'r14' } }, now: () => now, tickets: () => [] }, '/api/flow', new URLSearchParams()); });
@@ -137,7 +138,8 @@ test('FAP-T7 detail adds no per-node reads of flow_agent', () => {
   const sql = []; const orig = db.prepare.bind(db); db.prepare = (s) => { sql.push(s); return orig(s); };
   route(db, now, '/api/flow', { flow: { look: 'r14' } });
   // B = 3, measured on 6b38878 (before any W3 flowapi.mjs change): counts, summary live list, buildFlow's agent read
-  const B = 3;
+  // Δ 2026-12-16 (T-0043 on r14): + 1 = the repos list (repoList over listAgents), one read per answer, never per node
+  const B = 4;
   assert.equal(sql.filter((s) => /FROM flow_agent/.test(s)).length, B);
 });
 

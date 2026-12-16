@@ -35,7 +35,8 @@ async function runPage(t, server, { slowTicket = 0, slowActivity = 0, login = nu
     document: { createElement: (tag) => node(tag), body: node('body'), addEventListener: () => {},
       getElementById: (id) => byId.get(id) ?? byId.set(id, node(id === 'me' ? 'select' : 'div')).get(id) } };
   vm.createContext(page);
-  for (const f of ['filters.js', 'overlay.js', 'panel.js']) vm.runInContext(readFileSync(join(PUBLIC, f), 'utf8'), page); // the page's own scripts, as its script tags load them
+  // Δ 2026-12-06 (T-0099): condget.js joins the page's plain scripts (its GETs go through DeskCondGet), so the runner loads it too.
+  for (const f of ['filters.js', 'overlay.js', 'panel.js', 'condget.js']) vm.runInContext(readFileSync(join(PUBLIC, f), 'utf8'), page); // the page's own scripts, as its script tags load them
   vm.runInContext(SCRIPT, page);
   for (let i = 0; location.href === '/' && !byId.get('count')?.textContent; i++) {
     if (i === 100) throw new Error('the page neither showed a board nor left for /login');
@@ -298,6 +299,8 @@ test('every text size on the board page is driven by the one --fs-bump token', (
 test('the page loads the card styles and the cards module, and hands the board to it once the first board is in', async (t) => {
   assert.match(HTML, /<link rel="stylesheet" href="\/dual\.css">/); assert.match(HTML, /<link rel="stylesheet" href="\/flow\.css">/);
   assert.match(HTML, /<script type="module">[\s\S]*import \{ wireCards \} from '\/cards\.js'/);
+  // Δ 2026-12-06 (T-0099): the conditional GET loads as a plain script before the board's own script uses it.
+  assert.match(HTML, /<script src="\/condget\.js"><\/script>[\s\S]*<script>[\s\S]*DeskCondGet\.create/);
   assert.match(HTML, /<div id="cards"/);
   const store = openStore(':memory:', { ...CONFIG, dual: { focused: 0.85 } }); store.createTicket({ version: 'V', category: 'C', feature: 'Board', name: 'One', ownerWords: 'one' }, 'owner');
   const p = await runPage(t, createDeskServer(store));

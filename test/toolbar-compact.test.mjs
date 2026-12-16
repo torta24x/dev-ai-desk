@@ -78,7 +78,8 @@ test('FLW-T55 an open legend registers with DeskOverlay; its close() shuts it; c
 test('FLW-T55 css: Show past stays on one line, the closed legend hides items 5 and up, line 2 never wraps, the stage keeps 100vh, the pinned rules stay', () => {
   const css = read('public/flow.css');
   assert.match(cssRule(css, '.fpast'), /white-space:nowrap/);
-  const i = css.indexOf('.flegend:not(.open) > span:nth-child(n+5)'); assert.ok(i >= 0, 'nth-child rule'); assert.match(css.slice(i, css.indexOf('}', i)), /display:none/);
+  // Δ 2026-12-16 (T-0043 on r14): the picks are buttons, so the fold counts every child
+  const i = css.indexOf('.flegend:not(.open) > :nth-child(n+5)'); assert.ok(i >= 0, 'nth-child rule'); assert.match(css.slice(i, css.indexOf('}', i)), /display:none/);
   assert.match(cssRule(css, '.ftline2'), /flex-wrap:nowrap/);
   assert.match(cssRule(css, '.fstage'), /height:[^;]*100vh/); assert.doesNotMatch(cssRule(css, '.fstage'), /--stage-h/);
   assert.match(cssRule(css, '.ftoolbar'), /position:sticky/); assert.match(cssRule(css, '.ftoolbar'), /top:0/); assert.match(cssRule(css, '.ftoolbar'), /background/);
@@ -96,7 +97,7 @@ test('FLW-T59 [sev:high] summary chips never shrink (F1): .fwin children flex:no
     await p.cards.dual.focus('activity'); await settle();
     const order = (ln) => [...ln.children].map((c) => c.dataset?.section ?? c.getAttribute('data-section'));
     const lines = p.root.querySelectorAll('.ftline');
-    assert.deepEqual(order(lines[0]), ['show', 'find', 'colours', 'graph', 'time']); assert.deepEqual(order(lines[1]), ['summary']);
+    assert.deepEqual(order(lines[0]), ['show', 'find', 'colours', 'graph', 'time']); assert.deepEqual(order(lines[1]), ['repo', 'summary']); // Δ 2026-12-16 (T-0043 on r14): the Repo group (BU-T3) sits on line 2 before Summary
   } finally { p.done(); }
 });
 

@@ -29,7 +29,7 @@ export function keepChainOrder(graph, order) {
   return { graph: { ...graph, nodes: ids.flatMap((id) => byId.get(id).nodes) }, order: ids, memory };
 }
 
-export function createActivity({ document: doc, api, openPanel, isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250 }) {
+export function createActivity({ document: doc, api, openPanel, openTicket = () => {}, tickets = () => [], isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250 }) {
   const h = (tag, props = {}, ...kids) => {
     const n = doc.createElement(tag);
     const { className, text, data, attrs, on, ...rest } = props;
@@ -47,7 +47,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
 
   let chainOrder = null; // per card, never stored: a new card (reload) orders again
   const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '',
-    window: null, q: '', matchQ: '', matchIdx: 0, show: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
+    window: null, repo: null, pick: null, counted: null, q: '', matchQ: '', matchIdx: 0, show: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
   // ---- the card's parts, built once and refilled on each update ----
   const upd = h('span', { className: 'fupd' });
@@ -71,17 +71,32 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     overlay?.open(legend, { close: closeLegend });
   });
   // The legend says what the server's colour map says (config.flow.colours); blue is every other model.
-  const DEFAULT_LEGEND = CF.DEFAULT_LEGEND; // Δ 2026-12-12 (T-0119): four models
-  const drawLegend = () => legend.replaceChildren(...(S.flow.legend ?? DEFAULT_LEGEND).map((l) => h('span', {}, dot(l.colour),
-    l.models.length ? l.models.map((m) => String(m).charAt(0).toUpperCase() + String(m).slice(1)).join(', ') : 'Other models')),
-    h('span', {}, h('span', { className: 'mdot stagekey pend', attrs: { 'aria-hidden': 'true' } }), 'Pending step'), // Δ 2026-12-05 (T-0094)
-    h('span', {}, h('span', { className: 'mdot stagekey skip', attrs: { 'aria-hidden': 'true' } }), 'Skipped step'),
-    // Δ 2026-12-05 (T-0097): the final review's rework arrow, its clear arrow and the Done card
-    h('span', {}, h('span', { className: 'edgekey rework', attrs: { 'aria-hidden': 'true' } }), 'Rework: back to Opus'),
-    h('span', {}, h('span', { className: 'edgekey clear', attrs: { 'aria-hidden': 'true' } }), 'Final clear'),
-    h('span', {}, h('span', { className: 'mdot stagekey done', attrs: { 'aria-hidden': 'true' } }), 'Done'),
-    h('span', {}, h('span', { className: 'mdot miskey', attrs: { 'aria-hidden': 'true' } }), 'Wrong model for flow'), // Δ 2026-12-12 (T-0119): legend item
-    h('span', {}, h('span', { className: 'mdot blockedkey', attrs: { 'aria-hidden': 'true' } }), 'Blocked'));
+  // Δ 2026-12-07 (T-0043, owner: "When I am clicking on a legend ... it should only show those legend options"): the model and
+  // Blocked entries are buttons that pick what the graph and the agents list show; a second click clears, another switches.
+  // The count rides in data-count and aria-label (drawn by CSS), so each entry's text stays its bare label. The drawing keys
+  // (Pending step to Wrong model for flow) are spans and pick nothing. Δ 2026-12-16 (T-0043 on r14): the entries fill r14's
+  // Colours key (four models, More fold); the More button carries the pick in data-legend-picked, as the old Legend button did.
+  const KEY_MARK = { pending: 'mdot stagekey pend', skipped: 'mdot stagekey skip', rework: 'edgekey rework', clear: 'edgekey clear', done: 'mdot stagekey done', mismatch: 'mdot miskey' };
+  const mark = (cls) => h('span', { className: cls, attrs: { 'aria-hidden': 'true' } });
+  const isPicked = (e) => S.pick?.kind === e.kind && S.pick.value === e.value;
+  const pickEntry = (e) => h('button', { className: 'lentry' + (isPicked(e) ? ' on' : ''), attrs: { type: 'button', 'aria-pressed': String(isPicked(e)), 'aria-label': `${e.label}, ${e.count} agents` },
+    data: { legend: `${e.kind}:${e.value}`, count: e.count }, on: { click: () => pickLegend(e) } }, e.kind === 'model' ? dot(e.colour) : mark('mdot blockedkey'), e.label);
+  const drawLegend = () => {
+    legend.replaceChildren(...F.legendEntries(S.flow).map((e) => (e.kind === 'key' ? h('span', {}, mark(KEY_MARK[e.value]), e.label) : pickEntry(e))));
+    if (S.pick) legendMore.dataset.legendPicked = `${S.pick.kind}:${S.pick.value}`; else delete legendMore.dataset.legendPicked;
+  };
+  function pickLegend(e) {
+    S.pick = isPicked(e) ? null : { kind: e.kind, value: e.value, label: e.label };
+    redraw(); dropHiddenZoom(); drawLegend(); drawAgents();
+  }
+  // what the repo and legend picks keep, as narrowGraph's pick; the agents list goes through the same rule as the graph
+  const narrowArgs = () => ({ ...(S.repo != null ? { repo: S.repo } : {}), ...(S.pick ? { [S.pick.kind]: S.pick.value } : {}) });
+  const narrowed = () => S.repo != null || S.pick != null;
+  const narrowAgents = (list) => {
+    if (!narrowed()) return list;
+    const keep = new Set(F.narrowGraph({ nodes: list.map((a) => ({ ...a, agentId: a.id })), edges: [] }, narrowArgs()).nodes.map((n) => n.id));
+    return list.filter((a) => keep.has(a.id));
+  };
   const svg = doc.createElementNS(F.SVG, 'svg'); svg.setAttribute('class', 'fgraph'); svg.setAttribute('role', 'group'); svg.setAttribute('tabindex', '0');
   const zoomBy = (f) => { const r = size(); setView(F.zoomAt(view(), f, r.w / 2, r.h / 2)); };
   const zoom = h('div', { className: 'fzoom' },
@@ -92,6 +107,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const stage = h('div', { className: 'fstage' }, svg, zoom, empty);
 
   const machineChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents on which machine' } });
+  const repoChipsEl = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents of which repo' } });
   const agentRows = h('div', { className: 'frows' });
   const agentCount = h('span', { className: 'fcount' });
   const agentsBox = h('section', { className: 'fpanel fagents' },
@@ -104,8 +120,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const taskCount = h('span', { className: 'fcount' });
   const tasksBox = h('section', { className: 'fpanel ftasks' },
     h('div', { className: 'fphead' }, h('h2', {}, 'Done tasks ', taskCount)),
-    h('div', { className: 'ffilter' }, h('span', { className: 'flabel', text: 'Ticket' }), ticketChips),
-    h('div', { className: 'ffilter' }, h('span', { className: 'flabel', text: 'Model' }), modelChips),
+    h('div', { className: 'ffilter', data: { filterGroup: 'ticket' }, attrs: { title: 'Ticket: only the done tasks of one ticket', 'aria-label': 'Ticket: only the done tasks of one ticket' } }, h('span', { className: 'flabel', text: 'Ticket' }), ticketChips),
+    h('div', { className: 'ffilter', data: { filterGroup: 'model' }, attrs: { title: 'Model: only the done tasks of one model', 'aria-label': 'Model: only the done tasks of one model' } }, h('span', { className: 'flabel', text: 'Model' }), modelChips),
     h('div', { className: 'frow fhdr', attrs: { 'aria-hidden': 'true' } }, h('span'), h('span', { text: 'Task and result' }), h('span', { text: 'Model' }), h('span', { text: 'Finished' }), h('span', { text: 'Took' })),
     taskRows);
   const usageBody = h('div', { className: 'fcli fusage' });
@@ -123,6 +139,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
         if (ev.key === 'Enter') { ev.preventDefault?.(); stepMatch(1); }
         else if (ev.key === 'Escape') { ev.stopPropagation?.(); clearTimeout(typing); searchBox.value = ''; if (S.q) { S.q = ''; refresh(); } }
       } } });
+  searchBox.value = '';
   const winStrip = h('div', { className: 'fwin', attrs: { 'aria-label': 'What happened in this window' } });
   // "Show past as active" (owner 12-04): off, anything not running now is grey; on, the old colours come back
   const pastToggle = h('input', { attrs: { type: 'checkbox' }, data: { pastActive: '' }, on: { change: () => rootEl.classList.toggle('pastlive', Boolean(pastToggle.checked)) } });
@@ -132,14 +149,21 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   // Δ 2026-12-04 (Dev Desk round 4): one options bar, sticky, in labelled sections. Line 1: Show, Find, Colours, then the
   // Window section (time window and update clock) pushed to the right end; round 3 (d57a3b0) moved the summary out of the
   // first row, which left the window picker as the first item of a space-between row, on the left. Line 2: Summary, Graph (where you are).
+  // T-0043 item 5 (owner: "There is this section saying 18 16 need you. What exactly is that? And it is not clickable"): what a
+  // counter counted, listed in place under the summary row: agents open their panel, tickets theirs, a chain zooms in
+  const countedEl = h('div', { className: 'fcounted', attrs: { id: 'fcounted', role: 'group', 'aria-label': 'What the counter counted' } }); countedEl.hidden = true;
   const sec = (key, label, ...kids) => h('div', { className: `ftsec fts-${key}`, data: { section: key } }, h('span', { className: 'ftlabel', text: label }), ...kids);
-  const toolbar = h('div', { className: 'ftoolbar' },
+  // T-0043 (Q2, no help sentences): each filter group says what it filters in its title and aria-label only, never as page text
+  const asGroup = (el, key, hint) => { el.dataset.filterGroup = key; el.setAttribute('title', hint); el.setAttribute('aria-label', hint); return el; };
+  const repoSec = asGroup(sec('repo', 'Repo', repoChipsEl), 'repo', 'Repo: only the chains, agents and done tasks of one repo');
+  // Δ 2026-12-16 (T-0043 on r14): r14's one-line bar (T-0122) stays; T-0043 adds the hints, the Repo group and the counters on line 2
+  const toolbar = h('div', { className: 'ftoolbar', attrs: { id: 'factbar' }, data: { optionsBar: '' } },
     h('div', { className: 'ftline' },
-      sec('show', 'Show', showChips, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))),
-      sec('find', 'Find', searchBox, searchN),
+      asGroup(sec('show', 'Show', showChips, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))), 'show', 'Show: the agents running now, or every agent in the time window'),
+      asGroup(sec('find', 'Find', searchBox, searchN), 'find', 'Find: search the graph by name, task, ask, branch, ticket, model or machine'),
       sec('colours', 'Colours', legend, legendMore, shapekey),
       sec('graph', 'Graph', crumbs), sec('time', 'Window', windowSel, upd)),
-    h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip)));
+    h('div', { className: 'ftline ftline2' }, repoSec, sec('summary', 'Summary', winStrip, countedEl)));
   const rootEl = h('div', { className: 'act' }, toolbar, err, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----
@@ -170,7 +194,23 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     S.focus = id; setView(F.focusOn(n, size(), Math.min(F.ZOOM.max, Math.max(1.4, view().k * 1.6))));
     redraw(); drawCrumbs();
   }
+  // a pick that hides the chain the view is zoomed into drops that zoom
+  function dropHiddenZoom() {
+    if (!S.crumbs.some((c) => !nodeById(c.id)) && (!S.focus || nodeById(S.focus))) return;
+    S.crumbs = []; S.focus = null; S.touched = false; fit(); redraw(); drawCrumbs();
+  }
   function backOut() { if (S.crumbs.length) backTo(S.crumbs.length - 1); else { S.focus = null; S.touched = false; fit(); redraw(); } }
+
+  // T-0043 item 4 (owner: "Even clicking on agents should show the details"): an agent box opens its panel; the next box
+  // (end of a chain) opens its ticket's panel, or on a chain with no ticket the panel of the agent that hands off to it
+  const isAgentBox = (n) => n?.kind === 'lead' || n?.kind === 'helper';
+  const opens = (n) => isAgentBox(n) || n?.kind === 'next';
+  function openNode(n) {
+    if (isAgentBox(n)) return openAgent(n.agentId ?? n.id);
+    if (n.ticket) return openTicket(n.ticket);
+    const from = S.flow.edges.filter((e) => e.to === n.id).map((e) => S.flow.nodes.find((x) => x.id === e.from)).find(isAgentBox);
+    if (from) openAgent(from.agentId ?? from.id);
+  }
 
   // ---- graph events: click focuses (and opens an agent), double click zooms in, right click backs out, Ctrl/Cmd + wheel or pinch zooms, drag moves ----
   // owner 12-04: "scroll was supposed to scroll the page": a plain wheel is left to the page. A trackpad pinch arrives as a wheel with ctrlKey.
@@ -183,13 +223,18 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     S.focus = id; redraw();
     const n = nodeById(id); clearTimeout(clickTimer);
     if ((ev.detail ?? 1) > 1) return; // the second click of a double click zooms; it never opens a panel
-    if (!(n && (n.kind === 'lead' || n.kind === 'helper'))) return;
+    if (!opens(n)) return;
     // Δ 2026-12-06 (T-0105): a click on the PROMPT pill opens the panel at once, at its prompt; elsewhere on the card as before
-    if (ev.target?.closest?.('[data-prompt]')) { openAgent(n.agentId ?? n.id, null, { toPrompt: true }); return; }
-    clickTimer = setTimeout(() => openAgent(n.agentId ?? n.id), CLICK_MS);
+    if (isAgentBox(n) && ev.target?.closest?.('[data-prompt]')) { openAgent(n.agentId ?? n.id, null, { toPrompt: true }); return; }
+    clickTimer = setTimeout(() => openNode(n), CLICK_MS);
   });
   svg.addEventListener('dblclick', (ev) => { clearTimeout(clickTimer); const id = nodeOf(ev.target); if (id) zoomInto(id); else zoomBy(1.5); });
-  svg.addEventListener('contextmenu', (ev) => { ev.preventDefault(); clearTimeout(clickTimer); backOut(); });
+  // Δ 2026-12-07 (T-0043 Q4, owner: "right click on the graph area, it should reset every view"): a mouse right click on the
+  // empty graph resets every view; on a box it steps back one level. A touch long press also sends contextmenu: it only
+  // steps back, it never resets (review rightclick-reset-on-touch-longpress).
+  let pointerKind = 'mouse';
+  svg.addEventListener('pointerdown', (ev) => { pointerKind = ev.pointerType || 'mouse'; }, true);
+  svg.addEventListener('contextmenu', (ev) => { ev.preventDefault(); clearTimeout(clickTimer); if (nodeOf(ev.target) || pointerKind === 'touch') backOut(); else resetAll(); });
   // owner 12-04: the wheel inside the graph scrolls the graph (Shift: sideways); Ctrl/Cmd + wheel and a pinch (ctrlKey) zoom; outside, the page scrolls
   let wheelEnd = null;
   svg.addEventListener('wheel', (ev) => {
@@ -201,7 +246,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   }, { passive: false });
   svg.addEventListener('keydown', (ev) => {
     const id = nodeOf(ev.target);
-    if (ev.key === 'Enter' && id) { const n = nodeById(id); S.focus = id; redraw(); if (n?.kind === 'lead' || n?.kind === 'helper') openAgent(n.agentId ?? n.id); }
+    if ((ev.key === 'Enter' || ev.key === ' ') && id) { ev.preventDefault?.(); const n = nodeById(id); S.focus = id; redraw(); if (opens(n)) openNode(n); }
     else if (ev.key === '+' || ev.key === '=') zoomBy(1.25); else if (ev.key === '-') zoomBy(0.8); else if (ev.key === 'Backspace') { ev.preventDefault(); backOut(); }
   });
   svg.addEventListener('pointerdown', (ev) => { if (ev.button !== 0 || nodeOf(ev.target)) return; drag = { x: ev.clientX, y: ev.clientY, v: view() }; dragged = false; svg.setPointerCapture?.(ev.pointerId); });
@@ -228,20 +273,54 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     windowSel.replaceChildren(...ws.map((w) => h('option', { value: w.key, text: w.label })));
     windowSel.value = S.window ?? S.flow.window ?? '';
     const s = S.flow.windowSummary;
-    if (!s) { winStrip.replaceChildren(); return; }
+    if (!s) { const had = doc.activeElement?.dataset?.counter; winStrip.replaceChildren(...counters()); refocus(had); drawCounted(); return; }
     // the one summary row: what the window holds, then the newest chain when the window is quiet, then the failures
     const nw = S.flow.newest?.outside ? [{ k: 'newest chain', v: F.ago(S.flow.newest.last, now()) }] : [];
+    const had = doc.activeElement?.dataset?.counter;
     winStrip.replaceChildren(
-      ...[...F.windowPoints(s, S.flow.summary), ...nw].map((p) => h('span', { className: 'fpt' + (p.warn ? ' warn' : '') },
+      ...[...F.windowPoints(s, S.flow.summary).filter((p) => !COUNTED_POINT.has(p.k)), ...nw].map((p) => h('span', { className: 'fpt' + (p.warn ? ' warn' : '') },
         p.colour ? dot(p.colour) : '', h('span', { className: 'k', text: p.k }), h('b', { text: p.v }))),
+      ...counters(),
       ...(s.failures.length ? [h('span', { className: 'fwk', text: 'Failures' }), ...s.failures.map((f) => h('button', { className: 'ffail', attrs: { type: 'button', title: f.blocked ?? '' },
         data: { failure: f.id }, on: { click: () => openAgent(f.id) } }, h('b', { text: f.name ?? f.id }), h('span', { text: `: ${f.blocked ?? 'blocked'}` }), h('span', { className: 'fsub', text: ' ' + F.ago(f.last, now()) })))] : []));
+    refocus(had); drawCounted();
+  }
+  // the window points the counters replace (same words, now buttons): agents running and need you
+  const COUNTED_POINT = new Set(['agents running', 'need you']);
+  const COUNTER_WORDS = { active: 'agents running', chains: 'chains', blocked: 'blocked', needYou: 'need you' };
+  const counters = () => F.summaryPoints(S.flow.summary).map((c) => h('button', { className: 'fpt fcounter' + (c.kind === 'needYou' && c.count ? ' warn' : '') + (S.counted === c.kind ? ' on' : ''),
+    attrs: { type: 'button', title: c.hint, 'aria-label': `${c.text}: ${c.hint}`, 'aria-expanded': String(S.counted === c.kind), 'aria-controls': 'fcounted' },
+    data: { counter: c.kind }, on: { click: () => showCounted(c.kind) } },
+  h('span', { className: 'k', text: COUNTER_WORDS[c.kind] ?? `${F.modelLabel(c.kind.slice(6))} running` }), h('b', { text: String(c.count) })));
+  const refocus = (kind) => { if (kind) [...winStrip.querySelectorAll('[data-counter]')].find((b) => b.dataset.counter === kind)?.focus?.(); };
+  function showCounted(kind) { S.counted = S.counted === kind ? null : kind; drawWindow(); }
+  function drawCounted() {
+    const kind = S.counted;
+    if (!kind) { countedEl.hidden = true; countedEl.replaceChildren(); return; }
+    // names from every agent the page knows: the whole graph and the (maybe repo-picked) list, so an id outside a pick still reads
+    const known = [...S.flow.nodes.filter((n) => n.kind === 'lead' || n.kind === 'helper').map((n) => ({ ...n, id: n.agentId ?? n.id, name: n.label })), ...S.agents];
+    const all = [...S.flow.nodes, ...known];
+    const rows = F.countedRows(kind, S.flow.summary, kind === 'chains' ? all : known, kind === 'needYou' ? tickets() ?? [] : []);
+    const row = (key, value, click, ...kids) => h('button', { className: 'frow fcrow', attrs: { type: 'button' }, data: { [key]: value }, on: { click } }, ...kids);
+    countedEl.hidden = false;
+    countedEl.replaceChildren(...(rows.length ? rows.map((r) => (kind === 'needYou'
+      ? row('countedTicket', r.key, () => openTicket(r.key), h('b', { text: r.key }), h('span', { className: 'fname', text: r.name }), h('span', { className: 'fsub', text: r.why }))
+      : kind === 'chains' ? row('countedChain', r.id, () => goChain(r.id), h('span', { className: 'fname', text: r.label }))
+        : row('countedAgent', r.id, () => openAgent(r.id), dot(r.colour, r.state === 'active' ? 'live' : ''), h('span', { className: 'fname', text: r.name }), badge(r.model, r.colour))))
+      : [h('div', { className: 'fnone', text: 'Nothing counted.' })]));
+  }
+  // a chain the repo or legend pick hides is shown again first, so the zoom always lands
+  function goChain(id) {
+    S.counted = null; drawWindow();
+    if (!nodeById(id)) { const refetch = S.repo != null; S.repo = null; S.pick = null; redraw(); drawRepos(); drawLegend(); drawAgents(); drawTasks(); if (refetch) refresh(); }
+    if (S.crumbs.length) { S.crumbs = []; S.focus = null; }
+    zoomInto(id);
   }
 
   // ---- drawing ----
   function redraw() {
     const kept = keepChainOrder(S.flow, chainOrder); chainOrder = kept.memory;
-    S.layout = F.layoutFlow(S.show === 'active' ? F.activeOnly(kept.graph) : kept.graph);
+    S.layout = F.layoutFlow(F.narrowGraph(S.show === 'active' ? F.activeOnly(kept.graph) : kept.graph, narrowArgs())); // T-0043: repo and legend picks
     F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: matches() ? new Set(matches()) : null });
     empty.hidden = S.layout.nodes.length > 0;
     empty.textContent = S.show === 'active' ? 'No agent is running now.' : 'No agent ran in this window.';
@@ -253,8 +332,11 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     const total = S.flow.summary?.counts; // every agent on record; the list itself is the newest few hundred
     const label = { active: 'Active now', all: 'All' };
     showChips.replaceChildren(...F.agentChips(S.agents).filter((c) => label[c.value]).map((c) => chip(label[c.value], total?.[c.value] ?? c.count, S.show === c.value, 'show', c.value, () => { S.show = c.value; redraw(); drawAgents(); })));
-    machineChips.replaceChildren(...(F.machineChips(S.agents).length > 2 ? F.machineChips(S.agents).map((c) => chip(c.label, c.count, S.agentMachine === c.value, 'agentMachine', c.value ?? 'all', () => { S.agentMachine = c.value; drawAgents(); })) : []));
-    const list = F.filterAgents(S.agents, S.show === 'active' ? 'active' : 'all', S.agentMachine).slice(0, 300);
+    // T-0043: under a repo or legend pick each machine chip counts what the list can show; a machine with none left keeps its chip at 0
+    const pool = narrowAgents(S.agents); const base = F.machineChips(S.agents); const inPool = F.machineChips(pool);
+    const mchips = narrowed() ? base.map((c) => ({ ...c, count: inPool.find((x) => x.value === c.value)?.count ?? 0 })) : base;
+    machineChips.replaceChildren(...(base.length > 2 ? mchips.map((c) => chip(c.label, c.count, S.agentMachine === c.value, 'agentMachine', c.value ?? 'all', () => { S.agentMachine = c.value; drawAgents(); })) : []));
+    const list = F.filterAgents(pool, S.show === 'active' ? 'active' : 'all', S.agentMachine).slice(0, 300);
     agentCount.textContent = String(list.length);
     // sections by state (owner 12-04): Active first, then Done; Done only under "All"
     const groups = [['active', 'Active', list.filter((a) => a.state === 'active')], ['done', 'Done', list.filter((a) => a.state !== 'active')]].filter(([, , rows]) => rows.length);
@@ -268,6 +350,20 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     agentRows.replaceChildren(...(groups.length ? groups.map(([key, title, rows]) => h('div', { className: 'fsecrows', data: { agentSection: key } },
       h('div', { className: 'fsechead', text: `${title} ${rows.length}` }), ...rows.map(row)))
       : [h('div', { className: 'fnone', text: S.show === 'active' ? 'No agent is running now.' : 'No agents here.' })]));
+  }
+  // T-0043 item 1 (owner: "I am not able to see other repos"): one Repo filter for the whole card. A pick narrows the graph
+  // here and asks the server for that repo's agents and done tasks (filtered before its row caps); the done-task filters go
+  // back to All, another repo has other tickets.
+  const repoKey = (v) => (v == null ? 'all' : v === '' ? 'none' : v);
+  function drawRepos() {
+    const chips = F.repoChips(S.flow.repos ?? [], S.repo, S.flow.summary?.counts?.all ?? 0);
+    repoChipsEl.replaceChildren(...chips.map((c) => chip(c.label, c.count, c.on, 'repoChip', repoKey(c.value), () => pickRepo(c.value))));
+  }
+  function pickRepo(value) {
+    if (value === S.repo) return;
+    S.repo = value; S.taskTicket = null; S.taskModel = null;
+    redraw(); dropHiddenZoom(); drawRepos(); drawLegend(); drawAgents(); drawTasks();
+    refresh();
   }
   function drawTasks() {
     const c = F.taskChips(S.tasks);
@@ -289,7 +385,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     const sources = Object.entries(u.bySource).sort((a, b) => b[1] - a[1]).slice(0, 6); const smax = Math.max(1, ...sources.map(([, n]) => n));
     const barRow = (label, n, of, colour, sub) => h('div', { className: 'ubar' }, h('span', { className: 'ulabel' }, colour ? dot(colour) : '', h('span', { text: label })),
       h('span', { className: 'utrack' }, h('i', { className: colour ? F.colourClass(colour) : '', style: `width:${Math.max(2, (n / of) * 100)}%` })), h('span', { className: 'unum', text: F.fmtTokens(n) }), sub ? h('span', { className: 'usub', text: sub }) : '');
-    const colourOf = (m) => S.agents.find((a) => a.model === m)?.colour ?? 'blue';
+    // review usage-colour-from-filtered-agents: a model's colour from every agent the graph knows, not the repo-picked list
+    const colourOf = (m) => [...S.flow.nodes, ...S.agents].find((a) => a.model === m)?.colour ?? 'blue';
     usageBody.replaceChildren(
       kv('Plan', u.plan?.type ? `${u.plan.type}${u.plan.tier ? ` (${u.plan.tier})` : ''}` : 'not readable on this machine'),
       kv('Plan limits and reset', u.limits ? '' : u.limitsNote ?? 'not readable on this machine'),
@@ -302,8 +399,19 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       ...sources.map(([s, n]) => barRow(s, n, smax, null)));
   }
   function drawAll() {
-    redraw(); drawLegend(); drawWindow(); drawSearch(); drawAgents(); drawTasks(); drawCli();
+    redraw(); drawRepos(); drawLegend(); drawWindow(); drawSearch(); drawAgents(); drawTasks(); drawCli();
     upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), `Updated ${S.at ? new Date(S.at).toLocaleTimeString() : 'not yet'}, every ${Math.round(refreshMs / 1000)} s`);
+  }
+
+  // Q7: every view back to a fresh mount: legend pick, repo, machine, Show (Active now, the server's default window), Find, the
+  // done-task filters, zoom and pan, crumbs, selection and the counter list. The colour key and "Show past as active" stay.
+  function resetAll() {
+    const refetch = S.repo != null || S.window != null || Boolean(S.q);
+    clearTimeout(typing); searchBox.value = '';
+    Object.assign(S, { pick: null, repo: null, agentMachine: null, show: 'active', window: null, q: '', matchQ: '', matchIdx: 0, taskTicket: null, taskModel: null,
+      focus: null, crumbs: [], touched: false, counted: null });
+    drawAll(); drawCrumbs();
+    if (refetch) refresh();
   }
 
   // ---- the side panel for one agent or done task ----
@@ -362,13 +470,17 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   async function refresh() {
     if (inflight) { again = true; return inflight; }
     inflight = (async () => {
+      const want = S.repo;
       try {
         const qs = new URLSearchParams(); if (S.window) qs.set('window', S.window); if (S.q) qs.set('q', S.q);
         const usageP = api('/api/flow/usage');
         const flow = await api(`/api/flow${qs.size ? '?' + qs : ''}`);
-        const w = flow.window ? `window=${encodeURIComponent(flow.window)}` : '';
-        const [agents, tasks, usage] = await Promise.all([api(`/api/flow/agents?state=all${w ? '&' + w : ''}`), api(`/api/flow/tasks${w ? '?' + w : ''}`), usageP]);
-        Object.assign(S, { flow, agents, tasks, usage, at: now(), error: '' }); S.window ??= flow.window ?? null; err.textContent = '';
+        // T-0043: a repo pick asks the server for that repo's agents and done tasks (filtered before its row caps)
+        const lq = new URLSearchParams(); if (flow.window) lq.set('window', flow.window); if (want != null) lq.set('repo', want);
+        const tq = lq.size ? '?' + lq : '';
+        const [agents, tasks, usage] = await Promise.all([api(`/api/flow/agents?state=all${lq.size ? '&' + lq : ''}`), api(`/api/flow/tasks${tq}`), usageP]);
+        // review refresh-inflight-stale-repo: lists asked for another repo pick never land; the pick now is asked again
+        if (want !== S.repo) { again = true; Object.assign(S, { flow, usage }); } else Object.assign(S, { flow, agents, tasks, usage, at: now(), error: '' }); S.window ??= flow.window ?? null; err.textContent = '';
         if (S.q !== S.matchQ) { S.matchQ = S.q; S.matchIdx = 0; S.focus = S.q && flow.matches?.length ? flow.matches[0] : null; }
         else if (S.matchIdx >= (flow.matches?.length ?? 0)) S.matchIdx = 0;
       } catch (e) { err.textContent = `Activity not updated: ${e.message}`; } // the last view stays on screen
@@ -383,19 +495,24 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   let lastW = 0;
   const resized = globalThis.ResizeObserver ? new globalThis.ResizeObserver(() => { const w = size().w; if (Math.abs(w - lastW) > 4) { lastW = w; if (!S.touched) fit(); } }) : null;
   resized?.observe(stage);
+  // Δ 2026-12-16 (T-0043 on r14): the stage height takes the options bar's own height (flow.css .fstage reads --fbar-h), so a bar
+  // that wraps or is hidden by the header Filters button never pushes the zoom buttons below the window or leaves a gap
+  const barH = () => stage.style.setProperty('--fbar-h', `${Math.round(toolbar.getBoundingClientRect().height)}px`);
+  const barSized = globalThis.ResizeObserver ? new globalThis.ResizeObserver(barH) : null;
+  barSized?.observe(toolbar);
   const cancel = schedule(() => { if (mounted && isFocused() && doc.visibilityState !== 'hidden') refresh(); }, refreshMs);
   drawCrumbs();
 
   return {
     render(el) {
       if (rootEl.parentNode !== el) el.replaceChildren(rootEl);
-      mounted = el; drawAll(); return refresh();
+      mounted = el; drawAll(); barH(); return refresh();
     },
     async mini(el) {
-      try { if (!S.at || now() - S.at > 5000) S.live = await api('/api/flow/agents?state=active'); else S.live = S.agents.filter((a) => a.state === 'active'); } catch { /* keep the last dots */ }
+      try { if (S.repo != null || !S.at || now() - S.at > 5000) S.live = await api('/api/flow/agents?state=active'); else S.live = S.agents.filter((a) => a.state === 'active'); } catch { /* keep the last dots */ }
       drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }, fallback: 'm-other' }));
     },
     refresh,
-    destroy() { cancel(); clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); },
+    destroy() { cancel(); clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); barSized?.disconnect(); },
   };
 }

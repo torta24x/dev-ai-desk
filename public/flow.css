@@ -27,16 +27,28 @@
 .flegend{display:flex;flex-wrap:nowrap;gap:12px;font-size:calc(12px + var(--fs-bump));color:var(--muted)}
 .flegend > span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 /* Δ 2026-12-13 (T-0122): the colour key shows four items; More opens the whole key over the graph */
-.flegend:not(.open) > span:nth-child(n+5){display:none}
+/* Δ 2026-12-16 (T-0043 on r14): the picks are buttons, so the fold counts every child, not only spans */
+.flegend:not(.open) > :nth-child(n+5){display:none}
 .flegend.open{position:absolute;z-index:7;top:100%;left:0;flex-wrap:wrap;max-width:min(640px,80vw);padding:6px 12px 10px;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
 .fkeymore{font:calc(11px + var(--fs-bump)) var(--f);color:var(--muted);background:none;border:1px solid var(--line);border-radius:6px;padding:1px 8px;cursor:pointer}
+/* T-0043: the model and Blocked entries pick what the graph and the agents list show; the count rides in data-count */
+.flegend > button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:0 6px;border:1px solid transparent;border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer}
+.flegend > button:hover{border-color:var(--line)}
+.flegend > button[aria-pressed="true"]{border-color:var(--line);background:var(--surface);color:var(--ink);font-weight:600}
+.flegend [data-count]::after{content:attr(data-count);margin-left:2px;font-variant-numeric:tabular-nums;opacity:.75}
+/* Δ 2026-12-16 (T-0043 on r14): folded, the picks are as narrow as r14's key spans, so line 1 keeps one row; More shows the counts */
+.flegend:not(.open) [data-count]::after{display:none}
+.flegend:not(.open) > button{padding:0;border-width:0}
+.flegend:not(.open) > button[aria-pressed="true"]{font-weight:inherit;text-decoration:underline;text-underline-offset:3px}
 .mdot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--mc,var(--m-other))}
 .mdot.live{box-shadow:0 0 0 3px color-mix(in srgb,var(--mc) 25%,transparent);animation:fbreath 2.4s ease-in-out infinite}
 .mdot.blockedkey{background:none;border:2px dashed var(--warn)}
 
 /* the graph stage */
 /* owner 12-04: the stage fills the window below the options bar and the summary row; a taller graph scrolls inside it */
-.fstage{position:relative;height:max(420px,calc(100vh - 170px));border:1px solid var(--line);border-radius:12px;overflow:hidden;
+/* Δ 2026-12-16 (T-0043 on r14): 170px was the header + a 75px bar; the bar height is now measured (activity.js sets --fbar-h),
+   so a bar that wraps (Repo group, counters) never pushes the zoom buttons below the window */
+.fstage{position:relative;height:max(420px,calc(100vh - 95px - var(--fbar-h,75px)));border:1px solid var(--line);border-radius:12px;overflow:hidden;
   background-color:var(--stage);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
 .fgraph{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
 .fgraph.panning{cursor:grabbing}
@@ -149,11 +161,17 @@
 .fwin .fwk{font:600 calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);text-transform:uppercase;margin-left:6px}
 .fwin .fpt.warn{color:var(--warn);font-weight:600}
 .ffail{border:1px solid var(--warn);border-radius:6px;background:var(--bg);color:var(--ink);padding:2px 8px;font-size:calc(12px + var(--fs-bump));cursor:pointer;max-width:42ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fcounter{font-family:inherit;color:inherit;cursor:pointer} .fcounter:hover,.fcounter.on{border-color:var(--ink)} .fcounter.on{font-weight:600}
+.fcounted{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);max-height:240px;overflow:auto}
+.fcounted[hidden]{display:none}
+.fcounted .fcrow{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:4px 6px;border:0;border-radius:6px;background:none;color:var(--ink);font:inherit;cursor:pointer} .fcounted .fcrow:hover{background:var(--surface)}
 /* the node's fade-in animation holds opacity on the g, so dim its parts */
 .fnode.dim > *{opacity:.22} .fnode.match .fbox{stroke:var(--star);stroke-width:3}
 
 /* owner 12-04: the options bar stays at the top of the card while it scrolls */
 .ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-direction:column;gap:6px;margin:-14px -16px 0;padding:6px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.ftoolbar[hidden]{display:none} /* T-0043: the header Filters button hides the bar with the hidden attribute; display:flex above beats the browser rule */
+@media (max-width:700px){.ftoolbar{position:static}} /* T-0043 (W5 sweep): on a phone the bar scrolls with the page; sticky it covered the graph and rows */
 /* Δ 2026-12-04 (Dev Desk round 4): the bar is lines of labelled sections. Line 1 never wraps, and its last section, the
    time window and clock, is pushed to the right end; a long search box shrinks instead. Line 2 (summary, graph crumbs) may wrap. */
 .ftline{display:flex;flex-wrap:wrap;row-gap:6px;align-items:center;column-gap:10px;min-width:0} /* Δ 2026-12-13 (T-0122 r1): column gap 20 to 12 so Graph fits on line 1 */
