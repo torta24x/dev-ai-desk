@@ -115,5 +115,25 @@
     "procN": 25,
     "staleMs": 90000,
     "name": null
+  },
+  "access": {
+    "enabled": false,
+    "teamDomain": null,
+    "aud": null,
+    "emails": {}
+  },
+  "prompt": {
+    "enabled": false,
+    "publicOn": false,
+    "maxChars": 8000,
+    "maxReplyChars": 20000,
+    "perMinute": 6,
+    "deliverMs": 5000,
+    "queueMinutes": 60,
+    "pollMs": 10000,
+    "targets": {
+      "manager": "master"
+    },
+    "inputLine": "^\\s*[\\u2502|]?\\s*>\\s?(.*?)\\s*[\\u2502|]?\\s*$"
   }
 }

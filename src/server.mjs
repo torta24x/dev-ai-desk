@@ -8,6 +8,8 @@ import { DeskError, STATUSES, MOVES, openStore, isPerson, withTransitions } from
 import { openAccounts } from './accounts.mjs';
 import { accountsRoute } from './accounts-api.mjs';
 import { openRestarter, realExec } from './sessions.mjs';
+import { openAccess, httpsJson } from './access.mjs'; // Δ 2026-12-13 (T-0128): Cloudflare Access gate
+import { openPrompts } from './prompts.mjs'; // Δ 2026-12-13 (T-0128): prompts from the page
 import { scanActivity } from './activity.mjs';
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute } from './flowapi.mjs';
@@ -35,6 +37,8 @@ Object.assign(ASSETS, { '/tabs.js': 'text/javascript', '/ci.js': 'text/javascrip
 Object.assign(HTTP_FOR, { local_only: 403 });
 // The CI tab is opt in per board: only `"ci": { "enabled": true }` in its own config turns it on (plan D1b).
 export const ciEnabled = (config) => config?.ci?.enabled === true;
+Object.assign(ASSETS, { '/prompt.js': 'text/javascript', '/prompt.css': 'text/css' }); // Δ 2026-12-13 (T-0128): the Prompts tab
+Object.assign(HTTP_FOR, { prompt_off: 404, bad_origin: 403, bad_text: 400, bad_target: 400, too_long: 413, rate_limited: 429, bad_passcode: 401 }); // Δ 2026-12-13 (T-0128)
 Object.assign(ASSETS, { '/chainflow.js': 'text/javascript', '/flowswitch.js': 'text/javascript', '/chainflow.css': 'text/css', '/flowswitch.css': 'text/css' }); // Δ 2026-12-12 (T-0119): new page files
 Object.assign(ASSETS, { '/flowshapes.js': 'text/javascript', '/flowshapes.css': 'text/css', '/LUCIDE-LICENSE.txt': 'text/plain' }); // Δ 2026-12-13 (T-0121): step shape catalog
 Object.assign(ASSETS, { '/favicon.svg': 'image/svg+xml', '/favicon.ico': 'image/x-icon', '/apple-touch-icon.png': 'image/png' }); // Δ 2026-12-15 (T-0136): tab icon
@@ -45,7 +49,7 @@ Object.assign(ASSETS, { '/grid.css': 'text/css' }); // Δ 2026-12-16 (T-0140): t
 Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript', '/panes.js': 'text/javascript', '/tables.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
-export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null, system = null } = {}) {
+export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null, system = null, access = null, prompts = null } = {}) {
   // Δ 2026-12-12 (owner: public URL, grill Q6 "7 days"): one length for the session and its cookie, from config.
   const hours = Number(sessionHours) > 0 ? Number(sessionHours) : 12;
   // A session lives while its person may still sign in and their passcode is the one it started under.
@@ -82,6 +86,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     if (etag && unchanged(res.req, etag)) { res.writeHead(304, { etag, 'cache-control': 'no-store', vary: 'accept-encoding' }); return res.end(); }
     return writeAnswer(res.req, res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(etag ? { etag } : {}) }, JSON.stringify(body));
   };
+  // Δ 2026-12-13 (T-0128): one console line per refusal reason per minute, as a code only.
+  const said = new Map();
+  const sayOnce = (reason) => { const t = Date.now(); if (t - (said.get(reason) ?? 0) >= 60000) { said.set(reason, t); console.warn(`access refused: ${reason}`); } };
   const readBody = async (req) => {
     let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 2_000_000) throw new DeskError('too_big', 'request too large'); }
     if (!raw) return {};
@@ -96,6 +103,15 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         // The tunnel connects from this machine; only then is its report of the visitor's address believed.
         const near = req.socket.remoteAddress ?? ''; const loop = near === '127.0.0.1' || near === '::1' || near === '::ffff:127.0.0.1';
         const ip = (loop && req.headers['cf-connecting-ip']) || near;
+        // Δ 2026-12-13 (T-0128): Access first, before any route: the header is believed only from the tunnel on this machine.
+        let jwtUser = null;
+        if (access) {
+          const deny = (reason) => { sayOnce(reason); return send(res, 403, { error: 'access_required' }); };
+          if (!loop) return deny('not_loopback');
+          const v = await access.verify(req.headers['cf-access-jwt-assertion']);
+          if (!v.ok) return deny(v.reason);
+          jwtUser = v.user;
+        }
         if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', 'desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); return send(res, 200, { ok: true }); }
         if (path === '/login' && req.method === 'GET') return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, named(await readFile(join(publicDir, 'login.html'), 'utf8')));
         if (path === '/login' && req.method === 'POST') {
@@ -104,13 +120,14 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
           if (sessions.locked(ip)) return send(res, 429, { error: 'locked', message: 'too many wrong tries; wait 15 minutes' });
           sessions.failed(ip); // a right passcode clears it below
           const right = Boolean(passcodes) && passcodes.check(String(b.user ?? ''), b.passcode); // same work for any name
-          if (!right || !isPerson(store.config, b.user))
+          if (!right || !isPerson(store.config, b.user) || (access && b.user !== jwtUser))
             return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' });
           const token = sessions.start(b.user, ip);
           res.setHeader('set-cookie', `desk_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.round(hours * 3600)}${secureCookie ? '; Secure' : ''}`);
           return send(res, 200, { user: b.user });
         }
         who = sessions.user(req.headers.cookie) ?? '';
+        if (access && who && who !== jwtUser) who = ''; // a session of another person than the Access identity is signed out
         if (!who) { if (path.startsWith('/api/')) return send(res, 401, { error: 'not_signed_in', message: 'sign in first' }); res.writeHead(302, { location: '/login' }); return res.end(); }
       }
       if (req.method === 'GET' && (path === '/' || path === '/index.html')) {
@@ -128,6 +145,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       // (local listener only, same-origin requests only; plan section 7). The name still has to pass knownUser below.
       if ((path === '/api/ci' || path.startsWith('/api/ci/')) && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
       knownUser(who); // every other API call names someone on the user list
+      if (path === '/api/prompts' || path.startsWith('/api/prompts/')) { // Δ 2026-12-13 (T-0128)
+        const r = prompts && await prompts.route({ method: req.method, path, who, publicMode, headers: req.headers, body: req.method === 'POST' ? await readBody(req) : null });
+        return r ? send(res, r.status, r.body) : send(res, 404, { error: 'not_found' });
+      }
       // Δ 2026-12-16 (ship, lead "ci probe A"): CI off answers the tab probe 200 { enabled: false, runs: [] }, not a 404 the console logs
       if (!ci && path === '/api/ci/runs' && req.method === 'GET') return await writeCi(req, res, { status: 200, body: { enabled: false, runs: [] } });
       if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode }) : null);
@@ -137,7 +158,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
         // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
         const live = flow ? flowRoute(withTickets(flow), '/api/flow', new URLSearchParams()).summary.active : summary.agentsRunning;
-        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: store.config, activity: { ...summary, agentsRunning: live }, me: publicMode ? who : null });
+        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: store.config, activity: { ...summary, agentsRunning: live }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) } });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
       // Deployment architecture (T-0072): the two graphs and where each item is now, read fresh from the loop's state file
@@ -233,11 +254,17 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // T-0112: the CI tab reads QServer's CI files (read-only); off unless this board's config says ci.enabled true.
   const ci = ciEnabled(config) ? openCi({ ...(example.ci ?? {}), ...config.ci }, { home, tickets: () => store.list() }) : null;
   const system = openSystem({ config, inboxDir }); system.start(); // Δ 2026-12-13 (T-0122): local sample every config.system.refreshMs
+  // Δ 2026-12-13 (T-0128): prompts from the page and the Access gate, both configured with defaults from the example file.
+  const fullConfig = { ...config, prompt: { ...(example.prompt ?? {}), ...(config.prompt ?? {}) }, access: config.access ?? { enabled: false } };
+  const access = fullConfig.access.enabled ? openAccess({ ...fullConfig.access, fetchJson: httpsJson }) : null; // bad config throws: never silently open
+  // Δ 2026-12-16 (T-0128, owner Q4 b): one passcode file for the public sign-in and every prompt send on either listener.
+  const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
+  const prompts = openPrompts({ file: dbFile, config: fullConfig, store, exec: realExec, passcodes });
+  setInterval(() => prompts.deliver(), Number(fullConfig.prompt.deliverMs) > 0 ? Number(fullConfig.prompt.deliverMs) : 5000);
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   if (config.public) {
-    const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
-    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system })
+    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, access, prompts })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, prompts }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

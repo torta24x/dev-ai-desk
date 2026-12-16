@@ -1,0 +1,29 @@
+/* Δ 2026-12-13 (T-0128): Prompts tab. Page tokens only; every font size on --fs-bump. */
+.prmmain{display:grid;grid-template-columns:clamp(200px,22vw,320px) 1fr;gap:12px;padding:12px 16px;min-height:0}
+.prmmain[hidden]{display:none}
+.prmside{border:1px solid var(--line);border-radius:6px;background:var(--surface);overflow:auto;max-height:calc(100vh - 140px)}
+.prmlist{display:flex;flex-direction:column}
+.prmrow{display:flex;flex-direction:column;align-items:flex-start;gap:4px;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;padding:8px 12px;cursor:pointer;width:100%}
+.prmrow.on{box-shadow:inset 3px 0 0 var(--accent)}
+.prmt{font-size:calc(13px + var(--fs-bump));overflow-wrap:anywhere;display:flex;gap:8px;align-items:center}
+.prmsub{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted)}
+.prmdot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block}
+.prmbody{display:flex;flex-direction:column;gap:12px;min-width:0}
+.prmthread{display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:calc(100vh - 300px)}
+.prmhead{display:flex;gap:12px;align-items:center;font-size:calc(14px + var(--fs-bump))}
+.prmticket{font:calc(12px + var(--fs-bump)) var(--m);color:var(--accent)}
+.pmsg{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:8px 12px;max-width:min(100%,72ch)}
+.pmsg[data-role="owner"]{align-self:flex-end;border-color:var(--accent)}
+.pmsg[data-role="agent"]{align-self:flex-start}
+.pmsghead{display:flex;gap:8px;align-items:center;font-size:calc(12px + var(--fs-bump));color:var(--muted)}
+.pmsgat{font-family:var(--m)}
+.pmsgtext{white-space:pre-wrap;overflow-wrap:anywhere;font-size:calc(13px + var(--fs-bump));margin-top:4px}
+.pchip{font:calc(11px + var(--fs-bump)) var(--m);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.pchip.failed{color:var(--warn);border-color:var(--warn)}
+.pchip.delivered{color:var(--accent);border-color:var(--accent)}
+.prmcomposer{display:flex;flex-direction:column;gap:8px}
+.prmcomposer textarea{width:100%;min-height:96px;resize:vertical}
+.prmrowbar{display:flex;gap:8px;align-items:center}
+.prmcount{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted)}
+.prmerr{color:var(--warn);font-size:calc(12px + var(--fs-bump));min-height:1.2em}
+.prmpass{width:clamp(120px,12vw,180px)}

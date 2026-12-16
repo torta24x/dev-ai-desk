@@ -14,7 +14,7 @@ import { DeskError } from './store.mjs';
 import { FIX } from './accounts.mjs';
 
 export const BUSY = /esc to interrupt/i;
-const ASKING = /Do you want to proceed\?|Esc to cancel/i;
+export const ASKING = /Do you want to proceed\?|Esc to cancel/i;
 export const BG_EXIT = /Move to background and exit/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const err = (code, message) => new DeskError(code, message, FIX[code]());
@@ -29,6 +29,26 @@ export function realExec(cmd, args) {
       });
     } catch (e) { resolve({ code: 127, stdout: '', stderr: e.message }); }
   });
+}
+
+// Δ 2026-12-13 (T-0128): what a pane shows right now, for the prompt nudge. Unknown counts as unsafe (draft).
+export async function paneState(exec, target, inputLine) {
+  let cap; try { cap = await exec('tmux', ['capture-pane', '-p', '-t', target]); } catch { return 'missing'; }
+  if (!cap || cap.code !== 0) return 'missing';
+  const lines = String(cap.stdout ?? '').split('\n').filter((l) => l.trim()).slice(-15);
+  if (lines.some((l) => BUSY.test(l) || ASKING.test(l))) return 'busy';
+  const re = new RegExp(inputLine);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = re.exec(lines[i]);
+    if (m) return String(m[1] ?? '').trim() ? 'draft' : 'idle';
+  }
+  return 'draft';
+}
+// One fixed line of safe characters, typed literally, then Enter. Owner text never goes through here.
+export async function typeLine(exec, target, line) {
+  if (typeof line !== 'string' || !/^[A-Za-z0-9 :",.-]{1,200}$/.test(line)) throw new Error('typeLine: line refused');
+  await exec('tmux', ['send-keys', '-t', target, '-l', line]);
+  await exec('tmux', ['send-keys', '-t', target, 'Enter']);
 }
 
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
