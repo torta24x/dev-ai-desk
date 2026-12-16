@@ -1,0 +1,11 @@
+== 1. fetch GitHub dev (23:50:01)
+dev = 8af75d218d68e391388b3f4b3360f03355f0c128  Merge pull request #298 from example-org/release/2026-12-03-3d-set
+== 2. Windmill mirror ~/code/my-ops/worktrees/dev-live -> 8af75d218d68e391388b3f4b3360f03355f0c128 (23:50:04)
+8af75d218 Merge pull request #298 from example-org/release/2026-12-03-3d-set
+== 3. test (CI replay) (23:50:04)
+RESULT: GREEN
+replay exit 0
+== 4. AWS dev box (deploys itself on green GitHub CI, 01:00-05:00) (00:40:10)
+serving: 8af75d218d68e391388b3f4b3360f03355f0c128
+no hold
+== done (00:40:15)

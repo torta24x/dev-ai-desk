@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { buildFlow, getAgent, listAgents, listTasks, newestSession, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
 import { stageModels } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): stage models per flow
 import { DeskError } from './store.mjs';
+import { isLook } from '../public/chainflow.js'; // Δ 2026-12-15 (T-0139): the look switch
 
 // Runs `run` every everyMs, first soon after start, never two at once. A failure is logged once per distinct
 // message and never thrown, so a bad transcript or a full disk cannot take the board down.
@@ -69,6 +70,35 @@ function windowSummary(graph, tasksDone, from) {
   return { chains: c, models: [...models.values()].sort((x, y) => y.count - x.count), tasksDone, failures };
 }
 
+
+// Δ 2026-12-15 (T-0139): pass and fail counts from a run result. The LAST match of either form wins; a lone half is null, never 0.
+const COUNT_MAX = 100000;
+export function runCountsOf(text) {
+  if (typeof text !== 'string' || !text) return null;
+  let best = null;
+  const forms = [/^#\s*pass\s+(\d+)\s*\n(?:[^\n]*\n)*?#\s*fail\s+(\d+)/gm, /(\d+)[ \t]+pass(?:ed|ing)?\b[^\n]{0,40}?(\d+)[ \t]+(?:fail(?:ed|ing|ures?)?)\b/g];
+  for (const re of forms) for (const m of text.matchAll(re)) if (!best || m.index >= best.at) best = { at: m.index, pass: Number(m[1]), fail: Number(m[2]) };
+  return best && best.pass <= COUNT_MAX && best.fail <= COUNT_MAX ? { pass: best.pass, fail: best.fail } : null;
+}
+// The hover card data per lead / helper node: times, the blocker on one line, the red / green counts. One map, no query per node.
+function detailOf(db, config, nodes, inWin) {
+  const byId = new Map(inWin.map((a) => [a.id, a]));
+  const agentNodes = nodes.filter((n) => (n.kind === 'lead' || n.kind === 'helper') && n.agentId);
+  if (agentNodes.some((n) => !byId.has(n.agentId))) for (const a of listAgents(db, { config })) if (!byId.has(a.id)) byId.set(a.id, a);
+  const out = {};
+  for (const n of agentNodes) {
+    const a = byId.get(n.agentId); if (!a) continue;
+    const e = {};
+    if (Number.isFinite(a.started)) e.started = a.started;
+    if (Number.isFinite(a.last)) e.last = a.last;
+    const bt = typeof a.blocked === 'string' ? a.blocked.replace(/\s+/g, ' ').trim().slice(0, 80).trim() : '';
+    if (bt) e.blockedText = bt;
+    const rc = runCountsOf(a.result); if (rc) e.runCounts = rc;
+    if (Object.keys(e).length) out[n.agentId] = e;
+  }
+  return out;
+}
+
 // The routes under /api/flow. flow: { db, config, credentialsFile, status, tickets() } or null when no collector runs.
 export function flowRoute(flow, path, params) {
   const db = flow?.db ?? null; const config = flow?.config ?? {};
@@ -90,6 +120,7 @@ export function flowRoute(flow, path, params) {
     const legend = ['orange', 'green', 'blue', 'purple'].map((c) => ({ colour: c, models: colours[c] ?? [] })); // Δ 2026-12-12 (T-0119): four colours
     return { ...graph, summary, legend, newest, window: win, windows: FLOW_WINDOWS.map(({ key, label }) => ({ key, label })),
       windowSummary: windowSummary({ chains, agents: inWin }, tasksDone, from), collector: flow?.status ? flow.status() : null, at: Date.now(),
+      ...(isLook(config.flow?.look) ? { look: config.flow.look } : {}), ...(db ? { detail: detailOf(db, config, graph.nodes, inWin) } : {}), // Δ 2026-12-15 (T-0139): look switch and hover detail
       ...(flow?.chainFlow ? { chainFlow: { ...flow.chainFlow.current(), models: { medium: stageModels('medium'), advanced: stageModels('advanced') } } } : {}) }; // Δ 2026-12-12 (T-0119): chain flow block
   }
   if (path === '/api/flow/agents') {

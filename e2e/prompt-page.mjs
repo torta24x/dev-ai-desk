@@ -37,14 +37,14 @@ const cfg = JSON.parse(readFileSync(join(WT, 'config.example.json'), 'utf8'));
 Object.assign(cfg, { users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: '127.0.0.1', allowedHosts: [],
   system: { refreshMs: 60000, topN: 10, staleMs: 90000, name: 'QServer' },
   access: { enabled: true, teamDomain: TEAM, aud: AUD, emails: { 'owner1@example.test': 'owner1' } },
-  prompt: { ...cfg.prompt, publicOn: true, perMinute: 3, pollMs: 1000, targets: { manager: PANE } } });
+  prompt: { ...cfg.prompt, enabled: true, publicOn: true, perMinute: 3, pollMs: 1000, targets: { manager: PANE } } });
 delete cfg.loginCommand; delete cfg.repos;
 const mk = (name, c) => { const dir = join(DESK, name); mkdirSync(dir, { recursive: true }); const file = join(dir, 'desk.sqlite'); const store = openStore(file, c);
   store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'Plain ticket', ownerWords: 'plain', repo: 'dev-desk' }, 'owner1'); return { dir, file, store }; };
 const exec = fakeExec({ [PANE]: SCREENS.idle });
 const a = mk('main', cfg);
-const prompts = openPrompts({ file: a.file, config: cfg, store: a.store, exec });
 const passcodes = openPasscodes(join(a.dir, 'passcodes.json')); passcodes.set('owner1', 'scratch passcode 1234');
+const prompts = openPrompts({ file: a.file, config: cfg, store: a.store, exec, passcodes }); // Δ 2026-12-16 (T-0128): passcode on every send
 const access = openAccess({ teamDomain: TEAM, aud: AUD, emails: cfg.access.emails, fetchJson: countingFetch(() => jwks('k1')) });
 const local = createDeskServer(a.store, { prompts });
 const pub = createDeskServer(a.store, { publicMode: true, passcodes, access, prompts });
@@ -100,7 +100,7 @@ await step('03 Prompts tab, empty: tab in the first header row, working area und
 });
 
 await step('04 send: Queued, then Delivered after deliver() (fake pane, one fixed line)', async () => {
-  const p = ownerPage; await p.fill('#promptText', 'Please add a dark mode to the board'); await p.click('#promptSend');
+  const p = ownerPage; await p.fill('#promptPass', 'scratch passcode 1234'); await p.fill('#promptText', 'Please add a dark mode to the board'); await p.click('#promptSend');
   await p.waitForSelector('.pmsg[data-role="owner"][data-state="queued"]', { timeout: 5000 });
   if (!(await p.textContent('.pmsg')).includes('Queued')) throw new Error('no Queued chip'); await shot(p, '04a-sent-queued.png');
   await prompts.deliver();

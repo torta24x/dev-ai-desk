@@ -2,7 +2,7 @@
 // Every value is placed with textContent, never markup. The tab stays hidden unless the server says prompts are on.
 
 export const FIRST_POLL_MS = 10000; // until the server sends pollMs
-const ERRORS = { too_long: 'Too long', rate_limited: 'Wait a minute', owner_only: 'Owner only', bad_origin: 'Refused' };
+const ERRORS = { too_long: 'Too long', rate_limited: 'Wait a minute', owner_only: 'Owner only', bad_origin: 'Refused', bad_passcode: 'Wrong passcode' };
 const STATE = { queued: 'Queued', delivered: 'Delivered', failed: 'Failed' };
 
 export function mountPrompt({ document, root, tab, count, api, schedule = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); }, openTicket }) {
@@ -18,6 +18,9 @@ export function mountPrompt({ document, root, tab, count, api, schedule = (fn, m
   const text = el('textarea'); text.setAttribute('id', 'promptText'); text.value = ''; text.setAttribute('aria-label', 'Prompt');
   const send = el('button', 'go', 'Send'); send.setAttribute('id', 'promptSend');
   const fresh = el('button', '', 'New'); fresh.setAttribute('id', 'promptNew');
+  // Δ 2026-12-16 (T-0128, owner Q4 b): the sender's passcode goes with every send; kept in this box only, never stored.
+  const pass = el('input', 'prmpass'); pass.setAttribute('id', 'promptPass'); pass.setAttribute('type', 'password'); pass.setAttribute('autocomplete', 'current-password');
+  pass.setAttribute('aria-label', 'Passcode'); pass.setAttribute('placeholder', 'Passcode'); pass.value = '';
   const counter = el('span', 'prmcount'); counter.setAttribute('id', 'promptCount');
   const errLine = el('div', 'prmerr'); errLine.setAttribute('id', 'promptErr'); errLine.setAttribute('role', 'alert');
   const length = () => [...String(text.value ?? '')].length;
@@ -58,7 +61,7 @@ export function mountPrompt({ document, root, tab, count, api, schedule = (fn, m
   let composer = null;
   const buildComposer = () => {
     const c = el('div', 'prmcomposer'); const row = el('div', 'prmrowbar');
-    row.append(target, counter, el('span', 'spacer'), fresh, send); c.append(text, row, errLine); return c;
+    row.append(target, counter, el('span', 'spacer'), pass, fresh, send); c.append(text, row, errLine); return c;
   };
   const fillTargets = () => {
     const names = info?.targets ?? [];
@@ -68,7 +71,7 @@ export function mountPrompt({ document, root, tab, count, api, schedule = (fn, m
   };
   const draw = () => {
     if (!shown) return;
-    root.className = 'prmmain';
+    root.classList.add('prmmain'); // Δ 2026-12-16 (T-0128): keeps the page's g-page grid class
     composer ??= buildComposer();
     const side = el('aside', 'prmside'); side.append(listNode());
     const main = el('section', 'prmbody'); main.append(threadNode(), composer);
@@ -89,9 +92,10 @@ export function mountPrompt({ document, root, tab, count, api, schedule = (fn, m
     const body = String(text.value ?? '');
     if (send.disabled) return;
     busy = true; sync();
+    const code = String(pass.value ?? ''); const withCode = (b) => (code ? { ...b, passcode: code } : b);
     try {
-      if (draftNew) { const t = await api('POST', '/api/prompts', { target: target.value, text: body }); cur = t.id; draftNew = false; }
-      else await api('POST', `/api/prompts/${cur}/messages`, { text: body });
+      if (draftNew) { const t = await api('POST', '/api/prompts', withCode({ target: target.value, text: body })); cur = t.id; draftNew = false; }
+      else await api('POST', `/api/prompts/${cur}/messages`, withCode({ text: body }));
       text.value = ''; err = '';
       await load(); thread = await api('GET', `/api/prompts/${cur}`);
     } catch (e) { err = ERRORS[e?.code] ?? 'Not sent'; }

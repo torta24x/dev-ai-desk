@@ -15,26 +15,45 @@ import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute } from './flowapi.mjs';
 import { collect } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { DEFAULT_FILE as PIPELINE_FILE, readState, pipelineView } from './pipeline.mjs'; // Δ 2026-12-16 (T-0072): deploy graph state
 import { existsSync } from 'node:fs';
 import { createUsage, dockerPsql, usageIntervalMs } from './usage.mjs';
+import { openCi } from './ci.mjs'; // T-0112: the CI tab
+import { ciCaller, ciRoute, writeCi } from './ciapi.mjs';
 import { systemRoute, openSystem } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API
+import { etagFor, unchanged, writeAnswer } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
 const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascript', '/panel.js': 'text/javascript', '/board.css': 'text/css',
-  '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/cards.js': 'text/javascript', '/accounts.js': 'text/javascript', '/usage.js': 'text/javascript', '/usage.css': 'text/css', '/prompt.js': 'text/javascript', '/prompt.css': 'text/css' };
-const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404, prompt_off: 404, bad_origin: 403, bad_text: 400, bad_target: 400, too_long: 413, rate_limited: 429 }; // every other rule refusal is a 409
+  '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/flowexport.js': 'text/javascript', '/cards.js': 'text/javascript', '/accounts.js': 'text/javascript', '/usage.js': 'text/javascript', '/usage.css': 'text/css',
+  '/condget.js': 'text/javascript' }; // Δ 2026-12-06 (T-0099): the page's conditional GET
+const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
+// T-0112 (CI tab): its four page files and its one refusal, as statements of their own so the branches that rewrite
+// the ASSETS and HTTP_FOR entries above (T-0040, T-0043 r2, T-0099, T-0113) merge without touching these.
+Object.assign(ASSETS, { '/tabs.js': 'text/javascript', '/ci.js': 'text/javascript', '/ci-log.js': 'text/javascript', '/ci.css': 'text/css' });
+Object.assign(HTTP_FOR, { local_only: 403 });
+// The CI tab is opt in per board: only `"ci": { "enabled": true }` in its own config turns it on (plan D1b).
+export const ciEnabled = (config) => config?.ci?.enabled === true;
+Object.assign(ASSETS, { '/prompt.js': 'text/javascript', '/prompt.css': 'text/css' }); // Δ 2026-12-13 (T-0128): the Prompts tab
+Object.assign(HTTP_FOR, { prompt_off: 404, bad_origin: 403, bad_text: 400, bad_target: 400, too_long: 413, rate_limited: 429, bad_passcode: 401 }); // Δ 2026-12-13 (T-0128)
 Object.assign(ASSETS, { '/chainflow.js': 'text/javascript', '/flowswitch.js': 'text/javascript', '/chainflow.css': 'text/css', '/flowswitch.css': 'text/css' }); // Δ 2026-12-12 (T-0119): new page files
-Object.assign(ASSETS, { '/flowshapes.js': 'text/javascript', '/flowshapes.css': 'text/css' }); // Δ 2026-12-13 (T-0121): step shape catalog
+Object.assign(ASSETS, { '/flowshapes.js': 'text/javascript', '/flowshapes.css': 'text/css', '/LUCIDE-LICENSE.txt': 'text/plain' }); // Δ 2026-12-13 (T-0121): step shape catalog
+Object.assign(ASSETS, { '/favicon.svg': 'image/svg+xml', '/favicon.ico': 'image/x-icon', '/apple-touch-icon.png': 'image/png' }); // Δ 2026-12-15 (T-0136): tab icon
+Object.assign(ASSETS, { '/deploy.js': 'text/javascript', '/deploy.css': 'text/css' }); // Δ 2026-12-16 (T-0072): deployment architecture segment
 
 Object.assign(ASSETS, { '/system.js': 'text/javascript', '/system.css': 'text/css', '/tabs.js': 'text/javascript' }); // Δ 2026-12-13 (T-0122): System tab and tab strip files
+Object.assign(ASSETS, { '/grid.css': 'text/css' }); // Δ 2026-12-16 (T-0140): the shared background grid
+Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript', '/panes.js': 'text/javascript', '/tables.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null, system = null, access = null, prompts = null } = {}) {
   // Δ 2026-12-12 (owner: public URL, grill Q6 "7 days"): one length for the session and its cookie, from config.
   const hours = Number(sessionHours) > 0 ? Number(sessionHours) : 12;
   // A session lives while its person may still sign in and their passcode is the one it started under.
+  const ci = arguments[1]?.ci ?? null; // T-0112: openCi(...) or null (CI tab off); read here so the signature line stays as other branches edit it
+  const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
   const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
   // A page elsewhere that rebinds its own name to 127.0.0.1 still sends its own Host and Origin, and is refused.
@@ -59,9 +78,12 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const activity = () => (activityDir ? scanActivity(activityDir, { repos: activityRepos }) : { summary: { sessions: 0, agentsRunning: 0, byRepo: {}, byModel: {}, cacheRead: 0, total: 0 }, sessions: [], byBranch: {} });
   const ownerOnly = (who) => { if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner manages accounts'); };
   const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
+  // Δ 2026-12-06 (T-0099): gzip when accepted; a polled read carries an ETag and answers 304 with no body when the page's
+  // if-none-match still names it. no-store stays: nothing lands in the browser's disk cache.
   const send = (res, status, body) => {
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(JSON.stringify(body));
+    const etag = etagFor(res.req, status, body);
+    if (etag && unchanged(res.req, etag)) { res.writeHead(304, { etag, 'cache-control': 'no-store', vary: 'accept-encoding' }); return res.end(); }
+    return writeAnswer(res.req, res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(etag ? { etag } : {}) }, JSON.stringify(body));
   };
   // Δ 2026-12-13 (T-0128): one console line per refusal reason per minute, as a code only.
   const said = new Map();
@@ -90,7 +112,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
           jwtUser = v.user;
         }
         if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', 'desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); return send(res, 200, { ok: true }); }
-        if (path === '/login' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(named(await readFile(join(publicDir, 'login.html'), 'utf8'))); }
+        if (path === '/login' && req.method === 'GET') return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, named(await readFile(join(publicDir, 'login.html'), 'utf8')));
         if (path === '/login' && req.method === 'POST') {
           const got = await readBody(req); const b = got !== null && typeof got === 'object' ? got : {};
           // Checked after the body is in and counted before the passcode work, so tries sent together are each counted.
@@ -108,23 +130,27 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         if (!who) { if (path.startsWith('/api/')) return send(res, 401, { error: 'not_signed_in', message: 'sign in first' }); res.writeHead(302, { location: '/login' }); return res.end(); }
       }
       if (req.method === 'GET' && (path === '/' || path === '/index.html')) {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        return res.end(await readFile(join(publicDir, 'index.html')));
+        return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, await readFile(join(publicDir, 'index.html')));
       }
       if (req.method === 'GET' && Object.hasOwn(ASSETS, path)) {
-        res.writeHead(200, { 'content-type': `${ASSETS[path]}; charset=utf-8`, 'cache-control': 'no-store' });
-        return res.end(await readFile(join(publicDir, path.slice(1))));
+        return writeAnswer(req, res, 200, { 'content-type': `${ASSETS[path]}; charset=utf-8`, 'cache-control': 'no-store' }, await readFile(join(publicDir, path.slice(1))));
       }
       if (!path.startsWith('/api/')) return send(res, 404, { error: 'not_found' });
 
       // The local board page asks who may pick themselves before it has a name; agents act through the desk command.
       if (req.method === 'GET' && path === '/api/people' && !publicMode)
         return send(res, 200, { users: store.config.users.filter((u) => isPerson(store.config, u)) });
+      // T-0112: a download link cannot carry x-desk-user, so the CI download route alone may name the caller in ?user=
+      // (local listener only, same-origin requests only; plan section 7). The name still has to pass knownUser below.
+      if ((path === '/api/ci' || path.startsWith('/api/ci/')) && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
       knownUser(who); // every other API call names someone on the user list
       if (path === '/api/prompts' || path.startsWith('/api/prompts/')) { // Δ 2026-12-13 (T-0128)
         const r = prompts && await prompts.route({ method: req.method, path, who, publicMode, headers: req.headers, body: req.method === 'POST' ? await readBody(req) : null });
         return r ? send(res, r.status, r.body) : send(res, 404, { error: 'not_found' });
       }
+      // Δ 2026-12-16 (ship, lead "ci probe A"): CI off answers the tab probe 200 { enabled: false, runs: [] }, not a 404 the console logs
+      if (!ci && path === '/api/ci/runs' && req.method === 'GET') return await writeCi(req, res, { status: 200, body: { enabled: false, runs: [] } });
+      if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode }) : null);
       if (req.method === 'GET' && path === '/api/board') {
         const { summary, byBranch } = activity();
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: (t.branch && byBranch[t.branch]?.total) || 0 }));
@@ -134,6 +160,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: store.config, activity: { ...summary, agentsRunning: live }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) } });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
+      // Deployment architecture (T-0072): the two graphs and where each item is now, read fresh from the loop's state file
+      if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipelineView(readState(pipelineFile)));
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));
@@ -222,17 +250,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const usageEnv = process.env.DESK_USAGE_ENV ?? config.usage?.envFile;
   const usage = usageEnv && existsSync(usageEnv) ? createUsage({ run: dockerPsql({ envFile: usageEnv }), intervalMs: usageIntervalMs(config) }) : null;
   usage?.refresh();
+  // T-0112: the CI tab reads QServer's CI files (read-only); off unless this board's config says ci.enabled true.
+  const ci = ciEnabled(config) ? openCi({ ...(example.ci ?? {}), ...config.ci }, { home, tickets: () => store.list() }) : null;
   const system = openSystem({ config, inboxDir }); system.start(); // Δ 2026-12-13 (T-0122): local sample every config.system.refreshMs
   // Δ 2026-12-13 (T-0128): prompts from the page and the Access gate, both configured with defaults from the example file.
   const fullConfig = { ...config, prompt: { ...(example.prompt ?? {}), ...(config.prompt ?? {}) }, access: config.access ?? { enabled: false } };
   const access = fullConfig.access.enabled ? openAccess({ ...fullConfig.access, fetchJson: httpsJson }) : null; // bad config throws: never silently open
-  const prompts = openPrompts({ file: dbFile, config: fullConfig, store, exec: realExec });
+  // Δ 2026-12-16 (T-0128, owner Q4 b): one passcode file for the public sign-in and every prompt send on either listener.
+  const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
+  const prompts = openPrompts({ file: dbFile, config: fullConfig, store, exec: realExec, passcodes });
   setInterval(() => prompts.deliver(), Number(fullConfig.prompt.deliverMs) > 0 ? Number(fullConfig.prompt.deliverMs) : 5000);
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   if (config.public) {
-    const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
-    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, system, access, prompts })
+    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, access, prompts })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, system, prompts }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, prompts }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

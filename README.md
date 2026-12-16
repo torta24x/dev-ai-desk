@@ -1,6 +1,6 @@
-# Dev Desk
+# dev-ai-desk
 
-One manager agent, one ticket board, every repo.
+Dev Desk: one manager agent, one ticket board, every repo.
 
 - `src/store.mjs` ticket store and every rule (SQLite file in `data/`, built into Node 22, no packages to install)
 - `src/server.mjs` HTTP API and the board page, binds 127.0.0.1 only
@@ -18,6 +18,22 @@ One manager agent, one ticket board, every repo.
 
 Run: `npm start`. Test: `npm test`. Reach from another machine through an SSH tunnel: `ssh -L 4780:127.0.0.1:4780 Qserver_IP`.
 
+## CI tab and ci-run
+
+The CI tab (T-0112) shows the CI runs on QServer the way GitHub shows its runs: name, branch, sha, who started it, state, durations, stages, shards, steps and their logs. It is read-only and keeps no store: every answer comes from files the runners already write. `pnpm ci:replay` reports (`testing/reports/ci/replay-*.json` in the AC_ERP checkout and its worktrees, plus `~/.cache/ag-ci-replay`), dev-nightly logs (`~/code/my-ops/dev-nightly/logs`) and the run folders `ci-run` writes (`~/code/my-ops/ci-runs`).
+
+- `ci.enabled` (in `config.json`, default `false`): the tab and every `/api/ci` route exist only when it is `true`.
+- `ci.publicLogs` (default `false`): `false` keeps log text and downloads off the public listener; steps and durations still show there.
+
+Secret hiding is a best-effort pattern filter, not a guarantee: do not put secrets in CI command lines or logs; the CI tab ships off (ci.enabled false, publicLogs false).
+
+`ci-run` records commands that write nothing of their own (pre-push, preflight, local gates):
+
+    ci-run [--kind <kind>] [--name <text>] [--ticket T-n] [--dir <runs dir>] -- <command> [args…]
+
+It runs the command in its own process group, passes its output through unchanged and appends it to `<runs dir>/<id>/log.txt`, writes `run.json` (schema v1, `src/ci-schema.mjs`) at start, on every stage marker and at the end, and exits with the command's own exit code. Runs dir: `--dir`, else `CI_RUNS_DIR`, else `~/code/my-ops/ci-runs` (folders 0700, files 0600). A first Ctrl-C or SIGTERM is passed to the command's whole process group (the run is cancelled), a second one kills the group. On cancel, the whole group is SIGKILLed as soon as the command itself exits, so cleanup a trap starts in the background dies with it; do cleanup in the foreground of the trap. The run ends when the command itself exits: anything it left running in its group (a background job, a dev server) gets 500 ms to finish its output and is then SIGKILLed; the exit code stays the command's. `command` in `run.json` is filtered with `redactCommand` from `src/ci-redact.mjs`, which reads the joined command line, so a secret in the argument after its flag or tool word (`curl -u`, `sshpass -p`, `--db-pass x`) is stored as `[hidden]`.
+The default `name` is cut from that filtered command; a `--name` and the step names go through the same filter as log lines. If recording fails, one line goes to stderr and the command still runs.
+
 ## System tab (T-0122)
 
 Shows CPU, RAM, load and the ten busiest command names for this machine and for every machine that reports into the inbox, refreshed every 30 s. A machine with no fresh report is marked stale. Config (`config.json`, block `system`): `refreshMs` (30000, floor 2000), `topN` (10, max 50), `staleMs` (90000), `name` (null = the host name). Served at `GET /api/system`.
@@ -31,7 +47,9 @@ Shows CPU, RAM, load and the ten busiest command names for this machine and for 
 ## Prompts from the page (T-0128)
 - `access.enabled` (default false): the public listener then needs a valid Cloudflare Access JWT on every request; `access.teamDomain`, `access.aud` and `access.emails` (email to desk user) must be set or startup fails.
 - Header is believed only from the local tunnel; the JWT's user must be the person who signs in with the passcode.
-- `prompt.publicOn` (default false) shows the Prompts tab on the public listener; it needs `access.enabled`. The local listener always has it.
+- `prompt.enabled` (default false) is the switch for the Prompts tab and its API. Off: every prompt route answers 404.
+- Each owner send carries the sender's own passcode (set on the Accounts page); a wrong one is 401 and counts toward `perMinute`.
+- `prompt.publicOn` (default false) also opens it on the public listener; it needs `prompt.enabled` and `access.enabled`.
 - `prompt.targets` maps a name to a tmux target; the pane gets one fixed line with the thread id, never the owner's text.
 - `prompt.maxChars`, `maxReplyChars`, `perMinute`, `deliverMs`, `queueMinutes`, `pollMs`, `inputLine` tune limits and delivery.
 - The manager reads text with `desk prompts`, `desk prompt P-n`, `desk reply P-n <text>`.

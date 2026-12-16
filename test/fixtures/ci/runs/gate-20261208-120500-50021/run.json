@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "gate-20261208-120500-50021",
+  "source": "qserver",
+  "repo": "AC_ERP",
+  "cwd": "/home/ciuser/code/my-ops/worktrees/x",
+  "branch": "\"><img src=x onerror=window.__y=1>",
+  "sha": "8af75d218d68e391388b3f4b3360f03355f0c128",
+  "host": "qserver",
+  "note": null,
+  "kind": "other",
+  "name": "<img src=x onerror=1>",
+  "command": "echo \"<b>x</b>\"",
+  "starter": {
+    "via": "shell",
+    "user": "ciuser",
+    "session": null,
+    "agent": null,
+    "ticket": null
+  },
+  "pid": 50021,
+  "pidStart": 700000021,
+  "state": "failed",
+  "startedAt": "2026-12-08T06:35:00.000Z",
+  "endedAt": "2026-12-08T06:35:01.000Z",
+  "exit": 1,
+  "jobs": [
+    {
+      "key": "run",
+      "name": "<img src=x onerror=1>",
+      "group": "run",
+      "shard": null,
+      "state": "failed",
+      "startedAt": "2026-12-08T06:35:00.000Z",
+      "endedAt": "2026-12-08T06:35:01.000Z",
+      "seconds": 1,
+      "approx": false,
+      "log": "log.txt",
+      "steps": []
+    }
+  ]
+}

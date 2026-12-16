@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "id": "preflight-20261208-093000-50200",
+  "source": "qserver",
+  "repo": "AC_ERP",
+  "cwd": "/home/ciuser/code/my-ops/worktrees/x",
+  "branch": "feature/t-0112-x",
+  "sha": "8af75d218d68e391388b3f4b3360f03355f0c128",
+  "host": "qserver",
+  "note": null,
+  "kind": "preflight",
+  "name": "pnpm preflight",
+  "command": "pnpm preflight",
+  "starter": {
+    "via": "shell",
+    "user": "ciuser",
+    "session": null,
+    "agent": null,
+    "ticket": null
+  },
+  "pid": 50200,
+  "pidStart": 700000200,
+  "state": "failed",
+  "startedAt": "2026-12-08T04:00:00.000Z",
+  "endedAt": "2026-12-08T04:30:15.000Z",
+  "exit": 1,
+  "jobs": [
+    {
+      "key": "run",
+      "name": "pnpm preflight",
+      "group": "run",
+      "shard": null,
+      "state": "failed",
+      "startedAt": "2026-12-08T04:00:00.000Z",
+      "endedAt": "2026-12-08T04:30:15.000Z",
+      "seconds": 1815,
+      "approx": false,
+      "log": "log.txt",
+      "steps": [
+        {
+          "index": 0,
+          "name": "install",
+          "state": "passed",
+          "seconds": 14.2,
+          "exit": 0,
+          "why": null,
+          "logFrom": 142,
+          "logTo": 181
+        },
+        {
+          "index": 1,
+          "name": "lint",
+          "state": "passed",
+          "seconds": 401.3,
+          "exit": 0,
+          "why": null,
+          "logFrom": 181,
+          "logTo": 221
+        },
+        {
+          "index": 2,
+          "name": "typecheck",
+          "state": "passed",
+          "seconds": 188,
+          "exit": 0,
+          "why": null,
+          "logFrom": 221,
+          "logTo": 261
+        },
+        {
+          "index": 3,
+          "name": "vitest",
+          "state": "failed",
+          "seconds": 1210.9,
+          "exit": 1,
+          "why": null,
+          "logFrom": 261,
+          "logTo": 302
+        },
+        {
+          "index": 4,
+          "name": "image",
+          "state": "skipped",
+          "seconds": 0,
+          "exit": null,
+          "why": "no docker",
+          "logFrom": 302,
+          "logTo": 352
+        }
+      ]
+    }
+  ]
+}

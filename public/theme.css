@@ -1,0 +1,117 @@
+/* T-0120 B1: Dev Desk theme tokens. Custom properties only; dark is the default. */
+:root, :root[data-theme="dark"] {
+  --bg: #0f1114;
+  --surface: #17191d;
+  --surface-2: #1e2126;
+  --surface-raised: #23272d;
+  --border: #2c3038;
+  --border-strong: #6b7480;
+  --text: #eceef2;
+  --text-muted: #a3abb6;
+  --brand: #4d9dff;
+  --focus-ring: #4d9dff;
+  --brand-ink: #0b1220;
+  --violet: #a79cff;
+  --status-good: #34c072;
+  --status-warn: #f0a72e;
+  --status-critical: #ff6b5e;
+  --sel-tint: color-mix(in srgb, var(--brand) 16%, transparent);
+  --hover-tint: rgba(255,255,255,.06);
+  --scrim: rgba(0,0,0,.6);
+  --elev-1: 0 1px 2px rgba(0,0,0,.4);
+  --elev-2: 0 8px 24px rgba(0,0,0,.5);
+  --elev-3: 0 16px 48px rgba(0,0,0,.6);
+
+  --fs-xs: calc(10px + var(--fs-bump));
+  --fs-sm: calc(11px + var(--fs-bump));
+  --fs-row: calc(12px + var(--fs-bump));
+  --fs-base: calc(13px + var(--fs-bump));
+  --fs-lg: calc(15px + var(--fs-bump));
+  --fs-title: calc(18px + var(--fs-bump));
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+  --radius-sm: 4px; --radius: 6px; --radius-lg: 10px;
+  --ctl: 32px; --ctl-sm: 28px; --row: 40px;
+  --t-fast: 100ms; --t-base: 150ms; --t-slow: 200ms;
+  --ease: cubic-bezier(.2,.8,.4,1);
+
+  --line: var(--border);
+  --ink: var(--text);
+  --muted: var(--text-muted);
+  --qs: var(--brand);
+  --mac: var(--violet);
+  --star: var(--status-warn);
+  --warn: var(--status-critical);
+  --f: var(--font-sans);
+  --m: var(--font-mono);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --surface-raised: #ffffff;
+  --border: #e3e7ec;
+  --border-strong: #7a7f87;
+  --text: #1a2330;
+  --text-muted: #586270;
+  --brand: #0969dd;
+  --focus-ring: #0969dd;
+  --brand-ink: #ffffff;
+  --violet: #4353c9;
+  --status-good: #00713a;
+  --status-warn: #8f5200;
+  --status-critical: #c02a2a;
+  --sel-tint: color-mix(in srgb, var(--brand) 12%, transparent);
+  --hover-tint: rgba(9,105,221,.05);
+  --scrim: rgba(16,24,40,.4);
+  --elev-1: 0 2px 8px rgba(16,24,40,.08);
+  --elev-2: 0 8px 24px rgba(16,24,40,.14);
+  --elev-3: 0 12px 32px rgba(16,24,40,.18);
+  color-scheme: light;
+}
+
+/* T-0140 warm: paper #f7f1e6, dark brown text; the grid colours live in grid.css */
+:root[data-theme="warm"] {
+  --bg: #f7f1e6;
+  --surface: #fcf8ef;
+  --surface-2: #efe7d6;
+  --surface-raised: #fffdf7;
+  --border: #dcd0b8;
+  --border-strong: #7d7466;
+  --text: #2b2418;
+  --text-muted: #5e5444;
+  --brand: #0b5cc7;
+  --focus-ring: #0b5cc7;
+  --brand-ink: #ffffff;
+  --violet: #4a3fb8;
+  --status-good: #0b6b38;
+  --status-warn: #8a4e00;
+  --status-critical: #b02020;
+  --sel-tint: color-mix(in srgb, var(--brand) 12%, transparent);
+  --hover-tint: rgba(110,80,40,.07);
+  --scrim: rgba(43,36,24,.4);
+  --elev-1: 0 2px 8px rgba(43,36,24,.08);
+  --elev-2: 0 8px 24px rgba(43,36,24,.14);
+  --elev-3: 0 12px 32px rgba(43,36,24,.18);
+  color-scheme: light;
+}
+
+/* Scoped tokens the older css files set on .dual, .act, .usage; (0,1,1) beats their (0,1,0) rules and the 7 dark media queries. */
+html .dual { --m-fable: #fb923c; --m-opus: #4ade80; --m-other: #60a5fa; --m-haiku: #a78bfa; }
+html .act { --stage: #0b0d10; --grid: rgba(255,255,255,.04); --node: var(--surface); --band: rgba(255,255,255,.025); --edge: #6b7480; --q-planned: #4d9dff; --q-done-face: #626d7d; --q-planned-face: #4f7bb0; --idle-fill: .55; --idle-line: .5; --idle-ink: .62; --q-done: var(--muted); --q-fade: .2; }
+/* Δ 2026-12-16 (ship, SHIP-T07): r14 tokens set only under prefers-color-scheme: T-0132 --q-* on .act above, T-0122/T-0134 System here */
+html .sysmain { --sys-brand: #4d9dff; --sys-good: #34c072; --sys-warn: #f0a72e; --sys-crit: #ff6b5e; }
+html .usage { --u-sign: var(--violet); --u-act: var(--brand); --u-view: var(--status-warn); }
+
+html[data-theme="light"] .dual { --m-fable: #a84e08; --m-opus: #147a3a; --m-other: #2360d8; --m-haiku: #7c3aed; }
+html[data-theme="light"] .act { --stage: #f7f9fc; --grid: rgba(67,83,201,.07); --node: #fff; --band: rgba(67,83,201,.035); --edge: #7a7f87; --q-planned: #1f5fb8; --q-done-face: #9da4ae; --q-planned-face: #8fb0d9; --idle-fill: .55; --idle-line: .5; --idle-ink: .62; --q-done: var(--muted); --q-fade: .2; }
+html[data-theme="light"] .sysmain { --sys-brand: #0969dd; --sys-good: #007e41; --sys-warn: #a86000; --sys-crit: #c62f2f; }
+html[data-theme="light"] .usage { --u-sign: var(--violet); --u-act: var(--brand); --u-view: var(--status-warn); }
+html[data-theme="warm"] .sysmain { --sys-brand: #0969dd; --sys-good: #007e41; --sys-warn: #a86000; --sys-crit: #c62f2f; }
+html[data-theme="warm"] .dual { --m-fable: #a84e08; --m-opus: #147a3a; --m-other: #2360d8; --m-haiku: #7c3aed; }
+html[data-theme="warm"] .act { --stage: #f7f1e6; --grid: rgba(110,80,40,.10); --node: #fcf8ef; --band: rgba(110,80,40,.05); --edge: #7d7466; --q-planned: #1f5fb8; --q-done-face: #a59c8e; --q-planned-face: #8fb0d9; }
+html[data-theme="warm"] .usage { --u-sign: var(--violet); --u-act: var(--brand); --u-view: var(--status-warn); }

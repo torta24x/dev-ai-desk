@@ -1,12 +1,16 @@
 {
-  "name": "dev-desk",
+  "name": "dev-ai-desk",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "description": "One manager, one board, every repo: ticket store, API and board for agent-run development.",
   "engines": { "node": ">=22.13" },
+  "bin": { "ci-run": "bin/ci-run.mjs" },
   "scripts": {
     "test": "node --no-warnings --test",
-    "start": "node --no-warnings src/server.mjs"
-  }
+    "start": "node --no-warnings --env-file-if-exists=.env src/server.mjs",
+    "scan": "node scripts/scan.mjs . --files-from-git",
+    "export:oss": "node --no-warnings scripts/export-oss.mjs"
+  },
+  "license": "MIT"
 }

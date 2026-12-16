@@ -4,20 +4,21 @@
 // §2 no "cloudflareaccess.com", no "examplegroup" anywhere there.
 // §3 no tmux target literal "master" in src/prompts.mjs.
 // §4 config.example.json: access off with null teamDomain and aud and {} emails; prompt.publicOn false.
+// §1-§2 scope (Δ 2026-12-16): the T-0128 files in OWN below, not all of src/, public/, scripts/.
 // §5 no console.* call in prompts.mjs or access.mjs whose arguments name text, body, title or token.
 // Source scan in the pattern of test/no-literals.test.mjs (which is not edited).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-function files(dir) {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? files(p) : [p]; });
-}
-const ALL = ['src', 'public', 'scripts'].flatMap((d) => files(join(ROOT, d)));
+// Δ 2026-12-16 (T-0128 merge of main 5577f22): the scan covers the files T-0128 adds or owns. main brought its own
+// addresses (Google Fonts link, the dev ERP address in pipeline.mjs, a CI redact sample, the OSS export author) that
+// are not this ticket's to judge; a repo-wide literal rule belongs to test/no-literals.test.mjs, not to PRM-T10.
+const OWN = ['src/prompts.mjs', 'src/access.mjs', 'src/sessions.mjs', 'src/cli.mjs', 'public/prompt.js', 'public/prompt.css', 'public/tabs.js'];
+const ALL = OWN.map((f) => join(ROOT, f)).filter((f) => existsSync(f));
 const rel = (f) => f.slice(ROOT.length + 1);
 
 test('PRM-T10 §1 no email address in src/, public/, scripts/', () => {

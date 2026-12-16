@@ -12,7 +12,8 @@ import { openPasscodes } from '../../src/auth.mjs';
 import { TEAM, AUD, claims, sign, jwks, countingFetch } from './fake-access.mjs';
 import { fakeExec, SCREENS } from './fake-pane.mjs';
 
-export const PROMPT_DEFAULTS = { publicOn: false, maxChars: 8000, maxReplyChars: 20000, perMinute: 6, deliverMs: 5000, queueMinutes: 60, pollMs: 10000,
+// Δ 2026-12-16 (T-0128, owner Q4 b): enabled is the switch (off in code by default); the fixture turns it on, PRM-T12 turns it off.
+export const PROMPT_DEFAULTS = { enabled: true, publicOn: false, maxChars: 8000, maxReplyChars: 20000, perMinute: 6, deliverMs: 5000, queueMinutes: 60, pollMs: 10000,
   targets: { manager: 'desk-pane-1', helper: 'desk-pane-2' }, inputLine: '^\\s*[\\u2502|]?\\s*>\\s?(.*?)\\s*[\\u2502|]?\\s*$' };
 export const USERS = ['owner', 'amrit', 'guest', 'manager'];
 export const emailOf = (u) => `${u}@example.test`;
@@ -53,9 +54,9 @@ export async function promptDesk(t, opts = {}) {
   const file = join(dir, 'desk.sqlite');
   const store = openStore(file, config);
   const exec = opts.exec ?? fakeExec(screens);
-  const { openPrompts } = await loadPrompts();
-  const prompts = openPrompts({ file, config, store, exec, ...(now ? { now } : {}) });
   const passcodes = openPasscodes(join(dir, 'passcodes.json')); for (const u of USERS) if (u !== 'manager') passcodes.set(u, PASS(u));
+  const { openPrompts } = await loadPrompts();
+  const prompts = openPrompts({ file, config, store, exec, passcodes, ...(now ? { now } : {}) });
   const fetchJson = countingFetch(() => jwks('k1'));
   let access = null; if (publicMode && accessOn) access = (await makeAccess({ fetchJson })).access;
   const server = createDeskServer(store, { publicMode, passcodes, access, prompts });
@@ -75,7 +76,10 @@ export async function promptDesk(t, opts = {}) {
       }
       base = { 'cf-access-jwt-assertion': jwt, cookie: cookies.get(who) };
     } else base = { 'x-desk-user': who };
-    return (method, path, body = null, headers = {}) => send(port, { method, path, body, headers: { 'content-type': 'application/json', ...base, ...headers } });
+    // Δ 2026-12-16 (T-0128): an owner send carries the sender's passcode unless the body names one or { raw: true } (PRM-T12).
+    const withPass = (method, path, body, raw) => (!raw && method === 'POST' && body && typeof body === 'object' && !Object.hasOwn(body, 'passcode')
+      && (path === '/api/prompts' || path.endsWith('/messages')) && who !== 'manager' ? { ...body, passcode: PASS(who) } : body);
+    return (method, path, body = null, headers = {}, { raw = false } = {}) => send(port, { method, path, body: withPass(method, path, body, raw), headers: { 'content-type': 'application/json', ...base, ...headers } });
   };
   const audit = () => { const db = new DatabaseSync(file, { readOnly: true }); try { return db.prepare('SELECT * FROM prompt_audit ORDER BY rowid').all(); } finally { db.close(); } };
   const auditColumns = () => { const db = new DatabaseSync(file, { readOnly: true }); try { return db.prepare('PRAGMA table_info(prompt_audit)').all().map((c) => c.name); } finally { db.close(); } };

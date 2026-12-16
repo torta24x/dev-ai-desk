@@ -1,0 +1,24 @@
+== 1. fetch GitHub dev (01:00:01)
+dev = 6f5fa18e6d99cc2b6e3d388d99885853741387b0  Merge pull request #306 from example-org/work/release-all
+== 2. Windmill mirror ~/code/my-ops/worktrees/dev-live -> 6f5fa18e6d99cc2b6e3d388d99885853741387b0 (01:00:04)
+6f5fa18e6 Merge pull request #306 from example-org/work/release-all
+== 3. test (CI replay) (01:00:04)
+ci-replay: REFUSED — 2 GitHub runner job(s) are running on this box. A replay beside them blanks their e2e pages (and its own). Wait, or pass --wait
+replay exit 2
+ci-replay 20261207-232458 · fix/2026-12-05-scan-results@066220ca2a6a · .github/workflows/ci.yml · event push
+job            result       steps ok/red/skipped   seconds
+checks         GREEN        14/0/1                 771.2
+test shard 1/4 GREEN        11/0/2                 1872.8
+test shard 2/4 GREEN        11/0/2                 1879.5
+test shard 3/4 RUNNING      9/0/1                  0
+RESULT: RUNNING
+still running (pid 422093)
+== 4. AWS dev box (deploys itself on green GitHub CI, 01:00-05:00) (01:00:06)
+serving: 8af75d218d68e391388b3f4b3360f03355f0c128
+AG_CHANNEL=dev
+AG_DEPLOY_WINDOW=
+no hold
+== 5. test-agent on dev (01:00:08)
+/home/ciuser/code/my-ops/dev-nightly/dev-nightly.sh: line 62: gh: command not found
+test-agent dispatch failed
+== done (01:00:08)

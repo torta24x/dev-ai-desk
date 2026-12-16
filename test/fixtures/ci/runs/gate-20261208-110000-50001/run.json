@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "gate-20261208-110000-50001",
+  "source": "qserver",
+  "repo": "AC_ERP",
+  "cwd": "/home/ciuser/code/my-ops/worktrees/x",
+  "branch": "feature/t-0112-x",
+  "sha": "8af75d218d68e391388b3f4b3360f03355f0c128",
+  "host": "qserver",
+  "note": null,
+  "kind": "gate",
+  "name": "vitest shard 1/4",
+  "command": "pnpm vitest run --shard 1/4",
+  "starter": {
+    "via": "agent",
+    "user": "ciuser",
+    "session": null,
+    "agent": null,
+    "ticket": "T-0112"
+  },
+  "pid": 50001,
+  "pidStart": 700000001,
+  "state": "running",
+  "startedAt": "2026-12-08T05:30:00.000Z",
+  "endedAt": null,
+  "exit": null,
+  "jobs": [
+    {
+      "key": "run",
+      "name": "vitest shard 1/4",
+      "group": "run",
+      "shard": null,
+      "state": "running",
+      "startedAt": "2026-12-08T05:30:00.000Z",
+      "endedAt": null,
+      "seconds": 0,
+      "approx": false,
+      "log": "log.txt",
+      "steps": []
+    }
+  ]
+}

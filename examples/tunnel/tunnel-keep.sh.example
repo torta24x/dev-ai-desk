@@ -1,0 +1,8 @@
+#!/bin/sh
+# Keep an ssh tunnel to the desk machine alive. Replace the placeholders, then run it under launchd or systemd.
+# Forwards local port 4780 to the desk's loopback listener.
+while true; do
+  ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+    -L 127.0.0.1:4780:127.0.0.1:4780 user@YOUR_HOST
+  sleep 5
+done

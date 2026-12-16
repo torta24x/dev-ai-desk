@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "replay-20261208-091458-50010",
+  "source": "qserver",
+  "repo": "AC_ERP",
+  "cwd": "/home/ciuser/code/my-ops/worktrees/x",
+  "branch": "dev",
+  "sha": "6f5fa18e6d99cc2b6e3d388d99885853741387b0",
+  "host": "qserver",
+  "note": null,
+  "kind": "replay",
+  "name": "ci:replay",
+  "command": "pnpm ci:replay",
+  "starter": {
+    "via": "agent",
+    "user": "ciuser",
+    "session": "0b6c1d2e-1111-4222-8333-944455556666",
+    "agent": "run T-0112 r1: W0",
+    "ticket": "T-0112"
+  },
+  "pid": 50010,
+  "pidStart": 700000010,
+  "state": "running",
+  "startedAt": "2026-12-08T03:44:58.000Z",
+  "endedAt": null,
+  "exit": null,
+  "jobs": [
+    {
+      "key": "run",
+      "name": "ci:replay",
+      "group": "run",
+      "shard": null,
+      "state": "running",
+      "startedAt": "2026-12-08T03:44:58.000Z",
+      "endedAt": null,
+      "seconds": 0,
+      "approx": false,
+      "log": "log.txt",
+      "steps": []
+    }
+  ]
+}

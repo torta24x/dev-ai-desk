@@ -1,5 +1,6 @@
 // GET /api/system (T-0122): this machine's last sample plus every inbox machine's, cleaned. Rules for the numbers live in system.mjs.
 // Δ 2026-12-13 (T-0122): new file; the System tab reads this every refreshMs.
+// Δ 2026-12-14 (T-0134): view() also carries now (for "N s ago") and procN (rows the page shows); config.system.procN 1..25.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import os from 'node:os';
@@ -10,9 +11,11 @@ export function openSystem({ config = {}, inboxDir = null, sampler = null, now =
   const c = config.system ?? {};
   const refreshMs = Math.max(2000, Number(c.refreshMs) > 0 ? Number(c.refreshMs) : 30000);
   const topN = Math.min(50, Math.max(1, Number.isFinite(Number(c.topN)) && Number(c.topN) > 0 ? Math.floor(Number(c.topN)) : 10));
+  const pn = Math.floor(Number(c.procN)); // Δ 2026-12-14 (T-0134): rows in the process table, 1..25, default 25
+  const procN = pn >= 1 && pn <= 25 ? pn : 25;
   const staleMs = Number(c.staleMs) > 0 ? Number(c.staleMs) : 90000;
   const name = typeof c.name === 'string' && c.name ? c.name : hostname();
-  const smp = sampler ?? createSampler({ topN });
+  const smp = sampler ?? createSampler({ topN, procN });
   let last = null, timer = null;
   const parsed = new Map(); // file path -> { at: mtimeMs, clean }; mac.json can be MBs, so parse only when its mtime moves
 
@@ -44,7 +47,7 @@ export function openSystem({ config = {}, inboxDir = null, sampler = null, now =
   }
 
   return {
-    sample, view: () => ({ refreshMs, machines: [local(), ...inbox()] }),
+    sample, view: () => ({ refreshMs, now: now(), procN, machines: [local(), ...inbox()] }),
     start() { sample(); timer = setTimer(sample, refreshMs); timer?.unref?.(); },
     stop() { if (timer != null) clearTimer(timer); timer = null; },
   };

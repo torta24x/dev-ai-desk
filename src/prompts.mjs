@@ -10,7 +10,8 @@ const TARGET = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}$/;
 const ID = /^P-\d{4,}$/;
 const len = (s) => [...s].length;
 
-export function openPrompts({ file, config, store, exec, now = Date.now }) {
+// passcodes: openPasscodes(...) from src/auth.mjs; every owner send must carry the sender's own passcode (owner 12-16 Q4 b).
+export function openPrompts({ file, config, store, exec, passcodes = null, now = Date.now }) {
   const pc = config.prompt ?? {}; const access = config.access ?? { enabled: false };
   const targets = pc.targets && typeof pc.targets === 'object' && !Array.isArray(pc.targets) ? pc.targets : {};
   for (const v of Object.values(targets)) if (typeof v !== 'string' || !TARGET.test(v)) throw new Error('prompt config: targets');
@@ -23,8 +24,11 @@ export function openPrompts({ file, config, store, exec, now = Date.now }) {
   const queueMs = (Number(pc.queueMinutes) > 0 ? Number(pc.queueMinutes) : 60) * 60000;
   const origins = Array.isArray(config.public?.origins) ? config.public.origins.map((o) => String(o).toLowerCase()) : [];
   if (pc.publicOn === true && access.enabled !== true) console.warn('prompts stay off on the public listener: access is not enabled');
-  const publicAllowed = pc.publicOn === true && access.enabled === true;
-  const on = (publicMode) => !publicMode || publicAllowed;
+  // Δ 2026-12-16 (T-0128, owner Q4 b "local only ... with passcode ... Access later by config"): off unless prompt.enabled is true;
+  // the public listener needs, on top, prompt.publicOn and access.enabled (Cloudflare Access, later).
+  const enabled = pc.enabled === true;
+  const publicAllowed = enabled && pc.publicOn === true && access.enabled === true;
+  const on = (publicMode) => (publicMode ? publicAllowed : enabled);
 
   const db = new DatabaseSync(file, { timeout: 5000 });
   db.exec(`PRAGMA busy_timeout = 5000;
@@ -102,6 +106,11 @@ export function openPrompts({ file, config, store, exec, now = Date.now }) {
     const chars = len(text);
     if (chars > limit) { audit(who, action, { chars, thread: id, target: fresh ? b.target : null, reason: 'too_long' }); throw new DeskError('too_long', 'text is too long'); }
     if (verb !== 'reply' && recent(who).length >= perMinute) { audit(who, action, { chars, thread: id, target: fresh ? b.target : null, reason: 'rate_limited' }); throw new DeskError('rate_limited', 'wait a minute'); }
+    // Δ 2026-12-16 (T-0128): the owner's passcode on every send; a wrong one counts toward the per-minute limit above.
+    if (verb !== 'reply') {
+      const right = Boolean(passcodes) && typeof b.passcode === 'string' && passcodes.check(who, b.passcode);
+      if (!right) { recent(who).push(now()); audit(who, action, { chars, thread: id, target: fresh ? b.target : null, reason: 'bad_passcode' }); throw new DeskError('bad_passcode', 'wrong passcode'); }
+    }
     if (id && !threadRow(id)) throw new DeskError('not_found', 'no such thread');
 
     if (verb === 'reply') {

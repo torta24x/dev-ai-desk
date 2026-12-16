@@ -20,7 +20,7 @@ export const FIX = {
   wrong_account: () => 'Sign in to that account again with Add account.',
   no_account: () => 'Add the account first with Add account.',
   restart_running: () => 'Wait for the running restart to finish, then press Restart sessions again.',
-  no_tmux: () => 'Start sessions with cc-run so they live in tmux, then try again.',
+  no_tmux: () => 'Start sessions inside tmux, then try again.',
 };
 const fail = (code, message, name) => { throw new DeskError(code, message, FIX[code]?.(name ?? 'that account')); };
 const NAME = /^[A-Za-z0-9_-]{1,40}$/;

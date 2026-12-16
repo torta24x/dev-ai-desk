@@ -26,3 +26,4 @@
 .prmrowbar{display:flex;gap:8px;align-items:center}
 .prmcount{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted)}
 .prmerr{color:var(--warn);font-size:calc(12px + var(--fs-bump));min-height:1.2em}
+.prmpass{width:clamp(120px,12vw,180px)}

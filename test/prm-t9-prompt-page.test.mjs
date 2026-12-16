@@ -6,7 +6,7 @@
 // §4 every text is a text node (an <img onerror> reply is no element); prompt.js has no innerHTML.
 // §5 the counter and Send: over maxChars disables Send and shows "8001 / 8000"; mod+Enter sends.
 // §6 errors in #promptErr by code; the ticket key is a link that calls openTicket.
-// §7 index.html has #promptTab (hidden) after #sysTab and #promptMain; the server serves prompt.js; tabs.js shows and hides the prompt view and works without it.
+// §7 index.html has #promptTab (hidden) after #depTab and #promptMain (g-page); the server serves prompt.js; tabs.js (add) shows and hides the prompt view and works without it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -218,13 +218,15 @@ test('PRM-T9 §6 the ticket key is a link that calls openTicket(key)', async () 
 });
 
 const HTML = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
-test('PRM-T9 §7 index.html: #promptTab (hidden, data-testid prompt-tab, "Prompts" + #promptN) right after #sysTab in the Views nav; #promptMain hidden beside systemMain', () => {
+// Δ 2026-12-16 (T-0128 merge of main 5577f22, lead order "Board, Activity, System, CI, Deploy, then Prompts"): the tab
+// sits right after #depTab (main put CI and Deploy after System); #promptMain carries main's g-page grid class.
+test('PRM-T9 §7 index.html: #promptTab (hidden, data-testid prompt-tab, "Prompts" + #promptN) right after #depTab in the Views nav; #promptMain hidden g-page beside systemMain', () => {
   const nav = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(HTML)?.[1]; assert.ok(nav, 'the Views nav');
-  const sys = nav.indexOf('id="sysTab"'), prm = nav.indexOf('id="promptTab"'); assert.ok(sys >= 0 && prm > sys, 'promptTab after sysTab');
+  const sys = nav.indexOf('id="depTab"'), prm = nav.indexOf('id="promptTab"'); assert.ok(sys >= 0 && prm > sys, 'promptTab after depTab');
   const btn = /<button[^>]*id="promptTab"[^>]*>([\s\S]*?)<\/button>/.exec(nav); assert.ok(btn, 'a button');
   assert.match(btn[0], /\bhidden\b/); assert.match(btn[0], /data-testid="prompt-tab"/); assert.match(btn[1], /Prompts\s*<span[^>]*id="promptN"/);
-  const between = nav.slice(nav.indexOf('</button>', sys) + '</button>'.length, nav.lastIndexOf('<button', prm)); assert.ok(!/<button/.test(between), 'nothing between sysTab and promptTab');
-  assert.match(HTML, /<main id="promptMain"[^>]*\bhidden\b[^>]*data-testid="prompt-main"|<main id="promptMain"[^>]*data-testid="prompt-main"[^>]*\bhidden\b/);
+  const between = nav.slice(nav.indexOf('</button>', sys) + '</button>'.length, nav.lastIndexOf('<button', prm)); assert.ok(!/<button/.test(between), 'nothing between depTab and promptTab');
+  const main = /<main[^>]*id="promptMain"[^>]*>/.exec(HTML)?.[0] ?? ''; assert.match(main, /\bhidden\b/); assert.match(main, /data-testid="prompt-main"/); assert.match(main, /class="g-page"/);
   assert.ok(HTML.indexOf('id="promptMain"') > HTML.indexOf('id="systemMain"') - 5, 'beside systemMain');
   assert.ok(/from '\/prompt\.js'/.test(HTML), 'the page imports prompt.js');
 });
@@ -244,7 +246,9 @@ function world({ withPrompt = true, stored = null, tabHidden = false } = {}) {
   const usage = { show: () => log.push(['usage.show']), hide: () => log.push(['usage.hide']) }; const system = { show: () => log.push(['system.show']), hide: () => log.push(['system.hide']) };
   const prompt = { show: () => log.push(['prompt.show']), hide: () => log.push(['prompt.hide']) };
   assert.ok(T, 'public/tabs.js exists');
-  const t = T.mountTabs({ document, storage, dual, usage, system, ...(withPrompt ? { prompt } : {}), Observer: undefined });
+  // Δ 2026-12-16 (T-0128 merge of main 5577f22): the Prompts page joins through main's add(view, { tab, main, page }), like Deploy.
+  const t = T.mountTabs({ document, storage, dual, usage, system, Observer: undefined });
+  if (withPrompt) t.add('prompt', { tab: 'promptTab', main: 'promptMain', page: prompt });
   const selected = () => ['deskTab', 'flowTab', 'sysTab', 'usageTab', 'promptTab'].filter((id) => els[id].getAttribute('aria-selected') === 'true');
   return { els, log, t, selected, store };
 }

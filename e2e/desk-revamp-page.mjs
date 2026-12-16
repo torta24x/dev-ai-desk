@@ -1,5 +1,6 @@
 // FLW-T56 e2e [sev:high] Dev Desk T-0122: the revamped page on a scratch stack (own HOME and desk folder): tabs on top, System tab, Flow chip.
 // Owner words (2026-12-13, verbatim): "revamp the dev dash. It need to also carry ... the system information like queue server, htop information every 30 seconds, Mac htop information every 30 seconds ... advanced mode and normal mode of how the configuration is for the graph ... explicitly specify on which mode we are right now in. We can switch back and forth."
+// Steps 02-03 re-pinned for T-0134 by the lead's ruling (B1) on the owner's 12-14 words: the QServer process table is visible, not one click away.
 // Run by hand after W1, W2 and W3 s1 are committed: node e2e/desk-revamp-page.mjs
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (free port); optional DESK_E2E_HOST (default 127.0.0.1), DESK_E2E_ALLOWED_HOSTS (comma list).
 // Never reads or writes the real ~/.claude, never touches a live port. Leaves the stack running (pid in <scratch>/stack.pid); stops only its own earlier pid.
@@ -91,7 +92,9 @@ await step('02 system tab', async () => {
     if (!/CPU\s*\d+%/.test(t)) throw new Error(`${name} has no CPU percent`); if (!/RAM\s*[\d.]+\s*\/\s*[\d.]+\s*GB/.test(t)) throw new Error(`${name} has no RAM pair`);
     if (!/Load\s*[\d.]+\s+[\d.]+\s+[\d.]+/.test(t)) throw new Error(`${name} has no three loads: ${t.slice(0, 120)}`);
   }
-  eq(await page.locator('details.sysproc[open]').count(), 0, 'open process lists');
+  const qp = page.locator('[data-machine]').filter({ hasText: 'QServer' }).first(), mp = page.locator('[data-machine]').filter({ hasText: 'Mac' }).first(); // Δ 2026-12-14 (T-0134): re-pinned by owner ask "a dedicated page for monitoring htop" (replaces "one click away")
+  eq(await qp.locator('table.sysprocs').isVisible(), true, 'QServer table visible'); eq(await qp.locator('details.sysproc').count(), 0, 'QServer has no details list'); // Δ 2026-12-14 (T-0134): re-pinned by owner ask "a dedicated page for monitoring htop" (replaces "one click away")
+  eq(await mp.locator('details.sysproc[open]').count(), 0, 'Mac (old-shape fixture) list stays closed'); // Δ 2026-12-14 (T-0134): re-pinned by owner ask "a dedicated page for monitoring htop" (replaces "one click away")
   systemTop = await page.evaluate(() => document.querySelector('[data-machine]').getBoundingClientRect().top); console.log(`first System panel top ${systemTop.toFixed(1)} px`);
   if (!(systemTop <= 162)) throw new Error(`first System panel top ${systemTop.toFixed(1)} px, want <= 162`);
   await shot(page, '02-system-tab.png');
@@ -104,11 +107,10 @@ await step('02b header agrees with the Mac panel', async () => {
 });
 await step('03 system processes', async () => {
   const q = page.locator('[data-machine]').filter({ hasText: 'QServer' }).first();
-  await q.locator('details.sysproc > summary').click();
-  const rows = await q.locator('details.sysproc tr').filter({ has: page.locator('td') }).count(); eq(rows, 10, 'process rows');
-  const cells = await q.locator('details.sysproc td').allTextContents();
+  const rows = await q.locator('table.sysprocs tbody tr').count(); if (!(rows >= 10 && rows <= 25)) throw new Error(`QServer table rows ${rows}, want 10..25`); // Δ 2026-12-14 (T-0134): re-pinned by owner ask "a dedicated page for monitoring htop" (replaces "one click away")
+  const cells = await q.locator('table.sysprocs tbody td').allTextContents(); // Δ 2026-12-14 (T-0134): re-pinned by owner ask "a dedicated page for monitoring htop" (replaces "one click away")
   for (const c of cells) if (/\/home\/|\/Users\/| --/.test(c)) throw new Error(`process cell leaks "${c.slice(0, 60)}"`);
-  await q.locator('details.sysproc').scrollIntoViewIfNeeded(); await shot(page, '03-system-processes.png');
+  await q.locator('table.sysprocs').scrollIntoViewIfNeeded(); await shot(page, '03-system-processes.png'); // Δ 2026-12-14 (T-0134): re-pinned by owner ask "a dedicated page for monitoring htop" (replaces "one click away")
 });
 await step('03b header waiting: fresh Mac, other word', async () => {
   // Δ 2026-12-13 (T-0122 R3): "Mac waiting" means only a fresh Mac whose word differs from the desk word.

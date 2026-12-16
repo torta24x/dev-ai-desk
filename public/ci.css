@@ -1,0 +1,120 @@
+/* The CI tab (T-0112): tab strip, runs list, run page, stage strip, step logs. Colours only from the page's tokens:
+   --qs running and passed, --warn failed, --star warned, --muted skipped and cancelled, --mac queued. Text sizes ride --fs-bump. */
+#cards[hidden],#ciMain[hidden],.ci [hidden]{display:none !important}
+
+/* tab strip in the header, after the title */
+#tabs{display:flex;gap:2px;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--bg)}
+#tabs [role=tab]{border:0;background:none;color:var(--muted);padding:4px 12px;border-radius:6px;cursor:pointer;font:600 calc(13px + var(--fs-bump)) var(--f)}
+#tabs [role=tab]:hover{color:var(--ink)}
+#tabs [role=tab][aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:inset 0 -2px 0 var(--qs)}
+#tabs [role=tab]:focus-visible,.ci button:focus-visible,.ci a:focus-visible,
+.ci select:focus-visible,.ci input:focus-visible,.ci tr:focus-visible,.cilogbox:focus-visible{outline:2px solid var(--qs);outline-offset:1px}
+
+#ciMain{padding:12px 16px}
+.ci{--ok:var(--qs);--bad:var(--warn);--warned:var(--star);--off:var(--muted);--wait:var(--mac);display:block;min-width:0}
+.ci .chip{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:3px 10px;cursor:pointer;font:calc(12.5px + var(--fs-bump)) var(--f)}
+.ci .chip[aria-pressed=true]{border-color:var(--qs);font-weight:600}
+.ci .chip:disabled{opacity:.5;cursor:default}
+.cierr{margin:8px 0;padding:6px 10px;border:1px solid var(--warn);border-radius:6px;color:var(--warn)}
+.ciempty{color:var(--muted);padding:24px 4px}
+
+/* state colours, one place */
+.cipill{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:999px;border:1px solid currentColor;white-space:nowrap;font:600 calc(11.5px + var(--fs-bump)) var(--f)}
+.ci .passed,.ci .running{--sc:var(--ok)} .ci .failed{--sc:var(--bad)} .ci .warned{--sc:var(--warned)}
+.ci .queued{--sc:var(--wait)} .ci .pending,.ci .skipped,.ci .cancelled{--sc:var(--off)}
+.ci .cipill,.ci .ciicon{color:var(--sc,var(--muted))}
+
+/* runs list */
+.cisummary{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px;font:calc(13px + var(--fs-bump)) var(--f)}
+.cisum{color:var(--ink)} .ciat{color:var(--muted)}
+.ciload.over{color:var(--warn);font-weight:700}
+.citools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.cichips{display:flex;flex-wrap:wrap;gap:6px}
+.cikindsel,.cisearch{border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);padding:4px 8px;font:calc(13px + var(--fs-bump)) var(--f)}
+.cisearch{flex:1 1 200px;min-width:0}
+.citablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.citable{width:100%;border-collapse:collapse;font:calc(13px + var(--fs-bump)) var(--f)}
+.citable th{text-align:left;color:var(--muted);font-weight:600;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.citable td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.cirow{cursor:pointer} .cirow:hover{background:color-mix(in srgb,var(--qs) 6%,transparent)}
+.ciname{font-weight:600;margin-right:6px} .cibranch{font-family:var(--m);word-break:break-all}
+.cikind,.cistamp{display:inline-block;margin-right:4px;padding:0 6px;border-radius:4px;background:var(--bg);color:var(--muted);border:1px solid var(--line);font:calc(11px + var(--fs-bump)) var(--f)}
+.ci code{font-family:var(--m)}
+.cidur{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted)}
+.cisquares{display:inline-flex;gap:3px;flex-wrap:wrap}
+.cisq{width:12px;height:12px;border-radius:3px;background:var(--sc,var(--muted));display:inline-block}
+.cisq.pending,.cisq.skipped{background:none;border:1.5px solid var(--sc)}
+
+/* run page */
+.cicrumb{margin-bottom:8px;color:var(--muted)}
+.cicrumb .crumb{border:0;background:none;color:var(--qs);cursor:pointer;padding:2px 4px;font:600 calc(13px + var(--fs-bump)) var(--f)}
+.cirunhead{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px}
+.cititle{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.cititle h2{margin:0;font:700 calc(17px + var(--fs-bump)) var(--f);word-break:break-word}
+.cimetas{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:8px}
+.cimeta{display:flex;gap:6px;align-items:baseline;min-width:0}
+.cilabel{color:var(--muted);font-size:calc(12px + var(--fs-bump))}
+.cichipsrow{margin-top:6px} .cichipsrow:empty{display:none}
+.cinote{color:var(--muted);margin:6px 0 0} .cilocal{color:var(--ink);font-weight:600}
+.cidls{margin-top:6px} .cidl{color:var(--qs);margin-right:12px}
+
+/* stage strip: boxes joined by a line, left to right; the strip scrolls inside its own box */
+.cistrip{list-style:none;margin:0 0 12px;padding:12px;display:flex;gap:28px;overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.cistage{position:relative;flex:0 0 auto;min-width:120px;border:2px solid var(--sc,var(--line));border-radius:8px;padding:6px 8px;background:var(--surface)}
+.cistage+.cistage::before{content:"";position:absolute;left:-30px;top:50%;width:28px;border-top:2px solid var(--line)}
+.cistage.expected{border-style:dashed;opacity:.7}
+.cistage.running{animation:cipulse 1.6s ease-in-out infinite}
+@keyframes cipulse{50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--qs) 25%,transparent)}}
+.cistagebtn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+border:0;background:none;color:var(--ink);cursor:pointer;padding:0;text-align:left;font:calc(13px + var(--fs-bump)) var(--f)}
+.cistagename{font-weight:700}
+.cistagestate{display:flex;gap:4px;color:var(--sc,var(--muted))}
+.cishards{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.cishard{border:1px solid var(--sc,var(--line));color:var(--sc,var(--muted));background:var(--bg);border-radius:999px;padding:0 7px;cursor:pointer;font:600 calc(11px + var(--fs-bump)) var(--m)}
+
+/* jobs on the left, the selected job's steps on the right */
+.cicols{display:grid;grid-template-columns:minmax(200px,280px) minmax(0,1fr);gap:12px;align-items:start}
+.cijobs{list-style:none;margin:0;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.cijobbtn{display:flex;width:100%;gap:6px;align-items:center;
+border:0;border-radius:6px;background:none;color:var(--ink);padding:6px;cursor:pointer;text-align:left;font:calc(13px + var(--fs-bump)) var(--f)}
+.cijobbtn[aria-current=true]{background:color-mix(in srgb,var(--qs) 12%,transparent);font-weight:600}
+.cijobbtn.expected{opacity:.6}
+.cijobbtn .ciicon{color:var(--sc,var(--muted))}
+.cijobname{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.cijob{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px}
+.cijobhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.cijobhead h3{margin:0;font:700 calc(15px + var(--fs-bump)) var(--f)}
+.cistep{border-top:1px solid var(--line)}
+.cisteph{display:flex;width:100%;gap:8px;align-items:center;border:0;background:none;color:var(--ink);padding:6px 4px;text-align:left;font:calc(13px + var(--fs-bump)) var(--f)}
+button.cisteph{cursor:pointer} button.cisteph:hover{background:var(--bg)}
+.cisteph .ciicon{color:var(--sc,var(--muted));width:1.2em;text-align:center}
+.cistep.passed .ciicon,.cistep.running .ciicon{color:var(--ok)} .cistep.failed .ciicon{color:var(--bad)} .cistep.warned .ciicon{color:var(--warned)}
+.cistepname{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.cistep.failed .cistepname{color:var(--warn);font-weight:600}
+.ciwhy{color:var(--muted);font-size:calc(12px + var(--fs-bump))}
+
+/* step log: numbers drawn from data-n so a copy takes the text only */
+.cilog{margin:0 0 8px 24px}
+.ciloghead{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}
+.cierrn{color:var(--warn);font-weight:600;margin-right:6px}
+.cilognote{color:var(--muted);font-size:calc(12px + var(--fs-bump))}
+.cilogbox{max-height:60vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 0;font:calc(12px + var(--fs-bump))/1.5 var(--m)}
+.cil{white-space:pre;padding:0 10px 0 0;min-width:max-content}
+.cil::before{content:attr(data-n);display:inline-block;width:5.5em;padding-right:10px;text-align:right;color:var(--muted);user-select:none;-webkit-user-select:none}
+.cil.lerr{background:color-mix(in srgb,var(--warn) 12%,transparent);box-shadow:inset 3px 0 0 var(--warn)}
+.cil.cur{outline:2px solid var(--warn);outline-offset:-2px}
+
+@media (prefers-reduced-motion:reduce){.cistage.running{animation:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--qs) 25%,transparent)}}
+
+/* phone: the table becomes stacked rows, the two columns one */
+@media (max-width:700px){
+  #tabs{order:3;width:100%}
+  #tabs [role=tab]{flex:1 1 0}
+  .cicols{grid-template-columns:minmax(0,1fr)}
+  .citable thead{display:none}
+  .citable,.citable tbody,.citable tr,.citable td{display:block;width:100%}
+  .citable tr{border-bottom:1px solid var(--line);padding:6px 0}
+  .citable td{border:0;padding:2px 8px;display:flex;gap:8px;min-width:0}
+  .citable td::before{content:attr(data-label);flex:0 0 7.5em;color:var(--muted)}
+  .cilog{margin-left:0}
+}
