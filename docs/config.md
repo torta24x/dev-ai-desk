@@ -115,6 +115,7 @@ Environment variables override or locate things. Put them in `.env` (see `.env.e
 | DESK_URL | Base URL for the command line and reporter. |
 | DESK_USER | Signed-in name used by the command line. |
 | DESK_USAGE_ENV | Env file for the usage helper; overrides usage.envFile. |
+| DESK_PIPELINE | State file of the deploy graph (default ~/code/my-ops/scratch/release/pipeline-state.json). |
 | DESK_REPORT_HOST | Host the remote reporter pushes to. |
 | DESK_REPORT_INBOX | Inbox folder on that host. |
 | DESK_REPORT_MACHINE | Machine id the reporter sends. |

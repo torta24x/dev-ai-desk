@@ -1,0 +1,42 @@
+/* Deployment architecture segment (T-0072): two linked graphs in one SVG, a side panel on the right. */
+/* Δ 2026-12-16 (T-0072 on r14): a page under the top tab row, like #systemMain; the tab row marks it, no header button. */
+#deployMain{height:calc(100vh - 58px);padding:10px 16px 14px} #deployMain[hidden]{display:none}
+.deployseg{position:relative;height:100%;display:flex;flex-direction:column;gap:8px;--d-red:var(--warn);--d-green:#15803d;--d-run:var(--qs);--d-held:var(--star)}
+@media (prefers-color-scheme:dark){.deployseg{--d-green:#4ade80}}
+.dhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.dhead h2{margin:0;font-size:calc(15px + var(--fs-bump))}
+.dtools{display:flex;gap:4px} .dbtn{min-width:34px;padding:4px 10px} .dbtn.go{background:var(--qs);border-color:var(--qs);color:var(--surface);font-weight:600}
+.dlegend{display:flex;gap:6px;flex-wrap:wrap} .dkey{font:calc(10.5px + var(--fs-bump)) var(--m);border:1px solid var(--line);border-radius:999px;padding:0 8px 0 18px;position:relative;color:var(--muted)}
+.dkey::before{content:"";position:absolute;left:6px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--line)}
+.dkey.s-running::before{background:var(--d-run)} .dkey.s-green::before{background:var(--d-green)} .dkey.s-red::before{background:var(--d-red)} .dkey.s-held::before{background:var(--d-held)} .dkey.s-done::before{background:var(--muted)}
+.dstatus{font:calc(11.5px + var(--fs-bump)) var(--m);color:var(--muted);margin-left:auto}
+.dstage{flex:1;min-height:0;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden;touch-action:none;cursor:grab;user-select:none}
+.dstage:active{cursor:grabbing} .dsvg{width:100%;height:100%;display:block}
+.dband rect{fill:var(--surface);stroke:var(--line)} .dbandtitle{font:700 18px var(--f);fill:var(--ink)} .dbandnote{font:12.5px var(--f);fill:var(--muted)}
+.dedge{fill:none;stroke:var(--muted);stroke-width:1.6} .dedge.back{stroke-dasharray:5 4} .dedge.link{stroke:var(--qs);stroke-width:2;stroke-dasharray:7 5}
+.dedge.red{stroke:var(--d-red);stroke-dasharray:4 4;opacity:.55} .dedge.redpath{opacity:1;stroke-width:3.2;stroke-dasharray:none}
+.darrow{fill:var(--muted)} .darrow.red{fill:var(--d-red)}
+.dnode{cursor:pointer} .dnode rect{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.dnode:hover rect{stroke:var(--qs)} .dnode.busy rect{stroke:var(--qs);stroke-width:2}
+.dnode.fixloop rect{stroke:var(--d-red);stroke-dasharray:5 3}
+.dnode.red rect{stroke:var(--d-red);stroke-width:3;stroke-dasharray:none} .dnode.red .dlabel{fill:var(--d-red)}
+.dnode.focus rect{stroke:var(--qs);stroke-width:3.5} .dnode:focus{outline:none} .dnode:focus-visible rect{stroke:var(--qs);stroke-width:3}
+.dlabel{font:600 14px var(--f);fill:var(--ink)} .downer{font:11.5px var(--m);fill:var(--muted)}
+.djump{cursor:pointer} .djump rect{fill:var(--qs);stroke:none} .djumpword{font:700 15px var(--f);fill:var(--surface)}
+.dmark{cursor:pointer} .dmark rect{fill:var(--surface);stroke:var(--line)} .dmark circle{fill:var(--muted)} .dmarkword{font:11px var(--m);fill:var(--ink)}
+.dmark.s-running circle{fill:var(--d-run)} .dmark.s-green circle{fill:var(--d-green)} .dmark.s-held circle{fill:var(--d-held)}
+.dmark.s-red rect{stroke:var(--d-red);stroke-width:1.5} .dmark.s-red circle{fill:var(--d-red)}
+.dmark.hl rect{stroke:var(--star);stroke-width:2.5;fill:var(--surface)}
+.dpanel{position:absolute;top:44px;right:8px;bottom:8px;width:min(400px,92%);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:14px;display:flex;flex-direction:column;gap:8px;z-index:3}
+.dpanel[hidden]{display:none}
+.dphead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px} .dphead h3{margin:2px 0 0;font-size:calc(16px + var(--fs-bump))}
+.dpanel dl{display:grid;grid-template-columns:110px 1fr;gap:5px 10px;margin:0;font-size:calc(12.5px + var(--fs-bump))} .dpanel dt{color:var(--muted)} .dpanel dd{margin:0;overflow-wrap:anywhere}
+.dpanel code{font:calc(11.5px + var(--fs-bump)) var(--m)} .dpanel h4{margin:6px 0 0;font:calc(11px + var(--fs-bump)) var(--m);letter-spacing:.06em;color:var(--muted);text-transform:uppercase}
+.dpanel .muted{color:var(--muted)} .ditems,.druns{margin:0;padding-left:18px;font-size:calc(12.5px + var(--fs-bump));display:flex;flex-direction:column;gap:5px}
+.ditems li.hl{background:color-mix(in srgb,var(--star) 14%,transparent);border-radius:4px}
+.dpill{font:calc(10.5px + var(--fs-bump)) var(--m);border:1px solid var(--line);border-radius:999px;padding:0 6px}
+.dpill.s-red{border-color:var(--d-red);color:var(--d-red)} .dpill.s-green{border-color:var(--d-green);color:var(--d-green)} .dpill.s-running{border-color:var(--d-run);color:var(--d-run)} .dpill.s-held{border-color:var(--d-held);color:var(--d-held)}
+.dpath{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);overflow-wrap:anywhere}
+.dlinks{display:flex;flex-direction:column;gap:4px;font-size:calc(12.5px + var(--fs-bump))}
+.dticket{border:0;background:none;color:var(--qs);padding:0;text-decoration:underline;cursor:pointer}
+@media (max-width:640px){#deployMain{padding:8px} .dstatus{margin-left:0;width:100%}}

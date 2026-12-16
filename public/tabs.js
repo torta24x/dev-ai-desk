@@ -155,17 +155,21 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
   const $ = (id) => document.getElementById(id);
   const TAB = { board: 'deskTab', activity: 'flowTab', system: 'sysTab', usage: 'usageTab' };
   let cur = null;
+  const extra = new Map(); // Δ 2026-12-16 (T-0072): more pages under the tabs (Deploy), added with add(view, { tab, main, page })
+  const isPage = (v) => v === 'system' || v === 'usage' || extra.has(v);
   const handle = { onShow: null }; // onShow(view): set by the page so the CI tab row hears every show() (r14 integrate)
   const mark = (view) => { for (const [v, id] of Object.entries(TAB)) { const b = $(id); if (!b) continue; const on = v === view; b.setAttribute('aria-selected', String(on)); b.setAttribute('aria-pressed', String(on)); } };
-  const save = (v) => { try { storage?.setItem('desk-tab', v === 'usage' || v === 'system' ? v : 'desk'); } catch { /* storage may be blocked */ } };
+  const save = (v) => { try { storage?.setItem('desk-tab', isPage(v) ? v : 'desk'); } catch { /* storage may be blocked */ } };
   async function show(view) {
     const leaving = cur; cur = view;
     if (leaving === 'system' && view !== 'system') system.hide();
     if (leaving === 'usage' && view !== 'usage') usage.hide();
-    $('cards').hidden = view === 'system' || view === 'usage';
+    if (extra.has(leaving) && view !== leaving) extra.get(leaving).page.hide();
+    $('cards').hidden = isPage(view);
     $('usageMain').hidden = view !== 'usage'; $('systemMain').hidden = view !== 'system';
+    for (const [v, x] of extra) { const m = $(x.main); if (m) m.hidden = view !== v; }
     mark(view); save(view); handle.onShow?.(view);
-    if (view === 'system') system.show(); else if (view === 'usage') usage.show(); else await dual.focus(view);
+    if (view === 'system') system.show(); else if (view === 'usage') usage.show(); else if (extra.has(view)) await extra.get(view).page.show(); else await dual.focus(view);
     if (cur === view && (view === 'board' || view === 'activity')) mark(view);
   }
   for (const [v, id] of Object.entries(TAB)) { const b = $(id); if (b) b.onclick = () => show(v); }
@@ -173,14 +177,22 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
   if (stored === 'usage' || stored === 'system') show(stored);
   else { cur = dual.focused(); mark(cur); }
   if (Observer) {
-    const obs = new Observer(() => { if (cur === 'system' || cur === 'usage') return; const f = dual.focused(); if (f !== cur) { cur = f; mark(f); } });
+    const obs = new Observer(() => { if (isPage(cur)) return; const f = dual.focused(); if (f !== cur) { cur = f; mark(f); } });
     for (const c of document.querySelectorAll('#cards .dcard')) obs.observe(c, { attributes: true, attributeFilter: ['class'] });
   }
   // Δ 2026-12-15 (r14 integrate T-0112 + T-0122): the CI view (wireTabs) took the page: close System / Trial usage, mark none.
   function leave() {
-    if (cur === 'system') system.hide(); if (cur === 'usage') usage.hide();
+    if (cur === 'system') system.hide(); if (cur === 'usage') usage.hide(); if (extra.has(cur)) extra.get(cur).page.hide();
     $('usageMain').hidden = true; $('systemMain').hidden = true;
+    for (const x of extra.values()) { const m = $(x.main); if (m) m.hidden = true; }
     cur = null; mark(null); save('desk');
   }
-  return Object.assign(handle, { show, current: () => cur, leave });
+  // Δ 2026-12-16 (T-0072): a page of its own under the tabs, the same rules as System. A stored view opens it now.
+  function add(view, { tab, main, page }) {
+    extra.set(view, { main, page }); TAB[view] = tab;
+    const b = $(tab); if (b) b.onclick = () => show(view);
+    if (stored === view) return show(view);
+    mark(cur); return Promise.resolve();
+  }
+  return Object.assign(handle, { show, current: () => cur, leave, add });
 }
