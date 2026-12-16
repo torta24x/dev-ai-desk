@@ -36,7 +36,7 @@ test('TBR-T2 §2 System mount contract', () => {
   const sys = /<button id="sysTab"[^>]*>[^<]*/.exec(views)?.[0] ?? '';
   assert.match(sys, /data-testid="system-tab"/);
   assert.match(sys, />System$/);
-  assert.ok(HTML.includes('<main id="systemMain" hidden data-testid="system-main">'));
+  assert.ok(HTML.includes('<main class="g-page" id="systemMain" hidden data-testid="system-main">'));
   assert.ok(HTML.includes('<link rel="stylesheet" href="/system.css">'));
   assert.ok(HTML.includes("import { mountSystem } from '/system.js'"));
   assert.ok(HTML.includes("mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi })"));

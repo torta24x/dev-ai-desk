@@ -43,6 +43,23 @@ function setup({ storage = mapStorage(), tickets = 5, busy = false, activityFocu
   return { doc, storage, root, ctl, calls, mount, cards, boardStub, filterStub, overlay, deskTab, actBtn, accBtn, usageTab, filtBtn, outBtn, filters, chips, boardCard, actCard, search, dlg, header };
 }
 
+test('GRID-T04 readTheme keeps warm; writeTheme stores it', () => {
+  assert.equal(readTheme(mapStorage({ 'desk-theme': 'warm' })), 'warm');
+  const s = mapStorage(); writeTheme(s, 'warm'); assert.equal(s.m.get('desk-theme'), 'warm');
+});
+
+test('GRID-T05 Warm button sets data-theme warm, presses itself, stores it; a stored warm opens warm', async () => {
+  const s = setup(); s.mount();
+  const { day, night, warm } = pair(s);
+  assert.ok(warm); assert.equal(warm.getAttribute('aria-label'), 'Warm');
+  await s.doc.fire(warm, 'click');
+  assert.equal(s.root.dataset.theme, 'warm');
+  assert.equal(warm.getAttribute('aria-pressed'), 'true'); assert.equal(day.getAttribute('aria-pressed'), 'false'); assert.equal(night.getAttribute('aria-pressed'), 'false');
+  assert.equal(s.storage.m.get('desk-theme'), 'warm');
+  const b = setup({ storage: mapStorage({ 'desk-theme': 'warm' }) }); b.mount();
+  assert.equal(b.root.dataset.theme, 'warm');
+});
+
 test('DSK-T08 readTheme is dark for empty, throwing and junk storage, light only for "light"', () => {
   assert.equal(readTheme(mapStorage()), 'dark');
   assert.equal(readTheme(throwing), 'dark');
@@ -258,7 +275,7 @@ test('DSK-T10 mountShell with the default panes and tables does not throw, and d
 
 // DSK-T17 theme pair (plan r2 3.1)
 const kids = (el) => [...el.children].filter((c) => c.tagName !== '#TEXT');
-const pair = (s) => ({ sw: s.doc.getElementById('themeSw'), day: s.doc.getElementById('themeDay'), night: s.doc.getElementById('themeNight') });
+const pair = (s) => ({ sw: s.doc.getElementById('themeSw'), day: s.doc.getElementById('themeDay'), night: s.doc.getElementById('themeNight'), warm: s.doc.getElementById('themeWarm') });
 
 test('DSK-T17 #themeSw (role group, aria-label Theme) holds #themeDay and #themeNight, right before #outBtn, once after a 2nd mount', () => {
   const s = setup(); s.mount(); s.mount();
@@ -267,7 +284,7 @@ test('DSK-T17 #themeSw (role group, aria-label Theme) holds #themeDay and #theme
   assert.equal(s.header.querySelectorAll('[id="themeSw"]').length, 1);
   assert.equal(sw.getAttribute('role'), 'group');
   assert.equal(sw.getAttribute('aria-label'), 'Theme');
-  assert.deepEqual(kids(sw), [day, night]);
+  assert.deepEqual(kids(sw), [day, night, pair(s).warm]);
   const hk = kids(s.header);
   assert.equal(hk.indexOf(sw) + 1, hk.indexOf(s.outBtn));
   assert.equal(s.doc.getElementById('themeBtn'), null);
