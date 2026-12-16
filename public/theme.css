@@ -102,12 +102,16 @@
 
 /* Scoped tokens the older css files set on .dual, .act, .usage; (0,1,1) beats their (0,1,0) rules and the 7 dark media queries. */
 html .dual { --m-fable: #fb923c; --m-opus: #4ade80; --m-other: #60a5fa; --m-haiku: #a78bfa; }
-html .act { --stage: #0b0d10; --grid: rgba(255,255,255,.04); --node: var(--surface); --band: rgba(255,255,255,.025); --edge: #6b7480; }
+html .act { --stage: #0b0d10; --grid: rgba(255,255,255,.04); --node: var(--surface); --band: rgba(255,255,255,.025); --edge: #6b7480; --q-planned: #4d9dff; --q-done-face: #626d7d; --q-planned-face: #4f7bb0; --idle-fill: .55; --idle-line: .5; --idle-ink: .62; --q-done: var(--muted); --q-fade: .2; }
+/* Δ 2026-12-16 (ship, SHIP-T07): r14 tokens set only under prefers-color-scheme: T-0132 --q-* on .act above, T-0122/T-0134 System here */
+html .sysmain { --sys-brand: #4d9dff; --sys-good: #34c072; --sys-warn: #f0a72e; --sys-crit: #ff6b5e; }
 html .usage { --u-sign: var(--violet); --u-act: var(--brand); --u-view: var(--status-warn); }
 
 html[data-theme="light"] .dual { --m-fable: #a84e08; --m-opus: #147a3a; --m-other: #2360d8; --m-haiku: #7c3aed; }
-html[data-theme="light"] .act { --stage: #f7f9fc; --grid: rgba(67,83,201,.07); --node: #fff; --band: rgba(67,83,201,.035); --edge: #7a7f87; }
+html[data-theme="light"] .act { --stage: #f7f9fc; --grid: rgba(67,83,201,.07); --node: #fff; --band: rgba(67,83,201,.035); --edge: #7a7f87; --q-planned: #1f5fb8; --q-done-face: #9da4ae; --q-planned-face: #8fb0d9; --idle-fill: .55; --idle-line: .5; --idle-ink: .62; --q-done: var(--muted); --q-fade: .2; }
+html[data-theme="light"] .sysmain { --sys-brand: #0969dd; --sys-good: #007e41; --sys-warn: #a86000; --sys-crit: #c62f2f; }
 html[data-theme="light"] .usage { --u-sign: var(--violet); --u-act: var(--brand); --u-view: var(--status-warn); }
+html[data-theme="warm"] .sysmain { --sys-brand: #0969dd; --sys-good: #007e41; --sys-warn: #a86000; --sys-crit: #c62f2f; }
 html[data-theme="warm"] .dual { --m-fable: #a84e08; --m-opus: #147a3a; --m-other: #2360d8; --m-haiku: #7c3aed; }
-html[data-theme="warm"] .act { --stage: #f7f1e6; --grid: rgba(110,80,40,.10); --node: #fcf8ef; --band: rgba(110,80,40,.05); --edge: #7d7466; }
+html[data-theme="warm"] .act { --stage: #f7f1e6; --grid: rgba(110,80,40,.10); --node: #fcf8ef; --band: rgba(110,80,40,.05); --edge: #7d7466; --q-planned: #1f5fb8; --q-done-face: #a59c8e; --q-planned-face: #8fb0d9; }
 html[data-theme="warm"] .usage { --u-sign: var(--violet); --u-act: var(--brand); --u-view: var(--status-warn); }

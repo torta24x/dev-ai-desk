@@ -29,7 +29,8 @@ export function hashFor({ tab, id, job } = {}) {
 // dual: mountDual's handle (focused(), focus(id)); ci: createCi's handle; api: only used when ci has no available().
 // window: where 'hashchange' fires (the browser's window by default). storage: unused, the saved focus lives in dual.js.
 // document and storage are accepted from callers and not used here.
-export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, location = null, api = null, onSelect = null, window: win = globalThis.window ?? null }) {
+// keys: false = the nav is a shared row whose arrow keys and tabindex another module owns (Δ 2026-12-16 ship: one tab bar).
+export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, location = null, api = null, onSelect = null, keys = true, window: win = globalThis.window ?? null }) {
   const buttons = new Map(TABS.map((t) => [t, nav.querySelector(`[data-tab="${t}"]`)]));
   const ciBtn = buttons.get('ci');
   if (ciBtn) ciBtn.hidden = true;
@@ -40,7 +41,7 @@ export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, locat
       if (!b) continue;
       const on = t === active;
       b.setAttribute('aria-selected', on ? 'true' : 'false');
-      b.setAttribute('tabindex', on ? '0' : '-1');
+      if (keys) b.setAttribute('tabindex', on ? '0' : '-1');
       b.classList.toggle('on', on);
     }
   }
@@ -110,7 +111,7 @@ export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, locat
     select(to);
   };
   nav.addEventListener('click', onClick);
-  nav.addEventListener('keydown', onKey);
+  if (keys) nav.addEventListener('keydown', onKey);
   const onHash = () => { sync(); };
   win?.addEventListener?.('hashchange', onHash);
 
@@ -121,7 +122,7 @@ export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, locat
   if (first.tab === 'ci') pending = { id: first.id, job: first.job };
 
   // Probe once: 200 shows the CI tab (and opens it when the address asked for it); 404 or any failure keeps it hidden.
-  const probe = ci?.available ? ci.available() : api ? Promise.resolve(api('/api/ci/runs')).then((r) => r?.status === 200) : false;
+  const probe = ci?.available ? ci.available() : api ? Promise.resolve(api('/api/ci/runs')).then((r) => r?.status === 200 && r?.body?.enabled !== false) : false;
   const ready = Promise.resolve(probe).catch(() => false).then(async (ok) => {
     ciOn = ok === true;
     if (ciBtn) ciBtn.hidden = !ciOn;

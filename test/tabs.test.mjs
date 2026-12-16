@@ -47,7 +47,8 @@ function setup({ hash = '', ciStatus = 200, storage = null } = {}) {
   const schedule = (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return () => { t.live = false; }; };
   const api = async (path, opts = {}) => {
     asked.push(path); const p = path.split('?')[0];
-    if (p === '/api/ci/runs') return ciStatus === 200 ? { status: 200, etag: 'W/"1"', body: LIST } : { status: ciStatus, etag: null, body: { error: 'not_found' } };
+    if (p === '/api/ci/runs') return ciStatus === 'off' ? { status: 200, etag: null, body: { enabled: false, runs: [] } } // Δ 2026-12-16 (ship): CI off answers 200
+      : ciStatus === 200 ? { status: 200, etag: 'W/"1"', body: LIST } : { status: ciStatus, etag: null, body: { error: 'not_found' } };
     if (p === `/api/ci/runs/${RUN.id}`) return { status: 200, etag: null, body: RUN };
     if (p.startsWith(`/api/ci/runs/${RUN.id}/log`)) return { status: 200, etag: null, body: { job: 'checks', from: 0, to: 3, size: 3, eof: true, truncatedHead: false, text: 'ok\n' } };
     return { status: 404, etag: null, body: { error: 'not_found' } };
@@ -69,13 +70,12 @@ function setup({ hash = '', ciStatus = 200, storage = null } = {}) {
 }
 
 test('DCI-T15 index.html: the tab strip after the title, ciMain hidden, the CI styles, and the module script calls wireTabs', () => {
-  const nav = /<nav id="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(HTML);
-  assert.ok(nav, 'nav#tabs');
-  assert.match(nav[0], /role="tablist"/);
+  // Δ 2026-12-16 (ship, lead "one tab bar"): the CI tab lives in the views row; Board and Activity are its deskTab and flowTab
+  const nav = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(HTML);
+  assert.ok(nav, 'the views row');
   const tabs = [...nav[1].matchAll(/<button[^>]*data-tab="(\w+)"[^>]*>/g)];
-  assert.deepEqual(tabs.map((m) => m[1]), ['board', 'activity', 'ci']);
-  for (const m of tabs) assert.match(m[0], /role="tab"/);
-  assert.ok(HTML.indexOf('id="title"') < HTML.indexOf('id="tabs"'), 'the tabs come after the title');
+  assert.deepEqual(tabs.map((m) => m[1]), ['ci']);
+  assert.ok(HTML.indexOf('id="title"') < HTML.indexOf('id="ciTab"'), 'the tabs come after the title');
   assert.match(HTML, /<main class="g-page" id="ciMain"[^>]*\bhidden\b/);
   assert.ok(HTML.indexOf('id="cards"') < HTML.indexOf('id="ciMain"'), 'ciMain after #cards');
   assert.match(HTML, /<link rel="stylesheet" href="\/ci\.css">/);
@@ -198,6 +198,11 @@ test('DCI-T15 ci.available() is the one 404 probe: true on 200, false on 404; ta
   const off = setup({ ciStatus: 404 });
   assert.equal(await off.ci.available(), false); assert.equal(await off.tabs.ready, false);
   off.done();
+  // Δ 2026-12-16 (ship, lead "ci probe A"): the off answer is 200 { enabled: false }: still no CI tab
+  const off2 = setup({ ciStatus: 'off' });
+  assert.equal(await off2.ci.available(), false); assert.equal(await off2.tabs.ready, false);
+  await settle(); assert.equal(off2.btn.ci.hidden, true);
+  off2.done();
 });
 
 test('DCI-T15 sync() re-reads the address without a hashchange event', async () => {

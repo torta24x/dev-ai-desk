@@ -34,7 +34,7 @@ Object.assign(HTTP_FOR, { local_only: 403 });
 // The CI tab is opt in per board: only `"ci": { "enabled": true }` in its own config turns it on (plan D1b).
 export const ciEnabled = (config) => config?.ci?.enabled === true;
 Object.assign(ASSETS, { '/chainflow.js': 'text/javascript', '/flowswitch.js': 'text/javascript', '/chainflow.css': 'text/css', '/flowswitch.css': 'text/css' }); // Δ 2026-12-12 (T-0119): new page files
-Object.assign(ASSETS, { '/flowshapes.js': 'text/javascript', '/flowshapes.css': 'text/css' }); // Δ 2026-12-13 (T-0121): step shape catalog
+Object.assign(ASSETS, { '/flowshapes.js': 'text/javascript', '/flowshapes.css': 'text/css', '/LUCIDE-LICENSE.txt': 'text/plain' }); // Δ 2026-12-13 (T-0121): step shape catalog
 Object.assign(ASSETS, { '/favicon.svg': 'image/svg+xml', '/favicon.ico': 'image/x-icon', '/apple-touch-icon.png': 'image/png' }); // Δ 2026-12-15 (T-0136): tab icon
 
 Object.assign(ASSETS, { '/system.js': 'text/javascript', '/system.css': 'text/css', '/tabs.js': 'text/javascript' }); // Δ 2026-12-13 (T-0122): System tab and tab strip files
@@ -124,6 +124,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       // (local listener only, same-origin requests only; plan section 7). The name still has to pass knownUser below.
       if ((path === '/api/ci' || path.startsWith('/api/ci/')) && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
       knownUser(who); // every other API call names someone on the user list
+      // Δ 2026-12-16 (ship, lead "ci probe A"): CI off answers the tab probe 200 { enabled: false, runs: [] }, not a 404 the console logs
+      if (!ci && path === '/api/ci/runs' && req.method === 'GET') return await writeCi(req, res, { status: 200, body: { enabled: false, runs: [] } });
       if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode }) : null);
       if (req.method === 'GET' && path === '/api/board') {
         const { summary, byBranch } = activity();

@@ -72,13 +72,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <header>
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
-  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
-  <!-- Δ 2026-12-15 (r14 integrate T-0112 + T-0122): the CI tab row (wireTabs) beside the T-0122 row -->
-  <nav id="tabs" role="tablist" aria-label="Views">
-    <button type="button" role="tab" data-tab="board" aria-selected="true">Board</button>
-    <button type="button" role="tab" data-tab="activity" aria-selected="false" tabindex="-1">Activity</button>
-    <button type="button" role="tab" data-tab="ci" aria-selected="false" tabindex="-1" hidden>CI</button>
-  </nav>
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
   <button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
   <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
@@ -104,7 +98,8 @@ let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
 let boardIn = null; const boardReady = new Promise((r) => { boardIn = r; }); // the first board in: cards.js can take the page
 const me = () => $('me').value;
 // Δ 2026-12-06 (T-0099): every GET goes through the conditional GET, so an unchanged poll is a bodiless 304 and the kept answer.
-const cond = DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) });
+// Δ 2026-12-16 (ship): plain fetch when condget.js is absent (r14 page tests run this script without it; FLW-T52/T53)
+const cond = globalThis.DeskCondGet ? DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) }) : { fetch: (path, opts) => fetch(path, opts) };
 const api = async (method, path, body) => {
   const res = await cond.fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
   if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
@@ -443,7 +438,8 @@ const onPage = () => pages?.current() === 'system' || pages?.current() === 'usag
 B.ready.then(() => {
   const { dual } = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage,
     onFocus: (id) => tabs?.onFocus(id), hidden: () => tabs?.current() === 'ci' || onPage() });
-  tabs = wireTabs({ document, nav: document.getElementById('tabs'), cardsRoot: document.getElementById('cards'), ciRoot: document.getElementById('ciMain'),
+  // Δ 2026-12-16 (ship, lead "one tab bar"): the CI tab sits in the views row; shell.js owns that row's arrow keys
+  tabs = wireTabs({ document, nav: document.querySelector('nav.tabs[aria-label="Views"]'), keys: false, cardsRoot: document.getElementById('cards'), ciRoot: document.getElementById('ciMain'),
     dual, ci, location, storage, window, onSelect: (t) => { if (t === 'ci') pages?.leave(); else if (onPage()) pages.show(t); } });
   pages = mountTabs({ document, storage, dual, usage, system });
   pages.onShow = (view) => tabs.leave(view);

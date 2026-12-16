@@ -97,7 +97,7 @@ test('DCI-T74: CI tab at 1920 lists the runs; a failed run opens with its log, t
   const shot = (name) => (SHOTS ? page.screenshot({ path: join(SHOT_DIR, name) }) : null);
 
   await page.goto(base + '/', { waitUntil: 'load' });
-  const tab = page.locator('#tabs [data-tab="ci"]');
+  const tab = page.locator('#ciTab') /* Δ 2026-12-16 (ship): one tab bar */;
   await tab.waitFor({ state: 'visible', timeout: 15_000 });
   await tab.click();
   await page.waitForSelector(`#ciMain tr.cirow[data-run="${RUN}"]`, { timeout: 15_000 });

@@ -83,7 +83,7 @@ export function mountShell({ document, storage, root = document.documentElement,
   // 2. tabs: roving tabindex and arrow keys
   const tabButtons = () => {
     const out = [];
-    for (const bar of document.querySelectorAll('.tabs')) for (const b of bar.children) if (String(b.tagName).toUpperCase() === 'BUTTON') out.push(b);
+    for (const bar of document.querySelectorAll('.tabs')) for (const b of bar.children) if (String(b.tagName).toUpperCase() === 'BUTTON' && !b.hidden) out.push(b); // Δ 2026-12-16 (ship, SHIP-T09): skip the hidden CI tab
     return out;
   };
   const rove = () => {
@@ -104,7 +104,7 @@ export function mountShell({ document, storage, root = document.documentElement,
     }
     // 3. "/" jumps to the search or the filters of the focused card
     if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey || isTyping(ev.target) || board?.busy?.()) return;
-    const cards = $('cards'); if (!cards) return;
+    const cards = $('cards'); if (!cards || cards.hidden) return; // Δ 2026-12-16 (ship, SHIP-T05): r14 hides the cards on System, Usage, CI
     let focused = null;
     for (const c of cards.children) if (c.classList.contains('dcard') && !c.classList.contains('narrow')) { focused = c; break; }
     const which = focused?.dataset?.card;

@@ -263,7 +263,8 @@ await step('E04 tab bar', async () => {
   for (const k of ['fw', 'color', 'bg']) same(k, un);
   if (se.length !== 1) bad.push(`selected tabs: ${se.length}`); else { if (se[0].bg === un[0].bg) bad.push('selected bg equals unselected'); if (se[0].fw === un[0].fw) bad.push('selected weight equals unselected'); }
   const ok = (id, re) => { const x = t.find((y) => y.id === id); if (!re.test(x.text) && !re.test(x.inner)) bad.push(`${id} text "${x.text}" / "${x.inner}" vs ${re}`); };
-  ok('deskTab', /^Desk \d+$/); ok('actBtn', /^Threads \d+$/);
+  // Δ 2026-12-16 (ship): r14 T-0122 names the first view Board (tabs-t0122 pins it)
+  ok('deskTab', /^Board \d+$/); ok('actBtn', /^Threads \d+$/);
   bad.push(...gather('centers', ['01-desk-board']));
   must(bad, 'tabs');
 });
@@ -295,8 +296,9 @@ await step('E09 keyboard', async () => {
   const bad = []; const p = await openPage(await mk()); const act = () => p.evaluate(() => document.activeElement?.id ?? document.activeElement?.className ?? '');
   for (let i = 0; i < 40 && (await act()) !== 'deskTab'; i++) await p.keyboard.press('Tab');
   if ((await act()) !== 'deskTab') bad.push('Tab never reached #deskTab');
-  for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowRight');
-  if ((await act()) !== 'usageTab') bad.push(`ArrowRight x3 landed on ${await act()}`);
+  // Δ 2026-12-16 (ship): r14 adds Activity and System after Board, so usageTab is 6 steps right (desk, flow, sys, act, acc, usage)
+  for (let i = 0; i < 5; i++) await p.keyboard.press('ArrowRight');
+  if ((await act()) !== 'usageTab') bad.push(`ArrowRight x5 landed on ${await act()}`);
   const o = await p.evaluate(() => { const cs = getComputedStyle(document.activeElement); return `${cs.outlineWidth} ${cs.outlineStyle} ${cs.outlineColor}`; });
   if (rgb(o) !== '2pxsolidrgb(77,157,255)') bad.push(`outline ${o}`);
   await p.click('#deskTab').catch(() => {}); await showDesk(p); await closeAll(p);
