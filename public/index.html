@@ -103,7 +103,8 @@ let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
 let boardIn = null; const boardReady = new Promise((r) => { boardIn = r; }); // the first board in: cards.js can take the page
 const me = () => $('me').value;
 // Δ 2026-12-06 (T-0099): every GET goes through the conditional GET, so an unchanged poll is a bodiless 304 and the kept answer.
-const cond = DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) });
+// Δ 2026-12-16 (ship): plain fetch when condget.js is absent (r14 page tests run this script without it; FLW-T52/T53)
+const cond = globalThis.DeskCondGet ? DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) }) : { fetch: (path, opts) => fetch(path, opts) };
 const api = async (method, path, body) => {
   const res = await cond.fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
   if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
