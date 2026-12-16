@@ -192,7 +192,8 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
   function add(view, { tab, main, page }) {
     extra.set(view, { main, page }); TAB[view] = tab;
     const b = $(tab); if (b) b.onclick = () => show(view);
-    if (stored === view) return show(view);
+    // Δ 2026-12-16 (T-0128): a stored view whose tab is hidden (Prompts while off) is not restored; the board stays.
+    if (stored === view && !(b && b.hidden)) return show(view);
     mark(cur); return Promise.resolve();
   }
   return Object.assign(handle, { show, current: () => cur, leave, add });

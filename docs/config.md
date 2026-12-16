@@ -102,6 +102,36 @@ The System tab and monitor page. Keys sit under `system` in config.json.
 | paths.accountsDir | string | ~/.claude-accounts | Folder of extra signed-in accounts. | "~/.claude-accounts" |
 | paths.chainFlowFile | string | claudeDir/hooks/chain-flow | File holding the flow word. The legacy chainFlowFile wins when set. | "~/.claude/hooks/chain-flow" |
 
+## prompt
+
+The Prompts tab (off by default). Keys sit under `prompt` in config.json.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| prompt.enabled | boolean | false | Turns on the Prompts tab and every /api/prompts route on the local listener. | true |
+| prompt.publicOn | boolean | false | Also opens it on the public listener. Needs prompt.enabled and access.enabled. | false |
+| prompt.targets | object | {"manager": "master"} | Name to tmux target. The pane gets one fixed line, never the text. | {"manager": "master"} |
+| prompt.maxChars | integer | 8000 | Longest owner prompt. | 8000 |
+| prompt.maxReplyChars | integer | 20000 | Longest agent reply. | 20000 |
+| prompt.perMinute | integer | 6 | Sends per person per minute; wrong passcodes count. | 6 |
+| prompt.deliverMs | integer | 5000 | How often queued prompts are offered to the pane. | 5000 |
+| prompt.queueMinutes | integer | 60 | A prompt not delivered in this time fails. | 60 |
+| prompt.pollMs | integer | 10000 | How often the open tab reloads. | 10000 |
+| prompt.inputLine | regex string | see example | Matches an empty input line of the pane. | see config.example.json |
+
+Every owner send carries the sender's passcode (set on the Accounts page).
+
+## access
+
+Cloudflare Access in front of the public listener (off by default). Keys sit under `access`.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| access.enabled | boolean | false | Each public request needs a valid Access token from the local tunnel. | false |
+| access.teamDomain | string or null | null | Access team domain. | "team.example" |
+| access.aud | string or null | null | Access application audience tag. | "aud-tag" |
+| access.emails | object | {} | Access email to desk user. | {"me@example.test": "owner"} |
+
 ## env
 
 Environment variables override or locate things. Put them in `.env` (see `.env.example`).

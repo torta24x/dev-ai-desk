@@ -9,9 +9,9 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
-:root{--fs-bump:2px;--bg:#f3f6f9;--surface:#fff;--ink:#16202e;--muted:#5b6878;--line:#d2dae4;--qs:#0f766e;--mac:#4353c9;--star:#b98200;--warn:#b91c1c;
+:root{--fs-bump:2px;--bg:#f3f6f9;--surface:#fff;--ink:#16202e;--muted:#5b6878;--line:#d2dae4;--qs:#0f766e;--mac:#4353c9;--star:#b98200;--warn:#b91c1c;--accent:#0969dd;
   --f:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--m:ui-monospace,Menlo,monospace}
-@media (prefers-color-scheme:dark){:root{--bg:#0e131a;--surface:#161d27;--ink:#e6ebf2;--muted:#96a3b4;--line:#2b3644;--qs:#2dd4bf;--mac:#93a2ff;--star:#f2c14e;--warn:#f87171;color-scheme:dark}}
+@media (prefers-color-scheme:dark){:root{--bg:#0e131a;--surface:#161d27;--ink:#e6ebf2;--muted:#96a3b4;--line:#2b3644;--qs:#2dd4bf;--mac:#93a2ff;--star:#f2c14e;--warn:#f87171;--accent:#4d9dff;color-scheme:dark}}
 *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:calc(14px + var(--fs-bump))/1.45 var(--f)}
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:2}
 h1{font-size:calc(17px + var(--fs-bump));margin:0 8px 0 0} select,input,textarea,button{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:5px 8px}
@@ -57,6 +57,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
 <link rel="stylesheet" href="/system.css"><!-- Δ 2026-12-13 (T-0122) -->
 <link rel="stylesheet" href="/deploy.css"><!-- Δ 2026-12-16 (T-0072) -->
+<link rel="stylesheet" href="/prompt.css"><!-- Δ 2026-12-13 (T-0128) -->
 <link rel="preconnect" href="https://fonts.googleapis.com"><!-- Δ 2026-12-14 (T-0135, for T-0134): IBM Plex for the System page; --f stays Inter here -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'"><noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript><!-- Δ 2026-12-15 (T-0127 r1 F1/F2): non-blocking; Plex Mono not in --m, System sets its own -->
@@ -74,7 +75,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <header>
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
-  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
   <button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
   <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
@@ -88,6 +89,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <main class="g-page" id="ciMain" hidden></main>
 <main class="g-page" id="systemMain" hidden data-testid="system-main"></main><!-- Δ 2026-12-13 (T-0122) -->
 <main class="g-page" id="deployMain" hidden data-testid="deploy-main"></main><!-- Δ 2026-12-16 (T-0072) -->
+<main class="g-page" id="promptMain" hidden data-testid="prompt-main"></main><!-- Δ 2026-12-13 (T-0128) -->
 <section class="filters" id="filters" aria-label="Filters" hidden></section><!-- Δ 2026-12-16 (ship T-0120): filters open as a sheet from #filtBtn -->
 <main class="g-page" id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
@@ -429,18 +431,21 @@ const ci = createCi({ document, api: ciGet, storage, location, user: () => (meSe
 // Δ 2026-12-10 (T-0117): the Trial usage tab. Δ 2026-12-13 (T-0122): tabs.js owns the four tabs; System joins them.
 import { mountUsage } from '/usage.js';
 import { mountSystem } from '/system.js';
+import { mountPrompt } from '/prompt.js';
 import { mountTabs } from '/tabs.js';
-const deskApi = async (method, path) => {
-  const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value } });
+const deskApi = async (method, path, body) => {
+  const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
-  const out = await res.json(); if (!res.ok) throw new Error(out.message || out.error); return out; };
+  const out = await res.json(); if (!res.ok) { const e = new Error(out.message || out.error); e.code = out.error; e.status = res.status; throw e; } return out; };
 const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: deskApi });
 const system = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi });
 // Δ 2026-12-15 (r14 integrate T-0112 + T-0122): two tab rows share the page under them. wireTabs (Board, Activity, CI)
 // and mountTabs (Board, Activity, System, Trial usage): CI closes System / Trial usage and the other way round.
 let tabs = null; let pages = null;
-const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy';
-B.ready.then(() => {
+const prompt = mountPrompt({ document, root: document.getElementById('promptMain'), tab: document.getElementById('promptTab'), count: document.getElementById('promptN'), api: deskApi, openTicket: (k) => B.openTicket(k) }); // Δ 2026-12-13 (T-0128)
+document.getElementById('me').addEventListener('change', () => prompt.recheck()); // Δ T-0128 rework r1
+const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy' || pages?.current() === 'prompt';
+B.ready.then(async () => { await prompt.recheck();
   const { dual } = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage,
     onFocus: (id) => tabs?.onFocus(id), hidden: () => tabs?.current() === 'ci' || onPage() });
   // Δ 2026-12-16 (ship, lead "one tab bar"): the CI tab sits in the views row; shell.js owns that row's arrow keys
@@ -461,6 +466,7 @@ B.ready.then(() => {
     try { history.replaceState(null, '', key ? '#deploy=' + encodeURIComponent(key) : '#deploy'); } catch {} };
   const dm = /^#deploy(?:=(.+))?$/.exec(location.hash);
   pages.add('deploy', { tab: 'depTab', main: 'deployMain', page: deployPage });
+  pages.add('prompt', { tab: 'promptTab', main: 'promptMain', page: prompt }); // Δ 2026-12-16 (T-0128): after the recheck above, so a hidden tab is not restored
   if (dm) B.deployOpen(dm[1] ? decodeURIComponent(dm[1]) : null);
   if (onPage()) tabs.leave(pages.current());
 });
