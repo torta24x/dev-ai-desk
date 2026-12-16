@@ -136,7 +136,7 @@ test('redrawing keeps the same node elements, so a state change animates instead
 });
 
 test('every text size in the Flow files is driven by --fs-bump, no arrow or dot is typed as a label, and motion respects reduced motion', () => {
-  for (const f of ['flow.js', 'flow.css', 'activity.js', 'cards.js']) {
+  for (const f of ['flow.js', 'flow.css', 'activity.js', 'cards.js', 'flowexport.js']) {
     const src = readFileSync(join(PUBLIC, f), 'utf8');
     const raw = [...src.matchAll(/font(?:-size)?\s*:\s*([^;}'"]+)/g)].map((m) => m[1].trim()).filter((v) => /^[\d.]+(px|em|rem)\b/.test(v));
     assert.deepEqual(raw, [], `${f} has a text size not driven by --fs-bump`);
