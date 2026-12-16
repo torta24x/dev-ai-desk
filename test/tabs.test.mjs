@@ -76,7 +76,7 @@ test('DCI-T15 index.html: the tab strip after the title, ciMain hidden, the CI s
   const tabs = [...nav[1].matchAll(/<button[^>]*data-tab="(\w+)"[^>]*>/g)];
   assert.deepEqual(tabs.map((m) => m[1]), ['ci']);
   assert.ok(HTML.indexOf('id="title"') < HTML.indexOf('id="ciTab"'), 'the tabs come after the title');
-  assert.match(HTML, /<main id="ciMain"[^>]*\bhidden\b/);
+  assert.match(HTML, /<main class="g-page" id="ciMain"[^>]*\bhidden\b/);
   assert.ok(HTML.indexOf('id="cards"') < HTML.indexOf('id="ciMain"'), 'ciMain after #cards');
   assert.match(HTML, /<link rel="stylesheet" href="\/ci\.css">/);
   assert.match(HTML, /<script type="module">[\s\S]*from '\/tabs\.js'[\s\S]*wireTabs\(/);

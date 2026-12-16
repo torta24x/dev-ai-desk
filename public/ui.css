@@ -100,7 +100,7 @@ select:hover,input:not([type=checkbox]):not([type=radio]):hover,textarea:hover{b
 .dmdot.m-haiku{background:var(--m-haiku)}
 
 /* Board page. */
-main{padding:var(--sp-3);background:var(--bg)}
+main{padding:var(--sp-3)}
 .board{gap:var(--sp-2);grid-template-columns:var(--board-cols, repeat(7, minmax(165px, 1fr)))}
 .col{border:0;background:transparent;padding:0;gap:var(--sp-2);transition:opacity var(--t-base) var(--ease),border-color var(--t-base) var(--ease)}
 .col h2{position:relative;font-size:var(--fs-sm);line-height:18px;font-weight:600;color:var(--text-muted);padding:var(--sp-1) 2px}

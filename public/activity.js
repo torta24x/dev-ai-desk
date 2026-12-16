@@ -92,7 +92,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const empty = h('div', { className: 'fempty', text: 'No agent ran in the last hour.', attrs: { id: 'fempty-why' } }); empty.hidden = true;
   // Export image (T-0040): the whole graph as a PNG, bottom left of the stage; it sits above .fempty (flow.css)
   const exportBtn = h('button', { className: 'fexpbtn', text: 'Export image', attrs: { type: 'button' }, on: { click: () => exportImage() } });
-  const stage = h('div', { className: 'fstage' }, svg, zoom, exportBtn, empty);
+  const stage = h('div', { className: 'fstage g-page' }, svg, zoom, exportBtn, empty);
 
   const machineChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents on which machine' } });
   const agentRows = h('div', { className: 'frows' });
@@ -145,7 +145,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       sec('colours', 'Colours', legend, legendMore, shapekey),
       sec('graph', 'Graph', crumbs), sec('time', 'Window', windowSel, upd)),
     h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip)));
-  const rootEl = h('div', { className: 'act' }, toolbar, err, expMsg, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
+  const rootEl = h('div', { className: 'act g-page' }, toolbar, err, expMsg, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----
   const size = () => { const r = svg.getBoundingClientRect?.(); return { w: r?.width || 1000, h: r?.height || 460, left: r?.left ?? 0, top: r?.top ?? 0 }; };

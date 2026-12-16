@@ -221,9 +221,9 @@ test('DSK-T02 every custom property of .dual / .act / .usage is re-set per theme
 
 test('DSK-T02 theme.css holds no selector outside the allowed list and no @media', () => {
   assert.ok(!/@media/.test(stripComments(THEME)), 'no @media in theme.css');
-  const allowed = new Set([':root', ':root[data-theme="dark"]', ':root[data-theme="light"]',
+  const allowed = new Set([':root', ':root[data-theme="dark"]', ':root[data-theme="light"]', ':root[data-theme="warm"]',
     // Δ 2026-12-16 (ship): sysmain = the r14 System page scope (T-0122/T-0134), pinned per theme by SHIP-T07
-    ...['dual', 'act', 'usage', 'sysmain'].flatMap((c) => [`html .${c}`, `html[data-theme="light"] .${c}`])]);
+    ...['dual', 'act', 'usage', 'sysmain'].flatMap((c) => [`html .${c}`, `html[data-theme="light"] .${c}`, `html[data-theme="warm"] .${c}`])]);
   const bad = blocks.flatMap((b) => b.sels).filter((s) => !allowed.has(s));
   assert.deepEqual(bad, [], `selectors not allowed in theme.css: ${bad.join(' | ')}`);
   assert.ok(blocks.length >= 3, 'theme.css has its blocks');

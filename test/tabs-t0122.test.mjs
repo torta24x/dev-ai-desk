@@ -30,7 +30,7 @@ test('FLW-T52 index.html: header order Board < Activity < System < Threads < Acc
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'header order');
   const btn = (id) => new RegExp(`<button[^>]*id="${id}"[^>]*>([\\s\\S]*?)</button>`).exec(head)?.[1] ?? '';
   assert.match(btn('deskTab'), /id="boardN"/); assert.match(btn('flowTab'), /id="flowN"/);
-  assert.ok(/<main id="systemMain" hidden/.test(HTML), 'systemMain hidden main'); assert.ok(HTML.includes('href="/system.css"'));
+  assert.ok(/<main class="g-page" id="systemMain" hidden/.test(HTML), 'systemMain hidden main'); assert.ok(HTML.includes('href="/system.css"'));
   assert.ok(HTML.includes("import { mountTabs } from '/tabs.js'"));
 });
 
