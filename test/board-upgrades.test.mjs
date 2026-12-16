@@ -348,6 +348,9 @@ test('BU-T13 the stage height follows the measured options bar (--fbar-h); the f
   const stageRule = /\.fstage\{[^}]*\}/.exec(css)?.[0] ?? '';
   assert.match(stageRule, /height:[^;]*100vh[^;]*var\(--fbar-h/, 'the stage height takes the bar height off 100vh');
   assert.doesNotMatch(stageRule, /--stage-h/);
+  // main's ui-views.css (T-0120, loaded last) owns the stage height: a dragged --pane-stage wins, else 100vh less the bar
+  const views = readFileSync(new URL('../public/ui-views.css', import.meta.url), 'utf8').replace(/\s+/g, '');
+  assert.match(/\.fstage\{[^}]*\}/.exec(views)?.[0] ?? '', /height:var\(--pane-stage,[^;]*100vh[^;]*var\(--fbar-h/, 'ui-views.css: the fallback takes the bar height off 100vh');
   assert.ok(css.includes('.flegend:not(.open)[data-count]::after{display:none}'), 'folded, the key shows no counts, so line 1 keeps one row');
   const p = page(); await p.ready; await p.settle();
   const stage = p.find('.fstage')[0];

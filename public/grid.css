@@ -1,0 +1,30 @@
+/* Shared background grid (owner 2026-12-16: "need the left one for all view, and also the day and warm one").
+   One grid for every view: 40 px major lines + 8 px minor lines. Three themes: night, day, warm.
+   Use: link this file, put class g-page on <body> (or on any view: board, flow, diagram, page).
+   Theme: <html data-theme="dark|light|warm">. No data-theme = follow the OS (day or night). */
+
+:root{
+  color-scheme:light dark;
+  --g-pg:  light-dark(#fbfcfd,#101418);
+  --g-maj: light-dark(rgba(31,35,40,.06),rgba(230,235,241,.04));
+  --g-min: light-dark(rgba(31,35,40,.03),rgba(230,235,241,.02));
+}
+/* Night */
+:root[data-theme="dark"]{color-scheme:dark;
+  --g-pg:#101418; --g-maj:rgba(230,235,241,.04); --g-min:rgba(230,235,241,.02)}
+/* Day */
+:root[data-theme="light"]{color-scheme:light;
+  --g-pg:#fbfcfd; --g-maj:rgba(31,35,40,.06); --g-min:rgba(31,35,40,.03)}
+/* Warm: paper tone, brown lines */
+:root[data-theme="warm"]{color-scheme:light;
+  --g-pg:#f7f1e6; --g-maj:rgba(110,80,40,.10); --g-min:rgba(110,80,40,.05)}
+
+:root{
+  --g-page:
+    linear-gradient(to right, var(--g-maj) 1px,transparent 1px) 0 0/40px 40px,
+    linear-gradient(to bottom,var(--g-maj) 1px,transparent 1px) 0 0/40px 40px,
+    linear-gradient(to right, var(--g-min) 1px,transparent 1px) 0 0/8px 8px,
+    linear-gradient(to bottom,var(--g-min) 1px,transparent 1px) 0 0/8px 8px;
+}
+.g-page,
+.g-canvas{background:var(--g-page),var(--g-pg)} /* g-canvas kept as an alias: same grid everywhere */

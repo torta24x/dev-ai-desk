@@ -48,8 +48,7 @@
 /* owner 12-04: the stage fills the window below the options bar and the summary row; a taller graph scrolls inside it */
 /* Δ 2026-12-16 (T-0043 on r14): 170px was the header + a 75px bar; the bar height is now measured (activity.js sets --fbar-h),
    so a bar that wraps (Repo group, counters) never pushes the zoom buttons below the window */
-.fstage{position:relative;height:max(420px,calc(100vh - 95px - var(--fbar-h,75px)));border:1px solid var(--line);border-radius:12px;overflow:hidden;
-  background-color:var(--stage);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+.fstage{position:relative;height:max(420px,calc(100vh - 95px - var(--fbar-h,75px)));border:1px solid var(--line);border-radius:12px;overflow:hidden;} /* Δ 2026-12-16 (T-0140): the grid is the shared g-page class */
 .fgraph{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
 .fgraph.panning{cursor:grabbing}
 .fgraph:focus-visible{outline:2px solid var(--qs);outline-offset:-2px}
@@ -96,6 +95,17 @@
 .iplus::after{transform:rotate(90deg)}
 .fempty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:calc(13px + var(--fs-bump))}
 .fempty[hidden]{display:none}
+/* Export image (T-0040, flowexport.js): the button bottom left, above .fempty so its reason stays readable; the graph is
+   drawn once more off screen, frozen, so its paint is read without motion; the export's own status line */
+.fexpbtn{position:absolute;left:12px;bottom:calc(12px + var(--fold, 0px));z-index:2;height:34px;padding:0 12px;border-radius:8px;background:var(--surface);font:600 calc(10.5px + var(--fs-bump)) var(--f);cursor:pointer}
+.fexpbtn:disabled{opacity:.5;cursor:not-allowed}
+.fexpbtn:focus-visible{outline:2px solid var(--qs);outline-offset:2px}
+.fxprobe{position:fixed;left:-100000px;top:0;overflow:hidden;pointer-events:none}
+.fxprobe *{animation:none!important;transition:none!important}
+/* the status line moves nothing: no height in the flow, its gap cancelled (.act gap 12px), its text drawn over the stage's top left corner */
+.fexpmsg{position:relative;z-index:3;height:0;overflow:visible;margin-bottom:-8px;transform:translateY(10px);pointer-events:none;
+  font-size:calc(12.5px + var(--fs-bump));text-indent:12px;color:var(--ink);text-shadow:0 0 3px var(--stage),0 0 6px var(--stage)}
+.fexpmsg a{pointer-events:auto} .fexpmsg:empty{display:none}
 
 /* panels: agents, done tasks, CLI */
 .fgrid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr));gap:12px}

@@ -3,6 +3,7 @@
 // model), CLI-style panels (tasks per session, agents, usage) and a side panel per agent. All text goes in as textContent.
 import * as F from './flow.js';
 import { miniActivity, drawMiniActivity } from './dual.js';
+import * as X from './flowexport.js';
 import * as CF from './chainflow.js'; // Δ 2026-12-12 (T-0119): four-model legend
 import { legendItems } from './flowshapes.js'; // Δ 2026-12-13 (T-0121): step shapes key
 
@@ -29,7 +30,7 @@ export function keepChainOrder(graph, order) {
   return { graph: { ...graph, nodes: ids.flatMap((id) => byId.get(id).nodes) }, order: ids, memory };
 }
 
-export function createActivity({ document: doc, api, openPanel, openTicket = () => {}, tickets = () => [], isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250 }) {
+export function createActivity({ document: doc, api, openPanel, openTicket = () => {}, tickets = () => [], isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250, browser = globalThis }) {
   const h = (tag, props = {}, ...kids) => {
     const n = doc.createElement(tag);
     const { className, text, data, attrs, on, ...rest } = props;
@@ -103,8 +104,10 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom in', title: 'Zoom in' }, on: { click: () => zoomBy(1.25) } }, h('span', { className: 'iplus', attrs: { 'aria-hidden': 'true' } })),
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom out', title: 'Zoom out' }, on: { click: () => zoomBy(0.8) } }, h('span', { className: 'iminus', attrs: { 'aria-hidden': 'true' } })),
     h('button', { className: 'zbtn zfit', text: 'Fit', attrs: { type: 'button', 'aria-label': 'Fit the whole graph' }, on: { click: () => { S.crumbs = []; S.touched = false; fit(); drawCrumbs(); } } }));
-  const empty = h('div', { className: 'fempty', text: 'No agent ran in the last hour.' }); empty.hidden = true;
-  const stage = h('div', { className: 'fstage' }, svg, zoom, empty);
+  const empty = h('div', { className: 'fempty', text: 'No agent ran in the last hour.', attrs: { id: 'fempty-why' } }); empty.hidden = true;
+  // Export image (T-0040): the whole graph as a PNG, bottom left of the stage; it sits above .fempty (flow.css)
+  const exportBtn = h('button', { className: 'fexpbtn', text: 'Export image', attrs: { type: 'button' }, on: { click: () => exportImage() } });
+  const stage = h('div', { className: 'fstage g-page' }, svg, zoom, exportBtn, empty);
 
   const machineChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents on which machine' } });
   const repoChipsEl = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents of which repo' } });
@@ -128,6 +131,8 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   // owner 12-04: chains and agents once each (graph, summary row, agents list); the per-session and /list-agents panels went
   const cli = h('section', { className: 'fpanel' }, h('h2', {}, 'Usage ', h('code', { text: '/usage' })), usageBody);
   const err = h('div', { className: 'err', attrs: { role: 'status' } });
+  // the export's own line: refresh() never writes it; each accepted tap empties it first
+  const expMsg = h('div', { className: 'fexpmsg', attrs: { id: 'fexp-status', role: 'status' } });
   // ---- time window, window summary and graph search (owner 12-04) ----
   // The window list comes from the server (/api/flow windows); a native select closes on Esc and outside click.
   const windowSel = h('select', { className: 'fwinsel', attrs: { 'aria-label': 'Time window' }, data: { window: '' }, on: { change: () => { S.window = windowSel.value; refresh(); } } });
@@ -164,7 +169,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       sec('colours', 'Colours', legend, legendMore, shapekey),
       sec('graph', 'Graph', crumbs), sec('time', 'Window', windowSel, upd)),
     h('div', { className: 'ftline ftline2' }, repoSec, sec('summary', 'Summary', winStrip, countedEl)));
-  const rootEl = h('div', { className: 'act' }, toolbar, err, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
+  const rootEl = h('div', { className: 'act g-page' }, toolbar, err, expMsg, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----
   const size = () => { const r = svg.getBoundingClientRect?.(); return { w: r?.width || 1000, h: r?.height || 460, left: r?.left ?? 0, top: r?.top ?? 0 }; };
@@ -324,6 +329,9 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: matches() ? new Set(matches()) : null });
     empty.hidden = S.layout.nodes.length > 0;
     empty.textContent = S.show === 'active' ? 'No agent is running now.' : 'No agent ran in this window.';
+    exportBtn.disabled = !S.layout.nodes.length;
+    exportBtn.title = exportBtn.disabled ? 'Nothing to export: the graph has no boxes' : 'Save the whole graph as a PNG image';
+    if (exportBtn.disabled) exportBtn.setAttribute('aria-describedby', 'fempty-why'); else exportBtn.removeAttribute('aria-describedby');
     if (!S.touched) fit(); else setView(view());
   }
   const chip = (label, count, on, dataKey, value, click, colour = null) => h('button', { className: 'chip' + (on ? ' on' : ''), attrs: { type: 'button', 'aria-pressed': String(on) },
@@ -412,6 +420,41 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       focus: null, crumbs: [], touched: false, counted: null });
     drawAll(); drawCrumbs();
     if (refetch) refresh();
+  }
+
+  // ---- Export image: the graph as drawn, whole, at 2x, with title, time and legend (T-0040) ----
+  let exporting = false; let revokeKept = () => {};
+  const SCALED = 'Scaled down to fit this browser\'s image size limit';
+  // each legend entry as plain values, read at the tap: its key's shape by class and its computed paint
+  // Δ 2026-12-16 (ship): named apart from the T-0121 flowshapes legendItems import
+  const exportLegendItems = () => Array.from(legend.children, (span) => {
+    const key = span.firstElementChild ?? span.children[0] ?? null;
+    const shape = key?.classList.contains('edgekey') ? 'line' : key?.classList.contains('stagekey') ? 'box' : 'dot';
+    return { label: span.textContent, width: span.getBoundingClientRect?.()?.width ?? 0, ...X.legendPaint(browser.getComputedStyle(key), shape) };
+  });
+  async function exportImage() {
+    if (exporting || !S.layout?.nodes.length) return;
+    exporting = true; exportBtn.setAttribute('aria-busy', 'true');
+    revokeKept(); revokeKept = () => {}; expMsg.replaceChildren();
+    try {
+      // everything the image shows is read here, once: a refresh or a toggle during the awaits below never changes it
+      const at = new Date(now()); const { layout, focus } = S; const m = matches();
+      const base = X.liveName(layout);
+      const title = base !== 'flow-live' ? `Flow: ${base}` : S.show === 'active' ? 'Flow, live' : 'Flow, all';
+      let out = X.exportSvg({ doc, layout, focus, matches: m ? new Set(m) : null, host: rootEl, getStyle: (el) => browser.getComputedStyle(el),
+        title, time: X.stamp(at), legend: exportLegendItems(), look: { stage, title: agentsBox.querySelector('h2'), small: legend } });
+      const env = { createImage: () => new browser.Image(), createCanvas: () => doc.createElement('canvas') };
+      let noted = X.exportScale(out.width, out.height) < 2;
+      if (noted) out = out.noted(SCALED);
+      let png = await X.renderPng(out.xml, out.width, out.height, env);
+      // the browser itself refused the promised size: the note goes in and it is drawn once more
+      if (!noted && png.scale < X.exportScale(out.width, out.height)) { noted = true; out = out.noted(SCALED); png = await X.renderPng(out.xml, out.width, out.height, env); }
+      const saved = X.saveBlob({ doc, blob: png.blob, name: X.fileName(base, at), URL: browser.URL });
+      revokeKept = saved.revoke ?? (() => {});
+      const said = png.scale < 2 ? `Large graph: the image was saved at ${Math.round(png.scale * 100) / 100}x instead of 2x. ` : '';
+      if (saved.link) expMsg.replaceChildren(said, saved.link); else if (said) expMsg.textContent = said;
+    } catch (e) { expMsg.textContent = `Image not saved: ${e.message}.`; }
+    finally { exporting = false; exportBtn.removeAttribute('aria-busy'); }
   }
 
   // ---- the side panel for one agent or done task ----
@@ -513,6 +556,6 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }, fallback: 'm-other' }));
     },
     refresh,
-    destroy() { cancel(); clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); barSized?.disconnect(); },
+    destroy() { cancel(); revokeKept(); revokeKept = () => {}; clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); barSized?.disconnect(); },
   };
 }

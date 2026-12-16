@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dev Desk</title>
+<script id="themeBoot">try{document.documentElement.dataset.theme=localStorage.getItem('desk-theme')==='light'?'light':localStorage.getItem('desk-theme')==='warm'?'warm':'dark'}catch{document.documentElement.dataset.theme='dark'}</script><!-- Δ 2026-12-16 (ship): theme boot before every link, the T-0136 icons too (DSK-T07) -->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><!-- Δ 2026-12-15 (T-0136): tab icon -->
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -58,23 +59,21 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="preconnect" href="https://fonts.googleapis.com"><!-- Δ 2026-12-14 (T-0135, for T-0134): IBM Plex for the System page; --f stays Inter here -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'"><noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript><!-- Δ 2026-12-15 (T-0127 r1 F1/F2): non-blocking; Plex Mono not in --m, System sets its own -->
+<link rel="stylesheet" href="/grid.css"><!-- Δ 2026-12-16 (T-0140): shared 40/8 px grid, class g-page -->
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/ui-views.css">
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
 <script src="/condget.js"></script>
 </head>
-<body>
+<body class="g-page">
 <header>
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
-  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
-  <!-- Δ 2026-12-15 (r14 integrate T-0112 + T-0122): the CI tab row (wireTabs) beside the T-0122 row -->
-  <nav id="tabs" role="tablist" aria-label="Views">
-    <button type="button" role="tab" data-tab="board" aria-selected="true">Board</button>
-    <button type="button" role="tab" data-tab="activity" aria-selected="false" tabindex="-1">Activity</button>
-    <button type="button" role="tab" data-tab="ci" aria-selected="false" tabindex="-1" hidden>CI</button>
-  </nav>
-  <button id="filtBtn" aria-expanded="true" aria-controls="filters">Filters</button>
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
+  <button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
   <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
   <span class="count" id="count"></span>
@@ -83,11 +82,11 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
   <span class="hright"><label>I am <select id="me"></select></label><button class="go" id="newBtn">New ticket</button><button id="outBtn" hidden>Sign out</button></span>
 </header>
 <div id="cards"></div>
-<main id="usageMain" hidden data-testid="usage-main"></main>
-<main id="ciMain" hidden></main>
-<main id="systemMain" hidden data-testid="system-main"></main><!-- Δ 2026-12-13 (T-0122) -->
-<section class="filters" id="filters" aria-label="Filters"></section>
-<main id="boardMain"><div class="board" id="board"></div></main>
+<main class="g-page" id="usageMain" hidden data-testid="usage-main"></main>
+<main class="g-page" id="ciMain" hidden></main>
+<main class="g-page" id="systemMain" hidden data-testid="system-main"></main><!-- Δ 2026-12-13 (T-0122) -->
+<section class="filters" id="filters" aria-label="Filters" hidden></section><!-- Δ 2026-12-16 (ship T-0120): filters open as a sheet from #filtBtn -->
+<main class="g-page" id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 <script>
 // All ticket text is placed with textContent, never as markup.
@@ -99,7 +98,8 @@ let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
 let boardIn = null; const boardReady = new Promise((r) => { boardIn = r; }); // the first board in: cards.js can take the page
 const me = () => $('me').value;
 // Δ 2026-12-06 (T-0099): every GET goes through the conditional GET, so an unchanged poll is a bodiless 304 and the kept answer.
-const cond = DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) });
+// Δ 2026-12-16 (ship): plain fetch when condget.js is absent (r14 page tests run this script without it; FLW-T52/T53)
+const cond = globalThis.DeskCondGet ? DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) }) : { fetch: (path, opts) => fetch(path, opts) };
 const api = async (method, path, body) => {
   const res = await cond.fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
   if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
@@ -372,6 +372,7 @@ function threadsView(redraw) {
 }
 async function openFromActivity(key) { DeskOverlay.close($('dlgBody')); await openTicket(key); }
 // The sessions part of the activity view, redrawn on its own by the live update.
+function sortCell(text, iso) { const td = el('td', { textContent: text }); const ms = iso ? Date.parse(iso) : NaN; if (Number.isFinite(ms)) td.dataset.sort = String(ms); return td; }
 function sessionsView(a) {
   const bars = (title, obj) => { const rows = Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, 8); const max = Math.max(1, ...rows.map((r) => r[1]));
     return el('div', { className: 'grp' }, el('b', { textContent: title }), el('div', { className: 'bars', style: 'margin-top:8px' },
@@ -379,10 +380,10 @@ function sessionsView(a) {
   const recent = a.sessions.slice(0, 15);
   const table = el('table', { className: 'act' }, el('tr', {}, ...['', 'Repo', 'Branch', 'Model', 'Agents', 'Last active', 'Tokens'].map((h) => el('th', { textContent: h }))),
     ...recent.map((s) => el('tr', {}, el('td', {}, el('span', { className: 'dot' + (s.running ? ' on' : ''), title: s.running ? 'running' : 'idle' })), el('td', { textContent: s.repo }), el('td', { textContent: s.branch || '' }),
-      el('td', { textContent: Object.keys(s.tokens).map((m) => m.replace(/^claude-/, '')).join(', ') }), el('td', { textContent: String(1 + s.subagents) }), el('td', { textContent: when(s.lastAt) }), el('td', { textContent: fmt(s.total) }))));
+      el('td', { textContent: Object.keys(s.tokens).map((m) => m.replace(/^claude-/, '')).join(', ') }), el('td', { textContent: String(1 + s.subagents) }), sortCell(when(s.lastAt), s.lastAt), el('td', { textContent: fmt(s.total) }))));
   return [el('div', { className: 'path', textContent: `Agents running: ${a.summary.agentsRunning} | Sessions: ${a.summary.sessions} | Tokens: ${fmt(a.summary.total)} fresh, ${fmt(a.summary.cacheRead)} cache reads` }),
     bars('TOKENS BY REPO', a.summary.byRepo), bars('TOKENS BY MODEL', a.summary.byModel),
-    el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), el('div', { style: 'overflow-x:auto;margin-top:6px' }, table))];
+    el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), recent.length === 0 ? el('div', { className: 'empty', textContent: 'No sessions yet' }) : el('div', { style: 'overflow-x:auto;margin-top:6px' }, table))];
 }
 async function activityPage() {
   activityOpen = true;
@@ -467,7 +468,8 @@ const onPage = () => pages?.current() === 'system' || pages?.current() === 'usag
 B.ready.then(() => {
   const { dual } = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage,
     onFocus: (id) => tabs?.onFocus(id), hidden: () => tabs?.current() === 'ci' || onPage() });
-  tabs = wireTabs({ document, nav: document.getElementById('tabs'), cardsRoot: document.getElementById('cards'), ciRoot: document.getElementById('ciMain'),
+  // Δ 2026-12-16 (ship, lead "one tab bar"): the CI tab sits in the views row; shell.js owns that row's arrow keys
+  tabs = wireTabs({ document, nav: document.querySelector('nav.tabs[aria-label="Views"]'), keys: false, cardsRoot: document.getElementById('cards'), ciRoot: document.getElementById('ciMain'),
     dual, ci, location, storage, window, onSelect: (t) => { if (t === 'ci') pages?.leave(); else if (onPage()) pages.show(t); } });
   pages = mountTabs({ document, storage, dual, usage, system });
   pages.onShow = (view) => tabs.leave(view);
@@ -480,5 +482,6 @@ import { mountFlowSwitch } from '/flowswitch.js';
 const B = globalThis.DeskBoard;
 B.ready.then(() => { const sw = mountFlowSwitch({ document, el: document.getElementById('flowSw'), call: B.call }); document.getElementById('me').addEventListener('change', () => sw.refresh()); });
 </script>
+<script type="module" src="/shell.js"></script>
 </body>
 </html>
