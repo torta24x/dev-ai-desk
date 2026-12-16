@@ -260,3 +260,7 @@ th,.fhdr > *{position:relative}
 #themeSw button:hover{background:var(--hover-tint);color:var(--text)}
 #themeSw button[aria-pressed="true"]{background:var(--surface-raised);color:var(--text);box-shadow:inset 0 0 0 1px var(--border-strong)}
 #themeSw svg{width:16px;height:16px}
+/* Δ 2026-12-16 (ship, SHIP-T10, lead "one tab bar"): one header row at 1366. The views row keeps its width from 641 px up
+   (phones keep the r14 wrap); under 1500 px the Mac note ellipsizes at 8ch so the CI tab still fits. */
+@media (min-width:641px){body > header nav.tabs{flex:none;flex-wrap:nowrap}}
+@media (max-width:1499px){#flowSw [data-flow-mac]{max-width:8ch}}

@@ -82,7 +82,9 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
   };
   // available(): the tab strip asks once; 200 = this board has the CI tab. The answer warms the list.
   let probe = null;
-  const available = () => (probe ??= getJson('/api/ci/runs').then((r) => { const on = r.status === 200 && r.body?.enabled !== false; if (on) S.list = r.body; return on; }, () => false)); // Δ 2026-12-16 (ship): 200 { enabled: false } = off
+  // Δ 2026-12-16 (ship): a 200 with { enabled: false } is off too
+  const isOn = (r) => r.status === 200 && r.body?.enabled !== false;
+  const available = () => (probe ??= getJson('/api/ci/runs').then((r) => { if (isOn(r)) S.list = r.body; return isOn(r); }, () => false));
 
   // The list poll follows the server: timings.listMs of the last list answer when a finite number over 0, else LIST_MS.
   let listEvery = LIST_MS;
