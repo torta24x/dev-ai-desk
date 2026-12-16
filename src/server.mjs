@@ -36,6 +36,7 @@ Object.assign(ASSETS, { '/flowshapes.js': 'text/javascript', '/flowshapes.css': 
 Object.assign(ASSETS, { '/favicon.svg': 'image/svg+xml', '/favicon.ico': 'image/x-icon', '/apple-touch-icon.png': 'image/png' }); // Δ 2026-12-15 (T-0136): tab icon
 
 Object.assign(ASSETS, { '/system.js': 'text/javascript', '/system.css': 'text/css', '/tabs.js': 'text/javascript' }); // Δ 2026-12-13 (T-0122): System tab and tab strip files
+Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript', '/panes.js': 'text/javascript', '/tables.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null, system = null } = {}) {
