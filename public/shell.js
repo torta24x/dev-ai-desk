@@ -120,7 +120,8 @@ export function mountShell({ document, storage, root = document.documentElement,
   const refresh = () => {
     let tickets = [];
     try { tickets = board?.tickets?.() ?? []; } catch { tickets = []; }
-    setCount('deskTab', labels.deskTab, tickets.length);
+    // Δ 2026-12-16 (ship, SHIP-T01): r14 (T-0122) owns the Board count in #boardN; never wipe it
+    if (!$('boardN')) setCount('deskTab', labels.deskTab, tickets.length);
     let open = 0;
     try { open = filters?.threads?.(tickets)?.open?.length ?? 0; } catch { open = 0; }
     setCount('actBtn', labels.actBtn, open);
