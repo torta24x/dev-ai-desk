@@ -1,4 +1,4 @@
-// GSH-T1 GSH-T2 GSH-T3 GSH-T4 GSH-T5 [sev:high] Dev Desk T-0137 / T-0138 / T-0139: the new card look and the hover card in a real browser at 1920x1080, 5 shots.
+// GSH-T1 GSH-T2 GSH-T3 GSH-T4 GSH-T5 GSH-T8 [sev:high] Dev Desk T-0137 / T-0138 / T-0139: the new card look and the hover card in a real browser at 1920x1080, 5 shots.
 // Owner words (2026-12-15, verbatim): "I believe the dev des icons for nodes can be still more creative. They still seem
 // pretty much the same. In fact, I would say that is to be done for sure. I'm thinking we have 2 lines. So rather than
 // having 2 different contexts, you can have the same context in 2 lines wrapped up, so that it is much more clearer to
@@ -10,7 +10,8 @@
 // GSH-T3 graph-hover-1920.png: mouse on the build card: .fhover within 600 ms, 3+ rows, a Who row with the model, inside the viewport and near the card; no jitter; a click leaves no hover card (K1); Escape hides it and the side panel stays shut.
 // GSH-T4 graph-focus-hover-1920.png: focus on the run card: .fhover at once, aria-describedby, a Result row "Tests: 41 pass, 2 fail"; focus elsewhere hides it.
 // GSH-T5 graph-after-dark-1920.png: icon stroke and story fill differ from the card fill; the hover card background is not white.
-// GSH-T6 graph-all-icons-1920.png (T-0137 r1 M2): zoomed out so one 1920 shot holds every step icon, each at least 5 css px wide and inside the view, shot at device scale 2 so the glyphs read.
+// GSH-T8 (T-0137 r2 N1): a card panned off the left edge and one panned above the top still get a hover card whose whole box is inside the stage (the graph stage cut by the Activity card).
+// GSH-T6 graph-icons-plan-to-context / build-to-rework / review-to-done -1920.png (T-0137 r2 N2): three close-ups (Fit, then zoom-in steps after Fit; seven cards do not fit one frame there) that together show all ten icons, each at least 14 css px wide, every card and icon inside the frame on all four edges.
 // GSH-T7 (T-0137 r1 H1): hover open, then a redraw (Show past as active toggled twice): no page error and the hover card still open or cleanly closed.
 // GSH-T4 also (M1): the run card sits right of the 1920 view; its hover card lies inside the view.
 // Seams: this worktree's createDeskServer on 127.0.0.1 (first free of 4790-4799), a temp store and an in-memory flow db (every label "ZZ probe"), real Chromium.
@@ -206,17 +207,54 @@ test('GSH-T1 to T5: the card look and the hover card at 1920 in a real browser, 
     await page.mouse.move(5, 5); await page.waitForTimeout(500);
     await keep(page, 'graph-after-dark-1920.png'); await ctx.close();
   });
-  await t.test('GSH-T6 all icons: zoomed out, one 1920 shot holds every step icon inside the view', async () => {
-    const { ctx, page, base } = await mk(B.base, { dsf: 2 }); await openGraph(page, base);
-    const want = ['plan', 'check', 'context', 'build', 'testwrite', 'testrun', 'review', 'final', 'rework', 'done']; // the owner's ten
-    const seen = async () => page.$$eval('.fnode', (gs) => gs.map((g) => { const ic = g.querySelector('.ficon'); const r = ic?.getBoundingClientRect(); return { kind: g.dataset.shape || String(g.dataset.node).split(':')[0], ok: Boolean(r) && r.width >= 5 && r.left >= 0 && r.top >= 0 && r.right <= 1920 && r.bottom <= 1080 }; }));
-    const sb = await rect(page, 'svg.fgraph'); await page.mouse.move(sb.left + 4, sb.top + sb.h / 2); await page.keyboard.down('Control'); // ctrl + wheel zooms around the left edge: the graph shrinks toward the left
-    for (let i = 0; i < 10; i++) { const all = await seen(); if (want.every((k) => all.some((x) => x.kind === k && x.ok))) break; await page.mouse.wheel(0, 100); await page.waitForTimeout(150); }
-    await page.keyboard.up('Control'); await page.mouse.move(5, 5);
-    await settle(page, 300);
-    const all = await seen(); const miss = want.filter((k) => !all.some((x) => x.kind === k && x.ok));
-    assert.deepEqual(miss, [], `every step icon is inside the 1920 view (kinds drawn: ${[...new Set(all.map((x) => x.kind))].join(',')})`);
-    await keep(page, 'graph-all-icons-1920.png'); await ctx.close();
+  await t.test('GSH-T6 close-ups: three 1920 close-ups hold all ten icons at 14 css px or more, every card inside the frame', async () => {
+    const { ctx, page, base } = await mk(B.base); await openGraph(page, base);
+    const closeUp = async (ids, name, file, steps = 2) => {
+      const check = (list) => page.evaluate((ids2) => { const sv = document.querySelector('svg.fgraph').getBoundingClientRect(); const dc = document.querySelector('.dcard[data-card="activity"]').getBoundingClientRect(); // the visible frame: the graph stage cut by its card and the window
+        const st = { left: Math.max(sv.left, dc.left, 0), right: Math.min(sv.right, dc.right, innerWidth), top: Math.max(sv.top, dc.top, 0, (() => { let y = Math.max(sv.top, 0); for (; y < sv.bottom; y += 2) if (document.elementFromPoint(sv.left + 100, y)?.closest?.('svg.fgraph')) break; return y; })()), bottom: Math.min(sv.bottom, dc.bottom, innerHeight) };
+        return ids2.map((id) => { const g = document.querySelector(`[data-node="${id}"]`); if (!g) return { id, ok: false, why: 'no card' }; const r = g.getBoundingClientRect(); const ic = g.querySelector('.ficon')?.getBoundingClientRect();
+          const inside = (q) => q.left >= st.left - 1 && q.right <= st.right + 1 && q.top >= st.top - 1 && q.bottom <= st.bottom + 1;
+          const hit = (x, y) => { const e = document.elementFromPoint(x, y); return Boolean(e?.closest?.('svg.fgraph')); }; // the card is not under the filter bar or another page element: four points inside it hit the graph
+          const seen = [[(r.left + r.right) / 2, r.top + r.height * 0.2], [(r.left + r.right) / 2, r.bottom - r.height * 0.2], [r.left + 30, (r.top + r.bottom) / 2], [r.right - 30, (r.top + r.bottom) / 2]].every(([x, y]) => hit(x, y));
+          return { id, ok: inside(r) && seen && Boolean(ic) && inside(ic) && ic.width >= 14, seen, icon: ic ? Math.round(ic.width * 10) / 10 : null, left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), frame: [Math.round(st.left), Math.round(st.right), Math.round(st.top), Math.round(st.bottom)] }; }); }, list);
+      await page.click('.fzoom .zfit'); await page.waitForTimeout(300); await settle(page, 300);
+      for (let z = 0; z < steps; z++) { await page.click('.fzoom button[aria-label="Zoom in"]'); await page.waitForTimeout(250); } // Fit is 0.85 at most; two steps in (x1.56) make the narrowest glyphs (check magnifier, test flask, run play) 14 css px or more
+      await page.$eval('svg.fgraph', (e) => e.scrollIntoView({ block: 'start' })); await page.waitForTimeout(150);
+      const fr = await rect(page, 'svg.fgraph'); await page.mouse.move(fr.left + fr.w / 2, fr.top + fr.h / 2);
+      for (let i = 0; i < 40; i++) {
+        const cur = await check(ids); if (cur.every((x) => x.ok)) break;
+        const dx = cur.some((x) => x.right > x.frame?.[1]) ? 200 : cur.some((x) => x.left < x.frame?.[0]) ? -200 : 0;
+        const dy = cur.some((x) => x.bottom > x.frame?.[3]) ? 200 : cur.some((x) => x.top < x.frame?.[2]) ? -200 : 0;
+        if (!dx && !dy) break; await page.mouse.wheel(dx, dy); await page.waitForTimeout(120);
+      }
+      await page.mouse.move(5, 5); await settle(page, 300);
+      const fin = await check(ids); assert.ok(fin.every((x) => x.ok), `${name}: every card and its icon (14 css px or more) is inside the frame on all four edges: ${JSON.stringify(fin.filter((x) => !x.ok))}`);
+      await keep(page, file);
+    };
+    await closeUp(['zz41-p1', 'zz41-c1', 'zz41-cx'], 'plan-to-context', 'graph-icons-plan-to-context-1920.png');
+    await closeUp([BUILD, 'zz41-tW1', RUN, 'zz41-rwk'], 'build-to-rework', 'graph-icons-build-to-rework-1920.png');
+    await closeUp(['zz41-rv', 'zz41-f1', `done:${T1}`], 'review-to-done', 'graph-icons-review-to-done-1920.png');
+    await ctx.close();
+  });
+
+  await t.test('GSH-T8 hover card clamps to the stage on the left and top edges after a pan', async () => {
+    const { ctx, page, base } = await mk(B.base); await openGraph(page, base);
+    const stageRect = () => page.evaluate(() => { const a = document.querySelector('.fstage').getBoundingClientRect(), b = document.querySelector('.dcard[data-card="activity"]').getBoundingClientRect(); return { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) }; });
+    const hoverRect = async () => { await page.waitForSelector('.fhover:not([hidden])', { timeout: 1500 }); return page.$eval('.fhover:not([hidden])', (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; }); };
+    const fr = await rect(page, 'svg.fgraph'); await page.mouse.move(fr.left + fr.w / 2, Math.max(fr.top, 300) + 200);
+    const focusCard = async () => { await page.evaluate((id) => { document.activeElement?.blur?.(); document.querySelector(`[data-node="${id}"]`).focus(); }, BUILD); };
+    const inStage = (h, st, why) => assert.ok(h.left >= st.left && h.top >= st.top && h.right <= st.right && h.bottom <= st.bottom, `${why}: hover ${JSON.stringify(h)} inside stage ${JSON.stringify(st)}`);
+    for (let z = 0; z < 5; z++) { await page.click('.fzoom button[aria-label="Zoom in"]'); await page.waitForTimeout(250); } // zoomed in, the graph is taller than the stage and pans both ways
+    const st = await stageRect(); await page.mouse.move(st.left + 50, 600); // an empty corner of the stage, away from the zoom buttons and any card
+    for (let i = 0; i < 80 && (await rect(page, sel(BUILD))).right > st.left + 100; i++) { await page.mouse.wheel(400, 0); await page.waitForTimeout(80); } // pan right: the card goes off the left edge
+    assert.ok((await rect(page, sel(BUILD))).right <= st.left + 100, `the build card is off the left edge: ${JSON.stringify([await rect(page, sel(BUILD)), st])}`); await focusCard();
+    inStage(await hoverRect(), st, 'card off the left edge');
+    await page.keyboard.press('Escape');
+    await page.mouse.move(st.left + 50, 600); // an empty corner of the stage, away from any card or hover card
+    for (let i = 0; i < 80 && (await rect(page, sel(BUILD))).right < st.left + 600; i++) { await page.mouse.wheel(-400, 0); await page.waitForTimeout(80); }
+    for (let i = 0; i < 80 && (await rect(page, sel(BUILD))).top > st.top - 10; i++) { await page.mouse.wheel(0, 150); await page.waitForTimeout(80); } // pan down: the card goes above the stage top
+    assert.ok((await rect(page, sel(BUILD))).top <= st.top - 10, `the build card is above the stage top: ${JSON.stringify([await rect(page, sel(BUILD)), st])}`); await focusCard();
+    inStage(await hoverRect(), st, 'card above the top'); await ctx.close();
   });
 
   await t.test('GSH-T7 redraw with the hover card open: no page error', async () => {
