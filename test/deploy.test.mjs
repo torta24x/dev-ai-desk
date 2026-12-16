@@ -153,7 +153,7 @@ test('DG-12 the board page carries the segment: its files, a Deploy tab in the t
   const views = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
   assert.match(views, /<button id="depTab"[^>]*aria-selected="false"[^>]*>Deploy<\/button>/);
   assert.ok(views.indexOf('id="sysTab"') < views.indexOf('id="depTab"'), 'Deploy sits after System');
-  assert.match(html, /<main id="deployMain" hidden data-testid="deploy-main"><\/main>/);
+  assert.match(html, /<main class="g-page" id="deployMain" hidden data-testid="deploy-main"><\/main>/); // Δ 2026-12-16 (T-0072 on main d5f57db): GRID-T01 g-page
   assert.match(html, /showInGraph: \(key\) => globalThis\.DeskBoard\.deployOpen\?\.\(key\)/);
   assert.match(html, /pages\.add\('deploy', \{ tab: 'depTab', main: 'deployMain', page: deployPage \}\)/);
   assert.match(html, /#deploy\(\?:=\(\.\+\)\)\?\$/); // #deploy and #deploy=T-0072 open it on load
@@ -200,4 +200,16 @@ test('DG-13 a click keeps the same node element, so a double click on a node sti
   assert.equal(nodeEl(m.seg, 'pr'), before);
   const k0 = m.seg.view().k; await doc.fire(before, 'dblclick', { clientX: 300, clientY: 200 }); assert.ok(m.seg.view().k > k0);
   m.done();
+});
+
+// DG-15 (T-0072 on main d5f57db, T-0140 grid): the deploy stage shows the shared 40/8 px grid like the flow .fstage:
+// it carries class g-page and deploy.css paints no flat background over it.
+test('DG-15 the deploy stage carries the shared g-page grid and deploy.css paints no flat background over it', async () => {
+  const m = mount(); await m.seg.load();
+  const stage = m.seg.el.querySelectorAll('.dstage')[0];
+  assert.match(stage.className, /\bg-page\b/);
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../public/deploy.css', import.meta.url), 'utf8');
+  const rule = /\.dstage\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  assert.ok(!/background\s*:/.test(rule), '.dstage sets no background');
 });

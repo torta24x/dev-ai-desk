@@ -40,6 +40,7 @@ Object.assign(ASSETS, { '/favicon.svg': 'image/svg+xml', '/favicon.ico': 'image/
 Object.assign(ASSETS, { '/deploy.js': 'text/javascript', '/deploy.css': 'text/css' }); // Δ 2026-12-16 (T-0072): deployment architecture segment
 
 Object.assign(ASSETS, { '/system.js': 'text/javascript', '/system.css': 'text/css', '/tabs.js': 'text/javascript' }); // Δ 2026-12-13 (T-0122): System tab and tab strip files
+Object.assign(ASSETS, { '/grid.css': 'text/css' }); // Δ 2026-12-16 (T-0140): the shared background grid
 Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript', '/panes.js': 'text/javascript', '/tables.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.

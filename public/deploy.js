@@ -73,7 +73,7 @@
     const status = h('div', { className: 'dstatus', role: 'status' });
     const world = s('g', { class: 'dworld' });
     const svg = s('svg', { class: 'dsvg', role: 'img', 'aria-label': 'Development and deployment graphs' }, world);
-    const stage = h('div', { className: 'dstage', tabIndex: 0, title: 'Wheel or pinch to zoom, drag to move. Click a step for details, double click to zoom in, right click to zoom out.' }, svg);
+    const stage = h('div', { className: 'dstage g-page', tabIndex: 0, title: 'Wheel or pinch to zoom, drag to move. Click a step for details, double click to zoom in, right click to zoom out.' }, svg);
     const panel = h('aside', { className: 'dpanel', dataset: { role: 'deploy-panel' } }); panel.hidden = true;
     const button = (text, title, fn) => { const b = h('button', { type: 'button', className: 'dbtn', textContent: text, title }); on(b, 'click', fn); return b; };
     const size = () => { const r = stage.getBoundingClientRect(); return { w: r.width || 1000, h: r.height || 600, left: r.left || 0, top: r.top || 0 }; };

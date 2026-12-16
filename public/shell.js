@@ -6,7 +6,7 @@ import { mountTables } from './tables.js';
 const KEY = 'desk-theme';
 
 export function readTheme(storage) {
-  try { return storage?.getItem(KEY) === 'light' ? 'light' : 'dark'; } catch { return 'dark'; }
+  try { const v = storage?.getItem(KEY); return v === 'light' || v === 'warm' ? v : 'dark'; } catch { return 'dark'; }
 }
 export function writeTheme(storage, theme) {
   try { storage?.setItem(KEY, theme); } catch { /* storage blocked: the choice lasts this visit only */ }
@@ -54,6 +54,7 @@ export function mountShell({ document, storage, root = document.documentElement,
   const rays = ['M12 2v2', 'M12 20v2', 'm4.93 4.93 1.41 1.41', 'm17.66 17.66 1.41 1.41', 'M2 12h2', 'M20 12h2', 'm6.34 17.66-1.41 1.41', 'm19.07 4.93-1.41 1.41'];
   const sunSvg = icon([['circle', { cx: '12', cy: '12', r: '4' }], ...rays.map((d) => ['path', { d }])]);
   const moonSvg = icon([['path', { d: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z' }]]);
+  const warmSvg = icon([['path', { d: 'M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8Z' }], ['path', { d: 'M14 3v5h5' }]]);
   const themeSw = document.createElement('span');
   themeSw.setAttribute('id', 'themeSw'); themeSw.setAttribute('role', 'group'); themeSw.setAttribute('aria-label', 'Theme');
   const mkBtn = (id, label, svg) => {
@@ -63,8 +64,9 @@ export function mountShell({ document, storage, root = document.documentElement,
   };
   const dayBtn = mkBtn('themeDay', 'Day', sunSvg);
   const nightBtn = mkBtn('themeNight', 'Night', moonSvg);
-  themeSw.append(dayBtn, nightBtn);
-  const syncTheme = () => { dayBtn.setAttribute('aria-pressed', String(theme === 'light')); nightBtn.setAttribute('aria-pressed', String(theme === 'dark')); };
+  const warmBtn = mkBtn('themeWarm', 'Warm', warmSvg);
+  themeSw.append(dayBtn, nightBtn, warmBtn);
+  const syncTheme = () => { dayBtn.setAttribute('aria-pressed', String(theme === 'light')); nightBtn.setAttribute('aria-pressed', String(theme === 'dark')); warmBtn.setAttribute('aria-pressed', String(theme === 'warm')); };
   syncTheme();
   const outBtn = $('outBtn');
   if (outBtn?.parentNode) outBtn.parentNode.insertBefore(themeSw, outBtn);
@@ -74,6 +76,7 @@ export function mountShell({ document, storage, root = document.documentElement,
   };
   listen(dayBtn, 'click', () => setTheme('light'));
   listen(nightBtn, 'click', () => setTheme('dark'));
+  listen(warmBtn, 'click', () => setTheme('warm'));
   const ph = panes ? panes({ document, storage }) : null;
   const th = tables ? tables({ document, storage }) : null;
 

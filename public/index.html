@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dev Desk</title>
-<script id="themeBoot">try{document.documentElement.dataset.theme=localStorage.getItem('desk-theme')==='light'?'light':'dark'}catch{document.documentElement.dataset.theme='dark'}</script><!-- Δ 2026-12-16 (ship): theme boot before every link, the T-0136 icons too (DSK-T07) -->
+<script id="themeBoot">try{document.documentElement.dataset.theme=localStorage.getItem('desk-theme')==='light'?'light':localStorage.getItem('desk-theme')==='warm'?'warm':'dark'}catch{document.documentElement.dataset.theme='dark'}</script><!-- Δ 2026-12-16 (ship): theme boot before every link, the T-0136 icons too (DSK-T07) -->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><!-- Δ 2026-12-15 (T-0136): tab icon -->
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -60,6 +60,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="preconnect" href="https://fonts.googleapis.com"><!-- Δ 2026-12-14 (T-0135, for T-0134): IBM Plex for the System page; --f stays Inter here -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'"><noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript><!-- Δ 2026-12-15 (T-0127 r1 F1/F2): non-blocking; Plex Mono not in --m, System sets its own -->
+<link rel="stylesheet" href="/grid.css"><!-- Δ 2026-12-16 (T-0140): shared 40/8 px grid, class g-page -->
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/ui.css">
 <link rel="stylesheet" href="/ui-views.css">
@@ -69,7 +70,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <script src="/deploy.js"></script><!-- Δ 2026-12-16 (T-0072): DeskDeploy -->
 <script src="/condget.js"></script>
 </head>
-<body>
+<body class="g-page">
 <header>
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
@@ -83,12 +84,12 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
   <span class="hright"><label>I am <select id="me"></select></label><button class="go" id="newBtn">New ticket</button><button id="outBtn" hidden>Sign out</button></span>
 </header>
 <div id="cards"></div>
-<main id="usageMain" hidden data-testid="usage-main"></main>
-<main id="ciMain" hidden></main>
-<main id="systemMain" hidden data-testid="system-main"></main><!-- Δ 2026-12-13 (T-0122) -->
-<main id="deployMain" hidden data-testid="deploy-main"></main><!-- Δ 2026-12-16 (T-0072) -->
+<main class="g-page" id="usageMain" hidden data-testid="usage-main"></main>
+<main class="g-page" id="ciMain" hidden></main>
+<main class="g-page" id="systemMain" hidden data-testid="system-main"></main><!-- Δ 2026-12-13 (T-0122) -->
+<main class="g-page" id="deployMain" hidden data-testid="deploy-main"></main><!-- Δ 2026-12-16 (T-0072) -->
 <section class="filters" id="filters" aria-label="Filters" hidden></section><!-- Δ 2026-12-16 (ship T-0120): filters open as a sheet from #filtBtn -->
-<main id="boardMain"><div class="board" id="board"></div></main>
+<main class="g-page" id="boardMain"><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 <script>
 // All ticket text is placed with textContent, never as markup.

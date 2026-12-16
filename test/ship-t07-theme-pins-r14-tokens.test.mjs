@@ -21,7 +21,7 @@ test('SHIP-T07 §1 each --token set in a prefers-color-scheme:dark scope rule is
     for (const m of css.matchAll(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*(\.[\w-]+)\s*\{([^}]*)\}/g)) {
       const scope = m[1];
       for (const t of m[2].matchAll(/(--[\w-]+)\s*:/g)) {
-        for (const prefix of ['html ', 'html[data-theme="light"] ']) if (!pinned(prefix, scope, t[1])) miss.push(`${f} ${prefix}${scope} ${t[1]}`);
+        for (const prefix of ['html ', 'html[data-theme="light"] ', 'html[data-theme="warm"] ']) if (!pinned(prefix, scope, t[1])) miss.push(`${f} ${prefix}${scope} ${t[1]}`);
       }
     }
   }

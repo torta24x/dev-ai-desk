@@ -36,8 +36,7 @@
 
 /* the graph stage */
 /* owner 12-04: the stage fills the window below the options bar and the summary row; a taller graph scrolls inside it */
-.fstage{position:relative;height:max(420px,calc(100vh - 170px));border:1px solid var(--line);border-radius:12px;overflow:hidden;
-  background-color:var(--stage);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+.fstage{position:relative;height:max(420px,calc(100vh - 170px));border:1px solid var(--line);border-radius:12px;overflow:hidden;} /* Δ 2026-12-16 (T-0140): the grid is the shared g-page class */
 .fgraph{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
 .fgraph.panning{cursor:grabbing}
 .fgraph:focus-visible{outline:2px solid var(--qs);outline-offset:-2px}

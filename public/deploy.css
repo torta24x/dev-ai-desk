@@ -11,7 +11,7 @@ html .deployseg{--d-green:#4ade80} html[data-theme="light"] .deployseg{--d-green
 .dkey::before{content:"";position:absolute;left:6px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--line)}
 .dkey.s-running::before{background:var(--d-run)} .dkey.s-green::before{background:var(--d-green)} .dkey.s-red::before{background:var(--d-red)} .dkey.s-held::before{background:var(--d-held)} .dkey.s-done::before{background:var(--muted)}
 .dstatus{font:calc(11.5px + var(--fs-bump)) var(--m);color:var(--muted);margin-left:auto}
-.dstage{flex:1;min-height:0;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden;touch-action:none;cursor:grab;user-select:none}
+.dstage{flex:1;min-height:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;touch-action:none;cursor:grab;user-select:none}
 .dstage:active{cursor:grabbing} .dsvg{width:100%;height:100%;display:block}
 .dband rect{fill:var(--surface);stroke:var(--line)} .dbandtitle{font:700 18px var(--f);fill:var(--ink)} .dbandnote{font:12.5px var(--f);fill:var(--muted)}
 .dedge{fill:none;stroke:var(--muted);stroke-width:1.6} .dedge.back{stroke-dasharray:5 4} .dedge.link{stroke:var(--qs);stroke-width:2;stroke-dasharray:7 5}
