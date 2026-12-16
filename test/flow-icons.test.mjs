@@ -1,4 +1,4 @@
-// ICN-T1 ICN-T2 ICN-T3 ICN-T4 ICN-T5 ICN-T6 ICN-T7 ICN-T8 ICN-T9 ICN-T10 [sev:high] Dev Desk T-0137: role icons, r14 look shapes and the look CSS (W1).
+// ICN-T1 ICN-T2 ICN-T3 ICN-T4 ICN-T5 ICN-T6 ICN-T7 ICN-T8 ICN-T9 ICN-T10 ICN-T11 [sev:high] Dev Desk T-0137: role icons, r14 look shapes and the look CSS (W1).
 // Owner words (2026-12-15, verbatim): "I believe the dev des icons for nodes can be still more creative. They still seem pretty much the same. In fact, I would say that is to be done for sure. I'm thinking we have 2 lines. So rather than having 2 different contexts, you can have the same context in 2 lines wrapped up, so that it is much more clearer to understand what is exactly happening with that node. Right now, I'm not able to understand what is happening with the node without clicking it, which is kind of a work. Second is when we hover on the node, it should highlight more details in simple language."
 // ICN-T1 ICONS has 13 keys (12 KINDS in order, then done); ICON_VIEW is 24.
 // ICN-T2 each icon: 1 to 8 nodes (lucide wand-sparkles has 8; K8 copies exactly), allowed tags, no key attr, every number in 0..24.
@@ -148,4 +148,15 @@ test('ICN-T8 the lucide ISC permission notice sits next to the icons (T-0137 r1 
   const txt = readFileSync(fileURLToPath(new URL('../public/LUCIDE-LICENSE.txt', import.meta.url)), 'utf8');
   assert.match(txt, /Permission to use, copy, modify, and\/or distribute this software for any purpose with or without fee is hereby granted/, 'permission text');
   assert.match(txt, /Copyright \(c\)/, 'copyright line'); assert.match(txt, /THE SOFTWARE IS PROVIDED "AS IS"/, 'warranty text');
+});
+
+test('ICN-T11 (T-0137 r2 N3) GET /LUCIDE-LICENSE.txt is served as text/plain and flowshapes.js points at it', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs'); const { tmpdir } = await import('node:os');
+  const { openStore } = await import('../src/store.mjs'); const { createDeskServer } = await import('../src/server.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'desk-lic-')); const store = openStore(join(dir, 'desk.db'), { users: ['manager'], owners: ['manager'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} });
+  const server = createDeskServer(store); await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections(); server.close(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/LUCIDE-LICENSE.txt`);
+  assert.equal(res.status, 200); assert.match(res.headers.get('content-type'), /^text\/plain/); assert.match(await res.text(), /Permission to use, copy, modify/);
+  assert.match(readFileSync(fileURLToPath(new URL('../public/flowshapes.js', import.meta.url)), 'utf8'), /LUCIDE-LICENSE\.txt/, 'the served source names the licence file');
 });
