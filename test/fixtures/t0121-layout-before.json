@@ -1,0 +1,861 @@
+{
+ "base": "5380dab",
+ "graph": {
+  "nodes": [
+   {
+    "id": "ask",
+    "kind": "ask",
+    "ticket": "T-9301",
+    "label": "an ask"
+   },
+   {
+    "id": "ticket",
+    "kind": "ticket",
+    "ticket": "T-9301",
+    "label": "T-9301 a ticket",
+    "flow": "medium"
+   },
+   {
+    "id": "L",
+    "kind": "lead",
+    "ticket": "T-9301",
+    "agentId": "L",
+    "label": "lead",
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "doing": "ended"
+   },
+   {
+    "id": "p1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "p1",
+    "loop": {
+     "role": "plan",
+     "round": 1
+    },
+    "colour": "orange",
+    "model": "claude-fable-5-2",
+    "state": "ended",
+    "blocked": false,
+    "label": "plan T-9301 r1: plan work",
+    "doing": "ended"
+   },
+   {
+    "id": "c1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "c1",
+    "loop": {
+     "role": "check",
+     "round": 1
+    },
+    "colour": "orange",
+    "model": "claude-fable-5-2",
+    "state": "ended",
+    "blocked": false,
+    "label": "check T-9301 r1: check work",
+    "doing": "ended"
+   },
+   {
+    "id": "p2",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "p2",
+    "loop": {
+     "role": "plan",
+     "round": 2
+    },
+    "colour": "orange",
+    "model": "claude-fable-5-2",
+    "state": "ended",
+    "blocked": false,
+    "label": "plan T-9301 r2: plan work",
+    "doing": "ended"
+   },
+   {
+    "id": "c2",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "c2",
+    "loop": {
+     "role": "check",
+     "round": 2
+    },
+    "colour": "orange",
+    "model": "claude-fable-5-2",
+    "state": "ended",
+    "blocked": false,
+    "label": "check T-9301 r2: check work",
+    "doing": "ended"
+   },
+   {
+    "id": "x2",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "x2",
+    "loop": {
+     "role": "context",
+     "round": 2
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "context T-9301 r2: context work",
+    "doing": "ended"
+   },
+   {
+    "id": "bW1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "bW1",
+    "loop": {
+     "role": "build",
+     "round": null,
+     "module": "W1"
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "build T-9301: W1 build work",
+    "doing": "ended"
+   },
+   {
+    "id": "tW1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "tW1",
+    "loop": {
+     "role": "test",
+     "round": null,
+     "module": "W1"
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "test T-9301: W1 test work",
+    "doing": "ended"
+   },
+   {
+    "id": "rW1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "rW1",
+    "loop": {
+     "role": "run",
+     "round": 1,
+     "module": "W1"
+    },
+    "colour": "blue",
+    "model": "claude-sonnet-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "run T-9301 r1: W1 run work",
+    "doing": "ended"
+   },
+   {
+    "id": "rv",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "rv",
+    "loop": {
+     "role": "review",
+     "round": null
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "review T-9301: review work",
+    "doing": "ended"
+   },
+   {
+    "id": "f1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "f1",
+    "loop": {
+     "role": "final",
+     "round": 1
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "final T-9301 r1: final work",
+    "doing": "ended"
+   },
+   {
+    "id": "rw1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "rw1",
+    "loop": {
+     "role": "rework",
+     "round": 1,
+     "module": "W1"
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "rework T-9301 r1: W1 rework work",
+    "doing": "ended"
+   },
+   {
+    "id": "done:T-9301",
+    "kind": "stage",
+    "ticket": "T-9301",
+    "loop": {
+     "role": "done",
+     "round": null
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "done: pending",
+    "colour": null,
+    "model": null,
+    "blocked": false
+   },
+   {
+    "id": "next",
+    "kind": "next",
+    "ticket": "T-9301",
+    "label": "running",
+    "stage": {
+     "role": "handoff",
+     "state": "pending"
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "ask",
+    "to": "ticket"
+   },
+   {
+    "from": "ticket",
+    "to": "L"
+   },
+   {
+    "from": "L",
+    "to": "p1",
+    "loop": "forward"
+   },
+   {
+    "from": "p1",
+    "to": "c1",
+    "loop": "forward"
+   },
+   {
+    "from": "c1",
+    "to": "p2",
+    "loop": "forward"
+   },
+   {
+    "from": "p2",
+    "to": "c2",
+    "loop": "forward"
+   },
+   {
+    "from": "c2",
+    "to": "x2",
+    "loop": "forward"
+   },
+   {
+    "from": "x2",
+    "to": "bW1",
+    "loop": "ready",
+    "label": "ready"
+   },
+   {
+    "from": "x2",
+    "to": "tW1",
+    "loop": "ready",
+    "label": "ready"
+   },
+   {
+    "from": "bW1",
+    "to": "tW1",
+    "loop": "forward"
+   },
+   {
+    "from": "tW1",
+    "to": "rW1",
+    "loop": "forward"
+   },
+   {
+    "from": "rW1",
+    "to": "rv",
+    "loop": "forward",
+    "label": "green"
+   },
+   {
+    "from": "rv",
+    "to": "f1",
+    "loop": "forward"
+   },
+   {
+    "from": "f1",
+    "to": "rw1",
+    "loop": "rework",
+    "label": "rework"
+   },
+   {
+    "from": "rw1",
+    "to": "done:T-9301",
+    "loop": "forward"
+   },
+   {
+    "from": "done:T-9301",
+    "to": "next"
+   }
+  ]
+ },
+ "layout": {
+  "nodes": [
+   {
+    "id": "p1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "p1",
+    "loop": {
+     "role": "plan",
+     "round": 1
+    },
+    "colour": "orange",
+    "model": "claude-fable-5-2",
+    "state": "ended",
+    "blocked": false,
+    "label": "plan T-9301 r1: plan work",
+    "doing": "ended",
+    "col": 2.25,
+    "x": 964,
+    "y": 54,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "c1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "c1",
+    "loop": {
+     "role": "check",
+     "round": 1
+    },
+    "colour": "orange",
+    "model": "claude-fable-5-2",
+    "state": "ended",
+    "blocked": false,
+    "label": "check T-9301 r1: check work",
+    "doing": "ended",
+    "col": 2.5,
+    "x": 1280,
+    "y": 54,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "p2",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "p2",
+    "loop": {
+     "role": "plan",
+     "round": 2
+    },
+    "colour": "orange",
+    "model": "claude-fable-5-2",
+    "state": "ended",
+    "blocked": false,
+    "label": "plan T-9301 r2: plan work",
+    "doing": "ended",
+    "col": 2.25,
+    "x": 964,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "c2",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "c2",
+    "loop": {
+     "role": "check",
+     "round": 2
+    },
+    "colour": "orange",
+    "model": "claude-fable-5-2",
+    "state": "ended",
+    "blocked": false,
+    "label": "check T-9301 r2: check work",
+    "doing": "ended",
+    "col": 2.5,
+    "x": 1280,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "x2",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "x2",
+    "loop": {
+     "role": "context",
+     "round": 2
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "context T-9301 r2: context work",
+    "doing": "ended",
+    "col": 2.75,
+    "x": 1596,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "bW1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "bW1",
+    "loop": {
+     "role": "build",
+     "round": null,
+     "module": "W1"
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "build T-9301: W1 build work",
+    "doing": "ended",
+    "col": 3,
+    "x": 1912,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "tW1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "tW1",
+    "loop": {
+     "role": "test",
+     "round": null,
+     "module": "W1"
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "test T-9301: W1 test work",
+    "doing": "ended",
+    "col": 3.2,
+    "x": 2228,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "rW1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "rW1",
+    "loop": {
+     "role": "run",
+     "round": 1,
+     "module": "W1"
+    },
+    "colour": "blue",
+    "model": "claude-sonnet-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "run T-9301 r1: W1 run work",
+    "doing": "ended",
+    "col": 3.4,
+    "x": 2544,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "rv",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "rv",
+    "loop": {
+     "role": "review",
+     "round": null
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "review T-9301: review work",
+    "doing": "ended",
+    "col": 3.7,
+    "x": 2860,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "f1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "f1",
+    "loop": {
+     "role": "final",
+     "round": 1
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "final T-9301 r1: final work",
+    "doing": "ended",
+    "col": 3.8,
+    "x": 3176,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "rw1",
+    "kind": "helper",
+    "ticket": "T-9301",
+    "agentId": "rw1",
+    "loop": {
+     "role": "rework",
+     "round": 1,
+     "module": "W1"
+    },
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "label": "rework T-9301 r1: W1 rework work",
+    "doing": "ended",
+    "col": 3,
+    "x": 1912,
+    "y": 336,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "done:T-9301",
+    "kind": "stage",
+    "ticket": "T-9301",
+    "loop": {
+     "role": "done",
+     "round": null
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "done: pending",
+    "colour": null,
+    "model": null,
+    "blocked": false,
+    "col": 3.9,
+    "x": 3492,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "L",
+    "kind": "lead",
+    "ticket": "T-9301",
+    "agentId": "L",
+    "label": "lead",
+    "colour": "green",
+    "model": "claude-opus-5-5",
+    "state": "ended",
+    "blocked": false,
+    "doing": "ended",
+    "col": 2,
+    "x": 648,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "ticket",
+    "kind": "ticket",
+    "ticket": "T-9301",
+    "label": "T-9301 a ticket",
+    "flow": "medium",
+    "col": 1,
+    "x": 332,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "ask",
+    "kind": "ask",
+    "ticket": "T-9301",
+    "label": "an ask",
+    "col": 0,
+    "x": 16,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   },
+   {
+    "id": "next",
+    "kind": "next",
+    "ticket": "T-9301",
+    "label": "running",
+    "stage": {
+     "role": "handoff",
+     "state": "pending"
+    },
+    "col": 5,
+    "x": 3808,
+    "y": 195,
+    "w": 256,
+    "h": 76
+   }
+  ],
+  "edges": [
+   {
+    "from": "ask",
+    "to": "ticket",
+    "d": "M272 233 C299 233 299 233 326 233",
+    "live": false,
+    "label": "",
+    "lx": 299,
+    "ly": 227
+   },
+   {
+    "from": "ticket",
+    "to": "L",
+    "d": "M588 233 C615 233 615 233 642 233",
+    "live": false,
+    "label": "assigned",
+    "lx": 615,
+    "ly": 227
+   },
+   {
+    "from": "L",
+    "to": "p1",
+    "d": "M904 233 C931 233 931 92 958 92",
+    "live": false,
+    "label": "started",
+    "lx": 931,
+    "ly": 156.5,
+    "loop": "forward"
+   },
+   {
+    "from": "p1",
+    "to": "c1",
+    "d": "M1220 92 C1247 92 1247 92 1274 92",
+    "live": false,
+    "label": "",
+    "lx": 1247,
+    "ly": 86,
+    "loop": "forward"
+   },
+   {
+    "from": "c1",
+    "to": "p2",
+    "d": "M1408 130 C1408 159.5 1092 159.5 1092 189",
+    "live": false,
+    "label": "",
+    "lx": 1250,
+    "ly": 163.5,
+    "loop": "forward"
+   },
+   {
+    "from": "p2",
+    "to": "c2",
+    "d": "M1220 233 C1247 233 1247 233 1274 233",
+    "live": false,
+    "label": "",
+    "lx": 1247,
+    "ly": 227,
+    "loop": "forward"
+   },
+   {
+    "from": "c2",
+    "to": "x2",
+    "d": "M1536 233 C1563 233 1563 233 1590 233",
+    "live": false,
+    "label": "",
+    "lx": 1563,
+    "ly": 227,
+    "loop": "forward"
+   },
+   {
+    "from": "x2",
+    "to": "bW1",
+    "d": "M1852 233 C1879 233 1879 233 1906 233",
+    "live": false,
+    "label": "ready",
+    "lx": 1858,
+    "ly": 226,
+    "loop": "ready",
+    "anchor": "start"
+   },
+   {
+    "from": "x2",
+    "to": "tW1",
+    "d": "M1852 233 L1882 233 L1882 303.5 L2198 303.5 L2198 233 L2222 233",
+    "live": false,
+    "label": "ready",
+    "lx": 1858,
+    "ly": 226,
+    "loop": "ready",
+    "anchor": "start"
+   },
+   {
+    "from": "bW1",
+    "to": "tW1",
+    "d": "M2168 233 C2195 233 2195 233 2222 233",
+    "live": false,
+    "label": "",
+    "lx": 2195,
+    "ly": 227,
+    "loop": "forward"
+   },
+   {
+    "from": "tW1",
+    "to": "rW1",
+    "d": "M2484 233 C2511 233 2511 233 2538 233",
+    "live": false,
+    "label": "",
+    "lx": 2511,
+    "ly": 227,
+    "loop": "forward"
+   },
+   {
+    "from": "rW1",
+    "to": "rv",
+    "d": "M2800 233 C2827 233 2827 233 2854 233",
+    "live": false,
+    "label": "green",
+    "lx": 2827,
+    "ly": 227,
+    "loop": "forward"
+   },
+   {
+    "from": "rv",
+    "to": "f1",
+    "d": "M3116 233 C3143 233 3143 233 3170 233",
+    "live": false,
+    "label": "",
+    "lx": 3143,
+    "ly": 227,
+    "loop": "forward"
+   },
+   {
+    "from": "f1",
+    "to": "rw1",
+    "d": "M3304 271 L3304 303.5 L2198 303.5 L2198 355 L2174 355",
+    "live": false,
+    "label": "rework",
+    "lx": 2751,
+    "ly": 299.5,
+    "loop": "rework"
+   },
+   {
+    "from": "rw1",
+    "to": "done:T-9301",
+    "d": "M2168 374 L2198 374 L2198 303.5 L3462 303.5 L3462 233 L3486 233",
+    "live": false,
+    "label": "",
+    "lx": 2827,
+    "ly": 297.5,
+    "loop": "forward"
+   },
+   {
+    "from": "done:T-9301",
+    "to": "next",
+    "d": "M3748 233 C3775 233 3775 233 3802 233",
+    "live": false,
+    "label": "",
+    "lx": 3775,
+    "ly": 227
+   }
+  ],
+  "bands": [
+   {
+    "id": "ask",
+    "label": "T-9301",
+    "y": 38,
+    "h": 390
+   }
+  ],
+  "columns": [
+   {
+    "x": 16,
+    "label": "OWNER ASKED"
+   },
+   {
+    "x": 332,
+    "label": "TICKET"
+   },
+   {
+    "x": 648,
+    "label": "LEAD AGENT"
+   },
+   {
+    "x": 964,
+    "label": "PROMPT LOOP: PLAN (FABLE R1, THEN OPUS)"
+   },
+   {
+    "x": 1280,
+    "label": "CHECK (OPUS)"
+   },
+   {
+    "x": 1596,
+    "label": "CONTEXT (SONNET)"
+   },
+   {
+    "x": 1912,
+    "label": "BUILD (SONNET)"
+   },
+   {
+    "x": 2228,
+    "label": "TEST (SONNET, TDD)"
+   },
+   {
+    "x": 2544,
+    "label": "TEST RUN (HAIKU)"
+   },
+   {
+    "x": 2860,
+    "label": "REVIEW"
+   },
+   {
+    "x": 3176,
+    "label": "FINAL REVIEW (OPUS)"
+   },
+   {
+    "x": 3492,
+    "label": "DONE"
+   },
+   {
+    "x": 3808,
+    "label": "NEXT"
+   }
+  ],
+  "width": 4080,
+  "height": 442
+ }
+}

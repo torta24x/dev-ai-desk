@@ -1,0 +1,1 @@
+a folder without run.json is not a run

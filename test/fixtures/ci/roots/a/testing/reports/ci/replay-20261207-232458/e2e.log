@@ -1,0 +1,5 @@
+
+══ job e2e · ports 138xx · 5 min ══
+── run   every e2e shard green (playwright verdict of all four)
+e2e-shard: success
+── ok    every e2e shard green (playwright verdict of all four)  exit 0 · 0.3s

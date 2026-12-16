@@ -67,6 +67,7 @@
     "refreshMs": 30000,
     "chainSince": "2026-12-04",
     "moduleSince": "2026-12-05T09:00:00Z",
+    "rewriteSince": "2026-12-13",
     "finalReviews": [
       "code-review",
       "mattpocock code-review",
@@ -88,5 +89,31 @@
     "focused": 0.9,
     "refreshMs": 30000,
     "animateMs": 400
+  },
+  "ci": {
+    "enabled": false,
+    "publicLogs": false,
+    "runsDir": "~/code/my-ops/ci-runs",
+    "replayRoots": [
+      "~/code/AC_ERP/testing/reports/ci",
+      "~/code/my-ops/worktrees/*/testing/reports/ci"
+    ],
+    "replayHome": "~/.cache/ag-ci-replay",
+    "nightlyDir": "~/code/my-ops/dev-nightly/logs",
+    "days": 14,
+    "limit": 200,
+    "loadLimit": 18,
+    "listMs": 10000,
+    "runMs": 5000,
+    "tailMs": 2000,
+    "tailBytes": 262144,
+    "downloadMaxBytes": 209715200
+  },
+  "system": {
+    "refreshMs": 5000,
+    "topN": 10,
+    "procN": 25,
+    "staleMs": 90000,
+    "name": null
   }
 }

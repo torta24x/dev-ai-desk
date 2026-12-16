@@ -1,27 +1,11 @@
 // Chain flows (T-0119): the two flows (medium, advanced), the model expected per role, the on-record log of switches.
-// Pure maps and a small file-backed state; imports no other src file.
+// File-backed state here; the pure maps come from public/chainflow.js.
 import { readFileSync, writeFileSync, renameSync, mkdirSync, statSync, appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-export const FLOWS = ['medium', 'advanced'];
-export const ADVANCED = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'opus', review: 'opus', run: 'sonnet', final: 'opus', rework: 'opus' };
-export const MEDIUM = { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' };
-export const MEDIUM_EFFORT = { build: 'medium', rework: 'medium' };
-export const isFlow = (w) => FLOWS.includes(w);
-
-export function expectedModel(flow, role, round = 1) {
-  const map = flow === 'medium' ? MEDIUM : ADVANCED;
-  if (!(role in map)) return null;
-  if (role === 'plan' && (round == null || round <= 1)) return 'fable';
-  return map[role];
-}
-export const expectedEffort = (flow, role) => (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null);
-
-export function stageModels(flow) {
-  const out = { plan: 'fable', planLater: expectedModel(flow, 'plan', 2) };
-  for (const r of ['check', 'context', 'build', 'test', 'run', 'review', 'final', 'rework']) out[r] = expectedModel(flow, r, 1);
-  return out;
-}
+// Δ 2026-12-15 (T-0126): the pure tables and model functions live in public/chainflow.js (one source); re-exported here
+import { FLOWS, ADVANCED, MEDIUM, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels } from '../public/chainflow.js';
+export { FLOWS, ADVANCED, MEDIUM, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels };
 
 export function readFlowWord(file) {
   let w = '';
@@ -53,7 +37,7 @@ export function ticketFlow({ fieldFlow = null, agents = [], createdAt = null, fl
   return flowAt(now);
 }
 
-export function openChainFlow({ file, logFile, outboxFile = null, inboxDir = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 180000 }) {
+export function openChainFlow({ file, logFile, outboxFile = null, inboxDir = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 90000 }) {
   const pin = isFlow(pinned) ? pinned : null;
   const bef = isFlow(before) ? before : 'advanced';
   let entries = null;
@@ -117,7 +101,8 @@ export function openChainFlow({ file, logFile, outboxFile = null, inboxDir = nul
       const j = JSON.parse(readFileSync(p, 'utf8'));
       const at = statSync(p).mtimeMs;
       const flow = isFlow(j?.chainFlow) ? j.chainFlow : null;
-      return { flow, at, synced: flow !== null && flow === fw && now() - at <= staleMs };
+      const stale = now() - at > staleMs; // Δ 2026-12-13 (T-0122 R3): one clock with the System tab
+      return { flow, at, synced: flow !== null && flow === fw && !stale, stale };
     } catch { return none; }
   };
   const log = () => [...load()];

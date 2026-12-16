@@ -1,0 +1,93 @@
+// FLW-T58 [sev:high] Dev Desk T-0122 / T-0123: no IP, host, user or home path literal in src/, public/, scripts/.
+// Owner words (2026-12-13): "It need to also carry ... the system information like queue server, htop information every 30 seconds, Mac htop information every 30 seconds."
+// FLW-T58 a  no IPv4 other than 127.0.0.1 and 0.0.0.0, no /home/<word> or /Users/<word> path literal.
+// FLW-T58 b  scripts/mac-reporter-update.sh exists, bash -n passes, no user@host, scp/ssh hosts are $variables.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+function files(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? files(p) : [p]; });
+}
+const ALL = ['src', 'public', 'scripts'].flatMap((d) => files(join(ROOT, d)));
+
+test('FLW-T58 a no IP address and no home path literal in src/, public/, scripts/', () => {
+  const bad = [];
+  for (const f of ALL) {
+    const text = readFileSync(f, 'utf8');
+    for (const m of text.matchAll(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g)) {
+      if (![m[1], m[2], m[3], m[4]].every((x) => Number(x) <= 255)) continue;
+      if (m[0] === '127.0.0.1' || m[0] === '0.0.0.0') continue;
+      bad.push(`${f.slice(ROOT.length + 1)}: ip ${m[0]}`);
+    }
+    for (const m of text.matchAll(/(?<![\w.\\)\]?:|])\/(?:home|Users)\/[A-Za-z0-9_.-]+/g)) {
+      const at = m.index; const around = text.slice(Math.max(0, at - 6), at);
+      if (/\(\?:$|\[\^?$/.test(around)) continue;
+      bad.push(`${f.slice(ROOT.length + 1)}: path ${m[0]}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('FLW-T58 b scripts/mac-reporter-update.sh exists, parses, names no user@host, and every scp/ssh host is a variable', () => {
+  const sh = join(ROOT, 'scripts', 'mac-reporter-update.sh');
+  assert.ok(existsSync(sh), 'script exists');
+  assert.equal(spawnSync('bash', ['-n', sh]).status, 0, 'bash -n');
+  const text = readFileSync(sh, 'utf8');
+  assert.doesNotMatch(text, /\b\w+@[\w.-]+/);
+  const lines = text.split('\n').filter((l) => /\b(scp|ssh)\b/.test(l) && !/^\s*#/.test(l) && !/echo|usage/i.test(l));
+  assert.ok(lines.length >= 1, 'one scp line');
+  for (const l of lines) {
+    const hosts = [...l.matchAll(/["']?([^\s"':]+):[^\s"']*/g)].map((m) => m[1]);
+    for (const h of hosts) assert.match(h, /^\$/, `host in: ${l.trim()}`);
+  }
+});
+
+// FLW-T58 c-e (T-0122 rework F4, F5): the update script guards the folder, cleans up, restores on a failed check, and scps one file at a time.
+// Run against a temp folder with a fake scp on PATH; never touches a real machine.
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync as rd, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+const FILES = ['mac-reporter', 'collector', 'flow-chain', 'chain-flow', 'system'];
+function scratch(newReporter) {
+  const root = mkdtempSync(join(tmpdir(), 'upd-')), bin = join(root, 'bin'), remote = join(root, 'remote'), work = join(root, 'work'), tmpRoot = join(root, 'tmpd');
+  for (const d of [bin, remote, work, tmpRoot]) mkdirSync(d);
+  for (const f of FILES) writeFileSync(join(remote, `${f}.mjs`), f === 'mac-reporter' ? newReporter : `// new ${f}\n`);
+  writeFileSync(join(bin, 'scp'), '#!/usr/bin/env bash\necho "$@" >> "$SCP_LOG"\nsrc="${2#*:}"; cp "$REMOTE/$(basename "$src")" "${3}"\n');
+  chmodSync(join(bin, 'scp'), 0o755);
+  return { root, bin, remote, work, tmpRoot, log: join(root, 'scp.log') };
+}
+const run = (s, cwd = s.work) => spawnSync('bash', [join(ROOT, 'scripts', 'mac-reporter-update.sh'), 'h', 'd'], { cwd, encoding: 'utf8', env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, REMOTE: s.remote, SCP_LOG: s.log, TMPDIR: s.tmpRoot } });
+const GOOD = 'console.log(JSON.stringify({system:{mem:{total:1}}}));\n', BAD = 'console.log(JSON.stringify({}));\n';
+const seedOld = (s) => { mkdirSync(join(s.work, 'src')); for (const f of FILES) writeFileSync(join(s.work, 'src', `${f}.mjs`), f === 'mac-reporter' ? 'console.log("{}")\n' : `// old ${f}\n`); };
+
+test('FLW-T58 c wrong folder: exit 2, nothing copied or created', () => {
+  const s = scratch(GOOD);
+  const r = run(s);
+  assert.equal(r.status, 2);
+  assert.equal(rd(s.work).length, 0, 'no ./src created');
+  assert.equal(rd(s.tmpRoot).length, 0, 'temp removed');
+});
+
+test('FLW-T58 d failed check puts the old files back, exits 1, removes the temp folder', () => {
+  const s = scratch(BAD); seedOld(s);
+  const r = run(s);
+  assert.equal(r.status, 1, r.stderr);
+  for (const f of FILES) assert.match(readFileSync(join(s.work, 'src', `${f}.mjs`), 'utf8'), f === 'mac-reporter' ? /console.log\("\{\}"\)/ : /old/, f);
+  assert.equal(rd(s.tmpRoot).length, 0, 'temp removed');
+});
+
+test('FLW-T58 e good run installs the new files, one scp per file, no brace path', () => {
+  const s = scratch(GOOD); seedOld(s);
+  const r = run(s);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(readFileSync(join(s.work, 'src', 'system.mjs'), 'utf8'), /new system/);
+  const calls = readFileSync(s.log, 'utf8').trim().split('\n');
+  assert.equal(calls.length, 5);
+  for (const c of calls) assert.doesNotMatch(c, /[{}]/);
+  assert.equal(rd(s.tmpRoot).length, 0, 'temp removed');
+});

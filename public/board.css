@@ -46,6 +46,8 @@ input.inline{width:100%}
 .muted{color:var(--muted)}
 .pcard{border:1px solid var(--line);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
 .pcard h4{margin:0;font:calc(11px + var(--fs-bump)) var(--m);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.psum{font-size:calc(13.5px + var(--fs-bump));margin:0 0 6px} /* Δ 2026-12-13 (T-0122): one-line summary on top of the panel */
+.pcard.fold > summary{font:calc(11px + var(--fs-bump)) var(--m);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);cursor:pointer}
 .pcard .text{white-space:pre-wrap;overflow-wrap:anywhere}
 .pcard .quote{white-space:pre-wrap;border-left:3px solid var(--star);padding:2px 0 2px 10px;font-style:italic}
 .pcard .code{white-space:pre-wrap;font:calc(12px + var(--fs-bump)) var(--m);background:var(--bg);border-radius:4px;padding:6px 8px;overflow-x:auto}

@@ -1,0 +1,124 @@
+# Configuration
+
+The server reads `config.json`. Copy `config.example.json` to start. File order: `DESK_CONFIG`, else `DESK_HOME/config.json`, else `config.json` next to the code. Defaults for the keys marked with a default below are filled in when the key is absent.
+
+## Top level
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| host | string | 127.0.0.1 | Address of the local listener. Keep it on loopback. | "127.0.0.1" |
+| allowedHosts | string[] | [] | Extra Host header values the local listener accepts. | ["desk.local"] |
+| port | integer 1-65535 | 4780 | Port of the local listener. | 4780 |
+| users | string[] | [] | Names that may appear as the signed-in person. | ["owner", "manager"] |
+| owners | string[] | [] | Users who may approve and move tickets freely. | ["owner"] |
+| maxBuilding | integer | 8 | Most tickets allowed in the building column at once. | 8 |
+| similarAt | number 0-1 | 0.25 | Similarity above which a new ticket is flagged as a likely duplicate. | 0.25 |
+| chainFlow | string or null | null | Starting flow word (medium or advanced); null = none chosen. | "medium" |
+| chainFlowFile | string | see paths.chainFlowFile | Legacy key. File holding the flow word. Wins over paths.chainFlowFile. | "/path/to/chain-flow" |
+| loginCommand | string[] | claude auth login wrapper | Command the accounts page runs to sign an account in. | ["script", "-qfc", "claude auth login", "/dev/null"] |
+| models | object | see example | Model names per role (manager, build, light). | {"build": "opus-5.5 medium"} |
+| agents | string[] | ["manager"] | Agent names a ticket can be handed to. | ["manager"] |
+| transitions | object[] | see example | Move rules: from, to, label, shows, prompt. Prompt text may use {key} {agent} {branch} {prompt} {pauseLine} {pauseDir} {pauseFile}. | see config.example.json |
+| repos | string[] or null | null | Repo folders the activity view may read; null = all. | ["/path/to/repo"] |
+| activityDir | string | ~/.claude/projects | Folder of Claude Code transcripts. Legacy; paths.claudeDir is the base. | "/path/to/projects" |
+| pauseDir | string | data/pause | Set by the server at start (not read from the file). Where pause notes are saved. | "data/pause" |
+| title | string | "Dev Desk" | Name shown on the sign-in page and the header. | "My Desk" |
+| tagline | string | "Tickets, agents and activity." | One line under the title. | "Tickets, agents and activity." |
+| dual | object | see example | Dual view tuning: focused, refreshMs, animateMs. | {"focused": 0.9} |
+
+## flow
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| flow.refreshMs | integer | 30000 | How often the flow view reloads. | 30000 |
+| flow.chainSince | date string | none | Earliest day the chain view counts. | "2026-12-04" |
+| flow.moduleSince | ISO time | none | Earliest time the module view counts. | "2026-12-05T09:00:00Z" |
+| flow.finalReviews | string[] | [] | Names of the final review steps shown at the end of a chain. | ["code-review"] |
+| flow.colours | object | {} | Model name fragments per colour. | {"green": ["opus"]} |
+| flow.contextWindow | integer | 200000 | Token window used for the context bar. | 200000 |
+| flow.windows | object | {} | Per-model window overrides. | {} |
+| flow.activeMs | integer | 90000 | A session counts as active if it wrote in this many ms. | 90000 |
+| flow.projectsDir | string | paths.claudeDir/projects | Transcript folder for the collector. | "/path/to/projects" |
+| flow.credentialsFile | string | per account | Credentials file the usage tab reads. | "/path/to/credentials.json" |
+| flow.inboxDir | string | data/inbox | Folder where remote snapshots land. | "/path/to/inbox" |
+| flow.localMachine | object | { "id": "local", "label": "This machine" } | Id (a-z, 0-9, dash, 1-40 chars) and label of this machine in the graph. | {"id": "laptop", "label": "Laptop"} |
+| flow.modelExceptions | object[] | [] | Tickets allowed to use other models: flow (medium or advanced), role, tickets, models. | [{"flow": "medium", "role": "build", "tickets": ["T-0001"], "models": ["sonnet"]}] |
+
+## public
+
+Set `public` to open the second listener. See [public-access.md](public-access.md).
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| public.port | integer | none (required) | Port of the public listener. | 4781 |
+| public.host | string | 0.0.0.0 | Address it binds to. | "127.0.0.1" |
+| public.secureCookie | boolean | false | Mark the session cookie Secure. Set it behind https. | true |
+| public.sessionHours | number | server default | Sign-in lifetime in hours. | 12 |
+
+## usage
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| usage.envFile | string | none | Env file handed to the usage helper. DESK_USAGE_ENV wins. Off when neither is set. | "/path/to/usage.env" |
+
+## ci
+
+The CI tab (off by default). Keys sit under `ci` in config.json.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| enabled | boolean | false | Turns on the CI tab and every /api/ci route. | true |
+| publicLogs | boolean | false | false keeps log text and downloads off the public listener. | false |
+| runsDir | string | see example | Folder of runs recorded by ci-run. | "/path/to/ci-runs" |
+| replayRoots | string[] | see example | Folders (globs allowed) holding CI replay reports. | ["/path/to/reports/ci"] |
+| replayHome | string | see example | Cache folder of replay clones. | "/path/to/ci-replay" |
+| nightlyDir | string | see example | Folder of nightly run logs. | "/path/to/nightly/logs" |
+| days | integer | 14 | How many days of runs the list shows. | 14 |
+| limit | integer | 200 | Most runs the list returns. | 200 |
+| loadLimit | number | 18 | Load average shown as the machine's limit. | 18 |
+| listMs | integer | 10000 | How often the run list reloads. | 10000 |
+| runMs | integer | 5000 | How often an open run reloads. | 5000 |
+| tailMs | integer | 2000 | How often a live log tail reloads. | 2000 |
+| tailBytes | integer | 262144 | Most log bytes one tail read returns. | 262144 |
+| downloadMaxBytes | integer | 209715200 | Largest log a download serves. | 209715200 |
+
+## system
+
+The System tab and monitor page. Keys sit under `system` in config.json.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| refreshMs | integer | 5000 | How often this machine is sampled and the page reloads. | 5000 |
+| topN | integer | 10 | Busiest processes kept per sample. | 10 |
+| procN | integer 1-25 | 25 | Process rows the monitor page shows. | 25 |
+| staleMs | integer | 90000 | A machine with no report for this long is marked stale. | 90000 |
+| name | string or null | null | Label of this machine; null = the host name. | "Build box" |
+
+## paths
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| paths.claudeDir | string | ~/.claude | Claude Code data folder. A leading ~ expands to the home folder. | "~/.claude" |
+| paths.accountsDir | string | ~/.claude-accounts | Folder of extra signed-in accounts. | "~/.claude-accounts" |
+| paths.chainFlowFile | string | claudeDir/hooks/chain-flow | File holding the flow word. The legacy chainFlowFile wins when set. | "~/.claude/hooks/chain-flow" |
+
+## env
+
+Environment variables override or locate things. Put them in `.env` (see `.env.example`).
+
+| Name | What it does |
+|---|---|
+| DESK_HOME | Folder with config.json and data/. |
+| DESK_CONFIG | Full path of the config file. |
+| DESK_DB | Path of the SQLite file. |
+| DESK_PORT | Port of the local listener; overrides port. |
+| DESK_URL | Base URL for the command line and reporter. |
+| DESK_USER | Signed-in name used by the command line. |
+| DESK_USAGE_ENV | Env file for the usage helper; overrides usage.envFile. |
+| DESK_REPORT_HOST | Host the remote reporter pushes to. |
+| DESK_REPORT_INBOX | Inbox folder on that host. |
+| DESK_REPORT_MACHINE | Machine id the reporter sends. |
+| DESK_E2E_HOST | Host the browser tests drive. |
+| DESK_E2E_DIR | Folder for browser test output. |
+| DESK_OSS_DENY | File of private regexes for the secret scan. |
+| DESK_OSS_DIR | Output folder of the open-source export. |

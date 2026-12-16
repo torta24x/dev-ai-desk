@@ -1,0 +1,386 @@
+{
+ "nodes": [
+  {
+   "id": "ask:T-0200",
+   "kind": "ask",
+   "ticket": "T-0200",
+   "blocked": false,
+   "colour": null,
+   "label": "x"
+  },
+  {
+   "id": "ticket:T-0200",
+   "kind": "ticket",
+   "ticket": "T-0200",
+   "label": "T-0200 x",
+   "blocked": false,
+   "colour": null
+  },
+  {
+   "id": "a-plan1",
+   "kind": "lead",
+   "ticket": "T-0200",
+   "agentId": "a-plan1",
+   "label": "plan T-0200 r1: x",
+   "doing": null,
+   "model": "claude-fable-5-2",
+   "colour": "orange",
+   "blocked": false,
+   "state": "ended",
+   "loop": {
+    "role": "plan",
+    "round": 1
+   }
+  },
+  {
+   "id": "a-check1",
+   "kind": "lead",
+   "ticket": "T-0200",
+   "agentId": "a-check1",
+   "label": "check T-0200 r1: x",
+   "doing": "accepted as is",
+   "model": "claude-fable-5-2",
+   "colour": "orange",
+   "blocked": false,
+   "state": "ended",
+   "loop": {
+    "role": "check",
+    "round": 1
+   },
+   "stage": {
+    "state": "accepted"
+   }
+  },
+  {
+   "id": "a-build",
+   "kind": "lead",
+   "ticket": "T-0200",
+   "agentId": "a-build",
+   "label": "build T-0200: W1 x",
+   "doing": null,
+   "model": "claude-sonnet-5-5",
+   "colour": "blue",
+   "blocked": false,
+   "state": "ended",
+   "loop": {
+    "role": "build",
+    "round": null,
+    "module": "W1"
+   }
+  },
+  {
+   "id": "a-test",
+   "kind": "lead",
+   "ticket": "T-0200",
+   "agentId": "a-test",
+   "label": "test T-0200: W1 x",
+   "doing": null,
+   "model": "claude-sonnet-5-5",
+   "colour": "blue",
+   "blocked": false,
+   "state": "ended",
+   "loop": {
+    "role": "test",
+    "round": null,
+    "module": "W1"
+   }
+  },
+  {
+   "id": "a-run",
+   "kind": "lead",
+   "ticket": "T-0200",
+   "agentId": "a-run",
+   "label": "run T-0200 r1: W1 x",
+   "doing": null,
+   "model": "claude-haiku-4-5",
+   "colour": "purple",
+   "blocked": false,
+   "state": "ended",
+   "loop": {
+    "role": "run",
+    "round": 1,
+    "module": "W1"
+   }
+  },
+  {
+   "id": "stage:T-0200:review",
+   "kind": "stage",
+   "ticket": "T-0200",
+   "loop": {
+    "role": "review",
+    "round": null
+   },
+   "stage": {
+    "state": "pending"
+   },
+   "label": "review: pending",
+   "colour": "green",
+   "model": null,
+   "blocked": false
+  },
+  {
+   "id": "stage:T-0200:final",
+   "kind": "stage",
+   "ticket": "T-0200",
+   "loop": {
+    "role": "final",
+    "round": null
+   },
+   "stage": {
+    "state": "pending"
+   },
+   "label": "final: pending",
+   "colour": "green",
+   "model": null,
+   "blocked": false
+  },
+  {
+   "id": "done:T-0200",
+   "kind": "stage",
+   "ticket": "T-0200",
+   "loop": {
+    "role": "done",
+    "round": null
+   },
+   "stage": {
+    "state": "pending"
+   },
+   "label": "done: pending",
+   "colour": null,
+   "model": null,
+   "blocked": false
+  },
+  {
+   "id": "next:T-0200",
+   "kind": "next",
+   "ticket": "T-0200",
+   "blocked": false,
+   "colour": null,
+   "label": "ended: owner review",
+   "stage": {
+    "role": "handoff",
+    "state": "pending"
+   }
+  }
+ ],
+ "edges": [
+  {
+   "from": "ask:T-0200",
+   "to": "ticket:T-0200"
+  },
+  {
+   "from": "ticket:T-0200",
+   "to": "a-plan1"
+  },
+  {
+   "from": "done:T-0200",
+   "to": "next:T-0200"
+  },
+  {
+   "from": "a-plan1",
+   "to": "a-check1",
+   "loop": "forward"
+  },
+  {
+   "from": "a-check1",
+   "to": "a-build",
+   "loop": "ready",
+   "label": "ready"
+  },
+  {
+   "from": "a-check1",
+   "to": "a-test",
+   "loop": "ready",
+   "label": "ready"
+  },
+  {
+   "from": "a-build",
+   "to": "a-test",
+   "loop": "forward"
+  },
+  {
+   "from": "a-test",
+   "to": "a-run",
+   "loop": "forward"
+  },
+  {
+   "from": "a-run",
+   "to": "stage:T-0200:review",
+   "loop": "forward",
+   "stage": "pending"
+  },
+  {
+   "from": "stage:T-0200:review",
+   "to": "stage:T-0200:final",
+   "loop": "forward",
+   "stage": "pending"
+  },
+  {
+   "from": "stage:T-0200:final",
+   "to": "done:T-0200",
+   "loop": "forward",
+   "stage": "pending"
+  }
+ ],
+ "chains": [
+  {
+   "id": "T-0200",
+   "started": 1797146460000,
+   "state": "done"
+  }
+ ],
+ "agents": [
+  {
+   "id": "a-run",
+   "session": "S0",
+   "parent": "S0",
+   "kind": "helper",
+   "name": "run T-0200 r1: W1 x",
+   "description": "run T-0200 r1: W1 x",
+   "ticket": "T-0200",
+   "model": "claude-haiku-4-5",
+   "colour": "purple",
+   "state": "ended",
+   "blocked": null,
+   "doing": null,
+   "prompt": null,
+   "result": null,
+   "machine": "qserver",
+   "cwd": null,
+   "branch": null,
+   "files": [],
+   "tokens": {},
+   "byModel": {},
+   "context": {
+    "tokens": 0,
+    "window": 200000
+   },
+   "memKb": null,
+   "peakMemKb": null,
+   "started": 1797146700000,
+   "last": 1797146730000
+  },
+  {
+   "id": "a-test",
+   "session": "S0",
+   "parent": "S0",
+   "kind": "helper",
+   "name": "test T-0200: W1 x",
+   "description": "test T-0200: W1 x",
+   "ticket": "T-0200",
+   "model": "claude-sonnet-5-5",
+   "colour": "blue",
+   "state": "ended",
+   "blocked": null,
+   "doing": null,
+   "prompt": null,
+   "result": null,
+   "machine": "qserver",
+   "cwd": null,
+   "branch": null,
+   "files": [],
+   "tokens": {},
+   "byModel": {},
+   "context": {
+    "tokens": 0,
+    "window": 200000
+   },
+   "memKb": null,
+   "peakMemKb": null,
+   "started": 1797146640000,
+   "last": 1797146670000
+  },
+  {
+   "id": "a-build",
+   "session": "S0",
+   "parent": "S0",
+   "kind": "helper",
+   "name": "build T-0200: W1 x",
+   "description": "build T-0200: W1 x",
+   "ticket": "T-0200",
+   "model": "claude-sonnet-5-5",
+   "colour": "blue",
+   "state": "ended",
+   "blocked": null,
+   "doing": null,
+   "prompt": null,
+   "result": null,
+   "machine": "qserver",
+   "cwd": null,
+   "branch": null,
+   "files": [],
+   "tokens": {},
+   "byModel": {},
+   "context": {
+    "tokens": 0,
+    "window": 200000
+   },
+   "memKb": null,
+   "peakMemKb": null,
+   "started": 1797146580000,
+   "last": 1797146610000
+  },
+  {
+   "id": "a-check1",
+   "session": "S0",
+   "parent": "S0",
+   "kind": "helper",
+   "name": "check T-0200 r1: x",
+   "description": "check T-0200 r1: x",
+   "ticket": "T-0200",
+   "model": "claude-fable-5-2",
+   "colour": "orange",
+   "state": "ended",
+   "blocked": null,
+   "doing": null,
+   "prompt": null,
+   "result": null,
+   "machine": "qserver",
+   "cwd": null,
+   "branch": null,
+   "files": [],
+   "tokens": {},
+   "byModel": {},
+   "context": {
+    "tokens": 0,
+    "window": 200000
+   },
+   "memKb": null,
+   "peakMemKb": null,
+   "started": 1797146520000,
+   "last": 1797146550000
+  },
+  {
+   "id": "a-plan1",
+   "session": "S0",
+   "parent": "S0",
+   "kind": "helper",
+   "name": "plan T-0200 r1: x",
+   "description": "plan T-0200 r1: x",
+   "ticket": "T-0200",
+   "model": "claude-fable-5-2",
+   "colour": "orange",
+   "state": "ended",
+   "blocked": null,
+   "doing": null,
+   "prompt": null,
+   "result": null,
+   "machine": "qserver",
+   "cwd": null,
+   "branch": null,
+   "files": [],
+   "tokens": {},
+   "byModel": {},
+   "context": {
+    "tokens": 0,
+    "window": 200000
+   },
+   "memKb": null,
+   "peakMemKb": null,
+   "started": 1797146460000,
+   "last": 1797146490000
+  }
+ ],
+ "newest": null,
+ "matches": []
+}

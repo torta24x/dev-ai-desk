@@ -170,7 +170,8 @@ test('allowedHosts must be a list of names without ports', () => {
 
 test('the board page gets its scripts and styles, and the moves the store allows', async (t) => {
   const d = await desk(); t.after(d.close);
-  for (const [file, type] of [['filters.js', /javascript/], ['overlay.js', /javascript/], ['panel.js', /javascript/], ['board.css', /text\/css/]]) {
+  // Δ 2026-12-06 (T-0099): condget.js is one of the page's files now.
+  for (const [file, type] of [['filters.js', /javascript/], ['overlay.js', /javascript/], ['panel.js', /javascript/], ['board.css', /text\/css/], ['condget.js', /javascript/]]) {
     const res = await fetch(`${d.base}/${file}`);
     assert.equal(res.status, 200, file); assert.match(res.headers.get('content-type'), type, file);
   }

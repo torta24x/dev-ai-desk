@@ -1,0 +1,48 @@
+/* T-0117 Trial usage tab. Colours come from the page's own tokens; the three bar colours live here once. */
+.usage{--u-sign:#4353c9;--u-act:#0f766e;--u-view:#b98200;padding:12px 16px;display:flex;flex-direction:column;gap:12px}
+@media (prefers-color-scheme:dark){.usage{--u-sign:#93a2ff;--u-act:#2dd4bf;--u-view:#f2c14e}}
+.ubar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.utitle{font-size:calc(15px + var(--fs-bump))}
+.uwhen{font:calc(12px + var(--fs-bump)) var(--m);color:var(--ink)}
+.uevery{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);flex:1}
+.urefresh{background:var(--qs);border-color:var(--qs);color:var(--surface);font-weight:600}
+.urefresh:disabled{opacity:.6;cursor:default}
+.uerr{color:var(--warn);font-size:calc(12px + var(--fs-bump))}
+.ugrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
+.ucard{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.uhead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.uorg{font-size:calc(16px + var(--fs-bump))}
+.uid,.uend{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted)}
+.uend{margin-left:auto}
+.uverdict{font-size:calc(12.5px + var(--fs-bump));font-weight:600;display:flex;align-items:center;gap:6px}
+.uverdict::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.uverdict.on{color:var(--qs)} .uverdict.on::before{background:var(--qs)}
+.uverdict.off{color:var(--muted)}
+.ustats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.ustat{text-align:left;align-items:flex-start;border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.unum{font:600 calc(20px + var(--fs-bump))/1.2 var(--f);font-variant-numeric:tabular-nums}
+.unum.nt{font:calc(12px + var(--fs-bump))/1.9 var(--m);color:var(--muted);font-weight:400}
+.ulabel{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.usub{font-size:calc(11px + var(--fs-bump));color:var(--muted)}
+.uchart{display:flex;flex-direction:column;gap:6px}
+.uchartt{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.ubars{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;height:120px;align-items:end}
+.ucol{display:flex;flex-direction:column;align-items:stretch;height:100%;gap:2px}
+.utot{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);text-align:center;min-height:1.2em}
+.ustack{flex:1;display:flex;flex-direction:column;justify-content:flex-end;border-bottom:1px solid var(--line);min-height:0}
+.useg{display:block;width:100%;min-height:2px}
+.useg.signIns{background:var(--u-sign)} .useg.actions{background:var(--u-act)} .useg.views{background:var(--u-view)}
+.ustack .useg:first-child{border-radius:3px 3px 0 0}
+.uday{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted);text-align:center}
+.ukey{display:flex;gap:14px;font-size:calc(11px + var(--fs-bump));color:var(--muted)}
+.ukeyi{display:flex;align-items:center;gap:5px} .ukeyi i{width:10px;height:10px;border-radius:2px;min-height:0}
+
+/* The slimmer tab bar (T-0117): compact header, view tabs on the left, utility tabs on the right. */
+header{padding:5px 16px;gap:8px;min-height:0}
+header h1{font-size:calc(15px + var(--fs-bump))}
+header button,header select{padding:3px 9px}
+.tabs{display:flex;gap:2px;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:2px}
+.tabs button{border:0;background:transparent;border-radius:5px;color:var(--muted);font-weight:500}
+.tabs button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.tabs button:hover{color:var(--ink)}
+#usageMain[hidden],#cards[hidden],#tabs[hidden]{display:none}

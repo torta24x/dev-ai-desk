@@ -1,0 +1,12 @@
+/* T-0121: step shapes key: a closed details "Shapes" beside the model legend (taken out of the row: no added height or width, Find keeps its room); opened on demand it floats over the graph and moves nothing. No new colour. */
+.ftsec.fts-colours{position:relative;display:flex;align-items:center;gap:8px}
+.fshapekey{position:absolute;left:0;right:auto;z-index:7;font-size:calc(11px + var(--fs-bump));color:var(--muted)}
+.fshapekey:not([open]){position:static} /* Δ 2026-12-13 (T-0122 r1 F2): closed key inline after More, off line 2 */
+.fshapekey > summary{cursor:pointer;display:list-item;list-style:none;white-space:nowrap;font-size:calc(10px + var(--fs-bump))}
+.fshapekey > summary::before{content:"\25B8 "}
+.fshapekey[open] > summary::before{content:"\25BE "}
+.fshapekey[open]{top:100%;display:flex;flex-wrap:wrap;max-width:min(640px,80vw);padding:6px 12px 10px;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.fshapekey[open] > summary{flex:1 1 100%}
+.fshapekey > span{flex:none;margin:0 14px 6px 0;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.fshapeicon{display:inline-block;flex:none;width:30px;height:18px;background:currentColor;clip-path:var(--shape)}
+.fnode .fdisk{text-anchor:middle;font-size:calc(6.5px + var(--fs-bump))}

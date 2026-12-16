@@ -142,3 +142,18 @@ test('T-0033 adversarial: on the public listener a forged x-desk-user: manager c
   assert.equal(mark.status, 409);
   assert.equal((await (await as(`/api/tickets/${made.key}`, 'GET')).json()).repo, 'dev-desk');
 });
+
+// Δ 2026-12-12 (owner: public URL, grill Q6 "7 days"): the sign-in lasts as long as config public.sessionHours says.
+test('the session length comes from sessionHours (owner 12-12: 7 days); 12 hours when unset', async (t) => {
+  const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'desk-pass-')), 'passcodes.json'));
+  passcodes.set('owner', 'correct horse battery');
+  const age = async (opts) => {
+    const server = createDeskServer(openStore(':memory:', CONFIG), { publicMode: true, passcodes, ...opts });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: 'owner', passcode: 'correct horse battery' }) });
+    return Number(/Max-Age=(\d+)/.exec(res.headers.get('set-cookie'))?.[1]);
+  };
+  assert.equal(await age({ sessionHours: 168 }), 168 * 3600);
+  assert.equal(await age({}), 12 * 3600);
+  assert.equal(await age({ sessionHours: 'x' }), 12 * 3600, 'a bad value falls back to 12 hours');
+});

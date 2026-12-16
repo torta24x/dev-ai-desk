@@ -1,6 +1,6 @@
-# Dev Desk
+# dev-ai-desk
 
-One manager agent, one ticket board, every repo.
+Dev Desk: one manager agent, one ticket board, every repo.
 
 - `src/store.mjs` ticket store and every rule (SQLite file in `data/`, built into Node 22, no packages to install)
 - `src/server.mjs` HTTP API and the board page, binds 127.0.0.1 only
@@ -10,9 +10,36 @@ One manager agent, one ticket board, every repo.
 - `config.json` users, owners, agent cap, model names, port (copy of `config.example.json`, not in git)
 - `allowedHosts` (in `config.json`, default `[]`) extra host names the local listener answers to. It trusts the `x-desk-user` header, so it answers only requests whose Host (and Origin, when sent) is 127.0.0.1, localhost, [::1] or `host`, which stops a web page that rebinds its own name to this machine. Keep `host` on 127.0.0.1: the local listener is never for the network; reach it through the SSH tunnel below, or use the `public` listener, which needs a sign-in. A name added here (case-insensitive, IPv6 with or without brackets, no port) is one more name this machine is reached by locally, never a network name.
 
-- `src/mac-reporter.mjs` runs on the Mac (owner 2026-12-03): reads the Mac's Claude sessions every 30 s and pushes a short snapshot (ids, project, model, 100-char title and ask line, state, times; no paths, prompts or secrets) over ssh into `data/inbox/mac.json`. The board lists those agents with a Mac label and a machine filter; a snapshot older than 3 min shows them as ended. On the Mac: `node src/mac-reporter.mjs --print` to see what would be sent, `--once` for one push; launchd job `com.maple.devdesk-mac-reporter` keeps it running.
+- `src/mac-reporter.mjs` runs on the Mac (owner 2026-12-03): reads the Mac's Claude sessions every 30 s and pushes a snapshot (ids, project, model, 100-char title and ask line, the whole prompt up to 20,000 characters, state, times; secrets and emails masked, home folders as `~`; no results, tool calls or files) over ssh into `data/inbox/mac.json`. Prompts are sent since T-0105 (2026-12-06, owner: "prompts in dev desk nodes are not visibale"); the board masks them again on arrival. Over `--max-bytes` (default 8 MB) ended agents go without their prompt, oldest first; `--days N` (default 1) widens the window for a one-off backfill. The board lists those agents with a Mac label and a machine filter; a snapshot older than 3 min shows them as ended. On the Mac: `node src/mac-reporter.mjs --print` to see what would be sent, `--once` for one push; launchd job `com.maple.devdesk-mac-reporter` keeps it running. After a `src/collector.mjs` change, copy `src/mac-reporter.mjs`, `src/collector.mjs` and `src/flow-chain.mjs` to the Mac together.
 
 - Chain flow switch (T-0119): the owner-only Flow switch (Medium / Advanced) in the header writes `~/.claude/hooks/chain-flow` on QServer and the outbox `data/inbox/chain-flow`. The Mac reporter pulls that word on each push and writes the Mac's own file (up to 30 s).
+- Rewrite step (T-0121): Opus at effort medium, drawn first in the chain graph before plan; step shapes come from the catalog `public/flowshapes.js` (+ legend in `flowshapes.css`).
   After pulling on the Mac, restart the launchd job `com.maple.devdesk-mac-reporter`.
 
 Run: `npm start`. Test: `npm test`. Reach from another machine through an SSH tunnel: `ssh -L 4780:127.0.0.1:4780 Qserver_IP`.
+
+## CI tab and ci-run
+
+The CI tab (T-0112) shows the CI runs on QServer the way GitHub shows its runs: name, branch, sha, who started it, state, durations, stages, shards, steps and their logs. It is read-only and keeps no store: every answer comes from files the runners already write. `pnpm ci:replay` reports (`testing/reports/ci/replay-*.json` in the AC_ERP checkout and its worktrees, plus `~/.cache/ag-ci-replay`), dev-nightly logs (`~/code/my-ops/dev-nightly/logs`) and the run folders `ci-run` writes (`~/code/my-ops/ci-runs`).
+
+- `ci.enabled` (in `config.json`, default `false`): the tab and every `/api/ci` route exist only when it is `true`.
+- `ci.publicLogs` (default `false`): `false` keeps log text and downloads off the public listener; steps and durations still show there.
+
+Secret hiding is a best-effort pattern filter, not a guarantee: do not put secrets in CI command lines or logs; the CI tab ships off (ci.enabled false, publicLogs false).
+
+`ci-run` records commands that write nothing of their own (pre-push, preflight, local gates):
+
+    ci-run [--kind <kind>] [--name <text>] [--ticket T-n] [--dir <runs dir>] -- <command> [args…]
+
+It runs the command in its own process group, passes its output through unchanged and appends it to `<runs dir>/<id>/log.txt`, writes `run.json` (schema v1, `src/ci-schema.mjs`) at start, on every stage marker and at the end, and exits with the command's own exit code. Runs dir: `--dir`, else `CI_RUNS_DIR`, else `~/code/my-ops/ci-runs` (folders 0700, files 0600). A first Ctrl-C or SIGTERM is passed to the command's whole process group (the run is cancelled), a second one kills the group. On cancel, the whole group is SIGKILLed as soon as the command itself exits, so cleanup a trap starts in the background dies with it; do cleanup in the foreground of the trap. The run ends when the command itself exits: anything it left running in its group (a background job, a dev server) gets 500 ms to finish its output and is then SIGKILLed; the exit code stays the command's. `command` in `run.json` is filtered with `redactCommand` from `src/ci-redact.mjs`, which reads the joined command line, so a secret in the argument after its flag or tool word (`curl -u`, `sshpass -p`, `--db-pass x`) is stored as `[hidden]`.
+The default `name` is cut from that filtered command; a `--name` and the step names go through the same filter as log lines. If recording fails, one line goes to stderr and the command still runs.
+
+## System tab (T-0122)
+
+Shows CPU, RAM, load and the ten busiest command names for this machine and for every machine that reports into the inbox, refreshed every 30 s. A machine with no fresh report is marked stale. Config (`config.json`, block `system`): `refreshMs` (30000, floor 2000), `topN` (10, max 50), `staleMs` (90000), `name` (null = the host name). Served at `GET /api/system`.
+
+- Mac reporter: `src/mac-reporter.mjs` adds a `system` field (cpu, RAM, load, top command names, never arguments); `--top N` sets the count.
+- D3: on Linux the top list is the CPU used between two samples (read from /proc); the first 30 s after start it is the life-long ps average.
+- D4: on a Mac the used RAM is total minus free, inactive, speculative and purgeable pages from `vm_stat`.
+- Update the Mac copy (run on the Mac, inside its dev-desk folder): `scripts/mac-reporter-update.sh <ssh-host> <remote-dev-desk-dir> [launchd-label]`.
+- The Mac needs five files: `src/mac-reporter.mjs src/collector.mjs src/flow-chain.mjs src/chain-flow.mjs src/system.mjs` (`chain-flow.mjs` is imported by collector and flow-chain).

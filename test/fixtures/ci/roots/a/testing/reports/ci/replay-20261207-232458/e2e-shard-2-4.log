@@ -1,0 +1,100 @@
+
+══ job e2e shard 2/4 · ports 138xx · 120 min ══
+── run   runner disk guard (sweep stale temp, fail under DISK_GUARD_MIN_FREE_GB)
+::warning::disk guard: RUNNER_TEMP '/tmp/ag-ci-replay-3YXiGV' is not a runner _work/_temp; not swept
+disk guard: 53 GB free on /, floor 20 GB
+disk guard: 203 GB free on /home/ciuser/.cache/ag-ci-replay/ws, floor 20 GB
+── ok    runner disk guard (sweep stale temp, fail under DISK_GUARD_MIN_FREE_GB)  exit 0 · 0.9s
+── skip  actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  (the clean clone of the commit is the checkout (full history, cleaned before each job))
+── ok    actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  (node 22.23.2 on PATH; the step asks for 22)
+── run   corepack enable
+── ok    corepack enable  exit 0 · 0.4s
+── run   pnpm install --frozen-lockfile
+Scope: all 9 workspace projects
+Lockfile is up to date, resolution step is skipped
+
+Done in 2.2s using pnpm v9.15.9
+── ok    pnpm install --frozen-lockfile  exit 0 · 2.7s
+── run   CI env (this runner's port block + compose project)
+
+> maple-v2@0.0.0 secrets:gen /home/ciuser/.cache/ag-ci-replay/ws
+Secrets ready. (VAPID_SUBJECT is yours to set — a mailto: URL — before enabling push.)
+make-env: runner <local> -> ports 138xx, compose project ag-ci-local-138
+── ok    CI env (this runner's port block + compose project)  exit 0 · 1s
+── run   clear leftovers from a crashed job on this runner
+── ok    clear leftovers from a crashed job on this runner  exit 0 · 0.4s
+── run   pnpm ports:check
+
+> maple-v2@0.0.0 ports:check /home/ciuser/.cache/ag-ci-replay/ws
+
+All 48xx ports free — safe to `docker compose -f docker/dev.compose.yml --env-file .env up -d --wait`.
+── ok    pnpm ports:check  exit 0 · 0.8s
+── run   infra (pg, pg-test, minio, gotenberg, mailpit)
+ Network ag-ci-local-138_default Creating 
+ Network ag-ci-local-138_default Created 
+ Container ag-ci-local-138-minio-init-1 Healthy 
+wait-pg: pg accepts TCP connections on 127.0.0.1:13810 (attempt 1)
+── ok    infra (pg, pg-test, minio, gotenberg, mailpit)  exit 0 · 10s
+── run   migrate and seed (dev, demo, e2e)
+
+> maple-v2@0.0.0 db:migrate /home/ciuser/.cache/ag-ci-replay/ws
+{"level":30,"time":1796675918286,"pid":430498,"hostname":"fake-host","packs":["fx_vendor","fx_po","fx_master"],"msg":"fixture packs applied to org-e2e"}
+{"level":30,"time":1796675918288,"pid":430498,"hostname":"fake-host","msg":"org-e2e ready"}
+── ok    migrate and seed (dev, demo, e2e)  exit 0 · 84.7s
+── run   start the API
+{"ok":true,"checks":{"db":{"ok":true},"queue":{"ok":true},"filestore":{"ok":true}}}── ok    start the API  exit 0 · 6.4s
+── run   scored e2e suite (any failed test fails the job, see comment above)
+e2e-shard 2/4: 74 spec files, ~22 min expected
+
+> bash testing/run-e2e-scored.sh e2e/approvals/apr-t43-module-group-header.spec.ts e2e/approvals/apr-t47-relative-time-and-chips.spec.ts e2e/approvals/apr-t51-column-picker.spec.ts e2e/approvals/apr-t
+
+── 1/5 severity gate (source, no browser) ──
+e2e severity gate — 373 spec files · 919 tests · severe 224 · medium 592 · low 101 · 2 excluded (@shots)
+e2e severity gate: PASS
+
+── 2/5 reset (sweep probe litter, reseed both orgs) ──
+── 0/3 census · before ──
+{"level":30,"time":1796675928046,"pid":434845,"hostname":"fake-host","target":"localhost:13810/maple","timeouts":{"connectMs":5000,"statementMs":30000,"idleInTxMs":0},"msg":"database target"}
+census before
+ALL                            16          0          0        597          0          0        106          0
+
+── 1/3 litter sweep (naming conventions only) ──
+../../.env not found. Continuing without it.
+{"level":30,"time":1796675929514,"pid":435700,"hostname":"fake-host","target":"localhost:13810/maple","timeouts":{"connectMs":5000,"statementMs":0,"idleInTxMs":0},"msg":"database target"}
+{"level":30,"time":1796675929619,"pid":435700,"hostname":"fake-host","tree":["company/active:1","project/active:5","sub_company/active:2","sub_project/active:6"],"msg":"org tree after"}
+
+── 2/3 reseed ──
+
+> maple-v2@0.0.0 db:seed:dev /home/ciuser/.cache/ag-ci-replay/ws
+{"level":30,"time":1796675938350,"pid":438525,"hostname":"fake-host","msg":"org-e2e ready"}
+
+── 3/3 census · after ──
+{"level":30,"time":1796675939833,"pid":439487,"hostname":"fake-host","target":"localhost:13810/maple","timeouts":{"connectMs":5000,"statementMs":30000,"idleInTxMs":0},"msg":"database target"}
+census after
+next    : ./testing/run-e2e-scored.sh
+
+── 3/5 playwright ──
+super login: resolved from seed
+
+[scoring] testing/reports/e2e/score-20261208-024331.json
+
+── 4/5 score + report + brief ──
+[render] testing/reports/e2e/report-20261208-024331.html
+[render] testing/reports/e2e/claude-brief-20261208-024331.md
+[render] verdict RED · score 100
+
+── 5/5 residue census (what this run left standing) ──
+../../.env not found. Continuing without it.
+{"level":30,"time":1796678014511,"pid":1322282,"hostname":"fake-host","target":"localhost:13810/maple","timeouts":{"connectMs":5000,"statementMs":0,"idleInTxMs":0},"msg":"database target"}
+owner report : testing/reports/e2e/latest.html
+claude brief : testing/reports/e2e/latest-brief.md
+── ok    scored e2e suite (any failed test fails the job, see comment above)  exit 0 · 2090.3s
+── skip  actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  (no local meaning; the job's reports are copied into the run folder)
+── run   stop the API (its whole process group)
+── ok    stop the API (its whole process group)  exit 0 · 0.3s
+── run   tear down the stack (this runner's block must be free for its next job)
+ Container ag-ci-local-138-pg-test-1 Stopping 
+ Container ag-ci-local-138-pg-1 Stopping 
+ Volume ag-ci-local-138_ag-pg-data Removed 
+ Network ag-ci-local-138_default Removed 
+── ok    tear down the stack (this runner's block must be free for its next job)  exit 0 · 11.7s

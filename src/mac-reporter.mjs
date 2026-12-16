@@ -1,23 +1,31 @@
 // Mac reporter (owner 2026-12-03: "also even show the agents running on mac on the dev desk"). Runs on the Mac, reads
 // the Mac's Claude transcripts with the board's own parser, and pushes a short snapshot over ssh into the board's
 // inbox (data/inbox/mac.json), every 30 s. QServer cannot dial the Mac (its address changes), so the Mac pushes.
-// Sent per agent: ids, project folder name, model, title and first ask line (100 chars, secrets masked), state and
-// times. Never sent: paths, prompts, results, tool calls, files, tokens, emails.
+// Sent per agent: ids, project folder name, model, title and first ask line (100 chars), the whole prompt (up to
+// PROMPT_MAX, all lines), state and times. Secrets and emails are masked, home folders become ~, IDE and hook blocks go.
+// Δ 2026-12-06 (T-0105, owner: "prompts in dev desk nodes are not visibale ... identify the gap and fix this"): the
+// 12-03 design sent no prompt; the whole prompt now travels Mac to QServer over ssh only, masked.
+// Sent also (T-0122): system = cpu, RAM, load and the top 10 command names (never their arguments).
+// Δ 2026-12-14 (T-0105 r14): --backfill sends every ended agent's whole prompt in batches (mac.bf-<run>-<n>.json), never over the size guard.
+// Never sent: results, tool calls, files, tokens, emails.
+// Run: node src/mac-reporter.mjs [--once] [--print] [--backfill] [--every 30] [--days 1] [--max-bytes 8000000] [--host Qserver_IP] [--inbox code/my-ops/dev-desk/data/inbox]
 // Sent also: the one chain-flow word. Read back: the desk's chain-flow word (medium|advanced only).
-// Run: node src/mac-reporter.mjs [--once] [--print] [--every 30] [--host Qserver_IP] [--inbox code/my-ops/dev-desk/data/inbox]
 import { lstatSync, readdirSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join, basename, dirname } from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { parse } from './collector.mjs';
+import { parse, homeless, PROMPT_MAX } from './collector.mjs';
+import { createSampler } from './system.mjs'; // Δ 2026-12-13 (T-0122): system numbers
 
-const MAX = 100, DAY = 86_400_000;
+const MAX = 100, DAY = 86_400_000, MAX_BYTES = 8_000_000;
 // The first line a person wrote: IDE and hook blocks go, command tags keep their text (/clear), home folders become ~.
 const WRAPPED = /<(ide_selection|ide_opened_file|system-reminder|local-command-stdout|local-command-caveat|command-message|command-args)>[\s\S]*?<\/\1>/g;
-const line1 = (s) => String(s ?? '').replace(WRAPPED, '').replace(/<\/?[a-z_-]+>/g, '').replace(/\/(?:Users|home)\/[^/\s]+(\/|\b)/g, '~$1')
+const line1 = (s) => homeless(String(s ?? '').replace(WRAPPED, '').replace(/<\/?[a-z_-]+>/g, ''))
   .split('\n').map((l) => l.trim()).find(Boolean) ?? '';
 const short = (s) => line1(s).slice(0, MAX) || null; // parse has already masked secrets and emails in names and prompts
+// The whole prompt: only the wrapped blocks go and home folders fold (no generic tag strip: it would mangle code).
+const whole = (s) => homeless(String(s ?? '').replace(WRAPPED, '')).trim().slice(0, PROMPT_MAX) || null;
 const names = (d) => { try { return readdirSync(d); } catch { return []; } };
 
 const readWord = (file) => { try { const w = readFileSync(file, 'utf8').trim(); return w === 'medium' || w === 'advanced' ? w : null; } catch { return null; } };
@@ -48,16 +56,48 @@ function busySessions(tasksDir, now, activeMs) {
   return busy;
 }
 
-export async function snapshot(projectsDir, { now = Date.now(), activeMs = 90_000, sinceMs = DAY, tasksDir = null, machine = 'mac', flowFile = null } = {}) {
+// Size guard (T-0105): over maxBytes, ended agents lose their whole prompt (keep the ask line), oldest first.
+// Returns how many lost it.
+function fit(snap, maxBytes) {
+  let size = Buffer.byteLength(JSON.stringify(snap)), dropped = 0;
+  if (!(maxBytes > 0) || size <= maxBytes) return dropped;
+  const ended = snap.agents.filter((a) => a.state !== 'active' && a.prompt != null).sort((x, y) => (x.last ?? 0) - (y.last ?? 0));
+  for (const a of ended) {
+    if (size <= maxBytes) break;
+    size -= Buffer.byteLength(JSON.stringify(a.prompt)) - 4; // "prompt":<text> becomes "prompt":null
+    a.prompt = null; dropped++;
+  }
+  return dropped;
+}
+
+export async function snapshot(projectsDir, { now = Date.now(), activeMs = 90_000, sinceMs = DAY, tasksDir = null, machine = 'mac', maxBytes = MAX_BYTES, flowFile = null, sampler = null } = {}) {
   const { agents } = await parse(projectsDir, now, { activeMs, since: now - sinceMs });
   const busy = busySessions(tasksDir, now, activeMs);
-  return { machine, at: now, chainFlow: readWord(flowFile), agents: agents.map((a) => ({
+  const snap = { machine, at: now, chainFlow: readWord(flowFile), agents: agents.map((a) => ({
     id: a.id, session: a.session, parent: a.parent, kind: a.kind,
     project: a.cwd ? basename(a.cwd) : a.project, model: a.model,
-    title: short(a.kind === 'helper' ? a.description ?? a.name : a.name), ask: short(a.prompt),
+    title: short(a.kind === 'helper' ? a.description ?? a.name : a.name), ask: short(a.prompt), prompt: whole(a.prompt),
     state: a.state === 'active' || (a.kind === 'lead' && busy.has(a.session)) ? 'active' : 'ended',
     started: a.started ?? null, last: a.last ?? null, machine,
   })) };
+  if (sampler) snap.system = await sampler.sample(); // Δ 2026-12-13 (T-0122): before fit, which never drops it
+  const dropped = fit(snap, maxBytes);
+  if (dropped) Object.defineProperty(snap, 'dropped', { value: dropped, enumerable: false }); // for the log, never sent
+  return snap;
+}
+
+// Backfill batches (T-0105 r14): ended agents with a prompt, newest first, each batch within maxBytes (an agent too big alone
+// gets its own batch), under 500 agents; no prompt is dropped or cut. n and of are sized at 5 digits so the real size is never over.
+export function backfillBatches(snap, maxBytes) {
+  const eligible = snap.agents.filter((a) => a.state !== 'active' && a.prompt != null).sort((x, y) => (y.last ?? 0) - (x.last ?? 0));
+  const head = (agents) => ({ machine: snap.machine, at: snap.at, backfill: { run: snap.at, n: 99999, of: 99999 }, agents });
+  const groups = []; let cur = [];
+  for (const a of eligible) {
+    if (cur.length && (cur.length >= 499 || Buffer.byteLength(JSON.stringify(head([...cur, a]))) > maxBytes)) { groups.push(cur); cur = []; }
+    cur.push(a);
+  }
+  if (cur.length) groups.push(cur);
+  return groups.map((agents, i) => ({ machine: snap.machine, at: snap.at, backfill: { run: snap.at, n: i + 1, of: groups.length }, agents }));
 }
 
 // One push: the snapshot goes in on stdin and lands whole (written aside, then renamed), so the board never reads half.
@@ -78,9 +118,28 @@ async function main(argv) {
   const tasksDir = opt('tasks', `/private/tmp/claude-${userInfo().uid}`);
   const flowFile = opt('flow-file', join(homedir(), '.claude', 'hooks', 'chain-flow'));
   const every = Math.max(10, Number(opt('every', 30))) * 1000;
-  let lastErr; // undefined, so the first push is logged either way
+  const backfill = argv.includes('--backfill');
+  const sinceMs = Math.max(1, Number(opt('days', backfill ? 30 : 1)) || 1) * DAY; // --days 30: the one-off backfill
+  const maxBytes = Number(opt('max-bytes', MAX_BYTES)) || MAX_BYTES;
+  const sampler = createSampler({ topN: Math.max(1, Number(opt('top', 10)) || 10) }); // Δ 2026-12-13 (T-0122)
+  if (backfill) { // one run, never the loop; the flow word is ignored
+    const batches = backfillBatches(await snapshot(projectsDir, { tasksDir, machine, sinceMs, maxBytes: 0, flowFile }), maxBytes);
+    if (argv.includes('--print')) { process.stdout.write(JSON.stringify(batches, null, 1) + '\n'); return; }
+    if (!batches.length) { console.error('mac reporter: nothing to backfill'); return; }
+    let sent = 0;
+    for (const b of batches) {
+      const { err } = await push(JSON.stringify(b), { host, inbox, machine: `${machine}.bf-${b.backfill.run}-${b.backfill.n}` });
+      if (err) { console.error(`mac reporter: backfill batch ${b.backfill.n} of ${b.backfill.of} failed: ${err}; safe to run again`); process.exitCode = 1; return; }
+      sent += b.agents.length;
+    }
+    console.error(`mac reporter: backfill sent ${sent} prompts in ${batches.length} batches`); return;
+  }
+  let lastErr, lastDropped = 0; // undefined, so the first push is logged either way
   const once = async () => {
-    const s = await snapshot(projectsDir, { tasksDir, machine, flowFile });
+    const s = await snapshot(projectsDir, { tasksDir, machine, sinceMs, maxBytes, flowFile, sampler });
+    const dropped = s.dropped ?? 0;
+    if (dropped !== lastDropped) console.error(`mac reporter: ${dropped} ended agents sent without their prompt (over ${maxBytes} bytes)`);
+    lastDropped = dropped;
     if (argv.includes('--print')) { process.stdout.write(JSON.stringify(s, null, 1) + '\n'); return; }
     const { err, flow } = await push(JSON.stringify(s), { host, inbox, machine });
     if (err !== lastErr) console.error(err ? `mac reporter: push failed: ${err}` : `mac reporter: pushing ${s.agents.length} agents to ${host}`);

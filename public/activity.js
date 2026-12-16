@@ -3,12 +3,34 @@
 // model), CLI-style panels (tasks per session, agents, usage) and a side panel per agent. All text goes in as textContent.
 import * as F from './flow.js';
 import { miniActivity, drawMiniActivity } from './dual.js';
+import * as X from './flowexport.js';
 import * as CF from './chainflow.js'; // Δ 2026-12-12 (T-0119): four-model legend
+import { legendItems } from './flowshapes.js'; // Δ 2026-12-13 (T-0121): step shapes key
 
 const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); };
 const CLICK_MS = 240; // a second click within this is a double click: zoom, not a panel
 
-export function createActivity({ document: doc, api, openPanel, isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250 }) {
+// Δ 2026-12-14 (T-0065): owner "keep the active task chain on top and dont shuffel untill reload, other wise it wiuld become jittery".
+// A chain = an ask node and the nodes up to the next ask. Rules: (1) no nodes: unchanged; (2) kept = ids of `order` still present, in
+// that sequence; (3) no order or none kept: running chains first, then the rest, each in server order; (4) else kept, then new ones.
+export function keepChainOrder(graph, order) {
+  const nodes = graph.nodes ?? [];
+  if (!nodes.length) return { graph, order, memory: order };
+  const runs = []; const byId = new Map();
+  for (const n of nodes) {
+    if (n.kind === 'ask' || !runs.length) { const r = { id: n.kind === 'ask' ? n.id : `lone:${n.id}`, nodes: [], running: false }; runs.push(r); byId.set(r.id, r); }
+    const r = runs[runs.length - 1]; r.nodes.push(n);
+    if ((n.kind === 'lead' || n.kind === 'helper') && n.state === 'active') r.running = true;
+  }
+  const kept = (order ?? []).filter((id) => byId.has(id));
+  let ids, memory;
+  if (!order || !kept.length) { ids = [...runs.filter((r) => r.running), ...runs.filter((r) => !r.running)].map((r) => r.id); memory = ids; }
+  else { const have = new Set(kept); const fresh = runs.filter((r) => !have.has(r.id)).map((r) => r.id); ids = [...kept, ...fresh]; memory = [...order, ...fresh]; }
+  // Δ 2026-12-15 (T-0065 rework r1): `order` is what shows; `memory` also keeps ids of chains out of view, so a returning chain takes its old slot
+  return { graph: { ...graph, nodes: ids.flatMap((id) => byId.get(id).nodes) }, order: ids, memory };
+}
+
+export function createActivity({ document: doc, api, openPanel, isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250, browser = globalThis }) {
   const h = (tag, props = {}, ...kids) => {
     const n = doc.createElement(tag);
     const { className, text, data, attrs, on, ...rest } = props;
@@ -24,6 +46,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const badge = (model, colour) => h('span', { className: `mbadge ${F.colourClass(colour)}`, text: F.modelLabel(model) });
   const dot = (colour, extra = '') => h('span', { className: `mdot ${F.colourClass(colour)} ${extra}`.trim(), attrs: { 'aria-hidden': 'true' } });
 
+  let chainOrder = null; // per card, never stored: a new card (reload) orders again
   const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '',
     window: null, q: '', matchQ: '', matchIdx: 0, show: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
@@ -31,6 +54,23 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   const upd = h('span', { className: 'fupd' });
   const crumbs = h('nav', { className: 'fcrumbs', attrs: { 'aria-label': 'Where you are in the graph' } });
   const legend = h('div', { className: 'flegend', attrs: { 'aria-label': 'Model colours' } });
+  // Δ 2026-12-13 (T-0121): the step shapes key, filled once from the catalog (it is static)
+  // Δ 2026-12-13 (T-0121 rework M1): a closed details, so the key adds no height to the toolbar
+  const shapekey = h('details', { className: 'fshapekey', attrs: { 'aria-label': 'Step shapes', title: 'Step shapes' } }, h('summary', { text: 'Shapes' }), ...legendItems().map((it) => {
+    const icon = h('span', { className: 'fshapeicon', attrs: { 'aria-hidden': 'true' }, data: { kind: it.kind } });
+    icon.style.setProperty('--shape', `path("${it.d}")`);
+    return h('span', {}, icon, it.label);
+  }));
+  // Δ 2026-12-13 (T-0121 rework r2): the open key is an overlay like every other: Esc and a mousedown outside close it
+  shapekey.addEventListener('toggle', () => { if (shapekey.open) overlay?.open(shapekey, { close: () => { shapekey.open = false; } }); else overlay?.forget(shapekey); });
+  // Δ 2026-12-13 (T-0122): the colour key folds to four items; More opens all of it as an overlay (Esc and an outside mousedown close it)
+  const legendMore = h('button', { className: 'fkeymore', text: 'More', data: { legendMore: '' }, attrs: { type: 'button', 'aria-expanded': 'false', 'aria-label': 'Show the whole colour key' } });
+  const closeLegend = () => { legend.classList.remove('open'); legendMore.setAttribute('aria-expanded', 'false'); legendMore.textContent = 'More'; overlay?.forget(legend); };
+  legendMore.addEventListener('click', () => {
+    if (legend.classList.contains('open')) { closeLegend(); return; }
+    legend.classList.add('open'); legendMore.setAttribute('aria-expanded', 'true'); legendMore.textContent = 'Less';
+    overlay?.open(legend, { close: closeLegend });
+  });
   // The legend says what the server's colour map says (config.flow.colours); blue is every other model.
   const DEFAULT_LEGEND = CF.DEFAULT_LEGEND; // Δ 2026-12-12 (T-0119): four models
   const drawLegend = () => legend.replaceChildren(...(S.flow.legend ?? DEFAULT_LEGEND).map((l) => h('span', {}, dot(l.colour),
@@ -49,8 +89,10 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom in', title: 'Zoom in' }, on: { click: () => zoomBy(1.25) } }, h('span', { className: 'iplus', attrs: { 'aria-hidden': 'true' } })),
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom out', title: 'Zoom out' }, on: { click: () => zoomBy(0.8) } }, h('span', { className: 'iminus', attrs: { 'aria-hidden': 'true' } })),
     h('button', { className: 'zbtn zfit', text: 'Fit', attrs: { type: 'button', 'aria-label': 'Fit the whole graph' }, on: { click: () => { S.crumbs = []; S.touched = false; fit(); drawCrumbs(); } } }));
-  const empty = h('div', { className: 'fempty', text: 'No agent ran in the last hour.' }); empty.hidden = true;
-  const stage = h('div', { className: 'fstage' }, svg, zoom, empty);
+  const empty = h('div', { className: 'fempty', text: 'No agent ran in the last hour.', attrs: { id: 'fempty-why' } }); empty.hidden = true;
+  // Export image (T-0040): the whole graph as a PNG, bottom left of the stage; it sits above .fempty (flow.css)
+  const exportBtn = h('button', { className: 'fexpbtn', text: 'Export image', attrs: { type: 'button' }, on: { click: () => exportImage() } });
+  const stage = h('div', { className: 'fstage' }, svg, zoom, exportBtn, empty);
 
   const machineChips = h('div', { className: 'fchips', attrs: { role: 'group', 'aria-label': 'Agents on which machine' } });
   const agentRows = h('div', { className: 'frows' });
@@ -73,12 +115,14 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
   // owner 12-04: chains and agents once each (graph, summary row, agents list); the per-session and /list-agents panels went
   const cli = h('section', { className: 'fpanel' }, h('h2', {}, 'Usage ', h('code', { text: '/usage' })), usageBody);
   const err = h('div', { className: 'err', attrs: { role: 'status' } });
+  // the export's own line: refresh() never writes it; each accepted tap empties it first
+  const expMsg = h('div', { className: 'fexpmsg', attrs: { id: 'fexp-status', role: 'status' } });
   // ---- time window, window summary and graph search (owner 12-04) ----
   // The window list comes from the server (/api/flow windows); a native select closes on Esc and outside click.
   const windowSel = h('select', { className: 'fwinsel', attrs: { 'aria-label': 'Time window' }, data: { window: '' }, on: { change: () => { S.window = windowSel.value; refresh(); } } });
   const searchN = h('span', { className: 'fsearchn', attrs: { 'aria-live': 'polite' } });
   let typing = null;
-  const searchBox = h('input', { className: 'fsearch', attrs: { type: 'search', placeholder: 'Search the graph', 'aria-label': 'Search the graph: name, task, ask, branch, ticket, model, machine' }, data: { search: '' },
+  const searchBox = h('input', { className: 'fsearch', attrs: { type: 'search', placeholder: 'Search', 'aria-label': 'Search the graph: name, task, ask, branch, ticket, model, machine' }, data: { search: '' },
     on: { input: () => { clearTimeout(typing); typing = setTimeout(() => { S.q = searchBox.value.trim(); refresh(); }, debounceMs); },
       keydown: (ev) => {
         if (ev.key === 'Enter') { ev.preventDefault?.(); stepMatch(1); }
@@ -98,10 +142,10 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     h('div', { className: 'ftline' },
       sec('show', 'Show', showChips, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))),
       sec('find', 'Find', searchBox, searchN),
-      sec('colours', 'Colours', legend),
-      sec('time', 'Window', windowSel, upd)),
-    h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip), sec('graph', 'Graph', crumbs)));
-  const rootEl = h('div', { className: 'act' }, toolbar, err, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
+      sec('colours', 'Colours', legend, legendMore, shapekey),
+      sec('graph', 'Graph', crumbs), sec('time', 'Window', windowSel, upd)),
+    h('div', { className: 'ftline ftline2' }, sec('summary', 'Summary', winStrip)));
+  const rootEl = h('div', { className: 'act' }, toolbar, err, expMsg, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
 
   // ---- camera ----
   const size = () => { const r = svg.getBoundingClientRect?.(); return { w: r?.width || 1000, h: r?.height || 460, left: r?.left ?? 0, top: r?.top ?? 0 }; };
@@ -116,7 +160,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     const parts = [{ label: 'All chains', depth: 0 }, ...S.crumbs.map((c, i) => ({ label: c.label, depth: i + 1 }))];
     crumbs.replaceChildren(...parts.flatMap((p, i) => [
       i ? h('span', { className: 'fsep', attrs: { 'aria-hidden': 'true' } }) : '',
-      h('button', { className: 'crumb' + (i === parts.length - 1 ? ' here' : ''), text: p.label, attrs: { type: 'button', 'aria-current': i === parts.length - 1 ? 'location' : null },
+      h('button', { className: 'crumb' + (i === parts.length - 1 ? ' here' : ''), text: p.label, title: p.label, attrs: { type: 'button', 'aria-current': i === parts.length - 1 ? 'location' : null },
         on: { click: () => backTo(p.depth) } })]));
   }
   function backTo(depth) {
@@ -144,7 +188,10 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     S.focus = id; redraw();
     const n = nodeById(id); clearTimeout(clickTimer);
     if ((ev.detail ?? 1) > 1) return; // the second click of a double click zooms; it never opens a panel
-    if (n && (n.kind === 'lead' || n.kind === 'helper')) clickTimer = setTimeout(() => openAgent(n.agentId ?? n.id), CLICK_MS);
+    if (!(n && (n.kind === 'lead' || n.kind === 'helper'))) return;
+    // Δ 2026-12-06 (T-0105): a click on the PROMPT pill opens the panel at once, at its prompt; elsewhere on the card as before
+    if (ev.target?.closest?.('[data-prompt]')) { openAgent(n.agentId ?? n.id, null, { toPrompt: true }); return; }
+    clickTimer = setTimeout(() => openAgent(n.agentId ?? n.id), CLICK_MS);
   });
   svg.addEventListener('dblclick', (ev) => { clearTimeout(clickTimer); const id = nodeOf(ev.target); if (id) zoomInto(id); else zoomBy(1.5); });
   svg.addEventListener('contextmenu', (ev) => { ev.preventDefault(); clearTimeout(clickTimer); backOut(); });
@@ -198,10 +245,14 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
 
   // ---- drawing ----
   function redraw() {
-    S.layout = F.layoutFlow(S.show === 'active' ? F.activeOnly(S.flow) : S.flow);
+    const kept = keepChainOrder(S.flow, chainOrder); chainOrder = kept.memory;
+    S.layout = F.layoutFlow(S.show === 'active' ? F.activeOnly(kept.graph) : kept.graph);
     F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: matches() ? new Set(matches()) : null });
     empty.hidden = S.layout.nodes.length > 0;
     empty.textContent = S.show === 'active' ? 'No agent is running now.' : 'No agent ran in this window.';
+    exportBtn.disabled = !S.layout.nodes.length;
+    exportBtn.title = exportBtn.disabled ? 'Nothing to export: the graph has no boxes' : 'Save the whole graph as a PNG image';
+    if (exportBtn.disabled) exportBtn.setAttribute('aria-describedby', 'fempty-why'); else exportBtn.removeAttribute('aria-describedby');
     if (!S.touched) fit(); else setView(view());
   }
   const chip = (label, count, on, dataKey, value, click, colour = null) => h('button', { className: 'chip' + (on ? ' on' : ''), attrs: { type: 'button', 'aria-pressed': String(on) },
@@ -263,9 +314,44 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), `Updated ${S.at ? new Date(S.at).toLocaleTimeString() : 'not yet'}, every ${Math.round(refreshMs / 1000)} s`);
   }
 
+  // ---- Export image: the graph as drawn, whole, at 2x, with title, time and legend (T-0040) ----
+  let exporting = false; let revokeKept = () => {};
+  const SCALED = 'Scaled down to fit this browser\'s image size limit';
+  // each legend entry as plain values, read at the tap: its key's shape by class and its computed paint
+  // Δ 2026-12-16 (ship): named apart from the T-0121 flowshapes legendItems import
+  const exportLegendItems = () => Array.from(legend.children, (span) => {
+    const key = span.firstElementChild ?? span.children[0] ?? null;
+    const shape = key?.classList.contains('edgekey') ? 'line' : key?.classList.contains('stagekey') ? 'box' : 'dot';
+    return { label: span.textContent, width: span.getBoundingClientRect?.()?.width ?? 0, ...X.legendPaint(browser.getComputedStyle(key), shape) };
+  });
+  async function exportImage() {
+    if (exporting || !S.layout?.nodes.length) return;
+    exporting = true; exportBtn.setAttribute('aria-busy', 'true');
+    revokeKept(); revokeKept = () => {}; expMsg.replaceChildren();
+    try {
+      // everything the image shows is read here, once: a refresh or a toggle during the awaits below never changes it
+      const at = new Date(now()); const { layout, focus } = S; const m = matches();
+      const base = X.liveName(layout);
+      const title = base !== 'flow-live' ? `Flow: ${base}` : S.show === 'active' ? 'Flow, live' : 'Flow, all';
+      let out = X.exportSvg({ doc, layout, focus, matches: m ? new Set(m) : null, host: rootEl, getStyle: (el) => browser.getComputedStyle(el),
+        title, time: X.stamp(at), legend: exportLegendItems(), look: { stage, title: agentsBox.querySelector('h2'), small: legend } });
+      const env = { createImage: () => new browser.Image(), createCanvas: () => doc.createElement('canvas') };
+      let noted = X.exportScale(out.width, out.height) < 2;
+      if (noted) out = out.noted(SCALED);
+      let png = await X.renderPng(out.xml, out.width, out.height, env);
+      // the browser itself refused the promised size: the note goes in and it is drawn once more
+      if (!noted && png.scale < X.exportScale(out.width, out.height)) { noted = true; out = out.noted(SCALED); png = await X.renderPng(out.xml, out.width, out.height, env); }
+      const saved = X.saveBlob({ doc, blob: png.blob, name: X.fileName(base, at), URL: browser.URL });
+      revokeKept = saved.revoke ?? (() => {});
+      const said = png.scale < 2 ? `Large graph: the image was saved at ${Math.round(png.scale * 100) / 100}x instead of 2x. ` : '';
+      if (saved.link) expMsg.replaceChildren(said, saved.link); else if (said) expMsg.textContent = said;
+    } catch (e) { expMsg.textContent = `Image not saved: ${e.message}.`; }
+    finally { exporting = false; exportBtn.removeAttribute('aria-busy'); }
+  }
+
   // ---- the side panel for one agent or done task ----
   let openSeq = 0; // the newest open wins: a slower answer to an earlier click is dropped
-  async function openAgent(id, task = null) {
+  async function openAgent(id, task = null, { toPrompt = false } = {}) {
     const mine = ++openSeq;
     let a = null; try { a = await api(`/api/flow/agents/${encodeURIComponent(id)}`); } catch { a = null; }
     if (mine !== openSeq) return;
@@ -280,6 +366,14 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     const pct = ctx.window ? Math.min(100, Math.round((ctx.tokens / ctx.window) * 100)) : 0;
     const memNote = a.memScope === 'session' ? 'Helpers run inside their session\'s Claude process: this is the whole session.' : a.memScope === 'process' ? 'This session\'s Claude process tree.' : '';
     const sec = (label, ...kids) => h('div', { className: 'asec' }, h('div', { className: 'plabel', text: label }), ...kids);
+    // Δ 2026-12-06 (T-0105): the prompt is the panel's first section, with its size; "Not kept" hid a parse miss, so the
+    // empty case now says what it is. promptCut comes from the server at the cap (absent on an older server: no line).
+    // Δ 2026-12-14 (T-0105): promptPartial (server, remote rows only) = the stored prompt is the old 100-character ask line.
+    const part = a.prompt && a.promptPartial === true;
+    const promptSec = sec(a.prompt ? `Prompt it was given (${part ? 'first part, ' : ''}${a.prompt.length.toLocaleString('en-US')} characters)` : 'Prompt it was given',
+      a.prompt ? h('pre', { className: 'fprompt fprompt-full', text: a.prompt }) : h('div', { className: 'fnone', text: 'No prompt found in this agent\'s transcript.' }),
+      a.promptCut ? h('div', { className: 'fsub', text: 'Cut at 20,000 characters.' }) : '',
+      part ? h('div', { className: 'fsub', data: { promptPartial: '1' }, text: 'Only the first part reached the desk; the full prompt may be longer.' }) : '', a.prompt ? copy : '');
     panel.append(
       h('header', { className: 'phead' },
         h('div', { className: 'prow' }, dot(a.colour, a.state === 'active' ? 'live' : ''), h('span', { className: 'key', text: a.kind === 'lead' ? 'Lead agent' : 'Helper agent' }),
@@ -288,8 +382,8 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
         h('h3', { className: 'ptitle', text: a.name ?? a.id })),
       h('div', { className: 'pbody' },
         a.blocked ? sec('Blocked', h('div', { className: 'warn', text: a.blocked })) : '',
+        promptSec,
         sec('Doing now', h('div', { text: a.doing || (a.state === 'active' ? 'working' : 'ended') })),
-        sec('Prompt it was given', a.prompt ? h('pre', { className: 'fprompt', text: a.prompt }) : h('div', { className: 'fnone', text: 'Not kept for this task.' }), a.prompt ? copy : ''),
         sec('Memory', h('div', { text: `${F.fmtMem(a.memKb)} now, peak ${F.fmtMem(a.peakMemKb)}` }), memNote ? h('div', { className: 'fsub', text: memNote }) : ''),
         sec('Context', h('div', { text: ctx.tokens > ctx.window ? `${F.fmtTokens(ctx.tokens)}, more than the ${F.fmtTokens(ctx.window)} window set in config.flow` : `${F.fmtTokens(ctx.tokens)} of ${F.fmtTokens(ctx.window)} (${pct}%)` }), h('div', { className: 'utrack' }, h('i', { className: F.colourClass(a.colour), style: `width:${Math.max(2, pct)}%` }))),
         sec('Tokens', h('div', { className: 'fmono', text: `in ${F.fmtTokens(t.input)}, out ${F.fmtTokens(t.output)}, cache read ${F.fmtTokens(t.cacheRead)}, cache write ${F.fmtTokens(t.cacheWrite)}` })),
@@ -300,7 +394,7 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
     S.panel = panel;
     const opened = await openPanel(panel, { close: () => { panel.remove(); if (S.panel === panel) S.panel = null; } });
     if (!opened) { if (S.panel === panel) S.panel = null; return; }
-    const show = () => panel.classList.add('open');
+    const show = () => { panel.classList.add('open'); if (toPrompt) promptSec.scrollIntoView?.({ block: 'nearest' }); };
     if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
   }
 
@@ -345,6 +439,6 @@ export function createActivity({ document: doc, api, openPanel, isFocused = () =
       drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }, fallback: 'm-other' }));
     },
     refresh,
-    destroy() { cancel(); clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); },
+    destroy() { cancel(); revokeKept(); revokeKept = () => {}; clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); },
   };
 }

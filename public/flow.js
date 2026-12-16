@@ -2,6 +2,7 @@
 // The graph comes from GET /api/flow; colours arrive as words (orange, green, blue) and become page classes here only.
 export const SVG = 'http://www.w3.org/2000/svg';
 import * as CF from './chainflow.js'; // Δ 2026-12-12 (T-0119): chain-flow words and flags
+import { kindOf, outline, SHAPES, textBox, marks, shapeOf, iconOf, ICON_VIEW } from './flowshapes.js'; // Δ 2026-12-13 (T-0121): the one catalog of step shapes
 
 // ---- colours and labels ----
 const CLASS = { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }; // Δ 2026-12-12 (T-0119): Haiku colour
@@ -72,23 +73,24 @@ export function windowPoints(ws, s = {}) {
 const KIND_LABEL = { ask: 'owner asked', ticket: 'ticket', lead: 'lead agent', helper: 'helper agent', next: 'next', fold: 'folded rounds', stage: 'chain step' };
 
 // ---- layout: one band per chain, one column per step ----
-export const COLUMNS = ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)', 'HANDS OFF TO', 'NEXT'];
+export const COLUMNS = CF.COLUMN_WORDS; // Δ 2026-12-15 (T-0126): the column words live in chainflow.js only
 // Δ 2026-12-04 (Dev Desk prompt loop): a ticket's fable-chain agents (node.loop = {role, round}) sit in their own stage
 // between the lead and the helpers: plan, check and context cards one row per round, then build and test, test runs and
 // the review. Columns are numbers so a chain without a loop keeps exactly the columns it had.
 // Δ 2026-12-05 (T-0097, owner: "a final agent that consolidates all of them"): test has its own column, then the final
 // review and Done after the review; a rework sits back in the build column on a new row.
-const LOOP_COL = { fold: 2.25, plan: 2.25, check: 2.5, context: 2.75, build: 3, rework: 3, test: 3.2, run: 3.4, review: 3.7, final: 3.8, done: 3.9 };
-const LOOP_HEAD = { 2.25: 'PROMPT LOOP: PLAN (FABLE)', 2.5: 'CHECK (FABLE)', 2.75: 'CONTEXT (OPUS)', 3.2: 'TEST (OPUS, TDD)', 3.4: 'TEST RUN (SONNET)', 3.7: 'REVIEW', 3.8: 'FINAL REVIEW (OPUS)', 3.9: 'DONE' };
+const LOOP_COL = { rewrite: 2.1, fold: 2.25, plan: 2.25, check: 2.5, context: 2.75, build: 3, rework: 3, test: 3.2, run: 3.4, review: 3.7, final: 3.8, done: 3.9 };
 const MODULE_ROW = new Set(['build', 'test', 'run']); // a module's build, test and run share one row
 const modNum = (m) => Number(String(m).slice(1));
 const CARD = new Set(['plan', 'check', 'context', 'fold']);
 const LOOP_STEP = 1.5; // rows between rounds: room for a back arrow and its verdict
 export const LOOP_SHOWN = 4; // rounds shown in full; earlier ones fold into one card with a count
 const isLoop = (n) => Boolean(n?.loop) || n?.kind === 'fold';
+// Δ 2026-12-15 (T-0132, from T-0113): a folded group card is laid out as the kind of its first member (group.as)
+const layKind = (n) => (n?.kind === 'group' ? n.group?.as : n?.kind);
 export function foldLoops(graph) {
-  const byT = new Map();
-  for (const n of graph.nodes) if (n.loop && CARD.has(n.loop.role)) { if (!byT.has(n.ticket)) byT.set(n.ticket, []); byT.get(n.ticket).push(n); }
+  const byT = new Map(); const folded = new Set(graph.nodes.filter((n) => n.kind === 'fold').map((n) => n.ticket)); // Δ 2026-12-15 (T-0132): idempotent
+  for (const n of graph.nodes) if (n.loop && CARD.has(n.loop.role) && !folded.has(n.ticket)) { if (!byT.has(n.ticket)) byT.set(n.ticket, []); byT.get(n.ticket).push(n); }
   const hide = new Map(); const folds = [];
   for (const [t, cards] of byT) {
     const rounds = [...new Set(cards.map((n) => n.loop.round))].sort((a, b) => a - b);
@@ -172,6 +174,7 @@ const DIM = { nodeW: 256, nodeH: 76, colGap: 60, pitch: 94, top: 38, bandPad: 16
 const r1 = (n) => Math.round(n * 10) / 10;
 export function layoutFlow(graph, dim = {}) {
   const D = { ...DIM, ...dim };
+  const given = graph; // Δ 2026-12-15 (T-0132): drawFlow folds groups from the graph as it came, so the layout keeps it (hidden)
   graph = foldLoops(graph);
   const loopsOf = new Map(); const loopDone = new Set();
   for (const n of graph.nodes) if (isLoop(n)) { if (!loopsOf.has(n.ticket)) loopsOf.set(n.ticket, []); loopsOf.get(n.ticket).push(n); }
@@ -180,7 +183,7 @@ export function layoutFlow(graph, dim = {}) {
   for (const e of graph.edges) { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); if (!parents.has(e.to)) parents.set(e.to, []); parents.get(e.to).push(e.from); }
   const placed = new Map(); const bands = []; let y = D.top; let maxCol = 5;
   // chains start at an owner ask; anything not reached from one (or caught in a loop) starts its own band
-  const starts = () => [...graph.nodes.filter((n) => n.kind === 'ask'), ...graph.nodes.filter((n) => !parents.has(n.id)), ...graph.nodes.filter((n) => n.kind !== 'next')];
+  const starts = () => [...graph.nodes.filter((n) => layKind(n) === 'ask'), ...graph.nodes.filter((n) => !parents.has(n.id)), ...graph.nodes.filter((n) => layKind(n) !== 'next')];
   const seen = new Set();
   for (const root of starts()) {
     if (seen.has(root.id)) continue;
@@ -189,10 +192,12 @@ export function layoutFlow(graph, dim = {}) {
     // a ticket's whole loop is placed at once, when the walk first reaches one of its agents
     const placeLoop = (n) => {
       loopDone.add(n.ticket); const all = loopsOf.get(n.ticket) ?? [n];
-      const cards = all.filter((x) => CARD.has(x.loop.role)); const post = all.filter((x) => !CARD.has(x.loop.role));
+      const rewrites = all.filter((x) => x.loop.role === 'rewrite'); // Δ 2026-12-13 (T-0121): the rewrite disk sits before plan r1
+      const cards = all.filter((x) => CARD.has(x.loop.role)); const post = all.filter((x) => !CARD.has(x.loop.role) && x.loop.role !== 'rewrite');
       const rounds = [...new Set(cards.map((x) => x.loop.round))].sort((a, b) => a - b);
       const start = leaf; const rowOf = (r) => start + rounds.indexOf(r) * LOOP_STEP;
       for (const x of cards) { seen.add(x.id); members.push({ n: x, col: LOOP_COL[x.loop.role], row: rowOf(x.loop.round) }); }
+      for (const x of rewrites) { seen.add(x.id); members.push({ n: x, col: LOOP_COL.rewrite, row: rounds.length ? rowOf(rounds[0]) : start }); }
       const ready = graph.edges.find((e) => e.loop === 'ready' && cards.some((c) => c.id === e.from));
       const base = ready ? rowOf(byId.get(ready.from).loop.round) : rounds.length ? rowOf(rounds.at(-1)) : start;
       let bottom = rounds.length ? rowOf(rounds.at(-1)) : start;
@@ -204,11 +209,12 @@ export function layoutFlow(graph, dim = {}) {
     };
     const walk = (id, depth) => {
       const n = byId.get(id); if (!n || seen.has(id)) return null;
-      if (n.kind === 'next') { if (!nexts.includes(n)) nexts.push(n); return null; }
+      const kind = layKind(n);
+      if (kind === 'next') { if (!nexts.includes(n)) nexts.push(n); return null; }
       if (isLoop(n)) return loopDone.has(n.ticket) ? null : placeLoop(n);
       seen.add(id);
-      const col = n.kind === 'ask' ? 0 : n.kind === 'ticket' ? 1 : n.kind === 'lead' ? 2 : 2 + depth;
-      const rows = (out.get(id) ?? []).map((k) => walk(k, n.kind === 'helper' ? depth + 1 : 1)).filter((r) => r != null);
+      const col = kind === 'ask' ? 0 : kind === 'ticket' ? 1 : kind === 'lead' ? 2 : 2 + depth;
+      const rows = (out.get(id) ?? []).map((k) => walk(k, kind === 'helper' ? depth + 1 : 1)).filter((r) => r != null);
       const row = rows.length ? (rows[0] + rows.at(-1)) / 2 : leaf++;
       members.push({ n, col, row }); if (col > 4) maxCol = Math.max(maxCol, col + 1);
       return row;
@@ -223,13 +229,21 @@ export function layoutFlow(graph, dim = {}) {
   }
   // a step no chain uses (often HANDS OFF TO) takes no room
   const used = [...new Set(bands.flatMap((b) => b.members.map((m) => (m.col === 'next' ? maxCol : m.col))))].sort((a, b) => a - b);
-  const helperCol3 = bands.some((b) => b.members.some((m) => m.col === 3 && !isLoop(m.n))); // else column 3 holds only build and test
+  const helperCol3 = bands.some((b) => b.members.some((m) => m.col === 3 && !isLoop(m.n))); // a plain helper shares column 3
+  const buildCol3 = bands.some((b) => b.members.some((m) => m.col === 3 && isLoop(m.n))); // a loop build or rework card sits in column 3
   const slot = new Map(used.map((c, i) => [c, i]));
-  const colX = (c) => D.left + (slot.get(c) ?? c) * (D.nodeW + D.colGap);
+  const isDisk = (n) => kindOf(n) === 'rewrite'; // Δ 2026-12-13 (T-0121): a column of disks only is disk-wide
+  const colW = new Map();
+  for (const b of bands) for (const { n, col } of b.members) { const c = col === 'next' ? maxCol : col; colW.set(c, (colW.get(c) ?? true) && isDisk(n)); }
+  const wOf = (c) => (colW.get(c) === true ? SHAPES.rewrite.size : D.nodeW);
+  const xs = new Map(); let cx = D.left;
+  for (const c of used) { xs.set(c, cx); cx += wOf(c) + D.colGap; }
+  const colX = (c) => xs.get(c) ?? D.left + c * (D.nodeW + D.colGap);
   const nodes = [];
   for (const b of bands) for (const { n, col, row } of b.members) {
     const c = col === 'next' ? maxCol : col;
-    const p = { ...n, col: c, x: colX(c), y: r1(b.y + D.bandPad + row * D.pitch), w: D.nodeW, h: D.nodeH };
+    const disk = isDisk(n); const size = SHAPES.rewrite.size;
+    const p = { ...n, col: c, x: colX(c), y: r1(b.y + D.bandPad + row * D.pitch + (disk ? (D.nodeH - size) / 2 : 0)), w: disk ? size : D.nodeW, h: disk ? size : D.nodeH };
     placed.set(n.id, p); nodes.push(p);
   }
   const edges = graph.edges.filter((e) => placed.has(e.from) && placed.has(e.to)).map((e) => {
@@ -239,15 +253,18 @@ export function layoutFlow(graph, dim = {}) {
       label: edgeLabel(a, b), lx: r1(mx), ly: r1((y1 + y2) / 2 - 6) }, e, a, b);
   });
   routeAroundCards(edges, nodes, bands, D);
-  const width = (used.length ? colX(used.at(-1)) : D.left) + D.nodeW + D.left; const height = Math.max(y, D.top + D.nodeH);
-  const heads = CF.loopHeads(graph); // Δ 2026-12-12 (T-0119): column heads per flow
-  return { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: c === maxCol ? COLUMNS[5] : c === 3 && !helperCol3 ? (heads?.build ?? 'BUILD (OPUS)') : (heads?.[c] ?? LOOP_HEAD[c]) ?? COLUMNS[Math.min(c, 4)] })), width, height };
+  const width = (used.length ? colX(used.at(-1)) + wOf(used.at(-1)) : D.left + D.nodeW) + D.left; const height = Math.max(y, D.top + D.nodeH);
+  const heads = CF.columnHeads(graph); // Δ 2026-12-15 (T-0126): the ONE source of column heads (flow words from chainflow.js)
+  const label = (c) => (c === maxCol ? heads.next : c === 3 && buildCol3 ? (helperCol3 ? `${heads.build} + HELPERS` : heads.build) : heads[c] ?? heads[Math.min(c, 4)]);
+  const layout = { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: label(c) })), width, height };
+  Object.defineProperty(layout, 'source', { value: { graph: given, dim }, enumerable: false, writable: true, configurable: true });
+  return layout;
 }
 // A loop step: its verdict as the label; a back arrow (or any step that goes left) curves under or over the cards.
 function loopEdge(e, src, a, b) {
   if (!src.loop) return e;
   const loop = src.loop;
-  const out = { ...e, loop, label: src.label ?? (a.kind === 'lead' ? e.label : ''), ...(src.note ? { note: src.note } : {}), ...(src.stage ? { stage: src.stage } : {}) }; // stage: T-0094
+  const out = { ...e, loop, label: src.label ?? (layKind(a) === 'lead' ? e.label : ''), ...(src.note ? { note: src.note } : {}), ...(src.stage ? { stage: src.stage } : {}) }; // stage: T-0094
   const right = b.x >= a.x + a.w;
   if (loop === 'ready') return { ...out, lx: r1(a.x + a.w + 6), ly: r1(a.y + a.h / 2 - 7), anchor: 'start' };
   if (right && loop !== 'back') return out;
@@ -320,9 +337,10 @@ function routeAroundCards(edges, nodes, bands, D) {
   }
 }
 function edgeLabel(a, b) {
-  if (a.kind === 'ticket' && b.kind === 'lead') return 'assigned';
-  if (a.kind === 'lead' && b.kind === 'helper') return 'started';
-  if (a.kind === 'helper' && b.kind === 'helper') return 'hands off';
+  const ka = layKind(a), kb = layKind(b);
+  if (ka === 'ticket' && kb === 'lead') return 'assigned';
+  if (ka === 'lead' && kb === 'helper') return 'started';
+  if (ka === 'helper' && kb === 'helper') return 'hands off';
   return '';
 }
 
@@ -380,10 +398,176 @@ export function fitView(layout, size) {
   return { x: Math.max(over, Math.min(0, size.w - (right + 16) * k)), y: 0, k };
 }
 
+// ---- groups: quiet cards (done, planned) and the runs folded into group cards (T-0113 ported into this file, T-0132) ----
+// Δ 2026-12-15 (T-0132, lead ruling L1: no new public file): code of T-0113's flowgroup.js, ported as it was. Pure data, no DOM.
+
+export const GROUP_MIN = 2;
+
+const ANCHOR = new Set(['ask', 'ticket', 'next']);
+const MEMBER = new Set(['lead', 'helper', 'stage']);
+
+// 'done' | 'planned' | null. live: the node's chain (cards joined by edges) holds a running agent or a blocked card.
+export function quietKind(node, live) {
+  if (!node || node.blocked) return null;
+  if (AGENT.has(node.kind)) return node.state === 'active' ? null : 'done';
+  if (node.kind === 'stage') return node.stage?.state === 'pending' ? 'planned' : 'done';
+  if (node.kind === 'fold') return 'done';
+  if (ANCHOR.has(node.kind)) return live ? null : 'done';
+  return null;
+}
+
+// "7 done" / "4 planned"
+export function groupLabel(kind, count) {
+  return `${count} ${kind}`;
+}
+
+// chain id per card: cards joined by edges, either direction
+function chainsOf(graph) {
+  const up = new Map(graph.nodes.map((n) => [n.id, n.id]));
+  const find = (id) => { while (up.get(id) !== id) { up.set(id, up.get(up.get(id))); id = up.get(id); } return id; };
+  for (const e of graph.edges) if (up.has(e.from) && up.has(e.to)) up.set(find(e.from), find(e.to));
+  return find;
+}
+
+// agents by model family, most first ("4 Opus, 3 Sonnet"); then step roles in order, no repeats ("test, run, review")
+function summaryOf(members) {
+  const models = new Map(); const steps = [];
+  for (const n of members) {
+    if (AGENT.has(n.kind)) { const m = modelLabel(n.model).split(' ')[0]; models.set(m, (models.get(m) ?? 0) + 1); }
+    else { const r = n.loop?.role ?? n.stage?.role; if (r && !steps.includes(r)) steps.push(r); }
+  }
+  const agents = [...models].sort((a, b) => b[1] - a[1]).map(([m, c]) => `${c} ${m}`);
+  return [...agents, ...steps].join(', ');
+}
+
+// runs of member cards, read from a first layout pass: per band, per column, top to bottom; a run holds one kind of one
+// ticket, so any other card between two (a running one, another kind, another ticket's) ends it
+function runsOf(layout, kindOf) {
+  const bands = layout.bands ?? [];
+  const bandOf = (n) => bands.findIndex((b) => n.y >= b.y && n.y <= b.y + b.h);
+  const cols = new Map();
+  for (const n of layout.nodes) {
+    const k = `${bandOf(n)}|${n.x}`;
+    if (!cols.has(k)) cols.set(k, []);
+    cols.get(k).push(n);
+  }
+  const runs = [];
+  for (const col of cols.values()) {
+    col.sort((a, b) => a.y - b.y);
+    let run = null;
+    for (const n of col) {
+      const q = MEMBER.has(n.kind) ? kindOf(n.id) : null;
+      const r0 = n.loop?.role ?? n.stage?.role ?? null; const role = LOOP_COL[r0] ?? r0; // Δ 2026-12-15 (T-0094 R14-T2): a run is also one step column (build and rework share one), so a run agent never joins the builds above it
+      if (q && run?.kind === q && run.ticket === n.ticket && run.role === role) { run.ids.push(n.id); continue; }
+      run = q ? { kind: q, ticket: n.ticket, role, ids: [n.id] } : null;
+      if (run) runs.push(run);
+    }
+  }
+  return runs;
+}
+
+// graph: { nodes, edges, ...rest } as narrowGraph gives it. Never changes it; a node it tags or replaces is a NEW object.
+// shown: Set of card ids the person opened. reveal: Set of card ids that must be visible (search matches, the selected card,
+// crumb ids). off: true = no kinds, no groups. Returns { graph, groups }.
+export function groupRuns(graph, { shown = new Set(), reveal = new Set(), off = false } = {}) {
+  if (off) return { graph, groups: [] };
+  const g0 = foldLoops(graph);
+  const chain = chainsOf(g0);
+  const live = new Set();
+  for (const n of g0.nodes) if ((AGENT.has(n.kind) && n.state === 'active') || n.blocked) live.add(chain(n.id));
+  const q = new Map();
+  for (const n of g0.nodes) { const k = quietKind(n, live.has(chain(n.id))); if (k) q.set(n.id, k); }
+
+  const byId = new Map(g0.nodes.map((n) => [n.id, n]));
+  const groups = []; const groupOf = new Map(); const openOf = new Map();
+  for (const { kind, ids } of runsOf(layoutFlow(g0), (id) => q.get(id) ?? null)) {
+    if (ids.length < GROUP_MIN) continue;
+    const id = `group:${ids[0]}`;
+    const open = ids.some((x) => shown.has(x) || reveal.has(x));
+    groups.push({ id, kind, count: ids.length, ids, open });
+    for (const x of ids) (open ? openOf : groupOf).set(x, id);
+  }
+
+  const groupNode = (gr) => {
+    const first = byId.get(gr.ids[0]);
+    return { id: gr.id, kind: 'group', q: gr.kind, ticket: first.ticket, repo: first.repo, label: groupLabel(gr.kind, gr.count),
+      group: { kind: gr.kind, count: gr.count, ids: gr.ids, as: first.kind, summary: summaryOf(gr.ids.map((x) => byId.get(x))) },
+      ...(first.loop ? { loop: { ...first.loop } } : {}) };
+  };
+  const firstOf = new Map(groups.filter((gr) => !gr.open).map((gr) => [gr.ids[0], gr]));
+  const nodes = [];
+  for (const n of g0.nodes) {
+    if (firstOf.has(n.id)) { nodes.push(groupNode(firstOf.get(n.id))); continue; }
+    if (groupOf.has(n.id)) continue;
+    if (!q.has(n.id)) { nodes.push(n); continue; }
+    nodes.push(openOf.has(n.id) ? { ...n, q: q.get(n.id), groupId: openOf.get(n.id) } : { ...n, q: q.get(n.id) });
+  }
+  let edges = g0.edges;
+  if (groupOf.size) {
+    const seen = new Set(); edges = [];
+    for (const e of g0.edges) {
+      const from = groupOf.get(e.from) ?? e.from, to = groupOf.get(e.to) ?? e.to;
+      if (from === e.from && to === e.to) { edges.push(e); continue; }
+      const k = `${from}>${to}`; // only an edge moved onto a group can repeat one already moved there
+      if (from === to || seen.has(k)) continue;
+      seen.add(k); edges.push({ ...e, from, to });
+    }
+  }
+  return { graph: { ...g0, nodes, edges }, groups };
+}
+
+// layout: what layoutFlow(groupRuns(...).graph) returned. Adds layout.groups (open groups only, with their frame and tab).
+// Never changes the layout it is given; nodes and edges are the same objects.
+// frame: members' box + PAD each side. tab: TAB_H high, TAB_IN in from the frame's left, its top TAB_UP above the first
+// member; width = label x CHAR (the 11px mono tab text, about 7.5 px a letter) + TAB_PAD (side room and the chevron), never
+// under TAB_MIN (section 3).
+const PAD = 6; const TAB_H = 22; const TAB_UP = 17; const TAB_IN = 10; const TAB_MIN = 84; const CHAR = 7.5; const TAB_PAD = 40;
+export function frameGroups(layout, groups) {
+  const byId = new Map(layout.nodes.map((n) => [n.id, n]));
+  const out = [];
+  for (const gr of groups ?? []) {
+    if (!gr.open) continue;
+    const ms = gr.ids.map((id) => byId.get(id)).filter(Boolean);
+    if (!ms.length) continue;
+    const x0 = Math.min(...ms.map((m) => m.x)) - PAD, y0 = Math.min(...ms.map((m) => m.y)) - PAD;
+    const x1 = Math.max(...ms.map((m) => m.x + m.w)) + PAD, y1 = Math.max(...ms.map((m) => m.y + m.h)) + PAD;
+    const first = byId.get(gr.ids[0]) ?? ms.reduce((a, m) => (m.y < a.y ? m : a));
+    const label = groupLabel(gr.kind, gr.count);
+    out.push({ id: gr.id, kind: gr.kind, count: gr.count, label, x: x0, y: y0, w: x1 - x0, h: y1 - y0,
+      tab: { x: x0 + TAB_IN, y: first.y - TAB_UP, w: Math.max(TAB_MIN, Math.ceil(label.length * CHAR + TAB_PAD)), h: TAB_H } });
+  }
+  return { ...layout, groups: out };
+}
+
 // ---- drawing: SVG built here, kept by node id so a redraw moves and recolours instead of flashing ----
 // a final step's review names (config.flow.finalReviews, carried on the node), or null when the payload has none
 const reviewsOf = (n) => (n.loop?.role === 'final' && Array.isArray(n.reviews) && n.reviews.length && n.reviews.every((r) => typeof r === 'string') ? n.reviews : null);
 const fit = (s, w, px = 7) => { const n = Math.max(4, Math.floor((w - 20) / px)); s = String(s ?? ''); return s.length > n ? s.slice(0, n - 3).trimEnd() + '...' : s; };
+// Δ 2026-12-15 (T-0138): the two-line sentence. Whole words; line 2 ends in "..." when the rest is too long; "..." never on line 1.
+export const STORY_PX = 6.6; // px per char of .fstory at 11.2 px (about 6.45 px per char)
+export function wrap2(text, w1, w2, px = STORY_PX) {
+  const s = String(text ?? '').trim(); const n1 = Math.floor(w1 / px), n2 = Math.floor(w2 / px);
+  if (s.length <= n1) return [s, ''];
+  let l1 = ''; const words = s.split(/\s+/); let i = 0;
+  for (; i < words.length; i++) { const t = l1 ? l1 + ' ' + words[i] : words[i]; if (t.length > n1) break; l1 = t; }
+  if (!l1) { l1 = words[0].slice(0, n1); words[0] = words[0].slice(n1); i = 0; }
+  const rest = words.slice(i).join(' ');
+  return [l1, rest.length <= n2 ? rest : rest.slice(0, Math.max(0, n2 - 3)).trimEnd() + '...'];
+}
+// Δ 2026-12-15 (T-0139): where the hover card goes: right of the card, else left, else below; always inside the view
+export function placeHover(card, tip, view, gap = 8) {
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const x0 = view.left ?? 0, y0 = view.top ?? 0, x1 = x0 + view.width, y1 = y0 + view.height; // T-0137 r2 (N1): the view has an origin; every side clamps to it
+  let left = card.right + gap, top = card.top;
+  if (left + tip.width > x1 - gap) {
+    left = card.left - gap - tip.width;
+    if (left < x0 + gap) { left = clamp(card.right + gap, x0 + gap, x1 - tip.width - gap); top = card.bottom + gap; }
+  }
+  left = clamp(left, x0 + gap, x1 - tip.width - gap); // T-0137 r1 (M1): a card outside the view still gets its card inside it
+  top = clamp(top, y0 + gap, y1 - tip.height - gap);
+  return { left: Math.round(left), top: Math.round(top) };
+}
+export const HOVER = { openMs: 300, closeMs: 150 };
 function mk(doc, tag, attrs = {}, text) {
   const n = doc.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) if (v != null) n.setAttribute(k, String(v));
@@ -396,50 +580,281 @@ function layer(svg, doc, cls) {
   return g;
 }
 function nodeClass(n) {
+  if (n.kind === 'group') return `fnode k-group q-${n.q}`; // Δ 2026-12-15 (T-0132): a folded run
   const agent = n.kind === 'lead' || n.kind === 'helper';
   return ['fnode', `k-${n.kind}`, n.loop || n.kind === 'stage' ? 'k-loop' : '', agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : '', n.newest ? 'newest' : '',
-    n.stage?.state ? `s-${n.stage.state}` : '', n.mismatch ? 'mismatch' : ''].filter(Boolean).join(' ');
+    n.stage?.state ? `s-${n.stage.state}` : '', n.mismatch ? 'mismatch' : '', n.q ? `q-${n.q}` : ''].filter(Boolean).join(' ');
 }
-function nodeBody(doc, n) {
+// Δ 2026-12-06 (T-0105, owner: "prompts in dev desk nodes are not visibale"): an agent card whose payload says it has a
+// prompt (promptChars > 0) carries a PROMPT pill in its top right corner (a click on it opens the prompt at once) and the
+// prompt's first line on hover. An older payload (no promptChars) draws the card exactly as before.
+const PILL_W = 54, PILL_H = 16;
+function promptPill(doc, n, right = n.w - 8) {
+  const g = mk(doc, 'g', { class: 'fpmark', transform: `translate(${right - PILL_W} 6)` });
+  g.dataset.prompt = '1';
+  g.append(mk(doc, 'rect', { class: 'fpbox', width: PILL_W, height: PILL_H, rx: 8 }),
+    mk(doc, 'text', { class: 'fptext', x: PILL_W / 2, y: 11.5, 'text-anchor': 'middle' }, 'PROMPT'));
+  return g;
+}
+// Δ 2026-12-13 (T-0121): the box is drawn from the catalog outline; the rewrite step is a small disk with the word REWRITE
+const boxOf = (doc, n, look = null) => { const o = shapeOf(kindOf(n), n.w, n.h, look); return mk(doc, o.tag, { class: 'fbox', ...o.attrs }); };
+// Δ 2026-12-15 (T-0133): the extra strokes of a shape (final inner border, test-case fold), drawn right after the box
+const markEls = (doc, n) => marks(kindOf(n), n.w, n.h).map((m) => mk(doc, m.tag, { class: 'fmark', ...m.attrs }));
+// Δ 2026-12-15 (T-0133): text, badge and PROMPT pill stay inside the shape's text box: left edge L, right limit R. Where the box is
+// the old one (no kind, input, final) L is 14 and R is n.w - 8, so nothing moves; W is the width fit() reads (= n.w - 4 there).
+function room(n, left = 14) {
+  const tb = textBox(kindOf(n), n.w, n.h); const L = Math.max(left, tb.x), R = Math.min(n.w - 8, tb.x + tb.w);
+  return { L, R, W: R - L + 18 };
+}
+// Δ 2026-12-15 (T-0137): the role icon, 16 px, drawn from the ICONS catalog (look r14 only)
+function iconEl(doc, n, x, y) {
+  const ic = iconOf(n); if (!ic) return null;
+  const g = mk(doc, 'g', { class: 'ficon', transform: `translate(${r1(x)} ${r1(y)}) scale(${r1(16 / ICON_VIEW * 1000) / 1000})` });
+  g.append(...ic.nodes.map((c) => mk(doc, c.tag, c.attrs)));
+  return g;
+}
+// Δ 2026-12-15 (T-0138): the sentence in two lines at x = L + 22, baselines 24 and 40 (K4); line 1 stops short of the PROMPT pill
+function storyEls(doc, s, x, R, roomPill) {
+  const w2 = R - x; const [a, b] = wrap2(s, w2 - roomPill, w2);
+  return [mk(doc, 'text', { class: 'fstory', x, y: 24 }, a), ...(b ? [mk(doc, 'text', { class: 'fstory', x, y: 40 }, b)] : [])];
+}
+function diskBody(doc, n, hover, ctx = {}) {
+  const kids = [boxOf(doc, n, ctx.look), mk(doc, 'text', { class: 'ft3 fdisk', x: n.w / 2, y: n.h / 2 + 3.5, 'text-anchor': 'middle' }, 'REWRITE')];
+  if (ctx.look) { const ic = iconEl(doc, n, n.w / 2 - 8, Math.max(2, n.h / 2 - 19)); if (ic) kids.push(ic); }
+  if (n.blocked) { const cx = n.w / 2; kids.push(mk(doc, 'path', { class: 'fwarn', d: `M${cx - 8} ${n.h - 8} l8 -14 l8 14 z` }), mk(doc, 'path', { class: 'fwarnmark', d: `M${cx} ${n.h - 17.5} v5 M${cx} ${n.h - 10.5} v0.5` })); }
+  else if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w / 2, cy: n.h - 8, r: 4 }));
+  if (hover) kids.push(mk(doc, 'title', {}, hover));
+  return kids;
+}
+// Δ 2026-12-15 (T-0132, from T-0113): a folded run: two card edges behind it, the count, what is inside, a down mark
+function groupBody(doc, n) {
+  return [mk(doc, 'rect', { class: 'fstack', x: 8, y: 8, width: n.w, height: n.h, rx: 10 }), mk(doc, 'rect', { class: 'fstack', x: 4, y: 4, width: n.w, height: n.h, rx: 10 }),
+    mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 10 }),
+    mk(doc, 'text', { class: 'ft1 fgcount', x: 14, y: 32 }, n.label), mk(doc, 'text', { class: 'ft2 fgsum', x: 14, y: 54 }, fit(n.group?.summary, n.w - 4, 8.2)),
+    mk(doc, 'path', { class: 'fgchev', d: `M${n.w - 30} ${r1(n.h / 2 - 3)} l6 6 l6 -6` })];
+}
+const groupAria = (n) => `Group: ${n.label}, folded. ${n.group?.summary ? n.group.summary + '. ' : ''}Show them.`;
+// an open group: a dashed frame round its cards and a tab with the count (layout.groups, from frameGroups)
+function drawGroups(svg, doc, groups = []) {
+  const box = layer(svg, doc, 'fgroups');
+  const keep = new Map(Array.from(box.children, (g) => [g.dataset.group, g]));
+  const next = groups.map((o) => {
+    let g = keep.get(o.id); keep.delete(o.id);
+    if (!g) { g = mk(doc, 'g', { tabindex: 0, role: 'button', 'aria-expanded': 'true' }); g.dataset.group = o.id; }
+    g.setAttribute('class', `fgroup q-${o.kind}`); g.setAttribute('aria-label', `Group: ${o.label}, shown. Fold them.`);
+    const t = o.tab; const sig = JSON.stringify([o.kind, o.label, o.x, o.y, o.w, o.h, t.x, t.y, t.w, t.h]);
+    if (g.dataset.sig !== sig) {
+      g.dataset.sig = sig;
+      g.replaceChildren(mk(doc, 'rect', { class: 'fgframe', x: o.x, y: o.y, width: o.w, height: o.h, rx: 14 }), mk(doc, 'rect', { class: 'fgtab', x: t.x, y: t.y, width: t.w, height: t.h, rx: 11 }),
+        mk(doc, 'text', { class: 'fgtabtext', x: r1(t.x + 10), y: r1(t.y + 15) }, o.label), mk(doc, 'path', { class: 'fgchev', d: `M${r1(t.x + t.w - 22)} ${r1(t.y + 14)} l5 -5 l5 5` }));
+    }
+    return g;
+  });
+  for (const g of keep.values()) g.remove();
+  for (const g of next) if (g.parentNode !== box) box.append(g);
+}
+function nodeBody(doc, n, ctx = {}) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
-  const kids = [mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 10 })];
+  if (kindOf(n) === 'rewrite') {
+    const doing = n.doing || (n.state === 'active' ? 'working' : 'ended');
+    return diskBody(doc, n, `${String(n.label ?? '').replace(/^[^:]*:\s*/, '')} | ${doing} | ${modelLabel(n.model)}${n.promptChars > 0 ? ` | Prompt: ${n.ask ?? ''}` : ''}${CF.mismatchLabel(n)}`, ctx);
+  }
+  const kids = [boxOf(doc, n, ctx.look), ...markEls(doc, n)];
+  const { L, R, W } = room(n);
   // the bottom row: the step in words, or BLOCKED with a drawn warning sign (the non-colour cue besides the red dashed border)
+  const tbx = textBox(kindOf(n), n.w, n.h);
   const bottom = (word, x) => (n.blocked
     ? [mk(doc, 'path', { class: 'fwarn', d: `M${x} ${n.h - 8} l8 -14 l8 14 z` }), mk(doc, 'path', { class: 'fwarnmark', d: `M${x + 8} ${n.h - 17.5} v5 M${x + 8} ${n.h - 10.5} v0.5` }),
       mk(doc, 'text', { class: 'fblocked', x: x + 22, y: n.h - 10 }, 'BLOCKED')]
     : word ? [mk(doc, 'text', { class: 'ft3', x, y: n.h - 10 }, word)] : []);
   if (agent) {
-    kids.push(mk(doc, 'rect', { class: 'fstrip', width: 5, height: n.h, rx: 2 }));
+    if (!kindOf(n)) kids.push(mk(doc, 'rect', { class: 'fstrip', width: 5, height: n.h, rx: 2 }));
     const label = modelLabel(n.model); const bw = Math.max(52, label.length * 8 + 16);
+    const bx = R - bw; // the badge's left edge
     const title = n.loop ? String(n.label ?? '').replace(/^[^:]*:\s*/, '') : n.label; // the role and round are on the bottom row
     const doing = n.doing || (n.state === 'active' ? 'working' : 'ended');
     const reviews = reviewsOf(n);
-    if (reviews) { // Δ 2026-12-05 (T-0097 F8): the final card lists the reviews it runs (names from the payload); title and doing on hover
-      reviews.slice(0, 3).forEach((r, i) => kids.push(mk(doc, 'text', { class: 'ft3 freview', x: 14, y: 16 + i * 14 }, fit(r, n.w - 4))));
-      kids.push(mk(doc, 'title', {}, `${title} | ${doing}`));
+    const hasPrompt = n.promptChars > 0;
+    const roomPill = hasPrompt ? PILL_W + 8 : 0; // the title and top lines stop short of the pill
+    const promptLine = hasPrompt ? ` | Prompt: ${n.ask ?? ''}` : '';
+    const story = ctx.look && iconOf(n) ? CF.storyOf(n, ctx.graph) : null; // Δ 2026-12-15 (T-0138): one sentence in two lines replaces the title rows
+    if (story) {
+      kids.push(iconEl(doc, n, L, 9), ...storyEls(doc, story, r1(L) + 22, R, roomPill));
+      if (reviews || hasPrompt) kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
+    } else if (reviews) { // Δ 2026-12-05 (T-0097 F8): the final card lists the reviews it runs (names from the payload); title and doing on hover
+      reviews.slice(0, 3).forEach((r, i) => kids.push(mk(doc, 'text', { class: 'ft3 freview', x: L, y: 16 + i * 14 }, fit(r, W - (i === 0 ? roomPill : 0)))));
+      kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
     } else {
-      kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 24 }, fit(title, n.w - 4, 9)));
-      kids.push(mk(doc, 'text', { class: 'ft2', x: 14, y: 44 }, fit(doing, n.w - 4, 8.2)));
+      kids.push(mk(doc, 'text', { class: 'ft1', x: L, y: Math.max(24, r1(tbx.y + 14.4)) }, fit(title, W - roomPill, 9))); // Δ 2026-12-15 (T-0133 R14-T4): a text box that starts lower pushes the title down
+      kids.push(mk(doc, 'text', { class: 'ft2', x: L, y: Math.max(44, r1(tbx.y + 14.4) + 16) }, fit(doing, W, 8.2)));
+      if (hasPrompt) kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
     }
-    kids.push(mk(doc, 'rect', { class: 'badge', x: n.w - bw - 8, y: n.h - 25, width: bw, height: 20, rx: 10 }));
-    kids.push(mk(doc, 'text', { class: 'badgetext', x: n.w - 8 - bw / 2, y: n.h - 11, 'text-anchor': 'middle' }, label));
-    if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: n.w - bw - 19, cy: n.h - 15, r: 5 }));
+    if (hasPrompt) kids.push(promptPill(doc, n, R));
+    kids.push(mk(doc, 'rect', { class: 'badge', x: bx, y: n.h - 25, width: bw, height: 20, rx: 10 }));
+    kids.push(mk(doc, 'text', { class: 'badgetext', x: R - bw / 2, y: n.h - 11, 'text-anchor': 'middle' }, label));
+    if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: bx - 11, cy: n.h - 15, r: 5 }));
     const role = n.loop ? `${n.loop.role}${n.loop.round != null ? ' r' + n.loop.round : ''}${n.loop.module ? ' ' + n.loop.module : ''}`.toUpperCase() : null;
     if (n.mismatch && !n.blocked) { // Δ 2026-12-12 (T-0119): wrong model for the flow: word on the bottom row
       const liveGap = n.state === 'active' ? 30 : 6; // the live dot sits left of the badge
-      const room = Math.floor((n.w - bw - 8 - liveGap - 14) / 7); // chars that fit before the badge (7 px each)
-      kids.push(...bottom(CF.bottomWord(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), n, room), 14));
+      const roomW = Math.floor((bx - liveGap - L) / 7); // chars that fit before the badge (7 px each)
+      kids.push(...bottom(CF.bottomWord(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), n, roomW), L));
       kids.push(mk(doc, 'title', {}, `${n.label ?? ''}${CF.mismatchLabel(n)}`.replace(/^, /, '')));
-    } else kids.push(...bottom(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), 14));
+    } else kids.push(...bottom(role ?? (n.kind === 'lead' ? 'LEAD' : 'HELPER'), L));
   } else {
-    kids.push(mk(doc, 'text', { class: 'ft3', x: 14, y: 21 }, CF.kindWord(n, KIND_LABEL[n.kind] ?? ''))); // Δ 2026-12-12 (T-0119): flow word on the ticket
-    kids.push(mk(doc, 'text', { class: 'ft1', x: 14, y: 46 }, fit(n.label, n.w, 9)));
-    kids.push(...bottom('', 14));
+    const ic = ctx.look ? iconEl(doc, n, L, 9) : null; // Δ 2026-12-15 (T-0137): the ask card carries its icon; the word moves right of it
+    if (ic) kids.push(ic);
+    kids.push(mk(doc, 'text', { class: 'ft3', x: ic ? r1(L) + 22 : L, y: 21 }, CF.kindWord(n, KIND_LABEL[n.kind] ?? ''))); // Δ 2026-12-12 (T-0119): flow word on the ticket
+    kids.push(mk(doc, 'text', { class: 'ft1', x: L, y: 46 }, fit(n.label, W + 4, 9)));
+    kids.push(...bottom('', L));
   }
   return kids;
 }
+// Δ 2026-12-15 (T-0132, owner: "collapsible nodes which are already done or are yet to be done but not active"): drawFlow folds
+// runs of quiet cards into group cards by itself (activity.js is unchanged: it still calls layoutFlow, then drawFlow).
+// Per svg: the cards the person opened, the last call (to redraw on a click), the groups of the last draw, the click sequence.
+const GROUPED = new WeakMap();
+const DRAG_PX = 4; // a pointer move over this ends in a click that is not a toggle
+const groupIdOf = (t) => t?.closest?.('[data-group]')?.dataset.group ?? null;
 // matches: node ids a search found (null when no search): they get .match, the rest .dim.
-export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus = null, matches = null } = {}) {
+// opts.groups: true or false wins; default = the svg has class fgraph (the Activity graph), so a bare svg draws every card.
+export function drawFlow(svg, layout, opts = {}) {
+  const doc = opts.document ?? svg.ownerDocument;
+  const on = opts.groups ?? Boolean(svg.classList?.contains('fgraph'));
+  if (!on || !layout.source) return paintFlow(svg, layout, opts);
+  let st = GROUPED.get(svg);
+  if (!st) { st = { shown: new Set(), groups: [], last: null, dragged: false, down: null, clickToggled: false }; GROUPED.set(svg, st); wireGroups(svg, doc, st); }
+  const reveal = new Set([...(opts.matches ?? []), ...(opts.focus ? [opts.focus] : [])]);
+  const { graph, groups } = groupRuns(layout.source.graph, { shown: st.shown, reveal, off: svg.closest?.('.pastlive') != null });
+  Object.assign(layout, frameGroups(layoutFlow(graph, layout.source.dim), groups));
+  st.groups = groups; st.last = { layout, opts };
+  return paintFlow(svg, layout, opts);
+}
+function wireGroups(svg, doc, st) {
+  const redraw = () => { if (st.last) drawFlow(svg, st.last.layout, st.last.opts); };
+  const toggle = (id, focus) => {
+    const g = st.groups.find((x) => x.id === id); if (!g) return;
+    for (const m of g.ids) { if (g.open) st.shown.delete(m); else st.shown.add(m); }
+    redraw();
+    if (focus) { const el = Array.from(svg.querySelectorAll('[data-group]')).find((x) => x.dataset.group === id && (x.classList.contains('fgroup') === !g.open)); el?.focus?.(); }
+  };
+  svg.addEventListener('pointerdown', (ev) => { st.down = { x: ev.clientX, y: ev.clientY }; st.dragged = false; }, true);
+  svg.addEventListener('pointermove', (ev) => { if (st.down && Math.hypot((ev.clientX ?? 0) - st.down.x, (ev.clientY ?? 0) - st.down.y) > DRAG_PX) st.dragged = true; }, true);
+  // a toggle swaps the element under the pointer, so the later clicks and the dblclick of the same click sequence land on a member
+  // or on empty graph: they are swallowed until the next first click (detail 1). The browser's own double-click time decides.
+  svg.addEventListener('click', (ev) => {
+    if (st.dragged) { st.dragged = false; return; }
+    const first = (ev.detail ?? 1) <= 1;
+    if (first) st.clickToggled = false; else if (st.clickToggled) { ev.stopPropagation(); return; }
+    const gid = groupIdOf(ev.target); if (!gid) return;
+    ev.stopPropagation();
+    if (first) { toggle(gid, false); st.clickToggled = true; }
+  }, true);
+  svg.addEventListener('dblclick', (ev) => { if (st.clickToggled || groupIdOf(ev.target)) ev.stopPropagation(); }, true);
+  svg.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const gid = groupIdOf(ev.target); if (!gid) return;
+    ev.preventDefault(); ev.stopPropagation(); toggle(gid, true);
+  }, true);
+  // "Show past as active" (activity.js) sets .pastlive in the input's own listener; this runs after it, in the bubble phase
+  doc.addEventListener('change', (ev) => { if (svg.isConnected !== false && ev.target?.dataset?.pastActive !== undefined) redraw(); });
+}
+// ---- the hover card (T-0139, both looks): a few plain rows about the card under the pointer or the keyboard focus ----
+// Δ 2026-12-15 (T-0139, owner: "when we hover on the node, it should highlight more details in simple language"): one div per svg,
+// made on the first open and appended to the svg's parent (never when the svg has none); rows come from chainflow's hoverRows.
+// Position comes from the card's box, set once per open (never from the mouse), so the card does not jitter.
+const HOVERS = new WeakMap();
+let hoverSeq = 0;
+const CLICK_FOCUS_MS = 600; // K1: a focusin this soon after a pointerdown is a click, not the keyboard
+const hoverCardOf = (t) => t?.closest?.('[data-node]') ?? null;
+// the rect that clips the hover card: the graph stage (.fstage, overflow hidden) cut by its card (.dcard, contain: paint); null when neither exists
+function stageBox(parent) {
+  const rs = [parent?.closest?.('.fstage'), parent?.closest?.('.dcard')].map((e) => e?.getBoundingClientRect?.() ?? null).filter(Boolean);
+  return rs.length ? { left: Math.max(...rs.map((r) => r.left)), top: Math.max(...rs.map((r) => r.top)), right: Math.min(...rs.map((r) => r.right)), bottom: Math.min(...rs.map((r) => r.bottom)) } : null;
+}
+function wireHover(svg, doc) {
+  const st = { doc, el: null, id: null, card: null, pend: null, openT: null, closeT: null, down: -Infinity, layout: null, onKey: null };
+  HOVERS.set(svg, st);
+  const stopOpen = () => { if (st.openT) clearTimeout(st.openT); st.openT = null; st.pend = null; };
+  const stopClose = () => { if (st.closeT) clearTimeout(st.closeT); st.closeT = null; };
+  const strip = (card) => { for (const t of card?.querySelectorAll?.('title') ?? []) if (t.dataset.keep === undefined) { t.dataset.keep = t.textContent; t.textContent = ''; } }; // the native tooltip would double the card
+  const restore = (card) => { for (const t of card?.querySelectorAll?.('title') ?? []) if (t.dataset.keep !== undefined) { t.textContent = t.dataset.keep; delete t.dataset.keep; } };
+  const fill = (node, graph) => {
+    const rows = CF.hoverRows(node, graph, { now: Date.now(), modelLabel });
+    st.el?.replaceChildren(...rows.map((r) => {
+      const row = doc.createElement('div'); row.setAttribute('class', 'fhrow');
+      const k = doc.createElement('span'); k.setAttribute('class', 'fhk'); k.textContent = r.k;
+      const v = doc.createElement('span'); v.setAttribute('class', 'fhv'); v.textContent = r.v;
+      row.append(k, v); return row;
+    }));
+    return rows.length;
+  };
+  const place = () => {
+    if (!st.el || !st.card) return;
+    st.el.style.setProperty('left', '0px'); st.el.style.setProperty('top', '0px'); // measure unconstrained: a fixed box near the right edge wraps to a sliver (T-0137 r1 M1)
+    // a fixed box inside a contain:layout paint card is placed from that card's corner and clipped by it (T-0137 r1 M1): shift by its origin, clamp to the card
+    const o = st.el.getBoundingClientRect(); const box = stageBox(st.el.parentNode); const view = doc.defaultView ?? {};
+    const vl = Math.max(0, box?.left ?? 0), vt = Math.max(0, box?.top ?? 0); // the stage is the card (contain: paint clips it): clamp to its rect on all four sides
+    const vr = Math.min(view.innerWidth || 1920, box?.right ?? Infinity), vb = Math.min(view.innerHeight || 1080, box?.bottom ?? Infinity);
+    const at = placeHover(st.card.getBoundingClientRect(), o, { left: vl, top: vt, width: vr - vl, height: vb - vt });
+    st.el.style.setProperty('left', `${at.left - Math.round(o.left)}px`); st.el.style.setProperty('top', `${at.top - Math.round(o.top)}px`);
+  };
+  const close = () => {
+    stopOpen(); stopClose();
+    if (st.el) st.el.hidden = true;
+    if (st.card) { restore(st.card); st.card.removeAttribute?.('aria-describedby'); }
+    if (st.onKey) { doc.removeEventListener('keydown', st.onKey, true); st.onKey = null; }
+    st.id = null; st.card = null;
+  };
+  const open = (card) => {
+    stopOpen(); stopClose();
+    const parent = svg.parentNode; const node = st.layout?.nodes.find((n) => n.id === card.dataset.node);
+    if (!parent || !node) return;
+    if (!st.el) { st.el = doc.createElement('div'); st.el.setAttribute('class', 'fhover'); st.el.setAttribute('role', 'tooltip'); st.el.id = `fhover-${++hoverSeq}`; st.el.hidden = true; parent.append(st.el); wireTip(); }
+    if (st.card && st.card !== card) { restore(st.card); st.card.removeAttribute?.('aria-describedby'); }
+    if (!fill(node, st.layout.source?.graph ?? null)) { close(); return; }
+    st.id = node.id; st.card = card; st.el.hidden = false;
+    card.setAttribute('aria-describedby', st.el.id); strip(card); place();
+    if (!st.onKey) { st.onKey = (ev) => { if (ev.key === 'Escape' && st.id) { close(); ev.stopPropagation(); } }; doc.addEventListener('keydown', st.onKey, true); }
+  };
+  const later = (ms, fn) => (ms > 0 ? setTimeout(fn, ms) : (fn(), null));
+  const startClose = () => { stopOpen(); if (st.id && !st.closeT) { st.closeT = later(HOVER.closeMs, () => { st.closeT = null; close(); }); } };
+  const inside = (rel) => Boolean(rel && ((st.card && st.card.contains(rel)) || (st.el && st.el.contains(rel))));
+  function wireTip() {
+    st.el.addEventListener('pointerover', stopClose);
+    st.el.addEventListener('pointerout', (ev) => { if (!inside(ev.relatedTarget)) startClose(); });
+  }
+  svg.addEventListener('pointerover', (ev) => {
+    const card = hoverCardOf(ev.target); if (!card) return;
+    if (st.card === card && st.id) { stopClose(); return; }
+    if (st.pend === card) return;
+    stopClose(); stopOpen(); st.pend = card;
+    st.openT = later(HOVER.openMs, () => { st.openT = null; st.pend = null; open(card); });
+  });
+  svg.addEventListener('pointerout', (ev) => {
+    const card = hoverCardOf(ev.target); const rel = ev.relatedTarget;
+    if (rel && ((card && card.contains(rel)) || inside(rel))) return;
+    if (st.pend && st.pend === card) { stopOpen(); if (!st.id) return; }
+    if (st.card && card !== st.card) return; // leaving some other card says nothing about the open one
+    startClose();
+  });
+  svg.addEventListener('pointerdown', () => { st.down = Date.now(); close(); }, true);
+  svg.addEventListener('wheel', () => close());
+  svg.addEventListener('focusin', (ev) => { const card = hoverCardOf(ev.target); if (card && Date.now() - st.down >= CLICK_FOCUS_MS) open(card); });
+  svg.addEventListener('focusout', (ev) => { if (st.card && !(ev.relatedTarget && st.card.contains(ev.relatedTarget))) close(); });
+  // after a repaint (also the 30 s refresh): the same card still drawn stays open and is refilled in place; a card that is gone closes
+  st.repaint = (layout) => {
+    st.layout = layout; if (!st.id) return;
+    const card = Array.from(svg.querySelectorAll('[data-node]')).find((x) => x.dataset.node === st.id);
+    if (!card) { close(); return; }
+    const moved = card !== st.card; if (moved) { st.card = card; }
+    if (!fill(layout.nodes.find((n) => n.id === st.id), layout.source?.graph ?? null)) { close(); return; }
+    st.card.setAttribute('aria-describedby', st.el.id); strip(st.card); if (moved) place();
+  };
+  return st;
+}
+function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = null, matches = null } = {}) {
+  const graph = layout.source?.graph ?? null; const look = CF.lookOf(graph); const ctx = { look, graph }; // Δ 2026-12-15 (T-0137): config flow.look r14
+  if (look) svg.classList?.add('look-r14'); else svg.classList?.remove('look-r14');
   if (!svg.querySelector?.('defs')) {
     const defs = mk(doc, 'defs');
     const m = mk(doc, 'marker', { id: 'flow-arrow', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
@@ -454,11 +869,12 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
   bands.replaceChildren(...layout.bands.flatMap((b) => [mk(doc, 'rect', { class: 'fband', x: 4, y: b.y, width: layout.width - 8, height: b.h, rx: 12 }),
     mk(doc, 'text', { class: 'fbandlabel', x: 12, y: b.y + b.h - 6 }, '')]));
   heads.replaceChildren(...layout.columns.map((c) => mk(doc, 'text', { class: 'fcolhead', x: c.x + 2, y: 20 }, c.label)));
+  const quiet = new Set(layout.nodes.filter((n) => n.q).map((n) => n.id)); // Δ 2026-12-15 (T-0132): an edge between two quiet cards fades too
   edges.replaceChildren(...layout.edges.flatMap((e) => {
     // Δ 2026-12-06 (T-0097 rework r1, final review 3): a rework edge (into or out of an Opus rework) is known by edge.loop
     // alone, never by its label; it is drawn Opus green (.rework), not as a Fable orange back arrow
     const rework = e.loop === 'rework';
-    const kind = (e.loop === 'back' || e.loop === 'ready' || e.loop === 'clear' || rework ? ' ' + e.loop : '') + (e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '');
+    const kind = (e.loop === 'back' || e.loop === 'ready' || e.loop === 'clear' || rework ? ' ' + e.loop : '') + (e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '') + (quiet.has(e.from) && quiet.has(e.to) ? ' qfade' : '');
     const marker = rework ? 'url(#flow-rework)' : e.loop === 'back' ? 'url(#flow-back)' : 'url(#flow-arrow)';
     const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : '') + kind, d: e.d, 'marker-end': marker }); p.dataset.edge = `${e.from}>${e.to}`;
     if (e.note) p.append(mk(doc, 'title', {}, e.note));
@@ -468,18 +884,22 @@ export function drawFlow(svg, layout, { document: doc = svg.ownerDocument, focus
   const next = layout.nodes.map((n) => {
     let g = keep.get(n.id); keep.delete(n.id);
     if (!g) { g = mk(doc, 'g'); g.dataset.node = n.id; g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); }
-    g.setAttribute('class', nodeClass(n) + (focus === n.id ? ' focus' : '') + (matches ? (matches.has(n.id) ? ' match' : ' dim') : ''));
-    g.setAttribute('aria-label', `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${n.flow} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch
+    const sk = kindOf(n); if (sk) g.dataset.shape = sk; else delete g.dataset.shape;
+    g.setAttribute('class', nodeClass(n) + (sk ? ` sh-${sk}` : '') + (focus === n.id ? ' focus' : '') + (matches ? (matches.has(n.id) ? ' match' : ' dim') : ''));
+    g.setAttribute('aria-label', n.kind === 'group' ? groupAria(n) : `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${n.flow} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch
+    if (n.kind === 'group') { g.setAttribute('aria-expanded', 'false'); g.dataset.group = n.id; } else { g.removeAttribute('aria-expanded'); delete g.dataset.group; } // Δ 2026-12-15 (T-0132)
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
     // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
     const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round, n.stage?.state, n.stage?.by,
-      n.loop?.module, n.reviews, n.stage?.note, ...CF.sigOf(n)]); // Δ 2026-12-12 (T-0119): redraw on flow change
-    if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...(n.kind === 'stage' ? stageBody(doc, n) : nodeBody(doc, n)), ...stageMarks(doc, n)); }
+      kindOf(n), n.loop?.module, n.reviews, n.stage?.note, n.ask, n.promptChars, n.q, n.group?.count, n.group?.summary, ...CF.sigOf(n), look, look ? CF.storyOf(n, graph) : null]); // Δ 2026-12-12 (T-0119): redraw on flow change
+    if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...(n.kind === 'group' ? groupBody(doc, n) : n.kind === 'stage' ? stageBody(doc, n, ctx) : nodeBody(doc, n, ctx)), ...stageMarks(doc, n)); }
     return g;
   });
   for (const g of keep.values()) g.remove();
   for (const g of next) if (g.parentNode !== nodes) nodes.append(g);
+  drawGroups(svg, doc, layout.groups);
+  (HOVERS.get(svg) ?? wireHover(svg, doc)).repaint(layout); // Δ 2026-12-15 (T-0139)
   svg.setAttribute('aria-label', `Flow graph, ${layout.nodes.length} steps in ${layout.bands.length} chains`);
   return layout;
 }
@@ -491,10 +911,14 @@ export function setCamera(svg, v) {
 // Δ 2026-12-05 (T-0094, owner: "show exactly each and every node of the process ... Nothing should be skipped"): a step
 // no agent ran is drawn as a placeholder card, pending or skipped, in words (colour is never the only cue). Positions are
 // shares of the card (n.w, n.h). A payload with no stage fields (an older server) draws exactly as before.
-const STAGE_MODEL = { plan: 'FABLE', check: 'FABLE', context: 'OPUS', build: 'OPUS', test: 'OPUS', run: 'SONNET', review: 'OPUS', final: 'OPUS', rework: 'OPUS' };
+const STAGE_MODEL = { rewrite: 'OPUS', plan: 'FABLE', check: 'FABLE', context: 'OPUS', build: 'OPUS', test: 'OPUS', run: 'SONNET', review: 'OPUS', final: 'OPUS', rework: 'OPUS' };
 // Δ 2026-12-05 (T-0097): the Done card ("finally when it is done, it shows up there"); its state in words
 const DONE_WORDS = { done: ['final review clear', 'DONE'], skipped: ['closed without a final review', null], pending: ['waits for the final review', 'PENDING'] };
-function stageBody(doc, n) {
+function stageBody(doc, n, ctx = {}) {
+  if (kindOf(n) === 'rewrite') {
+    const by = String(n.stage?.by ?? 'lead');
+    return diskBody(doc, n, n.stage?.state === 'skipped' ? `rewrite skipped by ${by}` : 'rewrite pending', ctx);
+  }
   const role = String(n.loop?.role ?? '');
   const round = n.loop?.round > 1 ? ` R${n.loop.round}` : '';
   const mod = n.loop?.module ? ` ${n.loop.module}` : '';
@@ -502,10 +926,14 @@ function stageBody(doc, n) {
   const by = String(n.stage?.by ?? 'lead').toUpperCase();
   const top = role === 'done' ? 'DONE' : `${role.toUpperCase()}${round}${mod}${CF.stageModelWord(n, STAGE_MODEL[role]) ? ` (${CF.stageModelWord(n, STAGE_MODEL[role])})` : ''}`; // Δ 2026-12-12 (T-0119): expected model per flow
   const [mid, low] = role === 'done' ? DONE_WORDS[state] ?? DONE_WORDS.pending : [skipped ? 'no agent ran' : 'not started', 'PENDING'];
-  const kids = [mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 10 }),
-    mk(doc, 'text', { class: 'ft3', x: r1(n.w * 0.055), y: r1(n.h * 0.29) }, top),
-    mk(doc, 'text', { class: 'ft1', x: r1(n.w * 0.055), y: r1(n.h * 0.59) }, mid),
-    mk(doc, 'text', { class: 'ft3 fsword', x: r1(n.w * 0.055), y: r1(n.h * 0.86) }, skipped ? `SKIPPED BY ${by}` : low)];
+  const sx = r1(Math.max(n.w * 0.055, textBox(kindOf(n), n.w, n.h).x)); // Δ 2026-12-15 (T-0133): inside the shape's text box
+  const story = ctx.look && iconOf(n) ? CF.storyOf(n, ctx.graph) : null;
+  const lowEl = mk(doc, 'text', { class: 'ft3 fsword', x: sx, y: r1(n.h * 0.86) }, skipped ? `SKIPPED BY ${by}` : low);
+  const kids = story
+    ? [boxOf(doc, n, ctx.look), ...markEls(doc, n), iconEl(doc, n, sx, 9), ...storyEls(doc, story, sx + 22, room(n).R, 0), lowEl]
+    : [boxOf(doc, n, ctx.look), ...markEls(doc, n),
+      mk(doc, 'text', { class: 'ft3', x: sx, y: r1(n.h * 0.29) }, top),
+      mk(doc, 'text', { class: 'ft1', x: sx, y: r1(n.h * 0.59) }, mid), lowEl];
   const reviews = reviewsOf(n);
   const hover = [n.stage?.note, reviews && `will run: ${reviews.join(', ')}`].filter(Boolean).join(' | ');
   if (hover) kids.push(mk(doc, 'title', {}, hover));
