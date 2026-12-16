@@ -22,8 +22,7 @@ body > header label{order:7;flex:none;white-space:nowrap;display:inline-flex;ali
 body > header #newBtn{order:8}
 body > header #themeSw{order:9}
 body > header #outBtn{order:10}
-/* Δ 2026-12-16 (ship, SHIP-T06): r14 groups: #tabs (CI row) beside the views row, .hright (T-0135) on the right */
-body > header #tabs{order:1}
+/* Δ 2026-12-16 (ship, SHIP-T06): .hright (T-0135) on the right */
 body > header .hright{order:7;display:inline-flex;align-items:center;gap:var(--sp-2);flex:none}
 body > header button,body > header select{height:var(--ctl);padding:0 var(--sp-3)}
 #count,.count{font-family:var(--font-sans);font-size:var(--fs-sm);line-height:18px;color:var(--text-muted);font-variant-numeric:tabular-nums;white-space:nowrap}

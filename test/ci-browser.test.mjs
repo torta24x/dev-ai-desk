@@ -132,10 +132,11 @@ test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file
 
     await page.goto(s.base + '/', { waitUntil: 'load' });
     await page.waitForSelector('#board .card, #board', { state: 'attached' });
-    const ciTab = page.locator('#tabs [data-tab="ci"]');
+    const ciTab = page.locator('#ciTab') /* Δ 2026-12-16 (ship): one tab bar */;
     await t.test('the CI tab shows beside Board and Activity once /api/ci/runs answers 200', async () => {
       await ciTab.waitFor({ state: 'visible', timeout: 15_000 });
-      assert.deepEqual(await page.$$eval('#tabs [role="tab"]', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent.trim())), ['Board', 'Activity', 'CI']);
+      // Δ 2026-12-16 (ship, one tab bar): CI sits in the views row right after System
+      assert.deepEqual(await page.$$eval('nav.tabs[aria-label="Views"] button', (b) => b.filter((x) => !x.hidden).map((x) => x.id).slice(0, 4)), ['deskTab', 'flowTab', 'sysTab', 'ciTab']);
       await shot(page, 'ci-01-tabs.png');
     });
 

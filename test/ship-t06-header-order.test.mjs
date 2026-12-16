@@ -15,7 +15,7 @@ const orderOf = (sel) => {
   return m.length ? Number(m.at(-1)[1]) : 0;
 };
 
-test('SHIP-T06 §1 .hright sits after the spacer; #tabs sits with the views row', () => {
+test('SHIP-T06 §1 .hright sits after the spacer', () => {
   assert.ok(orderOf('.hright') > orderOf('.spacer'), `.hright order ${orderOf('.hright')} > spacer ${orderOf('.spacer')}`);
-  assert.equal(orderOf('#tabs'), orderOf('nav.tabs'));
+  // Δ 2026-12-16: the #tabs CI row is gone (one tab bar, SHIP-T09)
 });

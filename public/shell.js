@@ -80,7 +80,7 @@ export function mountShell({ document, storage, root = document.documentElement,
   // 2. tabs: roving tabindex and arrow keys
   const tabButtons = () => {
     const out = [];
-    for (const bar of document.querySelectorAll('.tabs')) for (const b of bar.children) if (String(b.tagName).toUpperCase() === 'BUTTON') out.push(b);
+    for (const bar of document.querySelectorAll('.tabs')) for (const b of bar.children) if (String(b.tagName).toUpperCase() === 'BUTTON' && !b.hidden) out.push(b); // Δ 2026-12-16 (ship, SHIP-T09): skip the hidden CI tab
     return out;
   };
   const rove = () => {
