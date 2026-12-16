@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dev Desk</title>
+<script id="themeBoot">try{document.documentElement.dataset.theme=localStorage.getItem('desk-theme')==='light'?'light':'dark'}catch{document.documentElement.dataset.theme='dark'}</script><!-- Δ 2026-12-16 (ship): theme boot before every link, the T-0136 icons too (DSK-T07) -->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><!-- Δ 2026-12-15 (T-0136): tab icon -->
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -46,7 +47,6 @@ table.act{border-collapse:collapse;width:100%;font-size:calc(12.5px + var(--fs-b
 header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate): the T-0122 tab row wraps on a phone (DCI-T19 390 px, no sideways scroll) */
 @media (max-width:640px){form.new{grid-template-columns:1fr} dl{grid-template-columns:1fr}}
 </style>
-<script id="themeBoot">try{document.documentElement.dataset.theme=localStorage.getItem('desk-theme')==='light'?'light':'dark'}catch{document.documentElement.dataset.theme='dark'}</script>
 <link rel="stylesheet" href="/board.css">
 <link rel="stylesheet" href="/dual.css">
 <link rel="stylesheet" href="/flow.css">
