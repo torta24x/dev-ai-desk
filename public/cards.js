@@ -13,6 +13,7 @@ export function wireCards({ document, root, board, api, storage = null, schedule
   const dualConfig = { focused: 0.9, refreshMs: 30000, ...(config.dual ?? {}) };
   let dual = null;
   const activity = createActivity({ document, api, now, schedule, refreshMs: dualConfig.refreshMs,
+    openTicket: (key) => board.openTicket?.(key), tickets: () => board.allTickets?.() ?? board.tickets(),
     openPanel: (el, opts) => dual.openPanel('activity', el, opts), isFocused: () => !hidden() && dual?.focused() === 'activity' });
   const boardCard = {
     id: 'board', title: 'Board',

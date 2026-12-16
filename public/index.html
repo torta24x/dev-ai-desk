@@ -75,7 +75,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <header>
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
-  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="actBtn" title="Open threads and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
   <button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
   <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
@@ -121,13 +121,32 @@ const when = (iso) => iso ? new Date(iso).toLocaleString() : '';
 
 // Chip filters: what each viewer turned off, remembered in this browser.
 let off = {}; let offFor = null;
+// T-0043: repos that have agents and no ticket get a Repo chip too. Names come from /api/flow `repos` (normalised on the
+// server: a worktree or session folder names its repo; null = agents with no repo), never from the transcript scan's
+// byRepo, which is keyed by session folder. A repo with tickets already has its chip under the ticket's own repo text.
+// /api/flow is the whole graph (a 304 through the conditional GET when nothing changed), so it is asked at most once
+// per 30 s (the Activity rhythm), only once a person is known (no 403 first, no kept copy dropped when the user goes
+// from '' to the signed-in name), and never awaited: the board draws first and the chips join when the answer lands.
+const AGENT_REPOS_MS = 30000;
+let agentRepos = []; let agentReposAt = -Infinity; let agentReposOut = false; let boardDrawn = false;
+function loadAgentRepos() {
+  if (!me() || agentReposOut || Date.now() - agentReposAt < AGENT_REPOS_MS) return;
+  agentReposOut = true;
+  api('GET', '/api/flow').then((f) => {
+    agentReposAt = Date.now();
+    const next = (Array.isArray(f?.repos) ? f.repos : []).filter((r) => r && r.agents > 0 && !r.tickets).map((r) => r.name ?? '');
+    if (JSON.stringify(next) === JSON.stringify(agentRepos)) return;
+    agentRepos = next; if (boardDrawn && !drag) render();
+  }).catch(() => { /* no collector, no person yet or a failed poll: keep the last list, ask again on the next poll */ })
+    .finally(() => { agentReposOut = false; });
+}
 const viewer = () => data.me || me() || '';
 function renderFilters() {
   const F = DeskFilters; const save = () => { try { F.save(localStorage, viewer(), off); } catch {} render(); };
-  $('filters').replaceChildren(...F.facets(data.tickets, off).map((sec) => el('div', { className: 'fsec' },
+  $('filters').replaceChildren(...F.facets(data.tickets, off, { repos: agentRepos }).map((sec) => el('div', { className: 'fsec', title: sec.hint, ariaLabel: sec.hint },
     el('div', { className: 'fhead' }, el('b', { textContent: sec.label }),
       el('button', { className: 'link', textContent: 'All', onclick: () => { off = F.all(off, sec.dim); save(); } }),
-      el('button', { className: 'link', textContent: 'None', onclick: () => { off = F.none(off, sec.dim, data.tickets); save(); } })),
+      el('button', { className: 'link', textContent: 'None', onclick: () => { off = F.none(off, sec.dim, data.tickets, sec.chips.map((c) => c.value)); save(); } })),
     el('div', { className: 'fchips' }, ...(sec.chips.length ? sec.chips.map((c) => {
       const b = el('button', { className: 'fchip' + (c.on ? ' on' : ''), title: (c.on ? 'Hide ' : 'Show ') + c.label, onclick: () => { off = F.toggle(off, sec.dim, c.value); save(); } },
         el('span', { textContent: sec.dim === 'status' ? (LABEL[c.value] || c.label) : c.label }), el('span', { className: 'n', textContent: String(c.count) }));
@@ -186,6 +205,7 @@ function render() {
 }
 async function load() {
   if (drag) return; // never redraw the board under a card being dragged
+  loadAgentRepos(); // asked beside the board, never awaited
   let res; try { res = await cond.fetch('/api/board', { headers: { 'x-desk-user': me() } }); } catch { return; } // Δ 2026-12-06 (T-0099): 304 when unchanged
   if (res.status === 401) { location.href = '/login'; return; } // signed out, or the session ended
   if (res.status === 403 && (!me() || me() === bootName)) { bootName = ''; await pickPerson(); try { if (me()) localStorage.setItem('desk-user', me()); } catch {} // Δ 2026-12-15 (T-0124 R1): remember the pick, no 403 on every load
@@ -195,7 +215,7 @@ async function load() {
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
-  render(); boardIn();
+  render(); boardDrawn = true; boardIn(); loadAgentRepos(); // the door knows the person only from this answer
 }
 // The side panel on the left; the board stays in view behind it.
 const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),
@@ -325,7 +345,8 @@ function newTicket() {
     const fields = {}; if (taskType.value) fields.taskType = taskType.value; if (related.value.trim()) fields.relatedTo = related.value.trim();
     if (Object.keys(fields).length) body.fields = fields;
     sending = true; go.disabled = true;
-    try { const t = await api('POST', '/api/tickets', body); await load(); openTicket(t.key); } catch (e) { err.textContent = e.message; }
+    // T-0043: filed, the form closes (it stayed open behind the panel, blocking the header), then the ticket opens
+    try { const t = await api('POST', '/api/tickets', body); $('dlg').close(); await load(); openTicket(t.key); } catch (e) { err.textContent = e.message; }
     finally { sending = false; go.disabled = false; }
   };
   form.onsubmit = (ev) => { ev.preventDefault(); return submit(); };
@@ -376,12 +397,14 @@ async function activityPage() {
   if (!activityOpen) return; // another page took the dialog while this one loaded
   const holder = el('div', { className: 'threadsholder' }); const redraw = () => holder.replaceChildren(threadsView(redraw)); redraw(); redrawThreads = redraw;
   const sessionsBox = el('div', { className: 'sessions' }, ...sessionsView(a)); redrawSessions = (fresh) => sessionsBox.replaceChildren(...sessionsView(fresh));
-  $('dlgBody').replaceChildren(el('h3', { textContent: 'Activity' }), holder, el('h3', { textContent: 'Sessions on this machine' }),
+  $('dlgBody').replaceChildren(el('h3', { textContent: 'Threads', title: THREADS_HINT }), holder, el('h3', { textContent: 'Sessions on this machine' }),
     sessionsBox,
     el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
   showDlg();
 }
-$('actBtn').onclick = activityPage;
+// T-0043: the button, its hint and the dialog title say the same thing; the hint lives in title only (Q2).
+const THREADS_HINT = 'Threads: open asks and the sessions on this machine';
+$('actBtn').onclick = activityPage; $('actBtn').title = THREADS_HINT;
 $('newBtn').onclick = newTicket;
 $('me').onchange = () => { try { localStorage.setItem('desk-user', me()); } catch {} };
 $('dlg').addEventListener('close', () => { DeskOverlay.forget($('dlgBody')); activityOpen = false; });
@@ -393,7 +416,13 @@ async function refreshActivity() {
   if (activityOpen && redrawSessions) redrawSessions(fresh);
 }
 setInterval(refreshActivity, 30000);
-$('filtBtn').onclick = () => { const hide = !$('filters').hidden; $('filters').hidden = hide; $('filtBtn').setAttribute('aria-expanded', String(!hide)); };
+// T-0043: Filters shows or hides the filters of the card in front: the ticket chips on Board, the options bar
+// (id factbar, activity.js) on Activity. dual.js marks the front card on #cards and tells on every swap.
+const filtTarget = () => ($('cards').dataset.front === 'activity' && document.getElementById('factbar')) || $('filters');
+function syncFiltBtn() { const t = filtTarget(); $('filtBtn').setAttribute('aria-controls', t.id || 'filters'); $('filtBtn').setAttribute('aria-expanded', String(!t.hidden)); }
+$('filtBtn').title = 'Filters: show or hide the filters of the card in front';
+$('filtBtn').onclick = () => { const t = filtTarget(); t.hidden = !t.hidden; syncFiltBtn(); };
+$('cards').addEventListener('dual:front', syncFiltBtn); syncFiltBtn();
 // Δ 2026-12-15 (T-0124 F1): boot on the remembered name (the public listener ignores it and answers by its cookie);
 // never ask /api/people here, the public listener answers it 404. A name the desk no longer knows is dropped in load().
 try { const u = localStorage.getItem('desk-user'); if (u) $('me').replaceChildren(el('option', { value: u, textContent: u })); } catch {}
@@ -403,7 +432,8 @@ load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 // a panel, quick look or dialog of its own is open (then the bracket keys leave the cards alone).
 globalThis.DeskBoard = { acc: { el, api, $, showDlg, leaveActivity: () => { activityOpen = false; } }, ready: boardReady, get: (path) => api('GET', path),
   card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
-    busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')] } };
+    busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')],
+    openTicket: openFromActivity, allTickets: () => data.tickets } };
 globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
 globalThis.DeskBoard.openTicket = (key) => openTicket(key); // Δ 2026-12-16 (T-0072): a ticket in the deploy panel opens here
 </script>

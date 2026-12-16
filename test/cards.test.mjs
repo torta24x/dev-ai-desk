@@ -333,3 +333,20 @@ test('DDR4-T4 default view is Active now: only running agents in the graph and t
   assert.deepEqual(done.querySelectorAll('[data-agent-row]').map((r) => r.dataset.agentRow), ['H2']);
   p.done();
 });
+
+// T-0043 BU-T10 (through the page wiring): the need you counter's rows name the board's tickets and open the ticket panel
+test('BU-T10 need you row opens the ticket panel through wireCards (board.openTicket, board.allTickets)', async () => {
+  const flow = () => ({ ...FLOW, summary: { ...FLOW.summary, needYou: 1, ids: { active: ['L1', 'H1'], blocked: ['H1'], models: {}, chains: ['ask:T-0042'], needYou: ['T-0042'] } } });
+  const root = doc.createElement('div'); doc.body.append(root); const opened = [];
+  const api = async (path) => (path === '/api/flow' || path.startsWith('/api/flow?') ? flow() : path.startsWith('/api/flow/agents') ? AGENTS : path.startsWith('/api/flow/tasks') ? TASKS : path === '/api/flow/usage' ? USAGE : null);
+  const board = { config: () => ({}), tickets: () => [], allTickets: () => [{ key: 'T-0042', name: 'Flow', status: 'waiting_owner', fields: {} }], cols: [], viewer: () => 'owner', busy: () => false,
+    parts: [], render: () => {}, openTicket: (key) => opened.push(key) };
+  const cards = wireCards({ document: doc, root, board, api, now: () => NOW, schedule: () => () => {} });
+  await cards.dual.focus('activity'); await settle();
+  const need = root.querySelectorAll('[data-counter]').find((b) => b.dataset.counter === 'needYou');
+  await doc.fire(need, 'click'); await settle();
+  const row = root.querySelectorAll('[data-counted-ticket]')[0];
+  assert.match(row.textContent, /T-0042.*Flow.*waiting on you/, 'the name comes from every ticket the board holds');
+  await doc.fire(row, 'click'); assert.deepEqual(opened, ['T-0042']);
+  cards.destroy(); root.remove();
+});

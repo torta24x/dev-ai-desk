@@ -119,3 +119,24 @@ test('T-0033 review: prompt-only tickets with no feature yet are each their own 
   assert.equal(th.open.length, 2);
   assert.match(th.open[0].feature, /not sorted yet/i);
 });
+
+// T-0043 item 3: the Repo group lists every repo that has tickets OR agents, and every group carries a short hint.
+test('T-0043: a repo with agents but no tickets still gets a Repo chip (count 0), listed once', () => {
+  const f = F.facets(tickets, {}, { repos: ['shop', 'dev-desk', '', null] });
+  assert.deepEqual(plain(f[0].chips.map((c) => [c.value, c.count, c.on])), [['AC_ERP', 1, true], ['dev-desk', 2, true], ['shop', 0, true], ['', 1, true]]);
+  assert.deepEqual(plain(F.facets(tickets, {}).map((s) => s.chips.length)), plain(F.facets(tickets, {}, {}).map((s) => s.chips.length)), 'no repos given: as before');
+  assert.equal(F.facets(tickets, {}, { repos: ['shop'] })[1].chips.some((c) => c.value === 'shop'), false, 'only the Repo group takes them');
+});
+
+test('T-0043: each filter group has its label and a hint that names it and says what turning a chip off does', () => {
+  for (const s of F.facets(tickets, {})) {
+    assert.equal(typeof s.hint, 'string');
+    assert.ok(s.hint.startsWith(s.label + ':'), `hint of ${s.label} starts with its label: ${s.hint}`);
+    assert.match(s.hint, /off hides/);
+  }
+});
+
+test('T-0043 review r2: None also turns off the extra values given (agent-only repos)', () => {
+  const off = F.none({}, 'repo', tickets, ['shop']);
+  assert.deepEqual(plain(off.repo.sort()), ['', 'AC_ERP', 'dev-desk', 'shop']);
+});

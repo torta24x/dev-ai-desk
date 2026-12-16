@@ -28,7 +28,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
 const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascript', '/panel.js': 'text/javascript', '/board.css': 'text/css',
   '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/flowexport.js': 'text/javascript', '/cards.js': 'text/javascript', '/accounts.js': 'text/javascript', '/usage.js': 'text/javascript', '/usage.css': 'text/css',
-  '/condget.js': 'text/javascript' }; // Δ 2026-12-06 (T-0099): the page's conditional GET
+  '/condget.js': 'text/javascript', // Δ 2026-12-06 (T-0099): the page's conditional GET
+  '/flowpick.js': 'text/javascript' }; // T-0043: the Activity card's pure pick helpers, re-exported by flow.js
 const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
 // T-0112 (CI tab): its four page files and its one refusal, as statements of their own so the branches that rewrite
 // the ASSETS and HTTP_FOR entries above (T-0040, T-0043 r2, T-0099, T-0113) merge without touching these.
@@ -207,7 +208,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
 }
 
 // What the Flow card needs of a ticket: its labels, and whether it waits on the owner.
-const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, name: t.name, ownerWords: t.ownerWords, status: t.status, blocker: Boolean(t.fields?.blocker),
+const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, repo: t.repo ?? null, name: t.name, ownerWords: t.ownerWords, status: t.status, blocker: Boolean(t.fields?.blocker),
   promptLoop: Array.isArray(t.fields?.promptLoop) ? t.fields.promptLoop : null, // Δ 2026-12-04 (Dev Desk prompt loop): verdicts for the graph
   createdAt: t.createdAt ?? null, chainSkips: Array.isArray(t.fields?.chainSkips) ? t.fields.chainSkips : null, chainFlow: t.fields?.chainFlow ?? null }); // Δ 2026-12-05 (T-0094): every chain step drawn; Δ 2026-12-12 (T-0119): ticket flow word
 

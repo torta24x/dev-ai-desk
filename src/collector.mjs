@@ -8,6 +8,7 @@ import { join, basename, sep } from 'node:path';
 import { execFile } from 'node:child_process';
 import { ticketFlow, modelMismatch } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): flow per ticket
 import { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_COLOURS } from './flow-chain.mjs';
+import { repoName, repoOfCwd } from './repos.mjs';
 
 export { loopRole, modelColour, DEFAULT_COLOURS }; // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
 
@@ -221,6 +222,16 @@ export const defaultRunGit = (cwd) => new Promise((resolve) => {
   execFile('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 3000, windowsHide: true }, (err, out) => resolve(err ? null : String(out).trim() || null)); // 'HEAD' (detached) is dropped by the caller
 });
 const KEY = /\bT-(\d{4,})\b/i;
+// T-0043 item 1: a default branch every repo has links no agent to a ticket (T-0001 on main took every agent on main, in any repo).
+const SHARED_BRANCH = /^(main|master|dev|develop|trunk|HEAD)$/;
+const ownBranch = (t, a) => Boolean(t.branch && t.branch === a.branch && !SHARED_BRANCH.test(t.branch));
+// The ticket an earlier run gave, kept while it could still be right. A ticket on a shared branch links an agent only by
+// its name or key (ticketFor, which found neither here). Such an old link came by the branch, or by a name the ticket
+// had before it was handed to another agent: it is kept until the ticket's agent now holds the ticket (held), then dropped.
+function keptTicket(a, key, tickets, held) {
+  const t = key && (tickets ?? []).find((x) => x.key === key);
+  return t && t.branch && SHARED_BRANCH.test(t.branch) && t.agent !== a.name && held(t) ? null : key ?? null;
+}
 // prompt: false (another machine's agents, T-0094 review): a key its ask line only mentions is not its ticket.
 function ticketFor(a, tickets, { prompt = true } = {}) {
   const known = new Map((tickets ?? []).map((t) => [String(t.key).toUpperCase(), t]));
@@ -228,7 +239,7 @@ function ticketFor(a, tickets, { prompt = true } = {}) {
   for (const s of [a.name, a.branch, a.description, ...(prompt ? [a.prompt] : [])]) { // its own name or branch before a ticket its prompt mentions
     const m = KEY.exec(s ?? ''); const k = ok(m && `T-${m[1]}`); if (k) return k;
   }
-  return (tickets ?? []).find((t) => (t.agent && t.agent === a.name) || (t.branch && t.branch === a.branch))?.key ?? null;
+  return (tickets ?? []).find((t) => (t.agent && t.agent === a.name) || ownBranch(t, a))?.key ?? null;
 }
 
 // ---- store ----
@@ -236,7 +247,7 @@ function ensureTables(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS flow_agent (id TEXT PRIMARY KEY, session TEXT, parent TEXT, kind TEXT, name TEXT, description TEXT,
       ticket TEXT, model TEXT, state TEXT, blocked TEXT, doing TEXT, prompt TEXT, result TEXT, cwd TEXT, branch TEXT,
-      files TEXT, tokens TEXT, by_model TEXT, context INTEGER, mem_kb INTEGER, peak_mem_kb INTEGER, started INTEGER, last INTEGER, seen_at INTEGER);
+      files TEXT, tokens TEXT, by_model TEXT, context INTEGER, mem_kb INTEGER, peak_mem_kb INTEGER, started INTEGER, last INTEGER, seen_at INTEGER, repo TEXT);
     CREATE TABLE IF NOT EXISTS flow_snapshot (n INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, at INTEGER NOT NULL, state TEXT,
       blocked TEXT, doing TEXT, model TEXT, mem_kb INTEGER, tokens TEXT, context INTEGER);
     CREATE INDEX IF NOT EXISTS flow_snapshot_agent ON flow_snapshot (agent_id, n);
@@ -248,6 +259,7 @@ function ensureTables(db) {
   if (!cols.has('machine')) db.exec('ALTER TABLE flow_agent ADD COLUMN machine TEXT');
   // Δ 2026-12-14 (T-0105 r14): prompt_full 1 = a whole prompt was sent; NULL = not known whole (old rows are never rewritten).
   if (!cols.has('prompt_full')) db.exec('ALTER TABLE flow_agent ADD COLUMN prompt_full INTEGER');
+  if (!cols.has('repo')) db.exec('ALTER TABLE flow_agent ADD COLUMN repo TEXT'); // T-0043: the folder's repo, kept once found (src/repos.mjs)
 }
 // ---- other machines (owner 2026-12-03: "also even show the agents running on mac on the dev desk") ----
 // Each machine pushes <machine>.json ({machine, at, agents}) into the inbox (src/mac-reporter.mjs). When the file
@@ -317,7 +329,10 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
   for (const a of agents) if (a.state === 'active') { const b = branches.get(a.cwd); if (b && b !== 'HEAD') a.branch = b; }
   // ticket: its own key, else the one found on an earlier collection (a live branch is gone once it ends), else its parent's
   const prevTicket = db.prepare('SELECT ticket FROM flow_agent WHERE id = ?');
-  for (const a of agents) a.ticket = ticketFor(a, boardTickets) ?? prevTicket.get(a.id)?.ticket ?? null;
+  const own = new Map(agents.map((a) => [a.id, ticketFor(a, boardTickets)]));
+  const holds = db.prepare('SELECT 1 FROM flow_agent WHERE name = ? AND ticket = ? LIMIT 1');
+  const held = (t) => Boolean(t.agent) && (agents.some((a) => a.name === t.agent && own.get(a.id) === t.key) || Boolean(holds.get(t.agent, t.key)));
+  for (const a of agents) a.ticket = own.get(a.id) ?? keptTicket(a, prevTicket.get(a.id)?.ticket, boardTickets, held);
   const byId = new Map(agents.map((a) => [a.id, a]));
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
   for (const a of agents) a.ticket = inherit(a);
@@ -377,6 +392,13 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
     const earned = (r, depth = 0) => Boolean(ticketFor(r, boardTickets, { prompt: false })) || (depth < 20 && remoteRows.has(r.parent) && r.parent !== r.id && earned(remoteRows.get(r.parent), depth + 1));
     const clearTicket = db.prepare('UPDATE flow_agent SET ticket = NULL WHERE id = ?');
     for (const r of remoteRows.values()) if (r.ticket != null && !earned(r)) clearTicket.run(r.id);
+    // T-0043: a row's repo is its folder's checkout, written once found, so a removed worktree keeps it. Another machine's
+    // row (cwd "machine/project") is named by its project folder. A folder found nowhere stays null and is asked again.
+    const setRepo = db.prepare('UPDATE flow_agent SET repo = ? WHERE id = ?');
+    for (const r of db.prepare('SELECT id, cwd, machine FROM flow_agent WHERE repo IS NULL').all()) {
+      const name = r.machine != null ? (String(r.cwd ?? '').includes('/') ? repoName(r.cwd.slice(r.cwd.indexOf('/') + 1)) : null) : repoOfCwd(r.cwd, { now });
+      if (name) setRepo.run(name, r.id);
+    }
     // An agent not seen this run (file gone, too big, or now outside repos) is not running any more.
     db.prepare("UPDATE flow_agent SET state = 'ended' WHERE state = 'active' AND seen_at < ?").run(now);
     // Rows from folders this board may no longer see go, with their tasks and snapshots.
@@ -402,7 +424,7 @@ function agentRow(r, config) {
     model: r.model, colour: modelColour(r.model, config), state: r.state, blocked: r.blocked, doing: r.doing, prompt: r.prompt,
     ...(typeof r.prompt === 'string' && r.prompt.length >= PROMPT_MAX ? { promptCut: true } : {}),
     ...(r.machine != null && typeof r.prompt === 'string' && r.prompt.length > 0 && r.prompt_full !== 1 && r.prompt.length <= TITLE_MAX ? { promptPartial: true } : {}), result: r.result,
-    machine: r.machine ?? 'qserver', cwd: r.cwd, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
+    machine: r.machine ?? 'qserver', cwd: r.cwd, repo: r.repo ?? null, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
     context: { tokens: r.context ?? 0, window: contextWindow(r.model, config) }, memKb: r.mem_kb, peakMemKb: r.peak_mem_kb, started: r.started, last: r.last };
 }
 export function getAgent(db, id, { config = {} } = {}) {
@@ -425,6 +447,15 @@ export function listAgents(db, { state = 'all', ticket = null, model = null, mac
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));
 }
+// Agents' ticket, stored repo and folder (T-0043), without the heavy columns, for a done task's repo. ids: these agents only.
+// repo: the agents that can be in that repo (stored there, on one of keys, the tickets of that repo, or not stored yet);
+// repo '': the agents with no stored repo. The caller decides each with its own rule.
+export function agentRepoRows(db, { ids = null, repo = null, keys = [] } = {}) {
+  ensureTables(db);
+  if (ids) return db.prepare('SELECT id, ticket, repo, cwd FROM flow_agent WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ids));
+  if (repo === '') return db.prepare('SELECT id, ticket, repo, cwd FROM flow_agent WHERE repo IS NULL').all();
+  return db.prepare('SELECT id, ticket, repo, cwd FROM flow_agent WHERE repo = ? OR repo IS NULL OR ticket IN (SELECT value FROM json_each(?))').all(repo, JSON.stringify(keys));
+}
 // The session with the newest record, every agent in it marked newest: what a quiet window shows.
 export function newestSession(db, config = {}) {
   ensureTables(db);
@@ -433,9 +464,18 @@ export function newestSession(db, config = {}) {
   const agents = db.prepare('SELECT * FROM flow_agent WHERE session = ? ORDER BY last DESC').all(top.session).map((r) => ({ ...agentRow(r, config), newest: true }));
   return { last: top.last, agents };
 }
-export function listTasks(db, { ticket = null, model = null, since = null, limit = 500, config = {} } = {}) {
+// pick (T-0043, one repo's done tasks, chosen in SQL before the limit): { ids, nullIds, keys, none }. ids: agents in the
+// repo; nullIds: agents in no repo; keys: tickets in the repo (none: tickets in any repo). A task is in the repo by its
+// agent, else (agent in no repo, or its row gone) by its ticket.
+export function listTasks(db, { ticket = null, model = null, since = null, limit = 500, config = {}, pick = null } = {}) {
   ensureTables(db);
   const where = [], args = [];
+  if (pick) {
+    const inList = (col) => `${col} IN (SELECT value FROM json_each(?))`;
+    const loose = `(${inList('id')} OR NOT EXISTS (SELECT 1 FROM flow_agent a WHERE a.id = flow_task.id))`; // its agent names no repo
+    if (pick.none) { where.push(`${loose} AND (ticket IS NULL OR NOT ${inList('ticket')})`); args.push(JSON.stringify(pick.nullIds), JSON.stringify(pick.keys)); }
+    else { where.push(`(${inList('id')} OR (${inList('ticket')} AND ${loose}))`); args.push(JSON.stringify(pick.ids), JSON.stringify(pick.keys), JSON.stringify(pick.nullIds)); }
+  }
   if (ticket) { where.push('ticket = ?'); args.push(ticket); }
   if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
   if (since != null) { where.push('finished >= ?'); args.push(since); }
@@ -476,7 +516,8 @@ export function searchNodes(nodes, byId, q) {
 const HANDED_OFF = new Set(['review', 'waiting_owner', 'done']);
 const timeOf = (v) => (typeof v === 'number' ? v : Date.parse(String(v ?? '')));
 const roleOf = (a) => loopRole(a.description) ?? loopRole(a.name);
-export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '', chainFlow = null } = {}) { // Δ 2026-12-12 (T-0119): chain flow object
+// repoOf(agent) (T-0043, given by /api/flow): the repo an agent works in; then every box carries one (a chain's boxes: its ticket's repo, else its first agent's).
+export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '', chainFlow = null, repoOf = null } = {}) { // Δ 2026-12-12 (T-0119): chain flow object
   const since = from ?? now - endedWithinMs;
   const every = listAgents(db, { config });
   const chainSince = config?.flow?.chainSince != null ? timeOf(config.flow.chainSince) : NaN;
@@ -507,7 +548,7 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
   // Δ 2026-12-06 (T-0097 rework r2, final review 2 fix 3): ... when its other end is in the chain (chainIds), never a helper
   const chainIds = new Set(); // chain-role cards, stage and Done placeholders, next cards
   for (const [g, inWin] of groups) {
-    const isTicket = !g.startsWith('session:');
+    const isTicket = !g.startsWith('session:'); const first = nodes.length;
     // chain pull-in: the ticket's chain-role agents outside the window are drawn (ended), not counted in the window
     let members = inWin;
     if (isTicket) {
@@ -581,6 +622,8 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     nodes.push({ id: next, kind: 'next', ticket: isTicket ? g : null, blocked: anyBlocked, colour: null,
       label: anyBlocked ? 'blocked: needs a look' : live ? 'running' : 'ended: owner review',
       ...(seq ? { stage: { role: 'handoff', state: HANDED_OFF.has(t?.status) ? 'done' : 'pending' } } : {}) });
+    const chainRepo = repoOf && ((isTicket && repoOf({ ticket: g })) || (members[0] ? repoOf(roots[0] ?? members[0]) : null) || null);
+    if (repoOf) for (const n of nodes.slice(first)) n.repo = n.agentId && searchById.has(n.agentId) ? repoOf(searchById.get(n.agentId)) : chainRepo;
   }
   const reworkEdge = (e) => (reworkIds.has(e.from) && chainIds.has(e.to)) || (reworkIds.has(e.to) && chainIds.has(e.from));
   for (const e of edges) if (reworkEdge(e)) e.loop = 'rework'; // the fallback edges too

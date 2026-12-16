@@ -886,7 +886,9 @@ function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = nul
     if (!g) { g = mk(doc, 'g'); g.dataset.node = n.id; g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); }
     const sk = kindOf(n); if (sk) g.dataset.shape = sk; else delete g.dataset.shape;
     g.setAttribute('class', nodeClass(n) + (sk ? ` sh-${sk}` : '') + (focus === n.id ? ' focus' : '') + (matches ? (matches.has(n.id) ? ' match' : ' dim') : ''));
-    g.setAttribute('aria-label', n.kind === 'group' ? groupAria(n) : `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${n.flow} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch
+    // Δ 2026-12-07 (T-0043, end-output-no-keyboard): the next box also reads its hand-off state in words
+    const hand = n.kind === 'next' && n.stage?.role === 'handoff' && !n.blocked ? (n.stage.state === 'done' ? ', handed off' : ', handoff pending') : '';
+    g.setAttribute('aria-label', n.kind === 'group' ? groupAria(n) : `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${hand}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${n.flow} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch
     if (n.kind === 'group') { g.setAttribute('aria-expanded', 'false'); g.dataset.group = n.id; } else { g.removeAttribute('aria-expanded'); delete g.dataset.group; } // Δ 2026-12-15 (T-0132)
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
@@ -944,3 +946,6 @@ function stageMarks(doc, n) {
   if (n.kind !== 'next' || n.stage?.role !== 'handoff' || n.blocked) return [];
   return [mk(doc, 'text', { class: 'ft3 fsword fhand', x: r1(n.w * 0.055), y: r1(n.h * 0.86) }, n.stage?.state === 'done' ? 'HANDED OFF' : 'HANDOFF PENDING')];
 }
+
+// T-0043 (C0): the pick helpers live in flowpick.js; re-exported so F.<name> callers stay as they are.
+export * from './flowpick.js';

@@ -34,7 +34,8 @@ async function runPage(t, store) {
     document: { createElement: (tag) => node(tag), body: node('body'), addEventListener: () => {},
       getElementById: (id) => byId.get(id) ?? byId.set(id, node(id === 'me' ? 'select' : 'div')).get(id) } };
   vm.createContext(page);
-  for (const f of ['filters.js', 'overlay.js', 'panel.js']) vm.runInContext(readFileSync(join(PUBLIC, f), 'utf8'), page);
+  // Δ 2026-12-16 (T-0043 on r14): condget.js (T-0099 W2) joins the page's plain scripts, as page.test.mjs loads it
+  for (const f of ['filters.js', 'overlay.js', 'panel.js', 'condget.js']) vm.runInContext(readFileSync(join(PUBLIC, f), 'utf8'), page);
   vm.runInContext(SCRIPT, page);
   for (let i = 0; !byId.get('count')?.textContent; i++) { if (i === 100) throw new Error('no board'); await new Promise((r) => setTimeout(r, 20)); }
   return { byId };
