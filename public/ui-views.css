@@ -290,3 +290,6 @@ table.act:not(:has(td))::after{content:"No sessions yet";display:block;padding:1
   .usage .ustats{grid-template-columns:repeat(2,1fr)}
 }
 @media (max-width:1599px){.act > .ftoolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin} .act > .ftoolbar .ftsec{flex:none}}
+/* Δ 2026-12-16 (ship, DSK-E03/E06): T-0040 Export image and the r14 panel summary on the T-0120 control and type scale */
+.fexpbtn{height:var(--ctl-sm);border-radius:var(--radius);font-size:var(--fs-sm);font-weight:600}
+.psum{font-size:var(--fs-base)}

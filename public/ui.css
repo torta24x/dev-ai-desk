@@ -42,6 +42,7 @@ body > header label select{color:var(--text)}
 #flowSw{display:inline-flex;flex:0 1 auto;min-width:0;white-space:nowrap;align-items:center;gap:var(--sp-1);height:var(--ctl-sm);padding:0 2px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius)}
 #flowSw .fswlabel{font-size:var(--fs-sm);line-height:18px;color:var(--text-muted);padding:0 var(--sp-1)}
 #flowSw .fswchip{background:var(--violet);color:var(--brand-ink);border-radius:999px;padding:0 var(--sp-2);font-weight:600} /* Δ 2026-12-16 (ship, SHIP-T08): r14 flow chip readable over .fswlabel */
+#flowSw button:disabled:not([aria-pressed="true"]){opacity:.5;cursor:not-allowed} /* Δ 2026-12-16 (ship, DSK-E05): one disabled look */
 #flowSw button{height:var(--ctl-sm);padding:0 var(--sp-2);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-muted);font-size:var(--fs-sm);font-weight:500}
 #flowSw button:hover{background:var(--hover-tint);color:var(--text)}
 #flowSw button[aria-pressed="true"]{background:var(--surface-raised);color:var(--text);font-weight:600;border:0}
