@@ -125,7 +125,8 @@ function legendKey(l, x, mid) {
 // Everything the page decides is read in this one call; noted(note) redraws the header from those values alone.
 export function exportSvg({ doc, layout, focus = null, matches = null, host, getStyle, title, time, note = '', legend = [], look }) {
   const graph = mk(doc, 'svg', { class: 'fgraph' });
-  drawFlow(graph, layout, { document: doc, focus, matches });
+  // Δ 2026-12-16 (ship, SHIP-T04): the screen already grouped this layout (T-0132); draw it as it is, never group again
+  drawFlow(graph, layout, { document: doc, focus, matches, groups: false });
   const probe = doc.createElement('div'); probe.className = 'fxprobe'; probe.setAttribute('aria-hidden', 'true');
   probe.style.setProperty('width', `${Math.ceil(layout.width)}px`); probe.style.setProperty('height', `${Math.ceil(layout.height)}px`);
   probe.append(graph); host.append(probe);
