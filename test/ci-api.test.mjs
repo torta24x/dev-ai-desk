@@ -192,7 +192,12 @@ test('DCI-T5 strangers, signed-out visitors, writes and boards without ci are al
   assert.equal((await pub.anon('/api/ci/runs')).status, 401);
   assert.equal((await pub.anon(`/api/ci/runs/${SECRETS}/log?job=run`)).status, 401);
   const off = await localDesk(t, dir, { ci: null });
-  for (const p of ['/api/ci/runs', '/api/ci', `/api/ci/runs/${RED}`, logUrl(SECRETS, 'run')]) assert.equal((await off.get(p)).status, 404, p);
+  // Δ 2026-12-16 (ship, lead "ci probe A"): CI off answers the probe 200 { enabled: false, runs: [] } (no 404 in the console);
+  // every other CI path stays 404, and a write to the list is still 404
+  const probe = await off.get('/api/ci/runs');
+  assert.deepEqual([probe.status, probe.body], [200, { enabled: false, runs: [] }]);
+  assert.equal((await raw(off.port, '/api/ci/runs', { 'x-desk-user': 'manager' }, 'POST')).status, 404);
+  for (const p of ['/api/ci', `/api/ci/runs/${RED}`, logUrl(SECRETS, 'run')]) assert.equal((await off.get(p)).status, 404, p);
 });
 
 // ---- DCI-T6 run answer, ETag, gzip --------------------------------------------------------------

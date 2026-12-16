@@ -312,7 +312,7 @@ test('DDR4-T3 one options bar holds every tab, filter, the timer, the summary an
   for (const sel of ['[data-show]', '[data-search]', '[data-past-active]', '[data-window]', '.fwin', '.flegend', '.fcrumbs', '.fupd']) assert.ok(bar.querySelectorAll(sel).length >= 1, sel);
   const secs = bar.querySelectorAll('.ftsec'); assert.ok(secs.length >= 4);
   for (const s of secs) assert.ok(s.querySelectorAll('.ftlabel')[0]?.textContent.trim(), `section ${s.dataset.section} has a label`);
-  assert.deepEqual([...act.children].slice(1).map((c) => c.className.split(' ')[0]), ['err', 'fstage', 'fgrid2', 'fpanel']);
+  assert.deepEqual([...act.children].slice(1).map((c) => c.className.split(' ')[0]), ['err', 'fexpmsg', 'fstage', 'fgrid2', 'fpanel']);
   p.done();
 });
 

@@ -19,12 +19,14 @@ import { createUsage, dockerPsql, usageIntervalMs } from './usage.mjs';
 import { openCi } from './ci.mjs'; // T-0112: the CI tab
 import { ciCaller, ciRoute, writeCi } from './ciapi.mjs';
 import { systemRoute, openSystem } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API
+import { etagFor, unchanged, writeAnswer } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
 const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascript', '/panel.js': 'text/javascript', '/board.css': 'text/css',
-  '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/cards.js': 'text/javascript', '/accounts.js': 'text/javascript', '/usage.js': 'text/javascript', '/usage.css': 'text/css' };
+  '/dual.js': 'text/javascript', '/dual.css': 'text/css', '/flow.js': 'text/javascript', '/flow.css': 'text/css', '/activity.js': 'text/javascript', '/flowexport.js': 'text/javascript', '/cards.js': 'text/javascript', '/accounts.js': 'text/javascript', '/usage.js': 'text/javascript', '/usage.css': 'text/css',
+  '/condget.js': 'text/javascript' }; // Δ 2026-12-06 (T-0099): the page's conditional GET
 const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
 // T-0112 (CI tab): its four page files and its one refusal, as statements of their own so the branches that rewrite
 // the ASSETS and HTTP_FOR entries above (T-0040, T-0043 r2, T-0099, T-0113) merge without touching these.
@@ -38,6 +40,7 @@ Object.assign(ASSETS, { '/favicon.svg': 'image/svg+xml', '/favicon.ico': 'image/
 Object.assign(ASSETS, { '/deploy.js': 'text/javascript', '/deploy.css': 'text/css' }); // Δ 2026-12-16 (T-0072): deployment architecture segment
 
 Object.assign(ASSETS, { '/system.js': 'text/javascript', '/system.css': 'text/css', '/tabs.js': 'text/javascript' }); // Δ 2026-12-13 (T-0122): System tab and tab strip files
+Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript', '/panes.js': 'text/javascript', '/tables.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null, system = null } = {}) {
@@ -70,9 +73,12 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const activity = () => (activityDir ? scanActivity(activityDir, { repos: activityRepos }) : { summary: { sessions: 0, agentsRunning: 0, byRepo: {}, byModel: {}, cacheRead: 0, total: 0 }, sessions: [], byBranch: {} });
   const ownerOnly = (who) => { if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner manages accounts'); };
   const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
+  // Δ 2026-12-06 (T-0099): gzip when accepted; a polled read carries an ETag and answers 304 with no body when the page's
+  // if-none-match still names it. no-store stays: nothing lands in the browser's disk cache.
   const send = (res, status, body) => {
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(JSON.stringify(body));
+    const etag = etagFor(res.req, status, body);
+    if (etag && unchanged(res.req, etag)) { res.writeHead(304, { etag, 'cache-control': 'no-store', vary: 'accept-encoding' }); return res.end(); }
+    return writeAnswer(res.req, res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(etag ? { etag } : {}) }, JSON.stringify(body));
   };
   const readBody = async (req) => {
     let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 2_000_000) throw new DeskError('too_big', 'request too large'); }
@@ -89,7 +95,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const near = req.socket.remoteAddress ?? ''; const loop = near === '127.0.0.1' || near === '::1' || near === '::ffff:127.0.0.1';
         const ip = (loop && req.headers['cf-connecting-ip']) || near;
         if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', 'desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); return send(res, 200, { ok: true }); }
-        if (path === '/login' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(named(await readFile(join(publicDir, 'login.html'), 'utf8'))); }
+        if (path === '/login' && req.method === 'GET') return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, named(await readFile(join(publicDir, 'login.html'), 'utf8')));
         if (path === '/login' && req.method === 'POST') {
           const got = await readBody(req); const b = got !== null && typeof got === 'object' ? got : {};
           // Checked after the body is in and counted before the passcode work, so tries sent together are each counted.
@@ -106,12 +112,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         if (!who) { if (path.startsWith('/api/')) return send(res, 401, { error: 'not_signed_in', message: 'sign in first' }); res.writeHead(302, { location: '/login' }); return res.end(); }
       }
       if (req.method === 'GET' && (path === '/' || path === '/index.html')) {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        return res.end(await readFile(join(publicDir, 'index.html')));
+        return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, await readFile(join(publicDir, 'index.html')));
       }
       if (req.method === 'GET' && Object.hasOwn(ASSETS, path)) {
-        res.writeHead(200, { 'content-type': `${ASSETS[path]}; charset=utf-8`, 'cache-control': 'no-store' });
-        return res.end(await readFile(join(publicDir, path.slice(1))));
+        return writeAnswer(req, res, 200, { 'content-type': `${ASSETS[path]}; charset=utf-8`, 'cache-control': 'no-store' }, await readFile(join(publicDir, path.slice(1))));
       }
       if (!path.startsWith('/api/')) return send(res, 404, { error: 'not_found' });
 
@@ -122,6 +126,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       // (local listener only, same-origin requests only; plan section 7). The name still has to pass knownUser below.
       if ((path === '/api/ci' || path.startsWith('/api/ci/')) && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
       knownUser(who); // every other API call names someone on the user list
+      // Δ 2026-12-16 (ship, lead "ci probe A"): CI off answers the tab probe 200 { enabled: false, runs: [] }, not a 404 the console logs
+      if (!ci && path === '/api/ci/runs' && req.method === 'GET') return await writeCi(req, res, { status: 200, body: { enabled: false, runs: [] } });
       if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode }) : null);
       if (req.method === 'GET' && path === '/api/board') {
         const { summary, byBranch } = activity();

@@ -84,6 +84,17 @@
 .iplus::after{transform:rotate(90deg)}
 .fempty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:calc(13px + var(--fs-bump))}
 .fempty[hidden]{display:none}
+/* Export image (T-0040, flowexport.js): the button bottom left, above .fempty so its reason stays readable; the graph is
+   drawn once more off screen, frozen, so its paint is read without motion; the export's own status line */
+.fexpbtn{position:absolute;left:12px;bottom:calc(12px + var(--fold, 0px));z-index:2;height:34px;padding:0 12px;border-radius:8px;background:var(--surface);font:600 calc(10.5px + var(--fs-bump)) var(--f);cursor:pointer}
+.fexpbtn:disabled{opacity:.5;cursor:not-allowed}
+.fexpbtn:focus-visible{outline:2px solid var(--qs);outline-offset:2px}
+.fxprobe{position:fixed;left:-100000px;top:0;overflow:hidden;pointer-events:none}
+.fxprobe *{animation:none!important;transition:none!important}
+/* the status line moves nothing: no height in the flow, its gap cancelled (.act gap 12px), its text drawn over the stage's top left corner */
+.fexpmsg{position:relative;z-index:3;height:0;overflow:visible;margin-bottom:-8px;transform:translateY(10px);pointer-events:none;
+  font-size:calc(12.5px + var(--fs-bump));text-indent:12px;color:var(--ink);text-shadow:0 0 3px var(--stage),0 0 6px var(--stage)}
+.fexpmsg a{pointer-events:auto} .fexpmsg:empty{display:none}
 
 /* panels: agents, done tasks, CLI */
 .fgrid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr));gap:12px}
@@ -154,6 +165,7 @@
 
 /* owner 12-04: the options bar stays at the top of the card while it scrolls */
 .ftoolbar{position:sticky;top:0;z-index:5;display:flex;flex-direction:column;gap:6px;margin:-14px -16px 0;padding:6px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+@media (max-width:700px){.ftoolbar{position:static}} /* T-0043 (W5 sweep): on a phone the bar scrolls with the page; sticky it covered the graph and rows */
 /* Δ 2026-12-04 (Dev Desk round 4): the bar is lines of labelled sections. Line 1 never wraps, and its last section, the
    time window and clock, is pushed to the right end; a long search box shrinks instead. Line 2 (summary, graph crumbs) may wrap. */
 .ftline{display:flex;flex-wrap:wrap;row-gap:6px;align-items:center;column-gap:10px;min-width:0} /* Δ 2026-12-13 (T-0122 r1): column gap 20 to 12 so Graph fits on line 1 */

@@ -2,7 +2,8 @@
 /* Δ 2026-12-16 (T-0072 on r14): a page under the top tab row, like #systemMain; the tab row marks it, no header button. */
 #deployMain{height:calc(100vh - 58px);padding:10px 16px 14px} #deployMain[hidden]{display:none}
 .deployseg{position:relative;height:100%;display:flex;flex-direction:column;gap:8px;--d-red:var(--warn);--d-green:#15803d;--d-run:var(--qs);--d-held:var(--star)}
-@media (prefers-color-scheme:dark){.deployseg{--d-green:#4ade80}}
+/* Δ 2026-12-16 (T-0072 on main, SHIP-T07): follow the desk theme (dark default, Day = data-theme light), not the OS */
+html .deployseg{--d-green:#4ade80} html[data-theme="light"] .deployseg{--d-green:#15803d}
 .dhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .dhead h2{margin:0;font-size:calc(15px + var(--fs-bump))}
 .dtools{display:flex;gap:4px} .dbtn{min-width:34px;padding:4px 10px} .dbtn.go{background:var(--qs);border-color:var(--qs);color:var(--surface);font-weight:600}
