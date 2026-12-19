@@ -37,7 +37,10 @@ export function redact(s) {
   return s.replace(SECRET[0], '[secret]').replace(SECRET[1], '$1 [secret]').replace(SECRET[2], '$1$2[secret]').replace(SECRET[3], '[email]');
 }
 // Δ 2026-12-06 (T-0105): home folders become ~ (the user name is not sent or kept); the Mac reporter and readInbox share it.
-export const homeless = (s) => (typeof s === 'string' ? s.replace(/\/(?:Users|home)\/[^/\s]+(\/|\b)/g, '~$1') : s);
+// Δ 2026-12-19 (T-0143): Windows home folders too (C:\\Users\\<name>, any case, either slash). A Windows user name may hold
+// spaces, so the name runs to the next slash or the end of the line: more is masked, never less.
+const WIN_HOME = /\b[A-Za-z]:[\\/]Users[\\/][^\\/\r\n"'<>|]+/gi;
+export const homeless = (s) => (typeof s === 'string' ? s.replace(WIN_HOME, '~').replace(/\/(?:Users|home)\/[^/\s]+(\/|\b)/g, '~$1') : s);
 
 const textOf = (content) => (typeof content === 'string' ? content
   : Array.isArray(content) ? content.filter((c) => c?.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n') : '');
@@ -294,6 +297,18 @@ export function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_M
     }
   }
   return { agents, warnings, consumed };
+}
+
+// Δ 2026-12-19 (T-0143): one row per reporting machine, with when its file last arrived (this machine's clock), for the
+// Activity chip's "last seen". The same names readInbox takes; backfill batches and half-written files are not machines.
+export function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {}) {
+  const out = [];
+  for (const f of names(inboxDir).filter((x) => x.endsWith('.json') && !BATCH.test(x)).sort()) {
+    const machine = f.slice(0, -5); if (!MACHINE.test(machine) || machine === 'qserver') continue;
+    const st = statOf(join(inboxDir, f)); if (!st) continue;
+    out.push({ name: machine, seenAt: Math.round(st.mtimeMs), stale: now - st.mtimeMs > staleMs });
+  }
+  return out;
 }
 
 const SNAPSHOTS_KEPT = 200;

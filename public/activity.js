@@ -341,7 +341,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     const label = { active: 'Active now', all: 'All' };
     showChips.replaceChildren(...F.agentChips(S.agents).filter((c) => label[c.value]).map((c) => chip(label[c.value], total?.[c.value] ?? c.count, S.show === c.value, 'show', c.value, () => { S.show = c.value; redraw(); drawAgents(); })));
     // T-0043: under a repo or legend pick each machine chip counts what the list can show; a machine with none left keeps its chip at 0
-    const pool = narrowAgents(S.agents); const base = F.machineChips(S.agents); const inPool = F.machineChips(pool);
+    const pool = narrowAgents(S.agents); const base = F.machineChips(S.agents, S.flow?.machines); const inPool = F.machineChips(pool, S.flow?.machines); // Δ 2026-12-19 (T-0143): last seen
     const mchips = narrowed() ? base.map((c) => ({ ...c, count: inPool.find((x) => x.value === c.value)?.count ?? 0 })) : base;
     machineChips.replaceChildren(...(base.length > 2 ? mchips.map((c) => chip(c.label, c.count, S.agentMachine === c.value, 'agentMachine', c.value ?? 'all', () => { S.agentMachine = c.value; drawAgents(); })) : []));
     const list = F.filterAgents(pool, S.show === 'active' ? 'active' : 'all', S.agentMachine).slice(0, 300);

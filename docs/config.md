@@ -55,6 +55,15 @@ Set `public` to open the second listener. See [public-access.md](public-access.m
 | public.secureCookie | boolean | false | Mark the session cookie Secure. Set it behind https. | true |
 | public.sessionHours | number | server default | Sign-in lifetime in hours. | 12 |
 
+## inbox
+
+The inbox door (T-0143): `POST /api/inbox/<machine>` on the public listener, for a machine the desk cannot reach. See [ag-reporter-install.md](ag-reporter-install.md).
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| inbox.tokenHashes | object | {} (door off, 404) | Per machine, the sha256 hex of its bearer token. Never the token. mac and qserver are refused. | {"ag-server": "<64 hex>"} |
+| inbox.perMinute | integer | 6 | Sends per machine per minute; more get 429. | 6 |
+
 ## usage
 
 | Key | Type | Default | What it does | Example |
