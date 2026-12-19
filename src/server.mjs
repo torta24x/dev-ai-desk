@@ -23,6 +23,7 @@ import { ciCaller, ciRoute, writeCi } from './ciapi.mjs';
 import { systemRoute, openSystem } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API
 import { etagFor, unchanged, writeAnswer } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
+import { INBOX_PATH, openInbox } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
@@ -54,6 +55,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const hours = Number(sessionHours) > 0 ? Number(sessionHours) : 12;
   // A session lives while its person may still sign in and their passcode is the one it started under.
   const ci = arguments[1]?.ci ?? null; // T-0112: openCi(...) or null (CI tab off); read here so the signature line stays as other branches edit it
+  const inbox = arguments[1]?.inbox ?? null; // Δ 2026-12-19 (T-0143): openInbox(...) or null (door off); public listener only
   const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
   const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
@@ -98,8 +100,18 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   return createServer(async (req, res) => {
     const url = new URL(req.url, 'http://desk'); const path = url.pathname; let who = req.headers['x-desk-user'] ?? '';
     try {
+      if (!publicMode && INBOX_PATH.test(path)) return send(res, 404, { error: 'not_found' }); // Δ 2026-12-19 (T-0143): public listener only
       if (!publicMode && !addressedHere(req)) throw new DeskError('bad_host', 'this listener answers only requests addressed to this machine');
       if (publicMode) {
+        // Δ 2026-12-19 (T-0143): the inbox door answers before Access and sign-in: its bearer token is its own gate,
+        // and it is checked nowhere else. Off (404) when no token hash is set.
+        const ib = INBOX_PATH.exec(path);
+        // The name is used as sent (no decoding: machine names hold no %); the wrong-token limit keys on the visitor's
+        // address, believed from the tunnel only when it connects from this machine (as for sign-in below).
+        const near0 = req.socket.remoteAddress ?? ''; const ip0 = ((near0 === '127.0.0.1' || near0 === '::1' || near0 === '::ffff:127.0.0.1') && req.headers['cf-connecting-ip']) || near0;
+        if (ib) { const r = inbox?.on ? await inbox.handle(req, ib[1], String(ip0)) : { status: 404, error: 'not_found' };
+          if (r.status === 204) { res.writeHead(204, { 'cache-control': 'no-store' }); return res.end(); }
+          return send(res, r.status, { error: r.error }); }
         // The tunnel connects from this machine; only then is its report of the visitor's address believed.
         const near = req.socket.remoteAddress ?? ''; const loop = near === '127.0.0.1' || near === '::1' || near === '::ffff:127.0.0.1';
         const ip = (loop && req.headers['cf-connecting-ip']) || near;
@@ -245,7 +257,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const chainFlow = openDeskChainFlow({ config, home, dataDir: H ?? join(ROOT, 'data'), inboxDir }); // Δ 2026-12-12 (T-0119): chain flow state
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
     run: async () => { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }); chainFlow.current(); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
-  const flow = { db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow }; // Δ 2026-12-12 (T-0119)
+  const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow }; // Δ 2026-12-12 (T-0119)
   // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
   // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.
   const usageEnv = process.env.DESK_USAGE_ENV ?? config.usage?.envFile;
@@ -262,8 +274,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const prompts = openPrompts({ file: dbFile, config: fullConfig, store, exec: realExec, passcodes });
   setInterval(() => prompts.deliver(), Number(fullConfig.prompt.deliverMs) > 0 ? Number(fullConfig.prompt.deliverMs) : 5000);
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
+  // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
+  const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, access, prompts })
+    createDeskServer(store, { inbox, accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, access, prompts })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
   createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, prompts }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));

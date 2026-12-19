@@ -12,7 +12,7 @@
 // Sent also: the one chain-flow word. Read back: the desk's chain-flow word (medium|advanced only).
 import { lstatSync, readdirSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { join, basename, dirname } from 'node:path';
+import { join, basename, dirname, win32 } from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { parse, homeless, PROMPT_MAX } from './collector.mjs';
@@ -70,16 +70,21 @@ function fit(snap, maxBytes) {
   return dropped;
 }
 
-export async function snapshot(projectsDir, { now = Date.now(), activeMs = 90_000, sinceMs = DAY, tasksDir = null, machine = 'mac', maxBytes = MAX_BYTES, flowFile = null, sampler = null } = {}) {
-  const { agents } = await parse(projectsDir, now, { activeMs, since: now - sinceMs });
+// Δ 2026-12-19 (T-0143): keep(agent) sends only the agents it passes (the AG reporter's --project); withPrompt: false sends no
+// whole prompt (the AG server keeps the 12-03 rule: title and first ask line only). A Windows folder name is its last part.
+const folderName = (p) => (p.includes('\\') ? win32.basename(p) : basename(p));
+export async function snapshot(projectsDir, { now = Date.now(), activeMs = 90_000, sinceMs = DAY, tasksDir = null, machine = 'mac', maxBytes = MAX_BYTES, flowFile = null, sampler = null, keep = null, withPrompt = true } = {}) {
+  const parsed = (await parse(projectsDir, now, { activeMs, since: now - sinceMs })).agents;
+  const agents = keep ? parsed.filter(keep) : parsed;
   const busy = busySessions(tasksDir, now, activeMs);
   const snap = { machine, at: now, chainFlow: readWord(flowFile), agents: agents.map((a) => ({
     id: a.id, session: a.session, parent: a.parent, kind: a.kind,
-    project: a.cwd ? basename(a.cwd) : a.project, model: a.model,
+    project: a.cwd ? folderName(a.cwd) : a.project, model: a.model,
     title: short(a.kind === 'helper' ? a.description ?? a.name : a.name), ask: short(a.prompt), prompt: whole(a.prompt),
     state: a.state === 'active' || (a.kind === 'lead' && busy.has(a.session)) ? 'active' : 'ended',
     started: a.started ?? null, last: a.last ?? null, machine,
   })) };
+  if (!withPrompt) for (const a of snap.agents) delete a.prompt;
   if (sampler) snap.system = await sampler.sample(); // Δ 2026-12-13 (T-0122): before fit, which never drops it
   const dropped = fit(snap, maxBytes);
   if (dropped) Object.defineProperty(snap, 'dropped', { value: dropped, enumerable: false }); // for the log, never sent
