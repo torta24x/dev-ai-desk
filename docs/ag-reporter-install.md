@@ -13,7 +13,9 @@ It sends only agent facts from one folder. The desk gets no login to the AG serv
 - You need Node 18 or later on the AG server. Run `node --version` to check.
 - You need the file `ag-reporter.mjs` (the `dist/ag-reporter.mjs` file of the dev-desk repo).
 - You need the desk address:
-  - Office LAN: `http://192.168.1.50:4800`.
+  - Office LAN: `http://192.168.1.50:4800`. This works only after the desk owner opens the
+    listener to the LAN (option A: `public.host` `0.0.0.0` plus a firewall rule that refuses 4800
+    from outside the LAN). Today the listener answers only on QServer itself.
   - Other network: the desk's fixed public `https://` address. Plain `http` is refused unless the address is a LAN IP.
   - If Cloudflare Access protects that address, add an Access bypass for the path `/api/inbox/*`. Else Access stops the send.
 - You need the Windows account that runs Claude (its `.claude\projects` folder is read). The task runs as that account.
@@ -28,7 +30,7 @@ It sends only agent facts from one folder. The desk gets no login to the AG serv
 7. Open Dev Desk Activity. Look for the "Ag-server" chip.
 
 ```powershell
-$url  = "http://192.168.1.50:4800"            # step 3: the desk address
+$url  = "http://192.168.1.50:4800"            # step 3: the desk address (LAN: only after option A)
 $user = "$env:USERDOMAIN\$env:USERNAME"         # step 3: the account that runs Claude (DOMAIN\name)
 $home2 = "C:\Users\$($user.Split('\')[-1])"    # that account's profile folder
 $proj = "D:\Tally Dashboard - Test"             # the only folder that is sent
