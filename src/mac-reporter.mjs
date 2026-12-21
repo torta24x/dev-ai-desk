@@ -28,20 +28,48 @@ const short = (s) => line1(s).slice(0, MAX) || null; // parse has already masked
 const whole = (s) => homeless(String(s ?? '').replace(WRAPPED, '')).trim().slice(0, PROMPT_MAX) || null;
 const names = (d) => { try { return readdirSync(d); } catch { return []; } };
 
-const readWord = (file) => { try { const w = readFileSync(file, 'utf8').trim(); return w === 'medium' || w === 'advanced' ? w : null; } catch { return null; } };
+// Δ 2026-12-21 (T-0172): timed "fable" flow. The until (epoch seconds) sits in <file>-until; fable counts only while it
+// is a plain number in the future, else the word reads "advanced" (the guard's own reading). Deletes go through
+// process.getBuiltinModule so the import line stays as it is (T-0158 rewrites it).
+const readTrim = (f) => { try { return readFileSync(f, 'utf8').trim(); } catch { return null; } };
+const dropFile = (f) => { try { process.getBuiltinModule('node:fs').rmSync(f, { force: true }); } catch { /* a folder or gone: left as is */ } };
+const putFile = (f, text) => {
+  mkdirSync(dirname(f), { recursive: true }); writeFileSync(f + '.part', text);
+  try { renameSync(f + '.part', f); } catch (e) { dropFile(f + '.part'); throw e; }
+};
+const readWord = (file, now = Date.now()) => {
+  const w = readTrim(file);
+  if (w === 'medium' || w === 'advanced') return w;
+  if (w !== 'fable') return null;
+  const u = readTrim(file + '-until');
+  return u !== null && /^\d{1,11}$/.test(u) && Number(u) > now / 1000 ? 'fable' : 'advanced';
+};
 
 export function pushCommand(inbox, machine) {
   const dest = `${inbox}/${machine}.json`;
   return `mkdir -p ${inbox} && cat > ${dest}.part && mv ${dest}.part ${dest}; rc=$?; cat ${inbox}/chain-flow 2>/dev/null; exit $rc`;
 }
 
-// The desk's flow word onto the Mac's own file; nothing but the two words is ever written.
-export function applyFlow(word, file) {
-  const w = String(word ?? '').trim();
-  if (w !== 'medium' && w !== 'advanced') return 'ignored';
-  let cur = null; try { cur = readFileSync(file, 'utf8').trim(); } catch { /* none yet */ }
-  if (cur === w) return 'same';
-  mkdirSync(dirname(file), { recursive: true }); writeFileSync(file + '.part', w + '\n'); renameSync(file + '.part', file);
+// The desk's flow line onto the Mac's own file: "medium", "advanced" or "fable <epoch>"; any other text writes nothing.
+// Δ 2026-12-21 (T-0172): "fable <epoch>" (9-11 digits, after now, at most FABLE_MAX_AHEAD_S ahead) writes the until
+// file first, then the word, both by .part + rename with canonical bytes. medium/advanced also remove the until file.
+export const FABLE_MAX_AHEAD_S = 25 * 3600;
+export function applyFlow(word, file, { now = Date.now } = {}) {
+  const w = String(word ?? '').trim(), untilFile = file + '-until';
+  if (w === 'medium' || w === 'advanced') {
+    dropFile(untilFile);
+    if (readTrim(file) === w) return 'same';
+    putFile(file, w + '\n');
+    return 'written';
+  }
+  const m = /^fable (\d{9,11})$/.exec(w);
+  if (!m) return 'ignored';
+  const until = Number(m[1]), nowS = now() / 1000;
+  if (!(until > nowS && until <= nowS + FABLE_MAX_AHEAD_S)) return 'ignored';
+  const untilSame = readTrim(untilFile) === String(until), wordSame = readTrim(file) === 'fable';
+  if (untilSame && wordSame) return 'same';
+  if (!untilSame) putFile(untilFile, until + '\n');
+  if (!wordSame) putFile(file, 'fable\n');
   return 'written';
 }
 
