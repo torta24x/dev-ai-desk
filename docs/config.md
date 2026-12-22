@@ -22,6 +22,8 @@ The server reads `config.json`. Copy `config.example.json` to start. File order:
 | transitions | object[] | see example | Move rules: from, to, label, shows, prompt. Prompt text may use {key} {agent} {branch} {prompt} {pauseLine} {pauseDir} {pauseFile}. | see config.example.json |
 | repos | string[] or null | null | Repo folders the activity view may read; null = all. | ["/path/to/repo"] |
 | activityDir | string | ~/.claude/projects | Folder of Claude Code transcripts. Legacy; paths.claudeDir is the base. | "/path/to/projects" |
+| activity | object | see example | The reader of the session logs; its key is below. | {"workerMaxMb": 1536} |
+| activity.workerMaxMb | integer | 1536 | Heap limit in MB of the thread that reads the session logs. Minimum 512: a lower value counts as 512. Over the limit the whole desk can stop (V8 aborts the process), not only the thread: keep it well over the heap one full read needs (about 370 MB on 2026-12-22). | 1536 |
 | pauseDir | string | data/pause | Set by the server at start (not read from the file). Where pause notes are saved. | "data/pause" |
 | title | string | "Dev Desk" | Name shown on the sign-in page and the header. | "My Desk" |
 | tagline | string | "Tickets, agents and activity." | One line under the title. | "Tickets, agents and activity." |

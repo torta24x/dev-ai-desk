@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The log scan no longer blocks the desk (T-0215): the session logs are read in their own thread, and the pages show the last kept
+  numbers with their time, or "reading", until the scan ends. Other short stalls remain (T-0216).
 - The Board follows the running agents (T-0214), off until config `autoMove.mode` is "on" ("report" only lists what it would
   do). An active build, test, run or rework agent moves its ticket to Building; a merged branch moves it to Review, and to
   Waiting on owner when the proof is recorded. When a rule refuses, the card says why. It never closes a ticket, never moves
