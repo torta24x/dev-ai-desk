@@ -346,7 +346,9 @@ export async function collect({ db, claudeProjectsDir, now = Date.now(), config 
   const prevTicket = db.prepare('SELECT ticket FROM flow_agent WHERE id = ?');
   const own = new Map(agents.map((a) => [a.id, ticketFor(a, boardTickets)]));
   const holds = db.prepare('SELECT 1 FROM flow_agent WHERE name = ? AND ticket = ? LIMIT 1');
-  const held = (t) => Boolean(t.agent) && (agents.some((a) => a.name === t.agent && own.get(a.id) === t.key) || Boolean(holds.get(t.agent, t.key)));
+  // Δ 2026-12-22 (T-0216): asked once per ticket. The same whole-table search for each agent blocked the desk for 2 s in every round.
+  const heldBy = new Map();
+  const held = (t) => { if (!heldBy.has(t.key)) heldBy.set(t.key, Boolean(t.agent) && (agents.some((a) => a.name === t.agent && own.get(a.id) === t.key) || Boolean(holds.get(t.agent, t.key)))); return heldBy.get(t.key); };
   for (const a of agents) a.ticket = own.get(a.id) ?? keptTicket(a, prevTicket.get(a.id)?.ticket, boardTickets, held);
   const byId = new Map(agents.map((a) => [a.id, a]));
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
