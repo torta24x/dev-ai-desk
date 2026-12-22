@@ -23,8 +23,9 @@ function readLog(file) {
     const t = Date.parse(d.timestamp); if (Number.isFinite(t)) { parsed.first ??= t; parsed.last = Math.max(parsed.last ?? t, t); }
     if (d.cwd) parsed.cwd = d.cwd; if (d.gitBranch) parsed.branch = d.gitBranch;
     const m = d.message; const u = m?.usage;
+    // Δ 2026-12-21 (T-0158): each reply keeps its own time (at), so topTokens can sum a 5 h or 7 d window.
     if (u && m.model && m.id) parsed.replies.set(m.id, { model: m.model, input: u.input_tokens ?? 0, output: u.output_tokens ?? 0,
-      cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 });
+      cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, at: Number.isFinite(t) ? t : null });
   }
   cache.set(file, { key, parsed }); return parsed;
 }
@@ -33,9 +34,11 @@ const fresh = (t) => t.input + t.output + t.cacheWrite;
 const add = (into, r) => { for (const k of ['input', 'output', 'cacheRead', 'cacheWrite']) into[k] = (into[k] ?? 0) + r[k]; return into; };
 
 // repos: folders this board may see (a company's board never shows another company's sessions); null = all.
+const mineIn = (repos) => (cwd) => !repos || Boolean(cwd && repos.some((r) => cwd === r || cwd.startsWith(r.replace(/\/$/, '') + '/')));
+const repoName = (cwd, project) => (cwd ? basename(cwd).replace(/^personal-/, '') : project);
 export function scanActivity(dir, { now = Date.now(), activeMinutes = 5, repos = null } = {}) {
   const sessions = [];
-  const mine = (cwd) => !repos || Boolean(cwd && repos.some((r) => cwd === r || cwd.startsWith(r.replace(/\/$/, '') + '/')));
+  const mine = mineIn(repos);
   for (const project of names(dir)) {
     const pdir = join(dir, project); let isDir; try { isDir = statSync(pdir).isDirectory(); } catch (e) { gone(e); continue; }
     if (!isDir) continue;
@@ -49,7 +52,7 @@ export function scanActivity(dir, { now = Date.now(), activeMinutes = 5, repos =
       const running = now - last <= activeMinutes * 60_000;
       const cwd = main.cwd ?? subs.find((s) => s.cwd)?.cwd ?? null;
       if (!mine(cwd)) continue;
-      sessions.push({ id, repo: cwd ? basename(cwd).replace(/^personal-/, '') : project, cwd, branch: main.branch ?? subs.find((s) => s.branch)?.branch ?? null,
+      sessions.push({ id, repo: repoName(cwd, project), cwd, branch: main.branch ?? subs.find((s) => s.branch)?.branch ?? null,
         startedAt: main.first && new Date(main.first).toISOString(), lastAt: last ? new Date(last).toISOString() : null,
         running, subagents: subs.length, subagentsRunning: subsRunning, tokens,
         total: Object.values(tokens).reduce((n, t) => n + fresh(t), 0) });
@@ -65,4 +68,34 @@ export function scanActivity(dir, { now = Date.now(), activeMinutes = 5, repos =
     if (s.branch) { const b = (byBranch[s.branch] ??= { total: 0, sessions: 0 }); b.total += s.total; b.sessions++; }
   }
   return { summary, sessions, byBranch };
+}
+
+// Δ 2026-12-21 (T-0158, owner: "details what has consume max token ,every 10s"): fresh tokens of the replies inside
+// [now - windowMs, now], per session (subagent replies count to their session), with its repo and a per-model split.
+// Sessions outside repos are left out (the same rule as scanActivity). A log not written inside the window is not read.
+// -> [{ id, repo, cwd, tokens, byModel: { <model>: tokens } }], tokens > 0 only, most tokens first.
+export function topTokens(dir, { now = Date.now(), windowMs = 5 * 3_600_000, repos = null } = {}) {
+  const mine = mineIn(repos); const from = now - windowMs; const out = [];
+  const recent = (file) => { try { return statSync(file).mtimeMs >= from; } catch (e) { gone(e); return false; } };
+  for (const project of names(dir)) {
+    const pdir = join(dir, project); let isDir; try { isDir = statSync(pdir).isDirectory(); } catch (e) { gone(e); continue; }
+    if (!isDir) continue;
+    for (const f of names(pdir).filter((x) => x.endsWith('.jsonl'))) {
+      const id = f.slice(0, -6); const mainFile = join(pdir, f); const subDir = join(pdir, id, 'subagents');
+      const subFiles = names(subDir).filter((x) => x.endsWith('.jsonl')).map((x) => join(subDir, x)).filter(recent);
+      if (!subFiles.length && !recent(mainFile)) continue;
+      const main = parseFile(mainFile); if (!main) continue;
+      const subs = subFiles.map(parseFile).filter(Boolean);
+      const cwd = main.cwd ?? subs.find((s) => s.cwd)?.cwd ?? null;
+      if (!mine(cwd)) continue;
+      const byModel = {}; let tokens = 0;
+      for (const part of [main, ...subs]) for (const r of part.replies.values()) {
+        if (r.at == null || r.at < from || r.at > now) continue;
+        const n = fresh(r); if (!n) continue;
+        byModel[r.model] = (byModel[r.model] ?? 0) + n; tokens += n;
+      }
+      if (tokens > 0) out.push({ id, repo: repoName(cwd, project), cwd, tokens, byModel });
+    }
+  }
+  return out.sort((a, b) => b.tokens - a.tokens || a.id.localeCompare(b.id));
 }
