@@ -195,14 +195,15 @@ value stays with its time, else `fallback` (a log or head block) is read. Exampl
 ```
 
 Screenshots: the page sends only a row id and a number (0 = the newest, up to 19). A screenshot is a PNG at least 1920
-pixels wide and 500 high, between 20 KB and `shots.maxBytes`, saved in `shots.dirs` of the branch's worktree since the
+pixels wide and 500 high, between 4 KB and `shots.maxBytes`, saved in `shots.dirs` of the branch's worktree since the
 branch began. The start is the first line of the branch's reflog or its first own commit, the earlier one. A file name
 counts once. The desk refuses links, other files, and worktrees outside `shots.roots`, for every viewer. Names with
 words such as mutant, red, fail, error, diff or trace do not count.
 
 A branch of the kind feature, fix or design needs screenshots: one for each ticket on it that is itself a feature, a fix
 or design work, at least 1 and at most 20. Tickets come from the branch name, from the `branch` field of a ticket, and from numbers
-such as T-0101 in the subjects of the branch's own commits. A merge commit's subject does not count. Merged branches,
+such as T-0101 in the subjects of the branch's own commits. A merge commit's subject does not count,
+and neither do the commits of a branch that was merged in or that this branch is cut from. Merged branches,
 branches with no commits, dev and main need none.
 
 | State | When |

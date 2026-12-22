@@ -14,7 +14,7 @@
 //   proof: null | { kind: 'green'|'tried'|'passed'|'failed'|'running'|'unfinished', at, step, steps, older (true = for an older own sha) },
 //   prUnknown (true = the PR list was cut and this branch is not in it),
 //   live (true, false, or null = cannot be told),
-//   named: the T-numbers in the subjects of its own commits, merges left out }
+//   named: the T-numbers in the subjects of its own line of commits, merges and the branch it is cut from left out }
 // repo = one checked entry of the config list: { name, remote, github, dev, main, ci, proof, deploy, concludeAt }
 // ctx = { now, stuckMs, windowDays, mergedHours, tickets, machine, read: { git, remote, gh, proof, base, deploy } (each { ok, at, why }),
 //         seen(branch, stage, key, first) -> ms (first = the time when the desk has no earlier key of this stage) }

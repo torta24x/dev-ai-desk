@@ -194,13 +194,25 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   function ownOf(p, tip) {
     if (!p.git.own) return null;
     if (p.walks.has(tip)) return p.walks.get(tip);
-    const shas = new Set(), edge = new Set(), named = new Set(), todo = [tip]; let firstAt = null;
+    const shas = new Set(), edge = new Set(), todo = [tip];
     while (todo.length) {
       const sha = todo.pop(); if (shas.has(sha)) continue;
       const x = p.git.own.get(sha); if (!x) { edge.add(sha); continue; }
-      shas.add(sha); todo.push(...x.parents); for (const k of x.named) named.add(k); if (firstAt === null || x.at < firstAt) firstAt = x.at;
+      shas.add(sha); todo.push(...x.parents);
     }
-    const v = { shas, edge, firstAt, named: [...named] }; p.walks.set(tip, v); return v;
+    const v = { shas, edge }; p.walks.set(tip, v); return v;
+  }
+  // What the branch itself did: the tickets its commits name and the time of the first one. Only the first-parent line
+  // counts, so a branch merged in keeps its own, and the line ends at the nearest tip of another branch, so a branch cut
+  // from an open one does too. Two branches at the same tip both count it.
+  function lineOf(p, tip, branch, tips) {
+    const named = new Set(); let firstAt = null;
+    for (let sha = tip, x = p.git.own?.get(sha); x; sha = x.parents[0], x = p.git.own.get(sha)) {
+      if (sha !== tip && tips.get(sha)?.some((b) => b !== branch)) break;
+      for (const k of x.named) named.add(k);
+      if (firstAt === null || x.at < firstAt) firstAt = x.at;
+    }
+    return { named: [...named], firstAt };
   }
   // Own commits of the tip that `sha` does not have; null when the two cannot be compared from here.
   function aheadOf(p, own, sha) {
@@ -235,14 +247,16 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       const ref = `refs/remotes/${repo.remote}/${branch}`, info = git.refs.get(ref);
       list.push({ branch, ref, tip, info: info?.sha === tip ? info : null, local: false });
     }
-    const rows = [];
+    const rows = [], tips = new Map(), far = `refs/remotes/${repo.remote}/`; // tips: sha -> the branches that end there, here or on GitHub
+    for (const x of git.refs.values()) tips.set(x.sha, [...(tips.get(x.sha) ?? []), x.ref.startsWith(far) ? x.ref.slice(far.length) : x.ref.slice(11)]);
     for (const { branch, ref, tip, info, local: here } of list) {
       if (branch.length > 200 || MARKED.test(branch)) { if (here) p.skipped += 1; continue; }
       const own = info ? ownOf(p, tip) : null, pr = repo.github ? prOf(p, branch, tip, open, done) : null, path = here ? info.worktree ?? git.worktrees.get(ref) ?? null : null;
+      const line = info ? lineOf(p, tip, branch, tips) : null;
       const has = (set) => (set && info ? set.has(ref) : null);
       const f = {
         branch, local: here, trunk: trunks.has(branch), tip, tipAt: info?.at ?? null, by: info?.by ?? '', subject: info?.subject ?? pr?.title ?? '',
-        worktree: !path ? 'none' : isDir(path) ? 'present' : 'gone', ahead: own ? own.shas.size : null, firstOwnAt: own?.firstAt ?? null, named: own?.named ?? [],
+        worktree: !path ? 'none' : isDir(path) ? 'present' : 'gone', ahead: own ? own.shas.size : null, firstOwnAt: line?.firstAt ?? null, named: line?.named ?? [],
         onBaseLine: git.line ? git.line.has(tip) : null, inBase: { dev: has(git.dev), main: has(git.main) },
         remoteSha: p.heads?.get(branch) ?? null, pr, prUnknown: Boolean(hub && p.prs.over),
         prAhead: pr ? aheadOf(p, own, pr.head) ?? (own && info.at > pr.mergedAt ? own.shas.size : null) : null,

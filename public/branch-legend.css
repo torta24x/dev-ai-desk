@@ -1,0 +1,13 @@
+/* Delta 2026-12-22 (T-0208 round 3): the legend in the lower left corner of the dial. The px sizes are the numbers of legendBox() in branch-legend.js.
+   The button stands at the foot, so it stays under the pointer when the legend folds. */
+.branches .brlegend{position:absolute;z-index:3;left:12px;bottom:12px;box-sizing:border-box;display:flex;flex-direction:column-reverse;gap:0;width:200px;margin:0;overflow:hidden;cursor:default;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);font-size:calc(var(--fs-xs) - 1px);color:var(--text-muted)}
+.branches .brlegend[data-folded="true"]{width:76px}
+.brlegendlist{display:grid;grid-template:repeat(var(--rows,4),18px) / 1fr 1fr;grid-auto-flow:column;column-gap:8px;padding:4px 8px 0}
+.brlegendlist[hidden]{display:none}
+.brlegend .brkey{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.brkeymark{flex:none;display:flex;justify-content:center;width:14px}
+.brlegend button.brlegendbtn{flex:none;justify-content:flex-start;width:100%;height:24px;padding:0 8px;border:0;border-radius:var(--radius);background:none;font-size:inherit;font-weight:600;color:var(--text-muted);transition:none}
+.brlegend button.brlegendbtn::after{content:"";width:5px;height:5px;margin:-3px 0 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.brlegend[data-folded="true"] button.brlegendbtn::after{margin-top:3px;transform:rotate(225deg)}
+.brlegend button.brlegendbtn:hover{background:var(--hover-tint);color:var(--text)}
+.brlegend button.brlegendbtn:focus-visible{outline-offset:-2px}

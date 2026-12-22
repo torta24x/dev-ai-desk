@@ -8,7 +8,7 @@
 // BRN-T5 s4 pictures of a failure or a planted fault are never "the latest".
 // BRN-T5 s5 who may see it: signed in; owners only, or everyone (owner 2026-12-22 Q9, verbatim: "everyone for now").
 // BRN-T5 s6 the folders of the config, and a picked file that changes later.
-// BRN-T5 s7 a miss is kept for a minute, 24 bytes decide first, one pick at a time (review R2); hash names (lead finding 5).
+// BRN-T5 s7 a miss is kept for 5 seconds (a minute before round 3), 24 bytes decide first, one pick at a time (review R2); hash names (lead finding 5).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -92,8 +92,8 @@ test('BRN-T5 s6 folders of the config: absolute, "..", and test-results entries 
 test('BRN-T5 s6 a file picked before is checked again: swapped for a link, or gone', async (t) => {
   const x = box(t); const good = png(); const file = x.put(x.wt('good.png'), good); const d = await desk(t, x); served(await d.get(), good); const secret = x.put('outside/s.png', png(1920, 1080, 'secret')); renameSync(file, join(x.top, 'outside', 'kept.png')); symlinkSync(secret, file); none(await d.get(), 'swapped'); rmSync(file); none(await d.get(), 'gone'); const next = png(1920, 1080, 'next'); x.put(x.wt('next.png'), next); served(await (await desk(t, x)).get(), next, 'a fresh desk finds the next one');
 });
-test('BRN-T5 s7 "no shot" is remembered for a minute for that branch, then looked for again', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW }); const x = box(t); const d = await desk(t, x); none(await d.get(), 'nothing yet'); const good = png(); x.put(x.wt('good.png'), good, NOW - 1000); t.mock.timers.setTime(NOW + 59_000); none(await d.get(), '59 s later'); t.mock.timers.setTime(NOW + 61_000); served(await d.get(), good, '61 s later');
+test('BRN-T5 s7 "no shot" is remembered for 5 seconds for that branch, then looked for again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW }); const x = box(t); const d = await desk(t, x); none(await d.get(), 'nothing yet'); const good = png(); x.put(x.wt('good.png'), good, NOW - 1000); t.mock.timers.setTime(NOW + 4000); none(await d.get(), '4 s later'); t.mock.timers.setTime(NOW + 5000); served(await d.get(), good, '5 s later');
 });
 test('BRN-T5 s7 the first 24 bytes are judged before a whole file is read; a burst of asks reads one file at a time', async (t) => {
   const x = box(t); for (let i = 0; i < 5; i++) x.put(x.wt(`junk${i}.png`), Buffer.alloc(2 * 1024 * 1024, 32)); x.put(x.wt('crop.png'), png(300, 100, 'c', 1024 * 1024)); const good = png(1920, 1080, 'g', 200_000); x.put(x.wt('good.png'), good, NOW - 5 * H); const probe = await open(join(x.top, x.wt('good.png'))); const proto = Object.getPrototypeOf(probe); await probe.close();

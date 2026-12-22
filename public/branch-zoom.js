@@ -63,14 +63,14 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
     paint();
   };
   // The least movement that brings a part into view. True when the picture moved. An eased step ends first, so what is measured holds.
-  const reveal = (part) => {
+  const reveal = (part, eased = true) => {
     if (!box || !part || !box.contains(part)) return false; ease(false); const [left, top] = look(); const p = part.getBoundingClientRect(); const c = controls.getBoundingClientRect();
     const under = c.width > 0 && p.left < c.right && p.left + p.width > c.left && p.top < c.bottom && p.top + p.height > c.top;
     if (!under && p.left >= left && p.left + p.width <= left + vw - covered() && p.top >= top && p.top + p.height <= top + vh) return false; // all of it is in view
     const shift = (from, size, room, foot) => (size > room - EDGE - foot ? (from < room - EDGE && from + size > EDGE ? 0 : EDGE - from) : from < EDGE ? EDGE - from : from + size > room - foot ? room - foot - from - size : 0);
     const dx = shift(p.left - left, p.width, vw - covered(), EDGE); const dy = shift(p.top - top, p.height, vh, FOOT);
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return false;
-    x += dx; y += dy; moved('reveal', true); return true; // the page moved it, not the reader: a first view or a fit is found again
+    x += dx; y += dy; moved('reveal', eased); return true; // the page moved it, not the reader: a first view or a fit is found again
   };
 
   // Pointer. A press becomes a drag after 4 px; only then the view takes the pointer, so a click still reaches its branch.
@@ -103,7 +103,7 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
   for (const [type, f, how] of heard) view.addEventListener(type, f, how);
 
   return {
-    controls, place, reveal, reset: () => reset(), by: (factor, px, py) => by(factor, px, py), scale: () => k,
+    controls, place, reveal, reset: () => reset(), by: (factor, px, py) => by(factor, px, py), scale: () => k, first: () => mode !== 'own', // first: the reader has not moved it
     destroy() { for (const [type, f, how] of heard) view.removeEventListener(type, f, how); cancel(timer); cancel(lost); timer = null; lost = null; held.clear(); controls.remove(); view.classList.remove('brzview'); for (const d of ['ease', 'moving', 'drag']) delete view.dataset[d]; },
   };
 }

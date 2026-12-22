@@ -1,11 +1,12 @@
 // Delta 2026-12-22 (T-0208): the Branches page. The project tags (branch-tags.js) and the categories (branch-cats.js), the dial of
-// all branches (branch-dial.js) with zoom and pan (branch-zoom.js), a detail window on the left (branch-detail.js) and a slot on the right. Owner 12-22: "where the branches are and what state they are in, where are they stuck".
+// all branches (branch-dial.js) with zoom and pan (branch-zoom.js) and the legend in its corner (branch-legend.js), a detail window on the left (branch-detail.js) and a slot on the right. Owner 12-22: "where the branches are and what state they are in, where are they stuck".
 // Every text goes in with textContent. Nothing here writes to the desk; the chosen tag and category and the favourites are kept in this browser.
 
 import { drawDial, KINDS, kindOf, markOf, shotWords, tint } from './branch-dial.js';
 import { attachZoom } from './branch-zoom.js';
 import { drawTags } from './branch-tags.js';
 import { drawCats, KIND_WORDS } from './branch-cats.js';
+import { drawLegend, legendBox } from './branch-legend.js';
 import { drawDetail } from './branch-detail.js';
 
 const KEY = 'desk-branches';
@@ -27,10 +28,10 @@ export function fmtSince(at, now) {
   return m < 60 ? `${m} m` : m < 2880 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`;
 }
 export function readStore(storage) {
-  const out = { v: 1, fav: [], tag: null, cat: null }; // tag: the chosen project, cat: the chosen category; null = All
+  const out = { v: 1, fav: [], tag: null, cat: null, fold: false }; // tag: the chosen project, cat: the chosen category; null = All; fold: the legend is folded
   try {
     const s = JSON.parse(storage?.getItem(KEY) ?? 'null');
-    if (s?.v === 1) { if (Array.isArray(s.fav)) out.fav = [...new Set(s.fav.filter((x) => typeof x === 'string'))]; if (typeof s.tag === 'string') out.tag = s.tag; if (KINDS.includes(s.cat)) out.cat = s.cat; }
+    if (s?.v === 1) { if (Array.isArray(s.fav)) out.fav = [...new Set(s.fav.filter((x) => typeof x === 'string'))]; if (typeof s.tag === 'string') out.tag = s.tag; if (KINDS.includes(s.cat)) out.cat = s.cat; out.fold = s.fold === true; }
   } catch { /* storage blocked or a bad value: start clean */ }
   return out;
 }
@@ -61,21 +62,20 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   let err = false; let goodAt = null; let note = ''; let drawn = new Set();
   let only = null; let quiet = false; let older = false; let idle = false; // one row state; the quiet, the hidden branches, the empty projects too
   let moved = new Set(); const stood = new Map(); let size = ''; let given = false; // what moved since the last answer; the drawn space; focus the page gave back
-  let moving = false; let zoomed = false; let follow = null; let keyed = false; let seat = null; // the picture moves, by zoom; the name whose card comes when it stands again; the keys chose the lit one; where the pointer rests
+  let moving = false; let zoomed = false; let follow = null; let keyed = false; let seat = null; let look = ''; let pressed = null; // the picture moves, by zoom; the name whose card comes when it stands again; the keys chose the lit one; where the pointer rests; the picture, and the one the legend was pressed in
   let open = null; let waiting = false; // open: { id, stage, from, detail }
 
   // The frame stays; only its insides are drawn again.
   root.className = `${root.className} branches`.trim();
-  const tags = el('div', 'brtagrow'); const cats = el('div', 'brcatrow'); const pick = el('div', 'brpicks'); const top = el('div', 'brtop'); top.append(tags, cats, pick);
+  const tags = el('div', 'brtagrow'); const cats = el('div', 'brcatrow'); const pick = el('div', 'brpicks'); const top = el('div', 'brtop'); top.append(tags, pick);
   const bar = el('div', 'brbar'); const chips = el('div', 'brchips'); const live = el('span', 'brupdated'); live.setAttribute('aria-live', 'polite');
   const quietBtn = button('link', null, 'x:quiet'); const olderBtn = button('link', null, 'x:older'); const trouble = el('span', 'brtrouble');
-  const legend = el('div', 'brlegend'); const sign = (part, word) => { const i = el('span', 'brkey'); i.append(part, el('span', '', word)); return i; };
-  for (const [tone, word] of LEGEND) legend.append(sign(mark(tone), word));
-  bar.append(chips, live, quietBtn, olderBtn, trouble, legend);
+  bar.append(cats, chips, live, quietBtn, olderBtn, trouble);
   const body = el('div', 'brbody'); const scroller = el('div', 'brscroll'); scroller.dataset.testid = 'scrollport'; body.append(scroller); const empty = el('p', 'brempty');
   const card = el('div', 'brcard'); card.setAttribute('role', 'tooltip'); card.hidden = true;
   root.append(top, bar, body, card);
   const zoom = attachZoom(scroller, { document, win, onMove, covered });
+  const legend = drawLegend({ folded: kept.fold }, { document, mark, items: LEGEND, onFold: (on) => { kept.fold = on; pressed = look; writeStore(storage, kept); } }); legend.hidden = true; scroller.append(legend);
 
   const repos = () => {
     const list = view?.repos ?? []; const by = new Map(list.map((r) => [r.name, r]));
@@ -142,13 +142,21 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   };
 
   const space = () => { const r = scroller.getBoundingClientRect?.() ?? {}; return [Math.max(320, Math.floor(r.width || 960) - 2), Math.max(320, Math.floor(r.height || 960) - 1)]; };
-  const say = (text) => { empty.textContent = text; zoom.place(null); scroller.prepend(empty); };
+  const say = (text) => { empty.textContent = text; legend.hidden = true; zoom.place(null); scroller.prepend(empty); };
   const drawBody = () => {
     if (!view?.repos?.length) { for (const n of [tags, cats, pick]) n.replaceChildren(); say(view && !view.reading && goodAt ? 'No projects are set up' : err ? 'The branches could not be read' : 'Reading the branches'); return; }
     drawTop(); const rows = picked(); const one = chosen()?.name ?? null; const [width, height] = space(); size = `${width}x${height}`;
     if (!rows.length) { say('No active branch here'); return; }
     const dial = drawDial(view, rows, { document, width, height, zoom: one, hue, moved, animate: (row) => !drawn.has(row.id), open: open?.id });
-    for (const x of rows) drawn.add(x.id); moved = new Set(); empty.remove(); zoom.place(dial, { key: [one, kept.cat, only, quiet, older].join('|') });
+    for (const x of rows) drawn.add(x.id); moved = new Set(); empty.remove();
+    const key = [one, kept.cat, only, quiet, older].join('|'); look = `${key} ${size}`; zoom.place(dial, { key }); legend.hidden = false; fitLegend();
+  };
+  // The legend never lies over a name in the first view: then it folds to its button. A press on the button wins, in that picture.
+  const fitLegend = () => {
+    if (!zoom.first() || pressed === look) return; const v = scroller.getBoundingClientRect(); const left = v.left + (scroller.clientLeft || 0); const y = v.top + (scroller.clientTop || 0);
+    const b = legendBox({ width: scroller.clientWidth || v.width, height: scroller.clientHeight || v.height, count: LEGEND.length });
+    const meets = (n) => { const q = n.getBoundingClientRect(); return q.left - left < b.right && q.right - left > b.left && q.top - y < b.bottom && q.bottom - y > b.top; };
+    legend.fold(kept.fold || [...scroller.querySelectorAll('[data-row]')].some(meets));
   };
   const reveal = (id) => shown && zoom.reveal(byKey(`b:${id}`));
   const focusBack = (n) => { if (!n) return; given = true; n.focus({ preventScroll: true }); given = false; }; // given back by the page: it lights nothing
@@ -156,10 +164,11 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   // Draw again; keep the zoom, the place, the open window and the focused control.
   const draw = () => {
     if (tags.querySelector('[data-dragging]')) { waiting = true; return; }
-    const a = document.activeElement; const focusKey = a && (scroller.contains(a) || top.contains(a)) ? a.dataset?.key : null;
+    const a = document.activeElement; const focusKey = a && (scroller.contains(a) || top.contains(a) || cats.contains(a)) ? a.dataset?.key : null;
     hideCard(); drawBody();
     if (focusKey) focusBack(byKey(focusKey));
     if (open) { if (findRow(open.id)) { fillDetail(); fillSide(); } else { note = 'The open branch left the list'; closePanel(false); } }
+    if (zoom.first()) zoom.reveal(byKey(/^b:/.test(focusKey ?? '') ? focusKey : open ? `b:${open.id}` : ''), false); // a first view starts in the middle: the branch in hand stays in sight
     drawBar();
   };
   const refit = () => { if (shown && view && space().join('x') !== size) draw(); }; // another space, another circle
@@ -197,7 +206,6 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   const markOpen = () => {
     for (const b of root.querySelectorAll('[data-row]')) { const on = b.dataset.row === open?.id; if (on) b.dataset.open = '1'; else delete b.dataset.open; b.setAttribute('aria-expanded', String(on)); }
     for (const g of root.querySelectorAll('[data-spoke]')) if (g.dataset.spoke === open?.id) g.dataset.open = '1'; else delete g.dataset.open;
-    if (open) root.dataset.panel = 'open'; else delete root.dataset.panel;
   };
   // The right side belongs to whoever offers it: side(row, element) is called when a branch opens, after every redraw and
   // for another branch, always with the same element, so a chat keeps its draft. false = no slot. The page puts nothing in it.
@@ -206,19 +214,36 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   // In a smaller window the slot lies over the dial (branch-dial.css): this many px of it are hidden.
   function covered() { if (!body.contains(slot)) return 0; const a = scroller.getBoundingClientRect(); const b = slot.getBoundingClientRect(); return Math.max(0, a.right - b.left); }
   const fillSide = () => { if (!side || !open) return; if (side(findRow(open.id).row, slot) === false) { closeSide(); refit(); return; } if (!body.contains(slot)) body.append(slot); root.dataset.side = 'open'; };
+  // The dots of a spoke as they stand on the screen now: they fly to the line in the window, and back.
+  const dotsOf = (id) => { const g = [...scroller.querySelectorAll('[data-spoke]')].find((n) => n.dataset.spoke === id); return g ? [...g.querySelectorAll('[data-node]')].map((n) => { const b = n.getBoundingClientRect(); return { stage: n.dataset.node, x: b.left + b.width / 2, y: b.top + b.height / 2 }; }) : []; };
+  const repoOf = (r) => ({ name: r.name, hue: hue(r.name) });
   const openPanel = (id, stage, from) => {
     if (open?.id === id) { open.stage = stage; open.from = from; fillDetail(); }
     else {
-      if (open) { open.detail.destroy(); open.detail.el.remove(); } const { row, repo } = findRow(id); note = '';
-      open = { id, stage, from, detail: drawDetail(row, { document, win, repo: { name: repo.name, hue: hue(repo.name) }, stages: view.stages, at: stage, now: view.now, shots: view.shots !== false, shot, openTicket, onClose: () => closePanel() }) };
-      body.insertBefore(open.detail.el, scroller); fillSide();
+      const { row, repo } = findRow(id); note = '';
+      if (open) { Object.assign(open, { id, stage, from }); open.detail.update(row, { repo: repoOf(repo), at: stage, now: view.now }); }
+      else {
+        leaving?.(false); const mine = open = { id, stage, from, detail: null };
+        mine.detail = drawDetail(row, { document, win, repo: repoOf(repo), stages: view.stages, at: stage, now: view.now, shots: view.shots !== false, shot, openTicket, from: () => dotsOf(mine.id), onClose: () => closePanel() });
+        body.insertBefore(mine.detail.el, scroller); root.dataset.panel = 'open';
+      }
+      fillSide();
     }
     hideCard(); markOpen(); drawBar(); refit(); reveal(id); const box = open.detail.el; (box.querySelector('[tabindex="-1"]') ?? box.querySelector('button') ?? box).focus({ preventScroll: true });
     if (stage) box.querySelector('[data-at]')?.scrollIntoView?.({ block: 'nearest' });
   };
+  // The window goes out of view first, then the dial takes the space. The keys are back on the name at once. leaving(settle) ends
+  // a way out early: another branch opens, or the page goes.
+  let leaving = null;
   function closePanel(back = true) {
-    if (!open) return; const { from, id, detail } = open; open = null; detail.destroy(); detail.el.remove(); closeSide(); markOpen(); hideCard(); refit(); reveal(id);
-    if (back) focusBack(byKey(from) ?? byKey(`b:${id}`) ?? byKey(chosen() ? `t:${chosen().name}` : 't'));
+    if (!open) { if (!back) leaving?.(false); return; } const { from, id, detail } = open; open = null; markOpen(); hideCard();
+    const focus = () => focusBack(byKey(from) ?? byKey(`b:${id}`) ?? byKey(chosen() ? `t:${chosen().name}` : 't')); if (back) focus();
+    let guard = null; const end = (settle = true) => {
+      if (leaving !== end) return; leaving = null; if (guard != null) cancel(guard); detail.destroy(); detail.el.remove(); closeSide(); delete root.dataset.panel; if (!settle) return;
+      refit(); reveal(id); if (back && (!document.activeElement || document.activeElement === document.body)) focus(); // its name was not drawn before
+    };
+    leaving = end; if (!back || !detail.leave) { end(); return; }
+    detail.el.setAttribute('inert', ''); guard = later(end, 600); Promise.resolve(detail.leave()).then(() => end(), () => end());
   }
 
   // Reading
@@ -278,7 +303,9 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   scroller.addEventListener('click', (ev) => {
     const t = ev.target; const id = idOf(t);
     if (id) { const stage = t.closest('[data-node]')?.dataset.node; if (!stage && open?.id === id) closePanel(); else openPanel(id, stage ?? null, `b:${id}`); return undefined; }
+    if (zoom.controls.contains(t) || legend.contains(t)) return undefined;
     if (t.closest?.('[data-hub]')) return setTag('');
+    if (open) return closePanel(); // the background, a sector too, is Esc
     const sector = t.closest?.('[data-sector]')?.dataset.sector; return sector != null && !chosen() ? setTag(sector) : undefined;
   });
 
