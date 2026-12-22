@@ -69,13 +69,12 @@ test('the narrow cards show live mini views: board column counts with a blocked 
   p.done();
 });
 
-test('the Activity card holds one options bar, one summary row, the graph, the agents list, done tasks and usage: no second chain or agent section, no help text (owner 12-04)', async () => {
+test('the Activity card holds one options bar, no summary row, the graph, the agents list, done tasks and usage: no second chain or agent section, no help text (owner 12-04)', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   assert.equal(p.find('svg').length, 1);
   assert.equal(p.find('[data-node]').length, FLOW.nodes.length - 1, 'Active now (round 4): the ended helper H2 is hidden by default');
-  assert.equal(p.find('.fsum').length, 0, 'the old summary points row is merged into the one summary row');
-  assert.equal(p.find('.fwin').length, 1);
-  assert.match(p.find('.fwin')[0].textContent, /agents running2/);
+  assert.equal(p.find('.fsum').length, 0);
+  assert.equal(p.find('.fwin').length, 0); // Δ 2026-12-22 (T-0211, owner "remove summary from dev desk activity seciot")
   assert.equal(p.find('.fhint').length, 0, 'no click help text');
   const heads = p.find('h2').map((h) => h.textContent);
   for (const h of ['Agents', 'Done tasks', 'Usage']) assert.ok(heads.some((x) => x.startsWith(h)), h);
@@ -124,16 +123,6 @@ test('time window: a dropdown from the server list, default 2 h; a change refetc
   p.done();
 });
 
-test('window summary strip: chains started, done, failed, running, models, tasks done, and failures that open the agent', async () => {
-  const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
-  const strip = p.find('.fwin')[0].textContent;
-  for (const s of ['chains started2', 'done1', 'failed1', 'running1', 'agents running2', 'Opus 5.5', 'tasks done4', 'tokens used', 'need you', 'builder', 'API error 529']) assert.ok(strip.includes(s), s);
-  const fail = p.find('[data-failure]')[0]; assert.equal(fail.dataset.failure, 'H1');
-  await fail.click(); await settle();
-  assert.ok(p.asked.includes('/api/flow/agents/H1'));
-  p.done();
-});
-
 test('the options bar (window, search, past toggle) is the first, sticky row of the Activity card; the graph stage is not resized to the graph', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   const act = p.find('.act')[0]; const bar = act.children[0];
@@ -156,12 +145,11 @@ test('not running now looks inactive: ended nodes and rows are marked ended, and
   p.done();
 });
 
-test('a window with nothing in it still shows the newest chain, marked as the newest and when it last moved', async () => {
+test('a window with nothing in it still shows the newest chain, marked as the newest', async () => {
   const quiet = (path) => ({ ...windowed(path), nodes: FLOW.nodes.map((n) => (n.kind === 'lead' || n.kind === 'helper' ? { ...n, newest: true, state: 'ended' } : n)),
     newest: { outside: true, last: NOW - 3 * 3600e3 } });
   const p = setup({ flow: quiet }); await p.cards.dual.focus('activity'); await settle();
   assert.match(p.find('[data-node]').find((g) => g.dataset.node === 'L1').getAttribute('class'), /\bnewest\b/);
-  assert.match(p.find('.fwin')[0].textContent, /newest chain3 h ago/);
   p.done();
 });
 
@@ -236,7 +224,7 @@ test('graph: a click on an agent node focuses it and opens its panel, double cli
   const sx = parse(cam());
   await doc.fire(svg, 'wheel', { deltaY: 20, shiftKey: true }); assert.equal(parse(cam()).x, sx.x - 20, 'Shift + wheel scrolls sideways'); assert.equal(parse(cam()).y, sx.y);
   await doc.fire(svg, 'wheel', { deltaX: 10, deltaY: 0 }); assert.equal(parse(cam()).x, sx.x - 30, 'a trackpad swipe sideways scrolls sideways');
-  const off = await doc.fire(p.find('.fwin')[0], 'wheel', { deltaY: 100 }); assert.equal(off.defaultPrevented, false, 'outside the graph the page scrolls');
+  const off = await doc.fire(p.find('.ftoolbar')[0], 'wheel', { deltaY: 100 }); assert.equal(off.defaultPrevented, false, 'outside the graph the page scrolls');
   const ctrl = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10, ctrlKey: true }); assert.equal(ctrl.defaultPrevented, true);
   const zoomed = cam(); assert.notEqual(parse(zoomed).k, parse(before).k, 'Ctrl + wheel (and a trackpad pinch, which sends ctrlKey) zooms');
   const meta = await doc.fire(svg, 'wheel', { deltaY: -100, clientX: 10, clientY: 10, metaKey: true }); assert.equal(meta.defaultPrevented, true);
@@ -305,11 +293,11 @@ test('DDR4-T2 the time window and the update clock sit in one section at the rig
   p.done();
 });
 
-test('DDR4-T3 one options bar holds every tab, filter, the timer, the summary and the legend, each in a labelled section; no loose rows under it', async () => {
+test('DDR4-T3 one options bar holds every tab, filter, the timer and the legend, each in a labelled section; no loose rows under it', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   const act = p.find('.act')[0]; const bar = act.children[0];
   assert.match(bar.className, /\bftoolbar\b/);
-  for (const sel of ['[data-show]', '[data-search]', '[data-past-active]', '[data-window]', '.fwin', '.flegend', '.fcrumbs', '.fupd']) assert.ok(bar.querySelectorAll(sel).length >= 1, sel);
+  for (const sel of ['[data-show]', '[data-search]', '[data-past-active]', '[data-window]', '.flegend', '.fcrumbs', '.fupd']) assert.ok(bar.querySelectorAll(sel).length >= 1, sel);
   const secs = bar.querySelectorAll('.ftsec'); assert.ok(secs.length >= 4);
   for (const s of secs) assert.ok(s.querySelectorAll('.ftlabel')[0]?.textContent.trim(), `section ${s.dataset.section} has a label`);
   assert.deepEqual([...act.children].slice(1).map((c) => c.className.split(' ')[0]), ['err', 'fexpmsg', 'fstage', 'fgrid2', 'fpanel']);
@@ -334,19 +322,3 @@ test('DDR4-T4 default view is Active now: only running agents in the graph and t
   p.done();
 });
 
-// T-0043 BU-T10 (through the page wiring): the need you counter's rows name the board's tickets and open the ticket panel
-test('BU-T10 need you row opens the ticket panel through wireCards (board.openTicket, board.allTickets)', async () => {
-  const flow = () => ({ ...FLOW, summary: { ...FLOW.summary, needYou: 1, ids: { active: ['L1', 'H1'], blocked: ['H1'], models: {}, chains: ['ask:T-0042'], needYou: ['T-0042'] } } });
-  const root = doc.createElement('div'); doc.body.append(root); const opened = [];
-  const api = async (path) => (path === '/api/flow' || path.startsWith('/api/flow?') ? flow() : path.startsWith('/api/flow/agents') ? AGENTS : path.startsWith('/api/flow/tasks') ? TASKS : path === '/api/flow/usage' ? USAGE : null);
-  const board = { config: () => ({}), tickets: () => [], allTickets: () => [{ key: 'T-0042', name: 'Flow', status: 'waiting_owner', fields: {} }], cols: [], viewer: () => 'owner', busy: () => false,
-    parts: [], render: () => {}, openTicket: (key) => opened.push(key) };
-  const cards = wireCards({ document: doc, root, board, api, now: () => NOW, schedule: () => () => {} });
-  await cards.dual.focus('activity'); await settle();
-  const need = root.querySelectorAll('[data-counter]').find((b) => b.dataset.counter === 'needYou');
-  await doc.fire(need, 'click'); await settle();
-  const row = root.querySelectorAll('[data-counted-ticket]')[0];
-  assert.match(row.textContent, /T-0042.*Flow.*waiting on you/, 'the name comes from every ticket the board holds');
-  await doc.fire(row, 'click'); assert.deepEqual(opened, ['T-0042']);
-  cards.destroy(); root.remove();
-});

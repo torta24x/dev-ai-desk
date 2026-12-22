@@ -101,38 +101,6 @@ test('BU-T3b repoChips: a total from the summary wins when the list misses agent
   assert.deepEqual(F.repoChips(undefined, null), [{ label: 'All', value: null, count: 0, on: true }]);
 });
 
-const summary = () => ({ active: 2, chains: 1, blocked: 1, needYou: 2, tokens: 5000,
-  models: [{ model: 'claude-opus-5-5', colour: 'green', count: 1 }, { model: 'claude-fable-1', colour: 'orange', count: 1 }],
-  ids: { active: ['L1', 'X9'], blocked: ['H1'], chains: ['ask:1'], needYou: ['T-0002', 'T-0001'], models: { 'claude-opus-5-5': ['L1'], 'claude-fable-1': ['X9'] } } });
-const someAgents = [{ id: 'L1', name: 'lead one', model: 'claude-opus-5-5', colour: 'green', state: 'active' }, { id: 'H1', label: 'helper one', model: 'claude-sonnet-4-6', colour: 'blue', state: 'ended', blocked: true },
-  { id: 'ask:1', kind: 'ask', label: 'fix the board' }];
-const someTickets = [{ key: 'T-0001', name: 'repos', status: 'waiting_owner' }, { key: 'T-0002', name: 'legend', status: 'building', fields: { blocker: { what: 'needs a passcode' } } }];
-
-test('BU-T10a countedRows: exactly the ids behind the count, in order, named from what the page holds', () => {
-  assert.deepEqual(F.countedRows('active', summary(), someAgents, someTickets), [
-    { id: 'L1', name: 'lead one', model: 'claude-opus-5-5', colour: 'green', state: 'active' },
-    { id: 'X9', name: 'X9', model: null, colour: null, state: null }]); // an id the page does not hold still gets its row (under a repo pick)
-  assert.deepEqual(F.countedRows('blocked', summary(), someAgents, someTickets).map((r) => [r.id, r.name]), [['H1', 'helper one']]);
-  assert.deepEqual(F.countedRows('model:claude-fable-1', summary(), someAgents, someTickets).map((r) => r.id), ['X9']);
-  assert.deepEqual(F.countedRows('chains', summary(), someAgents, someTickets), [{ id: 'ask:1', label: 'fix the board' }]);
-  assert.deepEqual(F.countedRows('needYou', summary(), someAgents, someTickets), [
-    { key: 'T-0002', name: 'legend', why: 'needs a passcode' }, { key: 'T-0001', name: 'repos', why: 'waiting on you' }]);
-  assert.deepEqual(F.countedRows('needYou', summary(), [], [{ key: 'T-0002', name: 'legend', status: 'building', blocker: true }]).map((r) => r.why), ['blocked', 'blocked']);
-  assert.deepEqual(F.countedRows('tokens', summary(), someAgents, someTickets), []);
-  assert.deepEqual(F.countedRows('active', { active: 3 }, someAgents, someTickets), []); // no ids, no guessed rows
-});
-
-test('BU-T10b summaryPoints: each counter in plain words with a hint, its count the length of its id list', () => {
-  const got = F.summaryPoints(summary());
-  assert.deepEqual(got.map((p) => p.kind), ['active', 'model:claude-opus-5-5', 'model:claude-fable-1', 'chains', 'blocked', 'needYou']);
-  assert.deepEqual(got.map((p) => p.text), ['2 agents running', 'Opus 5.5: 1 running', 'Fable 1: 1 running', '1 chain', '1 blocked', '2 tickets need you']);
-  assert.deepEqual(got.map((p) => p.count), [2, 1, 1, 1, 1, 2]);
-  for (const p of got) assert.ok(p.hint.length > 10 && !p.hint.includes(p.text), `hint for ${p.kind}`);
-  const one = F.summaryPoints({ active: 9, needYou: 1, ids: { active: ['a'], needYou: ['T-1'], chains: [], blocked: [], models: {} } });
-  assert.deepEqual(one.map((p) => p.text), ['1 agent running', '0 chains', '0 blocked', '1 ticket needs you']); // the list wins over a stale number
-  assert.deepEqual(F.summaryPoints({ active: 3, chains: 2, blocked: 0, needYou: 16 }).map((p) => p.count), [3, 2, 0, 16]); // older server: its numbers
-  assert.deepEqual(F.summaryPoints(undefined).map((p) => p.count), [0, 0, 0, 0]);
-});
 
 // review finding end-output-no-keyboard: the chain's last box (NEXT, the hand-off) is a keyboard stop that reads out what it is,
 // its name and its hand-off state in words, not only its kind and label.
@@ -155,7 +123,7 @@ test('BU-T12a the next box is a keyboard stop with a full label: kind, name, han
 });
 
 test('the pick helpers live in flowpick.js and flow.js hands out the same functions', () => {
-  for (const k of ['repoChips', 'narrowGraph', 'lookOf', 'legendEntries', 'countedRows', 'summaryPoints']) {
+  for (const k of ['repoChips', 'narrowGraph', 'lookOf', 'legendEntries']) {
     assert.equal(typeof P[k], 'function', k); assert.equal(F[k], P[k], k);
   }
 });

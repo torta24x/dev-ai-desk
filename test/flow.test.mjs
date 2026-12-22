@@ -94,15 +94,6 @@ test('camera: wheel zoom keeps the point under the pointer still, within limits;
   assert.deepEqual(f, { x: 500 - 200 * 2, y: 300 - 130 * 2, k: 2 });
 });
 
-test('one summary row (owner 12-04): chains by outcome, agents running, one count per model, tasks done, tokens, need you', () => {
-  const ws = { chains: { total: 3, started: 2, done: 1, failed: 1, running: 1 }, models: [{ model: 'claude-opus-5-5', colour: 'green', count: 2 }], tasksDone: 4, failures: [] };
-  const p = F.windowPoints(ws, { active: 3, tokens: 1520000, needYou: 4 });
-  assert.deepEqual(p.map((x) => [x.k, x.v]), [['chains started', '2'], ['done', '1'], ['failed', '1'], ['running', '1'], ['agents running', '3'], ['Opus 5.5', '2'], ['tasks done', '4'], ['tokens used', '1.5M'], ['need you', '4']]);
-  assert.equal(p.find((x) => x.k === 'Opus 5.5').colour, 'green'); assert.equal(p.find((x) => x.k === 'failed').warn, true); assert.equal(p.find((x) => x.k === 'need you').warn, true);
-  assert.equal(F.windowPoints({ ...ws, chains: { ...ws.chains, failed: 0 } }, {}).find((x) => x.k === 'failed').warn, false);
-  assert.deepEqual(F.windowPoints(null, {}), []);
-});
-
 test('the SVG graph draws boxes with a filled model badge, model border classes, a non-colour blocked cue and drawn arrowheads', () => {
   const doc = makeDocument(); const svg = doc.createElementNS(F.SVG, 'svg');
   F.drawFlow(svg, F.layoutFlow(GRAPH), { document: doc });
