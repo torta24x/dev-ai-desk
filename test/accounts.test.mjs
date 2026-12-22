@@ -33,11 +33,12 @@ const elsewhere = createServer((req, res) => { stolen.push(req.headers.authoriza
 await new Promise((r) => elsewhere.listen(0, '127.0.0.1', r)); elsewhere.unref();
 await new Promise((r) => profile.listen(0, '127.0.0.1', r)); profile.unref();
 const PROFILE_URL = `http://127.0.0.1:${profile.address().port}/api/oauth/profile`;
+// Δ 2026-12-22 (CI run 50953153791, main red): 2 s, not 300 ms; a late first answer on a busy runner read as "not confirmed".
 function fresh() {
   const dir = mkdtempSync(join(tmpdir(), 'desk-acc-'));
   const live = join(dir, 'live.credentials.json');
   return { live, slots: join(dir, 'slots'),
-    acc: openAccounts({ slotsDir: join(dir, 'slots'), liveFile: live, loginCommand: ['sh', STUB], profileUrl: PROFILE_URL, profileTimeoutMs: 300 }) };
+    acc: openAccounts({ slotsDir: join(dir, 'slots'), liveFile: live, loginCommand: ['sh', STUB], profileUrl: PROFILE_URL, profileTimeoutMs: 2000 }) };
 }
 const cred = (t, extra = {}) => JSON.stringify({ claudeAiOauth: { accessToken: t, refreshToken: `ref-${t}`, expiresAt: Date.now() + 3_600_000, ...extra } });
 const files = (slots) => readdirSync(slots).filter((f) => f.includes('.json'));
