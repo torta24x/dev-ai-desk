@@ -131,6 +131,9 @@ const fmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round
 const when = (iso) => iso ? new Date(iso).toLocaleString() : '';
 // Δ 2026-12-22 (T-0214): 11:32 today, with the date before it on any other day
 const sinceOf = (at) => { const d = new Date(at); const hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString()} ${hm}`; };
+// Δ 2026-12-22 (T-0215): the session logs are read beside the desk: the word while there is no result yet, the time while the kept one shows.
+const readNote = (a, what) => (a?.failed ? `${what}: not read` : a?.reading ? `${what}: reading` : a?.stale ? `${what} from ${sinceOf(a.at)}` : '');
+const bigNote = (a) => (a?.partial ? `${a.partial} ${a.partial === 1 ? 'log' : 'logs'} too big` : ''); // Δ 2026-12-22 (T-0215): logs left out of the sums
 
 // Chip filters: what each viewer turned off, remembered in this browser.
 let off = {}; let offFor = null;
@@ -171,9 +174,11 @@ function render() {
   renderFilters();
   const shown = DeskFilters.visible(data.tickets, off);
   const done = shown.filter((t) => t.status === 'done').length; const a = data.activity || {};
-  $('boardN').textContent = String(shown.length); $('flowN').textContent = String(a.agentsRunning ?? 0); $('count').className = 'count quiet'; // Δ 2026-12-13 (T-0122): counts in the tab labels
-  $('count').textContent = `Agents running: ${a.agentsRunning ?? 0} | Tasks done: ${done} of ${shown.length}`;
+  const running = a.agentsRunning ?? (a.failed ? 'not read' : a.reading ? 'reading' : 0); const tokens = [readNote(a, 'Tokens'), bigNote(a)].filter(Boolean).join(' | '); // Δ 2026-12-22 (T-0215)
+  $('boardN').textContent = String(shown.length); $('flowN').textContent = String(running); $('count').className = 'count quiet'; // Δ 2026-12-13 (T-0122): counts in the tab labels
+  $('count').textContent = `Agents running: ${running} | Tasks done: ${done} of ${shown.length}${tokens ? ` | ${tokens}` : ''}`;
   $('figure').textContent = a.figure?.text ?? ''; // Δ 2026-12-22 (T-0214): the server's figure, the same words as on the Activity card
+  if (tokens) $('figure').append(el('span', { className: 'fread', style: `color:var(--muted);font-weight:400${a.figure?.text ? ';margin-left:12px' : ''}`, textContent: tokens })); // Δ 2026-12-22 (T-0215)
   $('board').replaceChildren(...COLS.map(([status, title]) => {
     const mine = shown.filter((t) => t.status === status);
     const cap = status === 'building' ? mine.length + ' of ' + data.config.maxBuilding : String(mine.length);
@@ -398,6 +403,7 @@ async function openFromActivity(key) { DeskOverlay.close($('dlgBody')); await op
 // The sessions part of the activity view, redrawn on its own by the live update.
 function sortCell(text, iso) { const td = el('td', { textContent: text }); const ms = iso ? Date.parse(iso) : NaN; if (Number.isFinite(ms)) td.dataset.sort = String(ms); return td; }
 function sessionsView(a) {
+  if (!a.summary) return [el('div', { className: 'empty', textContent: a.failed ? 'Session logs not read' : 'Reading the session logs' })]; // Δ 2026-12-22 (T-0215)
   const bars = (title, obj) => { const rows = Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, 8); const max = Math.max(1, ...rows.map((r) => r[1]));
     return el('div', { className: 'grp' }, el('b', { textContent: title }), el('div', { className: 'bars', style: 'margin-top:8px' },
       ...rows.map(([k, v]) => el('div', { className: 'bar' }, el('span', { textContent: k }), el('i', { style: `width:${Math.max(2, (v / max) * 100)}%` }), el('span', { textContent: fmt(v) }))))); };
@@ -405,7 +411,7 @@ function sessionsView(a) {
   const table = el('table', { className: 'act' }, el('tr', {}, ...['', 'Repo', 'Branch', 'Model', 'Agents', 'Last active', 'Tokens'].map((h) => el('th', { textContent: h }))),
     ...recent.map((s) => el('tr', {}, el('td', {}, el('span', { className: 'dot' + (s.running ? ' on' : ''), title: s.running ? 'running' : 'idle' })), el('td', { textContent: s.repo }), el('td', { textContent: s.branch || '' }),
       el('td', { textContent: Object.keys(s.tokens).map((m) => m.replace(/^claude-/, '')).join(', ') }), el('td', { textContent: String(1 + s.subagents) }), sortCell(when(s.lastAt), s.lastAt), el('td', { textContent: fmt(s.total) }))));
-  return [el('div', { className: 'path', textContent: `Agents running: ${a.summary.agentsRunning} | Sessions: ${a.summary.sessions} | Tokens: ${fmt(a.summary.total)} fresh, ${fmt(a.summary.cacheRead)} cache reads` }),
+  return [el('div', { className: 'path', textContent: `Agents running: ${a.summary.agentsRunning} | Sessions: ${a.summary.sessions} | Tokens: ${fmt(a.summary.total)} fresh, ${fmt(a.summary.cacheRead)} cache reads${a.stale ? ` | ${readNote(a, '').trim()}` : ''}${a.partial ? ` | ${bigNote(a)}` : ''}` }),
     bars('TOKENS BY REPO', a.summary.byRepo), bars('TOKENS BY MODEL', a.summary.byModel),
     el('div', { className: 'grp' }, el('b', { textContent: 'LATEST SESSIONS' }), recent.length === 0 ? el('div', { className: 'empty', textContent: 'No sessions yet' }) : el('div', { style: 'overflow-x:auto;margin-top:6px' }, table))];
 }

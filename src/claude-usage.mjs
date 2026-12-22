@@ -78,13 +78,14 @@ function groupsOf(sessions, leads) {
 
 export function createClaudeUsage({ credentialsFile = null, label = 'Desk', machine = 'Desk', usageMs = 60000, limitPct = 91,
   usageUrl = null, activityDir = null, repos = null, flowDb = null, relayMeterFile = null, fetch = null,
-  remoteAccounts = () => [], now = Date.now, refreshMs = 10000, scanTokens = topTokens } = {}) {
+  remoteAccounts = () => [], now = Date.now, refreshMs = 10000, scanTokens = topTokens,
+  topSource = null, topStatus = null } = {}) {
   const every = Number(usageMs) > 0 ? Math.max(USAGE_FLOOR_MS, Number(usageMs)) : 60000;
   const topEvery = Math.max(TOP_FLOOR_MS, Number(refreshMs) > 0 ? Number(refreshMs) : 0);
   const scan = typeof scanTokens === 'function' ? scanTokens : topTokens; let lastTop = null;
   const limit = Number.isFinite(Number(limitPct)) ? Number(limitPct) : 91;
   let local = null; let lastAsk = null; let inFlight = null;
-  let topNow = { h5: emptyGroups(), d7: emptyGroups() }; let macShare = null;
+  let topNow = { h5: emptyGroups(), d7: emptyGroups(), ...(typeof topSource === 'function' ? { reading: true } : {}) }; let macShare = null;
 
   // The one upstream call, at most once per usageMs (from when it started), one in flight.
   function askLocal() {
@@ -102,7 +103,21 @@ export function createClaudeUsage({ credentialsFile = null, label = 'Desk', mach
 
   // One pass (5 h and 7 d) at most once per topEvery, from when it started; every watch in between, and parallel
   // watches, share the last result. The pass is synchronous, so two watches can never run it at once.
+  // Δ 2026-12-22 (T-0215): with topSource (the activity reader's top) nothing is scanned here: null = no result yet, and a
+  // result is grouped once per new at. topStatus (the reader's status, optional) says when the reading has failed.
+  let topAt = null;
+  function readSource() {
+    try {
+      const r = topSource();
+      if (!r) { topNow = { ...topNow, reading: true, failed: Boolean(topStatus?.()?.failed) }; return; }
+      const stale = Boolean(r.stale);
+      if (r.at === topAt && topNow.stale === stale) return;
+      const leads = leadRows(flowDb, [...new Set([...r.h5, ...r.d7].map((s) => s.id))]);
+      topNow = { h5: groupsOf(r.h5, leads), d7: groupsOf(r.d7, leads), reading: false, failed: false, stale, partial: r.partial ?? 0, at: r.at }; topAt = r.at;
+    } catch { /* keep the last list */ }
+  }
   function readTop() {
+    if (typeof topSource === 'function') return readSource();
     const t = nowOf(now);
     if (lastTop != null && t - lastTop < topEvery) return;
     lastTop = t;

@@ -97,11 +97,15 @@ export function mountSysUsage({ document, usageRoot, tokensRoot, api, openAgent 
   };
   const drawTokens = () => {
     const kids = [seg(WINDOWS, span, 'win', (k) => { span = k; }), seg(GROUPS, group, 'group', (k) => { group = k; })];
-    T.h.replaceChildren(el('b', 'sysu-title', 'Top token use'), ...kids);
+    // Delta 2026-12-22 (T-0215): the last kept list says from when it is, until the first read after a restart ends.
+    const from = view?.top?.stale === true && view.top.at ? new Date(view.top.at).getTime() : NaN; const title = el('b', 'sysu-title', 'Top token use');
+    if (Number.isFinite(from)) title.append(el('span', 'sysu-asof', ` from ${(dayTime(from).slice(0, 3) === dayTime(Date.now()).slice(0, 3) ? clock : dayClock)(from)}`));
+    const big = Number(view?.top?.partial) || 0; if (big > 0) title.append(el('span', 'sysu-asof', ` ${big} ${big === 1 ? 'log' : 'logs'} too big`));
+    T.h.replaceChildren(title, ...kids);
     const body = [];
     const rows = Array.isArray(view?.top?.[span]?.[group]) ? [...view.top[span][group]] : [];
     rows.sort((a, b) => (Number(b.tokens) || 0) - (Number(a.tokens) || 0));
-    if (view && !view.off && !rows.length) body.push(el('div', 'sysu-note', 'No token use'));
+    if (view && !view.off && !rows.length) body.push(el('div', 'sysu-note', view.top?.failed ? 'not read' : view.top?.reading ? 'reading' : 'No token use'));
     const list = el('div', 'sysu-rows');
     for (const r of rows.slice(0, TOP_ROWS)) list.append(tokenRow(r));
     if (rows.length) body.push(list);

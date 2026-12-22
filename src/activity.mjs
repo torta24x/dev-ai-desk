@@ -14,11 +14,14 @@ const names = (d) => { try { return readdirSync(d); } catch (e) { gone(e); retur
 function parseFile(file) {
   try { return readLog(file); } catch (e) { cache.delete(file); return gone(e); }
 }
+// Δ 2026-12-22 (T-0215): a log too long for one string (about 512 MB) is left out and marked, so the others still count.
+const TOO_BIG = ['ERR_STRING_TOO_LONG', 'ERR_FS_FILE_TOO_LARGE'];
 function readLog(file) {
   const st = statSync(file); const key = `${st.size}:${st.mtimeMs}`;
   const hit = cache.get(file); if (hit?.key === key) return hit.parsed;
   const parsed = { replies: new Map(), first: null, last: null, cwd: null, branch: null };
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
+  let text = ''; try { text = readFileSync(file, 'utf8'); } catch (e) { if (!TOO_BIG.includes(e.code)) throw e; parsed.tooBig = true; }
+  for (const line of text.split('\n')) {
     if (!line) continue; let d; try { d = JSON.parse(line); } catch { continue; }
     const t = Date.parse(d.timestamp); if (Number.isFinite(t)) { parsed.first ??= t; parsed.last = Math.max(parsed.last ?? t, t); }
     if (d.cwd) parsed.cwd = d.cwd; if (d.gitBranch) parsed.branch = d.gitBranch;
@@ -37,7 +40,7 @@ const add = (into, r) => { for (const k of ['input', 'output', 'cacheRead', 'cac
 const mineIn = (repos) => (cwd) => !repos || Boolean(cwd && repos.some((r) => cwd === r || cwd.startsWith(r.replace(/\/$/, '') + '/')));
 const repoName = (cwd, project) => (cwd ? basename(cwd).replace(/^personal-/, '') : project);
 export function scanActivity(dir, { now = Date.now(), activeMinutes = 5, repos = null } = {}) {
-  const sessions = [];
+  const sessions = []; let partial = 0; // logs left out as too big
   const mine = mineIn(repos);
   for (const project of names(dir)) {
     const pdir = join(dir, project); let isDir; try { isDir = statSync(pdir).isDirectory(); } catch (e) { gone(e); continue; }
@@ -51,6 +54,7 @@ export function scanActivity(dir, { now = Date.now(), activeMinutes = 5, repos =
       for (const s of subs) { last = Math.max(last, s.last ?? 0); if (now - (s.last ?? 0) <= activeMinutes * 60_000) subsRunning++; }
       const running = now - last <= activeMinutes * 60_000;
       const cwd = main.cwd ?? subs.find((s) => s.cwd)?.cwd ?? null;
+      if (!cwd || mine(cwd)) partial += [main, ...subs].filter((p) => p.tooBig).length; // no folder known: it may be ours, so say it
       if (!mine(cwd)) continue;
       sessions.push({ id, repo: repoName(cwd, project), cwd, branch: main.branch ?? subs.find((s) => s.branch)?.branch ?? null,
         startedAt: main.first && new Date(main.first).toISOString(), lastAt: last ? new Date(last).toISOString() : null,
@@ -67,7 +71,7 @@ export function scanActivity(dir, { now = Date.now(), activeMinutes = 5, repos =
     for (const [m, t] of Object.entries(s.tokens)) { summary.byModel[m] = (summary.byModel[m] ?? 0) + fresh(t); summary.cacheRead += t.cacheRead; }
     if (s.branch) { const b = (byBranch[s.branch] ??= { total: 0, sessions: 0 }); b.total += s.total; b.sessions++; }
   }
-  return { summary, sessions, byBranch };
+  return { summary, sessions, byBranch, ...(partial ? { partial } : {}) };
 }
 
 // Δ 2026-12-21 (T-0158, owner: "details what has consume max token ,every 10s"): fresh tokens of the replies inside

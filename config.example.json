@@ -86,6 +86,9 @@
     "windows": {},
     "activeMs": 90000
   },
+  "activity": {
+    "workerMaxMb": 1536
+  },
   "dual": {
     "focused": 0.9,
     "refreshMs": 30000,

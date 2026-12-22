@@ -10,7 +10,8 @@ import { accountsRoute } from './accounts-api.mjs';
 import { openRestarter, realExec } from './sessions.mjs';
 import { openAccess, httpsJson } from './access.mjs'; // Δ 2026-12-13 (T-0128): Cloudflare Access gate
 import { openPrompts } from './prompts.mjs'; // Δ 2026-12-13 (T-0128): prompts from the page
-import { scanActivity } from './activity.mjs';
+import { createActivityReader, inlineReader } from './activity-reader.mjs'; // Δ 2026-12-22 (T-0215): the session logs are read in a worker
+import { startLoopLag } from './loop-lag.mjs';
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute } from './flowapi.mjs';
 import { collect, listAgents } from './collector.mjs';
@@ -95,15 +96,16 @@ export function fileState(file) {
 // Δ 2026-12-21 (T-0158 fix r1): the Claude usage switch, out of the run-as-main block so a test holds it. On only when
 // config.system.claudeUsage is exactly true; off = null and claude-usage.mjs is never loaded. Label = system.name, else
 // the word Desk (never a host name; cleanAccounts drops any other label).
-export async function usageFromConfig(config = {}, { example = {}, flow = {}, activityDir = null, flowDb = null, system = null, load = () => import('./claude-usage.mjs'), fetch = globalThis.fetch } = {}) {
+export async function usageFromConfig(config = {}, { example = {}, flow = {}, activityDir = null, flowDb = null, system = null, topSource = null, topStatus = null, load = () => import('./claude-usage.mjs'), fetch = globalThis.fetch } = {}) {
   if (config?.system?.claudeUsage !== true) return null;
   const sysCfg = { ...(example?.system ?? {}), ...config.system };
   const label = typeof config.system.name === 'string' && /^[A-Za-z0-9 -]{1,30}$/.test(config.system.name) ? config.system.name : 'Desk';
   return (await load()).createClaudeUsage({
     credentialsFile: flow?.credentialsFile, label, machine: label.replaceAll(' ', '-'), refreshMs: sysCfg.refreshMs, usageMs: sysCfg.usageMs, limitPct: sysCfg.usageLimitPct, usageUrl: sysCfg.usageUrl,
-    activityDir, repos: config.repos ?? null, flowDb, relayMeterFile: sysCfg.relayMeterFile ?? null, fetch, remoteAccounts: () => system?.accounts?.() ?? [] });
+    activityDir, repos: config.repos ?? null, flowDb, relayMeterFile: sysCfg.relayMeterFile ?? null, fetch, remoteAccounts: () => system?.accounts?.() ?? [], topSource, topStatus });
 }
 
+let toldInline = false; // one line per process
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null, system = null, access = null, prompts = null } = {}) {
   // Δ 2026-12-12 (owner: public URL, grill Q6 "7 days"): one length for the session and its cookie, from config.
   const hours = Number(sessionHours) > 0 ? Number(sessionHours) : 12;
@@ -138,7 +140,18 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ENT[c]);
   const named = (html) => (store.config.title ? html.replaceAll('Maple Dev Desk', esc(store.config.title)) : html);
   const withTickets = (f) => ({ ...f, tickets: () => store.list().map(flowTicket) });
-  const activity = () => (activityDir ? scanActivity(activityDir, { repos: activityRepos }) : { summary: { sessions: 0, agentsRunning: 0, byRepo: {}, byModel: {}, cacheRead: 0, total: 0 }, sessions: [], byBranch: {} });
+  // Δ 2026-12-22 (T-0215): the last finished result, never a scan inside a request. start() hands one worker reader to both
+  // listeners; the inline one is for a server made without it (tests). No result yet = null sums and reading (or failed), never 0.
+  if (activityDir && !arguments[1]?.activityReader && !toldInline) { toldInline = true; console.error('activity: no activityReader given, the session logs are read inside each request'); }
+  const reader = arguments[1]?.activityReader ?? (activityDir ? inlineReader({ dir: activityDir, repos: activityRepos }) : null);
+  const activity = () => {
+    if (!reader) return NO_ACTIVITY;
+    const a = reader.activity();
+    const { stale, at, failed } = reader.status();
+    if (!a) return { reading: true, ...(failed ? { failed: true } : {}), summary: null, sessions: [], byBranch: {} };
+    return stale ? { ...a, stale: true, at } : a; // the kept result of before the restart, and its time
+  };
+  const NO_ACTIVITY = { summary: { sessions: 0, agentsRunning: 0, byRepo: {}, byModel: {}, cacheRead: 0, total: 0 }, sessions: [], byBranch: {} };
   const ownerOnly = (who) => { if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner manages accounts'); };
   const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
   // Δ 2026-12-06 (T-0099): gzip when accepted; a polled read carries an ETag and answers 304 with no body when the page's
@@ -243,20 +256,20 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (!ci && path === '/api/ci/runs' && req.method === 'GET') return await writeCi(req, res, { status: 200, body: { enabled: false, runs: [] } });
       if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode }) : null);
       if (req.method === 'GET' && path === '/api/board') {
-        const { summary, byBranch } = activity();
+        const { summary, byBranch, sessions: _sessions, ...read } = activity(); // Δ 2026-12-22 (T-0215): read = reading, failed, stale, at
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
         // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
         const seen = flow ? flowRoute(withTickets(flow), '/api/flow', new URLSearchParams()).summary : null;
-        const live = seen ? seen.active : summary.agentsRunning; const figure = seen?.figure ?? null;
+        const live = seen ? seen.active : summary?.agentsRunning ?? null; const figure = seen?.figure ?? null;
         // Δ 2026-12-22 (T-0214): running = the live agents of the ticket, from the same figure object the Activity card shows
-        const tickets = store.list().map((t) => ({ ...t, tokensSpent: (t.branch && byBranch[t.branch]?.total) || 0, running: figure?.byTicket[t.key] ?? 0 }));
+        const tickets = store.list().map((t) => ({ ...t, tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
         // Δ 2026-12-21 (T-0193): the email map is personal data and no page reads it: a copy without it goes out
         // (store.config itself keeps it for the next sign-in).
         // Δ 2026-12-22 (T-0208): the branches block names private projects and folders; no page reads it from here either.
         // Δ 2026-12-22 (T-0210): nor does the chat block, which names folders.
         // Δ 2026-12-22 (T-0214): nor the autoMove block; an owner reads it from /api/auto-move.
         const { emails: _emails, branches: _branches, chat: _chat, autoMove: _autoMove, ...shownConfig } = store.config;
-        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
+        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
@@ -343,6 +356,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' });
   const restarter = openRestarter({ exec: realExec, projectsDir: join(home, '.claude', 'projects'), sessionsDir: join(home, '.claude', 'sessions') });
   const activityDir = config.activityDir ?? join(home, '.claude', 'projects');
+  // Δ 2026-12-22 (T-0215): one reader for both listeners and the usage view; its first scan starts here, in its own thread.
+  const activityReader = createActivityReader({ dir: activityDir, repos: config.repos ?? null, maxMb: config.activity?.workerMaxMb ?? example.activity?.workerMaxMb,
+    keptFile: join(H ?? join(ROOT, 'data'), 'activity-last.json'), log: console.error });
+  startLoopLag({ scanRunning: () => activityReader.status().running, log: console.error });
   // The Flow collector: one run every config.flow.refreshMs (30 s) for both listeners, into its own tables in the board
   // SQLite, through its own connection. It reads the same folders the activity view may see (config.repos).
   const flowDb = new DatabaseSync(dbFile, { timeout: 5000 });
@@ -367,7 +384,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const system = openSystem({ config, inboxDir, pending: createPending({ ci, tickets: () => store.list() }) });
   // Δ 2026-12-21 (T-0158): owner "disaply current accpunt usage (claude)and details what has consume max token": opt in by
   // config.system.claudeUsage true; the module loads only then. Label = system.name, else the word Desk (never a host name).
-  const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
+  const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system, topSource: activityReader.top, topStatus: activityReader.status }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
   // Δ 2026-12-22 (T-0208): one Branches reader for both listeners, so one cache; its module loads only when the tab is on.
   const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.list(),
     steps: (await import('./branch-steps.mjs')).openBranchSteps({ db: flowDb, tickets: () => store.list(), repos: (config.branches.repos ?? example.branches?.repos ?? []).map((r) => r?.name) }) }) : null; // the agent steps come from the collector's own table
@@ -391,8 +408,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { inbox, accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove })
+    createDeskServer(store, { inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }
