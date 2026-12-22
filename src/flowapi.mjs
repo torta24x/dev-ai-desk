@@ -6,6 +6,7 @@ import { allStageModels } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): st
 import { DeskError } from './store.mjs';
 import { isLook } from '../public/chainflow.js'; // Δ 2026-12-15 (T-0139): the look switch
 import { repoName, repoOfCwd } from './repos.mjs';
+import { figureOf } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the one agents and tickets figure
 
 // Runs `run` every everyMs, first soon after start, never two at once. A failure is logged once per distinct
 // message and never thrown, so a bad transcript or a full disk cannot take the board down.
@@ -139,6 +140,7 @@ export function flowRoute(flow, path, params) {
     const live = db ? listAgents(db, { state: 'active', config }) : [];
     const summary = { active: ids.active.length, chains: ids.chains.length, blocked: ids.blocked.length, tokens: live.reduce((n, a) => n + fresh(a.tokens), 0),
       models: Object.values(models), needYou: ids.needYou.length, ids, counts: counts(db, from) };
+    summary.figure = db ? { ...figureOf(live), at: flow?.status?.()?.lastAt ?? null } : null; // Δ 2026-12-22 (T-0214): from every live agent, never the picked repo, window or search
     // the Repo filter: agents counted in the same window as summary.counts, so a page's All is counts.all (agents with no repo included)
     const repos = repoList(tickets(), db ? listAgents(db, { since: from, config }).map(withRepo) : []);
     const colours = { ...DEFAULT_COLOURS, ...(config.flow?.colours ?? {}) };

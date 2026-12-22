@@ -138,6 +138,7 @@
     "shots": { "roots": [], "dirs": [".playwright-mcp", ".cache"], "maxBytes": 4194304 },
     "repos": []
   },
+  "autoMove": { "mode": "off", "user": "auto", "since": null, "maxPerRound": 20, "budgetMs": 2000, "mergeLookMs": 600000, "repeatAt": 0.6, "skipRepos": [] },
   "access": {
     "enabled": false,
     "teamDomain": null,

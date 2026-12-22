@@ -132,7 +132,8 @@ const LEVELS = ['version', 'category', 'feature'];
 const AUTO_CHOICES = { priority: ['high', 'normal', 'low'], taskType: ['feature', 'bug fix', 'chore', 'docs'] }; // the board form's lists
 const AUTOFILL_IN = ['inbox', 'ready']; // once building, the ticket is the builder's and the owner's; autofill stops
 const NOT_SET = ''; // a version, category or feature nobody has picked yet: a level row with an empty name
-const deskKept = (k) => isPauseKey(k) || AUTO_MARKS.includes(k);
+const AUTO_NOTE = 'autoMove'; // Δ 2026-12-22 (T-0214): why the auto-move could not move this ticket; written by autoNote only
+const deskKept = (k) => isPauseKey(k) || AUTO_MARKS.includes(k) || k === AUTO_NOTE;
 // The ticket's name when only the owner's words are given: their first line that shows something, cut to 80 characters.
 const firstLine = (s) => [...unseen(String(s ?? '').split('\n').find((l) => !blank(l)) ?? '').trim()].slice(0, 80).join('').trimEnd(); // by character, never half an emoji
 const touchedAuto = (patch) => AUTO_KEYS.filter((k) => (k === 'taskType' ? plainObject(patch.fields) && k in patch.fields : k in patch));
@@ -140,6 +141,8 @@ const now = () => new Date().toISOString();
 // Each write moves updatedAt forward, even within one millisecond, so it always orders the writes.
 const nextStamp = (prev) => { const t = now(); return t > String(prev ?? '') ? t : new Date(Date.parse(prev) + 1).toISOString(); };
 const words = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
+const share = (a, b) => { let both = 0; for (const w of a) if (b.has(w)) both++; return both / (a.size + b.size - both || 1); };
+export const alike = (x, y) => share(words(x), words(y)); // 0 to 1, as similar() scores; 0 when either is empty
 
 export function openStore(file, config) {
   const db = new DatabaseSync(file, { timeout: 5000 }); // waits for another writer, from the first statement on
@@ -306,8 +309,9 @@ export function openStore(file, config) {
       .run(...keys.map((k) => set[k]), nextStamp(row.updated_at), row.id);
     if (!ACTIVE.includes(to)) db.prepare('DELETE FROM claims WHERE ticket_id=?').run(row.id);
     const after = shape(getRow(key)); const rule = (config.transitions ?? []).find((r) => r.from === t.status && r.to === to);
-    const action = rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', prompt: fill(rule.prompt, after, config.pauseDir, pauseFileOk) } : null;
-    log(row.id, who, 'moved', { from: t.status, to, ...(action ? { action: action.label, prompt: action.prompt } : {}), ...(extra.note ? { note: extra.note } : {}) });
+    const auto = who === (config.autoMove?.user ?? 'auto'); // Δ 2026-12-22 (T-0214): its agent runs already, so its moves carry no prompt
+    const action = rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', ...(auto ? {} : { prompt: fill(rule.prompt, after, config.pauseDir, pauseFileOk) }) } : null;
+    log(row.id, who, 'moved', { from: t.status, to, ...(action ? { action: action.label, ...(auto ? {} : { prompt: action.prompt }) } : {}), ...(extra.note ? { note: extra.note } : {}) });
     return { ...after, action };
   }
 
@@ -409,7 +413,26 @@ export function openStore(file, config) {
     update(key, patch, who) {
       known(who); checkValues(patch); ownerFields(who, patch);
       if (plainObject(patch.fields) && Object.keys(patch.fields).some((k) => AUTO_MARKS.includes(k))) fail('bad_value', 'fields.auto and fields.autoPending are set by the desk', 'Set by the desk');
+      if (plainObject(patch.fields) && AUTO_NOTE in patch.fields) fail('bad_value', 'fields.autoMove is set by the desk', 'Set by the desk');
       return tx(() => updateIn(key, patch, who));
+    },
+
+    // Δ 2026-12-22 (T-0214): the auto-move's refusal on the card, { code, reason, to, like? }, or null to take it off. The same
+    // refusal again writes nothing; the history gets a row only when it differs from the ticket's last one. True = written.
+    autoNote(key, mark, who) {
+      known(who); if (!(config.agents ?? []).includes(who)) fail('agent_only', `only an agent user marks an auto-move, not ${who}`, 'Set by the desk');
+      if (mark !== null && !(plainObject(mark) && filled(mark.code) && filled(mark.reason))) fail('bad_value', 'an auto-move mark needs a code and a reason');
+      const same = (a, b) => a?.code === b.code && a.reason === b.reason && (a.like ?? null) === (b.like ?? null);
+      return tx(() => {
+        const row = getRow(key); const fields = JSON.parse(row.fields); const had = fields[AUTO_NOTE];
+        if (mark === null ? !had : had && same(had, mark)) return false;
+        const { code, reason, to = null, like } = mark ?? {}; const detail = { code, reason, to, ...(like ? { like } : {}) };
+        if (mark === null) delete fields[AUTO_NOTE]; else fields[AUTO_NOTE] = { ...detail, at: now() };
+        db.prepare('UPDATE tickets SET fields=?, updated_at=? WHERE id=?').run(JSON.stringify(fields), nextStamp(row.updated_at), row.id);
+        const last = mark && db.prepare("SELECT detail FROM history WHERE ticket_id=? AND action='auto_refused' ORDER BY id DESC LIMIT 1").get(row.id);
+        if (mark && !(last && same(JSON.parse(last.detail), mark))) log(row.id, who, 'auto_refused', detail);
+        return true;
+      });
     },
 
     // The manager's fill of a prompt-only ticket (desk autofill). All or nothing: a field the owner set is refused,
@@ -472,12 +495,11 @@ export function openStore(file, config) {
 
     // Candidates for the repeat check: tickets whose name and owner words share enough words with the ask.
     // The manager's Sonnet pass reads these and decides; this only finds them.
-    similar(text, exceptKey) {
+    similar(text, exceptKey, at = config.similarAt) { // at: Δ 2026-12-22 (T-0214) the auto-move's own threshold
       const a = words(text); if (!a.size) return [];
       return this.list().filter((t) => t.key !== exceptKey && t.status !== 'duplicate').map((t) => {
-        const b = words(`${t.name} ${t.ownerWords ?? ''}`); let both = 0; for (const w of a) if (b.has(w)) both++;
-        return { key: t.key, name: t.name, status: t.status, feature: t.feature, score: both / (a.size + b.size - both || 1) };
-      }).filter((c) => c.score >= config.similarAt).sort((x, y) => y.score - x.score);
+        return { key: t.key, name: t.name, status: t.status, feature: t.feature, score: share(a, words(`${t.name} ${t.ownerWords ?? ''}`)) };
+      }).filter((c) => c.score >= at).sort((x, y) => y.score - x.score);
     },
 
     levels() {

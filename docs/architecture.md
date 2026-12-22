@@ -20,7 +20,11 @@ Two listeners. The local one trusts the `x-desk-user` header and must stay on lo
 
 ## Collector
 
-Reads Claude Code transcript files and builds the activity and flow views: which agents ran, on which model, for which ticket. It only reads; it never writes to a transcript folder.
+Reads Claude Code transcript files and builds the activity and flow views: which agents ran, on which model, for which ticket. It only reads; it never writes to a transcript folder, and it never changes a ticket.
+
+## Auto-move
+
+`src/auto-move.mjs` runs after a collection has ended, when `autoMove.mode` is not off. It reads the collector's active agents and the Branches reader's merged pull requests, decides in one pure function (`decide`), and acts through `store.update`, `store.move` and `store.autoNote` as its own agent user. It holds no copy of a move rule: a refusal is what the store throws, shown on the card from `fields.autoMove`. It goes forward only, never to Done or Duplicate. A move back by anyone else holds until somebody moves the ticket forward or a new agent starts on it; this is read from the history, so a restart changes nothing. Errors stay inside the round.
 
 ## Remote reporter
 

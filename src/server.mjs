@@ -1,7 +1,7 @@
 // HTTP API and board page. Thin on purpose: every rule lives in store.mjs.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { DeskError, STATUSES, MOVES, openStore, isPerson, withTransitions } from './store.mjs';
@@ -13,7 +13,7 @@ import { openPrompts } from './prompts.mjs'; // Δ 2026-12-13 (T-0128): prompts 
 import { scanActivity } from './activity.mjs';
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute } from './flowapi.mjs';
-import { collect } from './collector.mjs';
+import { collect, listAgents } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_FILE as PIPELINE_FILE, readState, pipelineView } from './pipeline.mjs'; // Δ 2026-12-16 (T-0072): deploy graph state
 import { existsSync } from 'node:fs';
@@ -28,6 +28,7 @@ import { checkEmails } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email
 import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-22 (T-0208): the Branches page API
 import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
 import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
+import { configReader, openAutoMove } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the Board follows the running agents
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
@@ -66,6 +67,28 @@ Object.assign(ASSETS, { '/chat.js': 'text/javascript', '/chat-md.js': 'text/java
 Object.assign(HTTP_FOR, { chat_off: 404, person_only: 403, locked: 429, day_limit: 429, queue_full: 429, send_off: 409, not_proven: 409, not_running: 409, not_busy: 409, not_queued: 409, marked_text: 400 });
 export const chatEnabled = (config) => config?.chat?.enabled === true && branchesEnabled(config);
 
+// Δ 2026-12-22 (T-0214): what runs after each collection: the auto-move round, then, while a ticket in building or review has
+// a branch of its own, one Branches read at most every lookMs (its merges count on the next round). Nothing here throws.
+const SHARED_BRANCH = /^(main|master|dev|develop|trunk|HEAD)$/; // the collector's list: such a branch belongs to no one ticket
+export function autoMoveStep({ autoMove, branches = null, tickets, lookMs = 600000, now = Date.now, log = console.error }) {
+  let lookedAt = -Infinity; const said = new Set();
+  const say = (e) => { const m = `auto-move: ${e?.message ?? e}`; if (!said.has(m)) { said.add(m); log(m); } };
+  const own = (t) => (t.status === 'building' || t.status === 'review') && t.branch && !SHARED_BRANCH.test(t.branch);
+  return () => {
+    try { autoMove.round(); } catch (e) { say(e); }
+    try {
+      if (!branches?.look || autoMove.status?.().mode === 'off' || now() - lookedAt < lookMs || !tickets().some(own)) return;
+      lookedAt = now(); Promise.resolve(branches.look()).catch(say);
+    } catch (e) { say(e); }
+  };
+}
+
+// Its one kept value (when the mode first became on) in a small file of the board's own data folder.
+export function fileState(file) {
+  let kept = {}; try { const v = JSON.parse(readFileSync(file, 'utf8')); if (v && typeof v === 'object' && !Array.isArray(v)) kept = v; } catch { /* no file yet, or not readable: start empty */ }
+  return { get: (key) => kept[key], set: (key, value) => { kept = { ...kept, [key]: value }; writeFileSync(`${file}.tmp`, JSON.stringify(kept), { mode: 0o600 }); renameSync(`${file}.tmp`, file); } };
+}
+
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
 // Δ 2026-12-21 (T-0158 fix r1): the Claude usage switch, out of the run-as-main block so a test holds it. On only when
 // config.system.claudeUsage is exactly true; off = null and claude-usage.mjs is never loaded. Label = system.name, else
@@ -88,6 +111,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const claudeUsage = arguments[1]?.claudeUsage ?? null; // Δ 2026-12-21 (T-0158): createClaudeUsage(...) or null (usage route answers off)
   const branches = arguments[1]?.branches ?? null; // Δ 2026-12-22 (T-0208): openBranches(...) or null (Branches tab off)
   const chat = arguments[1]?.chat ?? null; // Δ 2026-12-22 (T-0210): openChat(...) or null (chat off)
+  const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
   const branchShots = branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null; // Δ 2026-12-22 (T-0208)
   const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
   const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
@@ -217,18 +241,25 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode }) : null);
       if (req.method === 'GET' && path === '/api/board') {
         const { summary, byBranch } = activity();
-        const tickets = store.list().map((t) => ({ ...t, tokensSpent: (t.branch && byBranch[t.branch]?.total) || 0 }));
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
         // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
-        const live = flow ? flowRoute(withTickets(flow), '/api/flow', new URLSearchParams()).summary.active : summary.agentsRunning;
+        const seen = flow ? flowRoute(withTickets(flow), '/api/flow', new URLSearchParams()).summary : null;
+        const live = seen ? seen.active : summary.agentsRunning; const figure = seen?.figure ?? null;
+        // Δ 2026-12-22 (T-0214): running = the live agents of the ticket, from the same figure object the Activity card shows
+        const tickets = store.list().map((t) => ({ ...t, tokensSpent: (t.branch && byBranch[t.branch]?.total) || 0, running: figure?.byTicket[t.key] ?? 0 }));
         // Δ 2026-12-21 (T-0193): the email map is personal data and no page reads it: a copy without it goes out
         // (store.config itself keeps it for the next sign-in).
         // Δ 2026-12-22 (T-0208): the branches block names private projects and folders; no page reads it from here either.
         // Δ 2026-12-22 (T-0210): nor does the chat block, which names folders.
-        const { emails: _emails, branches: _branches, chat: _chat, ...shownConfig } = store.config;
-        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, agentsRunning: live }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
+        // Δ 2026-12-22 (T-0214): nor the autoMove block; an owner reads it from /api/auto-move.
+        const { emails: _emails, branches: _branches, chat: _chat, autoMove: _autoMove, ...shownConfig } = store.config;
+        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
+      if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
+        if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner reads the auto-move');
+        return send(res, 200, { mode: 'off', onAt: null, last: null, ...autoMove?.status(), report: autoMove?.report() ?? [], collectorMs: flow?.status?.().lastMs ?? null });
+      }
       // Deployment architecture (T-0072): the two graphs and where each item is now, read fresh from the loop's state file
       if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipelineView(readState(pipelineFile)));
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
@@ -288,7 +319,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const H = process.env.DESK_HOME;
   // The one place config is loaded: config.json, with the transition table's defaults from config.example.json under it.
   const example = JSON.parse(await readFile(join(ROOT, 'config.example.json'), 'utf8'));
-  const config = withTransitions(JSON.parse(await readFile(process.env.DESK_CONFIG ?? (H ? join(H, 'config.json') : join(ROOT, 'config.json')), 'utf8')), example.transitions ?? []);
+  const configFile = process.env.DESK_CONFIG ?? (H ? join(H, 'config.json') : join(ROOT, 'config.json'));
+  const config = withTransitions(JSON.parse(await readFile(configFile, 'utf8')), example.transitions ?? []);
   // Δ 2026-12-21 (T-0193): this start never runs validateConfig, so the email map is checked here, before any folder,
   // database or listener: a bad map stops the start with "config key emails must ...".
   checkEmails(config);
@@ -315,8 +347,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Other machines push <machine>.json here (src/mac-reporter.mjs); their agents join the list with a machine label.
   const inboxDir = config.flow?.inboxDir ?? join(H ?? join(ROOT, 'data'), 'inbox'); mkdirSync(inboxDir, { recursive: true, mode: 0o700 });
   const chainFlow = openDeskChainFlow({ config, home, dataDir: H ?? join(ROOT, 'data'), inboxDir }); // Δ 2026-12-12 (T-0119): chain flow state
+  let afterCollect = () => {}; // Δ 2026-12-22 (T-0214): set below, once the Branches reader is open
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: async () => { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }); chainFlow.current(); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
+    run: async () => { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }); chainFlow.current(); afterCollect(); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
   const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow }; // Δ 2026-12-12 (T-0119)
   // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
   // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.
@@ -333,6 +366,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
   // Δ 2026-12-22 (T-0208): one Branches reader for both listeners, so one cache; its module loads only when the tab is on.
   const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.list() }) : null;
+  // Δ 2026-12-22 (T-0214): off unless autoMove.mode in the config file is report or on, read again before each round, so a switch needs no restart; a fault here leaves it off, never the desk.
+  const autoMoveConfig = { ...(example.autoMove ?? {}), ...(config.autoMove ?? {}) }; let autoMove = null;
+  try {
+    autoMove = openAutoMove({ store, config: autoMoveConfig, state: fileState(join(H ?? join(ROOT, 'data'), 'auto-move.json')), merged: branches ? () => branches.merged() : null, worktrees: branches ? () => branches.worktrees() : null, reload: configReader(configFile, example.autoMove),
+      listActive: () => listAgents(flowDb, { state: 'active', config: flowConfig }), listAll: (q = {}) => listAgents(flowDb, { ...q, state: 'all', config: flowConfig }) });
+    afterCollect = autoMoveStep({ autoMove, branches, tickets: () => store.list(), lookMs: Number(autoMoveConfig.mergeLookMs) || 600000 });
+  } catch (e) { console.error(`auto-move is off: ${e?.message ?? e}`); }
   // Δ 2026-12-13 (T-0128): prompts from the page and the Access gate, both configured with defaults from the example file.
   const fullConfig = { ...config, prompt: { ...(example.prompt ?? {}), ...(config.prompt ?? {}) }, access: config.access ?? { enabled: false } };
   const access = fullConfig.access.enabled ? openAccess({ ...fullConfig.access, fetchJson: httpsJson }) : null; // bad config throws: never silently open
@@ -346,8 +386,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { inbox, accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat })
+    createDeskServer(store, { inbox, accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

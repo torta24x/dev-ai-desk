@@ -215,6 +215,47 @@ branches with no commits, dev and main need none.
 
 The desk counts while the page is watched and keeps a count for 5 minutes.
 
+## autoMove
+
+The Board follows the running agents (off by default). Keys sit under `autoMove` in config.json. After each collection the
+desk moves a ticket from Inbox or Ready to Building when an agent whose name or description begins with build, test, run or
+rework and the ticket key is active. A ticket in Building goes to Review when the pull request of its own branch is merged
+into the project's base branch, then to Waiting on owner when its proof is recorded. Every move passes the board's rules.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| mode | "off", "report" or "on" | "off" | off = nothing runs; report = writes nothing, an owner reads the list at `GET /api/auto-move` on the local address; on = moves tickets and marks refusals. | "report" |
+| user | string | "auto" | Name in the history. It must be in `users` and in `agents`, else the mode is off. | "auto" |
+| since | ISO time or null | null | Merges before this time are not acted on; null = the first time the mode was on. | "2026-12-22T12:00:00Z" |
+| maxPerRound | integer | 20 | Most tickets written to after one collection; the rest wait for the next. | 20 |
+| budgetMs | integer | 2000 | Longest time one round may take before the rest waits. | 2000 |
+| mergeLookMs | integer | 600000 | Least time between two reads of merged pull requests when no one watches the Branches tab. | 600000 |
+| repeatAt | number 0.3-1 | 0.6 | A ticket whose name and owner words are this much like another ticket's is not started; its card names the other one. Tickets marked duplicate, and two tickets where one names the other in `related`, `replaces` or "Related to", do not count. When the owner words are nearly the same (0.9), only the names are compared. | 0.6 |
+| skipRepos | string[] | [] | Agents whose session folder is in one of these repos start nothing, because the repo has its own ticket numbers. | ["other-repo"] |
+
+Empty fields are filled first: agent and model from the running agent, the longest prompt of the agents named "plan" and the
+ticket key, the branch from the worktree the agent's prompt names. That is a worktree of a project in `branches.repos`, beside
+its main checkout. The path must follow Folder, Worktree, Working folder or Work in; the first such path counts. A path does not
+count when a word such as read-only, reference, compare, copy, never, "do not", leave, avoid, see, base or from stands before it
+in the same sentence or in the line that opens its list, or when read-only, "do not edit", "not yours" or the like follows it. "Do not commit" after it is fine. The branch of
+the session's own folder is never used, nor are the dev and main branches and those that start with `live/` or `integ/`.
+A ticket without a branch waits in Ready and its card says "Needs a branch".
+
+Merges are seen only with `branches.enabled` true and a project with `github` and `dev` or `main`. A ticket's repo must be the
+project's name; case, spaces, dashes and underscores do not count. After anyone but the auto-move moved
+a ticket back (Paused to Ready counts too), the desk leaves it there until somebody moves it forward again, or until new
+work starts on it: an agent named build, test, run or rework and the key, started after that move, with a name that was not on
+the ticket before, and not a helper of an agent that was.
+
+`mode` and `skipRepos` are read again from the config file before each round, so "off" works within one round and needs no
+restart. The other keys need a restart. A missing or broken file, or a value a key does not take (`repeatAt` outside 0.3 to 1,
+`skipRepos` not a list of names), turns the mode off and logs one line.
+
+Report mode writes nothing to the board, but it can still start a read of the Branches tab's sources (git, GitHub), at most
+once per `mergeLookMs`. Until the mode was on once, it lists merges since the desk started; the answer gives that time as
+`previewFrom`. A copied prompt is masked; when something was hidden, the ticket's `promptFrom.hidden` is true and the history
+says "text hidden". The mask works by pattern and can miss a secret.
+
 ## paths
 
 | Key | Type | Default | What it does | Example |

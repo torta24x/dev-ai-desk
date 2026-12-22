@@ -101,7 +101,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <main class="g-page" id="deployMain" hidden data-testid="deploy-main"></main><!-- Δ 2026-12-16 (T-0072) -->
 <main class="g-page" id="promptMain" hidden data-testid="prompt-main"></main><!-- Δ 2026-12-13 (T-0128) -->
 <section class="filters" id="filters" aria-label="Filters" hidden></section><!-- Δ 2026-12-16 (ship T-0120): filters open as a sheet from #filtBtn -->
-<main class="g-page" id="boardMain"><div class="board" id="board"></div></main>
+<main class="g-page" id="boardMain"><div class="figure" id="figure"></div><!-- Δ 2026-12-22 (T-0214) --><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 <script>
 // All ticket text is placed with textContent, never as markup.
@@ -128,6 +128,8 @@ async function pickPerson() {
 }
 const fmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
 const when = (iso) => iso ? new Date(iso).toLocaleString() : '';
+// Δ 2026-12-22 (T-0214): 11:32 today, with the date before it on any other day
+const sinceOf = (at) => { const d = new Date(at); const hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString()} ${hm}`; };
 
 // Chip filters: what each viewer turned off, remembered in this browser.
 let off = {}; let offFor = null;
@@ -170,6 +172,7 @@ function render() {
   const done = shown.filter((t) => t.status === 'done').length; const a = data.activity || {};
   $('boardN').textContent = String(shown.length); $('flowN').textContent = String(a.agentsRunning ?? 0); $('count').className = 'count quiet'; // Δ 2026-12-13 (T-0122): counts in the tab labels
   $('count').textContent = `Agents running: ${a.agentsRunning ?? 0} | Tasks done: ${done} of ${shown.length}`;
+  $('figure').textContent = a.figure?.text ?? ''; // Δ 2026-12-22 (T-0214): the server's figure, the same words as on the Activity card
   $('board').replaceChildren(...COLS.map(([status, title]) => {
     const mine = shown.filter((t) => t.status === status);
     const cap = status === 'building' ? mine.length + ' of ' + data.config.maxBuilding : String(mine.length);
@@ -185,6 +188,7 @@ function render() {
       if (v.next) chips.append(el('span', { className: 'chip n' + (v.next.startsWith('Next: you') ? ' y' : ''), textContent: v.next }));
       if (t.fields.blocker) chips.append(el('span', { className: 'chip b', title: v.blocker, textContent: 'Blocked' }));
       if (v.pause) chips.append(el('span', { className: 'chip', textContent: 'Pause requested' }));
+      if (t.running > 0) chips.append(el('span', { className: 'chip crun', textContent: `running ${t.running}` })); // Δ 2026-12-22 (T-0214)
       if (v.model) chips.append(el('span', { className: 'chip o', textContent: v.model }));
       for (const x of DeskPanel.whereParts(t)) chips.append(el('span', { className: 'chip', textContent: x.text }, auto(x.key)));
       if (t.repo) chips.append(el('span', { className: 'chip', textContent: t.repo }, auto('repo')));
@@ -192,12 +196,15 @@ function render() {
       if (t.priority !== 'normal') chips.append(el('span', { className: 'chip' + (t.priority === 'high' ? ' y' : ''), textContent: t.priority + ' priority' }, auto('priority')));
       if (v.eta) chips.append(el('span', { className: 'chip', textContent: v.eta }));
       if (t.tokensSpent) chips.append(el('span', { className: 'chip', textContent: fmt(t.tokensSpent) + ' tokens' }));
-      const card = el('div', { tabIndex: 0, role: 'button', className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : ''), onclick: () => openTicket(t.key),
+      const card = el('div', { tabIndex: 0, role: 'button', className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : '') + (t.running > 0 ? ' running' : ''), onclick: () => openTicket(t.key),
           title: 'Click to open. Hover or press Space for a quick look.' },
         el('span', { className: 'ctop' }, el('span', { className: 'id', textContent: v.key }), el('span', { className: 'cage', textContent: v.age })),
         el('span', { className: 'ctitle', textContent: v.title }, auto('name')),
         v.summary ? el('span', { className: 'csum', textContent: v.summary }) : '',
         chips);
+      // Δ 2026-12-22 (T-0214): why the auto-move left the card here. Only in the status it was refused in; a start mark only while an agent runs.
+      const am = t.fields.autoMove;
+      if (am && (am.to === 'review' ? status === 'building' : am.to === 'waiting_owner' ? status === 'review' : t.running > 0 && ['inbox', 'ready'].includes(status))) card.append(el('span', { className: 'cauto' + (am.code === 'person_hold' ? ' hold' : ''), title: `${am.reason}, since ${sinceOf(am.at)}`, textContent: am.reason }));
       card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); }
         if (e.key === 'm' || e.key === 'M') { e.preventDefault(); return moveMenuFor(t, card); }
         if (e.key === 'Enter') { e.preventDefault(); return openTicket(t.key); } };

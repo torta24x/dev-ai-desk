@@ -187,6 +187,10 @@
     };
     const textBlock = (v, cls = 'text') => (v == null || v === '' ? el('div', { className: 'muted', textContent: 'Nothing yet' }) : el('div', { className: cls, textContent: say(v) }));
 
+    // Δ 2026-12-22 (T-0214): the agent a prompt was copied from; gone once somebody else has written the prompt.
+    const promptFrom = (t) => { const f = t.fields?.promptFrom; const last = (t.history ?? []).findLast((h) => h.action === 'updated' && h.detail && 'prompt' in h.detail);
+      return f?.agent && t.prompt && (!last || last.who === f.by) ? el('div', { className: 'muted pfrom', textContent: `Prompt from ${f.agent}` }) : ''; };
+
     // Sub-asks of the owner's message, shown as T-00xx.n and edited in place. Edits go into one draft list and are
     // saved one after the other, each with every edit so far; Close and another ticket wait for them, and ask if refused.
     let asksDraft = null; let asksQueue = Promise.resolve(); let asksRefused = false; let asksErr = null;
@@ -257,7 +261,7 @@
           el('div', { className: 'grid' }, ...FIELDS.flatMap((x) => [el('span', { className: 'fl', textContent: x.label }), editable(x)])),
           fold('owner', 'Owner words', textBlock(t.ownerWords, 'quote')),
           asksCard(t),
-          fold('prompt', 'Prompt', textBlock(t.prompt)),
+          fold('prompt', 'Prompt', promptFrom(t), textBlock(t.prompt)),
           fold('acceptance', 'Acceptance', textBlock(t.acceptance)),
           b ? el('section', { className: 'pcard blocker' }, el('h4', { textContent: 'Blocked' }),
             ...[['What', b.what], ['Evidence', b.evidence], ['Solution', b.solution]].filter(([, v]) => v).map(([k, v]) => el('div', {}, el('b', { textContent: k + ': ' }), say(v))),
