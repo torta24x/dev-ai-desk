@@ -264,5 +264,7 @@ th,.fhdr > *{position:relative}
    (phones keep the r14 wrap); under 1500 px the Mac note ellipsizes at 8ch so the CI tab still fits. */
 @media (min-width:641px){body > header nav.tabs{flex:none;flex-wrap:nowrap}}
 @media (max-width:1499px){#flowSw [data-flow-mac]{max-width:8ch}}
+/* Δ 2026-12-22 (T-0205, lead): the flow switch keeps its own width; the views strip gives way and scrolls sideways */
+@media (min-width:641px){body > header nav.tabs[aria-label="Views"]{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:thin} body > header nav.tabs[aria-label="Views"] button{flex:none;outline-offset:-2px} body > header #flowSw{flex:none}}
 /* Δ 2026-12-22 (T-0208): the Branches tab joins the row; under 1500 px the header controls give back their side padding, the title goes, and the flow switch scrolls inside its own box */
 @media (max-width:1499px){body > header button,body > header select{padding:0 var(--sp-2)} body > header h1{display:none} body > header #flowSw{overflow-x:auto;scrollbar-width:none}}

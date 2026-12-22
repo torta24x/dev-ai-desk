@@ -58,6 +58,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/system.css"><!-- Δ 2026-12-13 (T-0122) -->
 <link rel="stylesheet" href="/sysusage.css"><!-- Δ 2026-12-21 (T-0158): usage and top token use slots -->
 <link rel="stylesheet" href="/deploy.css"><!-- Δ 2026-12-16 (T-0072) -->
+<link rel="stylesheet" href="/reports.css"><!-- Δ 2026-12-22 (T-0205) -->
 <link rel="stylesheet" href="/branches.css"><!-- Δ 2026-12-22 (T-0208) -->
 <link rel="stylesheet" href="/branch-dial.css"><!-- Δ 2026-12-22 (T-0208 round 2): the dial, its tags, the detail window -->
 <link rel="stylesheet" href="/branch-zoom.css"><!-- Δ 2026-12-22 (T-0208 round 3): zoom and pan, the category chips -->
@@ -85,7 +86,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <header>
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
-  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">Machines <span class="tabn" id="sysN"></span></button><button id="brTab" aria-pressed="false" aria-selected="false" data-testid="branches-tab" hidden>Branches <span class="tabn" id="brN"></span></button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">Machines <span class="tabn" id="sysN"></span></button><button id="brTab" aria-pressed="false" aria-selected="false" data-testid="branches-tab" hidden>Branches <span class="tabn" id="brN"></span></button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="repTab" data-testid="reports-tab" aria-pressed="false" aria-selected="false">Reports <span class="tabn" id="repN"></span></button><button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
   <button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
   <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
@@ -101,6 +102,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <main class="g-page" id="branchesMain" hidden data-testid="branches-main"></main><!-- Δ 2026-12-22 (T-0208) -->
 <main class="g-page" id="deployMain" hidden data-testid="deploy-main"></main><!-- Δ 2026-12-16 (T-0072) -->
 <main class="g-page" id="promptMain" hidden data-testid="prompt-main"></main><!-- Δ 2026-12-13 (T-0128) -->
+<main class="g-page" id="reportsMain" hidden data-testid="reports-main"></main><!-- Δ 2026-12-22 (T-0205) -->
 <section class="filters" id="filters" aria-label="Filters" hidden></section><!-- Δ 2026-12-16 (ship T-0120): filters open as a sheet from #filtBtn -->
 <main class="g-page" id="boardMain"><div class="figure" id="figure"></div><!-- Δ 2026-12-22 (T-0214) --><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
@@ -489,6 +491,7 @@ import { mountSysUsage } from '/sysusage.js';
 import { mountPrompt } from '/prompt.js';
 import { mountTabs } from '/tabs.js';
 import { mountBranches } from '/branches.js'; // Δ 2026-12-22 (T-0208)
+import { mountReports } from '/reports.js'; // Δ 2026-12-22 (T-0205)
 import { mountChat } from '/chat.js'; // Δ 2026-12-22 (T-0210)
 const deskApi = async (method, path, body) => {
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -505,6 +508,7 @@ const sysUsage = mountSysUsage({ usageRoot: sysPage.slots.usage, tokensRoot: sys
 // #machines (or #system) names the tab; leaving it for another page drops the hash. replaceState fires no hashchange.
 const SYS_HASH = /^#(machines|system)$/;
 const BR_HASH = /^#branches$/; // Δ 2026-12-22 (T-0208): the Branches page, the same hash rules
+const REP_HASH = /^#reports$/; // Δ 2026-12-22 (T-0205): the Reports tab, the same hash rules
 const setHash = (h) => { try { history.replaceState(null, '', h || location.pathname + location.search); } catch {} };
 const system = { show() { sysUsage.show(); return sysPage.show(); }, hide() { sysPage.hide(); sysUsage.hide(); } };
 // Δ 2026-12-15 (r14 integrate T-0112 + T-0122): two tab rows share the page under them. wireTabs (Board, Activity, CI)
@@ -512,7 +516,7 @@ const system = { show() { sysUsage.show(); return sysPage.show(); }, hide() { sy
 let tabs = null; let pages = null;
 const prompt = mountPrompt({ document, root: document.getElementById('promptMain'), tab: document.getElementById('promptTab'), count: document.getElementById('promptN'), api: deskApi, openTicket: (k) => B.openTicket(k) }); // Δ 2026-12-13 (T-0128)
 document.getElementById('me').addEventListener('change', () => prompt.recheck()); // Δ T-0128 rework r1
-const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy' || pages?.current() === 'prompt' || pages?.current() === 'branches';
+const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy' || pages?.current() === 'prompt' || pages?.current() === 'branches' || pages?.current() === 'reports';
 // Δ 2026-12-22 (T-0208): the tab stays hidden until the server says the page is on
 // Δ 2026-12-22 (T-0210): the chat of a branch's session, in the right-hand slot of the open row; off until the board says chat.on
 const chat = mountChat({ document, api: deskApi, board: () => B.get('/api/board') });
@@ -520,9 +524,12 @@ B.ready.then(() => chat.prime()); document.getElementById('me').addEventListener
 const brPage = mountBranches({ document, root: document.getElementById('branchesMain'), tab: document.getElementById('brTab'), count: document.getElementById('brN'), api: deskApi, watching, storage, win: window,
   openTicket: (k) => B.openTicket(k), side: (row, element) => chat.side(row, element), shot: (id, n = 0) => fetch(`/api/branches/shot?id=${id}&n=${n}`, { headers: { 'x-desk-user': document.getElementById('me').value } }) });
 document.getElementById('me').addEventListener('change', () => brPage.prime());
+const reports = mountReports({ document, root: document.getElementById('reportsMain'), count: document.getElementById('repN'), api: deskApi }); // Δ 2026-12-22 (T-0205)
 B.ready.then(async () => { await prompt.recheck();
   await brPage.prime(); const brHash = BR_HASH.test(location.hash); // before the first add: a hidden tab is not restored, and a restored page drops the hash
+  const repHash = REP_HASH.test(location.hash), sysHash = SYS_HASH.test(location.hash); // T-0205: also before the first add
   sysPage.prime(); // Δ 2026-12-21 (T-0158): one peek at load for the "Machines <n>" count
+  reports.prime(); // Δ 2026-12-22 (T-0205): the count in the tab
   const cards = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage,
     onFocus: (id) => tabs?.onFocus(id), hidden: () => tabs?.current() === 'ci' || onPage() });
   const { dual } = cards;
@@ -533,7 +540,7 @@ B.ready.then(async () => { await prompt.recheck();
   B.openAgent = async (id) => { await pages.show('activity'); return cards.activity.openAgent(id); };
   pages = mountTabs({ document, storage, dual, usage, system });
   pages.onShow = (view) => { tabs.leave(view);
-    if (view === 'system') { if (!SYS_HASH.test(location.hash)) setHash('#machines'); } else if (view === 'branches') { if (!BR_HASH.test(location.hash)) setHash('#branches'); } else if (SYS_HASH.test(location.hash) || BR_HASH.test(location.hash)) setHash(''); }; // Δ 2026-12-21 (T-0158)
+    if (view === 'system') { if (!SYS_HASH.test(location.hash)) setHash('#machines'); } else if (view === 'branches') { if (!BR_HASH.test(location.hash)) setHash('#branches'); } else if (view === 'reports') { if (!REP_HASH.test(location.hash)) setHash('#reports'); } else if (SYS_HASH.test(location.hash) || BR_HASH.test(location.hash) || REP_HASH.test(location.hash)) setHash(''); }; // Δ 2026-12-21 (T-0158)
   // Δ 2026-12-16 (T-0072): Deployment architecture, a page under the tabs like System. #deploy opens it,
   // #deploy=T-0072 opens it on that item; the ticket panel's "Where in the pipeline" calls deployOpen(key).
   let deploySeg = null;
@@ -549,13 +556,23 @@ B.ready.then(async () => { await prompt.recheck();
   pages.add('deploy', { tab: 'depTab', main: 'deployMain', page: deployPage });
   pages.add('prompt', { tab: 'promptTab', main: 'promptMain', page: prompt }); // Δ 2026-12-16 (T-0128): after the recheck above, so a hidden tab is not restored
   pages.add('branches', { tab: 'brTab', main: 'branchesMain', page: brPage }); // Δ 2026-12-22 (T-0208)
+  pages.add('reports', { tab: 'repTab', main: 'reportsMain', page: reports }); // Δ 2026-12-22 (T-0205)
+  const openReports = () => { if (pages.current() !== 'reports') pages.show('reports'); };
+  if (repHash) openReports();
+  window.addEventListener('hashchange', () => { if (REP_HASH.test(location.hash)) openReports(); });
   const openBranches = () => { if (!document.getElementById('brTab').hidden && pages.current() !== 'branches') pages.show('branches'); };
   if (brHash) openBranches();
   window.addEventListener('hashchange', () => { if (BR_HASH.test(location.hash)) openBranches(); });
   if (dm) B.deployOpen(dm[1] ? decodeURIComponent(dm[1]) : null);
-  if (SYS_HASH.test(location.hash) && pages.current() !== 'system') pages.show('system'); // Δ 2026-12-21 (T-0158; fix r1: a stored Machines tab already showed it, one GET)
+  if (sysHash && pages.current() !== 'system') pages.show('system'); // Δ 2026-12-22 (T-0205): read before a restored tab changed it; Δ 2026-12-21 (T-0158; fix r1: a stored Machines tab already showed it, one GET)
   window.addEventListener('hashchange', () => { if (SYS_HASH.test(location.hash) && pages.current() !== 'system') pages.show('system'); });
   if (onPage()) tabs.leave(pages.current());
+  // Δ 2026-12-22 (T-0205): on a narrow window the views strip scrolls sideways (ui.css); the open tab stays in sight
+  const strip = document.querySelector('nav.tabs[aria-label="Views"]');
+  const reveal = () => { const b = strip.querySelector('[aria-selected="true"]'); if (!b) return; const s = strip.getBoundingClientRect(), r = b.getBoundingClientRect();
+    if (r.left < s.left) strip.scrollLeft -= Math.ceil(s.left - r.left); else if (r.right > s.right) strip.scrollLeft += Math.ceil(r.right - s.right); };
+  new MutationObserver(reveal).observe(strip, { subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
+  new ResizeObserver(reveal).observe(strip); reveal();
 });
 </script>
 <script type="module">

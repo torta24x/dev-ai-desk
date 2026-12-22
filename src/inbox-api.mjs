@@ -8,11 +8,11 @@
 import { createHash, timingSafeEqual, randomBytes } from 'node:crypto';
 import { writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { homeless, redact } from './collector.mjs';
+import { homeless, redact, NOT_MACHINES } from './collector.mjs';
 
 export const INBOX_PATH = /^\/api\/inbox\/([^/]*)$/;
 const MACHINE = /^[a-z0-9-]{1,20}$/; // the same names collector.readInbox takes
-const RESERVED = new Set(['mac', 'qserver']);
+const RESERVED = new Set(['mac', 'qserver', ...NOT_MACHINES]); // Δ 2026-12-22 (T-0205): the reports list too
 const HEX64 = /^[0-9a-f]{64}$/i;
 export const MAX_BODY = 1_000_000;
 const MAX_AGENTS = 2000, RID = /^[A-Za-z0-9_-]{1,60}$/;

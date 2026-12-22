@@ -45,6 +45,15 @@ Shows CPU, RAM, load and the ten busiest command names for this machine and for 
 - Update the Mac copy (run on the Mac, inside its dev-desk folder): `scripts/mac-reporter-update.sh <ssh-host> <remote-dev-desk-dir> [launchd-label]`.
 - The Mac needs five files: `src/mac-reporter.mjs src/collector.mjs src/flow-chain.mjs src/chain-flow.mjs src/system.mjs` (`chain-flow.mjs` is imported by collector and flow-chain).
 
+## Reports tab (T-0205)
+
+Lists the report pages that cron jobs refresh; a click on the name opens the page. The rows come from `<inbox>/reports.json`, read on each open, so a new row needs no restart. Served at `GET /api/reports` to every signed-in person.
+
+- Shape: `{ "reports": [{ "id": "ci-trend", "name": "CI trend", "what": "Runs against green runs", "url": "https://...", "schedule": "daily 09:30", "lastPublished": "2026-12-22", "share": "owner" }] }`.
+- `id` and `name` are needed; a row without them is dropped. `share` is `owner` or `public`. A `url` that is not http or https shows the name without a link.
+- Never sent to the page: `job`, `note` and any other key.
+- The publish jobs write the file; the desk only reads it. `reports` is a reserved inbox name, never a machine.
+
 ## Prompts from the page (T-0128)
 - `access.enabled` (default false): the public listener then needs a valid Cloudflare Access JWT on every request; `access.teamDomain`, `access.aud` and `access.emails` (email to desk user) must be set or startup fails.
 - Header is believed only from the local tunnel; the JWT's user must be the person who signs in with the passcode.

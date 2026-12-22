@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reports tab (T-0205): one row for each report page that a cron job refreshes, read from `<inbox>/reports.json` on each open.
+  `GET /api/reports` answers seven fields for each row: id, name, what, url, schedule, lastPublished, share. Only http and https
+  addresses become links. `reports` is now a reserved inbox name, so the file no longer shows as a machine.
 - The log scan no longer blocks the desk (T-0215): the session logs are read in their own thread, and the pages show the last kept
   numbers with their time, or "reading", until the scan ends. Other short stalls remain (T-0216).
 - Shorter stalls while agents are collected (T-0216): who holds a ticket is looked up once per ticket in a round, not once per agent.

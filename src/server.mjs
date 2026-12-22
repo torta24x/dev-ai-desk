@@ -27,6 +27,7 @@ import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2
 import { INBOX_PATH, openInbox } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
 import { checkEmails } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
 import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-22 (T-0208): the Branches page API
+import { REPORTS_FILE, readReports } from './reports.mjs'; // Δ 2026-12-22 (T-0205): the Reports tab
 import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
 import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
 import { configReader, openAutoMove } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the Board follows the running agents
@@ -63,6 +64,7 @@ Object.assign(ASSETS, { '/branch-zoom.js': 'text/javascript', '/branch-zoom.css'
 Object.assign(ASSETS, { '/branch-legend.js': 'text/javascript' }); // Δ 2026-12-22 (T-0208): the legend inside the dial
 Object.assign(ASSETS, { '/branch-legend.css': 'text/css' });
 Object.assign(ASSETS, { '/branch-graph.js': 'text/javascript', '/branch-graph.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the branch as a git graph
+Object.assign(ASSETS, { '/reports.js': 'text/javascript', '/reports.css': 'text/css' }); // Δ 2026-12-22 (T-0205): the Reports tab files
 // Δ 2026-12-22 (T-0208): the Branches tab is opt in per board: only `"branches": { "enabled": true }` turns the reader on.
 export const branchesEnabled = (config) => config?.branches?.enabled === true;
 // Δ 2026-12-22 (T-0210): the chat panel of the Branches page: its page files and its refusals. Opt in: `"chat": { "enabled": true }`.
@@ -118,6 +120,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
   const branchShots = branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null; // Δ 2026-12-22 (T-0208)
   const branchEvents = branches ? openBranchEvents({ branches, config: store.config }) : null; // Δ 2026-12-22 (T-0208)
+  const reportsFile = arguments[1]?.reportsFile ?? (flow?.inboxDir ? join(flow.inboxDir, REPORTS_FILE) : null); // Δ 2026-12-22 (T-0205): read only, never written here
   const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
   const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
@@ -277,6 +280,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, { mode: 'off', onAt: null, last: null, ...autoMove?.status(), report: autoMove?.report() ?? [], collectorMs: flow?.status?.().lastMs ?? null });
       }
       // Deployment architecture (T-0072): the two graphs and where each item is now, read fresh from the loop's state file
+      if (req.method === 'GET' && path === '/api/reports') return send(res, 200, readReports(reportsFile)); // Δ 2026-12-22 (T-0205): every signed-in person sees all rows
       if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipelineView(readState(pipelineFile)));
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
