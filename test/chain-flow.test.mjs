@@ -1,7 +1,8 @@
 // FLW-T01 FLW-T02 FLW-T03 FLW-T04 FLW-T05 FLW-T06 FLW-T07 FLW-T08 FLW-T09 FLW-T10 Dev Desk T-0119: chain flows medium / advanced, server side.
+// Δ 2026-12-21 (T-0172): a third flow word, fable (timed), joins FLOWS; its own pins live in FLW-T72..T74, T76 (fable-flow-*.test.mjs).
 // Owner words (2026-12-12, verbatim): "two versions, the existing version, new version ... the advanced and medium flow graph.
 // And we'll follow the medium right now. If required, we'll switch back to advanced."
-// FLW-T01 chain-flow.mjs tables: ADVANCED, MEDIUM, MEDIUM_EFFORT, FLOWS, isFlow; STAGE_MODEL is ADVANCED.
+// FLW-T01 chain-flow.mjs tables: ADVANCED, MEDIUM, MEDIUM_EFFORT, FLOWS (medium, advanced, fable), isFlow; STAGE_MODEL is ADVANCED.
 // FLW-T02 expectedModel, expectedEffort, stageModels.
 // FLW-T03 readFlowWord: the word in the file, medium when missing, empty or garbage.
 // FLW-T04 openChainFlow: current, the log, flowAt, pinned, a corrupt log line.
@@ -46,7 +47,7 @@ test('FLW-T01 the two flow tables, effort, flow words and the advanced map as ST
   assert.deepEqual(CF.MEDIUM, { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' });
   assert.equal(Object.keys(CF.ADVANCED).length, 9); assert.equal(Object.keys(CF.MEDIUM).length, 9);
   assert.deepEqual(CF.MEDIUM_EFFORT, { build: 'medium', rework: 'medium' });
-  assert.deepEqual(CF.FLOWS, ['medium', 'advanced']);
+  assert.deepEqual(CF.FLOWS, ['medium', 'advanced', 'fable']); // Δ 2026-12-21 (T-0172): the flow list grows to three words (FLW-T72)
   assert.equal(CF.isFlow('medium'), true); assert.equal(CF.isFlow('advanced'), true);
   assert.equal(CF.isFlow('fast'), false);
   assert.deepEqual(C.STAGE_MODEL, CF.ADVANCED);

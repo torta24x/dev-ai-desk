@@ -6,3 +6,11 @@
 #flowSw button[aria-pressed="true"]{background:var(--ink);color:var(--surface);font-weight:700;border:2px solid var(--ink)}
 #flowSw button:disabled:not([aria-pressed="true"]){opacity:.55}
 #flowSw [data-flow-mac]{color:var(--muted);font-size:calc(11.5px + var(--fs-bump))}
+/* Δ 2026-12-21 (T-0172): hours field + Start beside Fable; width in em so it follows the type size */
+#flowSw .fswhours{display:inline-flex;align-items:center;gap:4px}
+#flowSw .fswhours[hidden]{display:none}
+#flowSw .fswhours input{width:4.5em;font:inherit;font-size:calc(12px + var(--fs-bump));color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:2px 6px}
+#flowSw .fswhours input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* Δ 2026-12-21 (T-0172, lead 22:00): inline "End Fable early?" with Yes / No */
+#flowSw .fswconfirm{display:inline-flex;align-items:center;gap:4px;font-size:calc(12px + var(--fs-bump));color:var(--ink)}
+#flowSw .fswconfirm[hidden]{display:none}
