@@ -15,6 +15,8 @@ const dayTime = (ms) => `${DAYS[new Date(ms).getDay()]} ${hhmm(ms)}`;
 export const WINDOWS = [['h5', '5 h'], ['d7', '7 d']];
 export const GROUPS = [['session', 'Session'], ['ticket', 'Ticket'], ['repo', 'Repo'], ['model', 'Model']];
 export const TOP_ROWS = 10;
+// Δ 2026-12-22 (T-0218): owner 12-22 "control the width and the height of the modules": with a card layout, all the server sends.
+export const TOP_ROWS_GRID = 30;
 
 export const fmtTokens = (n) => {
   const v = Number(n); if (!Number.isFinite(v) || v < 0) return '-';
@@ -95,6 +97,13 @@ export function mountSysUsage({ document, usageRoot, tokensRoot, api, openAgent 
     n.append(...kids);
     return n;
   };
+  // The slot joins the page at the first Machines draw, so the grid is looked up here and watched once.
+  let gridWatch = null;
+  const rowsShown = () => {
+    const grid = tokensRoot?.closest?.('[data-grid]');
+    if (grid && !gridWatch && win?.MutationObserver) { gridWatch = new win.MutationObserver(() => drawTokens()); gridWatch.observe(grid, { attributes: true, attributeFilter: ['data-grid-on'] }); }
+    return grid?.dataset.gridOn !== undefined ? TOP_ROWS_GRID : TOP_ROWS;
+  };
   const drawTokens = () => {
     const kids = [seg(WINDOWS, span, 'win', (k) => { span = k; }), seg(GROUPS, group, 'group', (k) => { group = k; })];
     // Delta 2026-12-22 (T-0215): the last kept list says from when it is, until the first read after a restart ends.
@@ -107,7 +116,7 @@ export function mountSysUsage({ document, usageRoot, tokensRoot, api, openAgent 
     rows.sort((a, b) => (Number(b.tokens) || 0) - (Number(a.tokens) || 0));
     if (view && !view.off && !rows.length) body.push(el('div', 'sysu-note', view.top?.failed ? 'not read' : view.top?.reading ? 'reading' : 'No token use'));
     const list = el('div', 'sysu-rows');
-    for (const r of rows.slice(0, TOP_ROWS)) list.append(tokenRow(r));
+    for (const r of rows.slice(0, rowsShown())) list.append(tokenRow(r));
     if (rows.length) body.push(list);
     if (view?.macShare && Number.isFinite(Number(view.macShare.pct))) body.push(el('div', 'sysu-mac', `Mac share 7 d ${pctText(view.macShare.pct)}`));
     T.b.replaceChildren(...body);

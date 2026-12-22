@@ -57,6 +57,11 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
   const icon = (kind) => { const i = el('span', `sysico sysico-${kind}`); i.setAttribute('aria-hidden', 'true'); return i; };
   // Δ 2026-12-21 (T-0158): the two slots W6 fills (usage, top token use); made once, kept on every draw, no data-machine.
   const slots = { usage: el('div', 'sysslot sysslot-usage'), tokens: el('div', 'sysslot sysslot-tokens') };
+  // Δ 2026-12-22 (T-0218): owner 12-22 "control the width and the height of the modules ... placeable anywhere". panes.js puts handles
+  // and cells on the cards, so a card, its head and its body are made once and only their content is drawn again.
+  root.dataset.grid = 'machines'; slots.usage.dataset.card = 'usage'; slots.tokens.dataset.card = 'tokens';
+  const gridEl = el('div', 'sysgrid'); const cards = new Map(); // machine name -> { sec, head, body }
+  const gridOn = () => root.dataset.gridOn !== undefined;
   const slotRow = el('div', 'sysslots'); slotRow.append(slots.usage, slots.tokens);
   const countEl = () => document.getElementById?.('sysN') ?? null;
   const writeCount = () => { const c = countEl(); if (!c || !view) return; c.textContent = view.off || !Array.isArray(view.machines) ? '' : String(view.machines.length); };
@@ -93,7 +98,8 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
   const table = (m) => {
     const wrap = el('div', 'sysprocwrap');
     const n = Math.min(Number(view?.procN) > 0 ? Number(view.procN) : 25, 25);
-    const rows = sortProcs(shownProcs(m), sortKey).slice(0, n);
+    // Δ 2026-12-22 (T-0218): with own card sizes a higher card must show more, so every row the server sent is in the table.
+    const rows = sortProcs(shownProcs(m), sortKey).slice(0, gridOn() ? undefined : n);
     const box = el('div', 'sysprocbox');
     box.append(el('div', 'sysprochead', `Processes ${rows.length} of ${Number.isFinite(m.tasks) ? m.tasks : m.procs.length}`));
     const tb = el('table', 'sysprocs'); const head = el('tr');
@@ -151,17 +157,22 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
   const panel = (m, after) => {
     const label = machineLabel(m.name); const state = stateOf(m);
     const stale = Boolean(m.stale) || state === 'offline';
-    const sec = el('section', stale ? 'sysm stale' : 'sysm'); sec.dataset.machine = m.name; sec.dataset.state = state;
-    const head = el('div', 'syshead');
+    let card = cards.get(m.name);
+    if (!card) {
+      card = { sec: el('section', 'sysm'), head: el('div', 'syshead'), body: el('div', 'syscardbody') };
+      card.sec.dataset.machine = m.name; card.sec.dataset.card = `m:${m.name}`; card.sec.append(card.head, card.body); cards.set(m.name, card);
+    }
+    const { sec, head } = card; const kids = [];
+    sec.classList.toggle('stale', stale); sec.dataset.state = state;
+    const done = () => { card.body.replaceChildren(...kids); return sec; };
     const at = Number.isFinite(m.at) ? clock(m.at) : '';
     const seen = Number.isFinite(m.seenAt) ? clock(m.seenAt) : at;
     const title = state === 'noSystem' ? `${label}: no system numbers yet` : state === 'waiting' ? `${label}: waiting for numbers`
       : state === 'offline' ? (seen ? `${label} offline, last seen ${seen}` : `${label} offline`) : label;
-    head.append(icon(STATE_ICON[state]), el('b', 'sysname', title));
+    head.replaceChildren(icon(STATE_ICON[state]), el('b', 'sysname', title));
     if (state === 'live' && at) head.append(el('span', 'systime', at));
     if (!m.noSystem && Number.isFinite(view?.now) && Number.isFinite(m.at)) head.append(el('span', 'sysage', fmtAge((view.now - m.at) / 1000)));
-    sec.append(head);
-    if (m.noSystem || state === 'noSystem' || state === 'waiting' || !m.mem) return sec;
+    if (m.noSystem || state === 'noSystem' || state === 'waiting' || !m.mem) return done();
     const row = el('div', 'systiles');
     const ram = Number(m.pressure); const ramSub = m.pressure != null && Number.isFinite(ram) ? `${pct(ram)} free` : '';
     row.append(tile('CPU', pct(m.cpu), '', m.cpu), tile('RAM', `${fmtBytes(m.mem.used).replace(' GB', '')} / ${fmtBytes(m.mem.total)}`, ramSub, (m.mem.used / m.mem.total) * 100), loadTile(m));
@@ -170,17 +181,17 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
     if (m.net && typeof m.net === 'object') row.append(tile('Net', `${fmtRate(m.net.rx)} in`, `${fmtRate(m.net.tx)} out`, null));
     if (Array.isArray(m.gpu)) m.gpu.forEach((g, i) => row.append(tile(m.gpu.length > 1 ? `GPU ${i}` : 'GPU', pct(g.util),
       `${g.name ?? ''} ${fmtSize(g.memUsed)} / ${fmtSize(g.memTotal)}${Number.isFinite(g.temp) ? ` ${Math.round(g.temp)} C` : ''}`.trim(), Number(g.util))));
-    sec.append(row);
-    if (m.perCore?.length) sec.append(cores(m));
-    if (Array.isArray(m.disk) && m.disk.length) sec.append(disks(m));
+    kids.push(row);
+    if (m.perCore?.length) kids.push(cores(m));
+    if (Array.isArray(m.disk) && m.disk.length) kids.push(disks(m));
     if (m.procs?.length) {
       if (filters.has(m.name) && !(Number(m.groups?.[filters.get(m.name)]?.n) > 0)) filters.delete(m.name);
-      if (m.groups && typeof m.groups === 'object') sec.append(chips(m));
-      const { box, wrap } = table(m); sec.append(box);
+      if (m.groups && typeof m.groups === 'object') kids.push(chips(m));
+      const { box, wrap } = table(m); kids.push(box);
       after.push(() => { wrap.scrollTop = scrolls.get(m.name) ?? 0; });
       wrap.addEventListener('scroll', () => scrolls.set(m.name, wrap.scrollTop));
-    } else if (m.top?.length) sec.append(procs(m));
-    return sec;
+    } else if (m.top?.length) kids.push(procs(m));
+    return done();
   };
   // Δ 2026-12-21 (T-0158): the Pending strip, first row under the tabs; no pending key = no counts. The Paused mark sits here.
   const strip = () => {
@@ -205,14 +216,18 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
   const fitTop = () => { const r = root.getBoundingClientRect?.(); const y = Math.round((r?.top ?? 0) + (win?.scrollY ?? 0)); if (y > 0) root.style?.setProperty?.('--sys-top', `${y}px`); };
   const draw = () => {
     if (!shown) return;
-    root.className = 'sysmain';
-    const kids = [strip()]; const after = [];
-    if (view && (view.off || !view.machines?.length)) kids.push(el('div', 'sysoff', 'System numbers are off'));
-    else if (view) { const g = el('div', 'sysgrid'); for (const m of ordered(view.machines)) g.append(panel(m, after)); kids.push(g); }
-    if (err) kids.push(el('div', 'syserr', `Not updated: ${err}`));
-    for (const k of [...root.children]) if (k !== slotRow) k.remove();
+    if (root.className !== 'sysmain') root.className = 'sysmain';
+    const after = []; const hasCards = Boolean(view && !view.off && view.machines?.length);
+    const list = hasCards ? ordered(view.machines) : [];
+    // Δ 2026-12-22 (T-0218): the grid, the slot row and the cards stay in the page; a node that is moved would drop its focus.
+    for (const [name, c] of cards) if (!list.some((m) => m.name === name)) { c.sec.remove(); cards.delete(name); }
+    list.map((m) => panel(m, after)).forEach((sec, i) => { const at = gridEl.children[i] ?? null; if (at !== sec) gridEl.insertBefore(sec, at); });
+    for (const k of [...root.children]) if (k !== slotRow && !(k === gridEl && hasCards)) k.remove();
     if (slotRow.parentNode !== root) root.append(slotRow);
-    for (const k of kids) root.insertBefore(k, slotRow);
+    if (hasCards && gridEl.parentNode !== root) root.insertBefore(gridEl, slotRow);
+    root.insertBefore(strip(), hasCards ? gridEl : slotRow);
+    if (view && !hasCards) root.insertBefore(el('div', 'sysoff', 'System numbers are off'), slotRow);
+    if (err) root.insertBefore(el('div', 'syserr', `Not updated: ${err}`), slotRow);
     for (const f of after) f();
     fitTop();
   };
@@ -238,6 +253,9 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
   const onLose = () => { if (shown && !watching()) setPaused(); };
   document?.addEventListener?.('visibilitychange', onRegain);
   win?.addEventListener?.('focus', onRegain); win?.addEventListener?.('blur', onLose);
+  // Δ 2026-12-22 (T-0218): the first move or a reset turns the grid on or off; the tables follow at once, not at the next answer.
+  const gridWatch = win?.MutationObserver ? new win.MutationObserver(() => draw()) : null;
+  gridWatch?.observe(root, { attributes: true, attributeFilter: ['data-grid-on'] });
   return {
     // Δ 2026-12-21 (T-0158 fix r1): show() while shown is a no-op (stored tab plus #machines hash = one GET, one timer).
     show() { if (shown) return inflight ?? Promise.resolve(); shown = true; paused = !watching(); draw(); arm(FIRST_REFRESH_MS); return paused ? Promise.resolve() : refresh(); },
@@ -251,7 +269,7 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
     },
     slots,
     destroy() {
-      shown = false; if (cancel) cancel(); cancel = null;
+      shown = false; if (cancel) cancel(); cancel = null; gridWatch?.disconnect();
       document?.removeEventListener?.('visibilitychange', onRegain); win?.removeEventListener?.('focus', onRegain); win?.removeEventListener?.('blur', onLose);
     },
   };

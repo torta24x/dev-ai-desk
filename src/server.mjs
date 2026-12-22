@@ -32,6 +32,7 @@ import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): it
 import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
 import { configReader, openAutoMove } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the Board follows the running agents
 import { EVENTS_PATH, branchEventsRoute, openBranchEvents } from './branch-events.mjs'; // Δ 2026-12-22 (T-0208): what happened on one branch
+import { openLayouts } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
@@ -71,6 +72,7 @@ export const branchesEnabled = (config) => config?.branches?.enabled === true;
 // Δ 2026-12-22 (T-0210): the chat panel of the Branches page: its page files and its refusals. Opt in: `"chat": { "enabled": true }`.
 Object.assign(ASSETS, { '/chat.js': 'text/javascript', '/chat-md.js': 'text/javascript', '/chat.css': 'text/css' });
 Object.assign(HTTP_FOR, { chat_off: 404, person_only: 403, locked: 429, day_limit: 429, queue_full: 429, send_off: 409, not_proven: 409, not_running: 409, not_busy: 409, not_queued: 409, marked_text: 400 });
+Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
 export const chatEnabled = (config) => config?.chat?.enabled === true && branchesEnabled(config);
 
 // Δ 2026-12-22 (T-0214): what runs after each collection: the auto-move round, then, while a ticket in building or review has
@@ -118,6 +120,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const claudeUsage = arguments[1]?.claudeUsage ?? null; // Δ 2026-12-21 (T-0158): createClaudeUsage(...) or null (usage route answers off)
   const branches = arguments[1]?.branches ?? null; // Δ 2026-12-22 (T-0208): openBranches(...) or null (Branches tab off)
   const chat = arguments[1]?.chat ?? null; // Δ 2026-12-22 (T-0210): openChat(...) or null (chat off)
+  const layouts = arguments[1]?.layouts ?? null; // Δ 2026-12-22 (T-0218): openLayouts(...) or null (sizes are not kept)
   const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
   const branchShots = branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null; // Δ 2026-12-22 (T-0208)
   const branchEvents = branches ? openBranchEvents({ branches, config: store.config }) : null; // Δ 2026-12-22 (T-0208)
@@ -175,8 +178,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   // Δ 2026-12-13 (T-0128): one console line per refusal reason per minute, as a code only.
   const said = new Map();
   const sayOnce = (reason) => { const t = Date.now(); if (t - (said.get(reason) ?? 0) >= 60000) { said.set(reason, t); console.warn(`access refused: ${reason}`); } };
-  const readBody = async (req) => {
-    let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 2_000_000) throw new DeskError('too_big', 'request too large'); }
+  const readBody = async (req, max = 2_000_000) => {
+    let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > max) throw new DeskError('too_big', 'request too large'); }
     if (!raw) return {};
     try { return JSON.parse(raw); } catch { throw new DeskError('bad_json', 'body is not JSON'); }
   };
@@ -254,6 +257,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (path === '/api/chat' || path.startsWith('/api/chat/')) { // Δ 2026-12-22 (T-0210)
         if (!chat) throw new DeskError('chat_off', 'the chat is off here');
         const r = await chat.route({ method: req.method, path, query: url.searchParams, who, publicMode, headers: req.headers, readBody: () => readBody(req) });
+        return send(res, r.status, r.body);
+      }
+      if (layouts && path === '/api/layout') { // Δ 2026-12-22 (T-0218): the caller's own window sizes, on both listeners
+        const r = await layouts.route({ method: req.method, path, who, headers: req.headers, readBody: (max) => readBody(req, max) });
         return send(res, r.status, r.body);
       }
       // Δ 2026-12-16 (ship, lead "ci probe A"): CI off answers the tab probe 200 { enabled: false, runs: [] }, not a 404 the console logs
@@ -409,12 +416,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   setInterval(() => prompts.deliver(), Number(fullConfig.prompt.deliverMs) > 0 ? Number(fullConfig.prompt.deliverMs) : 5000);
   // Δ 2026-12-22 (T-0210): one chat for both listeners: one reader, one sender, one switch. Loaded only when it is on; a bad key stops the start.
   const chat = chatEnabled(config) ? (await import('./chat-api.mjs')).openChat({ config: fullConfig, example, file: dbFile, dataDir: H ?? join(ROOT, 'data'), home, projectsDir: claudeProjectsDir, sessionsDir: join(home, '.claude', 'sessions'), flowDb, branches, passcodes, exec: realExec }) : null;
+  const layouts = openLayouts({ file: join(H ?? join(ROOT, 'data'), 'layout.sqlite'), config }); // Δ 2026-12-22 (T-0218): one store for both listeners
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove })
+    createDeskServer(store, { inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

@@ -75,3 +75,33 @@
 .sysmain .sysprocwrap{flex:1 1 auto;min-height:calc(20px * 9)}
 .sysslots{flex:none;height:var(--sys-slot-h);display:grid;grid-template-columns:1fr 1fr;gap:16px;min-height:0}
 .sysslot{min-height:0;min-width:0;overflow:hidden}
+/* Δ 2026-12-22 (T-0218): owner 12-22 "control the width and the height of the modules created ... placeable anywhere".
+   No saved card layout = no data-grid-on = the rules above alone (the card body is then no box of its own).
+   With it: whole cells of 12 (or 6) columns by 48 px; panes.js writes --grid-cols, --gx --gy --gw --gh. A card never scrolls
+   itself, so its head and handles stay; its body does. What is inside answers to the width of the card, not of the window. */
+.sysmain [data-card]{position:relative}
+.syscardbody{display:contents}
+.sysmain[data-grid-on]{display:grid;grid-template-columns:repeat(var(--grid-cols,12),minmax(0,1fr));grid-template-rows:28px;grid-auto-rows:48px;gap:16px;align-content:start}
+.sysmain[data-grid-on][hidden]{display:none}
+.sysmain[data-grid-on] .sysgrid,.sysmain[data-grid-on] .sysslots{display:contents}
+.sysmain[data-grid-on] .sysstrip,.sysmain[data-grid-on] .sysoff,.sysmain[data-grid-on] .syserr{grid-column:1 / -1}
+.sysmain[data-grid-on] .sysstrip{grid-row:1}
+/* first row 28 px: the 32 px strip runs 4 px into the 16 px gap, so the cards start where they start today (12 px under it) */
+/* the error line shares the strip's row: a free row under the lowest card would be out of sight */
+.sysmain[data-grid-on] .syserr{grid-row:1;justify-self:end;align-self:center;margin:0;max-width:22rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sysmain[data-grid-on]:has(> .syserr) .sysstrip{padding-right:23rem}
+.sysmain[data-grid-on] [data-card]{grid-column:calc(var(--gx,0) + 1) / span var(--gw,6);grid-row:calc(var(--gy,0) + 2) / span var(--gh,6);height:auto;min-width:0;min-height:0;overflow:hidden}
+.sysmain[data-grid-on] .syscardbody{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;overflow:auto;container:syscard / inline-size}
+.sysmain[data-grid-on] .sysslot{container:syscard / inline-size}
+.sysmain[data-grid-on] .sysprocbox{min-height:calc((20px + var(--fs-bump)) * 10 + 8px)}
+@container syscard (max-width:40rem){
+  .sysmain[data-grid-on] .syscores{grid-template-columns:repeat(2,1fr)}
+  .sysmain[data-grid-on] .sysdisks{grid-template-columns:1fr;max-height:none}
+  .sysmain[data-grid-on] .sysdiskmore{grid-column:auto;grid-row:auto;align-self:auto}
+}
+@container syscard (min-width:64rem){
+  .sysmain[data-grid-on] .syscores{grid-template-columns:repeat(6,1fr)}
+  .sysmain[data-grid-on] .sysu-usage .sysu-body{display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:8px 24px}
+  .sysmain[data-grid-on] .sysu-rows{display:block;columns:2;column-gap:24px}
+}
+@container syscard (min-width:88rem){.sysmain[data-grid-on] .syscores{grid-template-columns:repeat(8,1fr)}}
