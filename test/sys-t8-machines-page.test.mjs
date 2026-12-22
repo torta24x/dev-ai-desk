@@ -72,7 +72,9 @@ function mount(answers, { gate, clock = () => '02:14', extra = {} } = {}) {
   const schedule = (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return () => { t.live = false; }; };
   const page = gate ? { vis: 'visible', focus: true, ...gate } : null;
   const win = page ? makeWin() : null;
-  const opts = { document, root, api, schedule, clock, count, ...extra };
+  // Δ 2026-12-21 (T-0171, owner 12-21 "with manual refresh option on dev desk"): a fake age timer; the default (setInterval) would keep the test process alive. Old: none.
+  const ageSchedule = () => () => {};
+  const opts = { document, root, api, schedule, ageSchedule, clock, count, ...extra };
   if (page) { opts.watching = () => page.vis !== 'hidden' && page.focus; opts.win = win; }
   const m = sys().mountSystem(opts);
   const live = () => timers.filter((t) => t.live);
@@ -336,7 +338,7 @@ test('SYS-T8 s10 slots: two nodes made once, re-appended (same objects, children
   assert.equal(x.sections().length, 2, 'only the two panes carry data-machine');
 });
 
-test('SYS-T8 s10 index.html: one watching function, mountSystem gets it with win, the 7.7 wrapper, mountSysUsage on the slots, B.openAgent; one --sys-slot-h', () => {
+test('SYS-T8 s10 index.html: one watching function, mountSystem gets it with win, the 7.7 wrapper, mountSysUsage on the slots, B.openAgent; one --sys-pane-h (T-0171: was one --sys-slot-h)', () => {
   const H = one(HTML);
   assert.equal(H.split('const watching = ').length - 1, 1, 'exactly one watching function');
   assert.ok(H.includes("const watching = () => document.visibilityState !== 'hidden' && (document.hasFocus?.() ?? true)"), 'watching = visible and focused, missing API counts as watching');
@@ -349,8 +351,11 @@ test('SYS-T8 s10 index.html: one watching function, mountSystem gets it with win
   assert.ok(su.includes('openAgent: (id) => B.openAgent(id)'), 'openAgent through B.openAgent');
   assert.match(H, /B\.openAgent = async \(id\) => \{ await pages\.show\('activity'\); return [\w.?]+\.activity\.openAgent\(id\); \}/, 'B.openAgent opens Activity then the agent');
   assert.match(H, /sysPage\.prime\(\)/, 'prime() called at page load');
-  assert.equal(CSS.split('--sys-slot-h:').length - 1, 1, '--sys-slot-h declared once');
-  assert.match(CSS, /--sys-slot-h:\s*240px/, 'slot row 240px');
+  // Δ 2026-12-21 (T-0171, owner 12-21 "50% smaller in height and 30% by width to accommodate account usage information to the
+  // right"): re-pin. Old: --sys-slot-h declared once, 240px (a slot row under the panes). New: the slot row is gone (the
+  // compact grid places the slots, SYS-T15 b), so no --sys-slot-h; the one height variable is --sys-pane-h, declared once.
+  assert.equal(CSS.split('--sys-slot-h').length - 1, 0, 'no --sys-slot-h left');
+  assert.equal(CSS.split('--sys-pane-h:').length - 1, 1, '--sys-pane-h declared once');
 });
 
 // ---- s11 ----

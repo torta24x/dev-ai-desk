@@ -13,6 +13,9 @@
 // SYS-T7 j  (fix r1) readUsage never blocks the sys push: pushes go on with the last known rows; one read in flight.
 // SYS-T7 k  (fix r1) two accounts with no distinct keychain item: only the first reads the default item; the rest say not readable.
 // SYS-T7 l  (fix r1) one kill mechanism: the kill timer ends with the call; sshRunner never kills on its own; stop() ends the loops at once.
+// Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to check and
+// send at lower frequency lets say 1 min with manual refresh option on dev desk"): re-pins in c, f, j (watchPush opt-in, one push
+// at start, checkCommand is the idle check). The new cadence itself is pinned in SYS-T18.
 //
 // Seam this file pins (plan r3 section 8 W3 leaves the shapes open; these match the W3 builder's exports):
 // - runLoops({ ssh, now, sleep, sampler, snapshot, readUsage, opts, log }) -> { stop() }.
@@ -66,10 +69,13 @@ function fakeClock(start) {
 function fakeDesk(clock, { watching = false, flow = 'medium' } = {}) {
   const st = { watching, flow, hang: null, calls: [] };
   const watchCmd = typeof R.watchCommand === 'function' ? R.watchCommand(INBOX) : '\0none';
+  // Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to check and send at lower frequency lets say 1 min with manual refresh option on dev desk"): the idle check is now checkCommand (watch mark + refresh stamp);
+  // old: only watchCommand counted as 'watch'; new: checkCommand counts as 'watch' too.
+  const checkCmd = typeof R.checkCommand === 'function' ? R.checkCommand(INBOX, 'mac') : '\0none';
   st.ssh = (a, b) => {
     const o = typeof a === 'string' ? { ...(b ?? {}), command: a } : { ...(a ?? {}) };
     const command = String(o.command ?? o.cmd ?? '');
-    const kind = command === watchCmd ? 'watch' : command.includes(`${INBOX}/mac.sys`) ? 'sys' : command.includes(`${INBOX}/mac.json`) ? 'agents' : 'other';
+    const kind = command === watchCmd || command === checkCmd ? 'watch' : command.includes(`${INBOX}/mac.sys`) ? 'sys' : command.includes(`${INBOX}/mac.json`) ? 'agents' : 'other';
     const raw = o.input ?? o.stdin ?? null;
     const call = { kind, command, input: raw == null ? null : String(raw), startedAt: clock.now(), endedAt: null, killedAt: null };
     st.calls.push(call);
@@ -125,7 +131,9 @@ function fakeSnapshot(clock) {
   };
 }
 
-function rig({ watching = false, sysEvery = 10, usageRows = [], flow = 'medium' } = {}) {
+// Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to check and send at lower frequency lets say 1 min with manual refresh option on dev desk"): watchPush opt-in.
+// old: a watcher always gave a push each tick; new: only with --watch-push (watchPush true), default false.
+function rig({ watching = false, sysEvery = 10, usageRows = [], flow = 'medium', watchPush = false } = {}) {
   const clock = fakeClock(START);
   const desk = fakeDesk(clock, { watching, flow });
   const samples = { n: 0 }, usageCalls = [];
@@ -134,7 +142,7 @@ function rig({ watching = false, sysEvery = 10, usageRows = [], flow = 'medium' 
   const ROW = { label: 'Mac company', machine: 'mac', fiveHour: { pct: 12, resetsAt: START + 3_600_000 }, week: { pct: 40, resetsAt: null }, at: START, note: null };
   const readUsage = async (...args) => { usageCalls.push({ at: clock.now(), args }); return usageRows === 'row' ? [ROW] : usageRows; };
   const logs = [];
-  const opts = { machine: 'mac', host: 'h', inbox: INBOX, every: 30_000, sysEvery: sysEvery * 1000, flowFile, projectsDir: dir, tasksDir: dir };
+  const opts = { machine: 'mac', host: 'h', inbox: INBOX, every: 30_000, sysEvery: sysEvery * 1000, watchPush, flowFile, projectsDir: dir, tasksDir: dir };
   let handle;
   return {
     clock, desk, samples, usageCalls, ROW, flowFile, logs,
@@ -206,20 +214,27 @@ test('SYS-T7 b the watch loop writes the word through parseReply when the reply 
 });
 
 // ---- c ----
+// Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to check and send at lower frequency lets say 1 min with manual refresh option on dev desk"):
+// runs with watchPush true (the T-0158 rule is now opt-in). The first .sys push at start is unconditional:
+// old: 0 sys pushes and 0 samples in the first 35 s without a viewer; new: exactly 1 (at start) and 1 sample.
+// old: gaps over every sys push; new: gaps over the pushes made after the viewer came (the start push is 40 s before them).
 test('SYS-T7 c no sys push while nobody watches; pushes every tick while watching; stops after a reply without watching', async () => {
-  const r = rig({ watching: false });
+  const r = rig({ watching: false, watchPush: true });
   r.start();
   await r.clock.advance(35_000);
-  assert.equal(r.desk.of('sys').length, 0, 'no sys push without a viewer');
+  assert.equal(r.desk.of('sys').length, 1, 'no sys push without a viewer, past the one at start (T-0171)');
+  assert.equal(r.desk.of('sys')[0].startedAt, START, 'the one push is the start push');
   assert.ok(r.desk.of('watch').length >= 3, `watch checks: ${r.desk.of('watch').length}`);
   assert.ok(r.desk.of('watch').every((c) => c.input == null || c.input === ''), 'the watch check carries no payload');
-  assert.equal(r.samples.n, 0, 'no system sample without a viewer');
+  assert.equal(r.samples.n, 1, 'no system sample without a viewer, past the start push (T-0171)');
 
   r.desk.watching = true;
+  const cameAt = r.clock.now();
   await r.clock.advance(30_000);
-  const during = r.desk.of('sys').length;
+  const watched = r.desk.of('sys').filter((c) => c.startedAt > cameAt);
+  const during = watched.length;
   assert.ok(during >= 2, `sys pushes while watching: ${during}`);
-  const gaps = r.desk.of('sys').slice(1).map((c, i) => c.startedAt - r.desk.of('sys')[i].startedAt);
+  const gaps = watched.slice(1).map((c, i) => c.startedAt - watched[i].startedAt);
   assert.ok(gaps.every((g) => g >= 5_000 && g <= 10_000), `sys push gaps ${gaps}`);
 
   r.desk.watching = false;
@@ -235,7 +250,9 @@ test('SYS-T7 c a hung watch ssh is killed at 20 s, nothing else starts meanwhile
   const r = rig({ watching: false });
   r.desk.hang = 'watch';
   r.start();
-  await r.clock.advance(25_000);
+  // Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to check and send at lower frequency lets say 1 min with manual refresh option on dev desk"): the first tick is now the
+  // unconditional .sys push, so the first check starts at 10 s and its kill comes at 30 s. old: advance 25_000; new: 35_000.
+  await r.clock.advance(35_000);
   const [hung] = r.desk.of('watch');
   assert.ok(hung, 'a watch call started');
   assert.equal(hung.killedAt, hung.startedAt + 20_000, `killed at ${hung.killedAt - START}`);
@@ -373,7 +390,9 @@ test('SYS-T7 f --accounts set: one read per 60 s per account, a failed keychain 
 });
 
 test('SYS-T7 f the sys payload carries exactly what the reader answers', async () => {
-  const r = rig({ watching: true, usageRows: 'row' });
+  // Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to check and send at lower frequency lets say 1 min with manual refresh option on dev desk"): old: a watcher gave a push
+  // each tick; new: only with watchPush true (rig default false), so this case opts in. Assertions unchanged.
+  const r = rig({ watching: true, usageRows: 'row', watchPush: true });
   r.start();
   await r.clock.advance(25_000);
   r.stop();
@@ -458,7 +477,9 @@ test('SYS-T7 j a usage read that never answers does not hold the sys push; one r
   const ROW = { label: 'Mac company', machine: 'mac', fiveHour: { pct: 5, resetsAt: null }, week: null, at: START, note: null };
   const readUsage = () => { calls++; return new Promise((r) => { release = () => r([ROW]); }); };
   const h = R.runLoops({ ssh: desk.ssh, now: clock.now, sleep: clock.sleep, sampler: macSampler(clock), snapshot: fakeSnapshot(clock), readUsage,
-    opts: { machine: 'mac', inbox: INBOX, every: 30_000, sysEvery: 10_000 } });
+    // Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to check and send at lower frequency lets say 1 min with manual refresh option on dev desk"): old opts had no watchPush (a
+    // watcher gave a push each tick); new: watchPush true opts in to that rule. Assertions unchanged.
+    opts: { machine: 'mac', inbox: INBOX, every: 30_000, sysEvery: 10_000, watchPush: true } });
   await clock.advance(35_000);
   const before = desk.payloads('sys');
   assert.ok(before.length >= 3, `sys pushes go on: ${before.length}`);

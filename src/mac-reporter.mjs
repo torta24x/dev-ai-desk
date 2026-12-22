@@ -16,6 +16,11 @@
 // while nobody watches; while the desk says "watching", { machine, at, system, usage } goes to <inbox>/<machine>.sys.
 // One kept ssh connection (ControlMaster). --accounts (default none) adds the Mac's Claude usage rows, numbers only.
 // Run also: [--sys-every 10] [--print-sys] [--accounts "Mac company=~/.claude,Mac personal=~/.claude-x"]
+// Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to
+// check and send at lower frequency lets say 1 min with manual refresh option on dev desk"): one host (Qserver_IP), no
+// fallback. Agents every 60 s. Sys loop: a check every --sys-every (10 s); a .sys push every --sys-push (60 s), at once when
+// the desk's refresh-<machine> stamp is newer than the last one served; the 10 s push while watched only with --watch-push.
+// Run (T-0171): node src/mac-reporter.mjs --every 60 --sys-every 10 (check) --sys-push 60 [--watch-push]
 import { lstatSync, readdirSync, readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join, basename, dirname, win32 } from 'node:path';
@@ -60,10 +65,18 @@ export const watchCheck = (inbox) => {
   return `w=$(head -c 12 ${flag} 2>/dev/null); case "$w" in ''|*[!0-9]*) w=30;; esac; [ $(( $(date +%s) - $(stat -c %Y ${flag} 2>/dev/null || echo 0) )) -lt "$w" ] && { echo; echo watching; }`;
 };
 
+// Δ 2026-12-21 (T-0171, owner: "with manual refresh option on dev desk"): the desk writes <inbox>/refresh-<machine> (one
+// integer, desk ms) on a Refresh press. The read keeps 16 chars; only an all-digit value prints "refresh <digits>".
+const refreshRead = (inbox, machine) => `r=$(head -c 16 ${shq(inbox)}/refresh-${shq(machine)} 2>/dev/null)`;
+const refreshPrint = `case "$r" in ''|*[!0-9]*) ;; *) echo; echo "refresh $r";; esac`;
+export const refreshCheck = (inbox, machine) => `${refreshRead(inbox, machine)}; ${refreshPrint}`;
+
 // The default string (no options) stays the 12-03 one byte for byte (FLW-T19). watch adds CHECK; ext 'sys' writes <machine>.sys.
-export function pushCommand(inbox, machine, { watch = false, ext = 'json' } = {}) {
+// Δ 2026-12-21 (T-0171): refresh reads the stamp FIRST (before the write), prints it after CHECK: a stamp read before the
+// write is always older than the new file's mtime, so the desk sees this push as the answer.
+export function pushCommand(inbox, machine, { watch = false, ext = 'json', refresh = false } = {}) {
   const box = shq(inbox), dest = `${box}/${shq(machine)}.${ext}`;
-  return `mkdir -p ${box} && cat > ${dest}.part && mv ${dest}.part ${dest}; rc=$?; cat ${box}/chain-flow 2>/dev/null; ${watch ? `${watchCheck(inbox)}; ` : ''}exit $rc`;
+  return `${refresh ? `${refreshRead(inbox, machine)}; ` : ''}mkdir -p ${box} && cat > ${dest}.part && mv ${dest}.part ${dest}; rc=$?; cat ${box}/chain-flow 2>/dev/null; ${watch ? `${watchCheck(inbox)}; ` : ''}${refresh ? `${refreshPrint}; ` : ''}exit $rc`;
 }
 
 // Δ 2026-12-21 (T-0158): the idle check is payload-free: it reads the flow word and the watching mark, it writes nothing.
@@ -71,11 +84,19 @@ export function watchCommand(inbox) {
   return `cat ${shq(inbox)}/chain-flow 2>/dev/null; ${watchCheck(inbox)}; exit 0`;
 }
 
-// One ssh reply: flow = the first line that is exactly one SET_FLOWS word; watching = any line exactly "watching".
+// Δ 2026-12-21 (T-0171): the 10 s check: flow word, watching mark, refresh stamp. Payload-free; it writes nothing.
+export function checkCommand(inbox, machine) {
+  return `cat ${shq(inbox)}/chain-flow 2>/dev/null; ${watchCheck(inbox)}; ${refreshCheck(inbox, machine)}; exit 0`;
+}
+
 const FLOW_LINE = new RegExp(`^(${SET_FLOWS.join('|')})$`); // Δ 2026-12-22 (T-0206): "fable <epoch>" is no flow line any more
+// One ssh reply: flow = the first line that is exactly one SET_FLOWS word; watching = any line exactly "watching".
+// Δ 2026-12-21 (T-0171): refresh (a Number) only when a line is exactly "refresh <1 to 16 digits>"; else no key.
 export function parseReply(stdout) {
   const lines = String(stdout ?? '').split('\n').map((l) => l.trim());
-  return { flow: lines.find((l) => FLOW_LINE.test(l)) ?? null, watching: lines.includes('watching') };
+  const out = { flow: lines.find((l) => FLOW_LINE.test(l)) ?? null, watching: lines.includes('watching') };
+  for (const l of lines) { const m = /^refresh (\d{1,16})$/.exec(l); if (m) { out.refresh = Number(m[1]); break; } }
+  return out;
 }
 
 // The desk's flow line onto the Mac's own file: a SET_FLOWS word; any other text writes nothing.
@@ -157,6 +178,9 @@ export const SYS_KILL_MS = 20_000, AGENTS_KILL_MS = 120_000;
 export const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const KEYCHAIN_ITEM = 'Claude Code-credentials'; // unproven: the Mac lead's key-names probe sets the real one (3rd part of --accounts)
 const REPLY_MAX = 256, USAGE_MS = 60_000, SYS_FLOOR = 5, SYS_EVERY = 10;
+const EVERY = 60, SYS_PUSH = 60; // Δ 2026-12-21 (T-0171, owner: "lets say 1 min"): agents and .sys push every 60 s
+// Δ 2026-12-21 (T-0171): a sample after a gap over maxGapMs restarts as a first sample; a 60 s push must not hit that.
+export const samplerGapMs = (sysPushMs) => Math.max(150_000, 2.5 * sysPushMs);
 const KILLED = Symbol('killed');
 // Δ 2026-12-21 (T-0158 fix r1): a sleep that an abort ends at once and whose timer goes with it.
 export const sleep = (ms, signal) => new Promise((resolve) => {
@@ -170,9 +194,11 @@ export const sleep = (ms, signal) => new Promise((resolve) => {
 // The reply keeps 256 chars (the flow word and "watching").
 // Δ 2026-12-21 (T-0158 fix r1): one kill mechanism. The child is killed only when signal aborts (runLoops owns the kill
 // time); a one-off push (--once, --backfill) has no limit, as before 12-21.
-export function sshRunner(host) {
+// Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission"): one host, no second address,
+// no retry elsewhere. spawn is injectable so a test sees the argv (it ends [host, command]).
+export function sshRunner(host, { spawn: sp = spawn } = {}) {
   return (command, { input = '', signal } = {}) => new Promise((resolve) => {
-    let p; try { p = spawn('ssh', [...SSH_ARGS, host, command], { stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { resolve({ err: e.message, out: '' }); return; }
+    let p; try { p = sp('ssh', [...SSH_ARGS, host, command], { stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { resolve({ err: e.message, out: '' }); return; }
     let err = '', out = '', killed = false;
     const kill = () => { if (!killed) { killed = true; p.kill('SIGKILL'); } };
     if (signal?.aborted) kill(); else signal?.addEventListener('abort', kill, { once: true });
@@ -242,14 +268,18 @@ export function makeReadUsage({ accounts = [], machine = 'mac', now = Date.now, 
 export function parseArgs(argv = []) {
   const opt = (k, d) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
   const backfill = argv.includes('--backfill');
-  const se = Number(opt('sys-every', SYS_EVERY));
+  const se = Number(opt('sys-every', SYS_EVERY)), sp = Number(opt('sys-push', SYS_PUSH));
+  const sysEvery = se === 0 ? 0 : Math.max(SYS_FLOOR, Number.isFinite(se) && se > 0 ? se : SYS_EVERY) * 1000;
   return {
     machine: opt('machine', 'mac'), host: opt('host', 'Qserver_IP'), inbox: opt('inbox', 'code/my-ops/dev-desk/data/inbox'),
     projectsDir: opt('projects', join(homedir(), '.claude', 'projects')),
     tasksDir: opt('tasks', `/private/tmp/claude-${userInfo().uid}`),
     flowFile: opt('flow-file', join(homedir(), '.claude', 'hooks', 'chain-flow')),
-    every: Math.max(10, Number(opt('every', 30))) * 1000,
-    sysEvery: se === 0 ? 0 : Math.max(SYS_FLOOR, Number.isFinite(se) && se > 0 ? se : SYS_EVERY) * 1000,
+    every: Math.max(10, Number(opt('every', EVERY))) * 1000, // Δ 2026-12-21 (T-0171): default 60 (was 30)
+    sysEvery, // Δ 2026-12-21 (T-0171): the CHECK period
+    // Δ 2026-12-21 (T-0171): --sys-push seconds, never under the check period; --watch-push = the T-0158 10 s push while watched
+    sysPush: Math.max(sysEvery, (Number.isFinite(sp) && sp > 0 ? sp : SYS_PUSH) * 1000),
+    watchPush: argv.includes('--watch-push'),
     backfill,
     sinceMs: Math.max(1, Number(opt('days', backfill ? 30 : 1)) || 1) * DAY, // --days 30: the one-off backfill
     maxBytes: Number(opt('max-bytes', MAX_BYTES)) || MAX_BYTES,
@@ -266,7 +296,7 @@ export async function onePayload(input = {}) {
   const o = Array.isArray(input) ? parseArgs(input) : { ...parseArgs([]), ...input };
   const mode = o.mode ?? (o.printSys ? 'print-sys' : o.print ? 'print' : 'once');
   const now = o.now ?? Date.now;
-  const sampler = o.sampler ?? createSampler({ topN: o.top });
+  const sampler = o.sampler ?? createSampler({ topN: o.top, maxGapMs: samplerGapMs(o.sysPush) }); // Δ 2026-12-21 (T-0171)
   if (mode === 'print-sys') {
     const readUsage = o.readUsage ?? makeReadUsage({ accounts: o.accounts, machine: o.machine, url: o.usageUrl, fetch: o.accounts?.length ? globalThis.fetch : null });
     return { machine: o.machine, at: now(), system: await sampler.sample(), usage: await readUsage() };
@@ -282,9 +312,10 @@ export async function onePayload(input = {}) {
 // Δ 2026-12-21 (T-0158 fix r1): the one kill: a timer per call (sleep(killMs, signal)) that is stopped when the call ends.
 // stop() ends every sleep at once. readUsage runs beside the sys loop, one read at a time; each push carries the last rows.
 export function runLoops({ ssh, now = Date.now, sleep: wait = sleep, sampler = null, snapshot: snap, readUsage = async () => [], opts = {}, log = () => {} }) {
-  const o = { ...parseArgs([]), every: 30_000, sysEvery: SYS_EVERY * 1000, flowFile: null, ...opts };
+  const o = { ...parseArgs([]), every: EVERY * 1000, sysEvery: SYS_EVERY * 1000, flowFile: null, ...opts }; // Δ T-0171: every 60 s
   const sysOn = o.sysEvery > 0;
-  let stopped = false, watching = false;
+  const sysPush = Math.max(Number(o.sysPush) || SYS_PUSH * 1000, o.sysEvery); // Δ 2026-12-21 (T-0171)
+  let stopped = false, watching = false, lastPushAt = null, served = -Infinity;
   const halt = new AbortController();
   const call = async (command, input, killMs) => {
     const ac = new AbortController(), timer = new AbortController();
@@ -324,38 +355,54 @@ export function runLoops({ ssh, now = Date.now, sleep: wait = sleep, sampler = n
       await wait(o.every, halt.signal);
     }
   };
+  // Δ 2026-12-21 (T-0171, owner: "check and send at lower frequency lets say 1 min with manual refresh option on dev desk"):
+  // each tick (sysEvery) the push is due when never sent or sysPush has passed; else one payload-free check, and due when its
+  // refresh stamp is newer than the last one served, or (--watch-push) a viewer watches. A failed push changes nothing, so the
+  // next tick tries again. A sys error is logged only when its text changes, and once when it clears.
+  // Δ 2026-12-21 (T-0171 review r1, finding 5): only a good PUSH clears the error (a good check between failed pushes
+  // no longer logs "back" then "failed" each tick). A failed check logs like a failed push.
+  let sysErr = null;
+  const sysFail = (err) => { if (err && err !== sysErr) { log(`mac reporter: system link failed: ${err}`); sysErr = err; } };
+  const sysOk = () => { if (sysErr) log('mac reporter: system link back'); sysErr = null; };
   const sys = async () => {
     while (!stopped) {
       try {
-        if (!watching) {
-          const r = await call(watchCommand(o.inbox), '', SYS_KILL_MS);
+        let due = lastPushAt === null || now() - lastPushAt >= sysPush || (o.watchPush && watching), seen;
+        if (!due) {
+          const r = await call(checkCommand(o.inbox, o.machine), '', SYS_KILL_MS);
           const reply = parseReply(r.err ? '' : r.out);
+          sysFail(r.err);
           flowFrom(reply);
-          if (reply.watching) log('mac reporter: a viewer is watching, sending system numbers');
-          watching = reply.watching;
+          if (reply.watching && !watching && o.watchPush) log('mac reporter: a viewer is watching, sending system numbers');
+          watching = reply.watching; seen = reply.refresh;
+          due = (seen !== undefined && seen > served) || (o.watchPush && watching);
         }
-        if (watching && !stopped) {
+        if (due && !stopped) {
           kickUsage();
-          const payload = { machine: o.machine, at: now(), system: sampler ? await sampler.sample() : null, usage: usageRows };
-          const r = await call(pushCommand(o.inbox, o.machine, { watch: true, ext: 'sys' }), JSON.stringify(payload), SYS_KILL_MS);
+          const at = now();
+          const payload = { machine: o.machine, at, system: sampler ? await sampler.sample() : null, usage: usageRows };
+          const r = await call(pushCommand(o.inbox, o.machine, { watch: true, ext: 'sys', refresh: true }), JSON.stringify(payload), SYS_KILL_MS);
           const reply = parseReply(r.err ? '' : r.out);
-          if (!r.err) flowFrom(reply);
-          watching = !r.err && reply.watching;
-          if (!watching) log(r.err ? `mac reporter: system push failed: ${r.err}` : 'mac reporter: nobody watching, system numbers paused');
+          // Δ 2026-12-21 (T-0171 review r1, finding 2): a failed push sets watching false, so the next tick checks first.
+          if (r.err) { sysFail(r.err); watching = false; } else {
+            sysOk(); flowFrom(reply);
+            lastPushAt = at; served = Math.max(served, seen ?? -Infinity, reply.refresh ?? -Infinity); // A3
+            watching = reply.watching;
+          }
         }
-      } catch (e) { watching = false; log(`mac reporter: ${e.message}`); }
+      } catch (e) { watching = false; log(`mac reporter: ${e.message}`); } // Δ T-0171 review r1, finding 2: as T-0158
       if (stopped) break;
       await wait(o.sysEvery, halt.signal);
     }
   };
   const done = Promise.all([agents(), sysOn ? sys() : null]);
-  return { stop() { stopped = true; halt.abort(); }, done, state: () => ({ watching, sysOn }) };
+  return { stop() { stopped = true; halt.abort(); }, done, state: () => ({ watching, sysOn, lastPushAt, served }) };
 }
 
 async function main(argv) {
   const o = parseArgs(argv);
   const ssh = sshRunner(o.host);
-  const sampler = createSampler({ topN: o.top }); // Δ 2026-12-13 (T-0122)
+  const sampler = createSampler({ topN: o.top, maxGapMs: samplerGapMs(o.sysPush) }); // Δ 2026-12-13 (T-0122); Δ 2026-12-21 (T-0171): gap
   const readUsage = makeReadUsage({ accounts: o.accounts, machine: o.machine, url: o.usageUrl, fetch: o.accounts.length ? globalThis.fetch : null });
   const base = { tasksDir: o.tasksDir, machine: o.machine, sinceMs: o.sinceMs, maxBytes: o.maxBytes, flowFile: o.flowFile };
   if (o.backfill) { // one run, never the loop; the flow word is ignored

@@ -55,7 +55,8 @@ function mount(answers, { clock = () => '02:14' } = {}) {
   const calls = []; const timers = []; let i = 0;
   const api = async (method, path) => { calls.push([method, path]); const a = answers[Math.min(i++, answers.length - 1)]; if (a instanceof Error) throw a; return a; };
   const schedule = (f, ms) => { const t = { fn: f, ms, live: true }; timers.push(t); return () => { t.live = false; }; };
-  const m = sys().mountSystem({ document, root, api, schedule, clock });
+  // Δ 2026-12-21 (T-0171, owner 12-21 "with manual refresh option on dev desk"): a fake age timer; the default (setInterval) would keep the test process alive. Old: none.
+  const m = sys().mountSystem({ document, root, api, schedule, ageSchedule: () => () => {}, clock });
   const live = () => timers.filter((t) => t.live);
   const sections = () => all(root, (n) => n.dataset?.machine);
   const sec = (name) => sections().find((s) => s.dataset.machine === name);
@@ -128,10 +129,12 @@ test('SYS-T3 §3 tiles: QServer keeps CPU 37%, RAM 41.2 / 125 GB, three loads, 2
 });
 
 // ---- §4 age ----
-test('SYS-T3 §4 age: QServer "0 s ago", Mac "28 s ago" in .sysage; no view.now = no .sysage', async () => {
+// Δ 2026-12-21 (T-0171, owner 12-21 "with manual refresh option on dev desk"): re-pin. Old: "0 s ago" / "28 s ago".
+// New: "updated 0 s ago" / "updated 28 s ago" (plan r1 4.3: the word updated in front; fmtAge itself unchanged, §1 above).
+test('SYS-T3 §4 age: QServer "updated 0 s ago", Mac "updated 28 s ago" in .sysage; no view.now = no .sysage', async () => {
   const x = mount([ANSWER([QS(), MAC()])]); x.m.show(); await settle();
   const age = (s) => all(s, (n) => n.classList.contains('sysage')).map((n) => n.textContent);
-  assert.deepEqual(age(x.sec('qserver')), ['0 s ago']); assert.deepEqual(age(x.sec('mac')), ['28 s ago']);
+  assert.deepEqual(age(x.sec('qserver')), ['updated 0 s ago']); assert.deepEqual(age(x.sec('mac')), ['updated 28 s ago']);
   const a = ANSWER([QS(), MAC()]); delete a.now;
   const y = mount([a]); y.m.show(); await settle();
   assert.equal(all(y.root, (n) => n.classList.contains('sysage')).length, 0, 'no .sysage without now');

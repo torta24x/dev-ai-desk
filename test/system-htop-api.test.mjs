@@ -95,7 +95,9 @@ test('SYS-T2 d (guard) an old inbox payload answers a machine with only the old 
 // the example block becomes plan 7.6 (10 s refresh, Machines tab keys, Claude usage keys); staleMs stays 90000.
 test('SYS-T2 e config.example.json system block is plan 7.6 (staleMs still 90000); the code default stays 30000', () => {
   const cfg = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'config.example.json'), 'utf8'));
-  assert.deepEqual(cfg.system, { refreshMs: 10000, topN: 10, procN: 15, staleMs: 90000, sysStaleMs: 30000, name: null, loadLimit: 18,
+  // Δ 2026-12-21 (T-0171, owner: "check and send at lower frequency lets say 1 min with manual refresh option on dev desk"): re-pin,
+  // sysStaleMs 30000 -> 150000 (a 60 s Mac push must stay live) and new refreshWaitMs 45000; refreshMs 10000 kept (A1).
+  assert.deepEqual(cfg.system, { refreshMs: 10000, topN: 10, procN: 15, staleMs: 90000, sysStaleMs: 150000, refreshWaitMs: 45000, name: null, loadLimit: 18,
     machines: ['mac'], claudeUsage: false, usageMs: 60000, usageLimitPct: 91, usageUrl: 'https://' + 'api.anthropic' + '.com/api/oauth/usage', relayMeterFile: null });
   assert.equal(openSystem({ config: {} }).view().refreshMs, 30000);
 });

@@ -7,6 +7,18 @@
 // SYS-T11 s4 the page asks again about every 10 s while watched (video of the timed step).
 // SYS-T11 s5 no console error; no request to the Anthropic host; usage stub on 127.0.0.1 only.
 // SYS-T11 s6 shots machines-1920.png (night) and machines-1920-day.png; one shot per step.
+// Δ 2026-12-22 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to check and send at lower
+// frequency lets say 1 min with manual refresh option on dev desk, also make the qserver and mac system information 50% smaller in height and
+// 30% by width to accommodate account usage information to the right"). Steps 01 to 09 = SYS-T11 (05 and 06 re-pinned); steps 10 to 15 = SYS-T16:
+// SYS-T16 s7 (step 10) each pane width <= 0.70 x BASE_W and height <= 0.50 x BASE_H; panes on one row, on the left; usage card on the right; top <= 162.
+// SYS-T16 s8 (step 11) document and #systemMain do not scroll; each process wrap scrolls by itself; 4+ rows seen.
+// SYS-T16 s9 (step 12) usage card: each account label, 5 h %, Week %, a reset time.
+// SYS-T16 s10 (step 13) Refresh on QServer: one POST /api/system/refresh; "updated N s ago" with N <= 3 after.
+// SYS-T16 s11 (step 14) Refresh on Mac: refresh-mac stamp in the scratch inbox; "waiting for Mac" (shot); a mac.json with no system block does not end
+//   the wait; the test (playing the Mac) writes mac.sys; the wait ends; "updated N s ago" with N <= 5.
+// SYS-T16 s12 (step 15) shots system-1920.png (night, the handoff shot) and system-1920-day.png; no console error; no Anthropic request.
+// Δ 2026-12-22 (T-0171 join with T-0218): s13 to s17 (steps 16 to 20): nothing saved; Refresh inside a head that moves the card; the first drag and the
+//            narrowest head; Reset layout; Refresh by keyboard and three machines. Shots t0171-<name>-<width>.png, the 1920 ones also in <worktree>/.playwright-mcp.
 // Run by hand by the lead, only under load 18: node e2e/machines-page.mjs
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (free port), DESK_E2E_SHOTS (folder for the screenshots).
 // Never reads or writes the real ~/.claude (scratch HOME, fake credentials "e2e-fake"), never touches a live port. Kills the server it started in a finally block. Exit 1 on any failed step.
@@ -29,6 +41,10 @@ const HOME = join(SCR, 'home'), DESK = join(SCR, 'desk'), INBOX = join(DESK, 'in
 const BASE = `http://127.0.0.1:${PORT}`;
 const CORES = os.cpus().length;
 const GB = 2 ** 30;
+// Δ 2026-12-22 (T-0171): the QServer pane (section.sysm[data-machine]) as the owner saw it before T-0171: origin/main ab40417, measured
+// 2026-12-22 at 1920x1080 by scratch/devdesk-sys-1221/baseline.mjs (procN 25, a mac.json with a system block). Owner: 50% height, 30% less width.
+// Measured: QServer 936 x 928 px, top 56 (24 cores, 25 rows); Mac 936 x 816. Limits: width <= 655.2, height <= 464.
+const BASE_W = 936, BASE_H = 928;
 
 const busy = await new Promise((res) => { const s = net.connect(PORT, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false)); });
 if (busy) { console.log(`port ${PORT} is busy`); process.exit(2); }
@@ -49,7 +65,7 @@ if (new URL(STUB_URL).hostname !== '127.0.0.1') { console.log('usage stub is not
 
 rmSync(DESK, { recursive: true, force: true }); rmSync(HOME, { recursive: true, force: true });
 mkdirSync(join(HOME, '.claude', 'hooks'), { recursive: true }); mkdirSync(join(HOME, '.claude', 'projects'), { recursive: true });
-mkdirSync(INBOX, { recursive: true }); mkdirSync(SHOTS, { recursive: true });
+mkdirSync(INBOX, { recursive: true }); mkdirSync(SHOTS, { recursive: true }); mkdirSync(join(WT, '.playwright-mcp'), { recursive: true });
 writeFileSync(join(HOME, '.claude', 'hooks', 'chain-flow'), 'medium\n');
 // Δ 2026-12-21 (T-0158 rework r1): fake sign-in (future expiry) so the usage card shows 42% / 93%, and the fetch preload.
 writeFileSync(join(HOME, '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'e2e-fake', expiresAt: Date.now() + 3600_000 } }), { mode: 0o600 });
@@ -71,7 +87,8 @@ const fileB = join(PROJ, 'bbbbbbbb-0000-0000-0000-000000000002.jsonl');
 writeFileSync(fileB, reply('m3', 'claude-sonnet-4-5', T0 - 2 * 86400_000, 300000) + '\n'); utimesSync(fileB, new Date(T0 - 2 * 86400_000), new Date(T0 - 2 * 86400_000));
 const cfg = JSON.parse(readFileSync(join(WT, 'config.example.json'), 'utf8'));
 Object.assign(cfg, { users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: '127.0.0.1', allowedHosts: [],
-  system: { refreshMs: 10000, topN: 10, procN: 15, staleMs: 90000, sysStaleMs: 30000, name: 'QServer', loadLimit: 18, machines: ['mac'],
+  // Δ 2026-12-22 (T-0171): sysStaleMs 30000 -> 150000 (the Mac now pushes every 60 s); refreshWaitMs 15000 (the floor) so "no answer" comes fast.
+  system: { refreshMs: 10000, topN: 10, procN: 15, staleMs: 90000, sysStaleMs: 150000, refreshWaitMs: 15000, name: 'QServer', loadLimit: 18, machines: ['mac'],
     claudeUsage: true, usageMs: 60000, usageLimitPct: 91, relayMeterFile: null },
   // Δ 2026-12-21 (T-0158 rework r1): prompts on (local listener only), as on the live desk, so the page's GET /api/prompts is 200.
   prompt: { ...(cfg.prompt ?? {}), enabled: true, publicOn: false } });
@@ -91,10 +108,10 @@ const macSystem = { cpu: 21.5, cores: 10, mem: { used: 9 * GB, total: 16 * GB },
   perCore: [5, 20, 40, 59.9, 60, 70, 84.9, 85, 90, 100], swap: { used: 1288490189, total: 8589934592 }, uptime: 11520, tasks: 431, procs: macProcs,
   disk: [{ mount: '/', used: 300 * GB, total: 500 * GB }, { mount: '/Volumes/x', used: 10 * GB, total: 100 * GB }], net: { rx: 20480, tx: 4096 }, pressure: 64,
   groups: { claude: { n: 3, cpu: 40, mem: 6 }, node: { n: 3, cpu: 20, mem: 3 }, chrome: { n: 0, cpu: 0, mem: 0 }, postgres: { n: 0, cpu: 0, mem: 0 }, docker: { n: 0, cpu: 0, mem: 0 } } };
-const writeSys = () => {
-  writeFileSync(join(INBOX, 'mac.json'), JSON.stringify({ machine: 'mac', at: Date.now(), agents: [], chainFlow: 'medium' }));
-  writeFileSync(join(INBOX, 'mac.sys'), JSON.stringify({ machine: 'mac', at: Date.now(), system: macSystem, usage: [] }));
-};
+// Δ 2026-12-22 (T-0171): the test plays the Mac reporter; writeJson = the 60 s agents push (no system block), writeMacSys = the .sys push.
+const writeJson = () => writeFileSync(join(INBOX, 'mac.json'), JSON.stringify({ machine: 'mac', at: Date.now(), agents: [], chainFlow: 'medium' }));
+const writeMacSys = () => writeFileSync(join(INBOX, 'mac.sys'), JSON.stringify({ machine: 'mac', at: Date.now(), system: macSystem, usage: [] }));
+const writeSys = () => { writeJson(); writeMacSys(); };
 writeSys();
 
 const logFd = openSync(join(SCR, 'stack.log'), 'w');
@@ -104,7 +121,8 @@ const shot = async (name) => { try { await page.screenshot({ path: join(SHOTS, n
 async function step(name, fn) {
   total++; writeSys();
   try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); }
-  await shot(`sys-t11-${name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase()}.png`);
+  // Δ 2026-12-22 (T-0171): steps 10 to 15 are SYS-T16; their shots carry that ID.
+  await shot(`${Number.parseInt(name, 10) >= 10 ? 'sys-t16' : 'sys-t11'}-${name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase()}.png`);
 }
 const eq = (a, b, w) => { if (a !== b) throw new Error(`${w}: got ${JSON.stringify(a)} want ${JSON.stringify(b)}`); };
 const consoleErrors = [], pageErrors = [], anthropicHits = [];
@@ -125,6 +143,9 @@ try {
   });
   page.on('pageerror', (e) => pageErrors.push(e.message));
   page.on('request', (r) => { if (/(^|\.)anthropic\.com$/.test(new URL(r.url()).hostname)) anthropicHits.push(r.url()); });
+  // Δ 2026-12-22 (T-0171): every POST /api/system/refresh the page sends, with its body.
+  const refreshPosts = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/system/refresh') refreshPosts.push(r.postData() ?? ''); });
   const viewer = () => page.waitForResponse((r) => { const u = new URL(r.url()); return u.pathname === '/api/system' && !u.searchParams.has('peek'); }, { timeout: 20000 });
   const firstViewer = viewer();
   await page.goto(BASE + '/#machines', { waitUntil: 'load' });
@@ -180,23 +201,29 @@ try {
     }
     await page.click('.sysu-tokens button[data-win="h5"]');
   });
-  await step('05 each process table shows at least 8 rows', async () => {
+  // Δ 2026-12-22 (T-0171 re-pin, owner 12-21 "50% smaller in height"): old = the wrap holds 8 rows; new = 8+ rows in the table,
+  // the wrap holds 4 of them and scrolls for the rest (plan 4.4: .sysprocwrap min-height 4 rows, all rows by inner scroll).
+  await step('05 each process table holds 4 visible rows and scrolls for the rest', async () => {
     for (const i of [0, 1]) {
       const r = await pane(i).evaluate((p) => { const w = p.querySelector('.sysprocwrap'); const h = p.querySelector('table.sysprocs thead'); const row = p.querySelector('table.sysprocs tbody tr');
-        return w && h && row ? { wrap: w.clientHeight, head: h.getBoundingClientRect().height, row: row.getBoundingClientRect().height, rows: p.querySelectorAll('table.sysprocs tbody tr').length } : null; });
+        return w && h && row ? { wrap: w.clientHeight, sh: w.scrollHeight, head: h.getBoundingClientRect().height, row: row.getBoundingClientRect().height, rows: p.querySelectorAll('table.sysprocs tbody tr').length } : null; });
       if (!r) throw new Error(`pane ${i} has no process table`);
-      console.log(`pane ${i}: wrap ${r.wrap} px, head ${r.head.toFixed(1)}, row ${r.row.toFixed(1)}, rows ${r.rows}`);
+      console.log(`pane ${i}: wrap ${r.wrap} px (scroll ${r.sh}), head ${r.head.toFixed(1)}, row ${r.row.toFixed(1)}, rows ${r.rows}`);
       if (r.rows < 8) throw new Error(`pane ${i} rows ${r.rows}, want >= 8`);
-      if (r.wrap + 1 < r.head + 8 * r.row) throw new Error(`pane ${i} table wrap ${r.wrap} px holds fewer than 8 rows (${(r.head + 8 * r.row).toFixed(1)} needed)`);
+      if (r.wrap + 1 < r.head + 4 * r.row) throw new Error(`pane ${i} table wrap ${r.wrap} px holds fewer than 4 rows (${(r.head + 4 * r.row).toFixed(1)} needed)`);
+      if (!(r.sh > r.wrap)) throw new Error(`pane ${i} table wrap does not scroll: scrollHeight ${r.sh} <= clientHeight ${r.wrap}`);
     }
   });
-  await step('06 no page scroll, slot row bottom inside 1080, systemMain does not overflow', async () => {
+  // Δ 2026-12-22 (T-0171 re-pin, owner 12-21 "to accommodate account usage information to the right"): old = the slot row box bottom <= 1080;
+  // new = the slot row is display: contents (no box of its own), so the usage card and the tokens card bottoms are pinned instead.
+  await step('06 no page scroll, usage and tokens cards inside 1080, systemMain does not overflow', async () => {
     const r = await page.evaluate(() => { const card = document.querySelector('.sysu-usage'); const slot = card?.parentElement; const row = slot?.parentElement; const m = document.getElementById('systemMain'); const d = document.documentElement;
       const tok = document.querySelector('.sysu-tokens');
-      return { card: card?.getBoundingClientRect().bottom, slot: slot?.getBoundingClientRect().bottom, row: row?.getBoundingClientRect().bottom, tok: tok?.getBoundingClientRect().bottom,
-        msh: m.scrollHeight, mch: m.clientHeight, sh: d.scrollHeight, sw: d.scrollWidth }; });
-    console.log(`slot row bottom ${r.row?.toFixed(1)}, usage ${r.card?.toFixed(1)}, tokens ${r.tok?.toFixed(1)}, systemMain ${r.msh}/${r.mch}, page ${r.sw}x${r.sh}`);
-    for (const k of ['card', 'slot', 'row', 'tok']) if (!(Number.isFinite(r[k]) && r[k] <= 1080)) throw new Error(`${k} bottom ${r[k]}, want <= 1080`);
+      return { card: card?.getBoundingClientRect().bottom, slot: slot?.getBoundingClientRect().bottom, row: row ? getComputedStyle(row).display : null, tok: tok?.getBoundingClientRect().bottom,
+        tokSlot: tok?.parentElement?.getBoundingClientRect().bottom, msh: m.scrollHeight, mch: m.clientHeight, sh: d.scrollHeight, sw: d.scrollWidth }; });
+    console.log(`slot row display ${r.row}, usage ${r.card?.toFixed(1)}, tokens ${r.tok?.toFixed(1)}, systemMain ${r.msh}/${r.mch}, page ${r.sw}x${r.sh}`);
+    eq(r.row, 'contents', 'slot row display');
+    for (const k of ['card', 'slot', 'tok', 'tokSlot']) if (!(Number.isFinite(r[k]) && r[k] <= 1080)) throw new Error(`${k} bottom ${r[k]}, want <= 1080`);
     if (!(r.msh <= r.mch)) throw new Error(`#systemMain scrollHeight ${r.msh} > clientHeight ${r.mch}`);
     if (!(r.sh <= 1080)) throw new Error(`document scrollHeight ${r.sh}`); if (!(r.sw <= 1920)) throw new Error(`document scrollWidth ${r.sw}`);
   });
@@ -217,6 +244,151 @@ try {
     await page.click('#themeDay'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     await page.waitForTimeout(300); await shot('machines-1920-day.png');
   });
+  // Δ 2026-12-22 (T-0171): SYS-T16 s7 to s12.
+  await step('10 compact panes: width <= 70 percent, height <= 50 percent of ab40417, usage card on the right', async () => {
+    const r = await page.evaluate(() => { const a = [...document.querySelectorAll('#systemMain section.sysm[data-machine]')].map((s) => s.getBoundingClientRect());
+      const u = document.querySelector('.sysu-usage')?.getBoundingClientRect();
+      return { p: a.map((b) => ({ l: b.left, r: b.right, t: b.top, w: b.width, h: b.height })), u: u ? { l: u.left, t: u.top, b: u.bottom } : null }; });
+    console.log(`panes ${JSON.stringify(r.p.map((b) => [Math.round(b.w), Math.round(b.h), Math.round(b.t)]))} vs base ${BASE_W}x${BASE_H}; usage card ${JSON.stringify(r.u)}`);
+    eq(r.p.length, 2, 'panes');
+    for (const [i, b] of r.p.entries()) {
+      if (!(b.w <= 0.70 * BASE_W)) throw new Error(`pane ${i} width ${b.w.toFixed(1)}, want <= ${(0.70 * BASE_W).toFixed(1)}`);
+      if (!(b.h <= 0.50 * BASE_H)) throw new Error(`pane ${i} height ${b.h.toFixed(1)}, want <= ${(0.50 * BASE_H).toFixed(1)}`);
+    }
+    if (Math.abs(r.p[0].t - r.p[1].t) > 2) throw new Error(`pane tops differ: ${r.p[0].t} vs ${r.p[1].t}`);
+    if (!(r.p[0].r <= r.p[1].l)) throw new Error(`pane 0 right ${r.p[0].r} overlaps pane 1 left ${r.p[1].l}`);
+    if (!(r.p[0].t <= 162)) throw new Error(`first pane top ${r.p[0].t.toFixed(1)} px, want <= 162`);
+    if (!r.u) throw new Error('no usage card');
+    if (!(r.u.l >= r.p[1].r)) throw new Error(`usage card left ${r.u.l.toFixed(1)} is left of the second pane right ${r.p[1].r.toFixed(1)}`);
+    if (!(r.u.t < r.p[1].t + r.p[1].h)) throw new Error(`usage card top ${r.u.t.toFixed(1)} is below the panes`);
+  });
+  await step('11 one scroller: page and systemMain still, each process table scrolls, 4+ rows seen', async () => {
+    const d = await page.evaluate(() => { const m = document.getElementById('systemMain'); const e = document.documentElement;
+      return { msh: m.scrollHeight, mch: m.clientHeight, sh: e.scrollHeight, ch: e.clientHeight, sw: e.scrollWidth }; });
+    if (!(d.sh <= 1080 && d.sh <= d.ch)) throw new Error(`document scrolls: scrollHeight ${d.sh}, clientHeight ${d.ch}`);
+    if (!(d.sw <= 1920)) throw new Error(`document scrollWidth ${d.sw}`);
+    if (!(d.msh <= d.mch)) throw new Error(`#systemMain scrolls: ${d.msh} > ${d.mch}`);
+    for (const i of [0, 1]) {
+      const r = await pane(i).evaluate((p) => {
+        const w = p.querySelector('.sysprocwrap'); if (!w) return null;
+        const wr = w.getBoundingClientRect(); const head = p.querySelector('table.sysprocs thead')?.getBoundingClientRect().bottom ?? wr.top;
+        const seen = [...w.querySelectorAll('tbody tr')].filter((tr) => { const b = tr.getBoundingClientRect(); return b.top >= head - 1 && b.bottom <= wr.bottom + 1; }).length;
+        w.scrollTop = 0; const before = w.scrollTop; w.scrollTop = 60; const after = w.scrollTop; w.scrollTop = 0;
+        return { seen, before, after, doc: document.documentElement.scrollTop };
+      });
+      if (!r) throw new Error(`pane ${i} has no process wrap`);
+      console.log(`pane ${i}: rows seen ${r.seen}, wrap scrollTop 0 -> ${r.after}`);
+      if (r.seen < 4) throw new Error(`pane ${i} shows ${r.seen} whole rows, want >= 4`);
+      if (!(r.after > r.before)) throw new Error(`pane ${i} process wrap did not scroll (scrollTop ${r.after})`);
+      eq(r.doc, 0, `document scrollTop after pane ${i} wrap scroll`);
+    }
+  });
+  await step('12 usage card: account label, 5 h percent, Week percent, reset time', async () => {
+    const accts = await page.locator('.sysu-usage .sysu-acct').evaluateAll((a) => a.map((x) => ({
+      label: x.querySelector('.sysu-label')?.firstChild?.textContent?.trim() ?? '',
+      meters: [...x.querySelectorAll('.sysu-meter')].map((m) => ({ k: m.querySelector('.sysu-k')?.textContent?.trim(), pct: m.querySelector('.sysu-pct')?.textContent?.trim(), reset: m.querySelector('.sysu-reset')?.textContent?.trim() ?? '' })) })));
+    console.log(`usage accounts ${JSON.stringify(accts)}`);
+    if (!accts.length) throw new Error('no account in the usage card');
+    if (!accts.some((a) => a.label === 'QServer')) throw new Error('no QServer account (the 127.0.0.1 stub)');
+    for (const a of accts) {
+      if (!a.label) throw new Error('an account has no label');
+      for (const k of ['5 h', 'Week']) { const m = a.meters.find((x) => x.k === k); if (!m || !/^\d+%$/.test(m.pct ?? '')) throw new Error(`${a.label}: no ${k} percent`); }
+      if (!a.meters.some((m) => /^resets \S/.test(m.reset))) throw new Error(`${a.label}: no reset time`);
+    }
+  });
+  await step('13 Refresh on QServer: one POST, updated N s ago with N <= 3', async () => {
+    const btn = pane(0).locator('button.sysrefresh');
+    eq(await btn.count(), 1, 'QServer Refresh buttons'); eq(((await btn.textContent()) ?? '').trim(), 'Refresh', 'button text');
+    const machine = await btn.getAttribute('data-refresh'); if (!machine) throw new Error('no data-refresh on the QServer button');
+    const n0 = refreshPosts.length;
+    const answer = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/system/refresh' && r.request().method() === 'POST', { timeout: 15000 });
+    await btn.click(); const res = await answer; eq(res.status(), 200, 'refresh status');
+    await page.waitForTimeout(500);
+    eq(refreshPosts.length - n0, 1, 'POSTs for one click');
+    eq(JSON.parse(refreshPosts.at(-1) || '{}').machine, machine, 'POST body machine');
+    const age = ((await pane(0).locator('.sysage').textContent()) ?? '').trim(); console.log(`QServer age after Refresh: "${age}"`);
+    const n = /^updated (\d+) s ago$/.exec(age); if (!n) throw new Error(`QServer age text "${age}", want "updated N s ago"`);
+    if (!(Number(n[1]) <= 3)) throw new Error(`QServer updated ${n[1]} s ago, want <= 3`);
+    eq(existsSync(join(INBOX, `refresh-${machine.toLowerCase()}`)), false, 'no stamp for the local machine');
+  });
+  await step('14 Refresh on Mac: stamp, waiting for Mac, mac.json alone does not answer, mac.sys does', async () => {
+    const stamp = join(INBOX, 'refresh-mac');
+    eq(existsSync(stamp), false, 'no refresh-mac before the click');
+    await sleep(50); // the mac.sys the step wrote is older than the stamp
+    const btn = pane(1).locator('button.sysrefresh'); eq(await btn.count(), 1, 'Mac Refresh buttons');
+    const answer = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/system/refresh' && r.request().method() === 'POST', { timeout: 15000 });
+    await btn.click(); eq((await answer).status(), 200, 'refresh status');
+    eq(JSON.parse(refreshPosts.at(-1) || '{}').machine, 'mac', 'POST body machine');
+    if (!existsSync(stamp)) throw new Error('refresh-mac not in the scratch inbox');
+    const stampMs = Number(readFileSync(stamp, 'utf8').trim()); if (!(Number.isInteger(stampMs) && Math.abs(stampMs - Date.now()) < 10000)) throw new Error(`stamp content ${stampMs}`);
+    await page.waitForFunction(() => /waiting for Mac/.test(document.querySelectorAll('#systemMain section.sysm[data-machine]')[1]?.querySelector('.syswait')?.textContent ?? ''), null, { timeout: 5000 });
+    if (!(await pane(1).locator('.syscore').count())) throw new Error('Mac numbers gone while waiting');
+    await shot('sys-t16-14-waiting-for-mac.png');
+    // The Mac's agents push (mac.json, no system block) lands first: the numbers come from mac.sys, so the wait goes on.
+    writeJson(); await sleep(5000);
+    if (!(await pane(1).locator('.syswait').count())) throw new Error('a mac.json with no system block ended "waiting for Mac"');
+    if (await pane(1).locator('.sysnoans').count()) throw new Error('"no answer" inside refreshWaitMs');
+    // The Mac answers: the .sys push.
+    writeMacSys(); const wrote = Date.now();
+    await page.waitForFunction(() => !document.querySelectorAll('#systemMain section.sysm[data-machine]')[1]?.querySelector('.syswait'), null, { timeout: 8000 });
+    console.log(`waiting gone ${Date.now() - wrote} ms after mac.sys`);
+    const age = ((await pane(1).locator('.sysage').textContent()) ?? '').trim(); console.log(`Mac age after the answer: "${age}"`);
+    const n = /^updated (\d+) s ago$/.exec(age); if (!n) throw new Error(`Mac age text "${age}", want "updated N s ago"`);
+    if (!(Number(n[1]) <= 5)) throw new Error(`Mac updated ${n[1]} s ago, want <= 5`);
+    if (await pane(1).locator('.sysnoans').count()) throw new Error('"no answer" after the Mac answered');
+  });
+  await step('15 handoff shots night and day, no console error, no Anthropic request', async () => {
+    await page.click('#themeNight'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    await page.waitForTimeout(300); await shot('system-1920.png');
+    await page.click('#themeDay'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    await page.waitForTimeout(300); await shot('system-1920-day.png');
+    for (const f of ['system-1920.png', 'system-1920-day.png']) if (!existsSync(join(SHOTS, f))) throw new Error(`${f} not written`);
+    if (consoleErrors.length) throw new Error(`console errors: ${consoleErrors.slice(0, 3).join(' | ')}`);
+    if (pageErrors.length) throw new Error(`page errors: ${pageErrors.slice(0, 3).join(' | ')}`);
+    if (anthropicHits.length) throw new Error(`requests to the Anthropic host: ${anthropicHits.length}`);
+  });
+  // Δ 2026-12-22 (T-0171 join with T-0218): SYS-T16 s13 to s16.
+  const sizes = [[1920, 1080], [1366, 768]];
+  const threePlaces = async (name) => { // night and day at both sizes; the 1920 ones also where the Branches page reads them
+    for (const [width, height] of sizes) { await page.setViewportSize({ width, height }); await page.waitForTimeout(300);
+      for (const [btn, t] of [['#themeNight', ''], ['#themeDay', '-day']]) { await page.click(btn); await page.mouse.move(5, 5); await page.waitForTimeout(250); await shot(`t0171-${name}${t}-${width}.png`); if (width === 1920) await page.screenshot({ path: join(WT, '.playwright-mcp', `t0171-${name}${t}-1920.png`) }); } }
+    await page.setViewportSize({ width: 1920, height: 1080 }); await page.click('#themeNight'); await page.waitForTimeout(300); };
+  const cardsNow = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#systemMain [data-card]')].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.card, { l: r.left, t: r.top, r: r.right, b: r.bottom }]; })));
+  const inside = () => page.evaluate(() => [...document.querySelectorAll('#systemMain .syscores')].map((e) => getComputedStyle(e).gridTemplateColumns.split(' ').length).join());
+  const far = (a, b, but = []) => Math.max(...Object.keys(a).filter((k) => !but.includes(k)).flatMap((k) => ['l', 't', 'r', 'b'].map((e) => Math.abs(a[k][e] - b[k][e]))));
+  const isGrid = () => page.locator('#systemMain[data-grid-on]').count();
+  const drag = async (loc, dx, dy) => { const b = await loc.boundingBox(); const x = b.x + b.width / 2, y = b.y + b.height / 2; await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 5 }); await page.mouse.move(x + dx, y + dy, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(150); };
+  const headRow = () => page.evaluate(() => [...document.querySelectorAll('#systemMain .syshead')].map((h) => { const r = h.getBoundingClientRect(); const k = [...h.children].filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.getBoundingClientRect()); const b = h.querySelector('.sysrefresh').getBoundingClientRect();
+    return { h: r.height, one: k.every((c) => c.top >= r.top - 1 && c.bottom <= r.bottom + 1), button: b.right <= r.right + 1 && b.width > 40, free: k.every((c, i) => !i || c.left >= k[i - 1].right - 1), name: h.querySelector('.sysname').getBoundingClientRect().width }; }));
+  const headOk = async (why) => { for (const [i, r] of (await headRow()).entries()) if (!(r.h <= 30 && r.one && r.button && r.free && r.name > 20)) throw new Error(`${why}: head ${i} ${JSON.stringify(r)}`); };
+  let first = null;
+  await step('16 nothing saved: compact start layout at 1920 and 1366, heads on one row', async () => {
+    first = await cardsNow(); eq(await isGrid(), 0, 'no grid while nothing is saved'); await headOk('1920'); await page.setViewportSize({ width: 1366, height: 768 }); await page.waitForTimeout(300); await headOk('1366'); await threePlaces('nothing-saved');
+  });
+  await step('17 a press on Refresh that slides is no drag; a press held over a redraw still asks', async () => {
+    const btn = pane(0).locator('button.sysrefresh'); await drag(btn, -200, 260); eq(await isGrid(), 0, 'a drag from the button'); const n = refreshPosts.length; const b = await btn.boundingBox();
+    await page.mouse.move(b.x + 10, b.y + 10); await page.mouse.down(); await viewer(); await page.waitForTimeout(300); await page.mouse.up(); await page.waitForTimeout(800); eq(refreshPosts.length - n, 1, 'asks after a press held over a redraw'); eq(await isGrid(), 0, 'grid after the press');
+  });
+  await step('18 the first drag: the moved card moves, no other edge over 32 px, the cards look the same inside; the narrowest head has one row', async () => {
+    first = await cardsNow(); const look = await inside(); await drag(page.locator('#systemMain .sysu-tokens .sysu-head'), 0, 128); eq(await isGrid(), 1, 'the grid is on'); const now = await cardsNow(); const off = far(first, now, ['tokens']); console.log(`first drag: other edges moved ${off.toFixed(1)} px at most, tokens ${(now.tokens.t - first.tokens.t).toFixed(1)} px`);
+    if (off > 32) throw new Error(`another card moved ${off.toFixed(1)} px`); if (Math.abs(now.tokens.t - first.tokens.t - 128) > 32) throw new Error('the card is not where it was put'); eq(await inside(), look, 'core columns inside the cards'); await threePlaces('one-card-moved');
+    await drag(page.locator('#systemMain [data-card="m:mac"] [data-edge="se"]'), -400, 0); await sleep(50); await pane(1).locator('button.sysrefresh').click(); await page.waitForSelector('#systemMain [data-card="m:mac"] .syswait'); const w = (await cardsNow())['m:mac']; console.log(`narrowest card ${Math.round(w.r - w.l)} px`); await headOk('narrowest, waiting'); await shot('t0171-narrowest-1920.png'); writeMacSys();
+    await page.setViewportSize({ width: 1290, height: 800 }); await page.waitForTimeout(300); await headOk('narrowest at 1290'); await page.setViewportSize({ width: 1920, height: 1080 }); await page.waitForTimeout(300);
+  });
+  await step('19 Reset layout goes back to the compact layout, also after a reload; under 1280 and 800 px it fits', async () => {
+    await page.click('#layoutReset'); await page.locator('#layoutMenu button', { hasText: 'This page' }).click(); await page.waitForTimeout(700); eq(await isGrid(), 0, 'grid after the reset'); let off = far(first, await cardsNow()); if (off > 1) throw new Error(`after the reset ${off.toFixed(1)} px off`); await threePlaces('after-reset');
+    await page.reload(); await page.waitForSelector('#systemMain [data-machine="mac"] .syscore'); await page.waitForTimeout(600); eq(await isGrid(), 0, 'grid after the reload'); off = far(first, await cardsNow()); if (off > 1) throw new Error(`after the reload ${off.toFixed(1)} px off`);
+    for (const [width, height] of [[1024, 768], [700, 900]]) { await page.setViewportSize({ width, height }); await page.waitForTimeout(400); const c = Object.entries(await cardsNow()); await shot(`t0171-start-${width}.png`);
+      for (const [k, r] of c) { if (r.l < 0 || r.r > width || r.b - r.t < 100) throw new Error(`${width}: ${k} ${JSON.stringify(r)}`); for (const [j, q] of c) if (j !== k && r.l < q.r - 1 && q.l < r.r - 1 && r.t < q.b - 1 && q.t < r.b - 1) throw new Error(`${width}: ${k} on ${j}`); } }
+    if (consoleErrors.length || pageErrors.length) throw new Error(`errors: ${[...consoleErrors, ...pageErrors].slice(0, 3).join(' | ')}`);
+  });
+  await step('20 Refresh by keyboard keeps the focus; three machines: every card keeps its height, the page scrolls', async () => { // Δ 2026-12-22 (T-0171 review r2)
+    await page.setViewportSize({ width: 1920, height: 1080 }); await page.waitForTimeout(300); const b = pane(1).locator('button.sysrefresh'); await b.focus(); const n = refreshPosts.length; await page.keyboard.press('Enter'); await page.waitForSelector('#systemMain .syswait');
+    const focus = () => page.evaluate(() => document.activeElement?.dataset?.refresh ?? document.activeElement?.tagName); eq(await focus(), 'mac', 'focus while it waits'); await page.keyboard.press('Enter'); await page.waitForTimeout(300); eq(refreshPosts.length - n, 1, 'one ask'); writeMacSys(); await page.waitForFunction(() => !document.querySelector('#systemMain .syswait'), null, { timeout: 8000 }); eq(await focus(), 'mac', 'focus after the answer');
+    await page.route((u) => u.pathname === '/api/system', async (r) => { const res = await r.fetch(); const v = await res.json(); v.machines.push({ ...v.machines[1], name: 'mini' }); await r.fulfill({ response: res, json: v }); }); await page.reload(); await page.waitForSelector('#systemMain [data-machine="mini"] .syscore'); await page.waitForTimeout(500); await shot('t0171-three-machines-1920.png');
+    const c = Object.entries(await cardsNow()); for (const [k, r] of c.filter(([k]) => k.startsWith('m:'))) if (Math.abs(r.b - r.t - 432) > 1) throw new Error(`${k} is ${Math.round(r.b - r.t)} px high, want 432`);
+    for (const [k, r] of c) for (const [j, q] of c) if (j !== k && r.l < q.r - 1 && q.l < r.r - 1 && r.t < q.b - 1 && q.t < r.b - 1) throw new Error(`${k} on ${j}`); if (!(await page.evaluate(() => { const m = document.getElementById('systemMain'); return m.scrollHeight > m.clientHeight; }))) throw new Error('the page does not scroll');
+  });
 } finally {
   try { await page?.context().close(); } catch { /* closed; video flushed */ }
   try { await browser?.close(); } catch { /* closed */ }
@@ -225,4 +397,4 @@ try {
 }
 console.log(`shots in ${SHOTS}, video in ${join(SHOTS, 'video')}`);
 console.log(`steps passed: ${passed} of ${total}`);
-process.exit(passed < total || total < 9 ? 1 : 0);
+process.exit(passed < total || total < 20 ? 1 : 0); // Δ 2026-12-22 (T-0171): 9 -> 15 steps, 20 with the join (T-0218)

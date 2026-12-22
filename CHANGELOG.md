@@ -9,6 +9,12 @@
 - Every window changes width and height by dragging (T-0218): the branch window and the chat, the drawers, the popups, the quick look,
   Deploy, CI, Prompts and Trial usage. The graph keeps at least 40% of the width. A side window dragged to its full height follows the
   screen again. Double-click on an edge, or Delete, puts one window back.
+- Compact Machines tab (T-0171): with nothing moved, the machine cards stand side by side on the left, about half as high as
+  before and a third less wide. Claude usage is on the right in full height, top token use is under the machines. "Reset layout" goes
+  back to this. A layout that a person has made stays as it is. Each machine has a Refresh button ("waiting for Mac" until new
+  numbers arrive, "no answer" after 45 s) and shows "updated N s ago". The Mac reporter runs as a launchd service: it sends every
+  60 s over the one public ssh host and answers a Refresh at its next check, within 10 s. Set `system.sysStaleMs` to 150000
+  in the live config before the Mac gets the new reporter (docs/remote-machines.md).
 - Window sizes and movable cards (T-0218), part 1: on the Machines tab each card can be made wider or higher and dragged to any place.
   A card stays where it is put; it only pushes the ones it covers down. Kept for each person on the desk (docs/layout.md) and the same
   at every address. The round arrow in the header resets this page or all pages. Token use lists up to 30 rows in a larger card.

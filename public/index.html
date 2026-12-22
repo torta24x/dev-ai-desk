@@ -506,7 +506,10 @@ const usage = mountUsage({ document, root: document.getElementById('usageMain'),
 // Δ 2026-12-21 (T-0158): owner 12-21 "refresh rate should be 10s only when someone is watching the page": ONE watching
 // function (visible and focused; a missing focus API counts as watching) for the Machines panes and the usage slots.
 const watching = () => document.visibilityState !== 'hidden' && (document.hasFocus?.() ?? true);
-const sysPage = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi, watching, win: window });
+// Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): a Refresh on this desk's pane asks the usage card again too.
+// A named function, so the mountSystem call keeps no ")" between api and win (tbr-t2 and SYS-T8 s10 pin that text).
+const onSysRefresh = () => sysUsage.refresh();
+const sysPage = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi, onRefresh: onSysRefresh, watching, win: window });
 const sysUsage = mountSysUsage({ usageRoot: sysPage.slots.usage, tokensRoot: sysPage.slots.tokens, document, api: deskApi, visible: watching,
   openAgent: (id) => B.openAgent(id), openTicket: (k) => B.openTicket(k) });
 // #machines (or #system) names the tab; leaving it for another page drops the hash. replaceState fires no hashchange.

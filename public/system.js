@@ -32,6 +32,11 @@ export const sortProcs = (procs, key) => [...procs].sort((a, b) => (Number(b[key
 export const FIRST_REFRESH_MS = 30000; // until the server sends refreshMs
 // Δ 2026-12-21 (T-0158 fix r1): a failed call with no refreshMs known yet retries at the config default (10 s), not 30 s.
 export const RETRY_MS = 10000;
+// Δ 2026-12-21 (T-0171, owner: "make this as a service on mac to check and send at lower frequency lets say 1 min with manual
+// refresh option on dev desk"): a Refresh button per pane. While a machine's refresh is pending the ONE fetch timer ticks every
+// FAST_MS (a peek, a full GET once refreshMs has passed); a second timer (ageSchedule) rewrites only the "updated N s ago" text.
+export const FAST_MS = 2000;
+export const AGE_TICK_MS = 1000;
 
 // Δ 2026-12-21 (T-0158): owner 12-21 "qserver status like htop , btop , pending" and "refresh rate should be 10s only when
 // someone is watching the page": the Machines tab. Load against its ceiling, disk, net, gpu, process groups, the Pending strip.
@@ -50,9 +55,14 @@ const defaultWatching = (document) => () => document?.visibilityState !== 'hidde
 const fmtRate = (b) => (Number.isFinite(Number(b)) && Number(b) >= 0 ? `${fmtSize(b)}/s` : '-');
 
 export function mountSystem({ document, root, api, schedule = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); }, clock = (ms) => new Date(ms).toTimeString().slice(0, 5),
-  watching = defaultWatching(document), win = globalThis.window ?? null, openTicket = (key) => globalThis.DeskBoard?.openTicket?.(key) }) {
+  watching = defaultWatching(document), win = globalThis.window ?? null, openTicket = (key) => globalThis.DeskBoard?.openTicket?.(key),
+  // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): clock for the age text, the hook after a local refresh, the age timer.
+  nowMs = () => Date.now(), onRefresh = () => {}, ageSchedule = (fn, ms) => { const id = setInterval(fn, ms); id?.unref?.(); return () => clearInterval(id); } }) {
+  // Δ 2026-12-22 (T-0171 B3 follow-up): unref (Node only; a browser id is a number) so a test that keeps the default age timer can exit.
   let view = null; let err = ''; let shown = false; let cancel = null; let curMs = null; const open = new Set(); let sortKey = 'cpu'; const scrolls = new Map();
   let paused = false; let inflight = null; let knownMs = null; const filters = new Map(); // machine name -> group key
+  // Δ 2026-12-21 (T-0171): gotAt = nowMs() when the view arrived; lastFullAt = the last full GET; busy = Refresh POSTs in flight.
+  let gotAt = 0; let lastFullAt = null; let ageCancel = null; const busy = new Set(); let ages = [];
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = String(text); return n; };
   const icon = (kind) => { const i = el('span', `sysico sysico-${kind}`); i.setAttribute('aria-hidden', 'true'); return i; };
   // Δ 2026-12-21 (T-0158): the two slots W6 fills (usage, top token use); made once, kept on every draw, no data-machine.
@@ -161,17 +171,29 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
     if (!card) {
       card = { sec: el('section', 'sysm'), head: el('div', 'syshead'), body: el('div', 'syscardbody') };
       card.sec.dataset.machine = m.name; card.sec.dataset.card = `m:${m.name}`; card.sec.append(card.head, card.body); cards.set(m.name, card);
+      // Δ 2026-12-22 (T-0171 join): the Refresh button is made once with its card and never leaves the head: a draw between
+      // the press and the release of the mouse, or while it has the focus, takes nothing away.
+      const b = el('button', 'sysrefresh', 'Refresh'); b.type = 'button'; b.dataset.refresh = String(m.name); b.setAttribute('aria-label', `Refresh ${label}`);
+      b.addEventListener('click', () => { if (b.getAttribute('aria-disabled') !== 'true') refreshMachine(m.name); }); card.rb = b; card.head.append(b);
     }
-    const { sec, head } = card; const kids = [];
+    const { sec, head, rb } = card; const kids = []; const put = (n) => head.insertBefore(n, rb);
     sec.classList.toggle('stale', stale); sec.dataset.state = state;
     const done = () => { card.body.replaceChildren(...kids); return sec; };
     const at = Number.isFinite(m.at) ? clock(m.at) : '';
     const seen = Number.isFinite(m.seenAt) ? clock(m.seenAt) : at;
     const title = state === 'noSystem' ? `${label}: no system numbers yet` : state === 'waiting' ? `${label}: waiting for numbers`
       : state === 'offline' ? (seen ? `${label} offline, last seen ${seen}` : `${label} offline`) : label;
-    head.replaceChildren(icon(STATE_ICON[state]), el('b', 'sysname', title));
-    if (state === 'live' && at) head.append(el('span', 'systime', at));
-    if (!m.noSystem && Number.isFinite(view?.now) && Number.isFinite(m.at)) head.append(el('span', 'sysage', fmtAge((view.now - m.at) / 1000)));
+    for (const k of [...head.children]) if (k !== rb) k.remove();
+    put(icon(STATE_ICON[state])); put(el('b', 'sysname', title));
+    if (state === 'live' && at) put(el('span', 'systime', at));
+    // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): "updated N s ago" (kept current by the age timer),
+    // "waiting for <Label>" while a refresh is pending, "no answer" when it timed out; the numbers stay shown. Refresh in every state.
+    if (!m.noSystem && Number.isFinite(view?.now) && Number.isFinite(m.at)) { const a = el('span', 'sysage', ageText(m)); ages.push([a, m]); put(a); }
+    if (m.refresh?.pending) { const w = el('span', 'syswait'); w.append(icon('wait'), el('span', '', `waiting for ${label}`)); put(w); }
+    else if (m.refresh?.timedOut) { const w = el('span', 'sysnoans'); w.append(icon('alert'), el('span', '', 'no answer')); put(w); }
+    const wait = busy.has(m.name) || m.refresh?.pending === true; // usable again when the answer lands
+    // Δ 2026-12-22 (T-0171 review r2): aria-disabled, not disabled: a disabled button would drop the focus of a person on the keyboard.
+    for (const k of ['aria-disabled', 'aria-busy']) if (wait) rb.setAttribute(k, 'true'); else rb.removeAttribute(k);
     if (m.noSystem || state === 'noSystem' || state === 'waiting' || !m.mem) return done();
     const row = el('div', 'systiles');
     const ram = Number(m.pressure); const ramSub = m.pressure != null && Number.isFinite(ram) ? `${pct(ram)} free` : '';
@@ -214,9 +236,15 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
   const ordered = (ms) => (ms.some((m) => m?.local === true) ? [...ms].sort((a, b) => Number(b?.local === true) - Number(a?.local === true)) : ms);
   // The page column ends at the window's bottom: --sys-top = where this main starts (header height), measured on draw.
   const fitTop = () => { const r = root.getBoundingClientRect?.(); const y = Math.round((r?.top ?? 0) + (win?.scrollY ?? 0)); if (y > 0) root.style?.setProperty?.('--sys-top', `${y}px`); };
+  // Δ 2026-12-21 (T-0171): age = the server's age at answer time plus the time since the answer arrived.
+  const ageText = (m) => `updated ${fmtAge((view.now - m.at + nowMs() - gotAt) / 1000)}`;
+  const tickAge = () => { if (!shown || !view) return; for (const [n, m] of ages) n.textContent = ageText(m); };
+  const pendingAny = () => Array.isArray(view?.machines) && view.machines.some((m) => m?.refresh?.pending === true);
+  const take = (v, full) => { view = v; gotAt = nowMs(); if (full) lastFullAt = gotAt; err = ''; learn(view); };
   const draw = () => {
     if (!shown) return;
-    if (root.className !== 'sysmain') root.className = 'sysmain';
+    if (root.className !== 'sysmain syscompact') root.className = 'sysmain syscompact'; // Δ 2026-12-21 (T-0171, owner: "50% smaller in height and 30% by width")
+    ages = []; // the age texts of this draw; the age timer rewrites them
     const after = []; const hasCards = Boolean(view && !view.off && view.machines?.length);
     const list = hasCards ? ordered(view.machines) : [];
     // Δ 2026-12-22 (T-0218): the grid, the slot row and the cards stay in the page; a node that is moved would drop its focus.
@@ -234,20 +262,37 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
   const setPaused = () => { if (paused) return; paused = true; draw(); };
   // Every fetch path asks watching() first: show, the timer tick, a regain (visible again, focus again).
   // Δ 2026-12-21 (T-0158 fix r1): a tick while a call is in flight shares it, never overlaps it.
-  const tick = () => { if (!shown) return undefined; if (!watching()) { setPaused(); return undefined; } if (inflight) return undefined; return refresh(); };
+  // Δ 2026-12-21 (T-0171): while a refresh is pending the tick peeks (no sampling), but a full GET once refreshMs has passed.
+  const tick = () => { if (!shown) return undefined; if (!watching()) { setPaused(); return undefined; } if (inflight) return undefined;
+    const peek = pendingAny() && lastFullAt != null && nowMs() - lastFullAt < (knownMs ?? RETRY_MS); return load(peek); };
   const arm = (ms) => { if (cancel && ms === curMs) return; if (cancel) cancel(); curMs = ms; cancel = schedule(tick, ms); };
   const learn = (v) => { if (Number(v?.refreshMs) > 0) knownMs = Number(v.refreshMs); };
   // Δ 2026-12-21 (T-0158 fix r1): an answer that lands while not watched keeps the Paused mark (nothing polls);
   // a failed call with no good answer yet re-arms at the last known refreshMs (peek) or RETRY_MS.
-  function refresh() {
+  const rearm = () => { if (!shown) return; if (pendingAny()) arm(FAST_MS); else if (knownMs) arm(knownMs); };
+  function refresh() { return load(false); }
+  function load(peek) {
     if (inflight) return inflight;
     inflight = (async () => {
-      try { view = await api('GET', '/api/system'); err = ''; learn(view); paused = shown && !watching(); writeCount(); if (shown && knownMs) arm(knownMs); }
-      catch (e) { err = e?.message ?? String(e); if (shown && curMs === FIRST_REFRESH_MS) arm(knownMs ?? RETRY_MS); }
+      try { take(await api('GET', peek ? '/api/system?peek=1' : '/api/system'), !peek); paused = shown && !watching(); writeCount(); rearm(); }
+      // Δ 2026-12-22 (T-0171 review r1 finding 1): a failed call while a refresh is pending also leaves FAST_MS (no fast polling of a down desk).
+      catch (e) { err = e?.message ?? String(e); if (shown && (curMs === FIRST_REFRESH_MS || curMs === FAST_MS)) arm(knownMs ?? RETRY_MS); }
       finally { inflight = null; }
       draw();
     })();
     return inflight;
+  }
+  // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): what a pane's Refresh button calls. The desk answers with
+  // the view; the local machine samples now, so the usage card is asked again too (onRefresh). A failure keeps the button usable.
+  async function refreshMachine(name) {
+    if (busy.has(name)) return;
+    busy.add(name); draw();
+    try {
+      take(await api('POST', '/api/system/refresh', { machine: name }), true); writeCount();
+      busy.delete(name); draw(); rearm();
+      const row = view?.machines?.find?.((m) => m?.name === name);
+      if (row?.local === true) onRefresh(name);
+    } catch (e) { err = e?.message ?? String(e); busy.delete(name); draw(); }
   }
   const onRegain = () => { if (!shown) return; if (!watching()) { setPaused(); return; } if (!inflight) refresh(); };
   const onLose = () => { if (shown && !watching()) setPaused(); };
@@ -258,18 +303,19 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
   gridWatch?.observe(root, { attributes: true, attributeFilter: ['data-grid-on'] });
   return {
     // Δ 2026-12-21 (T-0158 fix r1): show() while shown is a no-op (stored tab plus #machines hash = one GET, one timer).
-    show() { if (shown) return inflight ?? Promise.resolve(); shown = true; paused = !watching(); draw(); arm(FIRST_REFRESH_MS); return paused ? Promise.resolve() : refresh(); },
-    hide() { shown = false; paused = false; if (cancel) cancel(); cancel = null; curMs = null; },
+    show() { if (shown) return inflight ?? Promise.resolve(); shown = true; paused = !watching(); draw(); arm(FIRST_REFRESH_MS); if (!ageCancel) ageCancel = ageSchedule(tickAge, AGE_TICK_MS); return paused ? Promise.resolve() : refresh(); },
+    hide() { shown = false; paused = false; if (cancel) cancel(); cancel = null; curMs = null; if (ageCancel) ageCancel(); ageCancel = null; },
     refresh,
+    refreshMachine,
     // One peek at page load: the count for the tab label; never samples on the server, never starts a watch.
     async prime() {
-      try { const v = await api('GET', '/api/system?peek=1'); learn(v); if (!view && v && typeof v === 'object') view = v; writeCount(); }
+      try { const v = await api('GET', '/api/system?peek=1'); learn(v); if (!view && v && typeof v === 'object') { view = v; gotAt = nowMs(); } writeCount(); }
       catch { /* the label stays without a count */ }
       draw();
     },
     slots,
     destroy() {
-      shown = false; if (cancel) cancel(); cancel = null; gridWatch?.disconnect();
+      shown = false; if (cancel) cancel(); cancel = null; if (ageCancel) ageCancel(); ageCancel = null; gridWatch?.disconnect();
       document?.removeEventListener?.('visibilitychange', onRegain); win?.removeEventListener?.('focus', onRegain); win?.removeEventListener?.('blur', onLose);
     },
   };

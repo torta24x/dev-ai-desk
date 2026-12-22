@@ -5,6 +5,8 @@
 # which always carries the system block.
 # Δ 2026-12-21 (T-0158 rework r1, final S2): eight files; collector.mjs imports ./repos.mjs and chain-flow.mjs imports
 # ../public/chainflow.js. The list holds paths from the desk folder; the temp folder keeps the base names.
+# Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission ... lets say 1 min"): a last step
+# prints the plist rule and the address the ssh host resolves to. The host must be the public address; no address here.
 set -euo pipefail
 usage="usage: mac-reporter-update.sh <ssh-host> <remote-dev-desk-dir> [launchd-label]"
 if [ $# -lt 2 ]; then echo "$usage" >&2; exit 2; fi
@@ -33,4 +35,21 @@ if [ -n "$label" ]; then
   echo "step 4: restart $label"
   launchctl kickstart -k "gui/$(id -u)/$label"
 fi
+# Δ 2026-12-21 (T-0171 review r1, finding 7 + security 2): step 5 asks ssh -G for the host the REPORTER uses (the --host of
+# the launchd plist of [launchd-label] when it has one, else the reporter default Qserver_IP), not the copy host $1, and
+# warns when it resolves into 10/8, 172.16/12 or 192.168/16. No address is written in this file.
+echo "step 5: check the plist and the host"
+echo "plist: --every 60, or no --every"
+rhost="Qserver_IP"
+plist="$HOME/Library/LaunchAgents/$label.plist"
+if [ -n "$label" ] && [ -f "$plist" ]; then
+  ph="$(tr -d ' \t\n' < "$plist" | sed -n 's#.*<string>--host</string><string>\([^<]*\)</string>.*#\1#p')"
+  if [ -n "$ph" ]; then rhost="$ph"; fi
+fi
+hn="$(ssh -G "$rhost" 2>/dev/null | awk 'tolower($1) == "hostname" { print $2; exit }' || true)"
+echo "reporter host $rhost resolves to: ${hn:-not found} (must be the public address)"
+case "$hn" in
+  10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*)
+    echo "WARNING: $rhost resolves to a private LAN address; point the ssh alias at the public address" >&2 ;;
+esac
 echo "done"

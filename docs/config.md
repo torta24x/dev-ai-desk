@@ -102,7 +102,11 @@ samples on that ask when its last sample is older than refreshMs (age counted fr
 
 Watch window: max(30, ceil(2 * refreshMs / 1000) + 5) seconds (30 at refreshMs 10000). A viewer call keeps the
 watch open for this long. The desk writes the window, one integer line, into the file <inbox>/watching. The Mac
-reads it from there (30 when the file is empty or not a number) and sends its numbers while the file is younger.
+reads it from there (30 when the file is empty or not a number). It sends its numbers every 60 s; only with `--watch-push`
+does it also send them at each check while the file is younger.
+
+Refresh (2026-12-21, T-0171): POST /api/system/refresh with { "machine": name }. This machine samples at once; an inbox
+machine gets the file <inbox>/refresh-<machine> (one integer line, ms), and the Mac sends its numbers on its next check.
 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
@@ -110,7 +114,8 @@ reads it from there (30 when the file is empty or not a number) and sends its nu
 | topN | integer | 10 | Busiest processes kept per sample. | 10 |
 | procN | integer 1-25 | 25 | Process rows the monitor page shows. | 15 |
 | staleMs | integer | 90000 | A machine whose report file is older than this is offline. | 90000 |
-| sysStaleMs | integer | 30000 | A machine whose numbers file (machine.sys) is older than this is offline; its account rows show "as of". Never under the watch window. | 30000 |
+| sysStaleMs | integer | 150000 | A machine whose numbers file (machine.sys) is older than this is offline; its account rows show "as of". Never under the watch window. The bare "waiting for numbers" row ends by min(sysStaleMs, 30000). | 150000 |
+| refreshWaitMs | integer | 45000 | How long a Refresh ask on an inbox machine shows "waiting"; after it, "no answer" until max(sysStaleMs, refreshWaitMs + 60000). Minimum 15000. | 45000 |
 | name | string or null | null | Label of this machine; null = the host name. Also the label of this desk's Claude account row; null = "Desk". | "Build box" |
 | loadLimit | number | ci.loadLimit, else 18 | Load ceiling of this machine; a load over it shows red. Other machines use their core count. | 18 |
 | machines | list of names or null | null | Inbox machines shown next to this one; unset = every inbox machine. | ["mac"] |

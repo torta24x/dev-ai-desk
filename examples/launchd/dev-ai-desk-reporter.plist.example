@@ -12,6 +12,8 @@
     <string>YOUR_HOST</string>
     <string>--inbox</string>
     <string>/path/to/dev-ai-desk/data/inbox</string>
+    <string>--every</string>
+    <string>60</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
