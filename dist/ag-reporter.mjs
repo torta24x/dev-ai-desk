@@ -1040,6 +1040,8 @@ function ensureTables(db) {
 const REMOTE_STALE_MS = 3 * 60_000;
 const MACHINE = /^[a-z0-9-]{1,20}$/, BATCH = /^([a-z0-9-]{1,20})\.bf-\d{1,15}-\d{1,4}\.json$/, RID = /^[A-Za-z0-9_-]{1,60}$/, TITLE_MAX = 100;
 const num = (v) => (Number.isFinite(v) ? v : null);
+// Δ 2026-12-22 (T-0205): inbox files that are not a machine's snapshot. reports.json is the list for the Reports tab (src/reports.mjs).
+const NOT_MACHINES = new Set(['reports']);
 function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {}) {
   const agents = [], warnings = [], consumed = [];
   // Δ 2026-12-14 (T-0105 r14): <machine>.bf-<run>-<n>.json are backfill batches: read first (sorted), always 'ended', removed by collect after COMMIT.
@@ -1047,7 +1049,8 @@ function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {
   const files = [...all.filter((x) => BATCH.test(x)), ...all.filter((x) => !BATCH.test(x))];
   for (const f of files) {
     const bm = BATCH.exec(f); const machine = bm ? bm[1] : f.slice(0, -5); const file = join(inboxDir, f);
-    if (!MACHINE.test(machine) || machine === 'qserver') { warnings.push(`skipped ${file}: not a machine name`); continue; }
+    if (!bm && NOT_MACHINES.has(machine)) continue;
+    if (!MACHINE.test(machine) || machine === 'qserver' || NOT_MACHINES.has(machine)) { warnings.push(`skipped ${file}: not a machine name`); continue; }
     let st, snap; try { st = statSync(file); snap = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { warnings.push(`skipped ${file}: ${e.code ?? 'not JSON'}`); continue; }
     if (!Array.isArray(snap?.agents)) { warnings.push(`skipped ${file}: no agents`); continue; }
     if (bm) consumed.push(file);
@@ -1074,7 +1077,7 @@ function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {
 function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {}) {
   const out = [];
   for (const f of names(inboxDir).filter((x) => x.endsWith('.json') && !BATCH.test(x)).sort()) {
-    const machine = f.slice(0, -5); if (!MACHINE.test(machine) || machine === 'qserver') continue;
+    const machine = f.slice(0, -5); if (!MACHINE.test(machine) || machine === 'qserver' || NOT_MACHINES.has(machine)) continue;
     const st = statOf(join(inboxDir, f)); if (!st) continue;
     out.push({ name: machine, seenAt: Math.round(st.mtimeMs), stale: now - st.mtimeMs > staleMs });
   }
@@ -1417,7 +1420,7 @@ function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_00
   return { nodes, edges, chains: newest ? [] : chains, agents: newest ? [] : all, newest, matches: searchNodes(nodes, searchById, q) }; // a newest chain shown is not counted in the window
 }
 
-return { loopRole, modelColour, DEFAULT_COLOURS, PROMPT_MAX, redact, homeless, parse, sessionMemory, defaultRunGit, REMOTE_STALE_MS, readInbox, inboxMachines, collect, getAgent, listAgents, agentRepoRows, newestSession, listTasks, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs, inWindow, searchNodes, buildFlow };
+return { loopRole, modelColour, DEFAULT_COLOURS, PROMPT_MAX, redact, homeless, parse, sessionMemory, defaultRunGit, REMOTE_STALE_MS, NOT_MACHINES, readInbox, inboxMachines, collect, getAgent, listAgents, agentRepoRows, newestSession, listTasks, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs, inWindow, searchNodes, buildFlow };
 })();
 
 // ---- src/system.mjs ----

@@ -11,6 +11,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync, utimesSync } from '
 import { join } from 'node:path';
 import os from 'node:os';
 import { DeskError, MOVES } from './store.mjs';
+import { NOT_MACHINES } from './collector.mjs'; // Δ 2026-12-22 (T-0205): reports.json is not a machine
 import { createSampler, cleanSystem } from './system.mjs';
 import { cleanAccounts } from './claude-usage-read.mjs';
 
@@ -120,7 +121,7 @@ export function openSystem({ config = {}, inboxDir = null, sampler = null, now =
     let files = []; try { files = readdirSync(inboxDir); } catch { files = []; }
     const out = new Set(listed ?? []);
     for (const f of files) { const x = NAME_RE.exec(f); if (x) out.add(x[1]); }
-    return [...out].filter((m) => m !== name.toLowerCase() && (!listed || listed.has(m))).sort();
+    return [...out].filter((m) => m !== name.toLowerCase() && !NOT_MACHINES.has(m) && (!listed || listed.has(m))).sort();
   }
 
   function inbox() {

@@ -1,0 +1,7 @@
+/* Delta 2026-12-22 (T-0205): the Reports tab. Desk tokens only; the link colour comes from ui.css. */
+#reportsMain{padding:var(--sp-4);overflow-x:auto;font-family:var(--font-sans);font-size:var(--fs-row);color:var(--text)}
+.reps{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--border);font-variant-numeric:tabular-nums}
+.reps th,.reps td{padding:var(--sp-2) var(--sp-3);border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
+.reps th{font-size:var(--fs-xs);font-weight:600;color:var(--text-muted);background:var(--surface-2)}
+.reps .reps-what{max-width:clamp(calc(var(--sp-8) * 8), 40vw, calc(var(--sp-8) * 32));overflow:hidden;text-overflow:ellipsis}
+.reps-empty{margin:0;color:var(--text-muted)}

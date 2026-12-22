@@ -12,6 +12,8 @@ The reporter shows agents running on another computer on your desk. The other ma
 3. Keep it running. On macOS copy [the launchd example](../examples/launchd/dev-ai-desk-reporter.plist.example), replace the placeholders and load it with `launchctl load`.
 4. If the other machine cannot reach the desk directly, keep an ssh tunnel up with [the tunnel example](../examples/tunnel/tunnel-keep.sh.example).
 
+Machine names `mac`, `qserver` and `reports` are reserved at the inbox door. Never run a reporter with `--machine reports`: it would overwrite the list of the Reports tab.
+
 The values can also come from `DESK_REPORT_HOST`, `DESK_REPORT_INBOX` and `DESK_REPORT_MACHINE` (see [config.md](config.md)).
 
 ## Two loops
