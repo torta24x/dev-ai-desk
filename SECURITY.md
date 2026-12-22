@@ -8,6 +8,22 @@ The main listener reads the signed-in person from the `x-desk-user` request head
 - Never expose it with a port forward, a reverse proxy or a tunnel.
 - For access from outside, use the public listener (`public` in `config.json`). It ignores the header and requires sign-in. See [docs/public-access.md](docs/public-access.md).
 
+## The chat can type into a live Claude session
+
+The chat panel is off by default, and sending from it is a second switch that starts off. With sending on, a prompt from the desk is typed into a Claude session in tmux on this machine. That session can change files, push, merge, delete and read secrets, with the rights of the user who runs it. Give access only to people you would let sit at that terminal.
+
+- Any program on this machine can use the local listener under any name. So a send, a Stop and switching sending on each need that person's passcode there. Switching sending off needs only an owner's name, so it works at any time, and any program here can do it. A program can also read the chat, and can lock a person out of sending, Stop and switching on for `chat.lockMinutes` with wrong passcodes. In a lockout, press Escape in the terminal to stop a session.
+- The public listener has no chat until `chat.publicOn` is true and, unless `chat.publicAccess` is "not_required", Cloudflare Access is on. Until then a signed-in person there is told only that the chat is at the local address.
+- The line put before the prompt of a person who is not an owner is a request to the model, not a lock.
+- A prompt with a mark that Claude Code puts into messages itself (such as a system reminder), or with a line that starts like the desk's own first line, is refused. This stops these marks only; a prompt can still claim anything in plain words.
+- Text never goes into a command line. It goes to tmux by stdin, after control characters are removed, in one paste.
+- Before a paste, and again before each key, the desk checks the pane, the process and the session file. If anything is not as expected, nothing is typed. In tmux 3.0a a key sent into a pane in copy mode ends the whole tmux server when no client is attached.
+- A permission menu can open in the few milliseconds between the last check and the paste. The paste then meets the menu; Enter does not follow. A Stop in that moment is one Escape, which a menu reads as "deny".
+- With the chat on, the desk sets its data folder to 0700 and its database files to 0600 at the start. If it cannot, the chat stays off. With the chat off it changes no mode. Prompts are stored as they were typed, not masked.
+- The text of prompts and answers older than `chat.keepDays` is cleared at the start, at each send and once a day. Copies in backups, and remains in free space of the database file, are not removed.
+- Sending and Stop work only after `e2e/chat-paste-proof.mjs --claude` has passed on this machine with this tmux version.
+- Chat text is masked by pattern. A password printed alone in an answer matches no pattern and is shown.
+
 ## Secrets
 
 - `config.json`, `.env`, `data/` and the SQLite files hold your data and must never be committed. `.gitignore` lists them and `npm run scan` flags them.

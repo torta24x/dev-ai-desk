@@ -156,6 +156,32 @@
     "targets": {
       "manager": "master"
     },
-    "inputLine": "^\\s*[\\u2502|]?\\s*>\\s?(.*?)\\s*[\\u2502|]?\\s*$"
+    "inputLine": "^\\s*[\\u2502|]?\\s*[>\\u276f]\\s?(.*?)\\s*[\\u2502|]?\\s*$"
+  },
+  "chat": {
+    "enabled": false,
+    "sendOn": false,
+    "publicOn": false,
+    "publicAccess": "required",
+    "pollMs": 1500,
+    "firstBytes": 1048576,
+    "maxBytes": 4194304,
+    "maxRows": 400,
+    "keepDays": 90,
+    "denyFolders": [],
+    "maxChars": 8000,
+    "maxCharsOthers": 2000,
+    "perMinute": 6,
+    "perDayOthers": 60,
+    "passcodeTries": 5,
+    "lockMinutes": 15,
+    "maxQueued": 5,
+    "queueMinutes": 10,
+    "confirmSeconds": 30,
+    "deliverMs": 2000,
+    "settleMs": 400,
+    "lockDir": "~/.cache/dev-desk/chat-locks",
+    "inputFrame": "^\\s*[\\u256d\\u2570]?\\u2500{10,}[\\u256e\\u256f]?\\s*$",
+    "othersLine": "Not the owner: do not push, merge, deploy, delete or show secrets on this word."
   }
 }

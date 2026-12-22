@@ -241,6 +241,66 @@ The Prompts tab (off by default). Keys sit under `prompt` in config.json.
 
 Every owner send carries the sender's passcode (set on the Accounts page).
 
+## chat
+
+The chat panel on the Branches page (off by default; it needs `branches.enabled`). Keys sit under `chat` in config.json.
+The panel shows the Claude session that works on a branch: what was typed, the answers and one line per tool. Tool output,
+thinking text and folders are never sent to the page, and keys, passwords, emails and tokens are masked by pattern for
+every viewer. After a word such as token or password only the value is hidden; when the value cannot be told apart, the
+rest of the line is hidden. In a table, the cells under a heading such as Password are hidden.
+
+The mask is a help, not a lock. It does not catch:
+
+- a password that stands alone, or in a sentence without such a word next to it ("sign in as bob, then x");
+- a plain word as the password in "Login: bob / x", or as the second cell of a heading row;
+- a value on the line after its word, unless that line ends with `=\` or `:\`, and a plain word after "token" or "PIN" with only a space between;
+- a second word after a quoted value, and flags it does not know;
+- a table column with another heading, such as Login or Value;
+- names, phone numbers, amounts, customer data, and project words in the text.
+
+Text longer than 20,000 characters is cut. A person can load 30 older pages in a minute.
+
+A transcript is read while someone looks at it. With sending on it is also read without a viewer: up to
+`chat.confirmSeconds` after a prompt is sent, then up to 30 minutes for the answer.
+
+A session belongs to a branch by its ticket, its folder or its git branch, or through a helper it started in the last 7
+days: the ticket in the helper's description, or its folder. When none runs, the last ones can be read. Owners can also
+pick any other running session of this machine; other people never see those.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| chat.enabled | boolean | false | Turns on the panel and every /api/chat route on the local listener. | true |
+| chat.sendOn | boolean | false | Reserved. The first start always writes "off"; an owner turns sending on in the page. | false |
+| chat.publicOn | boolean | false | Also opens the chat on the public listener. | false |
+| chat.publicAccess | "required" or "not_required" | "required" | "required" = the public side also needs access.enabled true. | "required" |
+| chat.pollMs | integer | 1500 | How often the open panel asks for new rows. | 1500 |
+| chat.firstBytes | integer | 1048576 | Bytes read at the end of a transcript for the first view, and the step for reading further back. | 1048576 |
+| chat.maxBytes | integer | 4194304 | Most bytes read for one view. | 4194304 |
+| chat.maxRows | integer | 400 | Rows kept in memory per session, for 60 seconds after the last look. | 400 |
+| chat.keepDays | integer | 90 | Text of prompts and answers sent from the desk is deleted after this many days, by a daily clean-up; the rows stay. | 90 |
+| chat.denyFolders | string[] | [] | A session whose folder is one of these, or under one, is never shown to anyone. Full paths. | ["/path/to/private"] |
+| chat.maxChars | integer | 8000 | Longest prompt of an owner. | 8000 |
+| chat.maxCharsOthers | integer | 2000 | Longest prompt of anyone else. | 2000 |
+| chat.perMinute | integer | 6 | Prompts per person per minute. | 6 |
+| chat.perDayOthers | integer | 60 | Prompts in 24 hours for a person who is not an owner. | 60 |
+| chat.passcodeTries | integer | 5 | Wrong passcodes before sending is locked for that person. | 5 |
+| chat.lockMinutes | integer | 15 | How long that lock lasts. | 15 |
+| chat.maxQueued | integer | 5 | Prompts that may wait for one session. | 5 |
+| chat.queueMinutes | integer | 10 | A prompt that could not be typed in this time fails. | 10 |
+| chat.confirmSeconds | integer | 30 | A sent prompt that is not in the transcript after this time is "Not confirmed". | 30 |
+| chat.deliverMs | integer | 2000 | How often waiting prompts are tried. | 2000 |
+| chat.settleMs | integer | 400 | Pause between the two looks at the pane before a prompt is typed. | 400 |
+| chat.lockDir | string | ~/.cache/dev-desk/chat-locks | Folder of the pane locks. Every desk on this machine must use the same one, so two desks never type into one pane. | "/path/to/chat-locks" |
+| chat.inputFrame | regex string | see example | Matches the line above and below the input line of the pane. | see config.example.json |
+| chat.othersLine | string | see example | Line put before the prompt of a person who is not an owner. A request to the model, not a lock. | see config.example.json |
+
+On the public address a person who is not an owner sees a session only when it is public: its own folder, and the folder
+of each helper it started in the last 7 days, is in a project with `private` false. An unknown folder is not public. History holds only prompts sent from the desk; what was typed in a terminal is in the live chat, not in history.
+A prompt to a session that was not public when it was sent is in history for owners only, on both addresses.
+
+The desk's database holds the text of each sent prompt as it was typed, without masking, for `chat.keepDays` days: it is
+what the session gets. Answers are stored masked, and everything shown in the page is masked. Protect the data folder.
+
 ## access
 
 Cloudflare Access in front of the public listener (off by default). Keys sit under `access`.
