@@ -2,7 +2,18 @@
 
 ## Unreleased
 
+- Branches tab (T-0208), off until config `branches.enabled` is true: one row per branch of each configured project, with
+  its stage from local to main, what is stuck and for how long, and the newest saved screenshot. The desk reads git and
+  GitHub only while the page is watched and changes nothing. On the public address, people who are not owners see only
+  projects marked `private: false`, and no screenshots, unless `branches.ownersOnly` is false. The deployed version can
+  come from a folder, a log, or one file on another machine over ssh.
 - Activity: the Summary part of the options bar is removed (T-0211). The graph, filters, agents, done tasks and usage stay.
+- Branches dial (T-0208): the round dial, with a tag per project, replaces the wave list on the Branches tab. Each project has its own
+  colour by its place in `branches.repos`, and each branch a tint by the sort of work: feature, fix, ci, docs, design or other.
+- Branches screenshots (T-0208): each feature, fix and design branch needs one screenshot per ticket on it. The desk counts them
+  and marks a branch that has too few. `GET /api/branches/shot` takes `n` to step through them. Only a PNG at least 1920 pixels wide
+  counts and is shown; JPEG, WebP and smaller pictures are not served any more. The file date is compared with the start of
+  the branch, not with its first commit.
 - Chain flow "fable" (T-0172): a third, timed flow word. Every role runs on Fable, rewrite included, with no effort rule. The switch starts it for 1 to 24 hours (default 6); at the end the desk writes "advanced" back and logs it by "timer". The end sits in <chain-flow>-until (epoch seconds) and rides to the Mac in the outbox line "fable <until>".
 - Public sign-in takes a person's email in the Name box: config key `emails` maps an email to a person name (T-0193).
 - Machines tab (was System): QServer and Mac panes in btop style (load against its ceiling, per-core bars,
