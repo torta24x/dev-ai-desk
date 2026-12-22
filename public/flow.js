@@ -885,7 +885,7 @@ function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = nul
     g.setAttribute('class', nodeClass(n) + (sk ? ` sh-${sk}` : '') + (focus === n.id ? ' focus' : '') + (matches ? (matches.has(n.id) ? ' match' : ' dim') : ''));
     // Δ 2026-12-07 (T-0043, end-output-no-keyboard): the next box also reads its hand-off state in words
     const hand = n.kind === 'next' && n.stage?.role === 'handoff' && !n.blocked ? (n.stage.state === 'done' ? ', handed off' : ', handoff pending') : '';
-    g.setAttribute('aria-label', n.kind === 'group' ? groupAria(n) : `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${hand}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${n.flow} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch
+    g.setAttribute('aria-label', n.kind === 'group' ? groupAria(n) : `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${hand}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${CF.flowWord(n.flow)} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch. Δ 2026-12-22 (T-0206): the level in words
     if (n.kind === 'group') { g.setAttribute('aria-expanded', 'false'); g.dataset.group = n.id; } else { g.removeAttribute('aria-expanded'); delete g.dataset.group; } // Δ 2026-12-15 (T-0132)
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;

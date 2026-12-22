@@ -4,12 +4,12 @@
 // FLW-T17 POST /api/chainflow: owner only, both files written, log line, bad words, pinned.
 // FLW-T18 public listener: signed in only.
 // FLW-T19 Mac reporter: applyFlow, pushCommand, snapshot chainFlow, round trip through mac.json.
-// FLW-T20 mountFlowSwitch with the fake DOM.
+// FLW-T20 mountFlowSwitch with the fake DOM. Δ 2026-12-22 (T-0206): four buttons, no timer. Owner: "Fable-only with timer : not needed , insted lets ahev 3 level in advance from current advance to 3rd level with fable only".
 // FLW-T21 static assets, index.html wiring, graph ticket flow hook.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, utimesSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -26,6 +26,10 @@ import { makeDocument } from './fake-dom.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
 const read = (f) => readFileSync(f, 'utf8');
+
+const REAL_WORD = join(userInfo().homedir, '.claude', 'hooks', 'chain-flow');
+const realState = () => ({ word: existsSync(REAL_WORD) ? readFileSync(REAL_WORD, 'utf8') : null, mtime: existsSync(REAL_WORD) ? statSync(REAL_WORD).mtimeMs : null, until: existsSync(REAL_WORD + '-until') });
+const REAL_BEFORE = realState();
 
 // ---- a desk with a real chain-flow object on temp paths (never the real hooks folder) ----
 function rig(t, { word = 'medium', pinned = null, flowOpts = {}, store = openStore(':memory:', CONFIG) } = {}) {
@@ -175,10 +179,10 @@ function mount(first, { postError = null } = {}) {
 }
 const ANSWER = { flow: 'medium', canSwitch: true, pinned: false, mac: { flow: null } };
 
-test('FLW-T20 mountFlowSwitch draws Flow, three buttons with the flow in force pressed, and the Mac word', async () => {
+test('FLW-T20 mountFlowSwitch draws Flow, four buttons with the flow in force pressed, and the Mac word', async () => {
   const m = mount(ANSWER); await settle();
   assert.ok(m.el.textContent.includes('Flow'));
-  assert.equal(m.el.querySelectorAll('[data-flow]').length, 3); // Δ 2026-12-21 (T-0172): Medium, Advanced, Fable (FLW-T75)
+  assert.equal(m.el.querySelectorAll('[data-flow]').length, 4); // Δ 2026-12-22 (T-0206): Medium, L1, L2, L3 (FLW-T83)
   assert.equal(m.btn('medium').getAttribute('aria-pressed'), 'true'); assert.equal(m.btn('advanced').getAttribute('aria-pressed'), 'false');
   assert.equal(m.status().textContent, 'Mac not reporting');
   assert.equal(m.el.hidden, false);
@@ -275,3 +279,6 @@ test('FLW-T23 public listener: a signed-in non-owner POST is 403 owner_only and 
   assert.equal(read(r.qsFile), 'medium\n'); assert.ok(!existsSync(r.outbox) || read(r.outbox) === 'medium\n');
   assert.equal(r.chainFlow.log().some((e) => e.by === 'asha'), false);
 });
+
+// Δ 2026-12-22 (T-0206): the tests above write only temp files; the real word file must not move (userInfo ignores HOME)
+test('FLW-T20 last: the real ~/.claude/hooks/chain-flow is untouched and no chain-flow-until appeared', () => { assert.deepEqual(realState(), REAL_BEFORE); });

@@ -573,6 +573,11 @@ B.ready.then(async () => { await prompt.recheck();
     if (r.left < s.left) strip.scrollLeft -= Math.ceil(s.left - r.left); else if (r.right > s.right) strip.scrollLeft += Math.ceil(r.right - s.right); };
   new MutationObserver(reveal).observe(strip, { subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
   new ResizeObserver(reveal).observe(strip); reveal();
+  // Δ 2026-12-22 (T-0205): the flow switch never gets narrower than its chip; the wheel scrolls it, and it goes back to the chip when left
+  const flowSw = document.getElementById('flowSw');
+  new ResizeObserver(() => { const chip = flowSw.querySelector('.fswchip'); if (chip?.offsetWidth) flowSw.style.setProperty('--flow-chip', `${Math.ceil(chip.getBoundingClientRect().width) + 6}px`); }).observe(flowSw.querySelector('.fswchip') ?? flowSw);
+  flowSw.addEventListener('wheel', (e) => { if (flowSw.scrollWidth <= flowSw.clientWidth || e.deltaX) return; e.preventDefault(); flowSw.scrollLeft += e.deltaY; }, { passive: false });
+  for (const t of ['pointerleave', 'focusout']) flowSw.addEventListener(t, () => { if (!flowSw.matches(':hover, :focus-within')) flowSw.scrollLeft = 0; });
 });
 </script>
 <script type="module">

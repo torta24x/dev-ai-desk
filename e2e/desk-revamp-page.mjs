@@ -137,7 +137,7 @@ await step('05 flow chip medium', async () => {
 await step('06 flow chip advanced', async () => {
   await page.click('#flowSw [data-flow="advanced"]');
   await page.waitForSelector('#flowSw [data-flow="advanced"][aria-pressed="true"]');
-  eq((await page.textContent('#flowSw .fswchip')).trim(), 'Flow: Advanced', 'chip text');
+  eq((await page.textContent('#flowSw .fswchip')).trim(), 'Flow: Advanced L1', 'chip text'); // Δ 2026-12-22 (T-0206): the chip names the level
   eq(rd(FLOWFILE), 'advanced', 'QServer file');
   eq((await page.textContent('#flowSw [data-flow-mac]')).trim(), 'Mac not reporting', 'mac word (file stale since step 04: the header agrees with the System tab)');
   await shot(page, '06-flow-chip-advanced.png');

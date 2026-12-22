@@ -1,8 +1,9 @@
-// FLW-T51 [sev:high] Dev Desk T-0122: the Flow chip says which mode is in force, "Flow: Medium" or "Flow: Advanced".
+// FLW-T51 [sev:high] Dev Desk T-0122: the Flow chip says which mode is in force, "Flow: Medium" or "Flow: Advanced L1" to "L3".
+// Δ 2026-12-22 (T-0206): the chip names the Advanced level, four buttons. Owner: "Fable-only with timer : not needed , insted lets ahev 3 level in advance from current advance to 3rd level with fable only".
 // Owner words (2026-12-13, verbatim): "advanced mode and normal mode of how the configuration is for the graph, where we use Fable or Sonnet ... explicitly specify on which mode we are right now in. We can switch back and forth."
 // FLW-T51 §1 chip text and dataset follow the flow, one POST on a switch.
 // FLW-T51 §2 chip title lists the models per stage when the answer carries them.
-// FLW-T51 §3 canSwitch false disables both buttons and the chip stays; Mac words unchanged.
+// FLW-T51 §3 canSwitch false disables every button and the chip stays; Mac words unchanged.
 // FLW-T51 §4 flowswitch.css fills the chip and the pressed button.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,14 +29,14 @@ function mount(first) {
 }
 const ANSWER = { flow: 'medium', canSwitch: true, pinned: false, mac: { flow: null } };
 
-test('FLW-T51 the chip reads "Flow: Medium"; one click on Advanced posts once and the chip reads "Flow: Advanced"', async () => {
+test('FLW-T51 the chip reads "Flow: Medium"; one click on L1 posts once and the chip reads "Flow: Advanced L1"', async () => {
   const m = mount({ ...ANSWER, models: MODELS }); await settle();
   assert.ok(m.chip(), 'chip with class fswchip'); assert.ok(m.chip().classList.contains('fswlabel'), 'keeps fswlabel');
   assert.equal(m.chip().textContent, 'Flow: Medium'); assert.equal(m.chip().dataset.flowNow, 'medium');
   await m.btn('advanced').click(); await settle();
   assert.deepEqual(m.calls.filter((c) => c[0] === 'POST'), [['POST', '/api/chainflow', { flow: 'advanced' }]]);
-  assert.equal(m.chip().textContent, 'Flow: Advanced'); assert.equal(m.chip().dataset.flowNow, 'advanced');
-  assert.equal(m.el.querySelectorAll('[data-flow]').length, 3, 'still exactly three flow buttons'); // Δ 2026-12-21 (T-0172): Fable joins Medium and Advanced (FLW-T75)
+  assert.equal(m.chip().textContent, 'Flow: Advanced L1'); assert.equal(m.chip().dataset.flowNow, 'advanced');
+  assert.equal(m.el.querySelectorAll('[data-flow]').length, 4, 'exactly four flow buttons'); // Δ 2026-12-22 (T-0206): Medium, L1, L2, L3 (FLW-T83)
 });
 
 test('FLW-T51 the chip title names the models per stage from the answer: build sonnet in medium, build opus in advanced, empty without models', async () => {
@@ -47,9 +48,9 @@ test('FLW-T51 the chip title names the models per stage from the answer: build s
   const none = mount(ANSWER); await settle(); assert.equal(none.chip().title, '');
 });
 
-test('FLW-T51 canSwitch false disables both buttons and the chip is still drawn; the Mac words are unchanged', async () => {
+test('FLW-T51 canSwitch false disables all four buttons and the chip is still drawn; the Mac words are unchanged', async () => {
   const m = mount({ ...ANSWER, canSwitch: false, models: MODELS, mac: { flow: 'medium', synced: true } }); await settle();
-  assert.equal(m.btn('medium').disabled, true); assert.equal(m.btn('advanced').disabled, true);
+  for (const f of ['medium', 'advanced', 'advanced2', 'advanced3']) assert.equal(m.btn(f)?.disabled, true, f);
   assert.equal(m.chip().textContent, 'Flow: Medium'); assert.equal(m.status().textContent, 'Mac synced');
   const w = mount({ ...ANSWER, mac: { flow: 'advanced', synced: false } }); await settle(); assert.equal(w.status().textContent, 'Mac waiting');
   const n = mount(ANSWER); await settle(); assert.equal(n.status().textContent, 'Mac not reporting');
