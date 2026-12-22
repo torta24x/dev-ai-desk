@@ -2,19 +2,25 @@
 // private listener trusts is ignored here, so nobody can claim to be someone else from outside.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from '../src/store.mjs';
 import { createDeskServer } from '../src/server.mjs';
 import { request } from 'node:http';
 import { openPasscodes } from '../src/auth.mjs';
+import * as configMod from '../src/config.mjs'; // T-0193: checkEmails, read as a namespace so a missing export fails one test, not the file
+import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
-async function publicDesk(t) {
+// T-0193: config, more passcodes (name -> passcode) and more server options are parameters; the defaults are the old desk.
+async function publicDesk(t, config = CONFIG, more = {}, opts = {}) {
   const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'desk-pass-')), 'passcodes.json'));
   passcodes.set('owner', 'correct horse battery');
-  const server = createDeskServer(openStore(':memory:', CONFIG), { publicMode: true, passcodes });
+  for (const [name, code] of Object.entries(more)) passcodes.set(name, code);
+  const server = createDeskServer(openStore(':memory:', config), { publicMode: true, passcodes, ...opts });
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}`;
   const go = (path, opts = {}) => fetch(base + path, { redirect: 'manual', ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) } });
@@ -156,4 +162,170 @@ test('the session length comes from sessionHours (owner 12-12: 7 days); 12 hours
   assert.equal(await age({ sessionHours: 168 }), 168 * 3600);
   assert.equal(await age({}), 12 * 3600);
   assert.equal(await age({ sessionHours: 'x' }), 12 * 3600, 'a bad value falls back to 12 hours');
+});
+
+// EML-T1..T12 [sev:critical] Dev Desk T-0193: the public sign-in takes a person's email in the Name box.
+// Owner words (2026-12-21, verbatim): "desk email login"; before: "<owner email> ... make it such that what I type becomes my password"
+// Seam: POST /login on the public listener, the board payload, the config check and the server start.
+// §1 T1-T3 the email signs in as the mapped name; §2 T4-T6 passcode work, non-persons, inherited keys;
+// §3 T7-T8 lockout and Access follow the mapped name; §4 T9-T10 the config check, also at start;
+// §5 T11-T12 the map stays off the board payload, the page says "Name or email".
+const PASS = 'correct horse battery';
+const EMAILS = { 'owner@example.com': 'owner' };
+const ECONFIG = { ...CONFIG, emails: EMAILS };
+const cookieOf = (res) => (res.headers.get('set-cookie') ?? '').split(';')[0];
+async function fakeDesk(t, config, right = () => false) {
+  const checked = [];
+  const passcodes = { check: (user) => { checked.push(user); return right(user); }, has: () => false, stamp: () => 's' };
+  const server = createDeskServer(openStore(':memory:', config), { publicMode: true, passcodes });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const login = (user) => fetch(`http://127.0.0.1:${server.address().port}/login`, { method: 'POST', body: JSON.stringify({ user, passcode: 'x' }) });
+  return { checked, login };
+}
+
+test('EML-T1 an email with the right passcode signs in as the mapped person, with that person\'s rights', async (t) => {
+  const config = { ...ECONFIG, users: [...CONFIG.users, 'asha'] };
+  const d = await publicDesk(t, config, { asha: 'another long passcode' });
+  const ok = await d.login('owner@example.com', PASS);
+  assert.equal(ok.status, 200);
+  assert.match(ok.headers.get('set-cookie'), /HttpOnly/);
+  assert.deepEqual(await ok.json(), { user: 'owner' });
+  const cookie = cookieOf(ok);
+  const board = await d.go('/api/board', { headers: { cookie } });
+  assert.equal(board.status, 200); assert.equal((await board.json()).me, 'owner');
+  const made = await (await d.go('/api/tickets', { method: 'POST', headers: { cookie }, body: JSON.stringify({ version: 'V', category: 'C', feature: 'F', name: 'By email' }) })).json();
+  assert.equal(made.createdBy, 'owner');
+  // The owner-only call (the final branch is the owner's record): refused for a non-owner, passed for the email sign-in.
+  const patch = (c) => d.go(`/api/tickets/${made.key}`, { method: 'PATCH', headers: { cookie: c }, body: JSON.stringify({ finalBranch: 'feature/by-email' }) });
+  const no = await patch(cookieOf(await d.login('asha', 'another long passcode')));
+  assert.equal(no.status, 403); assert.equal((await no.json()).error, 'owner_only');
+  const yes = await patch(cookie);
+  assert.equal(yes.status, 200); assert.equal((await yes.json()).finalBranch, 'feature/by-email');
+});
+
+test('EML-T2 an email is matched trimmed and in lower case; a plain name stays exact', async (t) => {
+  const d = await publicDesk(t, ECONFIG);
+  const ok = await d.login(' Owner@Example.COM ', PASS);
+  assert.equal(ok.status, 200); assert.deepEqual(await ok.json(), { user: 'owner' });
+  const spaced = await d.login('  owner@example.com', PASS);
+  assert.equal(spaced.status, 200); assert.deepEqual(await spaced.json(), { user: 'owner' });
+  const upper = await d.login('OWNER@EXAMPLE.COM', PASS);
+  assert.equal(upper.status, 200); assert.deepEqual(await upper.json(), { user: 'owner' });
+  assert.equal((await d.login('Owner', PASS)).status, 401);
+  assert.equal((await d.login(' owner ', PASS)).status, 401);
+});
+
+test('EML-T3 an email with a wrong passcode gets the same refusal as a wrong name', async (t) => {
+  const d = await publicDesk(t, ECONFIG);
+  const res = await d.login('owner@example.com', 'nope');
+  assert.equal(res.status, 401); assert.equal(res.headers.get('set-cookie'), null);
+  assert.deepEqual(await res.json(), { error: 'bad_login', message: 'wrong name or passcode' });
+});
+
+test('EML-T4 one passcode check for each try: an unknown email as typed, a known email as its person', async (t) => {
+  const unknown = await fakeDesk(t, ECONFIG);
+  assert.equal((await unknown.login('Nobody@Example.com')).status, 401);
+  assert.deepEqual(unknown.checked, ['Nobody@Example.com']);
+  const known = await fakeDesk(t, ECONFIG);
+  assert.equal((await known.login('owner@example.com')).status, 401);
+  assert.deepEqual(known.checked, ['owner']);
+});
+
+test('EML-T5 an email that points at an agent or at a name off the user list signs nobody in', async (t) => {
+  const config = { ...CONFIG, emails: { 'bot@example.com': 'manager', 'gone@example.com': 'asha' } };
+  const d = await publicDesk(t, config, { manager: 'the manager passcode 1', asha: 'another long passcode' });
+  for (const [email, code] of [['bot@example.com', 'the manager passcode 1'], ['gone@example.com', 'another long passcode']]) {
+    const res = await d.login(email, code);
+    assert.equal(res.status, 401, email); assert.equal(res.headers.get('set-cookie'), null, email);
+  }
+});
+
+test('EML-T6 only the map\'s own keys count: __proto__, constructor and an inherited email map to nobody', async (t) => {
+  const plain = await fakeDesk(t, ECONFIG);
+  assert.equal((await plain.login('__proto__')).status, 401);
+  assert.equal((await plain.login('constructor')).status, 401);
+  assert.deepEqual(plain.checked, ['__proto__', 'constructor']);
+  // An email that sits only on the map's prototype is not in the map (the case that needs hasOwn).
+  const ghost = await fakeDesk(t, { ...CONFIG, emails: Object.create({ 'ghost@example.com': 'owner' }) }, (user) => user === 'owner');
+  const res = await ghost.login('ghost@example.com');
+  assert.equal(res.status, 401); assert.equal(res.headers.get('set-cookie'), null);
+  assert.deepEqual(ghost.checked, ['ghost@example.com']);
+});
+
+test('EML-T7 five wrong tries by email lock the address out, alone or mixed with the name', async (t) => {
+  const a = await publicDesk(t, ECONFIG);
+  for (let i = 0; i < 5; i++) assert.equal((await a.login('owner@example.com', 'nope')).status, 401);
+  assert.equal((await a.login('owner@example.com', PASS)).status, 429);
+  const b = await publicDesk(t, ECONFIG);
+  for (const user of ['owner', 'owner@example.com', 'owner', 'owner@example.com', 'owner']) assert.equal((await b.login(user, 'nope')).status, 401);
+  assert.equal((await b.login('owner@example.com', PASS)).status, 429);
+  assert.equal((await b.login('owner', PASS)).status, 429);
+});
+
+test('EML-T8 with Access on, the email sign-in must be the person the Access token names', async (t) => {
+  const config = { ...ECONFIG, users: [...CONFIG.users, 'asha'] };
+  const as = (user) => publicDesk(t, config, {}, { access: { verify: async () => ({ ok: true, user }) } });
+  const same = await (await as('owner')).login('owner@example.com', PASS);
+  assert.equal(same.status, 200); assert.deepEqual(await same.json(), { user: 'owner' });
+  const other = await (await as('asha')).login('owner@example.com', PASS);
+  assert.equal(other.status, 401); assert.equal(other.headers.get('set-cookie'), null);
+});
+
+test('EML-T9 checkEmails passes a good map and names the emails key for each bad one', () => {
+  const base = { users: ['owner', 'asha', 'manager'], owners: ['owner'], agents: ['manager'] };
+  const run = (emails, over = {}) => configMod.checkEmails({ ...base, ...over, ...(emails === undefined ? {} : { emails }) });
+  run(undefined); run({}); run({ 'owner@example.com': 'owner', 'asha@example.org': 'asha' });
+  configMod.checkEmails({ users: ['owner'], emails: { 'owner@example.com': 'owner' } }); // no agents key is fine
+  const bad = { code: 'bad_config', message: /^config key emails must / };
+  assert.throws(() => run(['owner@example.com']), bad, 'a list');
+  assert.throws(() => run(null), bad, 'null');
+  assert.throws(() => run('owner@example.com'), bad, 'text');
+  assert.throws(() => run({ 'Owner@example.com': 'owner' }), bad, 'mixed-case key');
+  assert.throws(() => run({ ' owner@example.com': 'owner' }), bad, 'outer-space key');
+  assert.throws(() => run({ 'owner.example.com': 'owner' }), bad, 'key without @');
+  assert.throws(() => run({ 'a@b': 'owner' }, { users: ['owner', 'a@b'] }), bad, 'key that is also a user name');
+  assert.throws(() => run({ 'owner@example.com': 7 }, { users: ['owner', 7] }), bad, 'non-string value');
+  assert.throws(() => run({ 'owner@example.com': 'nobody' }), bad, 'value not in users');
+  assert.throws(() => run({ 'bot@example.com': 'manager' }), bad, 'value that is an agent');
+  assert.throws(() => configMod.checkEmails({ emails: { 'owner@example.com': 'owner' } }), bad, 'no users list');
+  assert.throws(() => run({ 'owner@example.com': 'owner' }, { users: 'owner' }), bad, 'users not a list');
+  assert.throws(() => run({ 'owner@example.com': 'owner' }, { agents: 'manager' }), bad, 'agents not a list');
+  // validateConfig runs the same check
+  const full = configMod.applyDefaults({ ...base, emails: { 'Owner@example.com': 'owner' } });
+  assert.throws(() => configMod.validateConfig(full), bad);
+});
+
+test('EML-T10 the server refuses to start on a bad emails map', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'desk-eml-')); const file = join(dir, 'config.json');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(file, JSON.stringify({ ...CONFIG, emails: { 'Owner@Example.com': 'owner' } }));
+  const serverFile = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'src', 'server.mjs');
+  // Only these five names: a spread process.env could carry DESK_DB or DESK_USAGE_ENV into the child.
+  const env = { PATH: process.env.PATH, HOME: dir, DESK_HOME: join(dir, 'board'), DESK_CONFIG: file, DESK_PORT: '0' };
+  const run = spawnSync(process.execPath, ['--no-warnings', serverFile], { env, timeout: 30000, encoding: 'utf8' });
+  assert.equal(run.status, 1, `status ${run.status}, signal ${run.signal}: ${run.stderr}`);
+  assert.equal(run.signal, null);
+  assert.match(run.stderr, /config key emails/);
+  // the check runs before any folder: the board folder (DESK_HOME, made by the pause-folder mkdir) is not there
+  assert.equal(existsSync(join(dir, 'board')), false);
+});
+
+test('EML-T11 the board payload carries no emails map; the sign-in still reads it', async (t) => {
+  const d = await publicDesk(t, { ...ECONFIG, title: 'Email Desk' });
+  const cookie = cookieOf(await d.login('owner@example.com', PASS));
+  const body = await (await d.go('/api/board', { headers: { cookie } })).json();
+  assert.equal('emails' in body.config, false);
+  assert.equal(JSON.stringify(body).includes('owner@example.com'), false);
+  assert.equal(body.config.title, 'Email Desk'); assert.deepEqual(body.config.owners, ['owner']);
+  assert.deepEqual(body.config.users, ['owner', 'manager']);
+  assert.equal((await d.login('owner@example.com', PASS)).status, 200);
+});
+
+test('EML-T12 the sign-in page asks for a name or an email', async (t) => {
+  const d = await publicDesk(t);
+  const html = await (await d.go('/login')).text();
+  assert.match(html, /<label for="u">Name or email<\/label>/);
+  assert.match(html, /Enter your name or email and passcode\./);
+  assert.match(html, /<input id="u" autocomplete="username"/);
+  assert.doesNotMatch(html, /type="email"/);
 });

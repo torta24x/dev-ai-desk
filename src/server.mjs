@@ -24,6 +24,7 @@ import { systemRoute, openSystem } from './system-api.mjs'; // Δ 2026-12-13 (T-
 import { etagFor, unchanged, writeAnswer } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 import { INBOX_PATH, openInbox } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
+import { checkEmails } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
@@ -131,12 +132,18 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
           // Checked after the body is in and counted before the passcode work, so tries sent together are each counted.
           if (sessions.locked(ip)) return send(res, 429, { error: 'locked', message: 'too many wrong tries; wait 15 minutes' });
           sessions.failed(ip); // a right passcode clears it below
-          const right = Boolean(passcodes) && passcodes.check(String(b.user ?? ''), b.passcode); // same work for any name
-          if (!right || !isPerson(store.config, b.user) || (access && b.user !== jwtUser))
+          // Δ 2026-12-21 (T-0193): the Name box also takes a person's email. The map's own key (trimmed, lower case)
+          // gives the person NAME; passcode, person check, Access compare, session and reply all use that name.
+          // No hit (a plain name, an unknown email) = what was typed, untouched, as before. One check either way.
+          const emails = store.config.emails; const key = (typeof b.user === 'string' ? b.user : '').trim().toLowerCase();
+          const mapped = emails !== null && typeof emails === 'object' && !Array.isArray(emails) && Object.hasOwn(emails, key) && typeof emails[key] === 'string' ? emails[key] : null;
+          const name = mapped ?? b.user;
+          const right = Boolean(passcodes) && passcodes.check(String(name ?? ''), b.passcode); // same work for any name
+          if (!right || !isPerson(store.config, name) || (access && name !== jwtUser))
             return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' });
-          const token = sessions.start(b.user, ip);
+          const token = sessions.start(name, ip);
           res.setHeader('set-cookie', `desk_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.round(hours * 3600)}${secureCookie ? '; Secure' : ''}`);
-          return send(res, 200, { user: b.user });
+          return send(res, 200, { user: name });
         }
         who = sessions.user(req.headers.cookie) ?? '';
         if (access && who && who !== jwtUser) who = ''; // a session of another person than the Access identity is signed out
@@ -170,7 +177,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
         // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
         const live = flow ? flowRoute(withTickets(flow), '/api/flow', new URLSearchParams()).summary.active : summary.agentsRunning;
-        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: store.config, activity: { ...summary, agentsRunning: live }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) } });
+        // Δ 2026-12-21 (T-0193): the email map is personal data and no page reads it: a copy without it goes out
+        // (store.config itself keeps it for the next sign-in).
+        const { emails: _emails, ...shownConfig } = store.config;
+        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, agentsRunning: live }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) } });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
       // Deployment architecture (T-0072): the two graphs and where each item is now, read fresh from the loop's state file
@@ -232,6 +242,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // The one place config is loaded: config.json, with the transition table's defaults from config.example.json under it.
   const example = JSON.parse(await readFile(join(ROOT, 'config.example.json'), 'utf8'));
   const config = withTransitions(JSON.parse(await readFile(process.env.DESK_CONFIG ?? (H ? join(H, 'config.json') : join(ROOT, 'config.json')), 'utf8')), example.transitions ?? []);
+  // Δ 2026-12-21 (T-0193): this start never runs validateConfig, so the email map is checked here, before any folder,
+  // database or listener: a bad map stops the start with "config key emails must ...".
+  checkEmails(config);
   console.log(`Dev Desk transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
   // Pause files (data/pause/<key>-<time>.md) sit in the board's own data folder; the store checks a linked file is there.
   config.pauseDir = join(H ?? join(ROOT, 'data'), 'pause'); mkdirSync(config.pauseDir, { recursive: true, mode: 0o700 });

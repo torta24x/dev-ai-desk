@@ -31,7 +31,7 @@ footer{color:var(--m);font-size:12px;text-align:center;margin-top:14px}
   <div class="brand"><div class="mark"><svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 10h18M7 16h18M7 22h11" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg></div>
   <h1>Maple Dev Desk</h1></div>
   <p class="sub">Development board: tickets, agents and activity on QServer.</p>
-  <label for="u">Name</label>
+  <label for="u">Name or email</label>
   <input id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required>
   <label for="p">Passcode</label>
   <div class="field"><input id="p" type="password" autocomplete="current-password" required><button type="button" class="show" id="s">Show</button></div>
@@ -48,7 +48,7 @@ $('s').onclick = () => { const p = $('p'); const hide = p.type === 'text'; p.typ
 $('u').focus();
 $('f').onsubmit = async (ev) => {
   ev.preventDefault(); const e = $('e'); e.classList.remove('on');
-  if (!$('u').value.trim() || !$('p').value) { e.textContent = 'Enter your name and passcode.'; e.classList.add('on'); return; }
+  if (!$('u').value.trim() || !$('p').value) { e.textContent = 'Enter your name or email and passcode.'; e.classList.add('on'); return; }
   $('b').disabled = true; $('b').textContent = 'Signing in';
   try {
     const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: $('u').value.trim().toLowerCase(), passcode: $('p').value }) });
