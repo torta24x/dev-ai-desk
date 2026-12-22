@@ -1,10 +1,9 @@
 /* Delta 2026-12-22 (T-0208): the Branches page. Desk tokens only; px only for marks, hairlines and the width bounds. */
 .branches{display:flex;flex-direction:column;height:calc(100vh - var(--br-top, 44px));padding:0 var(--sp-4);overflow:clip;font-size:var(--fs-sm);color:var(--text)}
-.brbar{flex:none;display:flex;align-items:center;gap:var(--sp-3);height:30px;white-space:nowrap;font-size:var(--fs-xs);color:var(--text-muted)}
-.brchips{display:flex;gap:var(--sp-3)}
+.brbar{flex:none;display:flex;align-items:center;gap:var(--sp-3);min-height:32px;white-space:nowrap;font-size:var(--fs-xs);color:var(--text-muted)}
+.brcatrow{flex:0 1 auto;min-width:0}
+.brchips{flex:none;display:flex;gap:var(--sp-3)}
 .brupdated[data-bad]{color:var(--status-critical);font-weight:600}
-.brlegend{display:flex;gap:var(--sp-3);margin-left:auto;min-width:0;overflow:hidden}
-.brkey{display:inline-flex;align-items:center;gap:var(--sp-1)}
 .brbar button{font-size:var(--fs-xs)}
 .brbody{position:relative;flex:1 1 auto;min-height:0;display:flex;gap:var(--sp-3)}
 .brscroll{flex:1 1 auto;min-width:0;background:var(--surface);border:1px solid var(--border);border-bottom:0}
@@ -13,7 +12,7 @@
 .brtrouble{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--status-warn)}
 
 /* First row: the project tags and the filters */
-.brtop{flex:none;display:flex;align-items:center;gap:var(--sp-3);padding-top:6px;font-size:var(--fs-sm)}
+.brtop{flex:none;display:flex;align-items:center;gap:var(--sp-3);padding-top:4px;font-size:var(--fs-sm)}
 .brtagrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2);min-width:0}
 .brtagrow > .link{height:28px;font-size:var(--fs-xs)}
 .brpicks{display:flex;flex:none;gap:2px;margin-left:auto}

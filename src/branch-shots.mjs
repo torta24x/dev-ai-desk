@@ -9,8 +9,8 @@ import { join, isAbsolute, basename } from 'node:path';
 import { inside } from './ci-files.mjs';
 
 const DEFAULT_DIRS = ['.playwright-mcp', '.cache'], DEFAULT_MAX = 4 * 1024 * 1024, CEILING = 16 * 1024 * 1024;
-const MIN_BYTES = 20 * 1024; // under it: a crop of one control
-const MAX_DEPTH = 3, MAX_ENTRIES = 3000, MAX_TRIES = 400, MAX_LIST = 20, PICK_MS = 60000, MAX_KEPT = 1000;
+const MIN_BYTES = 4 * 1024; // under it: an empty page
+const MAX_DEPTH = 3, MAX_ENTRIES = 3000, MAX_TRIES = 400, MAX_LIST = 20, PICK_MS = 60000, AGAIN_MS = 5000, MAX_KEPT = 1000;
 const HEAD_BYTES = 24; // the signature, the width and the height
 const MIN_WIDTH = 1920, MIN_HEIGHT = 500; // the size the desk is designed at; a lower one is a strip of a page
 const SKIP_DIRS = new Set(['node_modules', '.git', 'test-results']);
@@ -108,7 +108,7 @@ const inLine = (fn) => { const mine = line.then(fn); line = mine.catch(() => {})
 export const countShots = (ask) => inLine(async () => { const got = await listShots(ask); return got && { have: got.files.length, cut: got.cut }; });
 
 // The n-th screenshot of a worktree: { buf, type, at, name, total }, or null. `cache` (a Map) and `key` keep the list for a
-// minute, also an empty one, so a second ask does no walk. The checks on the root and on the file run on every ask.
+// minute, also an empty one, so a second ask does no walk; a number past the list looks again after AGAIN_MS. The checks on the root and on the file run on every ask.
 export const pickShot = (ask) => inLine(() => pick(ask));
 
 async function pick({ cache = null, key = null, n = 0, now = Date.now, ...ask } = {}) {
@@ -122,7 +122,7 @@ async function pick({ cache = null, key = null, n = 0, now = Date.now, ...ask } 
     const tree = typeof dir === 'string' && isAbsolute(dir) ? await realOrNull(dir) : null;
     if (tree === kept.tree && (await insideOne(tree, roots))) {
       const shot = await read(kept);
-      if (shot || !kept.files[n]) return shot;
+      if (shot || (!kept.files[n] && now() - kept.picked < AGAIN_MS)) return shot;
     }
   }
   const got = await listShots(ask);

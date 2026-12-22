@@ -1,7 +1,7 @@
 /* Delta 2026-12-22 (T-0208 round 3): zoom and pan of the dial. The view never scrolls; the drawing moves inside it. */
 .brzview{position:relative;overflow:clip;outline:0;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .brzview[data-drag],.brzview[data-drag] *{cursor:grabbing!important}
-.brzview > .brzbox{position:absolute;left:0;top:0;margin:0;transform-origin:0 0}
+.brzview > .brzbox{position:absolute;left:0;top:0;margin:0;transform-origin:0 0;transition:none} /* none: under reduced motion ui.css gives each change .01 ms, and a place read in between is the old one */
 .brzview[data-moving] > .brzbox{will-change:transform}
 .brzview[data-moving] *{animation-play-state:paused!important}
 .brzview[data-ease] > .brzbox{transition:transform var(--t-slow) var(--ease)}

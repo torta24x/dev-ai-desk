@@ -90,7 +90,6 @@ button.brbranch:focus-visible{outline-offset:0}
 .hv .brbranch:not(.hot):not([data-open]){opacity:.25}
 .brkindmark{flex:none;width:10px;height:10px;fill:none;stroke:color-mix(in oklab,var(--t) 72%,var(--text));stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .brkindmark[data-kind="other"]{stroke-width:3.5}
-@media (max-width:1499px){.branches .brlegend{gap:var(--sp-2)}}
 
 /* The right slot: whoever asks for it fills it. In a smaller window it lies over the dial. */
 .brside{flex:none;width:clamp(420px,27.1vw,520px);min-height:0;overflow:auto;background:var(--surface);border:1px solid var(--border);border-bottom:0}

@@ -57,6 +57,8 @@ Object.assign(ASSETS, { '/branches.js': 'text/javascript', '/branches.css': 'tex
 Object.assign(ASSETS, { '/branch-dial.js': 'text/javascript', '/branch-dial.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the Branches dial
 Object.assign(ASSETS, { '/branch-tags.js': 'text/javascript', '/branch-tags.css': 'text/css', '/branch-detail.js': 'text/javascript', '/branch-detail.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the project tags and the branch details
 Object.assign(ASSETS, { '/branch-zoom.js': 'text/javascript', '/branch-zoom.css': 'text/css', '/branch-cats.js': 'text/javascript', '/branch-cats.css': 'text/css' }); // Δ 2026-12-22 (T-0208): zoom and pan, and the category chips
+Object.assign(ASSETS, { '/branch-legend.js': 'text/javascript' }); // Δ 2026-12-22 (T-0208): the legend inside the dial
+Object.assign(ASSETS, { '/branch-legend.css': 'text/css' });
 // Δ 2026-12-22 (T-0208): the Branches tab is opt in per board: only `"branches": { "enabled": true }` turns the reader on.
 export const branchesEnabled = (config) => config?.branches?.enabled === true;
 // Δ 2026-12-22 (T-0210): the chat panel of the Branches page: its page files and its refusals. Opt in: `"chat": { "enabled": true }`.
