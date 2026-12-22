@@ -92,7 +92,7 @@ async function mk(opts = {}, { init = [] } = {}) {
   await ctx.route('**/api/usage', (r) => r.fulfill(json(USAGE)));
   await ctx.route('**/api/activity', (r) => r.fulfill(json(ACT)));
   ctx.on('page', (p) => {
-    p.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.text() + (m.location()?.url ?? '')) && !(/403/.test(m.text()) && /\/api\/board$/.test(m.location()?.url ?? ''))) consoleErrors.push(`${m.text()} @${m.location()?.url ?? ''}`); });
+    p.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.text() + (m.location()?.url ?? '')) && !(/403/.test(m.text()) && /\/api\/board$/.test(m.location()?.url ?? '')) && !(/404/.test(m.text()) && /\/api\/prompts$/.test(m.location()?.url ?? '')) /* Δ 2026-12-22 (T-0218): prompts are off on this desk (T-0128) */) consoleErrors.push(`${m.text()} @${m.location()?.url ?? ''}`); });
     p.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message));
   });
   return ctx;
@@ -230,7 +230,7 @@ async function dragEdge(p, sel, axis, dir) { // up to 3 drags to the viewport ed
   }
 }
 const pctClose = (spec, v, want) => close(v, want, spec.tolV + (spec.v === '--pane-dual' || spec.v === '--pane-agents' ? 0 : 3)); // edge clamps: a few px slack, the pointer cannot leave the viewport
-const pctx = await mk(); // one context: saved sizes live in its localStorage
+const pctx = await mk(); // one context: saved sizes live on the desk, with a copy in its localStorage
 for (const spec of PANES) {
   const out = PR[spec.id] = { e17: [], e18: [] };
   const sel = spec.sel ?? `[data-pane="${spec.id}"]`; const dir = spec.axis === 'x' ? 'ArrowRight' : 'ArrowDown';
@@ -268,8 +268,9 @@ for (const spec of PANES) {
     await p.keyboard.press('End'); await p.waitForTimeout(250); const vE = px(await getVar(p, spec.v)); if (!pctClose(spec, vE, spec.max)) out.e18.push(`End: ${spec.v} ${vE}, want ${spec.max}`);
     // 5. saved: JSON with the id; kept after a reload
     const mE = await spec.measure(p);
-    const saved = await p.evaluate((t) => { try { return JSON.parse(localStorage.getItem('desk-panes:' + t)); } catch { return 'junk'; } }, spec.tab);
-    if (!saved || typeof saved !== 'object' || !(spec.id in saved)) out.e18.push(`localStorage desk-panes:${spec.tab} = ${JSON.stringify(saved)}, no id "${spec.id}"`);
+    // Δ 2026-12-22 (T-0218): sizes are kept per person: { pages, pending } in desk-layout:<who>, and on the desk
+    const saved = await p.evaluate((t) => { try { const o = JSON.parse(localStorage.getItem('desk-layout:' + document.getElementById('me').value)); return { ...o.pages?.[t], ...o.pending?.[t] }; } catch { return 'junk'; } }, spec.tab);
+    if (!saved || typeof saved !== 'object' || typeof saved[spec.id] !== 'number') out.e18.push(`desk-layout, page ${spec.tab} = ${JSON.stringify(saved)}, no size of "${spec.id}"`);
     await p.reload({ waitUntil: 'load' }); await p.waitForSelector('#board .card', { state: 'attached' }); await p.waitForTimeout(900);
     const vR = px(await getVar(p, spec.v)); if (!pctClose(spec, vR, spec.max)) out.e18.push(`after reload ${spec.v} ${vR}, want ${spec.max}`);
     await spec.open(p); const mR = await spec.measure(p); if (!close(mR, mE, spec.tolS)) out.e18.push(`after reload size ${mR.toFixed(1)}, want ${mE.toFixed(1)}`);
@@ -386,16 +387,17 @@ try {
     if (m.missing) { e21.push(`w${W}: #themeSw missing`); await c.close(); continue; }
     if (m.vw - m.right > 16 || m.vw - m.right < -0.5) e21.push(`w${W}: #themeSw right edge ${Math.round(m.right)} of ${m.vw} (want within 16 px)`);
     if (m.far.length) e21.push(`w${W}: controls right of #themeSw: ${m.far.join(', ')}`);
-    if (m.btns.length !== 2 || m.btns.some((b) => Math.abs(b.w - 28) > 0.5 || Math.abs(b.h - 28) > 0.5)) e21.push(`w${W}: buttons ${JSON.stringify(m.btns)}, want 2 x 28x28`);
+    if (m.btns.length !== 3 || m.btns.some((b) => Math.abs(b.w - 24) > 0.5 || Math.abs(b.h - 28) > 0.5)) e21.push(`w${W}: buttons ${JSON.stringify(m.btns)}, want 3 x 24x28`); // Δ 2026-12-22 (T-0218): Warm is the third (T-0140), 24 px wide since the reset button stands beside them
     if (W === 1920) {
+      // Δ 2026-12-22 (T-0218): the ground is the one of the shared grid (grid.css, T-0140)
       const cs = () => p.evaluate(() => ({ attr: document.documentElement.getAttribute('data-theme'), bg: getComputedStyle(document.body).backgroundColor, day: document.getElementById('themeDay')?.getAttribute('aria-pressed'), night: document.getElementById('themeNight')?.getAttribute('aria-pressed') }));
       const look = (id) => p.evaluate((i) => { const s = getComputedStyle(document.getElementById(i)); return { bg: s.backgroundColor, sh: s.boxShadow }; }, id);
       let s = await cs(); if (s.night !== 'true' || s.day === 'true') e21.push(`default: night=${s.night} day=${s.day}`);
       const pn = await look('themeNight'), pd = await look('themeDay'); if (pn.bg === pd.bg || pn.sh === pd.sh) e21.push(`pressed vs unpressed look: night ${pn.bg} / ${pn.sh}, day ${pd.bg} / ${pd.sh} (want bg and box-shadow to differ)`);
       await p.click('#themeDay'); await p.waitForTimeout(450); s = await cs();
-      if (s.attr !== 'light' || rgbs(s.bg) !== 'rgb(246,247,249)' || s.day !== 'true' || s.night === 'true') e21.push(`day: ${JSON.stringify(s)}`);
-      await p.reload({ waitUntil: 'load' }); await p.waitForSelector('#board .card', { state: 'attached' }); await p.waitForTimeout(700); s = await cs(); if (s.attr !== 'light' || rgbs(s.bg) !== 'rgb(246,247,249)') e21.push(`reload keeps light: ${JSON.stringify(s)}`);
-      await p.click('#themeNight'); await p.waitForTimeout(450); s = await cs(); if (s.attr === 'light' || rgbs(s.bg) !== 'rgb(15,17,20)' || s.night !== 'true' || s.day === 'true') e21.push(`night: ${JSON.stringify(s)}`);
+      if (s.attr !== 'light' || rgbs(s.bg) !== 'rgb(251,252,253)' || s.day !== 'true' || s.night === 'true') e21.push(`day: ${JSON.stringify(s)}`);
+      await p.reload({ waitUntil: 'load' }); await p.waitForSelector('#board .card', { state: 'attached' }); await p.waitForTimeout(700); s = await cs(); if (s.attr !== 'light' || rgbs(s.bg) !== 'rgb(251,252,253)') e21.push(`reload keeps light: ${JSON.stringify(s)}`);
+      await p.click('#themeNight'); await p.waitForTimeout(450); s = await cs(); if (s.attr === 'light' || rgbs(s.bg) !== 'rgb(16,20,24)' || s.night !== 'true' || s.day === 'true') e21.push(`night: ${JSON.stringify(s)}`);
     }
     await c.close();
   }

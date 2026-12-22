@@ -208,9 +208,10 @@ or a source was not read. The time of a deploy is when the desk first saw the co
 
 Where a branch is, on the dial and in the Stages view, comes from its nine stages by one set of rules (`public/branch-progress.js`):
 
-- Five milestones: Build (Local, Local CI), PR (Pushed, PR), CI (GitHub CI, Review), Merged (dev, or main in a project without dev), Live (Deployed).
-- A branch stands at the last milestone it reached without a gap. "CI 3/5" is the third of five. A stage the project does not have is not counted.
-- Only a merged branch is done. A branch that is live before its merge says "live, not merged" and keeps its place; Live shows a point on the dashed part.
+- Five steps: Build (Local, Local CI), Pull request (Pushed, PR), CI tests (GitHub CI, Review), Merged (dev, or main in a project without dev), In use (Deployed).
+- A branch stands at the last milestone it reached without a gap. A stage the project does not have is not counted.
+- Finished shows the last ten merged or closed branches of all projects together; a project or category shows its share of them.
+- Only a merged branch is done. A branch that is live before its merge says "in use, not merged" and keeps its place; In use shows a point on the dashed part.
 - A stage that could not be read counts as not reached and shows "?". A closed pull request ends the line there.
 - One point stands for a run of commits (with the pulls before them), for an agent round (until work follows a run, review or final step) and for all CI runs. At most 5 points of each kind stand in Build; the oldest fold into the first.
 
@@ -318,6 +319,7 @@ Every owner send carries the sender's passcode (set on the Accounts page).
 ## chat
 
 The chat panel on the Branches page (off by default; it needs `branches.enabled`). Keys sit under `chat` in config.json.
+It starts closed, as a strip with the word "Chat"; a closed panel asks the server nothing. The browser keeps it open or closed.
 The panel shows the Claude session that works on a branch: what was typed, the answers and one line per tool. Tool output,
 thinking text and folders are never sent to the page, and keys, passwords, emails and tokens are masked by pattern for
 every viewer. After a word such as token or password only the value is hidden; when the value cannot be told apart, the

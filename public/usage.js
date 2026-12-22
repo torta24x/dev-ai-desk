@@ -40,14 +40,15 @@ export function usageView(document, view, { now = Date.now(), onRefresh = null }
   if (!orgs.length) grid.append(el('div', 'empty', view?.off ? 'The usage reader is off: set usage.envFile in config.json.' : 'No trial orgs found.'));
   for (const o of orgs) {
     const card = el('section', 'ucard'); card.dataset.org = o.orgId;
+    const inner = el('div', 'ucbody'); card.append(inner); // Δ 2026-12-22 (T-0218): the text scrolls in the card, the handles do not
     const head = el('div', 'uhead');
     head.append(el('b', 'uorg', who(o)));
     head.append(el('span', 'uid', [o.company, o.orgId].filter(Boolean).join('  ')));
     if (o.endsAt) head.append(el('span', 'uend', `ends ${fmtTime(o.endsAt)}`));
-    card.append(head);
+    inner.append(head);
     const used = (o.signIns + o.created + o.edited + o.viewed) > 0;
     const verdict = el('div', 'uverdict ' + (used ? 'on' : 'off'), used ? `In use, last activity ${ago(o.lastActivity, now)}` : 'Not used yet');
-    card.append(verdict);
+    inner.append(verdict);
     const stats = el('div', 'ustats');
     const stat = (label, value, sub, key) => {
       const s = el('div', 'ustat'); s.dataset.stat = key;
@@ -62,7 +63,7 @@ export function usageView(document, view, { now = Date.now(), onRefresh = null }
     stat('Records viewed', o.viewed, '', 'viewed');
     stat('Clicks', o.clicks ?? 'not tracked', '', 'clicks');
     stat('Last activity', o.lastActivity ? ago(o.lastActivity, now) : 'none', o.lastActivity ? fmtTime(o.lastActivity) : '', 'lastActivity');
-    card.append(stats);
+    inner.append(stats);
     const daily = Array.isArray(o.daily) ? o.daily : [];
     const max = Math.max(1, ...daily.map((d) => d.signIns + d.actions + d.views));
     const chart = el('div', 'uchart');
@@ -85,7 +86,7 @@ export function usageView(document, view, { now = Date.now(), onRefresh = null }
     const key = el('div', 'ukey');
     for (const [k, l] of [['signIns', 'Sign-ins'], ['actions', 'Created or edited'], ['views', 'Viewed']]) { const i = el('span', 'ukeyi'); i.append(el('i', `useg ${k}`), el('span', '', l)); key.append(i); }
     chart.append(key);
-    card.append(chart);
+    inner.append(chart);
     grid.append(card);
   }
   wrap.append(grid);
@@ -95,7 +96,14 @@ export function usageView(document, view, { now = Date.now(), onRefresh = null }
 /** The tab: loads the cached read, redraws every minute (the "ago" text) and re-reads when the server has. */
 export function mountUsage({ document, root, api, schedule = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); }, now = () => Date.now() }) {
   let view = null; let shown = false;
-  const draw = () => { if (shown) root.replaceChildren(usageView(document, view ?? {}, { now: now(), onRefresh: refresh })); };
+  // Δ 2026-12-22 (T-0218): the page redraws every minute; a card made low keeps its scroll place.
+  const bodies = () => [...root.querySelectorAll('.ucbody')];
+  const draw = () => {
+    if (!shown) return;
+    const tops = new Map(bodies().map((b) => [b.parentNode.dataset.org, b.scrollTop]));
+    root.replaceChildren(usageView(document, view ?? {}, { now: now(), onRefresh: refresh }));
+    for (const b of bodies()) { const y = tops.get(b.parentNode.dataset.org); if (y) b.scrollTop = y; }
+  };
   async function load() { try { view = await api('GET', '/api/usage'); } catch (e) { view = { ...(view ?? {}), error: e.message }; } draw(); }
   async function refresh() { view = { ...(view ?? {}), reading: true }; draw(); try { view = await api('POST', '/api/usage/refresh'); } catch (e) { view = { ...view, reading: false, error: e.message }; } draw(); }
   const cancel = schedule(() => { if (shown) load(); }, 60_000);

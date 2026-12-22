@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Branches page, easier to read (T-0208): it opens on Stages, with the branches in groups: Needs action, Being built, In use, Finished.
+  Each branch has one sentence: where it is and what to do next. "Needs action" shows only the branches where a person must do the next
+  step. Seldom used buttons are under More. In a window under 1500 px the categories are there too. The chat starts closed. The page keeps the view that you choose with Stages or Dial.
+  A "Dial" that an older version saved without a choice does not count, so the page opens on Stages one time for everybody.
+- Every window changes width and height by dragging (T-0218): the branch window and the chat, the drawers, the popups, the quick look,
+  Deploy, CI, Prompts and Trial usage. The graph keeps at least 40% of the width. A side window dragged to its full height follows the
+  screen again. Double-click on an edge, or Delete, puts one window back.
 - Window sizes and movable cards (T-0218), part 1: on the Machines tab each card can be made wider or higher and dragged to any place.
   A card stays where it is put; it only pushes the ones it covers down. Kept for each person on the desk (docs/layout.md) and the same
   at every address. The round arrow in the header resets this page or all pages. Token use lists up to 30 rows in a larger card.
@@ -30,11 +37,17 @@
   colour by its place in `branches.repos`, and each branch a tint by the sort of work: feature, fix, ci, docs, design or other.
 - Completed branches (T-0208): each project has its last 10 merged branches, and the last 10 of each kind, with the merge date, deleted ones too.
 - Points of each branch on the dial (T-0208): `trail` in the answer of `GET /api/branches`, for git and for agent steps; one more GitHub call for each project every 2 minutes.
-- Where a branch is (T-0208): the dial has five rings, Build, PR, CI, Merged and Live. The line is solid to the place where the branch
+- Where a branch is (T-0208): the dial has five rings, Build, Pull request, CI tests, Merged and In use. The line is solid to the place where the branch
   is and dashed after it; only a merged branch reaches the rim with a check sign. A run of commits, an agent round, the CI runs are one
   point each, with their list in the card. The wedge has the colour of the category. The page grid shows behind the dial.
-- Stages view (T-0208): a switch Dial | Stages. Stages has one row for each branch and nine columns, Local to main; a row opens
+- Stages view (T-0208): a switch Dial | Stages. Stages has one row for each branch with its sentence and five steps; a row opens on its nine stages,
   downward and lists the steps under each stage. The choice is kept in the browser.
+- No finished look for a new branch (T-0208): a branch cut from a commit that was merged or went live later, with no commit after
+  the cut in its reflog, says "no commits yet" and is not merged, completed or live. A merged branch that was moved forward to
+  its base stays merged, with the date of the merge. Without a reflog nothing changes.
+- Dial in a narrow area (T-0208): at each width that the windows beside it leave, the whole circle and every name are in view, until the
+  reader zooms or moves it. The circle gets smaller first, then names take more lines, then the drawing goes down to 75%. Under
+  600 px only the strong part of a name stands on the graph. The project band is no button any more.
 - Branch graph (T-0208): an open branch shows its life as a git graph: cut, commits, pulls, pushes, pull request, CI, merge and deploy.
 - Branches page without the internet (T-0208): the last good answers of GitHub, the remote and the dev server are kept for 24
   hours, also over a restart, so red and stuck branches stay marked. The page says from when they are.

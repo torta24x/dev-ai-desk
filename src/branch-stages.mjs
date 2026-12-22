@@ -6,6 +6,9 @@
 //   worktree: 'present' | 'gone' | 'none',
 //   ahead (own commits not in the base; null = base not read), firstOwnAt, onBaseLine (tip on the base first-parent line),
 //   inBase: { dev, main } (true, false, or null = ref not read),
+//   fresh (true = by its reflog it stands where it was cut, with no commit and no pull request of its own),
+//   cutIn (true = fresh, and the pull request of the branch it was cut from is merged),
+//   work (its last own commit, when the branch was only moved forward after it; else null),
 //   remoteSha (null = no such head on GitHub), remoteAhead (own commits GitHub does not have; null = cannot be told),
 //   pr: null | { number, url, state: 'open'|'merged'|'closed', draft, title, base, head, createdAt, updatedAt, closedAt,
 //                mergedAt, review (reviewDecision), suites (GraphQL checkSuites nodes), suiteTotal },
@@ -97,7 +100,10 @@ export function mergeOf(facts, repo) {
   const intoRef = (col) => Boolean(pr && repo[col] && pr.base === refName(repo[col], repo.remote));
   const byHead = (col) => intoRef(col) && (pr.head === facts.tip || facts.inPrHead === true); // squash, rebase and merge commits alike
   const cols = ['dev', 'main'];
-  const nocommits = !facts.trunk && !cols.some(byHead) && facts.ahead === 0 && facts.onBaseLine === true;
+  // A branch cut from a tip that was merged later did none of it: nothing of it is merged. One that was moved forward to the
+  // base after its own commits has them in the base.
+  const cutOnly = facts.fresh === true && (facts.cutIn || cols.some((col) => facts.inBase?.[col] === true));
+  const nocommits = !facts.trunk && (cutOnly || (!cols.some(byHead) && !facts.work && facts.ahead === 0 && facts.onBaseLine === true));
   const out = {};
   for (const col of cols) {
     const inIt = facts.inBase?.[col] ?? null;
@@ -202,6 +208,7 @@ function deployedCell(f, repo, ctx, merge) {
   if (!repo.deploy || (repo.deploy.kind ?? 'none') === 'none') return na('no deploy source is set for this project');
   // A source that failed may still have its last good commit, or its fallback: then the cell answers, and the note says from when.
   if (f.live == null) return okRead(ctx, 'deploy') ? cell('unread', 'unread', 'unknown', null, 'this commit is not in the local copy') : unread(ctx, 'deploy', 'deploy source');
+  if (f.live && f.fresh) return cell('none', 'not live', 'none', null, 'the commit it was cut from is live; it has none of its own');
   const d = ctx.read?.deploy ?? {}, what = `${d.source ?? 'the live copy'} is at ${d.sha ?? '?'}${d.at ? ` as of ${dayHm(d.at)}` : ''}`;
   return f.live && merge.kind !== 'nocommits' ? cell('live', 'live', 'good', d.at, what) : cell('none', 'not live', 'none', null, `${what}; this tip is not in it`);
 }

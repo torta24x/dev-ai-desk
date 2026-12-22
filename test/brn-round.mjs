@@ -25,7 +25,8 @@ export const edges = (box) => ({ cx: num(box.dataset.cx), cy: num(box.dataset.cy
 export function nameBoxes(box) {
   return box.querySelectorAll('[data-row]').map((n) => {
     const left = 'left' in n.dataset; const x = css(n, 'left'); const y = css(n, 'top'); const h = css(n, 'height'); const lines = n.querySelectorAll('.brline'); const wide = (l) => l.querySelectorAll('span').reduce((k, q) => k + q.textContent.length * (q.classList.contains('brpre') ? 6.62 : 7.23), 0); const px = lines.map(wide);
-    const more = n.querySelectorAll('.brsay').reduce((k, q) => k + q.textContent.length * 6.3 + 4, 0) + 18 * n.querySelectorAll('.brcam').length; const all = Number(n.dataset.lines ?? px.length); if (all > px.length) px.push(more); else px[left ? 0 : px.length - 1] += more; const w = Math.max(...px) + 20;
+    const rows = (q) => { const out = ['']; const walk = (x) => { if (/^br$/i.test(x.tagName ?? '')) out.push(''); else if (x.children?.length) [...x.children].forEach(walk); else out[out.length - 1] += x.textContent; }; walk(q); return Math.max(...out.map((t) => t.length)); }; // the words beside a name may stand on two lines: the longer one counts
+    const more = n.querySelectorAll('.brsay').reduce((k, q) => k + rows(q) * 6.3 + 4, 0) + 18 * n.querySelectorAll('.brcam').length; const all = Number(n.dataset.lines ?? px.length); if (all > px.length) px.push(more); else px[left ? 0 : px.length - 1] += more; const w = Math.max(...px) + 20;
     return { id: n.dataset.row, text: n.querySelector('.brname').textContent, lines: lines.map((l) => l.textContent), all, room: css(n, 'max-width'), x0: left ? x - w : x, x1: left ? x : x + w, y0: y - h / 2, y1: y + h / 2, w, h };
   });
 }

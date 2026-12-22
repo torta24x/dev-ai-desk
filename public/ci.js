@@ -227,11 +227,13 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
       run.logs === false ? h('p', { className: 'cinote cilocal', text: 'Logs are readable on QServer only' }) : h('div', { className: 'cidls' }, dlLink(run.id, null, 'Download all logs')));
     // The open log panes move into the new tree; moving a node drops its scroll, so each pane keeps and restores its own.
     for (const p of S.panes.values()) p.keepScroll();
+    const had = doc.activeElement; // Δ 2026-12-22 (T-0218): a move drops the focus too: a log box, or the handle under it
     S.drawn = new Set();
     runBody.replaceChildren(crumb, head, strip(run), h('div', { className: 'cicols' }, jobsList(), jobView()));
     // A pane no step drew any more (the job's whole-log pane once its steps appear) stops its tail and goes.
     for (const [idx, p] of S.panes) if (!S.drawn.has(idx)) { p.close(); S.panes.delete(idx); }
     for (const p of S.panes.values()) p.restoreScroll();
+    if (had && doc.activeElement !== had && runBody.contains(had)) had.focus?.({ preventScroll: true });
   }
   function stagesOf(run) {
     if (Array.isArray(run.stages)) return run.stages;
@@ -255,10 +257,10 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     }));
   }
   function jobsList() {
-    return h('ul', { className: 'cijobs', attrs: { 'aria-label': 'Jobs' } }, ...jobsOf().map((j) => h('li', {},
+    return h('div', { className: 'cijobs' }, h('ul', { attrs: { 'aria-label': 'Jobs' } }, ...jobsOf().map((j) => h('li', {},
       h('button', { className: `cijobbtn ${j.state}${j.expected ? ' expected' : ''}`, data: { job: j.key, state: j.state }, attrs: { type: 'button', 'aria-current': j.key === S.job ? 'true' : null },
         on: { click: () => selectJob(j.key) } },
-      h('span', { className: 'ciicon', text: ICON[j.state] ?? '?', attrs: { 'aria-hidden': 'true' } }), h('span', { className: 'cijobname', text: j.name ?? j.key }), dur(j)))));
+      h('span', { className: 'ciicon', text: ICON[j.state] ?? '?', attrs: { 'aria-hidden': 'true' } }), h('span', { className: 'cijobname', text: j.name ?? j.key }), dur(j))))));
   }
   function jobView() {
     const job = S.job ? jobBy(S.job) : null;
@@ -303,7 +305,8 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     const note = h('span', { className: 'cilognote' });
     const box = h('div', { className: 'cilogbox', data: { log: P.job }, attrs: { role: 'log', tabindex: '0', 'aria-label': `Log of ${st.name ?? 'the job'}` } });
     const err = h('div', { className: 'cierr', attrs: { role: 'status' } }); err.hidden = true;
-    const el = h('div', { className: 'cilog' }, h('div', { className: 'ciloghead' }, errCount, prev, next, earlier, follow, note), err, box);
+    const el = h('div', { className: 'cilog' }, h('div', { className: 'ciloghead' }, errCount, prev, next, earlier, follow, note), err,
+      h('div', { className: 'cilogwin', data: { win: 'cilog' } }, box));
     box.addEventListener('scroll', () => {
       const atEnd = (box.scrollTop ?? 0) + (box.clientHeight ?? 0) >= (box.scrollHeight ?? 0) - 8;
       P.following = atEnd; follow.hidden = atEnd || !tailing();

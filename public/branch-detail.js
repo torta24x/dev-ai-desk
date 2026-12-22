@@ -5,13 +5,14 @@
 // Owner 12-22: "sho left sub window for branch details awith latest progress and ss".
 // Drawing only: branches.js opens and closes it and puts it on the page. Every text goes in with textContent.
 
-import { catColour, kindMark, kindOf, shotWords, tint, doneInto } from './branch-dial.js';
-import { ago, breaks, drawGraph, point, safeUrl, since, stamp } from './branch-graph.js';
+import { catColour, kindMark, kindOf, shotWords, tint } from './branch-dial.js';
+import { breaks, drawGraph, point, safeUrl, stamp } from './branch-graph.js';
+import { sentenceOf } from './branch-progress.js';
 import { KIND_WORDS } from './branch-cats.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const MACHINE = { qserver: 'QServer', mac: 'Mac', github: 'Only on GitHub' };
-const STATE = { red: ['Red', 'bad'], stuck: ['Stuck', 'stuck'], open: ['Open', 'run'], quiet: ['Quiet', 'info'], merged: ['Merged', 'merge'], closed: ['Closed', 'na'], nocommits: ['No commits', 'none'] };
+const SIGN = { good: 'merge', bad: 'bad', stuck: 'stuck', run: 'run', unknown: 'unknown' }; // the sign of each tone of the sentence; else a hollow one
 const CAMERA = ['M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z', 'M12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z']; // Lucide camera
 const NEWER = 'M15 18l-6-6 6-6'; const OLDER = 'M9 18l6-6-6-6'; const UNREAD = 'The screenshot could not be read';
 const IN = 250; const OUT = 240; const FLY = 240; const ALL = 450; const WORDS = 150; const MOST = 60; // ms: the frame in, all of the way out, one dot, all dots, the words after them; how many dots fly
@@ -49,10 +50,10 @@ export function drawDetail(row, opts) {
   const root = el('aside', 'bdwin'); root.setAttribute('id', 'brPanel'); root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Branch detail');
   const title = el('h2', 'bdtitle'); title.setAttribute('tabindex', '-1');
   const shut = button('x', 'Close'); shut.addEventListener('click', () => o.onClose?.());
-  const meta = el('div', 'bdmeta'); const what = el('p', 'bdwhat'); const shot = el('div', 'bdshot'); const info = el('div', 'bdinfo');
+  const meta = el('div', 'bdmeta'); const what = el('p', 'bdwhat'); const sayLine = el('p', 'bdsay'); const shot = el('div', 'bdshot'); const info = el('div', 'bdinfo');
   const scroller = el('div', 'bdscroll', meta, what, shot, info); scroller.setAttribute('tabindex', '0'); scroller.setAttribute('role', 'region'); scroller.setAttribute('aria-label', 'Progress and links');
   const graph = drawGraph({ document, win, now: () => now() }); const links = el('div', 'bdfacts'); info.append(el('div', 'bdinfoh', el('h3', '', 'Latest progress'), graph.note), graph.el, graph.legend, el('h3', '', 'Links'), links);
-  root.append(el('div', 'bdhead', title, shut), scroller);
+  root.append(el('div', 'bdhead', title, shut), sayLine, scroller);
   root.addEventListener('keydown', (ev) => { if (ev.key !== 'Escape' || ev.defaultPrevented) return; ev.preventDefault(); o.onClose?.(); });
 
   // Head
@@ -62,13 +63,15 @@ export function drawDetail(row, opts) {
     const parts = (text) => breaks(document, text); title.replaceChildren(...(pale ? [el('span', 'bdpale', ...parts(pale)), el('wbr')] : []), el('span', '', ...parts(strong)));
     const { name, hue } = repo(); const project = el('span', 'bdproj', name); if (hue != null) project.setAttribute('style', `--t:var(${tint(hue)})`);
     const id = kindOf(row); const kind = el('span', 'bdkind', kindMark(document, id, catColour(id)), KIND_WORDS[id]);
-    const [word, tone] = STATE[row.state] ?? [row.state, 'none'];
-    const state = el('span', 'bdstate', mark(tone), row.doneAt != null ? doneInto(row, now()).replace(/^m/, 'M') : row.stuck?.word ?? [word, row.movedAt == null ? '' : since(row.movedAt, now())].join(' ').trim()); state.dataset.state = row.state;
-    meta.replaceChildren(...[project, kind, state, el('span', 'bdwhere', (row.machines ?? []).map((m) => MACHINE[m] ?? m).join(', '))].filter(Boolean));
+    // Where the branch is and what is next, in the words of the Stages row (branch-progress.js).
+    const s = sentenceOf(row, now()); const at = s.next ? s.text.lastIndexOf(s.next) : -1; sayLine.replaceChildren(mark(SIGN[s.tone] ?? 'none'), at < 0 ? el('span', '', s.text) : el('span', '', s.text.slice(0, at), el('b', 'bdsaynext', s.next), s.text.slice(at + s.next.length)));
+    sayLine.dataset.tone = s.tone; sayLine.dataset.case = s.id; if (s.cannot) sayLine.title = s.cannot; else sayLine.removeAttribute('title');
+    meta.replaceChildren(...[project, kind, el('span', 'bdwhere', (row.machines ?? []).map((m) => MACHINE[m] ?? m).join(', '))].filter(Boolean));
     what.textContent = row.title ?? row.subject ?? ''; what.hidden = !what.textContent;
   };
 
   const fact = (name, ...kids) => el('div', 'bdfact', el('span', 'bdkey', name), el('div', '', ...kids));
+  const ranWord = (c) => ({ green: 'passed', red: 'failed' }[c.word] ?? c.word);
   const none = (text) => el('span', 'bdnone', text);
   // The life of the branch: its nine stages until the desk answers, then the events. An answer in mid-flight waits for the dots.
   let life = null; let asked = null; let lifeKey = null; let late = false; let waits = false; // waits: a question is open; life: the last answer for this row; asked: the last question
@@ -95,9 +98,9 @@ export function drawDetail(row, opts) {
   const drawInfo = () => {
     const held = document.activeElement; const key = held && info.contains(held) ? held.dataset.key ?? '' : null;
     drawGraphNow(); links.replaceChildren(); const pr = row.pr; const ci = row.cells.ci;
-    links.append(fact('PR', ...(pr ? [link(`#${pr.number}`, pr.url, 'pr'), ` ${[pr.draft ? 'draft' : pr.state, pr.base && `into ${pr.base}`].filter(Boolean).join(', ')}`, pr.title && pr.title !== row.title ? el('div', '', pr.title) : null] : [none('No pull request')])));
+    links.append(fact('Pull request', ...(pr ? [link(`#${pr.number}`, pr.url, 'pr'), ` ${[pr.draft ? 'draft' : pr.state, pr.base && `into ${pr.base}`].filter(Boolean).join(', ')}`, pr.title && pr.title !== row.title ? el('div', '', pr.title) : null] : [none('No pull request')])));
     const ran = ci && !['na', 'none'].includes(ci.tone);
-    links.append(fact('CI run', ran ? link(ci.url ? `${ci.word}, open the run` : ci.word, ci.url, 'ci') : none(ci?.s === 'past' ? 'Not read after a merge' : ci?.tone === 'na' ? 'No CI in this project' : 'No CI run')));
+    links.append(fact('CI tests', ran ? link(ci.url ? `${ranWord(ci)}, open the run` : ranWord(ci), ci.url, 'ci') : none(ci?.s === 'past' ? 'Not read after a merge' : ci?.tone === 'na' ? 'No CI in this project' : 'No CI run')));
     const keys = [...new Set([row.ticket?.key, ...(row.features ?? [])].filter(Boolean))]; // its own ticket first, then the other features on it
     const tickets = keys.map((k) => { const b = button('link bdticket', k); b.dataset.key = `ticket:${k}`; b.addEventListener('click', () => o.openTicket?.(k)); return b; });
     links.append(fact(keys.length > 1 ? 'Tickets' : 'Ticket', keys.length ? el('div', 'bdtickets', ...tickets) : none('No ticket')));
@@ -166,7 +169,7 @@ export function drawDetail(row, opts) {
       }
       if (res?.ok) {
         const blob = await res.blob(); if (asking !== mine) return;
-        const name = String(res.headers.get('x-shot-name') ?? '').replace(/\.\w{3,4}$/, ''); const time = Date.parse(res.headers.get('x-shot-at') ?? ''); const when = Number.isNaN(time) ? '' : `${stamp(time)}, ${ago(time, now())}`;
+        const name = String(res.headers.get('x-shot-name') ?? '').replace(/\.\w{3,4}$/, ''); const time = Date.parse(res.headers.get('x-shot-at') ?? ''); const when = Number.isNaN(time) ? '' : stamp(time);
         all = Math.max(at + 1, Math.min(cut, Number(res.headers.get('x-shot-total')) || 0)); const what = at ? 'Saved screenshot' : 'Newest saved screenshot'; const first = !on; if (on) URLS.revokeObjectURL(on.url);
         on = { n: at, url: URLS.createObjectURL(blob), label: [what, name === 'screenshot' ? '' : name, when].filter(Boolean).join(', ') }; asking = null;
         img.setAttribute('alt', `${what} of this branch`); img.setAttribute('src', on.url); if (first) frame.replaceChildren(openBtn);

@@ -1,15 +1,22 @@
 /* Δ 2026-12-13 (T-0128): Prompts tab. Page tokens only; every font size on --fs-bump. */
-.prmmain{display:grid;grid-template-columns:clamp(200px,22vw,320px) 1fr;gap:12px;padding:12px 16px;min-height:0}
+.prmmain{display:grid;grid-template-columns:var(--pane-prmside-w, clamp(200px,22vw,320px)) 1fr;gap:12px;padding:12px 16px;min-height:0;isolation:isolate}
 .prmmain[hidden]{display:none}
-.prmside{border:1px solid var(--line);border-radius:6px;background:var(--surface);overflow:auto;max-height:calc(100vh - 140px)}
+/* Δ 2026-12-22 (T-0218): .prmside and .prmthread are the frames that hold the handles; .prmscroll inside each one scrolls. */
+.prmside{position:relative;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:6px;background:var(--surface);max-height:calc(100vh - 140px)}
+.prmscroll{flex:1 1 auto;min-height:0;overflow:auto}
+.prmside > .prmscroll{border-radius:5px}
+.prmside > .pane-handle[data-edge="e"]{right:-10px} .prmside > .pane-handle[data-edge="e"]::before{inset:0 3px}
 .prmlist{display:flex;flex-direction:column}
-.prmrow{display:flex;flex-direction:column;align-items:flex-start;gap:4px;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;padding:8px 12px;cursor:pointer;width:100%}
+.prmrow{display:flex;flex-direction:column;align-items:flex-start;gap:4px;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;padding:8px 12px;cursor:pointer;width:100%;height:auto;flex:none}
 .prmrow.on{box-shadow:inset 3px 0 0 var(--accent)}
 .prmt{font-size:calc(13px + var(--fs-bump));overflow-wrap:anywhere;display:flex;gap:8px;align-items:center}
 .prmsub{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted)}
 .prmdot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block}
 .prmbody{display:flex;flex-direction:column;gap:12px;min-width:0}
-.prmthread{display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:calc(100vh - 300px)}
+.prmthread{position:relative;display:flex;flex-direction:column;min-height:0;height:var(--pane-prmthread-h, auto);max-height:var(--pane-prmthread-h, calc(100vh - 300px))}
+.prmthread > .prmscroll{display:flex;flex-direction:column;gap:8px}
+.prmthread > .pane-handle[data-edge="s"]{bottom:-10px} .prmthread > .pane-handle[data-edge="s"]::before{inset:3px 0}
+.prmthread.none{height:auto} .prmthread.none > .pane-handle{display:none}
 .prmhead{display:flex;gap:12px;align-items:center;font-size:calc(14px + var(--fs-bump))}
 .prmticket{font:calc(12px + var(--fs-bump)) var(--m);color:var(--accent)}
 .pmsg{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:8px 12px;max-width:min(100%,72ch)}

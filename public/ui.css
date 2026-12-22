@@ -135,7 +135,7 @@ main{padding:var(--sp-3)}
 .chip .abadge{margin-left:2px;padding:0 2px}
 
 /* Filter sheet: a raised sheet over the board card, closed by default, never pushes the board. */
-.filters{position:absolute;top:var(--sp-2);left:var(--sp-2);right:var(--sp-2);z-index:4;height:var(--pane-filters, auto);max-height:var(--pane-filters, 60vh);overflow:auto;padding:var(--sp-3);gap:var(--sp-2);
+.filters{position:absolute;top:var(--sp-2);left:var(--sp-2);right:var(--sp-2);z-index:4;width:var(--pane-filters-w, auto);max-width:calc(100% - 2 * var(--sp-2));height:var(--pane-filters, auto);max-height:var(--pane-filters, 60vh);overflow:auto;padding:var(--sp-3);gap:var(--sp-2);
   background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--elev-2)}
 .fsec{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2);padding:var(--sp-2);gap:6px var(--sp-2)}
 .fhead{gap:var(--sp-2)}
@@ -191,8 +191,9 @@ dd{color:var(--text)}
 .mok,.mno{justify-content:flex-start;padding:0 var(--sp-2)}
 .movemenu .mhead{font-family:var(--font-sans);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;color:var(--text-muted);padding:var(--sp-1) var(--sp-2)}
 .movemenu button.mno{color:var(--text-muted);cursor:not-allowed}
-.quickpop{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--elev-2);padding:var(--sp-2) var(--sp-3)}
-.quick{gap:var(--sp-2);font-size:var(--fs-sm);color:var(--text)}
+.quickpop{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--elev-2);padding:0}
+.quickpop:not([hidden]){display:flex;flex-direction:column}
+.quick{flex:1 1 auto;min-height:0;overflow:auto;padding:var(--sp-2) calc(var(--sp-3) - 8px) 0 var(--sp-3);border:solid transparent;border-width:0 8px 8px 0;gap:var(--sp-2);font-size:var(--fs-sm);color:var(--text)}
 .quick .key{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-muted)}
 .quick .quote{border-left:3px solid var(--status-warn)}
 .quick .qtext{color:var(--text)}
@@ -200,9 +201,11 @@ dd{color:var(--text)}
 .toast{background:var(--surface-raised);color:var(--text);border:1px solid var(--border-strong);box-shadow:var(--elev-2);padding:var(--sp-2) var(--sp-3);border-radius:var(--radius);font-size:var(--fs-row)}
 
 /* Dialog, sheet, New ticket form. */
-dialog{background:var(--surface-raised);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-lg);width:min(760px,94vw);max-height:90vh;padding:0;box-shadow:var(--elev-3)}
+dialog{background:var(--surface-raised);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-lg);width:min(var(--pane-dlg-w, 760px),94vw);height:var(--pane-dlg-h, fit-content);max-height:90vh;padding:0;overflow:hidden;box-shadow:var(--elev-3)}
 dialog::backdrop{background:var(--scrim)}
-.dlg{padding:var(--sp-4);gap:var(--sp-3)}
+/* Δ 2026-12-22 (T-0218): what is inside a window scrolls, the window itself does not. The 8 px along its right and bottom edge, where the handles are,
+   are a clear border of the scrolling part, so a handle covers no scrollbar and no button; text and buttons stand where they stood. */
+.dlg{height:100%;max-height:calc(90vh - 2px);overflow:auto;padding:var(--sp-4) calc(var(--sp-4) - 8px) calc(var(--sp-4) - 8px) var(--sp-4);border:solid transparent;border-width:0 8px 8px 0;gap:var(--sp-3)}
 .dlg h3,.sheet h3{margin:0;font-size:var(--fs-lg);line-height:24px;font-weight:600}
 .sheet{gap:var(--sp-2)}
 .grp{border-top:1px solid var(--border);padding-top:var(--sp-2)}
@@ -239,7 +242,8 @@ label.pick select,label.pick input{color:var(--text)}
 .pane-handle[aria-orientation="horizontal"]::after{content:"";position:absolute;inset:-1px 0}
 .pane-handle:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px;border-radius:var(--radius-sm)}
 /* Handles on the edges of a window or a card (data-edge n, e, s, w) and on a corner (se, sw). No line until the pointer is in the window, then a grey one, brand under the pointer. */
-.pane-handle[data-edge]{position:absolute;margin:0;flex:none}
+.pane-handle[data-edge]{position:absolute;z-index:4;margin:0;flex:none} /* above a split handle that ends on the same edge */
+.pane-handle[data-edge]::after{inset:0} /* 8 px as it is: one more would make the page scroll */
 .pane-handle[data-edge="e"],.pane-handle[data-edge="w"]{top:0;bottom:0;width:8px;height:auto;cursor:col-resize}
 .pane-handle[data-edge="s"],.pane-handle[data-edge="n"]{left:0;right:0;height:8px;width:auto;cursor:row-resize}
 .pane-handle[data-edge="e"]{right:0}
@@ -251,7 +255,7 @@ label.pick select,label.pick input{color:var(--text)}
 .pane-handle[data-edge="w"]::before{inset:0 auto 0 0}
 .pane-handle[data-edge="s"]::before,.pane-handle[data-edge="n"]::before{inset:auto 0 0 0;height:2px}
 .pane-handle[data-edge="n"]::before{inset:0 0 auto 0}
-.pane-handle[data-edge="se"],.pane-handle[data-edge="sw"]{position:absolute;z-index:4;bottom:0;right:0;width:14px;height:14px;cursor:nwse-resize}
+.pane-handle[data-edge="se"],.pane-handle[data-edge="sw"]{position:absolute;z-index:5;bottom:0;right:0;width:14px;height:14px;cursor:nwse-resize}
 .pane-handle[data-edge="sw"]{right:auto;left:0;cursor:nesw-resize}
 .pane-handle:is([data-edge="se"],[data-edge="sw"])::before{inset:auto 3px 3px auto;width:7px;height:7px;background:transparent;border:solid var(--border-strong);border-width:0 2px 2px 0;opacity:.45;transition:border-color var(--t-fast) var(--ease),opacity var(--t-fast) var(--ease)}
 .pane-handle[data-edge="sw"]::before{inset:auto auto 3px 3px;border-width:0 0 2px 2px}
@@ -274,13 +278,38 @@ body.panes-off [data-grid] [data-card] :is(.syshead,.sysu-head){cursor:auto;touc
 @media (max-width:799px){.pane-handle,body > header #layoutReset{display:none!important}}
 body.resizing{user-select:none;cursor:inherit}
 body.resizing .dcard{transition:none!important}
-.dual > .pane-handle{margin:0 calc(-1 * var(--sp-2) - 1px)}
+.dual > .pane-handle:not([data-edge]){margin:0 calc(-1 * var(--sp-2) - 1px)}
 .dual > .dcard:not(.narrow){flex-basis:calc(var(--pane-dual, var(--share)) * (100% - var(--dual-gap)))}
 .dual > .dcard.narrow{flex-basis:calc(var(--pane-dual-narrow, var(--share)) * (100% - var(--dual-gap)))}
+/* Δ 2026-12-22 (T-0218): twelve rows that are zero high until used and a last one for the handle, so the bottom handle stands on the bottom edge and
+   the right one runs along all the rows and scrolls with them. The space between the rows is the margin of a row. */
+.filters{row-gap:0;grid-template-rows:repeat(12,auto) 1fr}
+.filters > .fsec{margin-bottom:var(--sp-2)}
 .filters > .pane-handle{grid-column:1 / -1;position:sticky;bottom:0}
+.filters > .pane-handle:not([data-edge]){grid-row:13;align-self:end}
+.filters > .pane-handle[data-edge="e"]{position:absolute;grid-area:1 / 1 / -1 / -1;inset:calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)) auto}
+@media (min-width:1700px){.filters{grid-template-columns:repeat(auto-fit,minmax(max(420px,(100% - var(--sp-2)) / 2),1fr))}}
 .panel:not(.apanel){width:min(var(--pane-drawer, 560px), 96vw)}
 .dcard .panel:not(.apanel){width:min(var(--pane-drawer, 560px), 92%)}
-.panel > .pane-handle{position:absolute;top:0;right:0;bottom:0}
+.panel > .pane-handle:not([data-edge]){position:absolute;top:0;right:0;bottom:0}
+body[style*="--pane-drawer-h:"] .panel > .phead,body[style*="--pane-drawer-h:"] .panel > .pbody > *{flex:none}
+.panel > .pbody{flex:1 1 auto;min-height:0;padding:var(--sp-3) calc(var(--sp-4) - 8px) calc(var(--sp-6) - 8px) var(--sp-4);border:solid transparent;border-width:0 8px 8px 0}
+/* A size the person set (panes.js writes the variable on body): the window closes at the bottom, and its head and its buttons stay in sight. */
+body[style*="--pane-drawer-h:"] .panel{border-bottom:1px solid var(--border);border-bottom-right-radius:var(--radius-lg)}
+body[style*="--pane-dlg-threads-h:"] #dlgBody:has(.threadsholder) > h3:first-child,
+body[style*="--pane-dlg-accounts-h:"] #dlgBody:has(#accLive) > .row:has(#accLive),
+body[style*="--pane-dlg-h:"] #dlgBody:not(:has(.threadsholder,#accLive)) > h3:first-child,
+body[style*="--pane-dlg-h:"] #dlgBody:not(:has(.threadsholder,#accLive)) > .sheet > h3{position:sticky;top:calc(-1 * var(--sp-4));z-index:4;margin-top:calc(-1 * var(--sp-4));padding-top:var(--sp-4);background:var(--surface-raised)}
+body[style*="--pane-dlg-threads-h:"] #dlgBody:has(.threadsholder) > .row:last-child,
+body[style*="--pane-dlg-accounts-h:"] #dlgBody:has(#accLive) > .row:last-child,
+body[style*="--pane-dlg-h:"] #dlgBody:not(:has(.threadsholder,#accLive)) > .sheet > .row,
+body[style*="--pane-dlg-h:"] #dlgBody:not(:has(.threadsholder,#accLive)) > form.new > .row{position:sticky;bottom:calc(8px - var(--sp-4));z-index:4;margin:auto 0 calc(8px - var(--sp-4));padding:var(--sp-1) 0 calc(var(--sp-4) - 8px);background:var(--surface-raised)}
+body[style*="--pane-dlg-h:"] #dlgBody:not(:has(.threadsholder,#accLive)) > :is(.sheet,form.new){display:flex;flex-direction:column;flex:1 0 auto}
+body[style*="--pane-dlg-h:"] #dlgBody:not(:has(.threadsholder,#accLive)) > form.new > .promptbox{flex:1 1 0;min-height:5em;resize:none}
+body[style*="--pane-quick-h:"] .quick > .qhead{position:sticky;top:calc(-1 * var(--sp-2));margin-top:calc(-1 * var(--sp-2));padding-top:var(--sp-2);background:var(--surface-raised)}
+/* A quick look larger than usual stays on the screen: the space between its place and the edge is too small, so the browser moves it in. */
+body[style*="--pane-quick-w:"] .quickpop{right:0;margin-right:var(--sp-2);justify-self:start}
+body[style*="--pane-quick-h:"] .quickpop{bottom:0;margin-bottom:var(--sp-2);align-self:start}
 .pcard[data-role="asks"]{overflow-x:auto}
 .th-sort{display:inline-flex;align-items:center;height:var(--ctl-sm);padding:0 var(--sp-1);gap:var(--sp-1);background:transparent;border:0;color:inherit;font-size:inherit;font-weight:inherit}
 .th-sort:hover{color:var(--text)}

@@ -16,6 +16,14 @@
 .cht[data-folded]>*{display:none}
 .cht[data-folded]>.chtstrip{display:flex}
 
+/* T-0218: the person sets width and height of the slot (panes.js); without --pane-* it is as branch-dial.css has it. Folded it stays the strip.
+   The handle of the side stands in the gap to the graph. */
+.branches .brside:has(>.cht){overflow:visible}
+@media (min-width:1700px){.branches .brside:has(>.cht){position:relative}}
+.branches .brside:has(>.cht:not([data-folded])){min-width:var(--pane-chat-w, 0px);max-width:var(--pane-chat-w, none);height:var(--pane-chat-h, auto);max-height:100%;border-bottom:min(1px, var(--pane-chat-h, 0px)) solid var(--border)}
+.brside > .pane-handle[data-edge="w"]{left:-8px}
+.brside > .pane-handle[data-edge="w"]::before{inset:0 0 0 auto}
+
 /* Header */
 .chthead{position:relative;z-index:3;flex:none;display:flex;flex-flow:column nowrap;align-items:stretch;gap:0;padding:6px var(--sp-3) 0;border-bottom:1px solid var(--border)}
 .chtline{display:flex;align-items:center;gap:var(--sp-2);min-width:0;min-height:24px;padding-bottom:var(--sp-1)}

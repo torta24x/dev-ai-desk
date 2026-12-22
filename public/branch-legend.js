@@ -2,7 +2,7 @@
 // An overlay in the lower left corner of the element it is put in. It never zooms or pans, and no press, click or wheel on it reaches the dial.
 
 const ROW = 18; const HEAD = 24; const PAD = 4; const LINE = 1; // px, the same numbers as in branch-legend.css
-const COLUMN = 96; const SMALL = 76; const AWAY = 12;
+const COLUMN = 112; const SMALL = 76; const AWAY = 12;
 
 // The columns for so many marks: two, or three when two would be higher than 7 lines.
 const columnsFor = (count) => (count > 14 ? 3 : 2); const wideOf = (count) => columnsFor(count) * COLUMN + 8;

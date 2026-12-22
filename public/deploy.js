@@ -75,6 +75,7 @@
     const svg = s('svg', { class: 'dsvg', role: 'img', 'aria-label': 'Development and deployment graphs' }, world);
     const stage = h('div', { className: 'dstage g-page', tabIndex: 0, title: 'Wheel or pinch to zoom, drag to move. Click a step for details, double click to zoom in, right click to zoom out.' }, svg);
     const panel = h('aside', { className: 'dpanel', dataset: { role: 'deploy-panel' } }); panel.hidden = true;
+    const panelBody = h('div', { className: 'dpbody' }); panel.append(panelBody); // Δ 2026-12-22 (T-0218): a refresh redraws the text, never the frame with its handles
     const button = (text, title, fn) => { const b = h('button', { type: 'button', className: 'dbtn', textContent: text, title }); on(b, 'click', fn); return b; };
     const size = () => { const r = stage.getBoundingClientRect(); return { w: r.width || 1000, h: r.height || 600, left: r.left || 0, top: r.top || 0 }; };
     const centre = () => { const z = size(); return [z.w / 2, z.h / 2]; };
@@ -161,6 +162,7 @@
     function jumpTo(id) { picked = new Set(); select(id); centreOn(id); }
 
     function fillPanel(id) {
+      const place = panelFor === id ? panelBody.scrollTop : 0; // Δ 2026-12-22 (T-0218): the same step keeps its scroll place over a refresh
       panelFor = id; const b = L.nodes.get(id); const graph = data.graphs.find((g) => g.id === b.graph);
       const items = order(data.items ?? []).filter((i) => i.node === id); const runs = (data.runs ?? {})[id] ?? [];
       const row = (label, value) => [h('dt', { textContent: label }), h('dd', {}, value)];
@@ -178,11 +180,12 @@
         : h('div', { className: 'muted', textContent: 'No runs recorded yet.' });
       let go = '';
       if (b.jump) { go = h('button', { type: 'button', className: 'dbtn go', textContent: `Go to ${data.graphs.find((g) => g.id === L.nodes.get(b.jump).graph).title}` }); on(go, 'click', () => jumpTo(b.jump)); }
-      panel.replaceChildren(
+      panelBody.replaceChildren(
         h('header', { className: 'dphead' }, h('div', {}, h('div', { className: 'muted', textContent: graph.title }), h('h3', { textContent: b.label })), close),
         h('dl', {}, ...row('What it does', b.does), ...row('Owner', b.owner), ...row('Inputs', b.inputs), ...row('Outputs', b.outputs), ...row('Command or file', h('code', { textContent: b.command }))),
         go, h('h4', { textContent: 'Now here' }), nowHere, h('h4', { textContent: 'Last 5 runs' }), runList,
         h('h4', { textContent: 'Links' }), allLinks.length ? h('div', { className: 'dlinks' }, ...allLinks.map(([k, u]) => linkTo(k, u))) : h('div', { className: 'muted', textContent: 'None yet.' }));
+      panelBody.scrollTop = place;
     }
 
     // Zoom and pan: wheel, double click (in), right click (back out), drag with one pointer, pinch with two.

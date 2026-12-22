@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileS
 import { isAbsolute, join } from 'node:path';
 import { STAGES, ROW_STATES, baseCol, bucketOf, byOrder, concludeCol, doneRow, mergeOf, refName, rowOf, shotsOf, ticketIndex } from './branch-stages.mjs';
 import * as rd from './branch-read.mjs';
-import { askMemory, history, projectRuns, trailOf } from './branch-events.mjs';
+import { askMemory, history, lifeOf, projectRuns, trailOf } from './branch-events.mjs';
 import { KEPT_MS, cleanAnswers, cleanMerged, fromKept, toKeep } from './branch-kept.mjs';
 import { countShots, shotSettings } from './branch-shots.mjs';
 
@@ -68,7 +68,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     names.add(r.name);
     const repo = checkRepo(r, home);
     if (repo.bad) complain(repo.name, 'a config value is not allowed');
-    projects.push({ repo, hue: place % HUES, at: { run: counted, dir: repo.dir, env: kidEnv }, keep: new Map(), late: false, hubAt: 0, rows: [], done: [], doneCount: 0, facts: new Map(), trails: new Map(), runs: { at: null, list: null, askedAt: null }, skipped: 0, dirs: new Map(),
+    projects.push({ repo, hue: place % HUES, at: { run: counted, dir: repo.dir, env: kidEnv }, keep: new Map(), late: false, hubAt: 0, rows: [], done: [], doneCount: 0, facts: new Map(), trails: new Map(), lives: new Map(), runs: { at: null, list: null, askedAt: null }, skipped: 0, dirs: new Map(),
       git: null, heads: null, prs: null, live: null, hold: {}, got: new Set(), said: {}, ssh: { askedAt: null, good: null, why: null, fails: 0 }, logs: new Map(),
       read: { git: { ok: false, at: null, why: 'not read yet' }, remote: unread(repo.remote), gh: unread(repo.github),
         base: { ref: repo[baseCol(repo)] ?? null, sha: null, fetchedAt: null, behindRemote: null }, deploy: { ...unread(repo.deploy.kind !== 'none'), sha: null, source: null }, proof: { ok: true, at: null } } });
@@ -145,7 +145,8 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const git = { raw, refs, base, dev: await inRef('dev'), main: await inRef('main') };
     const end = resolve(refs, repo[concludeCol(repo)]);
     git.line = base && await kept(p, 'base line', base, () => rd.gitFirstParent(at, { sha: base }));
-    const merged = [...(git[concludeCol(repo)] ?? [])].some((ref) => git.line && !git.line.has(refs.get(ref)?.sha)); // only then is there a merge to date
+    const common = rd.commonDir(repo.dir), moved = (ref) => ref.startsWith('refs/heads/') && lifeIn(p, common, ref.slice(11), refs.get(ref)?.sha).work !== null; // on the base line, with a merge before
+    const merged = [...(git[concludeCol(repo)] ?? [])].some((ref) => git.line && (!git.line.has(refs.get(ref)?.sha) || moved(ref))); // only then is there a merge to date
     const into = end && merged ? await kept(p, 'end times', end, () => rd.gitArrivals(at, { sha: end })) : null;
     git.end = end; git.into = into;
     git.own = base && await kept(p, 'own commits', `${base}\n${raw}`, () => rd.gitOwn(at, { base, remote: repo.remote }));
@@ -267,6 +268,12 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     }
     return same;
   }
+  // The reflog of a branch is read again only when its file changed.
+  function lifeIn(p, common, branch, tip) {
+    const stamp = common && rd.reflogStamp(common, `refs/heads/${branch}`); if (!stamp) return { fresh: false, work: null };
+    const key = `${stamp} ${tip}`, had = p.lives.get(branch); if (had?.key === key) return had.life;
+    const life = lifeOf(common, branch, tip, p.repo.remote); p.lives.set(branch, { key, life }); return life;
+  }
   function build(p) {
     if (!p.git) return;
     const { repo, git } = p, hub = answered(p, 'gh') && p.prs, heads = answered(p, 'remote') ? p.heads : null, open = hub ? p.prs.open : [], done = hub ? p.prs.done : [];
@@ -290,12 +297,16 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     // state file; null = it was live already when the desk first looked.
     const facts = new Map(), slim = ({ number, url, title, state: s, draft, base, head, createdAt, closedAt, mergedAt, mergeOid }) => ({ number, url, title, state: s, draft, base, head, createdAt, closedAt, mergedAt, mergeOid });
     const remember = (id, f, cut) => {
-      const first = f.live === null ? null : seenIn(repo.name)(f.branch, 'deployed', `${f.live ? 'live' : 'none'}:${f.tip.slice(0, 8)}`, null);
-      facts.set(id, { branch: f.branch, tip: f.tip, cut: f.trunk ? null : cut, pr: f.pr ? slim(f.pr) : null, firstLiveAt: f.live ? first : null, trunk: f.trunk });
+      const live = f.live && !f.fresh; const first = f.live === null ? null : seenIn(repo.name)(f.branch, 'deployed', `${live ? 'live' : 'none'}:${f.tip.slice(0, 8)}`, null);
+      facts.set(id, { branch: f.branch, tip: f.tip, cut: f.trunk ? null : cut, pr: f.pr ? slim(f.pr) : null, firstLiveAt: live ? first : null, trunk: f.trunk });
     };
     for (const { branch, ref, tip, info, local: here } of list) {
       if (branch.length > 200 || MARKED.test(branch)) { if (here) p.skipped += 1; continue; }
-      const own = info ? ownOf(p, tip) : null, pr = repo.github ? prOf(p, branch, tip, open, done) : null, path = here ? info.worktree ?? git.worktrees.get(ref) ?? null : null;
+      const life = here && !trunks.has(branch) ? lifeIn(p, common, branch, tip) : { fresh: false, work: null };
+      let pr = repo.github ? prOf(p, branch, tip, open, done) : null;
+      const fresh = life.fresh && !(pr?.branch === branch && pr.head === tip);
+      const cutIn = fresh && pr?.state === 'merged' && pr.head === tip && trunks.has(pr.base); if (fresh) pr = null; // it is the one of the branch it was cut from, or of an older branch of this name
+      const own = info ? ownOf(p, tip) : null, path = here ? info.worktree ?? git.worktrees.get(ref) ?? null : null;
       const line = info ? lineOf(p, tip, branch, tips) : null;
       const has = (set) => (set && info ? set.has(ref) : null);
       const f = {
@@ -304,6 +315,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
         onBaseLine: git.line ? git.line.has(tip) : null, inBase: { dev: has(git.dev), main: has(git.main) },
         remoteSha: heads?.get(branch) ?? null, pr, prUnknown: Boolean(hub && p.prs.over),
         prAhead: pr ? aheadOf(p, own, pr.head) ?? (own && info.at > pr.mergedAt ? own.shas.size : null) : null,
+        fresh, cutIn, work: life.work,
         inPrHead: Boolean(info && pr?.state === 'merged' && git.own?.has(pr.head) && ownOf(p, pr.head).shas.has(tip)),
         live: p.live ? (p.live.line.has(pr?.mergeOid) ? true : has(p.live.inIt)) : null,
       };
@@ -314,7 +326,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       rows.push({ ...row, bucket: bucketOf(row, ctx) });
       remember(row.id, f, line?.cut ?? null);
       if (row.state === 'merged') { // merged by git after its pull request: the later merge counts
-        const m = mergeOf(f, repo)[endCol], came = git.into?.all.get(git.into.came.get(tip))?.at;
+        const m = mergeOf(f, repo)[endCol], came = git.into?.all.get(git.into.came.get(f.work ?? tip))?.at; // moved forward since: the merge of its own commits counts
         finished.push(doneRow(row, repo, (m.by === 'git' ? came ?? m.at : m.at ?? came) ?? f.tipAt));
       }
       if (f.worktree === 'present') {

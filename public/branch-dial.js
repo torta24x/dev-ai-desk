@@ -1,23 +1,23 @@
 // Delta 2026-12-22 (T-0208 round 9): the dial of the Branches page. main is the hub; each branch forks off its base and runs outward through five
-// milestones, the same five rings for all: Build, PR, CI, Merged, Live. The distance is the progress and the rim is done: solid up to where the
+// milestones, the same five rings for all: Build, Pull request, CI tests, Merged, In use (numbered from the middle). The distance is the progress and the rim is done: solid up to where the
 // branch is, dashed after it, its wedge filled in the colour of its category up to the same place. Where a branch is, is said by branch-progress.js alone.
 // Its whole name stands level beside the circle. Sectors are the projects in category parts, or the categories of one project.
 // Owner 12-22: "it just is not comprehensible in terms of where we are for that particular branch"; "brnach name need full , with git graph style also".
 // Drawing only: branches.js keeps the choices and listens for clicks, hover and keys; branch-zoom.js zooms. Text goes in with textContent.
 
 import { drawPoint, EVENT_KINDS, STEP_ROLES } from './branch-graph.js';
-import { clubbed, milestonesOf } from './branch-progress.js';
+import { clubbed, milestonesOf, sentenceOf, shortOf, STEPS } from './branch-progress.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 export const KINDS = ['feature', 'fix', 'ci', 'docs', 'design', 'other'];
 const HUES = 8; const RAD = Math.PI / 180;
 const FROM = 8; const TO = 352; const GAP = 4; const PART = 1; // degrees from 12 o'clock; between two projects; between two categories of one project
-const HUB = 60; const INNER = 84; const LEAST = 240; // px: main; where the wedges begin (dev, where there is one); the end of the lines, at least
-const RINGS = [['build', 'Build', 0.45], ['pr', 'PR', 0.57], ['ci', 'CI', 0.72], ['merged', 'Merged', 0.86], ['live', 'Live', 1]]; // how far out each milestone stands
-export const ringOf = (id, R) => Math.round(INNER + (R - INNER) * RINGS.find(([k]) => k === id)[2]);
+const HUB = 60; const INNER = 84; const LEAST = 240; const FOOT = 50; const SHORT = 600; const ROOMY = 1200; // px: main; where the wedges begin (dev, where there is one); the end of the lines, at least, and the part of it that is left between two windows, where the zoom buttons take the foot
+const RINGS = [['build', 0.45], ['pr', 0.57], ['ci', 0.72], ['merged', 0.86], ['live', 1]]; // how far out each milestone stands
+export const ringOf = (id, R) => Math.round(INNER + (R - INNER) * RINGS.find(([k]) => k === id)[1]);
 const BAND = 13; const OUT = 22; // px outside the lines: the middle of the coloured band, its outer edge
 const ROW = 18; const LINE = 12; const FS = 11; const EDGE = 4; // px: a name of one line, each line more, its smallest font (data-fs), the free edge of the canvas
-const PALE = 6.7; const CHAR = 7.3; const WORD = 6.5; const MARK = 21; const CAM = 18; // px per character of the pale part, the strong part, the alarm word; the category mark with the padding; the camera sign
+const PALE = 6.7; const CHAR = 7.3; const WORD = 6.5; const MARK = 21; const CAM = 18; const RINGCHAR = 6.1; // px per character of the pale part, the strong part, the alarm word; the category mark with the padding; the camera sign; a character of a ring name
 const HERE = 7; const DOT = 3; const AHEAD = 1.5; const MOST = 5; const LANES = 31; // px, half: where the branch is, a point, a milestone ahead; so many points in Build; the wedge that has room for two lanes
 const REACH = { commit: 4.2, cut: 5, next: 4.5, main: 7.4 }; // half of these marks in the box of 7 that branch-graph.js draws in: with it a point is as large as said here
 const reachOf = (kind) => (Object.hasOwn(REACH, kind) ? REACH[kind] : Object.hasOwn(EVENT_KINDS, kind) || Object.hasOwn(STEP_ROLES, kind) || ['ci', 'group', 'step'].includes(kind) ? 6.8 : REACH.commit);
@@ -26,8 +26,8 @@ export const mergeStage = (row) => (row.state !== 'merged' ? null : ['main', 'de
 export const kindOf = (row) => (KINDS.includes(row.kind) ? row.kind : 'other');
 // In development: neither merged nor closed nor quiet. Only these have a wide band.
 export const inWork = (row) => ['open', 'red', 'stuck'].includes(row.state) && row.doneAt == null && !row.pale;
-// Beside a name, as branch-progress.js says it: how far the branch is (a merged one its date), then the alarm.
-const saysOf = (m) => { const head = m.alarm ? m.say.slice(0, -m.alarm.length) : m.say; return [head && { text: head, tone: m.done ? 'done' : 'stage' }, m.alarm && { text: m.alarm }].filter(Boolean); };
+// Beside a name: the short state of its sentence, as branch-progress.js says it; in the colour of an alarm when a person must do something.
+const saysOf = (row, now) => { const { text, tone, group } = shortOf(row, now); return [{ text, tone: group === 'action' ? null : group === 'finished' && tone === 'good' ? 'done' : 'stage', bad: tone === 'bad' }]; };
 // When a completed branch was merged, in the desk's own time; the year only when it is another one.
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; const two = (n) => String(n).padStart(2, '0');
 export const doneWords = (row, now = Date.now()) => { if (row.doneAt == null) return ''; const d = new Date(row.doneAt); const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`; return `merged ${d.getDate()} ${MONTH[d.getMonth()]}${year} ${two(d.getHours())}:${two(d.getMinutes())}`; };
@@ -60,27 +60,27 @@ function wrap(text, n) {
   return best;
 }
 // A whole name in n lines where every "/", "-" and "_" may end a line, also in the pale part.
-function wrapAll(pale, strong, n) {
-  const words = [...(pale.match(WORDS) ?? []).map((t) => [t, '', t.length * PALE]), ...wrap(strong, 99).flatMap((t) => t).map((t) => ['', t, t.length * CHAR])]; if (words.length < n) return null; let best = null;
+function wrapAll(pale, strong, n, px = PALE) {
+  const words = [...(pale.match(WORDS) ?? []).map((t) => [t, '', t.length * px]), ...wrap(strong, 99).flatMap((t) => t).map((t) => ['', t, t.length * CHAR])]; if (words.length < n) return null; let best = null;
   const total = words.reduce((k, w) => k + w[2], 0); for (let most = Math.max(total / n, ...words.map((w) => w[2])); !best; most += 3) { const out = []; let px = Infinity; for (const [a, b, w] of words) { if (px + w > most + 0.01) { out.push(['', '']); px = 0; } out.at(-1)[0] += a; out.at(-1)[1] += b; px += w; } if (out.length <= n) best = out; }
   return best;
 }
 // The ways to write one name, from one line to three (more only for a very long one), each narrower than the one before: { w, h, lines: [[pale, strong], ...], own }.
 // extra: px of the camera, the alarm word or the date. It stands beside the line next to it (the last on the right half, the first on the left), or on a line of its own, which may be a fourth;
 // own 2: on two, broken before its time.
-const halves = (says) => (says.length > 1 ? says.map((q) => q.text) : /^(.+ )(\d+ \S+|\d\d:\d\d(?:, not live)?)$/.exec(says[0]?.text ?? '')?.slice(1) ?? null); // "CI cancelled 12 h" = "CI cancelled " and "12 h"
-function waysOf(branch, cam, says, side) {
+const halves = (says) => (says.length > 1 ? says.map((q) => q.text) : /^(.+ )(\d+ \S+)$/.exec(says[0]?.text ?? '')?.slice(1) ?? null); // "CI tests cancelled 12 h" = "CI tests cancelled " and "12 h"
+function waysOf(branch, cam, says, side, { short = false, pale: thin = PALE } = {}) {
   const px = (text) => (text ? text.length * WORD + 6 : 0); const extra = cam + says.reduce((k, q) => k + px(q.text), 0); const two = halves(says); const apart = two ? Math.max(cam + px(two[0]), px(two[1])) : 0;
-  const [pale, strong] = nameParts(branch); const most = strong.length > 66 ? Math.ceil(strong.length / 30) + 1 : 3; const out = [];
-  const add = (lines, own) => { const wide = lines.map(([a, b]) => a.length * PALE + b.length * CHAR); const at = side > 0 ? wide.length - 1 : 0; if (!own) wide[at] += extra; const n = lines.length + own; if (lines.length <= most) out.push({ n, w: Math.ceil(Math.max(...wide, own === 2 ? apart : own ? extra : 0) + MARK), h: ROW + (n - 1) * LINE, lines, own }); };
-  for (const own of two ? [0, 1, 2] : extra ? [0, 1] : [0]) { add([[pale, strong]], own); for (let k = 1; k <= most; k++) { const rest = wrap(strong, k).map((t) => ['', t]); if (pale) add([[pale, ''], ...rest], own); else if (k > 1) add(rest, own); } for (const k of [2, 3]) { const lines = wrapAll(pale, strong, k); if (lines) add(lines, own); } }
+  const parts = nameParts(branch); const strong = parts[1]; const pale = short ? '' : parts[0]; const most = strong.length > 66 ? Math.ceil(strong.length / 30) + 1 : 3; const out = [];
+  const add = (lines, own) => { const wide = lines.map(([a, b]) => a.length * thin + b.length * CHAR); const at = side > 0 ? wide.length - 1 : 0; if (!own) wide[at] += extra; const n = lines.length + own; if (lines.length <= most) out.push({ n, w: Math.ceil(Math.max(...wide, own === 2 ? apart : own ? extra : 0) + MARK), h: ROW + (n - 1) * LINE, lines, own }); };
+  for (const own of two ? [0, 1, 2] : extra ? [0, 1] : [0]) { add([[pale, strong]], own); for (let k = 1; k <= most; k++) { const rest = wrap(strong, k).map((t) => ['', t]); if (pale) add([[pale, ''], ...rest], own); else if (k > 1) add(rest, own); } for (const k of [2, 3]) { const lines = wrapAll(pale, strong, k, thin); if (lines) add(lines, own); } }
   return out.sort((a, b) => a.n - b.n || a.w - b.w).filter((x, i, all) => all.slice(0, i).every((y) => x.w < y.w));
 }
-// The names of one half, top to bottom: each as near as it can to the height it wants, none over another, none further than `most` from the middle.
-function spread(wanted, high, most) {
+// The names of one half, top to bottom: each as near as it can to the height it wants, none over another, none further than `most` from the middle (`foot`: below it).
+function spread(wanted, high, most, foot = most) {
   const off = [0]; for (let i = 1; i < high.length; i++) off.push(off[i - 1] + (high[i - 1] + high[i]) / 2); const runs = []; // names that stand close together move as one, to the middle of what they want
   wanted.forEach((y, i) => { let run = { sum: y - off[i], n: 1 }; while (runs.length && runs.at(-1).sum / runs.at(-1).n > run.sum / run.n) { const b = runs.pop(); run = { sum: b.sum + run.sum, n: b.n + run.n }; } runs.push(run); });
-  const low = -most; const top = most - (off.at(-1) ?? 0); return runs.flatMap((b) => Array(b.n).fill(Math.max(low, Math.min(top, b.sum / b.n)))).map((y, i) => y + off[i]);
+  const low = -most; const top = foot - (off.at(-1) ?? 0); return runs.flatMap((b) => Array(b.n).fill(Math.max(low, Math.min(top, b.sum / b.n)))).map((y, i) => y + off[i]);
 }
 
 // ---- points ----
@@ -98,11 +98,12 @@ const hasDev = (row) => !row.noDev && Boolean(row.cells?.dev) && row.cells.dev.t
 // `line`: the two points of the line that joins branch and name; `points`: its events; `paths`: its lines. The circle takes the free space,
 // gives way to the names down to LEAST, and then the canvas grows.
 export function dialLayout(rows, opts = {}) {
-  const w0 = Math.floor((opts.width ?? 960) / 2); const h0 = Math.floor((opts.height ?? 960) / 2); const byKind = opts.by === 'kind'; const kindsIn = (list) => KINDS.filter((k) => list.some((r) => kindOf(r) === k)); const newest = (a, b) => lastAt(b) - lastAt(a);
+  const w0 = Math.floor((opts.width ?? 960) / 2); const h0 = Math.floor((opts.height ?? 960) / 2); const byKind = opts.by === 'kind'; const short = (opts.width ?? 960) < SHORT; // short: only the strong part of a name
+   const kindsIn = (list) => KINDS.filter((k) => list.some((r) => kindOf(r) === k)); const newest = (a, b) => lastAt(b) - lastAt(a);
   const groups = (byKind ? kindsIn(rows) : [...new Set(rows.map((r) => r.repo))]).map((key) => { const own = rows.filter((r) => (byKind ? kindOf(r) : r.repo) === key); return { key, count: own.length, parts: kindsIn(own).map((kind) => ({ kind, rows: own.filter((r) => kindOf(r) === kind).sort(newest) })) }; });
   const cuts = groups.reduce((n, g) => n + g.parts.length - 1, 0); const free = TO - FROM - GAP * Math.max(0, groups.length - 1) - PART * cuts; const info = new Map(rows.map((r) => {
-    const m = milestonesOf(r, opts.now); const c = clubbed(r); const wide = inWork(r); const says = saysOf(m); const cam = lacksShots(r) ? CAM : 0;
-    return [r.id, { m, c, wide, says, share: !wide ? 1 : (c.build?.git?.length ?? 0) + (c.build?.work?.length ?? 0) > MOST ? 3 : 2, ways: { 1: waysOf(r.branch, cam, says, 1), [-1]: waysOf(r.branch, cam, says, -1) } }];
+    const m = milestonesOf(r, opts.now); const c = clubbed(r); const wide = inWork(r); const says = saysOf(r, opts.now); const cam = lacksShots(r) ? CAM : 0;
+    return [r.id, { m, c, wide, says, share: !wide ? 1 : (c.build?.git?.length ?? 0) + (c.build?.work?.length ?? 0) > MOST ? 3 : 2, cam }];
   }));
 
   // The branches round the circle: one in development takes 2 or 3 times the angle of a thin one.
@@ -112,7 +113,7 @@ export function dialLayout(rows, opts = {}) {
       const sector = { key, from: a, to: a, count, dev: groups.length > 0 && rows.some((r) => (byKind ? kindOf(r) : r.repo) === key && hasDev(r)), parts: [] };
       parts.forEach((part, i) => {
         if (i) a += PART; const from = a;
-        for (const r of part.rows) { const span = share(r) * step; const angle = a + span / 2; const side = angle > 180 ? -1 : 1; const x = info.get(r.id); spokes.push({ id: r.id, repo: r.repo, kind: part.kind, sector: key, angle, from: a, to: a + span, side, wide: x.wide, says: x.says, m: x.m, c: x.c, dev: hasDev(r), ways: x.ways[side], row: r }); a += span; }
+        for (const r of part.rows) { const span = share(r) * step; const angle = a + span / 2; const side = angle > 180 ? -1 : 1; const x = info.get(r.id); spokes.push({ id: r.id, repo: r.repo, kind: part.kind, sector: key, angle, from: a, to: a + span, side, wide: x.wide, says: x.says, m: x.m, c: x.c, dev: hasDev(r), ways: waysOf(r.branch, x.cam, x.says, side, { short }), small: waysOf(r.branch, x.cam, x.says, side, { short, pale: CHAR }), row: r }); a += span; }
         sector.parts.push({ kind: part.kind, from, to: a, count: part.rows.length });
       });
       sector.to = a; sectors.push(sector); a += GAP;
@@ -124,14 +125,15 @@ export function dialLayout(rows, opts = {}) {
   // The names for a circle whose band ends at `outer`, on a circle `away` further out, in half a canvas of w: heights in the order of the branches, then x from
   // the circle at that height, but never nearer the middle than the end of the branch: its line would run through the name. A name that finds no room there
   // takes one more line, and all stand anew. null: no room, or a joining line would run into the band.
-  const names = (outer, away, w, h) => {
-    const far = outer + away; const out = [];
+  // k: the scale of a drawing that must fit; then the names may also stand above and below the circle, over the whole height; each then stands so far out that its line keeps clear of the band.
+  const names = (outer, away, w, h, k = 0) => {
+    const far = outer + away; const tall = k > 0; const foot = FOOT / (k || 1); const form = k && k < 1 ? 'small' : 'ways'; const out = [];
     for (const half of ring.halves) {
       const way = half.map(() => 0); let places = null;
       for (let again = true; again;) {
-        again = false; const high = half.map((s, i) => s.ways[way[i]].h); const sum = high.reduce((a, b) => a + b, 0); if (sum > 1.96 * far) return null;
-        const ys = spread(half.map((s) => -far * Math.cos(s.angle * RAD)), high, far - ROW / 2 * Math.min(1, sum / (1.96 * far))); places = half.map((s, i) => ({ s, y: ys[i], way: s.ways[way[i]], x: Math.max(Math.sqrt(Math.max(0, far * far - Math.max(0, Math.abs(ys[i]) - high[i] / 2) ** 2)), outer * Math.abs(Math.sin(s.angle * RAD))) }));
-        for (const [i, p] of places.entries()) if (p.x + p.way.w > w - EDGE) { if (way[i] + 1 >= half[i].ways.length) return null; way[i]++; again = true; }
+        again = false; const high = half.map((s, i) => s[form][way[i]].h); const sum = high.reduce((a, b) => a + b, 0); if (sum > (tall ? 2 * h - 4 - foot : 1.96 * far)) return null;
+        const ys = spread(half.map((s) => -far * Math.cos(s.angle * RAD)), high, ...(tall ? [h - 4 - (high[0] ?? 0) / 2, h - foot - (high.at(-1) ?? 0) / 2] : [far - ROW / 2 * Math.min(1, sum / (1.96 * far))])); places = half.map((s, i) => ({ s, y: ys[i], way: s[form][way[i]], x: Math.max(Math.sqrt(Math.max(0, far * far - Math.max(0, Math.abs(ys[i]) - high[i] / 2) ** 2)), outer * Math.abs(Math.sin(s.angle * RAD)), tall ? (outer + 1 + Math.cos(s.angle * RAD) * ys[i]) / Math.abs(Math.sin(s.angle * RAD)) : 0) }));
+        for (const [i, p] of places.entries()) if (p.x + p.way.w > w - EDGE) { if (way[i] + 1 >= half[i][form].length) return null; way[i]++; again = true; }
       }
       out.push(...places);
     }
@@ -141,6 +143,12 @@ export function dialLayout(rows, opts = {}) {
   // The largest circle on the screen. A canvas a little larger than the space (names of 11 px read as 10) is taken when the circle gains by it.
   const largest = (w, h, from = aways) => { for (let o = h - 34; o >= least; o -= 2) for (const g of from(o)) { const places = names(o, g, w, h); if (places && holds(o - OUT)) return { outer: o, away: g, places, w, h }; } return null; };
   const least = LEAST + OUT; let got = largest(w0, h0); for (const f of [1, 1.045, 1.09]) { const more = !got || got.outer < h0 - 60 ? largest(Math.floor(w0 * f), Math.max(h0, Math.floor(h0 * f)), near) : null; if (more && (!got || more.outer / f > got.outer * w0 / got.w * 1.02)) got = more; }
+  // No circle fits beside the windows that are open: the names stand on the whole height, on more lines where they must, and the circle goes down to 0.75 of
+  // its least size; then the whole drawing gets smaller, down to 0.75, where 12 px (branch-dial.css, data-small) still read as 9.
+  // In a wide area with so many branches that their points would get too small for the eye, it grows instead.
+  const roomy = 2 * w0 >= ROOMY; const seen = (R) => !roomy || ring.step * RAD * (INNER + 14 + ringOf('build', R)) / 2 >= 2 * DOT + 1;
+  let fit = 1; const fitted = (k, from, to) => { const w = Math.floor(w0 / k); const h = Math.floor(h0 / k); for (let o = Math.min(h - 34, Math.floor(from)); o >= to; o -= 4) if (holds(o - OUT) && seen(o - OUT)) for (const g of near(o)) { const places = names(o, g, w, h, k); if (places) return { outer: o, away: g, places, w, h }; } return null; };
+  if (!got) for (const [k, to] of [[1, 0.75], [0.95, 0.75], [0.9, 0.75], [0.85, 0.75], [0.8, 0.75], [0.75, 0.75], [0.75, 0.6]]) { got = fitted(k, least / k, roomy ? least : to * least); if (got) { fit = k; break; } }
   const grown = !got; let scale = 0;
   // No circle fits: the canvas grows, as little as it can.
   if (!got) for (let o = least; o < 6000; o = Math.ceil(o * 1.04)) {
@@ -152,7 +160,7 @@ export function dialLayout(rows, opts = {}) {
   const { outer, places, w, h } = got; const R = outer - OUT; const devR = ring.spokes.some((s) => s.dev) ? INNER : null; const r1 = (v) => Math.round(v * 10) / 10;
   for (const { s, x, y, way } of places) { const [x0, y0] = at(w, h, s.angle, outer); s.name = { x: r1(w + s.side * x), y: r1(h + y), width: way.w, room: w - EDGE - x, height: way.h, lines: way.lines, own: way.own }; s.line = [[x0, y0], [s.name.x, s.name.y]]; }
   for (const s of ring.spokes) shape(s, { w, h, R });
-  return { spokes: ring.spokes.map(({ ways, row, c, ...s }) => s), sectors: ring.sectors, step: ring.step, R, R0: HUB, hub: HUB, devR, outer, nameR: outer + got.away, cx: w, cy: h, width: 2 * w, height: 2 * h, grown };
+  return { spokes: ring.spokes.map(({ ways, small, row, c, ...s }) => s), sectors: ring.sectors, step: ring.step, R, R0: HUB, hub: HUB, devR, outer, nameR: outer + got.away, cx: w, cy: h, width: 2 * w, height: 2 * h, grown, small: fit < 1, fit: grown ? null : Math.min(1, w0 / w, h0 / h) };
 }
 // The lines and points of one branch. on(r, off, turn): px from main along it, px beside it (clockwise), or an angle beside it.
 function shape(s, { w, h, R }) {
@@ -173,7 +181,7 @@ function shape(s, { w, h, R }) {
   } else along(fewer(lists, Math.min(MOST, Math.max(1, Math.floor((top - join) / 8)))).flat().sort((p, q) => (p.at ?? 0) - (q.at ?? 0)), join, 0);
   // The milestones: a point for each that was reached, a hollow one for each ahead; then the marker, over all.
   m.list.forEach((q, k) => {
-    if (k === m.here) { put({ ...(q.id === 'build' ? newest : c[q.id]), stage: q.stage }, end, fit(HERE, end), { now: true, tone: { check: 'done', dot: 'here' }[m.sign] ?? m.sign }); return; } if (q.id === 'build') return;
+    if (k === m.here) { put({ ...(q.id === 'build' ? newest : c[q.id]), stage: m.stage }, end, fit(HERE, end), { now: true, tone: { check: 'done', dot: 'here' }[m.sign] ?? m.sign }); return; } if (q.id === 'build') return;
     const r = ringOf(q.id, R); const bad = q.tone === 'bad'; if (['done', 'early'].includes(q.state)) { put({ ...c[q.id], stage: q.stage }, r, fit(bad ? 5 : DOT, r), { early: q.state === 'early', tone: bad ? 'bad' : null }); return; }
     const ask = q.state === 'unread'; put({ lane: 'git', kind: 'next', i: null, stage: q.stage }, m.done && r === R ? R - 2 * HERE - 1 : r, ask ? fit(4, r) : AHEAD, { ask }); // the live point a merged branch lacks stands just inside its check
   });
@@ -209,7 +217,7 @@ export function drawDial(view, given, opts = {}) {
     return g;
   };
 
-  const box = el('div', 'brdial'); for (const [k, v] of [['cx', cx], ['cy', cy], ['r', lay.outer], ['fs', FS]]) box.dataset[k] = String(v); box.style.setProperty('width', `${lay.width}px`); box.style.setProperty('height', `${lay.height}px`);
+  const box = el('div', 'brdial'); for (const [k, v] of [['cx', cx], ['cy', cy], ['r', lay.outer], ['fs', FS], ['fit', lay.fit], ['small', lay.small ? 1 : null]]) if (v != null) box.dataset[k] = String(v); box.style.setProperty('width', `${lay.width}px`); box.style.setProperty('height', `${lay.height}px`);
   const sweep = el('div', 'brsweep'); for (const [k, v] of [['left', cx - R], ['top', cy - R], ['width', 2 * R], ['height', 2 * R]]) sweep.style.setProperty(k, `${v.toFixed(1)}px`);
   sweep.style.setProperty('--ph', `${-(Date.now() % 8000)}ms`);
   const n = (k) => rows.filter((r) => r.state === k).length; const art = svg('svg', { class: 'brdialsvg', width: lay.width, height: lay.height, role: 'img',
@@ -219,10 +227,10 @@ export function drawDial(view, given, opts = {}) {
     // The outer band has the colour of the project; the categories are in the wedges.
     const own = hue(zoom ?? s.key); const g = svg('g', { class: 'brband', style: `--p:var(${tint(own)});transform-origin:${cx}px ${cy}px` }); g.dataset.sector = s.key;
     for (const q of s.parts) {
-      const part = svg('g', { class: 'brpart' }); part.dataset.part = q.kind; const tip = svg('title'); tip.textContent = zoom ? `${q.kind}, ${q.count}` : `${s.key}, ${q.kind}, ${q.count} of ${s.count}`;
-      part.append(svg('path', { class: 'brarea', d: slice(q.from, q.to, INNER, R) }), svg('path', { class: 'brrim', d: arc(q.from, q.to, R + BAND) }), tip); g.append(part);
+      const part = svg('g', { class: 'brpart' }); part.dataset.part = q.kind;
+      part.append(svg('path', { class: 'brarea', d: slice(q.from, q.to, INNER, R) }), svg('path', { class: 'brrim', d: arc(q.from, q.to, R + BAND) })); g.append(part);
     }
-    // The name runs along the band, never upside down; a sector too short for it keeps its colour and the tooltip.
+    // The name runs along the band, never upside down; a sector too short for it keeps its colour. The band is a sign, not a button: the tag picks the project.
     const middle = (s.from + s.to) / 2; const low = middle > 90 && middle < 270; const room = (s.to - s.from) * RAD * (R + BAND);
     if (room > s.key.length * 6.6 + 12) { const id = `${uid}-${i}`; const line = svg('path', { id, class: 'brguide', d: arc(s.from, s.to, R + BAND + (low ? 5 : -3), low) }); const p = svg('textPath', { href: `#${id}`, startOffset: '50%' }); p.textContent = s.key; g.append(line, svg('text', { class: 'brbandname' }, p)); }
     art.append(g);
@@ -262,16 +270,21 @@ export function drawDial(view, given, opts = {}) {
     const left = p.side < 0; const b = el('button', 'brbranch'); b.setAttribute('type', 'button'); b.dataset.row = p.id; b.dataset.key = `b:${p.id}`; b.dataset.state = r.state; if (left) b.dataset.left = '1'; if (r.pale) b.dataset.pale = '1'; if (opts.open === p.id) b.dataset.open = '1';
     // left and top: the point where its line ends; the css puts the name beside it, on the left half with its end there.
     for (const [k, v] of [['left', `${p.name.x}px`], ['top', `${p.name.y}px`], ['max-width', `${Math.floor(p.name.room)}px`]]) b.style.setProperty(k, v);
-    b.title = r.branch; b.setAttribute('aria-expanded', String(opts.open === p.id)); b.setAttribute('aria-label', [r.branch, p.repo, p.kind, p.m.say.split(/[ ,]+/).includes(r.state) ? null : r.state, r.doneAt != null ? p.m.say.replace(doneWords(r, view.now), doneInto(r, view.now)) : p.m.say, lacksShots(r) ? shotWords(r.shots) : null].filter(Boolean).join(', '));
+    b.title = r.branch; b.setAttribute('aria-expanded', String(opts.open === p.id)); b.setAttribute('aria-label', [r.branch, p.repo, p.kind, r.doneAt != null ? doneInto(r, view.now) : sentenceOf(r, view.now).text, lacksShots(r) ? shotWords(r.shots) : null].filter(Boolean).join(', '));
     // The whole name in its lines; the camera, the alarm word or the date beside the last one, on the left half before the first one.
     const name = el('span', 'brname'); p.name.lines.forEach(([pale, strong], i) => { if (i) name.append(el('br')); const l = el('span', 'brline'); if (pale) l.append(el('span', 'brpre', pale)); if (strong) l.append(el('span', '', strong)); name.append(l); });
     const more = []; let cam = null; if (lacksShots(r)) { const c = el('span', 'brcam'); c.title = shotWords(r.shots); c.append(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z' }), svg('circle', { cx: 12, cy: 13, r: 3 }))); cam = c; }
-    const two = p.name.own === 2 ? halves(p.says) : null; const say = el('span', 'brsay'); more.push(say); for (const [i, q] of p.says.entries()) { const e = el('span', q.tone ? '' : 'bralarm'); if (q.tone) say.dataset[q.tone] = '1'; if (two && i) say.append(el('br')); if (two && p.says.length === 1) e.append(two[0], el('br'), two[1]); else e.textContent = q.text; say.append(e); }
+    const two = p.name.own === 2 ? halves(p.says) : null; const say = el('span', 'brsay'); more.push(say); for (const [i, q] of p.says.entries()) { const e = el('span', q.tone ? '' : 'bralarm'); if (q.tone) say.dataset[q.tone] = '1'; else e.dataset.tone = q.bad ? 'bad' : 'stuck'; if (two && i) say.append(el('br')); if (two && p.says.length === 1) e.append(two[0], el('br'), two[1]); else e.textContent = q.text; say.append(e); }
     const text = el('span', 'brtext'); const own = p.name.own ? [el('br')] : []; text.append(...(left ? [...(cam ? [cam] : []), ...more, ...own, name] : [name, ...own, ...(cam ? [cam] : []), ...more])); b.dataset.lines = String(p.name.lines.length + p.name.own); b.style.setProperty('height', `${p.name.height}px`);
     b.append(kindMark(document, p.kind, catColour(p.kind)), text); names.append(b);
   }
-  if (lay.devR) art.append(words(cx, cy - lay.devR + 4, 'brringname', labelOf('dev')));
-  for (const [id, label] of RINGS) { const t = words(cx, cy - ringOf(id, R) + 4, 'brringname', label); t.dataset.ring = id; art.append(t); }
+  // The rings: a number and a name at 12 o'clock. A name that would lie over another one or over a point leaves its number, beside the middle where it must; never nothing.
+  const said = []; const taken = (x, y, half) => said.some((q) => Math.abs(q.x - x) < q.half + half + 1 && Math.abs(q.y - y) < 12); const covers = (x, y, half) => lay.spokes.some((p) => p.points.some((q) => Math.abs(q.x - x) < half + q.size + 2 && Math.abs(q.y - y) < 6 + q.size));
+  const put = (x, y, half, text, ring) => { said.push({ x, y, half }); const t = words(x, y + 4, 'brringname', text); if (!ring) { art.append(t); return; } t.dataset.ring = ring; const title = svg('title'); title.textContent = STEPS[ring].tip; art.append(svg('g', { class: 'brringword' }, title, t)); };
+  if (lay.devR) put(cx, cy - lay.devR, 11, labelOf('dev')); for (const id of ['build', 'live', 'ci', 'merged', 'pr']) {
+    const y = cy - ringOf(id, R); const n = String(RINGS.findIndex(([q]) => q === id) + 1); const text = `${n} ${STEPS[id].name}`; const half = text.length * RINGCHAR / 2; if (!taken(cx, y, half) && !covers(cx, y, half)) { put(cx, y, half, text, id); continue; }
+    const beside = [0, 12, -12, 24, -24, 36, -36, 48, -48].map((dx) => cx + dx); put(beside.find((x) => !taken(x, y, 4) && !covers(x, y, 4)) ?? beside.find((x) => !taken(x, y, 4)) ?? cx, y, 4, n, id);
+  }
   const hub = svg('g', { class: 'brhub' }, svg('circle', { cx, cy, r: lay.hub }), words(cx, cy + (zoom ? -2 : 5), 'brhubname', labelOf('main'))); hub.dataset.hub = '1'; if (zoom) { hub.dataset.back = '1'; hub.append(words(cx, cy + 15, 'brhubsub', 'Show all')); } art.append(hub);
   box.append(sweep, art, names); return box;
 }
