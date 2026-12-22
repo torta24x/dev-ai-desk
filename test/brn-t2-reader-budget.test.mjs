@@ -127,7 +127,7 @@ test('BRN-T2 s1 the number of git and gh calls does not grow with the number of 
     const m = gitModel(); for (let i = 0; i < n; i++) { const w = m.work(`work/b${i}`, { n: 1 + (i % 3), pushed: i % 2 === 0 }); if (i < 50) m.open.push(pull({ n: i + 1, branch: `work/b${i}`, head: w.tip })); } m.head = m.base;
     const g = rig(t, { alpha: m }, { repo: { alpha: {} } }); g.cfg.branches.repos[0].deploy = { kind: 'head', dir: join(g.top, 'live'), from: 'main' }; g.b = g.open(); await g.read(); assert.equal(g.project().counts.local, n); counts.push([g.n('git'), g.n('remote'), g.n('gh')]);
   }
-  assert.deepEqual(counts[0], counts[1]); assert.ok(counts[1][0] <= 9 && counts[1][0] > 0, `${counts[1][0]} local git calls`); assert.deepEqual(counts[1].slice(1), [1, 1]);
+  assert.deepEqual(counts[0], counts[1]); assert.ok(counts[1][0] <= 10 && /* one log per project tells when a branch came in (BRN-T20) */ counts[1][0] > 0, `${counts[1][0]} local git calls`); assert.deepEqual(counts[1].slice(1), [1, 2], 'one ls-remote; one gh call for the pull requests and one for the runs of the project (BRN-T23)');
 });
 
 test('BRN-T2 s2 one read at a time, one child at a time; a call during a read gets the cache and "reading"', async (t) => {
@@ -175,13 +175,13 @@ test('BRN-T2 s6 how a child is started: no shell, a time limit, a small clean en
 });
 
 for (const [what, error, why] of [['no gh', boom('ENOENT'), 'no gh'], ['a time limit', boom(null, { killed: true, signal: 'SIGKILL' }), 'timeout'], ['exit 1', boom(1), 'failed'], ['a bad answer', null, 'bad answer']])
-  test(`BRN-T2 s7 gh down (${what}): the reason word shows, nothing raw, git cells unchanged, the next try waits 2 minutes`, async (t) => {
+  test(`BRN-T2 s7 gh down (${what}): the reason word shows, nothing raw, git cells unchanged, the next try after a start waits 30 s`, async (t) => {
     const m = gitModel(); m.work('work/a', { pushed: true, at: NOW - 30 * H }); let down = true; const g = rig(t, { alpha: m }, { hook: ({ kind }) => (kind === 'gh' && down ? (error ? { error } : { stdout: '<html>oops' }) : null) }); await g.read();
     const p = g.project(); assert.deepEqual([p.read.gh.ok, p.read.gh.why], [false, why]); const r = g.row('work/a'); for (const k of ['pr', 'ci', 'review']) assert.equal(r.cells[k].tone, 'unknown', k); assert.equal(r.cells.pushed.word, 'pushed'); assert.equal(r.cells.local.word.replace(/s$/, ''), '1 commit'); assert.ok(!['stuck', 'red'].includes(r.state));
-    assert.doesNotMatch(JSON.stringify(g.b.view()), /secret|person|fatal|Command failed|oops/); down = false; g.clock.now += 61_000; await g.read(); assert.equal(g.n('gh'), 1, 'still waiting'); assert.equal(g.project().read.gh.ok, false); g.clock.now += 61_000; await g.read(); assert.equal(g.n('gh'), 2); assert.equal(g.project().read.gh.ok, true); assert.equal(g.row('work/a').cells.pr.word, 'no PR');
+    assert.doesNotMatch(JSON.stringify(g.b.view()), /secret|person|fatal|Command failed|oops/); down = false; g.clock.now += 20_000; await g.read(); assert.equal(g.n('gh'), 1, 'still waiting'); assert.equal(g.project().read.gh.ok, false); g.clock.now += 11_000; await g.read(); assert.equal(g.n('gh'), 3, 'the pull requests, then the runs'); assert.equal(g.project().read.gh.ok, true); assert.equal(g.row('work/a').cells.pr.word, 'no PR');
   });
 test('BRN-T2 s7 a low rate limit stops gh until its reset time; ls-remote down makes only Pushed unknown', async (t) => {
-  const m = gitModel(); m.work('work/a', { pushed: true, at: NOW - 30 * H }); m.remaining = 150; m.resetAt = NOW + H; const g = rig(t, { alpha: m }); await g.read(); g.clock.now += 5 * MIN; await g.read(); assert.equal(g.n('gh'), 1); assert.equal(g.project().read.gh.why, 'rate limit'); m.remaining = 4000; m.resetAt = NOW + 3 * H; g.clock.now = NOW + 61 * MIN; await g.read(); assert.equal(g.n('gh'), 2);
+  const m = gitModel(); m.work('work/a', { pushed: true, at: NOW - 30 * H }); m.remaining = 150; m.resetAt = NOW + H; const g = rig(t, { alpha: m }); await g.read(); g.clock.now += 5 * MIN; await g.read(); assert.equal(g.n('gh'), 1); assert.equal(g.project().read.gh.why, 'rate limit'); m.remaining = 4000; m.resetAt = NOW + 3 * H; g.clock.now = NOW + 61 * MIN; await g.read(); assert.equal(g.n('gh'), 3, 'the pull requests, then the runs');
   const m2 = gitModel(); m2.work('work/a', { pushed: true, at: NOW - 30 * H }); m2.fail.remote = boom(128); const s = rig(t, { alpha: m2 }); await s.read(); const r = s.row('work/a'); assert.deepEqual([r.cells.pushed.s, r.cells.pushed.tone, r.cells.pr.word], ['unread', 'unknown', 'no PR']); assert.notEqual(r.state, 'stuck');
 });
 

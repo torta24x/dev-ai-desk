@@ -9,12 +9,16 @@
 .brscroll{flex:1 1 auto;min-width:0;background:var(--surface);border:1px solid var(--border);border-bottom:0}
 .brempty{margin:0;padding:var(--sp-6);color:var(--text-muted)}
 
-.brtrouble{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--status-warn)}
+.brtrouble{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--status-warn)}
+.brtrouble[data-short]{flex:none;display:flex;align-items:center;gap:var(--sp-1)}
 
 /* First row: the project tags and the filters */
 .brtop{flex:none;display:flex;align-items:center;gap:var(--sp-3);padding-top:4px;font-size:var(--fs-sm)}
 .brtagrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2);min-width:0}
 .brtagrow > .link{height:28px;font-size:var(--fs-xs)}
+.brtagrow button.brdone{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 var(--sp-2);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:var(--fs-row);font-weight:400;white-space:nowrap}
+.brtagrow button.brdone:hover{border-color:var(--border-strong)}
+.brtagrow button.brdone[aria-pressed="true"]{border-color:var(--brand);background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface);font-weight:600}
 .brpicks{display:flex;flex:none;gap:2px;margin-left:auto}
 .brtop .brpick{height:26px;border-color:transparent;background:transparent;font-size:var(--fs-sm);gap:var(--sp-1);padding:0 6px;font-weight:400;color:var(--text-muted)}
 .brtop .brpick[data-state="red"]{color:var(--status-critical);font-weight:600}
@@ -34,7 +38,7 @@
 .brg[data-g="unknown"]::after{content:"?"}
 .brg[data-g="merge"]{width:14px;height:14px;background:none;color:var(--status-good)}
 .brg[data-g="camera"]{width:14px;height:14px;background:none;color:var(--status-warn)}
-.brmerge,.brcam{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.brmerge,.brcamsign{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 
 /* Hover card */
 .brcard{position:fixed;z-index:6;max-width:320px;padding:var(--sp-2) var(--sp-3);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--elev-2);font-size:var(--fs-xs);line-height:18px;color:var(--text-muted);pointer-events:none;overflow-wrap:anywhere}
@@ -42,3 +46,6 @@
 .brcards{color:var(--status-warn);font-weight:600}
 
 .brcardn{font-family:var(--font-mono);color:var(--text);overflow-wrap:anywhere}
+/* The mark of a point in the card and the legend; the point the keys are on */
+.brcardh .bgdot{flex:none;width:16px;height:16px}
+.brspoke [data-picked]{stroke:var(--focus-ring);stroke-width:4;paint-order:stroke}

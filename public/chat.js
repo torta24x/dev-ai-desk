@@ -119,12 +119,12 @@ export function mountChat({ document, api, board = () => api('GET', '/api/board'
     const hide = button('chtmore', 'Hide', 'chat-hide'); hide.setAttribute('aria-label', 'Hide chat'); line1.append(title, state, hide);
     const strip = button('chtstrip', 'Show chat', 'chat-show'); // all that is left when folded: chat.css hides the rest
     const line2 = el('div', 'chtline chtsub'); const picker = button('chtpick', null, 'chat-picker'); const pickName = el('span', 'chtname'); picker.append(pickName, icon('down'));
-    picker.setAttribute('aria-haspopup', 'menu'); picker.setAttribute('aria-expanded', 'false'); const scope = el('span', 'chtscope', 'Whole chat of this session, not only this branch'); line2.append(picker, scope);
-    const menu = tid(el('div', 'chtmenu'), 'chat-menu'); menu.hidden = true;
+    picker.setAttribute('aria-haspopup', 'menu'); picker.setAttribute('aria-expanded', 'false'); const scope = el('span', 'chtscope', 'Whole chat of this session, not only this branch'); 
+    const menu = tid(el('div', 'chtmenu'), 'chat-menu'); menu.hidden = true; line2.append(picker, scope, menu);
     const tabs = tid(el('div', 'chttabs'), 'chat-tabs'); tabs.setAttribute('role', 'tablist'); tabs.hidden = true;
     const tabChat = button('chttab', 'Chat', 'chat-tab-chat'); const tabHist = button('chttab', null, 'chat-tab-history'); const histN = el('span', 'chtn'); tabHist.append(el('span', '', 'Sent from the desk'), histN);
     for (const b of [tabChat, tabHist]) b.setAttribute('role', 'tab'); tabs.append(tabChat, tabHist);
-    head.append(line1, line2, menu, tabs);
+    head.append(line1, line2, tabs);
 
     // The chat
     const stage = el('div', 'chtstage'); const scroller = tid(el('div', 'chtlist'), 'chat-list'); scroller.setAttribute('role', 'log'); scroller.setAttribute('aria-label', 'Messages'); scroller.setAttribute('tabindex', '0');

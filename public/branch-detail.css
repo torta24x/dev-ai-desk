@@ -1,10 +1,11 @@
-/* Delta 2026-12-22 (T-0208 round 3): the left window of the Branches page. Desk tokens only; the marks on the line take their colours
-   from .brspoke in branch-dial.css, the state mark (.brg) from branches.css. The movement is in branch-detail.js. */
+/* Delta 2026-12-22 (T-0208 round 3): the left window of the Branches page. Desk tokens only; the graph in it is in branch-graph.css,
+   the state mark (.brg) in branches.css. The movement is in branch-detail.js. */
 .bdwin{flex:none;display:flex;flex-direction:column;width:clamp(360px,27vw,520px);height:100%;min-height:0;--t:var(--text-muted);background:var(--surface);border:1px solid var(--border);border-bottom:0;font-size:var(--fs-sm);line-height:20px;color:var(--text)}
 .bdhead{flex:none;display:flex;align-items:flex-start;gap:var(--sp-2);padding:var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4)}
 .bdtitle{flex:1 1 auto;min-width:0;margin:0;padding:5px 0;font-family:var(--font-mono);font-size:var(--fs-base);line-height:22px;font-weight:600;overflow-wrap:anywhere}
 .bdtitle:focus{outline:0}
-.bdscroll{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--sp-4) var(--sp-6)}
+.bdpale{font-weight:400;color:var(--text-muted)}
+.bdscroll{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--sp-4) var(--sp-6)}
 .bdscroll:focus-visible{outline-offset:-2px}
 
 /* Head */
@@ -21,7 +22,7 @@
 
 /* Screenshots: a strip, so the whole line shows below it. The frame has its height before the picture is there, so nothing jumps */
 .bdshot{display:grid;grid-template:"pic tally" auto "pic said" 1fr/minmax(0,2fr) minmax(0,3fr);column-gap:var(--sp-3);margin:var(--sp-3) 0}
-.bdframe{grid-area:pic}
+.bdframe{grid-area:pic;max-height:30vh;overflow:hidden}
 .bdpic,button.bdpic{display:grid;place-items:center;width:100%;height:auto;aspect-ratio:16/9;padding:0;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-muted)}
 button.bdpic{cursor:zoom-in}
 button.bdpic:hover{border-color:var(--brand)}
@@ -45,38 +46,17 @@ button.bdpic:hover{border-color:var(--brand)}
 .bdlargebar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);overflow-wrap:anywhere}
 .bdlarge img{flex:1 1 auto;min-height:0;width:100%;object-fit:contain}
 
-/* Latest progress: one straight line. --step: the way from dot to dot */
+/* Latest progress: the graph. Only it gives way when the window is full */
+.bdscroll>*,.bdinfo>*{flex:none}
+.bdscroll>.bdinfo{display:flex;flex-direction:column;flex:0 1 auto;min-height:0}
+.bdinfo>.bgbox{flex:0 1 auto}
 .bdinfo h3{margin:0 0 var(--sp-1);font-size:var(--fs-row);line-height:20px;font-weight:600}
-.bdline{--step:56px;margin:0 calc(-1 * var(--sp-2)) var(--sp-3);padding:0;list-style:none}
-.bdline li{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr) auto;column-gap:var(--sp-1);align-items:start;box-sizing:border-box;height:var(--step);padding:2px var(--sp-2) 0 0;border-radius:var(--radius-sm)}
-.bdline li[data-at]{background:var(--sel-tint)}
-.bddot{display:block;width:28px;height:28px;overflow:visible}
-.bdline .bddot{position:relative;z-index:2;justify-self:center;margin-top:-2px}
-.bddot .brspoke{cursor:inherit}
-.bddot [data-g="na"]{stroke:none}
-.bdpulse{fill:var(--brand);transform-box:fill-box;transform-origin:center;opacity:.22;animation:bdbeat 2.6s ease-out infinite}
-.bdseg{position:absolute;z-index:0;left:20.75px;top:calc(14px - var(--step));width:2.5px;height:var(--step);background:var(--t);transform-origin:50% 0}
-.bdline li[data-way="ahead"] .bdseg{left:21.5px;width:1px;background:repeating-linear-gradient(var(--border-strong) 0 3px,transparent 3px 8px)}
-.bdgap{position:absolute;z-index:1;left:22px;top:calc(14px - var(--step) / 2);transform:translate(-50%,-50%);padding:0 2px;background:var(--surface);font-size:var(--fs-xs);line-height:14px;white-space:nowrap;color:var(--text-muted);font-variant-numeric:tabular-nums}
-.bdtext{min-width:0;padding-top:2px;overflow-wrap:anywhere}
-.bdlabel{display:inline-block;min-width:80px;margin-right:var(--sp-1);color:var(--text-muted)}
-.bdword{font-weight:600}
-.bdnote,.bdtime{font-size:var(--fs-xs);line-height:16px;color:var(--text-muted)}
-.bdnote{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-.bdtime{display:flex;flex-direction:column;align-items:flex-end;padding-top:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.bdago{color:var(--text)}
-.bdnew{font-weight:600;color:var(--brand)}
-.bdline li[data-now] .bdlabel{font-weight:600;color:var(--text)}
-.bdline li[data-tone="bad"] .bdword{color:var(--status-critical)}
-.bdline li[data-stuck]:not([data-tone="bad"]) .bdword{color:var(--status-warn)}
-.bdoff .bdword{font-weight:400;color:var(--text-muted)}
+.bdinfoh{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-2)}
 .bdwin .brg[data-g="none"]{width:8px;height:8px;border:1px solid var(--border-strong);background:var(--surface)}
 .bdwin .brg[data-g="na"]{width:8px;height:2px;border-radius:0;background:var(--text-muted)}
 /* The dots on their way between the dial and the line */
 .bdfly{position:fixed;z-index:8;inset:0;overflow:hidden;pointer-events:none}
-.bdfly .bddot{position:absolute}
-@keyframes bdbeat{from{transform:scale(.7);opacity:.4}70%,to{transform:scale(1.5);opacity:0}}
-@media (prefers-reduced-motion:reduce){.bdpulse{animation:none}}
+.bdfly .bgdot{position:absolute}
 
 /* Links */
 .bdfacts{display:grid;gap:var(--sp-1)}

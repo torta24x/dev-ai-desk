@@ -17,6 +17,11 @@
 - Activity: the Summary part of the options bar is removed (T-0211). The graph, filters, agents, done tasks and usage stay.
 - Branches dial (T-0208): the round dial, with a tag per project, replaces the wave list on the Branches tab. Each project has its own
   colour by its place in `branches.repos`, and each branch a tint by the sort of work: feature, fix, ci, docs, design or other.
+- Completed branches (T-0208): each project has its last 10 merged branches, and the last 10 of each kind, with the merge date, deleted ones too.
+- Points of each branch on the dial (T-0208): `trail` in the answer of `GET /api/branches`, for git and for agent steps; one more GitHub call for each project every 2 minutes.
+- Branch graph (T-0208): an open branch shows its life as a git graph: cut, commits, pulls, pushes, pull request, CI, merge and deploy.
+- Branches page without the internet (T-0208): the last good answers of GitHub, the remote and the dev server are kept for 24
+  hours, also over a restart, so red and stuck branches stay marked. The page says from when they are.
 - Branches screenshots (T-0208): each feature, fix and design branch needs one screenshot per ticket on it. The desk counts them
   and marks a branch that has too few. `GET /api/branches/shot` takes `n` to step through them. Only a PNG at least 1920 pixels wide
   counts and is shown; JPEG, WebP and smaller pictures are not served any more. The file date is compared with the start of

@@ -1,10 +1,10 @@
 // Delta 2026-12-22 (T-0208 round 3): zoom and pan for the dial of the Branches page. Owner 12-22: "make graph zoom ina dn out and pan".
-// It moves one drawn box inside a view that does not scroll; it knows the box only by its size and by data-cx, data-cy (main),
-// data-r (the circle) and data-fs (px of a name at 100%). branches.js draws the box and says when; the wheel, the pointer, the keys and the buttons end here.
+// It moves one drawn box inside a view that does not scroll; it knows the box only by its size and by data-cx, data-cy (main)
+// and data-r (the circle). branches.js draws the box and says when; the wheel, the pointer, the keys and the buttons end here.
 
 const MIN = 0.3; const MAX = 4; const STEP = 1.25; // one press of a button or a key
 const PRESS = 4; // px a press may move and still be a click
-const READ = 10; // px: the least size of a name in the first view
+const FIRST = 0.92; // the first view is never smaller: the names stay readable, the rest is a pan away
 const CLICK = 100; // ms: the click that ends a drag comes at once
 const REST = 220; // ms after the last movement, longer than the eased step in branch-zoom.css
 const EDGE = 16; const FOOT = 48; // px that stay free round a revealed name; the buttons stand at the foot
@@ -37,10 +37,7 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
   };
   const centre = (px, py) => { x = vw / 2 - px * k; y = vh / 2 - py * k; };
   const all = () => { k = whole(); centre(w / 2, h / 2); };
-  const first = () => {
-    const size = parseFloat(box.dataset.fs) || 12; // the drawing says how large its names are at 100%
-    if (whole() * size >= READ) all(); else { k = Math.min(1, READ / size); centre(cx, cy); }
-  };
+  const first = () => { if (whole() >= FIRST) all(); else { k = FIRST; centre(cx, cy); } };
   const ease = (on) => { if (on) view.dataset.ease = '1'; else delete view.dataset.ease; };
   const rest = () => { timer = null; delete view.dataset.moving; ease(false); onMove('end'); };
   const moved = (why, eased) => { ease(eased); view.dataset.moving = '1'; paint(); cancel(timer); timer = later(rest, REST); onMove(why); };

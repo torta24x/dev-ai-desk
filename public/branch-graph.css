@@ -1,0 +1,74 @@
+/* Delta 2026-12-22 (T-0208 round 4): the git graph in the left window. A line is --step high (22 px at least); the lanes stand in the
+   middle, the time left of them, the words right. Each kind has a colour and a shape of its own (branch-graph.js draws the shapes). */
+.branches,.bdwin{
+  --gs-plan:light-dark(oklch(.48 .19 278),oklch(.75 .13 278)); --gs-check:light-dark(oklch(.5 .1 95),oklch(.8 .13 95)); --gs-context:light-dark(oklch(.5 .08 225),oklch(.76 .08 225)); --gs-rewrite:light-dark(oklch(.52 .17 330),oklch(.76 .14 330));
+  --gs-build:light-dark(oklch(.48 .13 150),oklch(.78 .16 150)); --gs-test:light-dark(oklch(.49 .1 180),oklch(.8 .11 178)); --gs-run:light-dark(oklch(.5 .15 245),oklch(.76 .12 240)); --gs-review:light-dark(oklch(.5 .2 310),oklch(.75 .15 312));
+  --gs-final:light-dark(oklch(.52 .19 20),oklch(.74 .15 18)); --gs-rework:light-dark(oklch(.52 .13 60),oklch(.79 .14 65));
+  --gk-cut:var(--text-muted); --gk-commit:var(--text-muted); --gk-next:var(--border-strong);
+  --gk-pull:light-dark(oklch(.5 .19 258),oklch(.72 .15 252)); --gk-push:light-dark(oklch(.5 .09 195),oklch(.8 .11 190)); --gk-pr:light-dark(oklch(.54 .21 350),oklch(.75 .17 350));
+  --gk-merge:light-dark(oklch(.46 .22 298),oklch(.72 .17 300)); --gk-deploy:light-dark(oklch(.54 .15 45),oklch(.74 .16 48)); --gk-main:var(--gk-merge);
+}
+/* At least the room of 14 points and the line of what comes next. More lines take the free height of the window, then they scroll inside */
+.bgbox{position:relative;flex:0 1 auto;min-height:334px;margin:0 calc(-1 * var(--sp-2));overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable both-edges}
+.bglist{--step:22px;container-type:inline-size;position:relative;margin:0;padding:0;list-style:none}
+.bglist li{position:relative;border-radius:var(--radius-sm)}
+.bglist li[data-at]{background:var(--sel-tint)}
+.bglist button.bgrow{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 84px minmax(0,1fr);align-items:center;justify-content:stretch;gap:0;box-sizing:border-box;width:100%;height:var(--step);min-height:0;margin:0;padding:0 var(--sp-1);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text);font:400 var(--fs-xs)/18px var(--font-sans);text-align:left;cursor:pointer}
+.bglist button.bgrow:hover,.bglist button.bgrow[aria-expanded="true"]{background:var(--hover-tint)}
+.bglist button.bgrow:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.bglist li[data-kind="next"] button{cursor:default}
+.bgart{position:absolute;z-index:1;left:calc(50% - 42px);top:0;transform-origin:50% 0;pointer-events:none;overflow:visible}
+.bglane{fill:none;stroke:var(--t);stroke-width:2.5}
+.bglane[data-lane="base"]{stroke:var(--border-strong);stroke-width:2}
+.bglane[data-lane="pull"]{stroke:var(--gk-pull);stroke-width:2}
+.bglane[data-lane="other"],.bglane[data-curve="merge"]:not([data-dash]){stroke:var(--gk-merge);stroke-width:2}
+.bglane[data-dash]{stroke:var(--border-strong);stroke-width:1.5;stroke-dasharray:3 4}
+.bglane[data-lane="work"]{stroke:var(--text-muted);stroke-width:1.25}
+.bgdot{flex:none;display:block;width:20px;height:20px;overflow:visible}
+.bgrow .bgdot{position:absolute;z-index:2;left:calc(50% - 42px + var(--x));top:calc(var(--step) / 2);margin:-10px 0 0 -10px}
+.bdtime{grid-column:1;overflow:hidden;text-align:right;white-space:nowrap;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.bdago{margin-right:var(--sp-1);color:var(--text)}
+@container (max-width:29em){.bdago{margin-right:0}.bdago ~ .bdwhen{display:none}} /* no room for both: the card has the date */
+.bdtext{grid-column:3;padding-left:var(--sp-1);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bglist li[data-wrap] button.bgrow{align-items:start;height:auto;min-height:var(--step);padding-block:calc((var(--step) - 18px) / 2)}
+.bglist li[data-wrap] .bdtime,.bglist li[data-wrap] .bdtext{line-height:18px}
+.bglist li[data-wrap] .bdtext *{line-height:inherit;vertical-align:top}
+.bglist li[data-wrap] .bdtext{white-space:normal;overflow-wrap:anywhere}
+.bgwhole{white-space:nowrap}
+.bdlabel,.bdnote{color:var(--text-muted)}
+.bdword{font-weight:600}
+.bglist li[data-step] .bdword{font-weight:400;color:var(--text-muted)}
+.bglist li[data-now] .bdlabel{color:var(--text);font-weight:600}
+.bglist li[data-tone="bad"] .bdword{color:var(--status-critical)}
+.bgalarm{font-weight:600;color:var(--status-warn)}
+.bglist li[data-stuck="bad"] .bgalarm{color:var(--status-critical)}
+.bdoff .bdword{font-weight:400;color:var(--text-muted)}
+.bglist li[data-inner] .bdtext{padding-left:var(--sp-4)}
+
+/* The marks */
+.bgmark{stroke-linecap:round;stroke-linejoin:round} /* its colour, --k, is set by drawPoint */
+.bgfill{fill:var(--k)}
+.bghole{fill:var(--surface);stroke:var(--k);stroke-width:2}
+.bgmark[data-point="next"] .bghole{stroke-width:1.25;stroke-dasharray:2 2}
+.bgsign{fill:none;stroke:var(--surface);stroke-width:1.75}
+.bgmark[data-state="failed"] .bgfill{stroke:var(--status-critical);stroke-width:2.5}
+.bgletter{fill:var(--surface);font-family:var(--font-sans);font-weight:700}
+.bgletter.bgopen{fill:var(--k)}
+.bgpulse{fill:var(--brand);transform-box:fill-box;transform-origin:center;opacity:.22;animation:bgbeat 2.6s ease-out infinite}
+@keyframes bgbeat{from{transform:scale(.7);opacity:.4}70%,to{transform:scale(1.5);opacity:0}}
+@media (prefers-reduced-motion:reduce){.bgpulse{animation:none}}
+
+/* The detail of a point, under it; the lanes run on beside it */
+.bgmore{padding:2px var(--sp-1) 6px calc(50% + 46px);font-size:var(--fs-xs);line-height:16px;overflow-wrap:anywhere}
+.bgfact{color:var(--text)}
+.bgkey{margin-right:var(--sp-1);color:var(--text-muted)}
+.bgsha{font-family:var(--font-mono)}
+.bgcard{position:fixed;z-index:9;box-sizing:border-box;max-width:min(320px,24vw);padding:var(--sp-1) var(--sp-2);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-raised);box-shadow:var(--elev-2);font-size:var(--fs-xs);line-height:18px;color:var(--text-muted);pointer-events:none;overflow-wrap:anywhere}
+.bgcard[hidden]{display:none}
+.bgcardh{display:flex;align-items:center;gap:var(--sp-1);font-weight:600;color:var(--text)}
+
+/* The legend: the kinds that occur, one line */
+.bglegend{display:flex;flex-wrap:wrap;justify-content:center;gap:0 var(--sp-2);min-height:18px;margin:var(--sp-1) 0 var(--sp-2);font-size:11px;line-height:18px;color:var(--text-muted)}
+.bgsaid{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
+.bgsaid .bgdot{width:14px;height:14px}
+.bgunread{font-size:var(--fs-xs);color:var(--text-muted)}
