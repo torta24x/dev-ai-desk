@@ -49,16 +49,19 @@ export function mountPrompt({ document, root, tab, count, api, schedule = (fn, m
     }
     return ul;
   };
-  const threadNode = () => {
-    const box = el('div', 'prmthread');
-    if (draftNew || !thread) return box;
+  const threadNodes = () => {
+    const box = []; if (draftNew || !thread) return box;
     const head = el('div', 'prmhead'); head.append(el('b', '', thread.title));
     if (thread.ticket) { const a = el('a', 'prmticket', thread.ticket); a.href = '#'; a.addEventListener('click', (e) => { e.preventDefault?.(); openTicket?.(thread.ticket); }); head.append(a); }
-    box.append(head);
-    for (const m of thread.messages ?? []) box.append(msgNode(m));
+    box.push(head);
+    for (const m of thread.messages ?? []) box.push(msgNode(m));
     return box;
   };
   let composer = null;
+  // Δ 2026-12-22 (T-0218): the frames are made once, so a poll redraws only what is in them: the scroll place, the handles and a drag stay.
+  const frame = (tag, cls) => { const box = el(tag, cls); const inner = el('div', 'prmscroll'); box.append(inner); return { box, inner }; };
+  const side = frame('aside', 'prmside'); const log = frame('div', 'prmthread'); const main = el('section', 'prmbody'); let drawn;
+  const refill = (inner, nodes, top) => { const y = top ?? inner.scrollTop ?? 0; inner.replaceChildren(...nodes); inner.scrollTop = y; };
   const buildComposer = () => {
     const c = el('div', 'prmcomposer'); const row = el('div', 'prmrowbar');
     row.append(target, counter, el('span', 'spacer'), pass, fresh, send); c.append(text, row, errLine); return c;
@@ -73,9 +76,10 @@ export function mountPrompt({ document, root, tab, count, api, schedule = (fn, m
     if (!shown) return;
     root.classList.add('prmmain'); // Δ 2026-12-16 (T-0128): keeps the page's g-page grid class
     composer ??= buildComposer();
-    const side = el('aside', 'prmside'); side.append(listNode());
-    const main = el('section', 'prmbody'); main.append(threadNode(), composer);
-    root.replaceChildren(side, main); fillTargets(); sync();
+    if (!main.contains(composer)) { main.append(log.box, composer); root.replaceChildren(side.box, main); }
+    const now = draftNew ? null : thread?.id; const nodes = threadNodes();
+    refill(side.inner, [listNode()]); log.box.classList.toggle('none', !nodes.length); refill(log.inner, nodes, now === drawn ? undefined : 0); // another thread starts at its top
+    drawn = now; fillTargets(); sync();
   };
 
   async function load() {

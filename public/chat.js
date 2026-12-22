@@ -44,10 +44,10 @@ const letters = (s) => [...String(s ?? '')].length;
 // crypto.randomUUID is missing on a plain http address of the local network; getRandomValues is not.
 const newNonce = () => [...globalThis.crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-export function mountChat({ document, api, board = () => api('GET', '/api/board'), win = globalThis, visible = () => document.visibilityState !== 'hidden' }) {
+export function mountChat({ document, api, board = () => api('GET', '/api/board'), win = globalThis, visible = () => document.visibilityState !== 'hidden', startFolded = false }) { // startFolded: only until the person opens or closes it
   let on = false; let elsewhere = false; let last = null; // elsewhere: the desk has a chat, but not at this address; last: the row and slot of the last call
   let person = 0; let pass = ''; let current = null;
-  let folded = false; try { folded = win.localStorage?.getItem(FOLD_KEY) === '1'; } catch { /* storage blocked: open */ }
+  let folded = startFolded; try { folded = (win.localStorage?.getItem(FOLD_KEY) ?? (startFolded ? '1' : '0')) === '1'; } catch { /* storage blocked: as the page says */ }
   const panels = new Map(); // row id -> its panel: the root node, the draft and the place in the chat stay
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -117,7 +117,7 @@ export function mountChat({ document, api, board = () => api('GET', '/api/board'
     // Header
     const head = el('header', 'chthead'); const line1 = el('div', 'chtline'); const title = tid(el('h2', 'chttitle'), 'chat-title'); const state = tid(el('span', 'chtstate'), 'chat-state');
     const hide = button('chtmore', 'Hide', 'chat-hide'); hide.setAttribute('aria-label', 'Hide chat'); line1.append(title, state, hide);
-    const strip = button('chtstrip', 'Show chat', 'chat-show'); // all that is left when folded: chat.css hides the rest
+    const strip = button('chtstrip', 'Chat', 'chat-show'); strip.title = "Chat of this branch's session"; // all that is left when folded: chat.css hides the rest
     const line2 = el('div', 'chtline chtsub'); const picker = button('chtpick', null, 'chat-picker'); const pickName = el('span', 'chtname'); picker.append(pickName, icon('down'));
     picker.setAttribute('aria-haspopup', 'menu'); picker.setAttribute('aria-expanded', 'false'); const scope = el('span', 'chtscope', 'Whole chat of this session, not only this branch'); 
     const menu = tid(el('div', 'chtmenu'), 'chat-menu'); menu.hidden = true; line2.append(picker, scope, menu);
@@ -230,8 +230,9 @@ export function mountChat({ document, api, board = () => api('GET', '/api/board'
       show(count, n >= max * 0.8); say(count, `${n} / ${max}`); count.dataset.over = over ? '1' : '0';
       send.disabled = sending || !has || over || st === 'waiting' || !can; show(send, has || !(canStop || stopping)); show(stop, canStop || (can && stopping)); stop.disabled = stopping; if (stopping) stop.dataset.busy = '1'; else delete stop.dataset.busy; stop.title = stopping ? 'Stopping' : 'Stop'; stop.setAttribute('aria-label', stop.title);
       show(passBox, needsPass() && can); show(under, can && owner()); say(proof, info?.proof?.claude ? `Paste proven on ${info.proof.claude}` : '');
-      if (text.style && 'height' in text.style && live) { text.style.height = 'auto'; text.style.height = `${Math.min(text.scrollHeight, 200)}px`; }
+      growBox();
     }
+    function growBox() { if (text.style && 'height' in text.style && live) { text.style.height = 'auto'; text.style.height = `${Math.min(text.scrollHeight, 200)}px`; } }
     const rowNode = (r) => {
       const n = el('div', 'chtrow'); n.dataset.kind = r.kind; n.dataset.rowId = r.id; const when = stamp(r.at); if (when) n.title = when;
       if (r.kind === 'user') {
@@ -299,8 +300,9 @@ export function mountChat({ document, api, board = () => api('GET', '/api/board'
 
     // Following: new rows pull the view down only when the reader is at the end
     const atEnd = () => !(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 40);
+    const listSize = () => `${scroller.offsetWidth}x${scroller.offsetHeight}`; let sizeWas = listSize(); // T-0218: another size of the slot is no scroll up
     const toEnd = () => { follow = true; show(jump, false); scroller.scrollTop = scroller.scrollHeight ?? 0; };
-    scroller.addEventListener('scroll', () => { if (!live) return; follow = atEnd(); keptTop = scroller.scrollTop; if (follow) show(jump, false); if (hasMore && !olderFailed && scroller.scrollTop < 120) loadOlder(); });
+    scroller.addEventListener('scroll', () => { if (!live) return; follow = atEnd() || (follow && listSize() !== sizeWas && scroller.scrollTop >= keptTop); keptTop = scroller.scrollTop; sizeWas = listSize(); if (follow) show(jump, false); if (hasMore && !olderFailed && scroller.scrollTop < 120) loadOlder(); });
     jump.addEventListener('click', () => { toEnd(); scroller.focus?.({ preventScroll: true }); });
 
     // Reading
@@ -458,6 +460,8 @@ export function mountChat({ document, api, board = () => api('GET', '/api/board'
     panel.leaveBox = (n) => { if (!root.contains(n) || !['TEXTAREA', 'INPUT'].includes(n.tagName)) return false; root.focus?.({ preventScroll: true }); return true; };
     panel.wake = () => { if (live && panel.slot?.isConnected !== false && visible()) { load(); } };
     panel.redraw = () => { if (live) drawBox(); };
+    // T-0218: the slot has another size: the box fits its lines, and who read the last line still sees it.
+    panel.sized = () => { if (!live) return; growBox(); if (follow && tab === 'chat') toEnd(); };
     panel.passcode = () => { passBox.value = turnOnPass.value = pass; };
     return panel;
   }
@@ -467,6 +471,7 @@ export function mountChat({ document, api, board = () => api('GET', '/api/board'
   document.addEventListener?.('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && (current?.closeMenu(true) || current?.leaveBox(e.target))) e.preventDefault?.(); }, true);
   document.addEventListener?.('mousedown', (e) => { if (current && !current.menuHas(e.target)) current.closeMenu(false); }, true);
   document.addEventListener?.('visibilitychange', () => current?.wake());
+  win.addEventListener?.('resize', () => current?.sized());
 
   return {
     // Is the chat on, asked at page load and for another person. A new person starts clean: no draft, no passcode, no text of the last one.

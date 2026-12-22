@@ -14,8 +14,8 @@ button.link{border:0;background:none;padding:0 2px;color:var(--qs);font-size:cal
 .fchip .n{font:calc(11px + var(--fs-bump)) var(--m);color:var(--muted);background:var(--bg);border-radius:999px;padding:0 6px}
 .fchip.on .n{color:var(--qs)}
 
-/* Side panel: slides in from the left, the board stays in view. */
-.panel{position:fixed;top:0;left:0;bottom:0;width:min(560px,96vw);z-index:5;background:var(--surface);border-right:1px solid var(--line);
+/* Side panel: slides in from the left, the board stays in view. Δ 2026-12-22 (T-0218): full height until the person drags its bottom edge. */
+.panel{position:fixed;top:0;left:0;bottom:0;width:min(560px,96vw);height:var(--pane-drawer-h, auto);max-height:100%;z-index:5;background:var(--surface);border-right:1px solid var(--line);
   box-shadow:6px 0 24px rgba(10,14,20,.18);transform:translateX(-102%);transition:transform .18s ease-out;display:flex;flex-direction:column;visibility:hidden}
 .panel.open{transform:none;visibility:visible}
 @media (prefers-reduced-motion:reduce){.panel{transition:none}}
@@ -68,7 +68,7 @@ input.inline{width:100%}
 .chip.s{border-style:dashed}
 
 /* Quick look: a small card beside the one under the pointer. */
-.quickpop{position:fixed;z-index:7;width:330px;max-height:320px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px;
+.quickpop{position:fixed;z-index:7;width:var(--pane-quick-w, 330px);height:var(--pane-quick-h, auto);max-height:var(--pane-quick-h, 320px);overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:8px;
   box-shadow:0 10px 30px rgba(10,14,20,.22);padding:10px 12px}
 .quickpop[hidden]{display:none}
 .quick{display:flex;flex-direction:column;gap:8px;font-size:calc(12.5px + var(--fs-bump))}

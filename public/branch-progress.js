@@ -13,14 +13,16 @@
 //   early: [stage ids];  done: merged into its base, nothing else;  closed: its PR was closed, `list` ends there;  trunk: a base branch: no milestones;
 //   sign:  what stands inside the here marker: 'bad' | 'stuck' | 'run' | 'check' (done) | 'closed' | 'dot' | null (trunk);
 //   A branch that is not merged never stands at Merged or Live, also when it was merged once and moved on: that merge is 'early'.
-//   word:  "CI 3/5" | "live, not merged" | "merged" | "merged, not live" | "closed" | "base";
+//   word:  "CI 3/5" | "in use, not merged" | "merged" | "merged, not in use" | "closed" | "base";
 //   alarm: "red 15 h" (without the milestone's name when word starts with it) | "no PR 17 h" | null;
-//   say:   what stands beside the name: word and alarm; for a merged branch its date: "merged 22 Dec 09:59, not live" }
+//   say:   what stands beside the name: word and alarm; for a merged branch its date: "merged 22 Dec 09:59, not in use" }
 //
 // clubbed(row) = { build: { git: [point], work: [point] }, pr, ci, merged, live: point | null }, oldest first, at most 5 in a lane of Build.
 //   point = { lane: 'git' | 'work', kind: 'commit' | 'pull' | 'push' | 'pr' | 'ci' | 'merge' | 'deploy' | 'step', n (events in it), i (place in the trail of
 //   its newest event; null when the trail has none), at (ms or null), stage (cell id), items: [{ kind, at, x, i, ms?, state?, model? }] oldest first,
 //   role?, state? (of a round: 'running' when a step runs), result? (of CI), fold? (so many points folded into this first one), more? (events the desk left out) }
+// sentenceOf(row, now = Date.now()) = { id, state, next (null: nothing for a person to do), text (state + next, at most 60 characters), group (of GROUPS),
+//   tone: 'bad' | 'stuck' | 'run' | 'good' | 'unknown' | 'none', cannot (a tooltip: what the desk does not know; or null) }: one plain sentence for each branch.
 // pointsOf(row) = the same points in one list, in the order of the line.  isBaseMerge(row, i): is event i of trail.git the merge INTO dev or main.
 
 const REACHED = new Set(['good', 'run', 'bad', 'info']);
@@ -42,10 +44,11 @@ const ms = (s) => (Number.isFinite(s) ? s * 1000 : null);
 export const ciLess = (rows) => !rows.some((row) => reached(row, 'ci') || toneOf(row, 'ci') === 'unknown' || row.trail?.git?.some(([kind]) => kind === 'ci'));
 
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; const two = (n) => String(n).padStart(2, '0');
-function mergedAt(row, now) {
-  if (row.doneAt == null) return 'merged'; const d = new Date(row.doneAt); const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`;
-  return `merged ${d.getDate()} ${MONTH[d.getMonth()]}${year} ${two(d.getHours())}:${two(d.getMinutes())}`;
+function doneOn(at, now) { // " 22 Dec 09:59", or nothing when the desk has no date
+  if (at == null) return ''; const d = new Date(at); const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`;
+  return ` ${d.getDate()} ${MONTH[d.getMonth()]}${year} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
+const mergedAt = (row, now) => `merged${doneOn(row.doneAt, now)}`;
 
 export function milestonesOf(row, now = Date.now()) {
   const nine = (f) => Object.fromEntries(STAGES.map((id, i) => [id, toneOf(row, id) === 'na' ? 'na' : f(id, i)]));
@@ -79,7 +82,7 @@ export function milestonesOf(row, now = Date.now()) {
   const runs = row.state === 'open' && (toneOf(row, stage) === 'run' || (row.trail?.steps ?? []).some((s) => s[3] === 'running'));
   const sign = done ? 'check' : closed ? 'closed' : row.state === 'red' ? 'bad' : row.state === 'stuck' ? 'stuck' : runs ? 'run' : 'dot';
   const live = list.find((m) => m.id === 'live'); const label = stage === 'pushed' ? 'Pushed' : list[here].label; // pushed without a PR stands on the PR ring, but is no PR
-  const word = done ? (live?.state === 'ahead' ? 'merged, not live' : 'merged') : closed ? 'closed' : live?.state === 'early' ? 'live, not merged' : `${label} ${here + 1}/${of}`;
+  const word = row.state === 'nocommits' ? 'no commits yet' : done ? (live?.state === 'ahead' ? 'merged, not in use' : 'merged') : closed ? 'closed' : live?.state === 'early' ? 'in use, not merged' : `${label} ${here + 1}/${of}`;
   const loud = row.stuck?.word ?? (row.state === 'red' || (done && toneOf(row, 'ci') === 'bad') ? 'CI red' : null); const alarm = loud && word.startsWith('CI ') ? loud.replace(/^CI /, '') : loud;
   const base = done ? word.replace('merged', mergedAt(row, now)) : word;
   return { list, here, id, n: here + 1, of, stage, stages, early, done, closed, trunk: false, sign, word, alarm, say: [base, alarm].filter(Boolean).join(alarm && alarm !== loud ? ' ' : ', ') };
@@ -119,3 +122,127 @@ export function clubbed(row) {
   return { build: { git: trunk ? [] : fold(commits, left.git ?? 0), work: trunk || row.state === 'merged' ? [] : fold(work, left.steps ?? 0) }, pr: one('pr', ['push', 'pr']), ci: one('ci', ['ci']), merged: one('merged', ['merge', 'main']), live: one('live', ['deploy']) };
 }
 export const pointsOf = (row) => { const c = clubbed(row); return [...c.build.git, ...c.build.work, c.pr, c.ci, c.merged, c.live].filter(Boolean); };
+
+// ---- One sentence for each branch (T-0208 clarity 1). Owner 12-22: "still the clarity is missing". The page draws these words and adds none.
+export const GROUPS = [ // in the order of the page
+  { id: 'action', label: 'Needs action', tip: 'A person must do the next step' },
+  { id: 'building', label: 'Being built', tip: 'Work goes on, or a check is running' },
+  { id: 'inuse', label: 'In use, merge still to do', tip: 'Runs on the live copy already; the main line does not have it' },
+  { id: 'finished', label: 'Finished', tip: 'Merged into dev or main, or closed; the last ten' },
+  { id: 'quiet', label: 'Quiet', tip: 'No change for over 2 hours, and the branch is not pushed' },
+  { id: 'base', label: 'Base branches', tip: 'The main lines themselves' },
+];
+export const STEPS = {
+  build: { name: 'Build', tip: 'Commits and local checks' }, pr: { name: 'Pull request', tip: 'Pushed to GitHub, pull request open' },
+  ci: { name: 'CI tests', tip: 'Automatic tests on GitHub, and the review' }, merged: { name: 'Merged', tip: 'In the main line of the project (dev or main)' }, live: { name: 'In use', tip: 'On the copy that people use' },
+};
+export const STAGE_NAMES = { local: 'Commits', proof: 'Local checks', pushed: 'Pushed', pr: 'Pull request', ci: 'CI tests', review: 'Review', dev: 'In dev', deployed: 'In use', main: 'In main' };
+export const DIAL_LINE = 'One line = one branch. Further out = further along. The outer ring = in use.';
+export const KEY_SIGNS = [['here', 'here now'], ['check', 'finished'], ['bad', 'failed'], ['stuck', 'waiting']];
+
+const CANNOT = {
+  why: 'The desk knows that a run failed, not why. Open the run.', newer: 'The newer commits were not tested.', cancelled: 'The desk cannot tell who cancelled it or why.',
+  running: 'The desk reads the result when the whole run has ended. Open the run to see its parts.', others: 'The desk reads the CI tests only. Look at the other checks on GitHub before the merge.',
+  copy: 'The desk compares commits. Work merged as a copy under another branch name still shows here, and so does the branch that the live copy is deployed from.',
+  differs: 'Newer on GitHub, or rewritten here: the desk cannot tell which.', givenUp: 'The desk cannot tell if this work is given up.', deploy: 'The desk compares commits: the same work may be live under another branch name. It cannot tell when the next deploy comes.',
+};
+const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+const numberIn = (text, re) => { const n = re.exec(text ?? '')?.[1]; return n == null ? null : Number(n); };
+function agoOf(at, now) {
+  if (at == null) return ''; const m = Math.floor((now - at) / 60000);
+  return m < 1 ? ' just now' : m < 60 ? ` ${m} m ago` : m < 2880 ? ` ${Math.floor(m / 60)} h ago` : ` ${Math.floor(m / 1440)} d ago`;
+}
+
+export function sentenceOf(row, now = Date.now()) {
+  const cell = (id) => row.cells?.[id] ?? {}; const s = (id) => cell(id).s; const is = (id, ...any) => any.includes(s(id)); const tone = (id) => toneOf(row, id);
+  // Without a next step `state` is the whole sentence.
+  const say = (id, group, colour, state, next = null, cannot = null) => ({ id, state, next, text: next ? `${state}. Next: ${next}` : state, group, tone: colour, cannot: cannot || null });
+  const act = (id, state, next, cannot, colour = 'stuck') => say(id, 'action', colour, state, next, cannot);
+  const waits = row.state === 'stuck'; const work = (id, state, next, cannot) => say(id, waits ? 'action' : 'building', waits ? 'stuck' : 'none', state, next, cannot); // a person is asked only after two hours
+  const number = row.pr?.number != null ? `#${row.pr.number}` : /^#\d+/.exec(cell('pr').word ?? '')?.[0]; const pull = number ? `Pull request ${number}` : 'The pull request'; const it = number ? `pull request ${number}` : 'the pull request'; const base = tone('dev') === 'na' ? 'main' : 'dev';
+  const ahead = numberIn(cell('pushed').word, /^(\d+) unpushed/); const newer = ahead == null ? 'the newer commits' : count(ahead, 'newer commit');
+  const span = / (\d+ [hd])$/.exec(row.stuck?.word ?? '')?.[1]; const long = waits && span ? ` for ${span}` : null;
+
+  if (isTrunk(row)) {
+    if (tone('pushed') === 'unknown') return say('base-unread', 'base', 'unknown', 'Base branch. GitHub was not read', null, cell('pushed').note);
+    if (is('pushed', 'behind')) return act('base-behind', `Base branch. ${ahead == null ? 'Newer commits' : count(ahead, 'commit')} not pushed`, 'push');
+    if (is('pushed', 'differs')) return say('base-differs', 'base', 'none', 'Base branch. This machine and GitHub differ', null, CANNOT.differs);
+    return say('base', 'base', 'none', 'Base branch of the project. Nothing to do here');
+  }
+  if (row.state === 'merged') {
+    const into = cell(row.doneIn ?? base); const when = row.doneAt ?? (/^PR #/.test(into.note ?? '') ? into.at : null); // the time of a pull request is the merge; without one it is only when the desk first saw it
+    const devOnly = (row.doneIn ?? base) === 'dev' && !is('main', 'merged') && tone('main') !== 'na'; const done = `Merged${devOnly ? ' into dev' : ''}${doneOn(when, now)}`; const id = devOnly ? 'merged-dev' : 'merged'; const good = (kind, text, cannot) => say(kind, 'finished', 'good', text, null, cannot);
+    if (is('deployed', 'live')) return good(`${id}-used`, `${done} and in use${devOnly ? '' : '. Nothing left to do'}`);
+    if (tone('deployed') === 'na') return good(id, `${done}${devOnly ? '' : '. Nothing left to do'}`);
+    if (tone('deployed') === 'unknown') return good('merged-use-unread', `${done}. Not known if it is in use`, cell('deployed').note);
+    return good(`${id}-waits`, `${done}. Not seen in the live copy`, CANNOT.deploy);
+  }
+  if (row.state === 'closed') return say('closed', 'finished', 'none', `${pull} was closed without a merge`);
+  if (row.state === 'nocommits') return say('empty', 'building', 'none', 'No commits of its own yet');
+
+  // Something failed.
+  const red = is('ci', 'red'); const step = /^failed (\S+)/.exec(cell('proof').word ?? '')?.[1]; const failedAt = `CI tests failed${agoOf(cell('ci').at, now)}`;
+  if (red && is('proof', 'failed')) return act('ci-and-local', 'CI tests and the local check failed', 'fix, then push', CANNOT.why, 'bad');
+  if (red && is('pushed', 'behind')) return act('ci-red-behind', failedAt, `push ${newer}`, `${CANNOT.why} ${CANNOT.newer}`, 'bad');
+  if (red) return act('ci-red', failedAt, 'open the run and fix it', CANNOT.why, 'bad');
+  if (is('review', 'changes')) return is('ci', 'green') ? act('changes', 'CI tests passed', number ? `answer the review of ${number}` : 'answer the review', CANNOT.others, 'bad') : act('changes', 'A reviewer asked for changes', 'make them, then push', null, 'bad');
+  if (is('proof', 'failed')) return act('local-failed', `Local check failed${step ? ` at step ${step}` : ''}`, 'fix, run again', null, 'bad');
+
+  // GitHub was not read, or not to the end.
+  const dark = ['pushed', 'pr'].find((id) => tone(id) === 'unknown');
+  if (dark) return say('unread', 'building', 'unknown', 'GitHub was not read. The state is not known', null, cell(dark).note);
+  if (tone('ci') === 'unknown') return say('ci-unread', 'building', 'unknown', 'The result of the CI tests could not be read', null, cell('ci').note);
+
+  // A pull request is open.
+  if (is('pr', 'open', 'draft')) {
+    if (is('ci', 'running')) return long ? act('ci-long', `CI tests running${long}`, 'look at the run') : say('ci-running', 'building', 'run', 'CI tests are running. Wait for the result', null, CANNOT.running);
+    if (is('ci', 'queued')) return long ? act('ci-queued-long', `CI tests queued${long}`, 'check the runners') : say('ci-queued', 'building', 'run', 'CI tests wait for a free runner. Nothing to do yet');
+    if (is('ci', 'cancelled')) return act('ci-cancelled', `CI tests were cancelled${agoOf(cell('ci').at, now)}`, 'run them again', CANNOT.cancelled);
+    if (is('ci', 'skipped')) return act('ci-skipped', 'CI tests were skipped', 'run them');
+    if (is('ci', 'green')) {
+      if (is('pushed', 'behind')) return act('ready-behind', 'CI tests passed', `push ${newer}`, CANNOT.newer);
+      if (is('pr', 'draft')) return act('ready-draft', `CI tests passed on ${number ? `draft ${number}` : 'the draft'}`, 'mark it ready');
+      if (!is('review', 'approved')) return act('ready-review', 'CI tests passed', `review ${it}`, CANNOT.others); // "merge" only after an approval: another check on GitHub may have failed (#330)
+      return act('ready', 'CI tests passed', `merge ${it}`, CANNOT.others);
+    }
+    if (tone('ci') !== 'na' && !row.noCi) return act('pr-no-run', `${pull} has no CI run yet`, 'start one');
+    return is('pr', 'draft') ? act('pr-plain', `${pull} is a draft`, 'mark it ready') : is('review', 'approved') ? act('pr-plain', `${pull} is approved`, 'merge it', CANNOT.others) : act('pr-plain', `${pull} is open`, 'review it');
+  }
+
+  // In the base, in the live copy, or in one of them only. A project may end at main (concludeAt): then dev is only half of the way.
+  if (is('dev', 'merged')) return is('deployed', 'none') && row.stuck?.word?.startsWith('not deployed') ? act('dev-undeployed', 'Merged into dev, not in use yet', 'deploy dev') : act('dev-only', 'Merged into dev', 'merge dev into main');
+  if (tone(base) === 'unknown') return say('merge-unread', 'building', 'unknown', 'The desk could not read if this is merged', null, cell(base).note);
+  if (is('deployed', 'live')) return say('used-unmerged', 'inuse', 'good', `In use, not in ${base} yet`, `compare it with ${base}`, CANNOT.copy);
+  if (is(base, 'moved')) { const n = numberIn(cell(base).word, /\+(\d+)$/); return work('moved', `Merged without ${n == null ? 'the newer commits' : count(n, 'newer commit')}`, 'open a pull request'); }
+  if (base === 'dev' && is('main', 'merged')) return act('main-only', 'Merged into main, not in dev yet', 'merge it into dev');
+  if (is('pr', 'merged')) return say('pr-merged', 'building', 'none', `${pull} is merged, the last commit is not in ${base}`);
+  if (is('pr', 'stack')) return say('pr-elsewhere', 'building', 'none', `${pull} went into another branch, not ${base}`);
+  if (is('pr', 'closed')) return say('closed-newer', 'building', 'none', `${pull} was closed, ${is('pushed', 'behind') && ahead != null ? `${count(ahead, 'newer commit')} not pushed` : 'newer commits are not in it'}`, null, CANNOT.givenUp);
+
+  // No pull request.
+  const commits = row.ahead == null ? null : count(row.ahead, 'commit'); const where = is('pushed', 'none') ? 'branch not pushed' : is('pushed', 'pushed') ? 'all pushed' : null; const hub = tone('pr') !== 'na';
+  if (row.state === 'quiet') { const more = [commits, where].filter(Boolean).join(', '); const age = agoOf(row.movedAt, now).trim().replace(/ ago$/, ''); return say('quiet', 'quiet', 'none', `No change${age ? ` for ${age}` : ''}${more ? `. ${more[0].toUpperCase()}${more.slice(1)}` : ''}`, null, CANNOT.givenUp); }
+  if (is('pushed', 'behind')) return work('unpushed', `${ahead == null ? 'Newer commits' : count(ahead, 'commit')} not pushed${hub ? ', no pull request' : ''}`, 'push');
+  if (is('pushed', 'differs')) return work('differs', 'This machine and GitHub differ', 'compare them', CANNOT.differs);
+  if (is('pushed', 'pushed') && hub) return work('no-pr', 'Pushed, no pull request yet', 'open one');
+  if (is('proof', 'green', 'tried', 'passed') && is('pushed', 'none')) return work('local-ok', 'Local checks passed, not pushed', 'push');
+  if (is('proof', 'running')) { const now2 = /^running (\S+)/.exec(cell('proof').word ?? '')?.[1]; return say('local-running', 'building', 'run', `The local check is running${now2 ? `, at step ${now2}` : ''}`); }
+  if (is('proof', 'unfinished')) { const stop = /stopped at (\S+) with/.exec(cell('proof').note ?? '')?.[1]; return work('local-stopped', `Local check stopped${stop && stop.length < 6 ? ` at ${stop}` : ''}, no result`, 'run again'); }
+  return work('building', `Still being built${commits ? `: ${commits}` : ''}${where ? `, ${where}` : ''}`);
+}
+
+// The same state in at most 24 characters, for the place beside a name on the circle. It is read from the sentence, so the two never differ.
+const SHORT = {
+  base: 'Base', 'base-behind': 'Base, not pushed', 'base-differs': 'Base', 'base-unread': 'Base', closed: 'Closed, not merged', empty: 'No commits yet', changes: 'Changes asked for', 'local-failed': 'Local check failed', unread: 'GitHub not read', 'ci-unread': 'CI tests not read',
+  'ci-and-local': 'CI tests failed', 'ci-red-behind': 'CI tests failed', 'ci-red': 'CI tests failed', 'ci-long': 'CI tests running', 'ci-running': 'CI tests running', 'ci-queued-long': 'CI tests queued', 'ci-queued': 'CI tests queued', 'ci-cancelled': 'CI tests cancelled', 'ci-skipped': 'CI tests skipped',
+  'ready-behind': 'CI tests passed', 'ready-draft': 'CI tests passed', 'ready-review': 'CI tests passed', ready: 'CI tests passed', 'pr-no-run': 'No CI run yet', 'pr-plain': 'Pull request open', 'dev-undeployed': 'Merged into dev', 'dev-only': 'Merged into dev', 'merge-unread': 'Merge not read', 'used-unmerged': 'In use, not merged',
+  moved: 'New commits, not merged', 'main-only': 'In main, not in dev', 'pr-merged': 'Pull request merged', 'pr-elsewhere': 'In another branch', 'closed-newer': 'Pull request closed', quiet: 'Quiet', unpushed: 'Not pushed', differs: 'Differs from GitHub', 'no-pr': 'No pull request',
+  'local-ok': 'Not pushed', 'local-running': 'Local check running', 'local-stopped': 'Local check stopped', building: 'Being built',
+};
+export function shortOf(row, now = Date.now()) {
+  const s = sentenceOf(row, now); const { id, state, group, tone } = s; const out = (text) => ({ id, text, group, tone });
+  if (id.startsWith('merged')) return out(`Merged${/^Merged(?: into \w+)?( \d+ \w{3}(?: \d{4})?)/.exec(state)?.[1] ?? ''}`);
+  if (id === 'pr-plain') return out(`Pull request ${/(approved|draft)$/.exec(state)?.[1] ?? 'open'}`);
+  const long = id === 'ci-and-local' ? agoOf(row.cells?.ci?.at, now).replace(/ ago$| just now$/, '') : / (\d+ [mhd])(?: ago$|$|\.)/.exec(state)?.[1]; const timed = id === 'quiet' || /^CI tests (failed|cancelled|running|queued)$/.test(SHORT[id] ?? '');
+  return out(`${SHORT[id] ?? state}${timed && long ? ` ${long.trim()}` : ''}`);
+}

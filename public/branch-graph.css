@@ -28,8 +28,6 @@
 .bgdot{flex:none;display:block;width:20px;height:20px;overflow:visible}
 .bgrow .bgdot{position:absolute;z-index:2;left:calc(50% - 42px + var(--x));top:calc(var(--step) / 2);margin:-10px 0 0 -10px}
 .bdtime{grid-column:1;overflow:hidden;text-align:right;white-space:nowrap;color:var(--text-muted);font-variant-numeric:tabular-nums}
-.bdago{margin-right:var(--sp-1);color:var(--text)}
-@container (max-width:29em){.bdago{margin-right:0}.bdago ~ .bdwhen{display:none}} /* no room for both: the card has the date */
 .bdtext{grid-column:3;padding-left:var(--sp-1);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .bglist li[data-wrap] button.bgrow{align-items:start;height:auto;min-height:var(--step);padding-block:calc((var(--step) - 18px) / 2)}
 .bglist li[data-wrap] .bdtime,.bglist li[data-wrap] .bdtext{line-height:18px}

@@ -172,6 +172,7 @@ function page({ focusedFirst = true } = {}) {
   return { doc, cards, c1, c2, act, fstage, fgrid2, fagents, ftasks, filters, panel, dlg, dlgBody, holder, acc, usage, u1, u2 };
 }
 const handles = (doc, id) => doc.querySelectorAll('.pane-handle').filter((h) => !id || h.dataset.pane === id);
+const panes9 = (doc) => handles(doc).filter((h) => !h.dataset.edge); // Δ 2026-12-22 (T-0218): the nine of T-0120; the edges of the declared windows carry data-edge (WIN-T11)
 const one = (doc, id) => { const h = handles(doc, id); assert.equal(h.length, 1, `exactly one ${id} handle`); return h[0]; };
 const mount = (p, storage = mapStorage()) => ({ storage, api: mountPanes({ document: p.doc, storage, win, observe: null }) });
 const key = (doc, h, k) => doc.fire(h, 'keydown', { key: k });
@@ -183,11 +184,11 @@ test('DSK-T13 ensure inserts exactly one handle per target in the right place', 
   mount(p);
   assert.equal(handles(p.doc, 'stage').length, 1);
   for (const id of ['dual', 'filters', 'stage', 'agents', 'threads', 'dlg-threads', 'dlg-accounts', 'ucard', 'drawer']) one(p.doc, id);
-  assert.equal(handles(p.doc).length, 9);
+  assert.equal(panes9(p.doc).length, 9);
   const stage = one(p.doc, 'stage');
   const act = kids(p.act);
   assert.equal(act[act.indexOf(p.fstage) + 1], stage, 'stage handle is the next sibling of .fstage');
-  const cards = kids(p.cards);
+  const cards = kids(p.cards).filter((k) => !k.dataset.edge);
   assert.equal(cards.length, 3);
   assert.equal(cards[1], one(p.doc, 'dual'), 'dual handle sits between the cards');
   const grid = kids(p.fgrid2);
@@ -234,7 +235,7 @@ test('DSK-T13 a second ensure adds nothing and calls no append or insertBefore',
   api.ensure();
   api.ensure();
   assert.equal(calls, 0);
-  assert.equal(handles(p.doc).length, 9);
+  assert.equal(panes9(p.doc).length, 9);
 });
 
 test('DSK-T13 after #filters.replaceChildren the next ensure re-adds its handle', () => {

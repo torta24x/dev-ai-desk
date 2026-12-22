@@ -1,6 +1,12 @@
 /* Delta 2026-12-22 (T-0208 round 3): the left window of the Branches page. Desk tokens only; the graph in it is in branch-graph.css,
    the state mark (.brg) in branches.css. The movement is in branch-detail.js. */
-.bdwin{flex:none;display:flex;flex-direction:column;width:clamp(360px,27vw,520px);height:100%;min-height:0;--t:var(--text-muted);background:var(--surface);border:1px solid var(--border);border-bottom:0;font-size:var(--fs-sm);line-height:20px;color:var(--text)}
+/* T-0218: the person sets width and height (panes.js); without --pane-* the window is as before. A low window gets a line at its foot. */
+.bdwin{position:relative;flex:none;display:flex;flex-direction:column;width:var(--pane-bdwin-w, clamp(360px,27vw,520px));height:var(--pane-bdwin-h, 100%);max-height:100%;min-height:0;--t:var(--text-muted);background:var(--surface);border:1px solid var(--border);border-bottom-width:min(1px, var(--pane-bdwin-h, 0px));font-size:var(--fs-sm);line-height:20px;color:var(--text)}
+/* The handle of the side stands in the gap to the graph, so the scroll bar and the content keep their clicks */
+.bdwin > .pane-handle[data-edge="e"]{right:-8px}
+.bdwin > .pane-handle[data-edge="e"]::before{inset:0 auto 0 0}
+.bdwin > .pane-handle[data-edge="se"]{right:-7px}
+.bdwin > .pane-handle[data-edge="se"]::before{right:9px}
 .bdhead{flex:none;display:flex;align-items:flex-start;gap:var(--sp-2);padding:var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4)}
 .bdtitle{flex:1 1 auto;min-width:0;margin:0;padding:5px 0;font-family:var(--font-mono);font-size:var(--fs-base);line-height:22px;font-weight:600;overflow-wrap:anywhere}
 .bdtitle:focus{outline:0}
@@ -13,20 +19,20 @@
 .bdproj,.bdkind{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
 .bdproj{font-weight:600;color:var(--t)}
 .bdproj::before{content:"";flex:none;width:10px;height:10px;border-radius:2px;background:var(--t)}
-.bdstate{display:inline-flex;align-items:center;gap:6px;font-weight:600}
-.bdstate[data-state="red"]{color:var(--status-critical)}
-.bdstate[data-state="stuck"]{color:var(--status-warn)}
-.bdstate[data-state="merged"]{color:var(--status-good)}
 .bdwhere{color:var(--text-muted)}
 .bdwhat{margin:var(--sp-1) 0 0;overflow-wrap:anywhere}
 
 /* Screenshots: a strip, so the whole line shows below it. The frame has its height before the picture is there, so nothing jumps */
-.bdshot{display:grid;grid-template:"pic tally" auto "pic said" 1fr/minmax(0,2fr) minmax(0,3fr);column-gap:var(--sp-3);margin:var(--sp-3) 0}
-.bdframe{grid-area:pic;max-height:30vh;overflow:hidden}
-.bdpic,button.bdpic{display:grid;place-items:center;width:100%;height:auto;aspect-ratio:16/9;padding:0;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-muted)}
+/* T-0218: a height set by the person makes the picture wider too, as long as the words beside it keep 120 px */
+.bdshot{--bdpicw:min(calc(var(--pane-bdframe-h) * 16 / 9), calc(100% - 120px));display:grid;grid-template:"pic tally" auto "pic said" 1fr/minmax(0,var(--bdpicw, 2fr)) minmax(0,3fr);column-gap:var(--sp-3);margin:var(--sp-3) 0}
+.bdframe{position:relative;grid-area:pic;height:var(--pane-bdframe-h, auto)}
+.bdframe > .pane-handle[data-edge="s"]{bottom:-8px}
+.bdframe > .pane-handle[data-edge="s"]::before{inset:0 0 auto}
+.bdpic,button.bdpic{display:grid;place-items:center;width:100%;height:var(--pane-bdframe-h, auto);max-height:var(--pane-bdframe-h, 30vh);aspect-ratio:16/9;padding:0;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-muted)}
 button.bdpic{cursor:zoom-in}
 button.bdpic:hover{border-color:var(--brand)}
 .bdpic img{display:block;width:100%;height:100%;min-height:0;object-fit:cover;object-position:left top}
+@container style(--pane-bdframe-h){.bdpic img{object-fit:contain}} /* its own size: the whole picture */
 .bdtally{grid-area:tally;display:flex;align-items:center;gap:6px;margin:0 0 var(--sp-1);color:var(--text-muted)}
 .bdtally[data-state="missing"]{font-weight:600;color:var(--status-warn)}
 .bdtally .brcamera{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -39,7 +45,7 @@ button.bdpic:hover{border-color:var(--brand)}
 .bdpager button.bdstep:hover{background:var(--hover-tint)}
 .bdpager button.bdstep[aria-disabled="true"]{opacity:.35;background:transparent;cursor:default}
 .bdchev{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.bdnoshot{display:grid;place-items:center;box-sizing:border-box;margin:0;padding:var(--sp-2);aspect-ratio:16/9;border:1px dashed var(--border-strong);border-radius:var(--radius);text-align:center;color:var(--text-muted)}
+.bdnoshot{display:grid;place-items:center;box-sizing:border-box;height:var(--pane-bdframe-h, auto);margin:0;padding:var(--sp-2);aspect-ratio:16/9;border:1px dashed var(--border-strong);border-radius:var(--radius);text-align:center;color:var(--text-muted)}
 .bdlarge{position:fixed;z-index:40;inset:0;display:flex;flex-direction:column;gap:var(--sp-2);padding:var(--sp-3) var(--sp-6) var(--sp-6);background:var(--bg);cursor:zoom-out}
 .bdtally[hidden],.bdshotat[hidden],.bdpager[hidden]{display:none}
 .bdlargebar .bdpager button.bdstep{width:32px;height:32px}
@@ -65,3 +71,9 @@ button.bdpic:hover{border-color:var(--brand)}
 .bdtickets{display:flex;flex-wrap:wrap;gap:0 var(--sp-3)}
 .bdwin button.bdticket{height:20px;padding:0;border:0}
 .bdmono{font-family:var(--font-mono);font-size:var(--fs-xs)}
+
+/* T-0208 clarity 1: the sentence of the branch under its name, as in the Stages row. The sign tells the tone, "Next" is the strong part */
+.bdsay{flex:none;display:flex;align-items:baseline;gap:6px;margin:0;padding:0 var(--sp-4) var(--sp-2);font-size:var(--fs-row);line-height:20px;color:var(--text)}
+.bdsay > .brg{align-self:flex-start;margin-top:4px}
+.bdsaynext{font-weight:600}
+.bdwin .bdfact{grid-template-columns:96px minmax(0,1fr)}

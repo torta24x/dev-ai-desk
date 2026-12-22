@@ -1,17 +1,22 @@
 // Delta 2026-12-22 (T-0208 round 9): the Stages view of the Branches page: one row for each branch, its nine stages from left to right.
 // Owner 12-22: "add a vertical view where the features are on the left and the steps on the right that expand vertically".
 // branch-progress.js alone says what is done, here and ahead; the points and the words of the events are those of branch-graph.js.
+// Delta 2026-12-22 (T-0208 clarity 1): owner: "the clarity is missing". The rows stand in groups by what they need, a closed row says one
+// sentence (sentenceOf) and five steps, and the nine stages stand in the opened row under their own names.
 // stageLists (pure) says which event stands under which stage; drawLanes puts the rows on the page. Text goes in with textContent.
+import { KIND_WORDS } from './branch-cats.js';
 import { kindMark, kindOf } from './branch-dial.js';
-import { graphRows, point, stamp } from './branch-graph.js';
-import { isBaseMerge, milestonesOf } from './branch-progress.js';
+import { graphRows, point, stamp, plainWord } from './branch-graph.js';
+import { GROUPS, isBaseMerge, milestonesOf, sentenceOf, STAGE_NAMES, STEPS } from './branch-progress.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 export const MOST = 10; // lines under one stage before "n more"
+const SCROLLS = 19; // lines of a list that scrolls: 400 px, see branch-lanes.css
 const WIDE = 3; // so many columns a line may take where the lists after it have none
 const KIND_AT = { push: 'pushed', pr: 'pr', ci: 'ci', deploy: 'deployed', main: 'main' }; const STEP_AT = { run: 'proof', review: 'review', final: 'review' }; // all else is Local
 const ALL = { has: () => true }; // graphRows with every group open: the clubs here are per stage
 const HAPPENED = new Set(['good', 'run', 'bad', 'info']);
+const capital = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 const own = (map, key) => (Object.hasOwn(map, key) ? map[key] : undefined);
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -31,10 +36,11 @@ export function stageLists(row, stages, answer = null) {
   for (const r of flat) {
     const spot = spots.get(r.key) ?? null; const line = { key: r.key, kind: r.kind, tone: r.tone, word: r.word, note: r.note, full: r.full ?? r.note, at: r.at, spot };
     if (r.step) { const k = spot?.kind; steps.push({ ...line, role: r.role, state: r.state, stage: own(STEP_AT, k) ?? 'local' }); continue; }
-    if (r.key.startsWith('stage:')) { put(r.stage ?? r.key.slice(6), { ...line, word: r.word || r.label }); continue; }
+    if (r.key.startsWith('stage:')) { put(r.stage ?? r.key.slice(6), { ...line, word: capital((r.word || r.label).replace(/^Local (?:check|CI) (?=\S)/, '').replace(/^failed (?=\S+$)/, 'failed at step ')) }); continue; }
     const into = r.kind === 'merge' && (events ? r.lane === 'base' : isBaseMerge(row, spot?.i));
-    if (r.kind === 'merge' && !into) Object.assign(line, { kind: 'pull', word: 'Merged in' }); // another branch came in
-    if (r.kind === 'pull') { const from = /^(.+) merged in$/.exec(r.note)?.[1]; if (from) Object.assign(line, { word: 'Pull from', note: from }); }
+
+    // The stage above it says "CI tests" and "Pull request" already.
+    if (r.kind === 'ci') line.word = capital(line.word.replace(/^CI (?:tests )?/, '')); else if (r.kind === 'pr') line.word = line.word.replace(/^(?:PR|Pull request) (?=#)/, '');
     if (r.kind === 'push') line.note = r.events[0]?.count > 0 ? plural(r.events[0].count, 'commit') : ''; // where it was seen is in the tooltip
     if (r.kind === 'commit' && r.note) Object.assign(line, { word: '', full: r.full || r.note }); // the sign says commit, the subject needs the room
     put(into ? base : own(KIND_AT, r.kind) ?? 'local', { ...line, count: r.kind === 'group' ? r.events[0].count : 1 });
@@ -53,7 +59,7 @@ export function stageLists(row, stages, answer = null) {
   for (const { id } of stages) {
     const list = id === 'local' ? lines : git[id] ?? []; const c = row.cells?.[id];
     // What only the row knows: a merge GitHub made, a review, a proof of this machine.
-    if (c && HAPPENED.has(c.tone) && !list.some((l) => l.role == null)) { const r = cellLines.get(id); list.push({ key: `stage:${id}`, kind: r?.kind, tone: r?.tone, word: c.word, note: c.note ?? '', full: c.note ?? '', at: r?.read ? null : r?.at ?? null, spot: null }); }
+    if (c && HAPPENED.has(c.tone) && !list.some((l) => l.role == null)) { const r = cellLines.get(id); list.push({ key: `stage:${id}`, kind: r?.kind, tone: r?.tone, word: plainOf(c.word), note: c.note ?? '', full: c.note ?? '', at: r?.read ? null : r?.at ?? null, spot: null }); }
     if (list.length) out[id] = list;
   }
   return out;
@@ -63,49 +69,65 @@ export function stageLists(row, stages, answer = null) {
 const KEPT = new WeakMap(); // the set of open rows -> what a new drawing takes over: the place, the open lists, the answers
 const SIGNS = { check: 'M-5 .4L-1.6 3.8L5.2 -3.6', closed: 'M-4 -4L4 4M4 -4L-4 4', bad: 'M-4.6 -4.6H4.6V4.6H-4.6Z', stuck: 'M0 -5.6L5.6 4.4H-5.6Z', run: 'M0 -4A4 4 0 1 1 0 4A4 4 0 1 1 0 -4Z', dot: 'M0 -4A4 4 0 1 1 0 4A4 4 0 1 1 0 -4Z' };
 const SAYS = { done: 'done', here: 'is here', early: 'done, out of order', skipped: 'left out', ahead: 'still ahead', unread: 'not read', na: 'not in this project', past: 'not there' };
+const COLS = Object.keys(STEPS); // build, pr, ci, merged, live
+export const plainOf = plainWord; // the words of the cells, in plain words
+const FOLDED = ['quiet', 'base']; // on a first visit
+const TONES = { bad: 'bad', stuck: 'stuck', run: 'run', good: 'check' }; // the sign before the sentence
+
+// The rows in groups by what they need. A row that is in twice (still listed and finished) counts once, the finished copy.
+export function groupsOf(rows, now = Date.now()) {
+  const once = new Map(); for (const row of rows) if (!once.has(row.id) || row.state === 'merged') once.set(row.id, row);
+  const all = [...once.values()].map((row) => ({ row, say: sentenceOf(row, now) })); const moved = ({ row }) => row.doneAt ?? row.movedAt ?? 0;
+  const waits = ({ row }) => row.stuck?.since ?? row.movedAt ?? now; const newest = (a, b) => moved(b) - moved(a); const urgent = (a, b) => (b.say.tone === 'bad') - (a.say.tone === 'bad') || waits(a) - waits(b);
+  return GROUPS.map((g) => ({ ...g, rows: all.filter((x) => x.say.group === g.id).sort(g.id === 'action' ? urgent : newest).map((x) => x.row) })).filter((g) => g.rows.length);
+}
 
 // view: { stages, now }; rows: as drawDial takes them, in order, those of one project together (repo).
 // opts: { document, onOpen(row, event), events(id): a promise of the events answer, open: the Set of the expanded ids (kept by the page), current: the id in the window,
-//   hue(project) }. event: { lane, kind, i } a point of the trail, else the id of a stage, else null = the branch: what the window takes.
+//   hue(project), groupBy: 'project' | 'action', folded: the Set of the folded group ids (kept by the page), onFold(id, folded) }. event: { lane, kind, i } a point of the trail, else the id of a stage, else null = the branch: what the window takes.
 // Gives the box, which scrolls by itself; box.mark(id) says which branch the window shows. The name of a row has data-key "b:<id>".
 export function drawLanes(view, rows, opts = {}) {
-  const document = opts.document ?? globalThis.document; const open = opts.open ?? new Set(); const stages = view.stages ?? []; const now = view.now ?? Date.now();
+  const document = opts.document ?? globalThis.document; const open = opts.open ?? new Set(); const byAction = opts.groupBy === 'action'; const folded = opts.folded ?? new Set(FOLDED); const stages = view.stages ?? []; const now = view.now ?? Date.now();
   const kept = KEPT.get(open) ?? { top: 0, left: 0, rest: new Set(), clubs: new Map(), answers: new Map(), asked: new Map(), landed: new Map(), tops: new Map(), stop: null }; KEPT.set(open, kept);
   const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter((k) => k != null && k !== '')); return n; };
   const role = (n, name, attrs = {}) => { n.setAttribute('role', name); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); return n; };
   const svg = (cls, box, ...ds) => { const s = document.createElementNS(SVG, 'svg'); s.setAttribute('class', cls); s.setAttribute('viewBox', box); s.setAttribute('aria-hidden', 'true'); for (const d of ds) { const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); s.append(p); } return s; };
   const button = (cls, key, ...kids) => { const b = el('button', cls, ...kids); b.setAttribute('type', 'button'); b.dataset.key = key; return b; };
-  const labels = new Map(stages.map((s) => [s.id, s.label])); const today = new Date(now).toDateString();
-  const time = (at) => { if (at == null) return null; const [day, month, clock] = stamp(at).split(' '); const n = el('span', 'bltime', new Date(at).toDateString() === today ? null : el('span', 'blday', `${day} ${month}`), el('span', 'blclock', clock)); return n; };
-  const drawn = []; const byId = new Map();
+  const nameOf = (s) => STAGE_NAMES[s.id] ?? s.label;
+  const time = (at) => (at == null ? null : el('span', 'bltime', stamp(at))); // one form everywhere: 22 Dec 14:05
+  const square = (project) => { const n = el('span', 'blhue'); const hue = opts.hue?.(project) ?? 0; n.setAttribute('style', `--p:var(--bh${((hue % 8) + 8) % 8})`); return n; };
+  let drawn = []; const byId = new Map(); // drawn: the rows in sight, in order
 
-  // One stage of a closed row: the line, the point on it and the short word under it.
-  const cell = (row, m, line, s, i) => {
-    const c = row.cells?.[s.id]; let state = m.trunk ? (HAPPENED.has(c?.tone) ? 'done' : 'na') : i === 0 && m.stages[s.id] === 'na' ? 'done' : m.stages[s.id]; /* a branch only GitHub has: its commits are done all the same */ const here = m.stage === s.id; const at = stages.findIndex((x) => x.id === m.stage);
-    if ((m.done || m.closed) && i > at && state !== 'early') state = state === 'na' ? 'na' : 'past';
-    const n = role(el('div', 'blcell'), 'cell', { 'aria-colindex': i + 2 }); Object.assign(n.dataset, { stage: s.id, state });
-    // The two halves of the line in this column; a branch that is finished or closed has none after its end.
-    const solid = m.trunk || i < at; const none = !m.trunk && (m.done || m.closed); const after = none ? 'none' : 'ahead'; n.dataset.in = i === 0 ? 'none' : m.trunk || i <= at ? 'done' : after; n.dataset.out = i === stages.length - 1 ? 'none' : solid ? 'done' : after;
-    const words = s.id === 'local' && row.ahead > 0 && !m.done ? plural(row.ahead, 'commit') : c?.word && c.word !== '-' ? c.word : ''; const shown = here || ['done', 'early', 'unread'].includes(state);
-    if (here) {
-      const mark = el('span', 'blhere', svg('blsign', '-9 -9 18 18', SIGNS[m.sign] ?? SIGNS.dot)); mark.dataset.here = m.sign; n.append(mark); n.dataset.tone = c?.tone ?? '';
-    } else if (state === 'done' || state === 'early') { const p = point(document, { kind: line?.kind ?? 'commit', tone: line?.tone }); n.append(p); if (c?.tone === 'bad') n.dataset.tone = 'bad'; }
-    else if (state === 'unread') n.append(el('span', 'blhollow', '?')); else if (state === 'ahead' || state === 'skipped') n.append(el('span', 'blhollow'));
-    if (shown && words) n.append(el('span', 'blword', words)); n.append(el('span', 'blsaid', `${shown ? '' : words} ${SAYS[here && m.done ? 'done' : state] ?? ''}`)); if (c?.note) n.title = `${s.label}: ${c.note}`;
-    return n;
+  // One of the five steps of a closed row: the line, the point on it and the short word under it.
+  const cell = (row, m, id, i) => {
+    const x = m.list.find((q) => q.id === id); const at = COLS.indexOf(m.id); const here = m.id === id; const last = COLS.indexOf(m.list.at(-1)?.id); const state = x?.state ?? (m.trunk || i < last ? 'na' : 'past');
+    const n = role(el('div', 'blcell'), 'cell', { 'aria-colindex': i + 3 }); Object.assign(n.dataset, { step: id, state, stage: here ? m.stage : x?.stage ?? id });
+    // The two halves of the line in this column; it ends at the last step the branch can take.
+    n.dataset.in = m.trunk || !i || i > last ? 'none' : i <= at ? 'done' : 'ahead'; n.dataset.out = m.trunk || i >= last ? 'none' : i < at ? 'done' : 'ahead';
+    const bad = x?.tone === 'bad'; const shown = here || ['done', 'early', 'unread'].includes(state); const jumped = ['ahead', 'skipped'].includes(state) && m.list.slice(m.list.indexOf(x)).some((q) => ['done', 'early', 'here'].includes(q.state));
+    let word = x?.word && x.word !== '-' ? plainOf(x.word) : ''; if (id === 'build') word = bad ? 'check failed' : row.ahead > 0 && !m.done ? plural(row.ahead, 'commit') : word; const when = row.doneAt ?? x?.at; if (id === 'merged' && m.done && when != null) word = stamp(when);
+    if (here) { const mark = el('span', 'blhere', svg('blsign', '-9 -9 18 18', SIGNS[m.sign] ?? SIGNS.dot)); mark.dataset.here = m.sign; n.append(mark); }
+    else if (state === 'done' || state === 'early') n.append(point(document, bad ? { kind: 'ci', tone: 'bad' } : { kind: 'commit' })); else if (state === 'unread') n.append(el('span', 'blhollow', '?')); else if (x) n.append(el('span', 'blhollow'));
+    if (bad) n.dataset.tone = 'bad'; if (shown && word) n.append(el('span', 'blword', word)); if (x) n.append(el('span', 'blsaid', ` ${SAYS[state] ?? ''}`)); const note = row.cells?.[x?.stage]?.note;
+    if (jumped) n.title = 'Not done. The branch went on without it.'; else if (note) n.title = `${STEPS[id].name}: ${note}`; return n;
+  };
+  // The one sentence: where the branch is, and in bold what comes next.
+  const sentence = (say) => {
+    const sign = say.tone === 'good' && say.next ? 'dot' : TONES[say.tone]; // the check is for what is finished
+    const n = role(el('div', 'blsay', sign ? svg('bltone', '-9 -9 18 18', SIGNS[sign]) : el('span', 'bltone'), el('span', '', `${say.next ? `${say.state}. ` : say.text}`, say.next ? 'Next: ' : null, say.next ? el('b', 'blnext', say.next) : null)), 'cell', { 'aria-colindex': 2 }); Object.assign(n.dataset, { tone: String(say.tone ?? 'none'), case: say.id, sign: sign ?? 'none' }); if (say.cannot) n.title = say.cannot; return n;
   };
 
   const drawRow = (row) => {
-    const m = milestonesOf(row, now); const kind = kindOf(row); const lines = new Map(graphRows({ row: { ...row, trail: null }, stages }).map((r) => [r.key.slice(6), r]));
-    const name = button('blname', `b:${row.id}`, svg('blchevron', '0 0 24 24', 'M9 6l6 6-6 6'), kindMark(document, kind, `--bc-${kind}`), el('span', 'blbranch', ...parts(row.branch)));
-    const alarm = m.alarm; const said = alarm && m.say.endsWith(alarm) ? m.say.slice(0, -alarm.length).replace(/[, ]+$/, '') : m.say; const missing = row.shots?.state === 'missing' && !m.done;
-    const state = el('div', 'blstate', el('span', 'blat', said), alarm ? el('span', 'blalarm', alarm) : null, row.state === 'quiet' ? el('span', '', 'quiet') : null);
-    if (missing) { const cam = svg('blcam', '0 0 24 24', 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z', 'M12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'); const w = el('span', 'blshots', cam); w.title = `Screenshots missing: ${row.shots.have} of ${row.shots.need}`; state.append(w); }
+    const m = milestonesOf(row, now); const say = sentenceOf(row, now); const kind = kindOf(row); const sign = el('span', 'blkind', kindMark(document, kind, `--bc-${kind}`)); sign.title = KIND_WORDS[kind];
+    const name = button('blname', `b:${row.id}`, svg('blchevron', '0 0 24 24', 'M9 6l6 6-6 6'), sign, el('span', 'blbranch', ...parts(row.branch)));
+    const missing = row.shots?.state === 'missing' && !m.done; const under = el('div', 'blunder', byAction ? el('span', 'blproj', square(row.repo), row.repo) : null);
+    const pictures = missing ? (row.shots.have > 0 ? `${row.shots.have} of ${row.shots.need} screenshots` : 'no screenshot yet') : '';
+    if (missing) { const w = el('span', 'blshots', svg('blcam', '0 0 24 24', 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z', 'M12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'), el('span', 'blshotw', pictures)); w.title = capital(pictures); under.append(w); }
     const go = button('blopen', `w:${row.id}`, svg('blicon', '0 0 24 24', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 3v18', 'M14 9l3 3-3 3')); go.dataset.window = '1'; go.title = 'Open'; go.setAttribute('aria-label', `Open ${row.branch}`);
-    name.setAttribute('aria-label', [row.branch, said, alarm, row.state === 'quiet' ? 'quiet' : '', missing ? 'screenshots missing' : ''].filter(Boolean).join(', '));
-    const head = role(el('div', 'blhead', name, state, go), 'rowheader', { 'aria-colindex': 1 });
-    const n = role(el('div', 'blrow', head, ...stages.map((s, i) => cell(row, m, lines.get(s.id), s, i))), 'row'); n.dataset.laneRow = row.id; n.dataset.cat = kind; if (m.done) n.dataset.done = '1'; else if (row.state === 'quiet' || row.pale) n.dataset.pale = '1'; if (m.trunk) n.dataset.trunk = '1'; if (alarm) n.dataset.alarm = row.state === 'red' || /red|fail/.test(alarm) ? 'bad' : 'stuck';
-    n.setAttribute('style', `--fill:var(--bc-${kind}-done);--trace:var(--bc-${kind}-ahead)`); const d = { row, m, n, name, go, more: null }; drawn.push(d); byId.set(row.id, d);
+    name.setAttribute('aria-label', [row.branch, say.text, byAction ? row.repo : '', pictures].filter(Boolean).join(', '));
+    const head = role(el('div', 'blhead', name, byAction || missing ? under : null), 'rowheader', { 'aria-colindex': 1 });
+    const n = role(el('div', 'blrow', head, sentence(say), ...COLS.map((id, i) => cell(row, m, id, i)), role(el('div', 'blend', go), 'cell', { 'aria-colindex': 8 })), 'row'); n.dataset.laneRow = row.id; n.dataset.cat = kind; n.dataset.group = say.group; if (m.done) n.dataset.done = '1'; else if (row.state === 'quiet' || row.pale) n.dataset.pale = '1'; if (m.trunk) n.dataset.trunk = '1';
+    n.setAttribute('style', `--fill:var(--bc-${kind}-done);--trace:var(--bc-${kind}-ahead)`); const d = { row, m, n, name, go, more: null }; byId.set(row.id, d);
     n.addEventListener('click', (ev) => { ev.stopPropagation(); if (go.contains(ev.target)) { opts.onOpen?.(row, null); return; } toggle(d, true); });
     if (open.has(row.id)) unfold(d, false); else name.setAttribute('aria-expanded', 'false'); return d;
   };
@@ -113,28 +135,34 @@ export function drawLanes(view, rows, opts = {}) {
 
   // The steps under each stage
   const drawMore = (d, fresh) => {
-    const { row, m } = d; const answer = d.from = kept.answers.get(row.id) ?? null; const lists = stageLists(row, stages, answer); const cells = []; const high = []; const drawnLists = []; const at = stages.findIndex((s) => s.id === m.stage);
+    const { row, m } = d; const answer = d.from = kept.answers.get(row.id) ?? null; const lists = stageLists(row, stages, answer); const cells = []; const high = []; const drawnLists = [];
     const older = row.trail?.more?.steps ?? 0; const facts = [row.title && row.title !== row.branch ? el('div', 'bltitle', row.title) : null, answer?.unread?.includes('gh') ? el('div', '', 'GitHub not read') : null, older > 0 ? el('div', '', `${older} older steps not listed`) : null];
-    cells.push(role(el('div', 'blfacts', ...facts), 'cell', { 'aria-colindex': 1 }));
-    for (let i = 0; i < stages.length; i++) {
-      const s = stages[i]; const list = lists[s.id]; if (!list) continue;
-      const cell = role(el('div', 'bllist'), 'cell', { 'aria-colindex': i + 2, 'aria-label': `${s.label}, ${plural(list.reduce((n, l) => n + (l.members?.length ?? 1), 0), 'step')}` }); cell.dataset.list = s.id; cell.setAttribute('style', `grid-column:${i + 2}`); if (i === at) cell.dataset.at = '1';
+    // The stages this branch has, each with its name over its steps.
+    const own = stages.filter((s) => s.id === 'local' || lists[s.id] || (row.cells?.[s.id] && row.cells[s.id].s !== 'na')); const nine = el('div', 'blnine', ...own.map((s) => { const n = el('span', '', nameOf(s)); Object.assign(n.dataset, { stage: s.id, state: lists[s.id] ? 'done' : m.stages[s.id] ?? 'na' }); if (s.id === m.stage) n.dataset.at = '1'; return n; })); nine.setAttribute('aria-hidden', 'true'); // the lists carry the names too
+    for (let i = 0; i < own.length; i++) {
+      const s = own[i]; const list = lists[s.id]; if (!list) continue;
+      const cell = role(el('div', 'bllist'), 'group', { 'aria-label': `${nameOf(s)}, ${plural(list.reduce((n, l) => n + (l.members?.length ?? 1), 0), 'step')}` }); cell.dataset.list = s.id; cell.setAttribute('style', `grid-column:${i + 1}`); if (s.id === m.stage) cell.dataset.at = '1';
       // All of it when it fits, also what stands in a club.
       const roomy = list.reduce((n, l) => n + 1 + (l.members?.length ?? 0), 0) <= MOST; const key = `${row.id} ${s.id}`; const all = kept.rest.has(key) || list.length <= MOST; const show = all ? list : list.slice(-MOST);
       const ol = el('ol', 'bllines'); if (all && list.length > MOST) ol.dataset.all = '1';
       if (list.length > MOST) { const b = button('blrest', `n:${key}`, all ? 'Show less' : `${list.length - MOST} more`); b.dataset.rest = '1'; b.setAttribute('aria-expanded', String(all)); if (!all) b.title = `${list.length - MOST} older`; b.addEventListener('click', () => { if (all) kept.rest.delete(key), kept.tops.delete(key); else kept.rest.add(key); redo(d, b.dataset.key); }); cell.append(b); }
       const put = (l, inner) => {
-        const club = l.members && !inner; const id = `${row.id} ${l.key}`; const shut = club && !(kept.clubs.get(id) ?? roomy); const b = button('blstep', `s:${id}`, point(document, l.role != null ? { role: l.role, state: l.state } : { kind: l.kind, tone: l.tone }, l.state === 'running'), el('span', 'bltext', l.word ? el('span', 'blw', l.word) : null, l.word && l.note ? ' ' : null, l.note), time(l.at));
+        const club = l.members && !inner; const id = `${row.id} ${l.key}`; const shut = club && !(kept.clubs.get(id) ?? roomy); const b = button('blstep', `s:${id}`, point(document, l.role != null ? { role: l.role, state: l.state } : { kind: l.kind, tone: l.tone }, l.state === 'running'), el('span', 'bltext', l.word ? el('span', 'blw', l.word) : null, l.word && l.note ? ' ' : null, l.note ? el('span', 'blnote', l.note) : null), time(l.at));
         b.dataset.step = l.role ?? l.kind ?? ''; b.title = [l.word, l.full || l.note, l.at == null ? '' : stamp(l.at)].filter(Boolean).join('\n'); b.setAttribute('tabindex', '-1'); if (club) b.setAttribute('aria-expanded', String(!shut));
         b.addEventListener('click', () => { if (club) { kept.clubs.set(id, shut); redo(d, b.dataset.key); } else opts.onOpen?.(row, l.spot ?? s.id); });
-        const li = el('li', '', b); if (inner) li.dataset.inner = '1'; else li.dataset.line = '1'; ol.append(li); if (club && !shut) for (const x of l.members) put(x, true);
+        const li = el('li', '', b); li.dataset.tall = l.key.startsWith('stage:') ? 'words' : 'time'; if (inner) li.dataset.inner = '1'; else li.dataset.line = '1'; ol.append(li); if (club && !shut) for (const x of l.members) put(x, true);
       };
-      for (const l of show) put(l, false); cell.append(ol); cells.push(cell); high[i] = ol.children.length + (list.length > MOST ? 1 : 0); drawnLists.push({ i, ol, first: list.length > MOST ? 1 : 0 });
+      for (const l of show) put(l, false); cell.append(ol); cells.push(cell); drawnLists.push({ i, ol, first: list.length > MOST ? 1 : 0 });
     }
-    // All lines are of one height, so a line may run on over the next columns where their lists have ended. A list that scrolls keeps to the free columns.
-    const wide = (i, y) => { let w = 1; while (w < WIDE && i + w < stages.length && (high[i + w] ?? 0) <= y) w++; return w; };
-    for (const { i, ol, first } of drawnLists) if (ol.dataset.all) { const w = wide(i, 0); ol.style.setProperty('--w', String(w)); if (w > 1) ol.dataset.wide = '1'; } else [...ol.children].forEach((li, y) => li.style.setProperty('--w', String(wide(i, y + first))));
-    const n = role(el('div', 'blmore', el('div', 'blinner', ...cells)), 'row'); role(n.children[0], 'presentation'); n.dataset.moreOf = row.id; n.dataset.cat = d.n.dataset.cat; n.id = `bl-${row.id}`; if (fresh) n.dataset.fresh = '1';
+    // A line that stays in its column is up to two lines high (its time goes under it), one of a stage alone up to three. A line may run on over the
+    // next columns where their lists have surely ended, so the lists are measured from the right. A list that scrolls keeps to the free columns.
+    const wide = (i, y) => { let w = 1; while (w < WIDE && i + w < own.length && (high[i + w] ?? 0) <= y) w++; return w; };
+    for (const { i, ol, first } of drawnLists.toReversed()) {
+      if (ol.dataset.all) { const w = wide(i, 0); ol.style.setProperty('--w', String(w)); if (w > 1) ol.dataset.wide = '1'; high[i] = first + SCROLLS; continue; }
+      high[i] = first; [...ol.children].forEach((li, y) => { const w = wide(i, y + first); li.style.setProperty('--w', String(w)); high[i] += w > 1 ? 1 : li.dataset.tall === 'words' ? 3 : 2; if (w > 1) delete li.dataset.tall; });
+    }
+    const lanes = role(el('div', 'blsteps', nine, el('div', 'bllists', ...cells)), 'cell', { 'aria-colindex': 2, 'aria-colspan': 7 }); lanes.setAttribute('style', `--n:${own.length}`);
+    const n = role(el('div', 'blmore', el('div', 'blinner', role(el('div', 'blfacts', ...facts), 'cell', { 'aria-colindex': 1 }), lanes)), 'row'); role(n.children[0], 'presentation'); n.dataset.moreOf = row.id; n.dataset.cat = d.n.dataset.cat; n.id = `bl-${row.id}`; if (fresh) n.dataset.fresh = '1';
     n.addEventListener('click', (ev) => ev.stopPropagation()); const first = n.querySelector('[data-step]') ?? n.querySelector('[data-rest]'); first?.setAttribute('tabindex', '0'); return n;
   };
   // The long lists that are open: each stands where it was, one that has just opened at its newest.
@@ -144,7 +172,7 @@ export function drawLanes(view, rows, opts = {}) {
   const redo = (d, focus = null) => {
     if (!d.more) return; const a = document.activeElement; const key = focus ?? (a && d.more.contains(a) ? a.dataset.key : null);
     for (const [id, ol] of longLists(d)) kept.tops.set(id, ol.scrollTop ?? 0);
-    const next = drawMore(d, false); d.more.parentNode.insertBefore(next, d.more); d.more.remove(); d.more = next;
+    const next = drawMore(d, false); if (!d.more.parentNode) { d.more = next; return; } /* its group is folded: fill() places it */ d.more.parentNode.insertBefore(next, d.more); d.more.remove(); d.more = next;
     standLists(d);
     if (key) { const b = [...next.querySelectorAll('[data-key]')].find((x) => x.dataset.key === key) ?? next.querySelector('[data-step]') ?? d.name; hold(b, next); b.focus({ preventScroll: true }); }
   };
@@ -159,24 +187,37 @@ export function drawLanes(view, rows, opts = {}) {
   }
   function fold(d) { open.delete(d.row.id); delete d.n.dataset.open; d.name.setAttribute('aria-expanded', 'false'); d.name.removeAttribute('aria-controls'); d.more?.remove(); d.more = null; }
   function toggle(d, mouse) { if (open.has(d.row.id)) fold(d); else { unfold(d, true); if (mouse) d.more.scrollIntoView?.({ block: 'nearest' }); } stopAt(d); d.name.focus({ preventScroll: true }); }
-  const stopAt = (d) => { for (const x of drawn) for (const b of [x.name, x.go]) b.setAttribute('tabindex', x === d ? '0' : '-1'); if (d) kept.stop = d.row.id; };
+  const stopAt = (d) => { for (const x of byId.values()) for (const b of [x.name, x.go]) b.setAttribute('tabindex', x === d ? '0' : '-1'); if (d) kept.stop = d.row.id; };
 
-  // The heads, with how many branches stand there now; then the projects
-  const box = el('div', 'bllanes'); box.dataset.testid = 'stages-view'; const table = role(el('div', 'bltable'), 'table', { 'aria-label': 'Branches by stage', 'aria-colcount': stages.length + 1 }); box.append(table); kept.box = box;
-  const groups = []; for (const row of rows) { const last = groups.at(-1); if (last?.name === row.repo) last.rows.push(row); else groups.push({ name: row.repo, rows: [row] }); }
-  const bodies = groups.map((g) => {
-    const square = el('span', 'blhue'); const hue = opts.hue?.(g.name) ?? 0; square.setAttribute('style', `--p:var(--bh${((hue % 8) + 8) % 8})`);
-    const title = role(el('div', 'blgroup', role(el('div', '', square, el('b', '', g.name), ' ', el('span', 'blcount', String(g.rows.length))), 'rowheader', { 'aria-colspan': stages.length + 1 })), 'row');
-    const n = role(el('div', 'blbody', title), 'rowgroup', { 'aria-label': `${g.name}, ${plural(g.rows.length, 'branch').replace(/hs$/, 'hes')}` }); for (const r of g.rows) { const d = drawRow(r); n.append(d.n); if (d.more) n.append(d.more); } return n;
-  });
-  const heads = stages.map((s, i) => { const k = drawn.filter((d) => !d.m.done && !d.m.trunk && d.m.stage === s.id).length; const n = role(el('div', 'blcol', el('span', '', labels.get(s.id)), k ? el('span', 'blcount', String(k)) : null), 'columnheader', { 'aria-colindex': i + 2 }); if (k) n.title = `${plural(k, 'branch').replace(/hs$/, 'hes')} here now`; return n; });
-  table.append(role(el('div', 'blheads', role(el('div', 'blcorner', 'Branch'), 'columnheader', { 'aria-colindex': 1 }), ...heads), 'row'), ...bodies);
-  stopAt(byId.get(kept.stop) ?? drawn[0]);
+  // The heads, with how many branches stand there now; then the groups
+  const box = el('div', 'bllanes'); box.dataset.testid = 'stages-view'; box.dataset.by = byAction ? 'action' : 'project'; const table = role(el('div', 'bltable'), 'table', { 'aria-label': 'Branches by step', 'aria-colcount': 8 }); box.append(table); kept.box = box;
+  const branches = (n) => (n === 1 ? '1 branch' : `${n} branches`); const groups = [];
+  if (byAction) groups.push(...groupsOf(rows, now)); else for (const row of rows) { const last = groups.at(-1); if (last?.label === row.repo) last.rows.push(row); else groups.push({ label: row.repo, rows: [row] }); }
+  const shut = (g) => byAction && folded.has(g.id); const heads = COLS.map((id, i) => { const n = role(el('div', 'blcol', STEPS[id].name), 'columnheader', { 'aria-colindex': i + 3 }); n.title = STEPS[id].tip; return n; });
+  const inSight = () => { drawn = groups.flatMap((g) => (shut(g) ? [] : g.ds)); };
+  // The rows of a folded group are drawn when it opens.
+  const fill = (g) => { g.ds ??= g.rows.map(drawRow); for (const d of g.ds) { g.body.append(d.n); if (d.more) g.body.append(d.more); } };
+  for (const g of groups) {
+    const count = el('span', 'blcount', String(g.rows.length)); let line;
+    if (byAction) {
+      line = button('blgroup', `g:${g.id}`, svg('blchevron', '0 0 24 24', 'M9 6l6 6-6 6'), el('span', 'bllabel', g.label), ' ', count); line.dataset.group = g.id; line.title = g.tip; line.setAttribute('aria-expanded', String(!shut(g))); g.head = line;
+      line.addEventListener('click', () => {
+        const on = !shut(g); if (on) folded.add(g.id); else folded.delete(g.id); line.setAttribute('aria-expanded', String(!on)); if (on) for (const d of g.ds ?? []) { d.n.remove(); d.more?.remove(); } else { fill(g); for (const d of g.ds) standLists(d); }
+        inSight(); if (!drawn.some((d) => d.row.id === kept.stop)) stopAt(drawn[0]); else stopAt(byId.get(kept.stop)); box.mark(box.shown ?? null); opts.onFold?.(g.id, on);
+      });
+    } else line = el('div', 'blgroup', square(g.label), el('span', 'bllabel', g.label), ' ', count);
+    g.body = role(el('div', 'blbody', role(el('div', 'blgroupline', role(el('div', '', line), 'rowheader', { 'aria-colspan': 8 })), 'row')), 'rowgroup', { 'aria-label': `${g.label}, ${branches(g.rows.length)}` }); if (!shut(g)) fill(g);
+  }
+  inSight();
+  table.append(role(el('div', 'blheads', role(el('div', 'blcorner', 'Branch'), 'columnheader', { 'aria-colindex': 1 }), role(el('div', 'blwhere', 'Where it is and what is next'), 'columnheader', { 'aria-colindex': 2 }), ...heads, role(el('div', 'blend', el('span', 'blsaid', 'Open')), 'columnheader', { 'aria-colindex': 8 })), 'row'), ...groups.map((g) => g.body));
+  stopAt(drawn.find((d) => d.row.id === kept.stop) ?? drawn[0]);
 
   // Keys: Up and Down go from branch to branch, Right opens a row and then goes to its steps, Left closes it; Enter and Space are the button's own.
   box.addEventListener('focusin', (ev) => { const d = drawn.find((x) => x.name === ev.target || x.go === ev.target); if (d) { stopAt(d); return; } const own = drawn.find((x) => x.more?.contains(ev.target)); if (own && ev.target.dataset?.key) hold(ev.target, own.more); });
   box.addEventListener('keydown', (ev) => {
-    if (ev.altKey || ev.ctrlKey || ev.metaKey) return; const t = ev.target; const d = drawn.find((x) => x.n.contains(t) || x.more?.contains(t)); if (!d) return; const inside = d.more?.contains(t); const eat = () => { ev.preventDefault?.(); ev.stopPropagation?.(); };
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return; const t = ev.target; const g = groups.find((x) => x.head && x.head.contains(t));
+    if (g) { const to = ev.key === 'ArrowDown' ? drawn.find((x) => groups.findIndex((y) => y.ds?.includes(x)) >= groups.indexOf(g)) : null; if (to) { ev.preventDefault?.(); ev.stopPropagation?.(); stopAt(to); to.name.focus({ preventScroll: true }); to.name.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } else if (ev.key === (shut(g) ? 'ArrowRight' : 'ArrowLeft')) { ev.preventDefault?.(); g.head.click(); } return; }
+    const d = drawn.find((x) => x.n.contains(t) || x.more?.contains(t)); if (!d) return; const inside = d.more?.contains(t); const eat = () => { ev.preventDefault?.(); ev.stopPropagation?.(); };
     if (ev.key === 'Escape') { if (!d.more || box.dataset.window) return; eat(); fold(d); stopAt(d); d.name.focus({ preventScroll: true }); return; } // with a window open Esc is the window's
     const go = (b) => { if (!b) return; eat(); b.focus({ preventScroll: true }); b.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); };
     if (inside) {
@@ -193,6 +234,6 @@ export function drawLanes(view, rows, opts = {}) {
   let ready = false; box.addEventListener('scroll', () => { aside(); if (ready && box.isConnected !== false) { kept.top = box.scrollTop; kept.left = box.scrollLeft; } });
   box.addEventListener('scroll', (ev) => { if (!ready || ev.target === box) return; for (const d of drawn) for (const [id, ol] of longLists(d)) if (ol === ev.target) kept.tops.set(id, ol.scrollTop); }, true); // a scroll inside does not come up by itself
   Promise.resolve().then(() => { settle(); ready = true; });
-  box.mark = (id) => { if (id) box.dataset.window = '1'; else delete box.dataset.window; for (const d of drawn) if (d.row.id === id) d.n.dataset.current = '1'; else delete d.n.dataset.current; };
+  box.mark = (id) => { box.shown = id; if (id) box.dataset.window = '1'; else delete box.dataset.window; for (const d of byId.values()) if (d.row.id === id) d.n.dataset.current = '1'; else delete d.n.dataset.current; };
   box.mark(opts.current ?? null); return box;
 }

@@ -73,8 +73,12 @@ border:0;background:none;color:var(--ink);cursor:pointer;padding:0;text-align:le
 .cishard{border:1px solid var(--sc,var(--line));color:var(--sc,var(--muted));background:var(--bg);border-radius:999px;padding:0 7px;cursor:pointer;font:600 calc(11px + var(--fs-bump)) var(--m)}
 
 /* jobs on the left, the selected job's steps on the right */
-.cicols{display:grid;grid-template-columns:minmax(200px,280px) minmax(0,1fr);gap:12px;align-items:start}
-.cijobs{list-style:none;margin:0;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+/* Δ 2026-12-22 (T-0218): .cijobs is the frame that holds the width handle, in the gap beside it */
+.cicols{display:grid;grid-template-columns:var(--pane-cicols-w, minmax(200px,280px)) minmax(0,1fr);gap:12px;
+align-items:start;isolation:isolate} /* isolation: the handles stay under the sticky top bar */
+.cijobs > ul{list-style:none;margin:0;padding:0}
+.cijobs > .pane-handle[data-edge="e"]{right:-10px} .cijobs > .pane-handle[data-edge="e"]::before{inset:0 3px}
+.cijobs{position:relative;min-width:0;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
 .cijobbtn{display:flex;width:100%;gap:6px;align-items:center;
 border:0;border-radius:6px;background:none;color:var(--ink);padding:6px;cursor:pointer;text-align:left;font:calc(13px + var(--fs-bump)) var(--f)}
 .cijobbtn[aria-current=true]{background:color-mix(in srgb,var(--qs) 12%,transparent);font-weight:600}
@@ -89,7 +93,7 @@ border:0;border-radius:6px;background:none;color:var(--ink);padding:6px;cursor:p
 button.cisteph{cursor:pointer} button.cisteph:hover{background:var(--bg)}
 .cisteph .ciicon{color:var(--sc,var(--muted));width:1.2em;text-align:center}
 .cistep.passed .ciicon,.cistep.running .ciicon{color:var(--ok)} .cistep.failed .ciicon{color:var(--bad)} .cistep.warned .ciicon{color:var(--warned)}
-.cistepname{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.cistepname{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere}
 .cistep.failed .cistepname{color:var(--warn);font-weight:600}
 .ciwhy{color:var(--muted);font-size:calc(12px + var(--fs-bump))}
 
@@ -98,7 +102,13 @@ button.cisteph{cursor:pointer} button.cisteph:hover{background:var(--bg)}
 .ciloghead{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}
 .cierrn{color:var(--warn);font-weight:600;margin-right:6px}
 .cilognote{color:var(--muted);font-size:calc(12px + var(--fs-bump))}
-.cilogbox{max-height:60vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 0;font:calc(12px + var(--fs-bump))/1.5 var(--m)}
+/* Δ 2026-12-22 (T-0218): the frame has the height and the handle (in the 8 px under the box), the box in it scrolls */
+.cilogwin{position:relative;display:flex;flex-direction:column;height:var(--pane-cilog-h, auto)}
+/* while its edge is dragged up, the room it leaves stays under it: at the end of the page the content does not slide */
+body.resizing .cilog{padding-bottom:max(0px, calc(var(--pane-hold, 0px) - var(--pane-cilog-h, var(--pane-hold, 0px))))}
+.cilogwin > .pane-handle[data-edge="s"]{bottom:-8px} .cilogwin > .pane-handle[data-edge="s"]::before{inset:3px 0}
+.cilogbox{flex:1 1 auto;min-height:0;max-height:var(--pane-cilog-h, 60vh);
+overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 0;font:calc(12px + var(--fs-bump))/1.5 var(--m)}
 .cil{white-space:pre;padding:0 10px 0 0;min-width:max-content}
 .cil::before{content:attr(data-n);display:inline-block;width:5.5em;padding-right:10px;text-align:right;color:var(--muted);user-select:none;-webkit-user-select:none}
 .cil.lerr{background:color-mix(in srgb,var(--warn) 12%,transparent);box-shadow:inset 3px 0 0 var(--warn)}

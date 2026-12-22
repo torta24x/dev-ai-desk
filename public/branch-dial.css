@@ -32,7 +32,6 @@
 
 /* Sectors, wedges and rings */
 .brring,.brstem{fill:none;stroke:var(--border-strong);stroke-width:2.5;pointer-events:none}
-.brband{cursor:pointer}
 .brarea{fill:transparent}
 .brwedges,.brmesh,.brmile{pointer-events:none}
 .brwedge{fill:var(--w0)}
@@ -41,7 +40,6 @@
 .brmeshline{fill:none;stroke:var(--bc-mesh)}
 .brmile{fill:none;stroke:var(--bc-ring);stroke-width:1}
 .brrim{fill:none;stroke:color-mix(in srgb,var(--p) 46%,var(--g-pg));stroke-width:17}
-.brband:hover .brrim{stroke:color-mix(in srgb,var(--p) 64%,var(--g-pg))}
 .brguide{fill:none;stroke:none}
 .brdialsvg .brbandname{font-size:11.5px;font-weight:600;fill:var(--text)}
 .brdialsvg .brringname{font-size:11.5px;font-weight:500;fill:var(--text);paint-order:stroke;stroke:var(--g-pg);stroke-width:5px;stroke-linejoin:round;pointer-events:none}
@@ -97,13 +95,14 @@ button.brbranch[data-left]{flex-direction:row-reverse;text-align:right;transform
 button.brbranch:hover,button.brbranch.hot,button.brbranch[data-open]{background:color-mix(in srgb,var(--t,var(--brand)) 16%,var(--surface))}
 button.brbranch:focus-visible{outline-offset:0}
 .brname{font-family:var(--font-mono);font-weight:600}
+.brdial[data-small] :is(.brpre,.brbandname,.brringname,.brask){font-size:12px}
 .brpre{font-size:11px;font-weight:400;color:var(--text-muted)}
 .brcam{display:inline-block;width:14px;height:14px;margin:0 4px;vertical-align:-3px;color:var(--status-warn)}
 .brcam svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .brsay{margin:0 3px;font-weight:500;color:var(--text-muted)}
 .brsay[data-done]{color:color-mix(in oklab,var(--status-good) 78%,var(--text))}
 .bralarm{font-weight:600;color:var(--status-warn)}
-.brbranch[data-state="red"] .bralarm{color:var(--status-critical)}
+.bralarm[data-tone="bad"]{color:var(--status-critical)}
 .brbranch[data-pale] .brname,.brbranch[data-state="merged"] .brname{font-weight:400;color:var(--text-muted)}
 .hv .brbranch:not(.hot):not([data-open]){opacity:.45}
 .brkindmark{flex:none;width:12px;height:12px;overflow:visible;fill:none;stroke:var(--t);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
@@ -122,3 +121,6 @@ button.brbranch:focus-visible{outline-offset:0}
 @keyframes brtravel{from{transform:translate(var(--dx),var(--dy));opacity:1}85%{transform:none;opacity:1}to{transform:none;opacity:0}}
 .branches[data-still] *{animation-play-state:paused!important}
 @media (prefers-reduced-motion:reduce){.brsweep,.brmove{display:none}.brway,.brpulse{animation:none!important}.brspoke{transition:none}}
+
+/* T-0208 clarity 1: a ring name answers the pointer, its title says what the step means */
+.brdialsvg .brringword > .brringname{pointer-events:auto}

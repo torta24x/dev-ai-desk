@@ -2,7 +2,6 @@
 .branches{display:flex;flex-direction:column;height:calc(100vh - var(--br-top, 44px));padding:0 var(--sp-4);overflow:clip;font-size:var(--fs-sm);color:var(--text)}
 .brbar{flex:none;display:flex;align-items:center;gap:var(--sp-3);min-height:32px;white-space:nowrap;font-size:var(--fs-xs);color:var(--text-muted)}
 .brcatrow{flex:0 1 auto;min-width:0}
-.brchips{flex:none;display:flex;gap:var(--sp-3)}
 .brupdated[data-bad]{color:var(--status-critical);font-weight:600}
 .brbar button{font-size:var(--fs-xs)}
 .brbody{position:relative;flex:1 1 auto;min-height:0;display:flex;gap:var(--sp-3)}
@@ -34,12 +33,8 @@
 .brviews button.brview:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
 .brpicks{display:flex;flex:none;gap:2px;margin-left:auto}
 .brtop .brpick{height:26px;border-color:transparent;background:transparent;font-size:var(--fs-sm);gap:var(--sp-1);padding:0 6px;font-weight:400;color:var(--text-muted)}
-.brtop .brpick[data-state="red"]{color:var(--status-critical);font-weight:600}
-.brtop .brpick[data-state="stuck"]{color:var(--status-warn);font-weight:600}
 .brtop .brpick[aria-pressed="true"]{background:var(--sel-tint);border-color:currentColor}
 
-.brtop .brpick[data-state="missing"]{color:var(--status-warn);font-weight:600}
-@media (max-width:1599px){.brlong{display:none}} /* the camera sign and the tooltip say it */
 
 /* Marks: colour and shape together */
 .brg{flex:none;display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--surface);forced-color-adjust:none}
@@ -76,3 +71,46 @@
 /* The mark of a point in the card and the legend; the point the keys are on */
 .brcardh .bgdot{flex:none;width:16px;height:16px}
 .brspoke [data-picked]{stroke:var(--focus-ring);stroke-width:4;paint-order:stroke}
+
+/* T-0208 clarity 1 */
+.brtop .brpick[data-state="action"]{height:28px;padding:0 var(--sp-3);gap:6px;border-color:var(--status-warn);background:var(--surface);color:var(--text);font-size:var(--fs-row);font-weight:600;white-space:nowrap}
+.brtop .brpick[data-state="action"]:hover{background:var(--hover-tint)}
+.brtop .brpick[data-state="action"][aria-pressed="true"]{background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface);box-shadow:inset 0 -2px 0 var(--status-warn)}
+.brmore{position:relative;flex:none;margin-left:auto}
+.brbar .brmorehead{display:flex;align-items:center;gap:6px;height:24px;padding:0 var(--sp-2);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font-size:var(--fs-xs);cursor:pointer;list-style:none;user-select:none}
+.brmorehead::-webkit-details-marker{display:none}
+.brmorehead::after{content:"";width:5px;height:5px;margin-top:-3px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.brmore[open] > .brmorehead{background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface)}
+.brbar .brmorehead:hover{border-color:var(--border-strong)}
+.brmorehead:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+.brmorebox{position:absolute;z-index:8;top:calc(100% + 4px);right:0;display:flex;flex-direction:column;min-width:220px;padding:var(--sp-1);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-raised);box-shadow:var(--elev-2)}
+.branches .brmorebox button{display:flex;align-items:center;justify-content:flex-start;gap:6px;width:100%;height:28px;min-height:0;margin:0;padding:0 var(--sp-2);border:0;border-radius:var(--radius);background:none;box-shadow:none;color:var(--text);font-size:var(--fs-sm);font-weight:400;text-align:left;text-decoration:none}
+.brmorebox [hidden]{display:none}
+.brmorebox button:hover{background:var(--hover-tint)}
+.brmorebox button[aria-pressed="true"]{background:var(--sel-tint);font-weight:600}
+.brmorepart,.brchips{display:flex;flex-direction:column}
+.brchips{gap:2px;margin-top:var(--sp-1);padding:6px var(--sp-2);border-top:1px solid var(--border)}
+.brchips:empty{display:none}
+.brhow{flex:none;display:flex;align-items:center;gap:var(--sp-4);height:22px;overflow:hidden;color:var(--text-muted);font-size:var(--fs-xs);white-space:nowrap}
+.brhow[hidden]{display:none}
+.brhowline{color:var(--text)}
+.brhowkey{display:inline-flex;align-items:center;gap:6px}
+.brcardsay b{font-weight:600}
+.brcardh > .brg{align-self:flex-start;margin-top:2px}
+/* Under 1500 px: one head row. Both rows give their parts to the line; the tags scroll sideways when there are many. */
+.brhead{flex:none}
+.branches[data-narrow] .brhead{display:flex;align-items:center;gap:var(--sp-3);min-height:36px;white-space:nowrap;font-size:var(--fs-xs);color:var(--text-muted)}
+.branches[data-narrow] :is(.brtop,.brbar){display:contents}
+.branches[data-narrow] .brviews{align-self:center;margin-top:0}
+.branches[data-narrow] .brtagrow{flex:0 1 auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.branches[data-narrow] .brtagrow :is(.brtags,.brtag,.brdone){flex:none;flex-wrap:nowrap}
+.branches[data-narrow] .brpicks{order:1;margin-left:0}
+.branches[data-narrow] .brmore{order:2;margin-left:0}
+.branches[data-narrow] .brmorebox{max-height:calc(100vh - var(--br-top, 44px) - 60px);overflow-y:auto}
+.branches[data-narrow] .brmorebox .brcatrow{padding-bottom:var(--sp-1);margin-bottom:var(--sp-1);border-bottom:1px solid var(--border)}
+.branches[data-narrow] .brmorebox .brcatrow > *{flex-direction:column;gap:0}
+.branches[data-narrow] .brmorebox button[data-cat]{border:0;height:28px;background:none}
+.branches[data-narrow] .brmorebox button[data-cat][aria-pressed="true"]{background:var(--sel-tint)}
+/* Stages: the chat stands beside the list, not over it; in a narrow list the sentence takes two lines, so its end is always seen. */
+@media (max-width:1699px){.branches[data-view="stages"] .brside{position:relative;box-shadow:none}}
+@container (max-width:690px){.brrows .bltable{--name:200px;--say:calc(100cqw - 200px)}.brrows .blsay,.brrows .blsay *{white-space:normal}}

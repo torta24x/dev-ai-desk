@@ -11,5 +11,5 @@ button.brzoombtn{min-width:28px;height:28px;padding:0 var(--sp-2);border:0;backg
 button.brzoombtn[data-zoom="one"]{min-width:48px;font-weight:400;color:var(--text-muted)}
 button.brzoombtn:hover{background:var(--surface-2)}
 /* In a smaller window the right slot lies over the dial (branch-dial.css, the same width): the buttons stand beside it. */
-@media (max-width:1699px){.branches[data-side] .brzoom{right:calc(clamp(420px,23.75vw,520px) + var(--sp-3))}}
+@media (max-width:1699px){.branches[data-side] .brzoom{right:calc(var(--br-over,clamp(420px,23.75vw,520px)) + var(--sp-3))}}
 @media (prefers-reduced-motion:reduce){.brzview[data-ease] > .brzbox{transition:none}}

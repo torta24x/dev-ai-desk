@@ -303,17 +303,20 @@ async function openTicket(key) {
 }
 // Quick look: hover a card for a moment, or press Space on it. Closes on Esc, a click outside, or moving away.
 const lookBox = el('div', { className: 'quickpop' }); lookBox.hidden = true; document.body.append(lookBox);
-let lookFor = null; let hover = null; let lookHover = false;
-lookBox.onmouseenter = () => { lookHover = true; clearTimeout(hover); };
-lookBox.onmouseleave = () => { lookHover = false; DeskOverlay.close(lookBox); };
+let lookFor = null; let hover = null; let lookHover = false; let lookSized = false; // Δ 2026-12-22 (T-0218): an edge let go outside the look does not close it
+lookBox.onmouseenter = () => { lookHover = true; lookSized = false; clearTimeout(hover); };
+lookBox.onpointerdown = (ev) => { lookSized = Boolean(ev.target.closest('.pane-handle')); };
+lookBox.onpointermove = (ev) => { if (ev.buttons === 0) lookSized = false; };
+lookBox.onmouseleave = () => { if (lookSized) return; lookHover = false; DeskOverlay.close(lookBox); };
 async function quickLook(key, anchor, byHover = false) {
+  if (byHover && lookSized) return; // a look just sized is not swapped for the card under the mouse
   if (lookFor === key && !lookBox.hidden) { if (!byHover) DeskOverlay.close(lookBox); return; }
   lookFor = key; let t; try { t = await api('GET', '/api/tickets/' + key); } catch { return; }
   if (lookFor !== key) return;
   lookBox.replaceChildren(DeskPanel.quickLook(document, t)); lookBox.hidden = false;
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
   if (r) { const left = Math.min(r.right + 8, window.innerWidth - 340); lookBox.style.left = Math.max(8, left) + 'px'; lookBox.style.top = Math.max(8, Math.min(r.top, window.innerHeight - 320)) + 'px'; }
-  DeskOverlay.open(lookBox, { close: () => { lookBox.hidden = true; lookFor = null; lookHover = false; }, anchor });
+  DeskOverlay.open(lookBox, { close: () => { lookBox.hidden = true; lookFor = null; lookHover = lookSized = false; }, anchor });
 }
 // The one dialog (new ticket, accounts, activity) closes on Esc or a mousedown outside it, like every overlay.
 function showDlg() {
@@ -520,10 +523,10 @@ document.getElementById('me').addEventListener('change', () => prompt.recheck())
 const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy' || pages?.current() === 'prompt' || pages?.current() === 'branches' || pages?.current() === 'reports';
 // Δ 2026-12-22 (T-0208): the tab stays hidden until the server says the page is on
 // Δ 2026-12-22 (T-0210): the chat of a branch's session, in the right-hand slot of the open row; off until the board says chat.on
-const chat = mountChat({ document, api: deskApi, board: () => B.get('/api/board') });
+const chat = mountChat({ document, api: deskApi, board: () => B.get('/api/board'), startFolded: true });
 B.ready.then(() => chat.prime()); document.getElementById('me').addEventListener('change', () => chat.prime());
 const brPage = mountBranches({ document, root: document.getElementById('branchesMain'), tab: document.getElementById('brTab'), count: document.getElementById('brN'), api: deskApi, watching, storage, win: window,
-  openTicket: (k) => B.openTicket(k), side: (row, element) => chat.side(row, element), shot: (id, n = 0) => fetch(`/api/branches/shot?id=${id}&n=${n}`, { headers: { 'x-desk-user': document.getElementById('me').value } }) });
+  openTicket: (k) => B.openTicket(k), side: (row, element) => chat.side(row, element), firstView: 'stages', shot: (id, n = 0) => fetch(`/api/branches/shot?id=${id}&n=${n}`, { headers: { 'x-desk-user': document.getElementById('me').value } }) });
 document.getElementById('me').addEventListener('change', () => brPage.prime());
 const reports = mountReports({ document, root: document.getElementById('reportsMain'), count: document.getElementById('repN'), api: deskApi }); // Δ 2026-12-22 (T-0205)
 B.ready.then(async () => { await prompt.recheck();

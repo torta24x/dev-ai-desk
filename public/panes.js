@@ -61,10 +61,46 @@ export const PANES = [
   { id: 'ucard', tab: 'usage', label: 'Card width', orientation: 'vertical', unit: 'px', min: 320, max: 960, vars: ['--pane-ucard'], scale: 1 },
 ];
 
-// Δ 2026-12-22 (T-0218): declared windows (width and height handles). Part 1 has none; parts 2 and 3 fill the list.
+// Δ 2026-12-22 (T-0218): declared windows: a width and a height handle on every window that opens or stands at a side.
 // { id, tab, label, find:(doc)=>elements, side:'left'|'right'|'top'|'bottom'|'center', w:{min,max,scale?}, h:{min,max,scale?},
-//   group?, docked?:(el,W)=>bool, active?:(el)=>bool, notify? }. A max may be a function (W,H).
-export const WINDOWS = [];
+//   group?, docked?:(el,W)=>bool, active?:(el)=>bool, notify? }. A max may be a function (W,H,el); el may be missing.
+// The page CSS reads --pane-<id>-w and --pane-<id>-h with today's value as the fallback. The handles are absolute children of the
+// element, so it needs a position and must not scroll itself: where it does, the page puts data-win="<id>" on a frame around it,
+// and the frame is then the window.
+const room = (W, H, el) => H - Math.max(0, el?.getBoundingClientRect?.().top ?? 0) - 8; // down to the bottom of the screen
+const wideAsCard = (W, H, el) => el?.parentNode?.getBoundingClientRect?.().width || W;
+const tall = (min) => ({ ...px(min, room), full: true }); // stands over the whole height until the person makes it lower
+const px = (min, max) => ({ min, max, unit: 'px' });
+const at = (id, sel) => (doc) => { const f = [...doc.querySelectorAll(`[data-win="${id}"]`)]; return f.length ? f : [...doc.querySelectorAll(sel)]; };
+const inDlg = (el, sel) => el.querySelectorAll(sel).length > 0;
+const isThreads = (el) => inDlg(el, '.threadsholder'); const isAccounts = (el) => inDlg(el, '[id="accLive"]');
+// The chat lies over the graph on a smaller screen (branch-dial.css) and takes no room from it then.
+const besideGraph = (el, W) => { const cs = el.ownerDocument?.defaultView?.getComputedStyle?.(el); return cs ? cs.position !== 'absolute' : W >= 1700; };
+export const WINDOWS = [
+  // Branches
+  { id: 'bdwin', tab: 'branches', label: 'Branch details', side: 'left', find: at('bdwin', '.bdwin'), w: px(280, (W) => 0.6 * W), h: tall(240), group: 'branches-side', notify: true },
+  { id: 'chat', tab: 'branches', label: 'Chat', side: 'right', find: at('chat', '.brside'), active: (el) => inDlg(el, '.cht') && !el.querySelector('.cht').hasAttribute('data-folded'),
+    w: px(280, (W) => 0.6 * W), h: tall(320), group: 'branches-side', docked: besideGraph, notify: true },
+  { id: 'bdframe', tab: 'branches', label: 'Screenshot', side: 'top', find: at('bdframe', '.bdframe'), h: px(64, (W, H) => 0.6 * H) },
+  // Board and Activity
+  { id: 'dual', tab: 'desk', label: 'Board and Activity', side: 'top', find: at('dual', '[id="cards"]'), h: px(320, room), notify: true },
+  { id: 'drawer', tab: 'desk', label: 'Drawer', side: 'left', find: at('drawer', '.panel'), h: tall(240) },
+  { id: 'filters', tab: 'desk', label: 'Filters', side: 'top', find: at('filters', '[id="filters"]'), w: px(480, (W) => 0.94 * W) },
+  { id: 'stage', tab: 'desk', label: 'Graph', side: 'top', find: at('stage', '.fstage'), w: px(480, wideAsCard), notify: true },
+  { id: 'agents', tab: 'desk', label: 'Agents and tasks', side: 'top', find: at('agents', '.fgrid2'), h: px((W) => (W < 1500 ? 320 : 160), (W, H) => 0.8 * H) }, // under 1500 px the two cards stand one above the other
+  { id: 'quick', tab: 'desk', label: 'Quick look', side: 'left', find: at('quick', '.quickpop'), w: px(240, 720), h: px(160, (W, H, el) => Math.min(0.8 * H, room(W, H, el))) },
+  // the one dialog: threads, accounts, everything else
+  { id: 'dlg-threads', tab: 'threads', label: 'Threads dialog', side: 'center', find: at('dlg-threads', '[id="dlg"]'), active: isThreads, h: px(320, (W, H) => 0.9 * H) },
+  { id: 'dlg-accounts', tab: 'accounts', label: 'Accounts dialog', side: 'center', find: at('dlg-accounts', '[id="dlg"]'), active: isAccounts, h: { ...px(320, (W, H) => 0.9 * H), scale: 1 } },
+  { id: 'dlg', tab: 'desk', label: 'Dialog', side: 'center', find: at('dlg', '[id="dlg"]'), active: (el) => !isThreads(el) && !isAccounts(el), w: px(480, (W) => 0.94 * W), h: px(240, (W, H) => 0.9 * H) },
+  // Deploy, CI, Prompts, Trial usage
+  { id: 'dpanel', tab: 'deploy', label: 'Deploy panel', side: 'right', find: at('dpanel', '.dpanel'), w: px(280, (W) => 0.6 * W), h: tall(240) },
+  { id: 'cicols', tab: 'ci', label: 'Jobs list', side: 'left', find: at('cicols', '.cijobs'), w: px(160, (W) => 0.6 * W) },
+  { id: 'cilog', tab: 'ci', label: 'Log', side: 'top', find: at('cilog', '.cilogbox'), h: px(120, (W, H) => 0.8 * H) },
+  { id: 'prmside', tab: 'prompts', label: 'Prompts list', side: 'left', find: at('prmside', '.prmside'), w: px(200, (W) => 0.6 * W) },
+  { id: 'prmthread', tab: 'prompts', label: 'Thread', side: 'top', find: at('prmthread', '.prmthread'), h: px(160, room) },
+  { id: 'ucard', tab: 'usage', label: 'Card', side: 'top', find: (doc) => at('ucard', '.ucard')(doc).slice(0, 1), h: px(160, (W, H) => 0.9 * H) },
+];
 
 // Δ 2026-12-22 (T-0218): card grids. offset = px from the content top of the container to row 0 (Machines: 28 px strip row + 16 px gap).
 export const GRIDS = [
@@ -190,7 +226,7 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
   const axis = (d, k) => {
     const s = d[k]; if (!s) return null; const wide = k === 'w'; const inner = d.side === (wide ? 'right' : 'bottom'); const mid = d.side === 'center';
     return { id: `${d.id}-${k}`, tab: d.tab, label: `${d.label} ${wide ? 'width' : 'height'}`, orientation: wide ? 'vertical' : 'horizontal', unit: s.unit ?? 'px',
-      min: s.min, max: s.max, vars: [`--pane-${d.id}-${k}`], sign: inner ? -1 : 1, scale: s.scale ?? (mid ? 2 : 1), win: d, axis: k };
+      min: s.min, max: s.max, vars: [`--pane-${d.id}-${k}`], sign: inner ? -1 : 1, scale: s.scale ?? (mid ? 2 : 1), full: s.full, win: d, axis: k };
   };
   const axes = windows.flatMap((d) => [axis(d, 'w'), axis(d, 'h')].filter(Boolean));
   const all = [...PANES, ...axes];
@@ -291,18 +327,23 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
   };
   const found = (d) => { const f = d.find(document); return f == null ? [] : f.tagName ? [f] : [...f]; };
   const open = (d) => found(d).find((el) => visible(el) && (d.active?.(el) ?? true)) ?? null;
-  const wideOf = (d) => shown[`${d.id}-w`] ?? rect(open(d)).width;
-  const lim = (v, or) => (typeof v === 'function' ? v(W(), H()) : v ?? or);
+  const stands = (d) => found(d).find(visible) ?? null; // also a folded one, which still takes its strip
+  const wideOf = (d) => (open(d) ? shown[`${d.id}-w`] : undefined) ?? rect(stands(d)).width;
+  const lim = (v, el) => (typeof v === 'function' ? v(W(), H(), el) : v);
   const bound = (p, dragging = false) => {
     const d = p.win; if (!d) return { min: lim(p.min), max: lim(p.max) };
-    const min = lim(p.min, p.axis === 'w' ? SIDE_MIN : 160); const mid = d.side === 'center';
-    let max = lim(p.max, p.axis === 'w' ? 0.94 * W() : mid ? 0.9 * H() : H());
-    if (p.axis === 'h' && !mid && d.side !== 'bottom') { const el = open(d); if (el) max = Math.min(max, H() - (rect(el).top ?? 0) - 8); }
-    const docked = (x) => { const el = open(x); return Boolean(el) && (x.docked?.(el, W()) ?? true); };
-    if (p.axis === 'w' && d.group && docked(d)) { // the main area keeps 40% of the window
-      const mates = windows.filter((x) => x.group === d.group && x.w && docked(x)); const at = mates.indexOf(d);
-      const taken = mates.reduce((n, x, i) => (x === d ? n : n + (!dragging && i > at && `${x.id}-w` in saved ? lim(x.w.min, SIDE_MIN) : wideOf(x))), 0);
-      max = Math.min(max, Math.max(SIDE_MIN, SIDE_SHARE * W() - taken));
+    const el = open(d); const min = lim(p.min, el);
+    let max = lim(p.max ?? (p.axis === 'w' ? 0.94 * W() : room), el);
+    if (p.axis === 'w' && d.group && el) {
+      const docked = (x, e = stands(x)) => Boolean(e) && (x.docked?.(e, W()) ?? true); const here = docked(d, el);
+      const line = el.parentNode; const inner = clamp(rect(line).width || W(), W() - 80, W()); // the width between the page's own edges
+      const mates = windows.filter((x) => x.group === d.group && x.w && stands(x) && (x === d || docked(x))); const seat = mates.indexOf(d);
+      const taken = mates.reduce((sum, x, i) => (x === d ? sum : sum + (!dragging && i > seat && open(x) && `${x.id}-w` in saved ? lim(x.w.min) : wideOf(x))), 0) + n(styleOf(line)?.columnGap) * mates.length;
+      // beside the main area: that keeps 40% of the window. Over it (a small screen): only the other window stays free.
+      // A window over the main area leaves the edge of the other one free (12 px). One with a saved width gives way to a drag.
+      const above = windows.filter((x) => x.group === d.group && x !== d && x.w && stands(x) && docked(x) !== here);
+      const lap = above.reduce((sum, x) => sum + (here && open(x) && `${x.id}-w` in saved ? lim(x.w.min) : wideOf(x)) + n(styleOf(line)?.columnGap) + 12, 0);
+      max = Math.min(max, Math.max(SIDE_MIN, inner - (here ? (1 - SIDE_SHARE) * W() : 0) - taken), Math.max(SIDE_MIN, inner - lap));
     }
     return { min, max: Math.max(min, max) };
   };
@@ -395,8 +436,8 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
    *  On six columns only the card the person changed is taken over (id): the pushes of the narrow view are not the person's,
    *  so what that card covers is worked out again on the wide layout. */
   const saveCells = (g, layout, from, id) => {
-    const have = cellsOf(g); let next = layout; g.back = [];
-    if (sized(g).cols === g.def.cols) g.home = {}; else {
+    const have = cellsOf(g); let next = layout; const d = sized(g); const others = g.back.filter((k) => k !== id); g.back = [];
+    if (d.cols === g.def.cols) g.home = {}; else {
       const twice = (c) => { const w = c.w * 2; return { ...c, x: Math.min(c.x * 2, g.def.cols - w), w }; };
       const wide = Object.fromEntries(Object.entries(from).map(([k, c]) => [k, have[k] ?? g.seeded?.[k] ?? twice(c)]));
       const c = layout[id]; const was = from[id]; const mine = wide[id];
@@ -405,8 +446,11 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
       if (sameCell(home.seen, c)) { wide[id] = home.wide; delete g.home[id]; } else {
         const w = c.w === was.w ? mine.w : c.w === home.seen.w ? home.wide.w : c.w * 2;
         const x = c.x === was.x ? mine.x : c.x === home.seen.x ? home.wide.x : Math.min(c.x * 2, g.def.cols - w);
-        wide[id] = { x, y: c.y, w: Math.min(w, g.def.cols - x), h: c.h };
-        g.back = [id]; // it keeps the cell it was put in, also against cards that only this view pushes
+        const put = (y) => ({ ...wide, [id]: { x, y, w: Math.min(w, g.def.cols - x), h: c.h } });
+        // Its row did not change: it keeps its wide row, if this view then still shows it where the person sees it.
+        const calm = c.y === was.y && sameCell(settle(toCols(push(put(mine.y), [id], g.def), d), Object.keys(from), d, others)[id], c);
+        wide[id] = put(calm ? mine.y : c.y)[id];
+        g.back = calm ? others : [id]; // it keeps the cell it was put in, also against cards that only this view pushes
       }
       next = push(wide, [id], g.def);
     }
@@ -482,9 +526,11 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
       for (const el of found(d)) {
         const on = d.active?.(el) ?? true;
         if (!on) { for (const h of kidsOf(el)) if (isHandle(h) && byId[h.dataset.pane]?.win === d) h.remove(); continue; }
-        if (ew && !hasEdge(el, ew)) el.append(makeHandle(`${d.id}-w`, d.label, 'vertical', ew));
-        if (ns && !hasEdge(el, ns)) el.append(makeHandle(`${d.id}-h`, d.label, 'horizontal', ns));
-        if (ew && ns && !hasEdge(el, ns + ew)) el.append(makeHandle(`${d.id}-w`, d.label, 'vertical', ns + ew, `${d.id}-h`));
+        const lacks = (pane, edge) => !kidsOf(el).some((c) => isHandle(c) && c.dataset.edge === edge && c.dataset.pane === pane);
+        const add = (h) => el.insertBefore(h, kidsOf(el).find((c) => isHandle(c) && !c.dataset.edge) ?? null); // an older handle stays last, as the page has it
+        if (ew && lacks(`${d.id}-w`, ew)) add(makeHandle(`${d.id}-w`, d.label, 'vertical', ew));
+        if (ns && lacks(`${d.id}-h`, ns)) add(makeHandle(`${d.id}-h`, d.label, 'horizontal', ns));
+        if (ew && ns && lacks(`${d.id}-w`, ns + ew)) add(makeHandle(`${d.id}-w`, d.label, 'vertical', ns + ew, `${d.id}-h`));
       }
     }
   };
@@ -523,12 +569,14 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
     focusEl = to; to.focus({ preventScroll: true });
   };
 
+  // --pane-hold = the height a window had when its edge was taken: a page may keep that room free until the edge is let go.
+  const atRest = () => { body.classList.remove('resizing', 'moving'); setVar(body, '--pane-hold', ''); };
   const show = () => { showSizes(); for (const g of gs) showGrid(g); refreshAll(); };
   // The observer's half: only what the paint needs. The aria numbers follow in the next frame.
   const arrange = () => {
     if (!alive) return;
     const was = narrow; narrow = W() < NARROW;
-    if (narrow !== was) { body.classList[narrow ? 'add' : 'remove']('panes-off'); if (narrow) { drag = null; for (const k of Object.keys(live)) delete live[k]; body.classList.remove('resizing', 'moving'); } }
+    if (narrow !== was) { body.classList[narrow ? 'add' : 'remove']('panes-off'); if (narrow) { drag = null; for (const k of Object.keys(live)) delete live[k]; atRest(); } }
     if (narrow) { if (!was) strip(); } else { addPanes(); addWindows(); addCards(); }
     if (narrow !== was || windows.length) showSizes();
     for (const g of gs) showGrid(g);
@@ -545,7 +593,18 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
     const bodyEl = document.getElementById('dlgBody'); if (!bodyEl) return false;
     return p.id === 'dlg-threads' ? bodyEl.querySelectorAll('.threadsholder').length > 0 : bodyEl.contains(document.getElementById('accLive'));
   };
-  const specFor = (p, h) => ({ orientation: p.orientation, ...bound(p, true), unitPx: unitPx(p, h), sign: p.id === 'dual' ? dualSign() : p.sign ?? 1, scale: p.scale ?? 1 });
+  // The height the page itself gives the window: measured with the size taken off for a moment, before anything is painted.
+  const fullOf = (p) => {
+    const k = p.vars[0]; const v = body.style.getPropertyValue(k); const el = open(p.win); if (!el) return 0;
+    const t = ['transition', el.style.getPropertyValue('transition'), el.style.getPropertyPriority?.('transition') ?? '']; el.style.setProperty('transition', 'none', 'important'); // a change that takes a moment would show the old height
+    setVar(body, k, ''); const h = rect(el).height; setVar(body, k, v); rect(el); // the second look settles the old height before the transition is back
+    if (t[1]) el.style.setProperty(...t); else el.style.removeProperty('transition'); return h;
+  };
+  const NEAR = 8;
+  /** What is saved: a height at the window's full height is no size of its own, so the window follows the screen again. */
+  const kept = (v, spec) => (spec.full && v >= spec.full - NEAR ? null : v);
+  const limits = (p) => { const b = bound(p, true); if (!p.full) return b; const full = fullOf(p); return full > b.min ? { min: b.min, max: full, full } : b; };
+  const specFor = (p, h) => ({ orientation: p.orientation, ...limits(p), unitPx: unitPx(p, h), sign: p.id === 'dual' ? dualSign() : p.sign ?? 1, scale: p.scale ?? 1 });
   const handleOf = (ev) => { const t = ev.target; return t?.closest?.('.pane-handle') ?? (isHandle(t) ? t : null); };
   const axesOf = (h) => [byId[h.dataset.pane], byId[h.dataset.paneY]].filter(Boolean);
   const eat = (ev) => { ev.preventDefault?.(); ev.stopPropagation?.(); };
@@ -560,7 +619,7 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
   };
   const cancelDrag = () => {
     drag = null; for (const k of Object.keys(live)) delete live[k];
-    body.classList.remove('resizing', 'moving'); const got = held; held = null; if (got) adopt(got); show();
+    atRest(); const got = held; held = null; if (got) adopt(got); show();
   };
   const onEsc = (ev) => {
     if (ev.key !== 'Escape') return false;
@@ -586,10 +645,10 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
       let done = false;
       for (const p of axesOf(h)) {
         if (!active(p)) continue;
-        const was = current(p, h); const next = stepValue(was, ev.key, specFor(p, h)); if (next === null) continue;
-        done = true; if (next === was && p.id in saved) continue;
+        const was = current(p, h); const spec = specFor(p, h); const next = stepValue(was, ev.key, spec); if (next === null) continue;
+        done = true; const v = kept(next, spec); if (v === null ? !(p.id in saved) : next === was && p.id in saved) continue;
         note(h); const others = Object.fromEntries(axesOf(h).map((a) => [a.id, saved[a.id] ?? null])); remember(key, p.tab, others);
-        commit(p.tab, { [p.id]: next });
+        commit(p.tab, { [p.id]: v });
       }
       if (done) { ev.preventDefault?.(); show(); }
       return;
@@ -622,6 +681,7 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
       if (ps.length && !active(ps[0])) return;
       h.setPointerCapture?.(ev.pointerId);
       drag = ps.length ? { ...at, kind: 'size', axes: ps.map((p) => ({ p, spec: specFor(p, h), start: current(p, h), v: null })) } : cardDrag(c, at, h.dataset.edge);
+      const tallest = drag.axes?.find((a) => a.p.axis === 'h'); if (tallest) setVar(body, '--pane-hold', `${Math.round(tallest.start)}px`);
       body.classList.add('resizing');
       return;
     }
@@ -660,10 +720,10 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
   const onUp = (ev) => {
     if (!drag || (ev && foreign(ev))) return;
     const was = drag; const final = was.now && !sameLayout(was.now, was.from) ? { ...was.now, ...was.g.layout } : null;
-    drag = null; body.classList.remove('resizing', 'moving');
+    drag = null; atRest();
     if (held) { const got = held; held = null; adopt(got); }
     for (const k of Object.keys(live)) delete live[k];
-    if (was.kind === 'size') { const set = Object.fromEntries(was.axes.filter((a) => a.v !== null && a.v !== a.start).map((a) => [a.p.id, a.v])); if (Object.keys(set).length) commit(was.axes[0].p.tab, set); } else if (final) saveCells(was.g, final, was.from, was.id);
+    if (was.kind === 'size') { const set = Object.fromEntries(was.axes.filter((a) => a.v !== null && a.v !== a.start).map((a) => [a.p.id, kept(a.v, a.spec)]).filter(([id, v]) => v !== null || id in saved)); if (Object.keys(set).length) commit(was.axes[0].p.tab, set); } else if (final) saveCells(was.g, final, was.from, was.id);
     show();
   };
   const onDbl = (ev) => { const h = handleOf(ev); if (h) resetHandle(h); };
@@ -719,7 +779,7 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
     for (const [t, fn, cap] of winListeners) win.removeEventListener?.(t, fn, cap);
     obs?.disconnect?.();
     strip();
-    body.classList.remove('resizing', 'moving');
+    atRest();
   };
   return { ensure, destroy, apply, reset, setUser, changed };
 }

@@ -42,6 +42,23 @@ export function readReflog(common, ref) {
   } catch (e) { const missing = e.code === 'ENOENT' || e.code === 'ENOTDIR'; return { lines: [], ok: false, missing, cut: false }; }
 }
 const FF = /^(?:merge (.+)|pull\b.*): Fast-forward$/, REBASED = /^(?:rebase|pull)\b.*(?:finished:|\(finish\):)/, MADE = /^(?:commit|cherry-pick|am|revert)\b|^merge .+: Merge made/;
+// Where the branch began: the first line of its reflog. again: it was only made again from its own remote copy, so it began before.
+function birthOf(log, pushes, branch, remote) {
+  const born = !log.cut && log.lines[0]?.from === ZERO ? log.lines[0] : null;
+  const bornFrom = /^branch: Created from (?:refs\/(?:heads|remotes)\/)?(.+)$/.exec(born?.msg ?? '')?.[1] ?? null;
+  return { born, bornFrom, again: Boolean(born && (refName(bornFrom, remote) === branch || pushes.some((x) => x.at < born.at))) };
+}
+const pushesOf = (far) => far.lines.filter((x) => x.msg === 'update by push' && x.to !== ZERO);
+// What the reflogs say of a branch at `tip`, from files alone. fresh: it stands where it was cut and never moved, so no commit is its own.
+// work: its last own commit, when it was only moved forward since. Without a reflog neither is known.
+export function lifeOf(common, branch, tip, remote = null) {
+  const log = readReflog(common, `refs/heads/${branch}`), out = { fresh: false, work: null }; if (!log.lines.length) return out;
+  const i = log.lines.findLastIndex((x) => MADE.test(x.msg));
+  if (i >= 0) return { ...out, work: i < log.lines.length - 1 && log.lines.at(-1).to === tip && log.lines.slice(i + 1).every((x) => x.from === x.to || FF.test(x.msg)) ? log.lines[i].to : null };
+  if (log.lines.some((x) => x.to !== tip)) return out;
+  const { bornFrom, again } = birthOf(log, remote ? pushesOf(readReflog(common, `refs/remotes/${remote}/${branch}`)) : [], branch, remote);
+  return { ...out, fresh: bornFrom !== null && !again };
+}
 
 // ---- one line of commits by first parents, newest first ----
 async function readLine(git, sha, max) {
@@ -128,12 +145,9 @@ export async function history(src, { ask, runs, ci, helpers, unread }) {
   const far = remote ? ask.log(common, `refs/remotes/${remote}/${branch}`) : { lines: [], ok: true, missing: false, cut: false };
   if ((here && !log.ok) || (!log.ok && !log.missing) || (!far.ok && !far.missing)) miss('reflog');
   if (log.cut || far.cut) whole = false;
-  const pushes = far.lines.filter((x) => x.msg === 'update by push' && x.to !== ZERO);
+  const pushes = pushesOf(far);
 
-  // Where the branch began: the first line of its reflog, unless the branch was only made again from its own remote copy.
-  const born = !log.cut && log.lines[0]?.from === ZERO ? log.lines[0] : null;
-  const bornFrom = /^branch: Created from (?:refs\/(?:heads|remotes)\/)?(.+)$/.exec(born?.msg ?? '')?.[1] ?? null;
-  const again = born && (plain(bornFrom) === branch || pushes.some((x) => x.at < born.at));
+  const { born, bornFrom, again } = birthOf(log, pushes, branch, remote);
   const start = born && !again ? born.to : null;
 
   // The own line: down to the base's line, to the commit it was made at, or else to the nearest tip of another branch.

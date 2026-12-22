@@ -14,6 +14,7 @@ const EDGE = 16; const FOOT = 48; // px that stay free round a revealed name; th
 export function attachZoom(view, { document = globalThis.document, win = globalThis, onMove = () => {}, covered = () => 0 } = {}) {
   const later = (f, ms) => { const t = (win?.setTimeout ?? globalThis.setTimeout).call(win ?? globalThis, f, ms); t?.unref?.(); return t; };
   const cancel = (t) => { if (t != null) (win?.clearTimeout ?? globalThis.clearTimeout).call(win ?? globalThis, t); };
+  // The space is what no window hides.
   let box = null; let key = null; let w = 0; let h = 0; let cx = 0; let cy = 0; let r = 0; // the drawing, in its own px
   let k = 1; let x = 0; let y = 0; let vw = 0; let vh = 0; // on screen = x + own px * k; the space at the last look
   let mode = 'first'; // 'first' or 'fit' is found again for another space; 'own' is the reader's
@@ -26,7 +27,7 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
   controls.append(button('out', '-', 'Zoom out', () => step(1 / STEP)), says, button('in', '+', 'Zoom in', () => step(STEP)), button('fit', 'Fit', 'Show the whole circle', () => reset(true)));
   view.classList.add('brzview'); if (!view.hasAttribute('tabindex')) view.setAttribute('tabindex', '-1'); view.append(controls);
 
-  const look = () => { const b = view.getBoundingClientRect(); vw = view.clientWidth || b.width; vh = view.clientHeight || b.height; return [b.left + (view.clientLeft || 0), b.top + (view.clientTop || 0)]; };
+  const look = () => { const b = view.getBoundingClientRect(); vw = (view.clientWidth || b.width) - covered(); vh = view.clientHeight || b.height; return [b.left + (view.clientLeft || 0), b.top + (view.clientTop || 0)]; };
   const whole = () => Math.min(1, vw / w, vh / h); const least = () => Math.min(MIN, whole());
   // The middle of the view never leaves the drawing: each name can come to the middle and the circle is never lost.
   const paint = () => {
@@ -37,7 +38,7 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
   };
   const centre = (px, py) => { x = vw / 2 - px * k; y = vh / 2 - py * k; };
   const all = () => { k = whole(); centre(w / 2, h / 2); };
-  const first = () => { if (whole() >= FIRST) all(); else { k = FIRST; centre(cx, cy); } };
+  const first = () => { if (box.dataset.fit || whole() >= FIRST) all(); else { k = FIRST; centre(cx, cy); } };
   const ease = (on) => { if (on) view.dataset.ease = '1'; else delete view.dataset.ease; };
   const rest = () => { timer = null; delete view.dataset.moving; ease(false); onMove('end'); };
   const moved = (why, eased) => { ease(eased); view.dataset.moving = '1'; paint(); cancel(timer); timer = later(rest, REST); onMove(why); };
@@ -50,8 +51,8 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
 
   // The new drawing takes the place of the old one. Same key: the zoom and what stood in the middle stay, measured from main and
   // in circle sizes, so a circle drawn smaller for a smaller space still shows the same branches. null: nothing to show.
-  // tight: with little room the first view may go down to this scale, as far as the names need it to stand whole in the view.
-  const place = (next, { key: name = null, tight = null } = {}) => {
+  // data-fit on the box: it was drawn to stand whole in the view at this scale, so it does at first and in each other space until the reader moves it.
+  const place = (next, { key: name = null } = {}) => {
     const mid = box && name === key && mode === 'own' ? [(vw / 2 - x) / k - cx, (vh / 2 - y) / k - cy, r] : null; const same = box && name === key;
     if (box && box !== next) box.remove(); box = next ?? null; controls.hidden = !box; if (!box) { key = null; return; }
     if (box.parentNode !== view) view.insertBefore(box, controls); box.classList.add('brzbox'); ease(false); key = name; look();
@@ -59,18 +60,14 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
     if (mid) { const grown = mid[2] > 0 && r > 0 ? r / mid[2] : 1; k = Math.max(least(), k); centre(cx + mid[0] * grown, cy + mid[1] * grown); }
     else if (same && mode === 'fit') all(); else { mode = 'first'; first(); }
     paint();
-    if (tight != null && mode === 'first' && k > tight) {
-      const [left, top] = look(); const names = [...box.querySelectorAll('[data-row]')].map((n) => n.getBoundingClientRect()); const far = (list) => Math.max(1, ...list.map(Math.abs)) / k; const mx = left + x + cx * k; const my = top + y + cy * k;
-      const need = Math.min((vw / 2 - 4) / far(names.flatMap((q) => [q.left - mx, q.right - mx])), (vh / 2 - 4) / far(names.flatMap((q) => [q.top - my, q.bottom - my]))); if (need < k) { k = Math.max(tight, need); centre(cx, cy); paint(); }
-    }
   };
   // The least movement that brings a part into view. True when the picture moved. An eased step ends first, so what is measured holds.
   const reveal = (part, eased = true) => {
     if (!box || !part || !box.contains(part)) return false; ease(false); const [left, top] = look(); const p = part.getBoundingClientRect(); const c = controls.getBoundingClientRect();
     const under = c.width > 0 && p.left < c.right && p.left + p.width > c.left && p.top < c.bottom && p.top + p.height > c.top;
-    if (!under && p.left >= left && p.left + p.width <= left + vw - covered() && p.top >= top && p.top + p.height <= top + vh) return false; // all of it is in view
+    if (!under && p.left >= left && p.left + p.width <= left + vw && p.top >= top && p.top + p.height <= top + vh) return false; // all of it is in view
     const shift = (from, size, room, foot) => (size > room - EDGE - foot ? (from < room - EDGE && from + size > EDGE ? 0 : EDGE - from) : from < EDGE ? EDGE - from : from + size > room - foot ? room - foot - from - size : 0);
-    const dx = shift(p.left - left, p.width, vw - covered(), EDGE); const dy = shift(p.top - top, p.height, vh, FOOT);
+    const dx = shift(p.left - left, p.width, vw, EDGE); const dy = shift(p.top - top, p.height, vh, FOOT);
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return false;
     x += dx; y += dy; moved('reveal', eased); return true; // the page moved it, not the reader: a first view or a fit is found again
   };
