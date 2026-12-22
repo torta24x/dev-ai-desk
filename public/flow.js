@@ -67,14 +67,6 @@ export function filterTasks(tasks, { ticket = null, model = null } = {}) {
     .sort((a, b) => (b.finished ?? 0) - (a.finished ?? 0));
 }
 
-// ---- the one summary row (owner 12-04): chains by outcome, agents running, per model, tasks done, tokens, need you ----
-export function windowPoints(ws, s = {}) {
-  if (!ws) return [];
-  const c = ws.chains;
-  return [{ k: 'chains started', v: String(c.started) }, { k: 'done', v: String(c.done) }, { k: 'failed', v: String(c.failed), warn: c.failed > 0 }, { k: 'running', v: String(c.running) },
-    { k: 'agents running', v: String(s?.active ?? 0) }, ...ws.models.map((m) => ({ k: modelLabel(m.model), v: String(m.count), colour: m.colour })),
-    { k: 'tasks done', v: String(ws.tasksDone) }, { k: 'tokens used', v: fmtTokens(s?.tokens) }, { k: 'need you', v: String(s?.needYou ?? 0), warn: (s?.needYou ?? 0) > 0 }];
-}
 const KIND_LABEL = { ask: 'owner asked', ticket: 'ticket', lead: 'lead agent', helper: 'helper agent', next: 'next', fold: 'folded rounds', stage: 'chain step' };
 
 // ---- layout: one band per chain, one column per step ----

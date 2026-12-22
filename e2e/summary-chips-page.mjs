@@ -120,34 +120,18 @@ async function headerSteps(W) {
 }
 async function chipSteps(W) {
   await page.setViewportSize({ width: W, height: 1080 }); await page.waitForTimeout(500);
-  await step(`C1 Activity opens with chips at ${W}`, async () => {
+  await step(`C1 Activity opens without a Summary part at ${W}`, async () => {
     if (await page.$('[data-card="activity"].narrow')) await page.click('[data-card="activity"]'); else await page.click('#flowTab');
     await page.waitForSelector('[data-show="all"]', { timeout: 15000 }); await page.click('[data-show="all"]');
     await page.waitForSelector('.fnode', { timeout: 20000 }); await page.waitForTimeout(2500);
-    const n = await page.locator('.ftsec .fwin .fpt').count(); if (n < 12) throw new Error(`${n} chips, want >= 12`);
+    if (await page.locator('.fwin').count()) throw new Error('the Summary part is back'); // Δ 2026-12-22 (T-0211): removed by the owner
   });
-  const m = () => page.evaluate(() => {
-    const tb = document.querySelector('.ftoolbar').getBoundingClientRect(); const w = document.querySelector('.ftsec .fwin');
-    const kids = [...w.children].map((c) => { const r = c.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, sw: c.scrollWidth, cw: c.clientWidth }; });
-    const pts = [...document.querySelectorAll('.ftsec .fwin .fpt')]; const last = pts.at(-1); const lr = last?.getBoundingClientRect();
-    return { tb: { l: tb.left, r: tb.right }, kids, wsw: w.scrollWidth, wcw: w.clientWidth, ox: getComputedStyle(w).overflowX, lastK: last?.querySelector('.k')?.textContent.trim(), lastIsLast: last === pts.at(-1) && w.lastElementChild === last,
-      lastIn: lr && lr.left >= 0 && lr.right <= innerWidth && lr.left >= tb.left - 0.5 && lr.right <= tb.right + 0.5, rows: new Set(kids.map((k) => Math.round(k.t))).size, top: document.querySelector('.fgraph').getBoundingClientRect().top,
-      sideways: document.scrollingElement.scrollWidth > innerWidth };
+  await step(`C4 no sideways page scroll at ${W}`, async () => { if (await page.evaluate(() => document.scrollingElement.scrollWidth > innerWidth)) throw new Error('page scrolls sideways'); });
+  await step(`C5 the graph starts high at ${W}`, async () => {
+    const top = await page.evaluate(() => document.querySelector('.fgraph').getBoundingClientRect().top); console.log(`info: ${W} .fgraph top ${top.toFixed(0)} px`);
+    if (W >= 1920 && !(top <= 162)) throw new Error(`.fgraph top ${top.toFixed(0)} px, gate 162`);
   });
-  await step(`C2 chips stay inside the toolbar, no inner scroll at ${W}`, async () => {
-    const x = await m(); const out = x.kids.filter((k) => k.l < x.tb.l - 0.5 || k.r > x.tb.r + 0.5 || k.sw > k.cw + 0.5);
-    if (out.length) throw new Error(`${out.length} chip(s) outside the toolbar or cut`); if (x.wsw > x.wcw + 0.5) throw new Error(`.fwin scrollWidth ${x.wsw} > clientWidth ${x.wcw}`);
-    if (x.ox !== 'visible') throw new Error(`.fwin overflow-x is ${x.ox}, want visible`);
-  });
-  await step(`C3 need you is last and visible at ${W}`, async () => {
-    const x = await m(); if (x.lastK !== 'need you') throw new Error(`last chip is ${x.lastK}`); if (!x.lastIsLast) throw new Error('need you is not the last child'); if (!x.lastIn) throw new Error('need you outside the viewport or toolbar');
-  });
-  await step(`C4 no sideways page scroll at ${W}`, async () => { if ((await m()).sideways) throw new Error('page scrolls sideways'); });
-  await step(`C5 chip rows at ${W}`, async () => {
-    const x = await m(); console.log(`info: ${W} chip rows ${x.rows}, .fgraph top ${x.top.toFixed(0)} px`);
-    if (W >= 1920) { if (x.rows !== 1) throw new Error(`${x.rows} chip rows, want 1`); if (!(x.top <= 162)) throw new Error(`.fgraph top ${x.top.toFixed(0)} px, gate 162`); }
-  });
-  await shot(`0${W === 1920 ? 1 : 2}-chips-${W}.png`);
+  await shot(`0${W === 1920 ? 1 : 2}-activity-${W}.png`);
 }
 for (const [W] of widths) { await headerSteps(W); await chipSteps(W); }
 await page.setViewportSize({ width: 1920, height: 1080 }); await page.waitForTimeout(400);

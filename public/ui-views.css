@@ -18,19 +18,7 @@
 .ftsec{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
 .ftsec.fts-time{margin-left:auto;flex:none}
 .ftsec.fts-graph{margin-left:auto}
-.ftsec.fts-summary{flex:1 1 auto}
-.ftsec .fwin{padding:0}
 .ftlabel{flex:none;font-family:var(--font-sans);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;text-transform:none;color:var(--text-muted)}
-.fwin{display:flex;flex-wrap:nowrap;overflow:hidden;align-items:center;gap:var(--sp-1) var(--sp-2);padding:0;font-size:var(--fs-row)}
-.fwin .fwk{font-family:var(--font-sans);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;text-transform:none;color:var(--text-muted);margin-left:6px}
-.fwin .fpt.warn{color:var(--status-critical);font-weight:600}
-.fpt{display:inline-flex;align-items:baseline;gap:6px;height:24px;padding:0 var(--sp-2);border:1px solid var(--border);border-radius:999px;
-  background:var(--surface-2);font-size:var(--fs-sm);max-width:46ch;min-width:0;white-space:nowrap}
-.fpt .k{color:var(--text-muted);white-space:nowrap}
-.fpt b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.fpt.warn{border-color:var(--status-critical)}
-.fpt.warn b{color:var(--status-critical)}
-.fpt .mdot{align-self:center}
 .fupd{display:inline-flex;align-items:center;gap:var(--sp-2);font-family:var(--font-mono);font-size:var(--fs-sm);color:var(--text-muted);font-variant-numeric:tabular-nums}
 .livedot{width:8px;height:8px;border-radius:50%;background:var(--brand)}
 
@@ -46,8 +34,6 @@
   background:var(--bg);border:1px solid var(--border-strong);border-radius:var(--radius)}
 .fsearch{width:clamp(160px,16vw,280px);min-width:0;flex:0 1 auto}
 .fsearchn{font-family:var(--font-mono);font-size:var(--fs-sm);color:var(--text-muted);min-width:5em;font-variant-numeric:tabular-nums}
-.ffail{display:inline-flex;align-items:center;height:var(--ctl-sm);padding:0 var(--sp-2);border:1px solid var(--status-critical);border-radius:var(--radius);
-  background:var(--bg);color:var(--text);font-size:var(--fs-sm);cursor:pointer;max-width:42ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fpast{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);color:var(--text-muted);cursor:pointer}
 
 /* breadcrumb and legend */
