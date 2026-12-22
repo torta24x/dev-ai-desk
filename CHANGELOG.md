@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Board follows the running agents (T-0214), off until config `autoMove.mode` is "on" ("report" only lists what it would
+  do). An active build, test, run or rework agent moves its ticket to Building; a merged branch moves it to Review, and to
+  Waiting on owner when the proof is recorded. When a rule refuses, the card says why. It never closes a ticket, never moves
+  one back, and leaves what others wrote or moved back. Board and Activity show one count of agents and tickets.
 - Chat panel on the Branches page (T-0210), off until config `chat.enabled` is true: the session of a branch's ticket, live
   and masked, with a session picker, and a history of prompts sent from the desk. Sending starts switched off.
 - Prompts tab: the default `prompt.inputLine` also reads the input line of newer Claude Code versions.

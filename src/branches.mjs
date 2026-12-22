@@ -1,7 +1,7 @@
 // Delta 2026-12-22 (T-0208): the cache behind the Branches page. A read starts only when a viewer asks and the cache is
 // old; nobody watching = no child process. One read at a time for every viewer: local git of every project, then
 // GitHub, then the dev server's commit, so a slow source never holds up a quick one.
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { STAGES, ROW_STATES, baseCol, bucketOf, byOrder, concludeCol, refName, rowOf, shotsOf, ticketIndex } from './branch-stages.mjs';
 import * as rd from './branch-read.mjs';
@@ -356,5 +356,21 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     }
     return view(want);
   }
-  return { enabled, watch, view, calls: () => calls, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
+  // Δ 2026-12-22 (T-0214): for the auto-move. merged(): the merged PRs known now; look(): one read when one is due, with no viewer.
+  const merged = () => projects.flatMap(({ repo }) => Object.entries(state.merged[repo.name] ?? {}).map(([head, x]) =>
+    ({ repo: repo.name, branch: x.branch, head, base: x.base, mergedAt: x.mergedAt, number: x.number, repoBase: refName(repo[baseCol(repo)], repo.remote) })));
+  // The worktrees beside each project's own checkout, from git's files, so one made a minute ago is there with no read and no viewer.
+  const worktrees = () => projects.flatMap(({ repo }) => {
+    const common = repo.bad ? null : rd.commonDir(repo.dir), root = common && join(common, 'worktrees'); let ids = []; try { ids = root ? readdirSync(root) : []; } catch { /* it has none */ }
+    const trunks = [repo.dev, repo.main].filter(Boolean).map((r) => refName(r, repo.remote));
+    return ids.flatMap((id) => { try {
+      const path = readFileSync(join(root, id, 'gitdir'), 'utf8').trim().replace(/\/\.git$/, ''), branch = /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(root, id, 'HEAD'), 'utf8'))?.[1];
+      return branch && isDir(path) ? [{ repo: repo.name, path, branch, trunk: trunks.includes(branch) }] : [];
+    } catch { return []; } });
+  });
+  function look() {
+    if (!enabled || busy || (startedAt !== null && now() - startedAt < refreshMs - slackOf(refreshMs)) || (endedAt !== null && now() - endedAt < MIN_GAP_MS)) return;
+    startedAt = now(); busy = read().catch((e) => complain('read', e?.message ?? 'failed')).finally(() => { busy = null; endedAt = now(); });
+  }
+  return { merged, worktrees, look, enabled, watch, view, calls: () => calls, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
 }

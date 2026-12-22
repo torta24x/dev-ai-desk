@@ -52,6 +52,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
 
   // ---- the card's parts, built once and refilled on each update ----
   const upd = h('span', { className: 'fupd' });
+  const figure = h('span', { className: 'figure', data: { figure: '' } }); // Δ 2026-12-22 (T-0214): the server's figure, the same words as on the Board
   const crumbs = h('nav', { className: 'fcrumbs', attrs: { 'aria-label': 'Where you are in the graph' } });
   const legend = h('div', { className: 'flegend', attrs: { 'aria-label': 'Model colours' } });
   // Δ 2026-12-13 (T-0121): the step shapes key, filled once from the catalog (it is static)
@@ -158,7 +159,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   const asGroup = (el, key, hint) => { el.dataset.filterGroup = key; el.setAttribute('title', hint); el.setAttribute('aria-label', hint); return el; };
   const repoSec = asGroup(sec('repo', 'Repo', repoChipsEl), 'repo', 'Repo: only the chains, agents and done tasks of one repo');
   // Δ 2026-12-16 (T-0043 on r14): r14's one-line bar (T-0122) stays; T-0043 adds the hints, the Repo group and the counters on line 2
-  const toolbar = h('div', { className: 'ftoolbar', attrs: { id: 'factbar' }, data: { optionsBar: '' } },
+  const toolbar = h('div', { className: 'ftoolbar', attrs: { id: 'factbar' }, data: { optionsBar: '' } }, figure,
     h('div', { className: 'ftline' },
       asGroup(sec('show', 'Show', showChips, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))), 'show', 'Show: the agents running now, or every agent in the time window'),
       asGroup(sec('find', 'Find', searchBox, searchN), 'find', 'Find: search the graph by name, task, ask, branch, ticket, model or machine'),
@@ -360,6 +361,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       ...sources.map(([s, n]) => barRow(s, n, smax, null)));
   }
   function drawAll() {
+    figure.textContent = S.flow.summary?.figure?.text ?? '';
     redraw(); drawRepos(); drawLegend(); drawWindow(); drawSearch(); drawAgents(); drawTasks(); drawCli();
     upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), `Updated ${S.at ? new Date(S.at).toLocaleTimeString() : 'not yet'}, every ${Math.round(refreshMs / 1000)} s`);
   }
