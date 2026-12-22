@@ -379,7 +379,8 @@ const __src_flow_chain_mjs = (() => {
 const { ADVANCED, expectedModel } = __src_chain_flow_mjs; // Δ 2026-12-12 (T-0119): flow-aware stage models
 const ROUNDED = /^\s*(plan|check|context|run|final|rework)\s+(T-\d{4,})\s+r(\d+)\s*:(.*)$/is;
 const REWRITE = /^\s*(rewrite)\s+(T-\d{4,})(?:\s+r\d+)?\s*:(.*)$/is; // Δ 2026-12-13 (T-0121): prompt rewrite step, no round
-const SINGLE = /^\s*(build|test|review)\s+(T-\d{4,})\s*:(.*)$/is;
+// Δ 2026-12-22 (T-0208): a round is read over, not kept, and a part tag (B1, W2, TW1) stands for the colon: "review T-0208 r5: x", "build T-0171 B1 x"
+const SINGLE = /^\s*(build|test|review)\s+(T-\d{4,})(?:\s+r\d+)?(?:\s*:|(?=\s+(?:B|T?W)\d{1,2}(?![\p{L}\p{N}_])))(.*)$/isu;
 const ROLES = new Set(['plan', 'check', 'context', 'run', 'build', 'test', 'review', 'final', 'rework', 'rewrite']);
 const HAS_ROUND = new Set(['plan', 'check', 'context', 'run', 'final', 'rework']);
 const HAS_MODULE = new Set(['build', 'test', 'run', 'rework']);

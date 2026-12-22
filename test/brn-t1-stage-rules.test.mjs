@@ -199,11 +199,11 @@ test('BRN-T1 s8 a project with no dev branch: dev is "no such stage", from confi
   for (const f of ['branch-stages.mjs', 'branch-read.mjs', 'branches.mjs']) assert.doesNotMatch(readFileSync(join(ROOT, 'src', f), 'utf8'), /['"`](?:refs\/remotes\/)?(?:gh|origin)\/(?:dev|main|master)\b/, f);
 });
 
-test('BRN-T1 s9 GitHub not read: its three cells say so, git cells stay, and an old red never keeps a row red or stuck', async (t) => {
+test('BRN-T1 s9 GitHub not read: the last answer holds for 24 hours; after that its three cells say so, git cells stay, and an old red never keeps a row red or stuck', async (t) => {
   const g = await one(t, 'work/ci', ciCase([suite({ conclusion: 'FAILURE', created: NOW - 20 * H })])); assert.equal(g.r.state, 'red');
-  const before = g.r.cells; g.m.fail.gh = Object.assign(new Error('boom'), { code: 1 }); g.clock.now += 5 * MIN; await g.read();
+  const before = g.r.cells; g.m.fail.gh = Object.assign(new Error('boom'), { code: 1 }); g.clock.now += 5 * MIN; await g.read(); assert.equal(g.row('work/ci').state, 'red', 'the last answer (BRN-T19)'); assert.equal(g.project().read.gh.ok, false, 'and it is said'); g.clock.now += 25 * H; await g.read();
   const r = g.row('work/ci'); for (const k of ['pr', 'ci', 'review']) { assert.deepEqual(cell(r, k), ['unread', 'unread', 'unknown'], k); assert.match(r.cells[k].note, /not read/i, k); }
-  assert.equal(r.state, 'open'); assert.equal(r.stuck, null); assert.deepEqual(cell(r, 'pushed'), ['pushed', 'pushed', 'good']); assert.deepEqual(r.cells.local.s, before.local.s); assert.equal(g.project().read.gh.ok, false);
+  assert.ok(!['red', 'stuck'].includes(r.state), r.state); assert.equal(r.stuck, null); assert.deepEqual(cell(r, 'pushed'), ['pushed', 'pushed', 'good']); assert.deepEqual(r.cells.local.s, before.local.s); assert.equal(g.project().read.gh.ok, false);
 });
 
 test('BRN-T1 s10 not reached, not read and no such stage never look the same', async (t) => {

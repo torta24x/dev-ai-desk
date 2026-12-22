@@ -48,6 +48,21 @@ const nodeOf = (g, id) => g.nodes.find((n) => n.id === id);
 const find = (edges, k) => edges.find((e) => edgeKey(e) === k);
 
 // ---- DDN-T8 ----
+// Δ 2026-12-22 (T-0208): names the agents really carry. The round of a build, test or review is read over, as a rewrite's is.
+test('DDN-T8 loopRole: build, test and review may carry a round, and a part tag may stand without a colon', () => {
+  const L = C.loopRole; const r = (role, more = {}) => ({ role, ticket: 'T-0208', round: null, ...more });
+  assert.deepEqual(L('review T-0208 r5: events reader'), r('review')); assert.deepEqual(L('build T-0208 r2: page'), r('build')); assert.deepEqual(L('test T-0208 r2: cases'), r('test'));
+  assert.deepEqual(L('build T-0208 r2: W2 page'), r('build', { module: 'W2' }), 'the module is read behind a round too');
+  assert.deepEqual(L('build T-0208 B1 reporter'), r('build')); assert.deepEqual(L('test T-0208 TW1 reporter tests'), r('test')); assert.deepEqual(L('build T-0208 W2 page'), r('build', { module: 'W2' }));
+  for (const s of ['build T-0208 the page', 'build T-0208', 'build T-0208 B1x page', 'review T-0208 rows', 'plan T-0208: x', 'final T-0208: x', 'run T-0208 B1 x']) assert.equal(L(s), null, s);
+});
+test('DDN-T8 build, test and run still pair by module when the names carry a round or no colon', () => {
+  const names = ['build T-0208 r2: W1 a', 'build T-0208 W2 b', 'test T-0208 r2: W1 c', 'test T-0208 W2 d', 'run T-0208 r1: W1 e', 'run T-0208 r1: W2 f'];
+  const agents = names.map((n, i) => { const { ticket, ...role } = C.loopRole(n); return { id: String(i), started: i + 1, ...role }; });
+  const edges = C.chainEdges(agents).map((e) => `${e.from}>${e.to}`); for (const e of ['0>2', '1>3', '2>4', '3>5']) assert.ok(edges.includes(e), `${e} in ${edges}`);
+  for (const e of ['0>3', '1>2', '2>5', '3>4']) assert.ok(!edges.includes(e), `${e} crosses modules`);
+});
+
 test('DDN-T8 loopRole: final and rework need a round, a 4-digit ticket; W<n> module tag on build, test, run, rework only', () => {
   assert.equal(typeof C.loopRole, 'function', 'src/flow-chain.mjs exports loopRole');
   const L = C.loopRole;

@@ -336,6 +336,14 @@ export function rowOf(facts, repo, ctx) {
   };
 }
 
+// A merged branch with its date: `at` = when it came into the project's end branch. gone = the branch was deleted after the
+// merge, so only its pull request tells of it.
+export function doneRow(row, repo, at, gone = false) {
+  const col = concludeCol(repo), cells = { ...row.cells, [col]: { ...row.cells[col], at } };
+  if (gone) for (const id of ['local', 'pushed']) cells[id] = { ...na('the branch was deleted after the merge') };
+  return { ...row, cells, ...(gone ? { machines: [], shots: null } : {}), doneAt: at, doneIn: col };
+}
+
 // 'shown', or the hidden bucket the row is counted in.
 export function bucketOf(row, ctx) {
   if (row.state === 'nocommits') return 'nocommits';

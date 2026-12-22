@@ -29,6 +29,7 @@ import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-
 import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
 import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
 import { configReader, openAutoMove } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the Board follows the running agents
+import { EVENTS_PATH, branchEventsRoute, openBranchEvents } from './branch-events.mjs'; // Δ 2026-12-22 (T-0208): what happened on one branch
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
@@ -60,6 +61,7 @@ Object.assign(ASSETS, { '/branch-tags.js': 'text/javascript', '/branch-tags.css'
 Object.assign(ASSETS, { '/branch-zoom.js': 'text/javascript', '/branch-zoom.css': 'text/css', '/branch-cats.js': 'text/javascript', '/branch-cats.css': 'text/css' }); // Δ 2026-12-22 (T-0208): zoom and pan, and the category chips
 Object.assign(ASSETS, { '/branch-legend.js': 'text/javascript' }); // Δ 2026-12-22 (T-0208): the legend inside the dial
 Object.assign(ASSETS, { '/branch-legend.css': 'text/css' });
+Object.assign(ASSETS, { '/branch-graph.js': 'text/javascript', '/branch-graph.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the branch as a git graph
 // Δ 2026-12-22 (T-0208): the Branches tab is opt in per board: only `"branches": { "enabled": true }` turns the reader on.
 export const branchesEnabled = (config) => config?.branches?.enabled === true;
 // Δ 2026-12-22 (T-0210): the chat panel of the Branches page: its page files and its refusals. Opt in: `"chat": { "enabled": true }`.
@@ -113,6 +115,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const chat = arguments[1]?.chat ?? null; // Δ 2026-12-22 (T-0210): openChat(...) or null (chat off)
   const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
   const branchShots = branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null; // Δ 2026-12-22 (T-0208)
+  const branchEvents = branches ? openBranchEvents({ branches, config: store.config }) : null; // Δ 2026-12-22 (T-0208)
   const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
   const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
@@ -266,6 +269,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));
       if (path === '/api/system' || path === '/api/system/usage') return send(res, 200, await systemRoute({ method: req.method, path, query: url.searchParams, system, claudeUsage })); // Δ 2026-12-13 (T-0122); Δ 2026-12-21 (T-0158): watch, peek, usage
+      if (path === EVENTS_PATH) return writeBranches(res, await branchEventsRoute({ method: req.method, query: url.searchParams, branches, events: branchEvents, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false })); // Δ 2026-12-22 (T-0208)
       if (BRANCH_PATHS.has(path)) return writeBranches(res, await branchesRoute({ method: req.method, path, query: url.searchParams, branches, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false, shots: branchShots })); // Δ 2026-12-22 (T-0208)
       // Δ 2026-12-10 (T-0117): Trial usage, read-only counts from the ERP dev database, cached; Refresh reads it now.
       if (path === '/api/usage' && req.method === 'GET') return send(res, 200, usage ? usage.view() : { off: true, orgs: [] });
@@ -365,7 +369,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // config.system.claudeUsage true; the module loads only then. Label = system.name, else the word Desk (never a host name).
   const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
   // Δ 2026-12-22 (T-0208): one Branches reader for both listeners, so one cache; its module loads only when the tab is on.
-  const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.list() }) : null;
+  const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.list(),
+    steps: (await import('./branch-steps.mjs')).openBranchSteps({ db: flowDb, tickets: () => store.list(), repos: (config.branches.repos ?? example.branches?.repos ?? []).map((r) => r?.name) }) }) : null; // the agent steps come from the collector's own table
   // Δ 2026-12-22 (T-0214): off unless autoMove.mode in the config file is report or on, read again before each round, so a switch needs no restart; a fault here leaves it off, never the desk.
   const autoMoveConfig = { ...(example.autoMove ?? {}), ...(config.autoMove ?? {}) }; let autoMove = null;
   try {

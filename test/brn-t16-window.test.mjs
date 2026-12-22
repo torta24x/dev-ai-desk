@@ -4,6 +4,7 @@
 // BRN-T16 s2 the line: nine stages, evenly built, solid to where the branch is, with the time between two done stages.
 // BRN-T16 s3 moving in: from the places on the dial, 450 ms at most, transform and opacity only; reduced motion and a still page: nothing moves.
 // BRN-T16 s4 moving out: leave() ends within 250 ms; any end in mid-flight leaves no stray part and no dead window.
+// BRN-T16 s5 the legend folds when a pan brings a name under it. BRN-T16 s6 the warning in the second row stays short.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';
@@ -48,6 +49,18 @@ test('BRN-T16 s1 a click on another branch switches; the same one closes; both w
 test('BRN-T16 s4 quick clicks, Esc and a refresh in mid-flight: one window at most, no stray part, and it opens again', async (t) => {
   const g = await mounted(t); const body = g.document.body.children.length; const parts = () => g.root.children.length; const rest = parts(); g.name(1).click(); await g.name(2).click(); await g.document.fire(g.root, 'keydown', { key: 'Escape' }); await g.name(3).click(); g.view.repos[0].rows[0].title = 'new'; await g.tick(); await nap(700); assert.equal(g.panels().length, 1); assert.ok(g.panels()[0].textContent.includes('work/made-up-3')); await g.document.fire(g.panels()[0], 'keydown', { key: 'Escape' }); g.name(1).click(); await settle(); assert.equal(g.panels().length, 1, 'the one that goes makes room at once'); await nap(700); assert.equal(g.root.dataset.panel, 'open', 'the end of the old one does not close the new one'); assert.equal(g.panels().length, 1, 'opened while the other went'); assert.ok(g.panels()[0].textContent.includes('work/made-up-1')); await g.click(g.port); g.view.repos[0].rows[0].title = 'newer'; await g.tick(); await nap(400); assert.equal(g.panels().length, 0); assert.deepEqual([g.document.body.children.length, parts()], [body, rest], 'nothing is left on the page'); assert.equal(g.moves.filter((m) => m.on && !m.n.classList.contains('brdial')).length, 0, 'nothing still moves');
 });
+const PRESS = { button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: 300, clientY: 300 };
+test('BRN-T16 s1 a press on Legend or Fit let go on the background closes nothing', async (t) => {
+  const g = await mounted(t); await g.open(2); for (const from of [g.root.querySelector('.brlegendbtn'), g.root.querySelectorAll('.brzoombtn')[3], g.panels()[0]]) { await g.document.fire(from, 'pointerdown', PRESS); await g.document.fire(g.port, 'pointerup', { ...PRESS, buttons: 0 }); await g.document.fire(g.port, 'click', PRESS); await nap(300); assert.equal(g.panels().length, 1, from.className); } await g.click(g.port); await g.gone(); assert.equal(g.panels().length, 0);
+});
+test('BRN-T16 s5 a name that comes under the legend by a pan folds it; a press on the button wins', async (t) => {
+  const g = await mounted(t); g.port.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 600, width: 1000, height: 600 }); let y = 100; const place = () => { for (const n of g.root.querySelectorAll('[data-row]')) n.getBoundingClientRect = () => ({ left: 100, right: 180, top: y, bottom: y + 18, width: 80, height: 18 }); }; place(); const legend = g.root.querySelector('.brlegend'); const pan = async () => { await g.click(g.port, 40); await nap(320); };
+  await pan(); assert.equal(legend.dataset.folded, 'false'); y = 540; await pan(); assert.equal(legend.dataset.folded, 'true', 'folded after the pan'); await legend.querySelector('button').click(); assert.equal(legend.dataset.folded, 'false'); await pan(); assert.equal(legend.dataset.folded, 'false', 'the press wins');
+});
+test('BRN-T16 s6 the warning of the second row: one group per kind with its projects, cut with the whole text in the tooltip, a sign with a count when room is short', async (t) => {
+  const g = await mounted(t); const never = { ok: false, at: null, why: 'not read yet' }; for (const p of g.view.repos) p.read.gh = { ...never }; Object.assign(g.view.repos[1].read, { remote: { ...never }, deploy: { ok: false, at: NOW - H, why: 'timeout' } }); const n = g.root.querySelector('.brtrouble'); await g.tick(); const all = n.title; assert.equal(n.textContent, all); assert.match(all, /^GitHub not read yet: alpha, beta; remote not read yet: beta; deploy not read since \d\d:\d\d \(timeout\): beta$/);
+  let room = 90; Object.defineProperties(n, { clientWidth: { get: () => room }, scrollWidth: { get: () => 700 } }); await g.tick(); assert.equal(n.textContent, '4 not read'); assert.equal(n.title, all, 'the whole text'); assert.ok(n.querySelector('.brg'), 'the amber sign'); room = 200; await g.tick(); assert.equal(n.textContent, all, 'cut by the style, not here'); for (const p of g.view.repos) p.read = { git: ok, remote: ok, gh: ok, deploy: ok }; await g.tick(); assert.equal(n.textContent, '');
+});
 
 // ---- the line itself ----
 const FROM = () => IDS.slice(0, 5).map((s, i) => ({ stage: s, x: 900 - i * 40, y: 300 + i * 20 }));
@@ -58,8 +71,9 @@ const props = (m) => (Array.isArray(m.frames) ? m.frames.flatMap(Object.keys) : 
 test('BRN-T16 s2 all nine stages from Local at the top to main at the bottom, always, each with its word, note, date and how long ago', async (t) => {
   const g = detail(t); await settle(); assert.deepEqual(g.stages().map((x) => x.dataset.stage), IDS); for (const [i, s] of STAGES.entries()) { const text = g.stages()[i].textContent; const c = cells()[s.id]; for (const w of [s.label, c.word, c.note]) assert.ok(text.includes(w), `${s.id}: ${text}`); assert.equal(/\d+ \w{3} \d\d:\d\d/.test(text), c.at !== null, `${s.id}: a time only when there is one`); if (c.at) assert.match(text, /\d+ (m|h|d) ago/); } const bare = detail(t, { r: row(2, { at: 'local', cells: Object.fromEntries(IDS.map((s) => [s, { s: 'none', word: 'none', tone: 'none', at: null, note: '' }])) }) }); assert.equal(bare.stages().length, 9);
 });
-test('BRN-T16 s2 the time between two done stages stands on the line, and nowhere else', async (t) => {
-  const g = detail(t); await settle(); const line = g.d.el.querySelector('ol') ?? g.d.el; const flat = line.textContent; for (const w of ['2 h', '30 m', '3 h']) assert.ok(flat.replace(/\d+ (m|h|d) ago/g, '').includes(w), `${w} between two stages`); const odd = detail(t, { r: row(3, { cells: { ...cells(), proof: { s: 'x', word: 'done', tone: 'good', at: NOW - 12 * H, note: 'before Local' } } }) }); await settle(); assert.doesNotMatch(odd.d.el.textContent, /-\d+ (m|h|d)|NaN|undefined/, 'a time before the one above it gives no strange words');
+// The time between two stages ("2 h" on the line) went away with the git graph: owner 12-22 12:00 "make teh line center as git graph", BRN-T22.
+test('BRN-T16 s2 a time before the one above it gives no strange words', async (t) => {
+  const odd = detail(t, { r: row(3, { cells: { ...cells(), proof: { s: 'x', word: 'done', tone: 'good', at: NOW - 12 * H, note: 'before Local' } } }) }); await settle(); assert.doesNotMatch(odd.d.el.textContent, /-\d+ (m|h|d)|NaN|undefined/, 'a time before the one above it gives no strange words');
 });
 const inks = (n) => [n, ...n.querySelectorAll('span'), ...n.querySelectorAll('i'), ...n.querySelectorAll('div')];
 test('BRN-T16 s2 solid to where the branch is and dashed after it; the place where it stands is marked once', async (t) => {

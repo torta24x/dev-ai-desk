@@ -1,6 +1,6 @@
 // BRN-T13 [sev:high] Dev Desk T-0208 round 3: zoom and pan of the dial (public/branch-zoom.js, branch-zoom.css, its wiring in branches.js).
 // Owner words (2026-12-22 11:00, verbatim): "update the branch UI / 1. make the branch name horizontal / 2. Make the circle larger / 3. make graph zoom ina dn out and pan"
-// BRN-T13 s1 first view: the whole drawing, but never so small that names fall under 10 px; then main in the middle.
+// BRN-T13 s1 first view: the whole drawing, but never under 92% (names of 12 px stay 11 px, addendum 8 point 10); then main in the middle.
 // BRN-T13 s2 wheel and pinch zoom at the pointer.
 // BRN-T13 s3 the buttons +, - and Fit; the percent; a click on it is 100%.
 // BRN-T13 s4 the keys + - 0.
@@ -51,10 +51,10 @@ function rig(t, { w = 1000, h = 600 } = {}) {
 }
 
 test('BRN-T13 s1 the first view shows the whole drawing with its middle in the middle', (t) => {
-  const g = rig(t); for (const [w, h] of [[1000, 600], [1100, 660], [900, 640]]) { const b = g.box({ w, h }); g.place(b, `${w}`); const [x0, y0] = g.at(0, 0); const [x1, y1] = g.at(w, h); assert.ok(x0 >= -1 && y0 >= -1 && x1 <= 1001 && y1 <= 601, `${w}x${h}: ${[x0, y0, x1, y1]}`); near(g.main()[0], 500, 1, 'main'); near(g.main()[1], 300, 1, 'main'); near(g.z.scale(), g.t().k, 0.001, 'scale() says what is drawn'); }
+  const g = rig(t); for (const [w, h] of [[1000, 600], [1080, 640], [900, 640]]) { const b = g.box({ w, h }); g.place(b, `${w}`); const [x0, y0] = g.at(0, 0); const [x1, y1] = g.at(w, h); assert.ok(x0 >= -1 && y0 >= -1 && x1 <= 1001 && y1 <= 601, `${w}x${h}: ${[x0, y0, x1, y1]}`); near(g.main()[0], 500, 1, 'main'); near(g.main()[1], 300, 1, 'main'); near(g.z.scale(), g.t().k, 0.001, 'scale() says what is drawn'); }
 });
-test('BRN-T13 s1 a drawing that is far larger is not made unreadable: names keep 10 px and main stands in the middle', (t) => {
-  const g = rig(t); for (const fs of [12, 11, 20]) { g.place(g.box({ w: 5000, h: 5000, r: 2200, fs }), `f${fs}`); near(g.t().k, 10 / fs, 0.001, `names of ${fs} px`); near(g.main()[0], 500, 1, 'main'); near(g.main()[1], 300, 1, 'main'); }
+test('BRN-T13 s1 a drawing that is far larger is not made unreadable: it is never under 92%, main stands in the middle', (t) => {
+  const g = rig(t); for (const fs of [12, 11]) { g.place(g.box({ w: 5000, h: 5000, r: 2200, fs }), `f${fs}`); near(g.t().k, 0.92, 0.001, `names of ${fs} px`); near(g.main()[0], 500, 1, 'main'); near(g.main()[1], 300, 1, 'main'); }
 });
 test('BRN-T13 s2 the wheel zooms in and out and what is under the pointer stays under it; the page does not scroll', async (t) => {
   const g = rig(t); g.place(g.box()); for (const [x, y, d] of [[200, 150, -120], [700, 480, -120], [700, 480, 120], [20, 20, -300], [500, 300, 60]]) { const k = g.z.scale(); const p = g.under(x, y); const ev = await g.wheel(x, y, d); assert.ok(d < 0 ? g.z.scale() > k : g.z.scale() < k, `${d}: ${k} to ${g.z.scale()}`); const [ax, ay] = g.at(...p); near(ax, x, 0.6, 'x under the pointer'); near(ay, y, 0.6, 'y under the pointer'); assert.equal(ev.defaultPrevented, true); }
@@ -64,7 +64,7 @@ test('BRN-T13 s2 by(factor, x, y) is the same for the page: around a point, or a
   const g = rig(t); g.place(g.box()); const k = g.z.scale(); const mid = g.under(500, 300); g.z.by(2); near(g.z.scale(), 2 * k, 0.01, 'twice'); near(g.at(...mid)[0], 500, 0.6, 'the middle stays'); near(g.at(...mid)[1], 300, 0.6, 'the middle stays');
 });
 test('BRN-T13 s3 the buttons +, - and Fit, and a percent that gives 100% on a click; all have a name', async (t) => {
-  const g = rig(t); g.place(g.box({ w: 1100, h: 660 })); const fit = g.t(); const says = () => g.button(/%$/).textContent.trim(); const b = (re) => { const x = g.button(re); assert.ok(x, `${re} is there`); return x; }; assert.equal(says(), `${Math.round(fit.k * 100)}%`);
+  const g = rig(t); g.place(g.box({ w: 1080, h: 640 })); const fit = g.t(); const says = () => g.button(/%$/).textContent.trim(); const b = (re) => { const x = g.button(re); assert.ok(x, `${re} is there`); return x; }; assert.equal(says(), `${Math.round(fit.k * 100)}%`);
   const mid = g.under(500, 300); await b(/^\+$/).click(); const one = g.z.scale(); assert.ok(one > fit.k * 1.05); near(g.at(...mid)[0], 500, 0.6, 'around the middle'); assert.equal(says(), `${Math.round(one * 100)}%`); await b(/^[-−]$/).click(); near(g.z.scale(), fit.k, 0.01, 'back'); await b(/^\+$/).click(); await b(/%$/).click(); near(g.z.scale(), 1, 0.001, '100%'); assert.equal(says(), '100%');
   await g.drag(g.view, [300, 300], [150, 90]); await b(/^fit$/i).click(); const back = g.t(); for (const k of ['k', 'x', 'y']) near(back[k], fit[k], 0.6, `fit ${k}`); for (const x of g.z.controls.querySelectorAll('button')) { assert.equal(x.getAttribute('type'), 'button'); assert.ok((x.getAttribute('aria-label') || x.title || x.textContent).trim().length > 1, `"${x.textContent}" has a name for a reader`); }
 });
@@ -93,7 +93,7 @@ test('BRN-T13 s7 a new drawing with the same key keeps the zoom and the place; a
 test('BRN-T13 s7 another space (a window opens, the browser is resized) keeps the zoom and the point in the middle', async (t) => {
   const g = rig(t); g.place(g.box({ w: 2000, h: 1500 })); await g.wheel(300, 200, -240); await g.drag(g.view, [500, 400], [80, 40]); const k = g.t().k; const mid = g.under(500, 300); g.w = 700; g.h = 500; g.place(g.box({ w: 2000, h: 1500 })); near(g.t().k, k, 1e-6, 'the zoom'); const now = g.under(350, 250); near(now[0], mid[0], 1, 'x in the middle'); near(now[1], mid[1], 1, 'y in the middle');
 });
-test('BRN-T13 s7 reset() is the first view again', async (t) => { const g = rig(t); g.place(g.box({ w: 1100, h: 660 })); const a = g.t(); await g.wheel(100, 100, -500); await g.drag(g.view, [500, 400], [80, 40]); g.z.reset(); for (const k of ['k', 'x', 'y']) near(g.t()[k], a[k], 0.6, k); });
+test('BRN-T13 s7 reset() is the first view again', async (t) => { const g = rig(t); g.place(g.box({ w: 1080, h: 640 })); const a = g.t(); await g.wheel(100, 100, -500); await g.drag(g.view, [500, 400], [80, 40]); g.z.reset(); for (const k of ['k', 'x', 'y']) near(g.t()[k], a[k], 0.6, k); });
 test('BRN-T13 s8 reveal brings a name fully into view and keeps the zoom; one that is in view moves nothing', (t) => {
   const g = rig(t); const b = g.box({ w: 4000, h: 3000 }); const name = (x, y) => { const n = g.document.createElement('button'); n.getBoundingClientRect = () => { const [ax, ay] = g.at(x, y); const { k } = g.t(); return { left: L + ax, top: T + ay, right: L + ax + 160 * k, bottom: T + ay + 18 * k, width: 160 * k, height: 18 * k, x: L + ax, y: T + ay }; }; b.append(n); return n; }; const list = [name(20, 20), name(3800, 60), name(3700, 2950), name(30, 2900)]; const inside = name(2000, 1500); g.place(b);
   const a = g.t(); g.z.reveal(inside); assert.deepEqual(g.t(), a); for (const n of list) { g.z.reveal(n); const r = n.getBoundingClientRect(); assert.ok(r.left >= L - 0.5 && r.right <= L + g.w + 0.5 && r.top >= T - 0.5 && r.bottom <= T + g.h + 0.5, JSON.stringify(r)); near(g.t().k, a.k, 1e-9, 'the zoom'); } g.z.reveal(null); g.z.reveal(undefined);

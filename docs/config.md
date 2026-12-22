@@ -127,11 +127,12 @@ A leading ~ in a folder expands to the home folder.
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
 | enabled | boolean | false | Turns on the tab, its routes and the reader. | true |
-| ownersOnly | boolean | true | On the public address: true = people who are not owners see only projects with `private` false and no screenshots; false = every signed-in person sees all projects and screenshots. Sign-in is needed in both cases. Only the value false turns it off. | true |
+| ownersOnly | boolean | true | On the public address: true = people who are not owners see only projects with `private` false and no screenshots; false = every signed-in person sees all projects and screenshots, but not the agent steps: those are for owners only. Sign-in is needed in both cases. Only the value false turns it off. | true |
 | refreshMs | integer | 60000 | Least time between two reads. Minimum 30000. | 60000 |
 | stuckMs | integer | 7200000 | A branch that waits longer than this at one stage is stuck. | 7200000 |
 | windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. | 7 |
 | mergedHours | number | 24 | Merged branches stay in the list for this many hours. | 24 |
+| helperPrefixes | string[] | ["backup/", "ci-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none. | ["backup/"] |
 | gh | string | "gh" | GitHub command: a name on PATH or a full path. | "gh" |
 | replayHome | string | ~/.cache/ag-ci-replay | Folder with the green/ and tried/ replay stamps (Local CI column). | "/path/to/ci-replay" |
 | preflightDir | string or null | null | Folder with local proof results, one file per commit (Local CI column); null = not read. | "/path/to/preflight" |
@@ -193,6 +194,27 @@ value stays with its time, else `fallback` (a log or head block) is read. Exampl
 "deploy": { "kind": "ssh", "host": "dev-server", "path": "/srv/app/deployed-commit", "everyMs": 300000, "from": "dev",
   "fallback": { "kind": "log", "dir": "/path/to/logs", "pattern": "^serving: ([0-9a-f]{40})$" } }
 ```
+
+Completed branches: each project also has its last 10 merged branches and the last 10 of each kind with their
+date, those deleted after the merge too.
+A branch is completed when it is in the project's `concludeAt` branch. The date is the merge time of its pull request, or the
+time of the commit that brought it into that branch. Deleted branches come from the pull requests the desk has read.
+
+The graph of one branch (`GET /api/branches/events?id=<row id>`) is read when the branch is opened: commits and merges from
+git, pushes and rebases from the reflogs of this machine, pull request and CI runs from GitHub. `whole` false = the list was cut
+or a source was not read. The time of a deploy is when the desk first saw the commit live.
+
+The points on the dial (`trail` of a row) follow the same rules as the graph. They come from the commits, refs and reflog files the
+desk reads anyway, and one `gh run list` for each project every 2 minutes while the page is watched or the auto-move looks. That call
+gives the last 100 runs of the project, and the graph of one branch asks for the last 40 of that branch, so the graph can show older runs than
+the dial. Times are in seconds. Reflogs
+exist only on the machine that did the work: a branch pushed from another machine shows its commits, pull request and CI
+here, but no push or rebase, and its cut has no time. A completed branch has at most its cut, pull request, last CI run, merge and deploy.
+
+When GitHub, the remote or the ssh machine cannot be read, the page uses the last good answer for up to 24 hours and says
+from when it is. These answers are in `branches-state.json` in the data folder (PR titles, CI states, branch names and
+commits; at most 1 MB for each source of a project), so a restart does not lose them. If the first read after a start
+fails, the desk tries again after 30 seconds, then after 60, while the page is watched.
 
 Screenshots: the page sends only a row id and a number (0 = the newest, up to 19). A screenshot is a PNG at least 1920
 pixels wide and 500 high, between 4 KB and `shots.maxBytes`, saved in `shots.dirs` of the branch's worktree since the

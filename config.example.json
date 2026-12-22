@@ -132,6 +132,7 @@
     "stuckMs": 7200000,
     "windowDays": 7,
     "mergedHours": 24,
+    "helperPrefixes": ["backup/", "ci-try/", "tmp/"],
     "gh": "gh",
     "replayHome": "~/.cache/ag-ci-replay",
     "preflightDir": null,

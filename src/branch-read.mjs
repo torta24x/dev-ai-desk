@@ -57,13 +57,38 @@ export async function gitRefs(at, { remote }) {
 export async function gitMerged(at, { ref, remote }) {
   return new Set(lines(await git(at, ['for-each-ref', '--merged', ref, '--format=%(refname)', ...refPlaces(remote)])));
 }
+// The first-parent line of a ref, newest first: sha -> { parents, at, subject }. rev-list puts "commit <sha>" before each.
 export async function gitFirstParent(at, { sha }) {
-  return new Set(lines(await git(at, ['rev-list', '--first-parent', '-n', String(MAX_LINE), needSha(sha)])));
+  const line = new Map(); let x = null;
+  for (const row of text(await git(at, ['rev-list', '--first-parent', '-n', String(MAX_LINE), '--format=%P%x00%ct%x00%s', needSha(sha)])).split('\n')) {
+    const id = /^(?:commit )?([0-9a-f]{40})$/.exec(row)?.[1];
+    if (id) { x = { parents: [], at: null, subject: '' }; line.set(id, x); continue; }
+    const [parents, unix, subject] = row.split('\0');
+    if (x && unix) Object.assign(x, { parents: parents.split(' ').filter(Boolean), at: Number(unix) * 1000, subject });
+  }
+  return line;
+}
+// When each commit came into a ref: the time of the commit on its first-parent line that brought it, for a merge and for
+// all that was merged into the branch before. One call for the whole ref.
+// { all: sha -> commit, came: sha -> the commit of the line that brought it }
+export async function gitArrivals(at, { sha }) {
+  const all = parseOwn(await git(at, ['log', '-n', String(MAX_LINE), '--format=%H %P %ct', needSha(sha)], 20)), line = [];
+  for (let x = sha; all.has(x); x = all.get(x).parents[0]) line.push(x);
+  return { all, came: arrivals(line, (x) => all.get(x)) };
+}
+// line = shas, newest first; get(sha) = the commit, or undefined when it is not known here.
+export function arrivals(line, get) {
+  const came = new Map();
+  for (const top of line.toReversed()) {
+    const todo = [top];
+    while (todo.length) { const x = todo.pop(), c = came.has(x) ? null : get(x); if (!c) continue; came.set(x, top); todo.push(...c.parents); }
+  }
+  return came;
 }
 export function parseOwn(out) {
   const own = new Map();
   for (const line of lines(out)) {
-    const [ids, subject] = line.split('\0'), parts = ids.trim().split(' '), at = Number(parts.pop()) * 1000, sha = parts.shift();
+    const [ids, subject] = line.split('\0'), parts = ids.trim().split(/ +/), at = Number(parts.pop()) * 1000, sha = parts.shift();
     if (SHA.test(sha ?? '')) own.set(sha, { parents: parts, at, named: parts.length > 1 ? [] : subjectKeys(subject) }); // a merge names the work of others
   }
   return own;
@@ -85,6 +110,10 @@ export function commonDir(dir) {
 // every commit new. null = no reflog.
 export function branchBegan(common, branch) {
   try { return common ? Number(/> (\d+) [+-]\d{4}(?:\t|\n|$)/.exec(readRange(join(common, 'logs/refs/heads', branch), 0, 1024).toString('utf8').split('\n')[0])[1]) * 1000 : null; } catch { return null; }
+}
+// Size and time of a reflog file: the same stamp = the same lines.
+export function reflogStamp(common, ref) {
+  try { const st = lstatSync(join(common, 'logs', ref)); return `${st.size}:${st.mtimeMs}`; } catch { return null; }
 }
 export function parseWorktrees(out) {
   const by = new Map(); let path = null;

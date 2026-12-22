@@ -50,3 +50,21 @@ test('BRN-T17 s3 past the kept list: a new search, not more than one in 5 second
   assert.equal(await ask(0), null); at('one.png', 1); now += 4000; assert.equal(await ask(0), null, '4 s: the kept list answers'); now += 1000; assert.equal((await ask(0)).total, 1, '5 s: found');
   at('two.png', 2); now += 4000; assert.equal((await ask(0)).total, 1); assert.equal(await ask(1), null); now += 1000; assert.equal((await ask(0)).total, 1, 'a number in the list uses the kept one'); assert.equal((await ask(1)).total, 2);
 });
+
+test('BRN-T17 s4 a helper branch (a backup, a CI try) at an older commit does not end the line; the config names the prefixes', async (t) => {
+  const top = folder(t), repo = join(top, 'repo'); mkdirSync(repo); mkdirSync(join(top, 'home'));
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...a], { cwd: repo, stdio: 'ignore', env: { PATH: process.env.PATH, HOME: join(top, 'home') } });
+  const commit = (s) => git('commit', '-q', '--allow-empty', '-m', s);
+  git('init', '-q'); git('symbolic-ref', 'HEAD', 'refs/heads/main'); commit('start'); git('checkout', '-q', '-b', 'work/a');
+  for (const [i, at] of ['keep/a', 'backup/a', 'ci-try/a', 'tmp/a', null].entries()) { commit(`T-090${i + 1} step`); if (at) git('branch', at); }
+  const tickets = [1, 2, 3, 4, 5].map((n) => ({ key: `T-090${n}`, name: 'plain', category: 'feature', branch: null }));
+  const need = async (more) => {
+    const b = openBranches({ config: { branches: { enabled: true, repos: [{ name: 'alpha', dir: repo, main: 'main' }], ...more } }, example: {}, home: join(top, 'home'), tickets: () => tickets });
+    await b.watch(); for (let i = 0; i < 2000 && b.view().reading; i++) await new Promise((r) => setTimeout(r, 2));
+    return b.view().repos[0].rows.find((r) => r.branch === 'work/a').shots.need;
+  };
+  assert.equal(await need({}), 4, 'the default: only keep/a ends the line');
+  assert.equal(await need({ helperPrefixes: ['keep/', 'backup/', 'ci-try/', 'tmp/'] }), 5, 'a prefix of the config');
+  assert.equal(await need({ helperPrefixes: [] }), 1, 'none: every branch ends the line');
+  assert.equal(await need({ helperPrefixes: ['', 7, 'tmp/'] }), 2, 'an empty or wrong entry is dropped, it does not match all');
+});
