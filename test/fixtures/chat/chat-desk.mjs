@@ -1,0 +1,48 @@
+// A scratch desk with the chat on both listeners, port 0, 127.0.0.1 (T-0210). The pane is made up (pane-sim) unless the
+// test hands in a real private tmux box. The session files name this test process, so the finder sees a live one.
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openStore } from '../../../src/store.mjs';
+import { createDeskServer } from '../../../src/server.mjs';
+import { openPasscodes } from '../../../src/auth.mjs';
+import { send } from '../prompt-desk.mjs';
+import { load, paneSim } from './pane-sim.mjs';
+import { ID, lines, said, typed } from './rows.mjs';
+import { nonce } from './send-desk.mjs';
+export const PASS = (u) => `pass for ${u} 1234`; export const ROW = { open: '1'.repeat(16), closed: '2'.repeat(16) };
+const EXAMPLE = () => JSON.parse(readFileSync(new URL('../../../config.example.json', import.meta.url), 'utf8'));
+
+// config: more top-level keys; chat: keys of its block; real: { box, pane } from tmux-box; rows: transcript rows
+export async function chatDesk(t, { chat = {}, config = {}, branchesBlock = {}, proof = {}, on = true, rows = [typed('older'), said('older answer')], real = null, off = false, branchesOff = false, ended = [] } = {}) { // ended: sessions that are there from the start and do not run: [[n, ticket]]
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'cht-desk-'))); const example = EXAMPLE(); const home = real ? real.box.home : join(dir, 'home'); for (const d of ['open', 'closed', 'data']) mkdirSync(join(dir, d)); mkdirSync(join(home, '.claude/sessions'), { recursive: true }); mkdirSync(join(home, '.claude/projects/p'), { recursive: true });
+  const cfg = { users: ['owner1', 'guest1', 'agent1'], owners: ['owner1'], agents: ['agent1'], maxBuilding: 8, similarAt: 0.5, models: {}, prompt: example.prompt, access: { enabled: false }, branches: { enabled: true, ownersOnly: true, repos: [{ name: 'open-one', dir: join(dir, 'open') }, { name: 'closed-one', dir: join(dir, 'closed') }], ...branchesBlock }, chat: { enabled: true, lockDir: join(dir, 'locks'), deliverMs: 60_000, settleMs: 200, ...chat }, ...config };
+  const file = join(dir, 'desk.sqlite'); const store = openStore(file, cfg); const passcodes = openPasscodes(join(dir, 'passcodes.json')); for (const u of ['owner1', 'guest1']) passcodes.set(u, PASS(u));
+  const flowDb = new DatabaseSync(file, { timeout: 5000 }); flowDb.exec('CREATE TABLE IF NOT EXISTS flow_agent (id TEXT PRIMARY KEY, session TEXT, parent TEXT, kind TEXT, name TEXT, description TEXT, ticket TEXT, model TEXT, state TEXT, blocked TEXT, doing TEXT, prompt TEXT, result TEXT, cwd TEXT, branch TEXT, files TEXT, tokens TEXT, by_model TEXT, context INTEGER, mem_kb INTEGER, peak_mem_kb INTEGER, started INTEGER, last INTEGER, seen_at INTEGER, repo TEXT, machine TEXT, prompt_full INTEGER)'); const lead = (n, ticket, cwd) => flowDb.prepare('INSERT INTO flow_agent (id, session, kind, ticket, branch, repo, cwd, machine, started, last, state) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(`a${n}`, typeof n === 'string' ? n : ID(n), 'lead', ticket, null, null, cwd, null, Date.now() - 5000, Date.now() - 1000, 'ended');
+  const mk = (id, branch, ticket) => ({ id, branch, ticket: { key: ticket }, machines: [], cells: {} }); const view = () => ({ enabled: true, repos: [{ name: 'open-one', private: false, rows: [mk(ROW.open, 'work/a', 'T-0001')] }, { name: 'closed-one', private: true, rows: [mk(ROW.closed, 'work/c', 'T-0002')] }] }); const branches = { enabled: !branchesOff, view, watch: async () => view(), shotSource: () => null };
+  const sim = paneSim(t, { sessionId: ID(1) }); let exec = sim.exec; let execIn = sim.options.execIn; let parts = {}; let transcript;
+  if (real) { lead(real.pane.id, 'T-0001', join(dir, 'open')); exec = real.box.exec; execIn = real.box.execIn; transcript = real.pane.transcript; } else {
+    const st = readFileSync('/proc/self/stat', 'utf8'); const start = st.slice(st.lastIndexOf(')') + 2).split(' ')[19]; Object.assign(sim.w.file, { pid: process.pid, procStart: start, sessionId: ID(1), cwd: join(dir, 'open'), name: 'sess one', peerToken: 'PEER-TOKEN', messagingSocketPath: '/x/SOCK', bridgeSessionId: 'BRIDGE' }); sim.w.stat[process.pid] = { state: 'S', ppid: 4100, pgrp: 7, tpgid: 7, start };
+    writeFileSync(join(home, '.claude/sessions', `${process.pid}.json`), JSON.stringify(sim.w.file)); lead(1, 'T-0001', join(dir, 'open')); transcript = join(home, '.claude/projects/p', `${ID(1)}.jsonl`); writeFileSync(transcript, lines(...rows)); parts = { readStat: sim.options.readStat, readSession: sim.options.readSession, sleep: sim.options.sleep }; sim.w.onEnter = (text) => appendFileSync(transcript, lines(typed(text)));
+  }
+  for (const [n, ticket] of ended) { lead(n, ticket, join(dir, 'open')); writeFileSync(join(home, '.claude/projects/p', `${ID(n)}.jsonl`), lines(typed(`chat of ${n}`, { cwd: join(dir, 'open'), sessionId: ID(n) }))); }
+  if (proof) writeFileSync(join(dir, 'data', 'chat-paste-proof.json'), JSON.stringify({ ok: true, mode: 'claude', tmux: 'tmux 3.0a', claudeVersion: '2.1.329', at: 'x', cases: {}, ...proof }));
+  const { openChat } = await load('src/chat-api.mjs'); const chatObj = off ? null : openChat({ config: cfg, example, file, dataDir: join(dir, 'data'), home, projectsDir: join(home, '.claude/projects'), sessionsDir: join(home, '.claude/sessions'), flowDb, branches, passcodes, exec, execIn, ...parts }); await chatObj?.ready;
+  const servers = []; const ports = {}; for (const [name, publicMode] of [['local', false], ['public', true]]) { const s = createDeskServer(store, { publicMode, passcodes, branches, chat: chatObj }); await new Promise((r) => s.listen(0, '127.0.0.1', r)); servers.push(s); ports[name] = s.address().port; }
+  t.after(() => { servers.forEach((s) => { s.closeAllConnections(); s.close(); }); chatObj?.close(); flowDb.close(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const cookies = {}; const cookie = async (who) => (cookies[who] ??= (await send(ports.public, { method: 'POST', path: '/login', headers: { 'content-type': 'application/json' }, body: { user: who, passcode: PASS(who) } })).headers['set-cookie'][0].split(';')[0]);
+  // side: local | public; who: null = nobody. headers may take one away with undefined.
+  const call = async (side, who, method, path, body = null, headers = {}) => { const h = { ...(body !== null ? { 'content-type': 'application/json' } : {}), ...(who ? (side === 'public' ? { cookie: await cookie(who) } : { 'x-desk-user': who }) : {}), ...headers }; for (const k of Object.keys(h)) if (h[k] === undefined) delete h[k]; return send(ports[side], { method, path, body, headers: h }); };
+  const sessionFile = join(home, '.claude/sessions', `${process.pid}.json`);
+  // another session of the made-up world: running (a live child process of this test holds its pid) or only its transcript and collector row
+  const add = async (n, { ticket = null, cwd = join(dir, 'open'), running = true } = {}) => { lead(n, ticket, cwd); writeFileSync(join(home, '.claude/projects/p', `${ID(n)}.jsonl`), lines(typed(`chat of ${n}`, { cwd, sessionId: ID(n) }))); if (!running) return; const child = spawn('sleep', ['300'], { stdio: 'ignore' }); t.after(() => child.kill('SIGKILL')); const st = readFileSync(`/proc/${child.pid}/stat`, 'utf8'); writeFileSync(join(home, '.claude/sessions', `${child.pid}.json`), JSON.stringify({ pid: child.pid, sessionId: ID(n), cwd, name: `sess ${n}`, procStart: st.slice(st.lastIndexOf(')') + 2).split(' ')[19], tmux: `s${n}:@${n + 20}.%${n + 20}`, status: 'idle', statusUpdatedAt: Date.now(), version: '2.1.329' })); };
+  const setFile = (o) => { Object.assign(sim.w.file, o); writeFileSync(sessionFile, JSON.stringify(sim.w.file)); }; // the session's own file, for the finder and the pane at once
+  const quit = () => { rmSync(sessionFile, { force: true }); sim.w.file = null; }; const fresh = () => new Promise((r) => setTimeout(r, 2100)); // the finder keeps its list for 2 s
+  const x = { dir, file, add, setFile, quit, fresh, cfg, chat: chatObj, sim, ports, call, transcript, row: ROW.open, ref: null, tick: () => chatObj.tick(), lead,
+    body: (o = {}) => ({ row: ROW.open, session: x.ref, text: 'open the PR', nonce: nonce(), passcode: PASS('owner1'), ...o }), lines: () => { const db = new DatabaseSync(file, { readOnly: true }); try { return db.prepare("SELECT * FROM prompt_audit WHERE action LIKE 'chat_%' ORDER BY rowid").all().map((r) => ({ ...r })); } finally { db.close(); } } };
+  if (chatObj && !branchesOff && cfg.chat.enabled) { const r = await call('local', 'owner1', 'GET', `/api/chat/sessions?row=${ROW.open}`); x.ref = r.json?.sessions?.[0]?.ref; if (!x.ref) throw new Error(`the scratch desk finds its session: ${r.status} ${r.text}`); if (on) { const s = await call('local', 'owner1', 'POST', '/api/chat/switch', { send: 'on', passcode: PASS('owner1') }); if (proof && s.status !== 200) throw new Error(`switch on: ${s.text}`); } }
+  return x;
+}
+export const ALL = (x) => [['GET', `/api/chat/sessions?row=${x.row}`], ['GET', `/api/chat/rows?row=${x.row}&session=${x.ref}`], ['GET', `/api/chat/history?row=${x.row}`], ['GET', '/api/chat/audit'], ['POST', '/api/chat/send', x.body()], ['POST', '/api/chat/stop', { row: x.row, session: x.ref, passcode: PASS('owner1') }], ['POST', '/api/chat/pick', { row: x.row, session: x.ref }], ['POST', '/api/chat/switch', { send: 'on', passcode: PASS('owner1') }], ['POST', '/api/chat/cancel', { id: 'P-0001' }]];

@@ -1,0 +1,60 @@
+// CHT-T4 [sev:critical] Dev Desk T-0210: the life of a prompt: typed at most once, and not at all when anything says no.
+// Owner words (Q11 b): "every signed-in person may send, one audit line per prompt"
+// CHT-T4 s1 queued, sending (written down before the first byte), sent, confirmed; one paste and one Enter in all.
+// CHT-T4 s2 a restart: sending becomes not confirmed, queued is sent once, sent is watched on; nothing is typed twice.
+// CHT-T4 s3 one prompt at a time for a session, the oldest first.
+// CHT-T4 s4 not seen in the chat, or stopped: it ends there, never sent again.
+// CHT-T4 s10 a row of an older desk with the same P-n does not confirm a new prompt.
+// CHT-T4 s5 a queue older than 10 minutes delivers nothing, also after a restart.
+// CHT-T4 s6 the switch: off as shipped whatever the config says; switching off empties the queue and stops one on its way.
+// CHT-T4 s7 the same press twice is one prompt; a cancelled one is never typed.
+// CHT-T4 s8 no valid proof, no typing: not there, not ok, a stand-in, another tmux, tmux not known, gone after queueing.
+// CHT-T4 s9 the session is gone, or tmux gives no answer: it waits.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SCREEN } from './fixtures/chat/pane-sim.mjs';
+import { typed } from './fixtures/chat/rows.mjs';
+import { TMUX, nonce, sendDesk } from './fixtures/chat/send-desk.mjs';
+
+const none = (x, name) => assert.deepEqual(x.keys(), [], `${name}: zero send-keys and zero paste calls`);
+const busy = (w) => { w.file.status = 'busy'; }; const free = (w) => { w.file.status = 'idle'; };
+
+test('CHT-T4 s1 one prompt, start to end', async (t) => {
+  const x = await sendDesk(t); const seen = []; for (const v of ['load-buffer', 'paste-buffer', 'send-keys']) x.sim.on(v, 1, () => seen.push(x.sql('SELECT state FROM chat_meta').map((r) => r.state).join())); const r = await x.put(); assert.deepEqual([r.id, r.state, r.why], ['P-0001', 'queued', null]); assert.ok(r.at);
+  await x.settle(); assert.deepEqual(seen, ['sending', 'sending', 'sending'], 'on record before the first byte'); assert.equal(x.stateOf(r.id), 'sent'); x.later(1000); await x.round(3); assert.equal(x.stateOf(r.id), 'confirmed'); assert.deepEqual([x.sim.pastes(), x.sim.pressed()], [1, ['Enter']]); assert.equal(x.sim.calls.find((c) => c.args[0] === 'load-buffer').input, 'From the desk, owner1, P-0001:\nopen the PR');
+  const g = await sendDesk(t); await g.put({ who: 'guest1', askPasscode: false }); await g.settle(); assert.equal(g.sim.calls.find((c) => c.args[0] === 'load-buffer').input, `From the desk, guest1, P-0001:\n${g.c.othersLine}\nopen the PR`, 'a non-owner gets the server\'s line'); assert.match(g.c.othersLine, /do not push, merge, deploy, delete/);
+});
+test('CHT-T4 s2 a restart never sends twice', async (t) => {
+  const x = await sendDesk(t, { pane: {} }); x.w.file.status = 'busy'; const a = await x.put(); await x.round(); none(x, 'busy'); x.sql("UPDATE chat_meta SET state = 'sending' WHERE thread = ?", a.id); free(x.w); await x.restart(); await x.round(3); assert.equal(x.stateOf(a.id), 'not_confirmed'); none(x, 'found in sending'); assert.match(x.whyOf(a.id), /restart/);
+  const y = await sendDesk(t); busy(y.w); const b = await y.put(); await y.round(); await y.restart(); assert.equal(y.stateOf(b.id), 'queued'); none(y, 'still busy'); free(y.w); await y.round(3); assert.deepEqual([y.sim.pastes(), y.sim.pressed().length], [1, 1], 'queued: sent once'); const z = await sendDesk(t, { answers: false }); const c = await z.put(); await z.settle(); assert.equal(z.stateOf(c.id), 'sent'); await z.restart(); await z.round(2); assert.equal(z.sim.pastes(), 1); z.add({ type: 'user', origin: { kind: 'human' }, timestamp: '2026-12-20T09:00:01Z', message: { role: 'user', content: `From the desk, owner1, ${c.id}:\nopen the PR` } }); z.later(2000); await z.round(); assert.equal(z.stateOf(c.id), 'confirmed');
+});
+test('CHT-T4 s3 one at a time, oldest first', async (t) => {
+  const x = await sendDesk(t, { answers: false }); busy(x.w); const a = await x.put({ text: 'first' }); x.later(1000); const b = await x.put({ text: 'second' }); await x.round(); free(x.w); await x.round(4); assert.deepEqual([x.stateOf(a.id), x.stateOf(b.id), x.sim.pastes()], ['sent', 'queued', 1], 'the second waits for the word on the first'); x.later(31_000); await x.round(2); assert.equal(x.stateOf(a.id), 'not_confirmed'); assert.deepEqual([x.stateOf(b.id), x.sim.pastes()], ['sent', 2]); assert.match(x.sim.calls.filter((c) => c.args[0] === 'load-buffer')[1].input, /second$/);
+});
+test('CHT-T4 s4 an end is an end', async (t) => {
+  const x = await sendDesk(t, { answers: false }); const a = await x.put(); await x.settle(); x.later(29_000); await x.round(); assert.equal(x.stateOf(a.id), 'sent'); x.later(2000); await x.round(3); assert.equal(x.stateOf(a.id), 'not_confirmed'); assert.equal(x.sim.pastes(), 1); await x.restart(); await x.round(2); assert.equal(x.sim.pastes(), 1); const y = await sendDesk(t); y.sim.on('capture-pane', 3, (w) => { w.screen = SCREEN.asking; }); const b = await y.put(); await y.settle(); assert.equal(y.stateOf(b.id), 'stopped'); assert.ok(y.whyOf(b.id)); y.w.screen = SCREEN.idle; await y.round(3); await y.restart(); await y.round(2); assert.deepEqual([y.sim.pastes(), y.sim.pressed()], [1, []], 'stopped: no Enter, no second try');
+  const f = await sendDesk(t, { answers: false }); f.add({ type: 'user', origin: { kind: 'human' }, timestamp: '2026-12-20T09:00:01Z', message: { role: 'user', content: 'look at P-0001 please' } }); const c = await f.put(); await f.settle(); await f.round(2); assert.equal(f.stateOf(c.id), 'sent', 'another row that names the number does not confirm it');
+});
+test('CHT-T4 s10 the same number in an old row of the chat', async (t) => {
+  const x = await sendDesk(t, { answers: false }); x.add(typed('From the desk, owner1, P-0001:\nfrom an older desk', { timestamp: '2026-12-19T09:00:00Z' })); const a = await x.put(); await x.round(3); assert.equal(x.stateOf(a.id), 'sent', 'it does not confirm the new one'); x.later(31_000); await x.round(); assert.equal(x.stateOf(a.id), 'not_confirmed');
+});
+test('CHT-T4 s5 a stale order is not delivered', async (t) => {
+  const x = await sendDesk(t); assert.equal(x.c.queueMinutes, 10); busy(x.w); const a = await x.put(); await x.round(); x.later(9.9 * 60_000); await x.round(); assert.equal(x.stateOf(a.id), 'queued'); x.later(0.2 * 60_000); free(x.w); await x.round(3); assert.equal(x.stateOf(a.id), 'failed'); none(x, 'over 10 minutes'); const y = await sendDesk(t); busy(y.w); const b = await y.put(); await y.round(); y.later(3600_000); free(y.w); await y.restart(); await y.round(3); assert.equal(y.stateOf(b.id), 'failed'); none(y, 'desk was off for an hour');
+});
+test('CHT-T4 s6 the switch', async (t) => {
+  const x = await sendDesk(t, { on: false, chat: { sendOn: true } }); assert.equal(x.send.sendOn(), false, 'the first start is off, also with chat.sendOn true'); assert.equal(await x.refused(), 'send_off'); await assert.rejects(x.send.stop({ who: 'owner1', session: x.session, askPasscode: false }), (e) => e.code === 'send_off'); await x.round(2); none(x, 'switched off');
+  const y = await sendDesk(t); busy(y.w); const a = await y.put(); await y.round(); y.log.setSend(false, 'owner1'); free(y.w); await y.round(2); assert.equal(y.stateOf(a.id), 'cancelled'); y.log.setSend(true, 'owner1'); await y.round(2); none(y, 'emptied by the switch, and it stays so'); const z = await sendDesk(t); z.sim.on('sleep', 1, () => z.log.setSend(false, 'owner1')); await z.put(); await z.settle(); await z.round(); none(z, 'switched off between the two looks'); await y.restart(); assert.equal(y.send.sendOn(), true, 'the switch is kept'); const v = await sendDesk(t); busy(v.w); await v.put(); await v.round(); v.sql("UPDATE chat_state SET v = 'off' WHERE k = 'send' RETURNING v"); free(v.w); await v.round(2); none(v, 'off, though a prompt is still in the queue');
+});
+test('CHT-T4 s7 a second press and a cancel', async (t) => {
+  const x = await sendDesk(t); const n = nonce(); const both = await Promise.all([x.put({ nonce: n }), x.put({ nonce: n })]); assert.equal(both[0].id, both[1].id); await x.settle(); const third = await x.put({ nonce: n }); assert.equal(third.id, both[0].id); await x.round(3); assert.deepEqual([x.sim.pastes(), x.sim.pressed().length, x.sql('SELECT thread FROM chat_meta').length], [1, 1, 1]); await x.restart(); assert.equal((await x.put({ nonce: n })).id, third.id, 'also after a restart'); await x.round(2); assert.equal(x.sim.pastes(), 1); for (const bad of [undefined, 'short', 'x'.repeat(65), 'with space 123456', 7]) assert.equal(await x.refused({ nonce: bad }), 'bad_query');
+  const y = await sendDesk(t); busy(y.w); const mine = await y.put({ who: 'guest1' }); const own = await y.put(); await y.round(); for (const [who, id] of [['guest2', mine.id], ['guest1', own.id], ['guest1', 'P-9999']]) assert.throws(() => y.send.cancel({ who, id }), (e) => e.code === 'not_found', `${who} ${id}`); assert.equal(y.send.cancel({ who: 'guest1', id: mine.id }).state, 'cancelled'); assert.equal(y.send.cancel({ who: 'owner1', id: own.id }).state, 'cancelled'); free(y.w); await y.round(3); none(y, 'cancelled');
+  const z = await sendDesk(t); let id; z.sim.on('sleep', 1, () => { id = z.log.waiting()[0].id; z.send.cancel({ who: 'owner1', id }); }); await z.put(); await z.settle(); await z.round(2); assert.equal(z.stateOf(id), 'cancelled'); none(z, 'cancelled between the two looks'); const w = await sendDesk(t); const s = await w.put(); await w.settle(); assert.throws(() => w.send.cancel({ who: 'owner1', id: s.id })); assert.equal(w.stateOf(s.id), 'sent');
+});
+test('CHT-T4 s8 the proof file', async (t) => {
+  for (const [name, proof] of [['none', null], ['not ok', { ok: false }], ['ok as a word', { ok: 'true' }], ['a stand-in', { mode: 'stand-in' }], ['another tmux', { tmux: 'tmux 3.4' }], ['no tmux', { tmux: undefined }], ['half a file', '{"ok":true']]) { const x = await sendDesk(t, { proof }); assert.equal(await x.refused(), 'not_proven', name); assert.equal(x.send.proof().ok, false); await assert.rejects(x.send.stop({ who: 'owner1', session: x.session, askPasscode: false }), (e) => e.code === 'not_proven', name); await assert.rejects(x.send.setSwitch({ who: 'owner1', to: 'on', askPasscode: false }), (e) => e.code === 'not_proven'); await x.round(); none(x, name); }
+  for (const tmux of ['', new Error('no tmux')]) { const x = await sendDesk(t, { tmux }); assert.equal(await x.refused(), 'not_proven'); none(x, 'tmux not known'); } const y = await sendDesk(t); busy(y.w); const a = await y.put(); await y.round(); y.setProof(null); free(y.w); await y.round(2); assert.equal(y.stateOf(a.id), 'queued'); none(y, 'the proof went away'); y.setProof({}); y.world.tmux = TMUX; await y.round(); assert.equal(y.sim.pastes(), 1);
+});
+test('CHT-T4 s9 nobody there', async (t) => {
+  const x = await sendDesk(t); busy(x.w); const a = await x.put(); await x.round(); free(x.w); x.world.session = null; await x.round(2); none(x, 'session not found any more'); x.world.session = { ...x.session, pane: null, state: 'ended' }; await x.round(); none(x, 'ended'); assert.equal(await x.refused(), 'not_running'); x.world.session = x.session; x.w.display = { code: 1, stdout: '' }; await x.round(2); assert.equal(x.stateOf(a.id), 'queued'); none(x, 'tmux gives no answer'); assert.ok(x.send.whyOf(a.id), 'and the page can say why');
+  for (const [name, o] of [['another session in that pane', { sessionId: '00000009-1111-4222-8333-000000000009' }], ['the same session in another pane', { pane: '%9' }]]) { const y = await sendDesk(t); busy(y.w); const b = await y.put(); await y.round(); free(y.w); Object.assign(y.w.file, { sessionId: o.sessionId ?? y.ID, tmux: `one:@3.${o.pane ?? '%7'}` }); y.w.info.where = y.w.file.tmux; y.world.session = { ...y.session, ...o }; await y.round(3); none(y, name); assert.equal(y.stateOf(b.id), 'failed', name); y.world.session = y.session; await y.round(2); none(y, `${name}, and back again`); }
+});

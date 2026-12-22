@@ -64,6 +64,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/branch-tags.css">
 <link rel="stylesheet" href="/branch-cats.css">
 <link rel="stylesheet" href="/branch-detail.css">
+<link rel="stylesheet" href="/chat.css"><!-- Δ 2026-12-22 (T-0210) -->
 <link rel="stylesheet" href="/prompt.css"><!-- Δ 2026-12-13 (T-0128) -->
 <link rel="preconnect" href="https://fonts.googleapis.com"><!-- Δ 2026-12-14 (T-0135, for T-0134): IBM Plex for the System page; --f stays Inter here -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -473,10 +474,12 @@ import { mountSysUsage } from '/sysusage.js';
 import { mountPrompt } from '/prompt.js';
 import { mountTabs } from '/tabs.js';
 import { mountBranches } from '/branches.js'; // Δ 2026-12-22 (T-0208)
+import { mountChat } from '/chat.js'; // Δ 2026-12-22 (T-0210)
 const deskApi = async (method, path, body) => {
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value }, body: body === undefined ? undefined : JSON.stringify(body) });
-  if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
-  const out = await res.json(); if (!res.ok) { const e = new Error(out.message || out.error); e.code = out.error; e.status = res.status; throw e; } return out; };
+  const out = res.status === 401 ? await res.json().catch(() => null) : await res.json();
+  if (res.status === 401 && out?.error !== 'bad_passcode') { location.href = '/login'; throw new Error('signed out'); } // Δ 2026-12-22 (T-0210): a wrong passcode on a send is not a lost sign-in
+  if (!res.ok) { const e = new Error(out.message || out.error); e.code = out.error; e.status = res.status; throw e; } return out; };
 const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: deskApi });
 // Δ 2026-12-21 (T-0158): owner 12-21 "refresh rate should be 10s only when someone is watching the page": ONE watching
 // function (visible and focused; a missing focus API counts as watching) for the Machines panes and the usage slots.
@@ -496,8 +499,11 @@ const prompt = mountPrompt({ document, root: document.getElementById('promptMain
 document.getElementById('me').addEventListener('change', () => prompt.recheck()); // Δ T-0128 rework r1
 const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy' || pages?.current() === 'prompt' || pages?.current() === 'branches';
 // Δ 2026-12-22 (T-0208): the tab stays hidden until the server says the page is on
+// Δ 2026-12-22 (T-0210): the chat of a branch's session, in the right-hand slot of the open row; off until the board says chat.on
+const chat = mountChat({ document, api: deskApi, board: () => B.get('/api/board') });
+B.ready.then(() => chat.prime()); document.getElementById('me').addEventListener('change', () => chat.prime());
 const brPage = mountBranches({ document, root: document.getElementById('branchesMain'), tab: document.getElementById('brTab'), count: document.getElementById('brN'), api: deskApi, watching, storage, win: window,
-  openTicket: (k) => B.openTicket(k), shot: (id, n = 0) => fetch(`/api/branches/shot?id=${id}&n=${n}`, { headers: { 'x-desk-user': document.getElementById('me').value } }) });
+  openTicket: (k) => B.openTicket(k), side: (row, element) => chat.side(row, element), shot: (id, n = 0) => fetch(`/api/branches/shot?id=${id}&n=${n}`, { headers: { 'x-desk-user': document.getElementById('me').value } }) });
 document.getElementById('me').addEventListener('change', () => brPage.prime());
 B.ready.then(async () => { await prompt.recheck();
   await brPage.prime(); const brHash = BR_HASH.test(location.hash); // before the first add: a hidden tab is not restored, and a restored page drops the hash

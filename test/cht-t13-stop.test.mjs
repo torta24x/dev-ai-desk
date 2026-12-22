@@ -1,0 +1,29 @@
+// CHT-T13 [sev:critical] Dev Desk T-0210: Stop is one Escape, for an owner, into a session that is really working.
+// Fork FC (default in force): "owners only". Brief F6: "Stop button ... owners only"
+// CHT-T13 s1 busy by its file and on the screen, twice: exactly one Escape and nothing else.
+// CHT-T13 s2 a menu, idle, only one of the two signs, copy mode, a dead pane, another program, no answer: zero keys.
+// CHT-T13 s3 something changes between the two looks, or right before the key: zero keys.
+// CHT-T13 s5 the interrupted prompt comes back into the session's box: Stop says so (box true), and the next prompt waits for a person.
+// CHT-T13 s6 Stop pressed while the desk itself looks at that pane for a queued prompt still stops: the lock is its own.
+// CHT-T13 s4 through the route: 200 once, 409 when not busy, one in 5 seconds, a line for each, no key for a non-owner.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SCREEN, simPane } from './fixtures/chat/pane-sim.mjs';
+import { PASS, chatDesk } from './fixtures/chat/chat-desk.mjs';
+
+const working = (w) => { w.file.status = 'busy'; w.screen = SCREEN.busyHint; };
+const BAD = [['a menu', (w) => { w.screen = SCREEN.asking; }], ['a menu and busy words', (w) => { w.screen = [...SCREEN.asking, '(esc to interrupt)']; }], ['waiting in the file', (w) => { w.file.waitingFor = 'permission prompt'; }], ['the file says waiting', (w) => { w.file.status = 'waiting'; }], ['idle on screen', (w) => { w.screen = SCREEN.idle; }], ['idle in the file', (w) => { w.file.status = 'idle'; }], ['a new word in the file', (w) => { w.file.status = 'compacting'; }], ['copy mode', (w) => { w.info.mode = '1'; }], ['dead', (w) => { w.info.dead = '1'; }], ['input off', (w) => { w.info.off = '1'; }], ['a shell', (w) => { w.info.command = 'bash'; }], ['another program in front', (w) => { w.stat[4242].tpgid = 9; }], ['suspended', (w) => { w.stat[4242].state = 'T'; }], ['another pane', (w) => { w.info.where = 'one:@3.%8'; }], ['session file gone', (w) => { w.file = null; }], ['tmux gives no answer', (w) => { w.display = { code: 1, stdout: '' }; }], ['tmux answers nonsense', (w) => { w.display = { code: 0, stdout: '?' }; }], ['no screen', (w) => { w.capture = { code: 1, stdout: '' }; }], ['tmux throws', (w) => { w.display = new Error('x'); }]];
+
+test('CHT-T13 s1 one Escape', async (t) => { const x = await simPane(t); working(x.w); const r = await x.pane.stop(x.session); assert.equal(r.stopped, true); assert.deepEqual(x.keys().map((c) => c.args), [['send-keys', '-t', '%7', 'Escape']]); assert.ok(x.order.filter((o) => o === 'capture-pane').length >= 2, 'looked twice'); assert.ok(x.order.some((o) => o === 'sleep 200')); assert.equal(x.order[x.order.indexOf('Escape') - 1], 'display-message', 'the guard is the last thing before the key'); });
+test('CHT-T13 s2 anything else: no key', async (t) => { for (const [name, fn] of BAD) { const x = await simPane(t); working(x.w); fn(x.w); const r = await x.pane.stop(x.session); assert.equal(r.stopped, false, name); assert.deepEqual(x.keys(), [], `${name}: zero keys`); } });
+test('CHT-T13 s3 a change on the way: no key', async (t) => { for (const [name, fn] of BAD) { const x = await simPane(t); working(x.w); x.on('sleep', 1, fn); await x.pane.stop(x.session); assert.deepEqual(x.keys(), [], `${name}: zero keys`); } for (const [name, fn] of BAD.filter(([n]) => /copy|dead|input off|shell|front|suspended|another pane|answer|throws/.test(n))) { const x = await simPane(t); working(x.w); x.on('capture-pane', 2, fn); await x.pane.stop(x.session); assert.deepEqual(x.keys(), [], `${name} after the second look: zero keys`); } });
+test('CHT-T13 s4 the route', async (t) => {
+  const x = await chatDesk(t); const stop = (who = 'owner1', o = {}) => x.call('local', who, 'POST', '/api/chat/stop', { row: x.row, session: x.ref, passcode: PASS(who), ...o }); working(x.sim.w); assert.equal((await stop('guest1')).status, 403); assert.equal((await stop('owner1', { passcode: undefined })).status, 401); assert.deepEqual(x.sim.keys(), []); const ok = await stop(); assert.deepEqual([ok.status, ok.json], [200, { stopped: true }]); assert.deepEqual(x.sim.pressed(), ['Escape']); const again = await stop(); assert.deepEqual([again.status, again.json.error], [429, 'rate_limited']); assert.deepEqual(x.sim.pressed(), ['Escape'], 'a second press sends no second key'); assert.deepEqual(x.lines().filter((l) => l.action === 'chat_stop').map((l) => [l.who, l.reason]), [['guest1', 'owner_only'], ['owner1', 'bad_passcode'], ['owner1', null], ['owner1', 'rate_limited']]);
+  const y = await chatDesk(t); const r = await y.call('local', 'owner1', 'POST', '/api/chat/stop', { row: y.row, session: y.ref, passcode: PASS('owner1') }); assert.deepEqual([r.status, r.json.error], [409, 'not_busy']); assert.deepEqual(y.sim.keys(), []);
+});
+test('CHT-T13 s5 text back in the box', async (t) => {
+  const x = await simPane(t); working(x.w); x.on('send-keys', 1, (w) => { w.file.status = 'idle'; w.screen = SCREEN.draft; }); const r = await x.pane.stop(x.session); assert.deepEqual([r.stopped, r.box], [true, true]); assert.deepEqual(x.pressed(), ['Escape'], 'and it is not cleared by a key'); assert.equal((await x.send()).state, 'queued'); assert.equal(x.pastes(), 0); const y = await simPane(t); working(y.w); y.on('send-keys', 1, (w) => { w.file.status = 'idle'; w.screen = SCREEN.idle; }); assert.ok(!(await y.pane.stop(y.session)).box, 'an empty box');
+});
+test('CHT-T13 s6 Stop beside a queued prompt', async (t) => {
+  const x = await simPane(t); working(x.w); const [sent, stopped] = await Promise.all([x.send(), x.pane.stop(x.session)]); assert.equal(sent.state, 'queued'); assert.equal(x.pastes(), 0); assert.equal(stopped.stopped, true, `not "${stopped.why}": the session is working`); assert.deepEqual(x.pressed(), ['Escape']);
+});
