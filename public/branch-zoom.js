@@ -50,7 +50,8 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
 
   // The new drawing takes the place of the old one. Same key: the zoom and what stood in the middle stay, measured from main and
   // in circle sizes, so a circle drawn smaller for a smaller space still shows the same branches. null: nothing to show.
-  const place = (next, { key: name = null } = {}) => {
+  // tight: with little room the first view may go down to this scale, as far as the names need it to stand whole in the view.
+  const place = (next, { key: name = null, tight = null } = {}) => {
     const mid = box && name === key && mode === 'own' ? [(vw / 2 - x) / k - cx, (vh / 2 - y) / k - cy, r] : null; const same = box && name === key;
     if (box && box !== next) box.remove(); box = next ?? null; controls.hidden = !box; if (!box) { key = null; return; }
     if (box.parentNode !== view) view.insertBefore(box, controls); box.classList.add('brzbox'); ease(false); key = name; look();
@@ -58,6 +59,10 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
     if (mid) { const grown = mid[2] > 0 && r > 0 ? r / mid[2] : 1; k = Math.max(least(), k); centre(cx + mid[0] * grown, cy + mid[1] * grown); }
     else if (same && mode === 'fit') all(); else { mode = 'first'; first(); }
     paint();
+    if (tight != null && mode === 'first' && k > tight) {
+      const [left, top] = look(); const names = [...box.querySelectorAll('[data-row]')].map((n) => n.getBoundingClientRect()); const far = (list) => Math.max(1, ...list.map(Math.abs)) / k; const mx = left + x + cx * k; const my = top + y + cy * k;
+      const need = Math.min((vw / 2 - 4) / far(names.flatMap((q) => [q.left - mx, q.right - mx])), (vh / 2 - 4) / far(names.flatMap((q) => [q.top - my, q.bottom - my]))); if (need < k) { k = Math.max(tight, need); centre(cx, cy); paint(); }
+    }
   };
   // The least movement that brings a part into view. True when the picture moved. An eased step ends first, so what is measured holds.
   const reveal = (part, eased = true) => {

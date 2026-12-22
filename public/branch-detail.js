@@ -5,7 +5,7 @@
 // Owner 12-22: "sho left sub window for branch details awith latest progress and ss".
 // Drawing only: branches.js opens and closes it and puts it on the page. Every text goes in with textContent.
 
-import { kindMark, kindOf, shotWords, tint, doneInto } from './branch-dial.js';
+import { catColour, kindMark, kindOf, shotWords, tint, doneInto } from './branch-dial.js';
 import { ago, breaks, drawGraph, point, safeUrl, since, stamp } from './branch-graph.js';
 import { KIND_WORDS } from './branch-cats.js';
 
@@ -60,8 +60,8 @@ export function drawDetail(row, opts) {
     // The whole name, the type and the date paler; it breaks after "/", "-" and "_".
     const [, pale, strong] = /^((?:[\w.-]+\/)*(?:\d{4}-\d{2}-\d{2}-)?)(.+)$/s.exec(row.branch) ?? [null, '', row.branch];
     const parts = (text) => breaks(document, text); title.replaceChildren(...(pale ? [el('span', 'bdpale', ...parts(pale)), el('wbr')] : []), el('span', '', ...parts(strong)));
-    const { name, hue } = repo(); const project = el('span', 'bdproj', name); if (hue != null) project.setAttribute('style', `--t:var(${tint(hue, 'feature')})`);
-    const id = kindOf(row); const kind = el('span', 'bdkind', kindMark(document, id, hue == null ? `--bk-${id}` : tint(hue, id)), KIND_WORDS[id]);
+    const { name, hue } = repo(); const project = el('span', 'bdproj', name); if (hue != null) project.setAttribute('style', `--t:var(${tint(hue)})`);
+    const id = kindOf(row); const kind = el('span', 'bdkind', kindMark(document, id, catColour(id)), KIND_WORDS[id]);
     const [word, tone] = STATE[row.state] ?? [row.state, 'none'];
     const state = el('span', 'bdstate', mark(tone), row.doneAt != null ? doneInto(row, now()).replace(/^m/, 'M') : row.stuck?.word ?? [word, row.movedAt == null ? '' : since(row.movedAt, now())].join(' ').trim()); state.dataset.state = row.state;
     meta.replaceChildren(...[project, kind, state, el('span', 'bdwhere', (row.machines ?? []).map((m) => MACHINE[m] ?? m).join(', '))].filter(Boolean));
@@ -72,7 +72,7 @@ export function drawDetail(row, opts) {
   const none = (text) => el('span', 'bdnone', text);
   // The life of the branch: its nine stages until the desk answers, then the events. An answer in mid-flight waits for the dots.
   let life = null; let asked = null; let lifeKey = null; let late = false; let waits = false; // waits: a question is open; life: the last answer for this row; asked: the last question
-  const drawGraphNow = () => { const { hue } = repo(); const id = kindOf(row); graph.list.setAttribute('style', `--t:var(${hue == null ? `--bk-${id}` : tint(hue, id)})`); graph.set({ row, stages: o.stages, events: life?.events ?? null, base: life?.base, whole: life?.whole, unread: life?.unread, at: o.at }); };
+  const drawGraphNow = () => { graph.list.setAttribute('style', `--t:var(${catColour(kindOf(row))})`); graph.set({ row, stages: o.stages, events: life?.events ?? null, base: life?.base, whole: life?.whole, unread: life?.unread, at: o.at }); };
   const look = () => { graph.measure(); graph.toEnd(); if (o.at) graph.el.querySelector('[data-at]')?.scrollIntoView?.({ block: 'nearest' }); };
   const showLife = () => { late = false; const held = graph.el.contains(document.activeElement); drawGraphNow(); look(); if (held) (graph.el.querySelector('[tabindex="0"]') ?? title).focus({ preventScroll: true }); };
   // New events for a graph on show: the line that has the focus keeps it, also when its detail or a link in it had it.

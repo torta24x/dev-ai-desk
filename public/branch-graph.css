@@ -21,7 +21,8 @@
 .bglane{fill:none;stroke:var(--t);stroke-width:2.5}
 .bglane[data-lane="base"]{stroke:var(--border-strong);stroke-width:2}
 .bglane[data-lane="pull"]{stroke:var(--gk-pull);stroke-width:2}
-.bglane[data-lane="other"],.bglane[data-curve="merge"]:not([data-dash]){stroke:var(--gk-merge);stroke-width:2}
+.bglane[data-lane="other"]{stroke:var(--gk-pull);stroke-width:2}
+.bglane[data-curve="merge"]:not([data-dash]){stroke:var(--gk-merge);stroke-width:2}
 .bglane[data-dash]{stroke:var(--border-strong);stroke-width:1.5;stroke-dasharray:3 4}
 .bglane[data-lane="work"]{stroke:var(--text-muted);stroke-width:1.25}
 .bgdot{flex:none;display:block;width:20px;height:20px;overflow:visible}

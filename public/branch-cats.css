@@ -1,5 +1,5 @@
 /* Delta 2026-12-22 (T-0208 round 3): the category chips. Same size and states as the project tags (branch-tags.css);
-   the mark (.brkindmark) and the tints come from branch-dial.css. */
+   the mark (.brkindmark) and the colours (--bc-*) come from branch-dial.css. */
 .brcats{display:flex;flex-wrap:wrap;gap:var(--sp-1);min-width:0;padding:2px 0}
 .brcats button.brcat{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;height:28px;min-width:0;min-height:0;margin:0;padding:0 var(--sp-2);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font:400 var(--fs-row)/1 var(--font-sans);white-space:nowrap;cursor:pointer;transition:background var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease)}
 .brcats button.brcat:hover{border-color:var(--border-strong);background:linear-gradient(var(--hover-tint),var(--hover-tint)),var(--surface)}

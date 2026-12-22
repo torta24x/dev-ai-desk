@@ -1,5 +1,5 @@
 /* Delta 2026-12-22 (T-0208 round 2): the project tags on top of the Branches page. A line is 32 px: 28 px tags and a 4 px gap.
-   The colours of the squares (--bd-*) come from .branches in branch-dial.css. */
+   The colours of the squares (--bh0 to --bh7) come from .branches in branch-dial.css. */
 .brtags{display:flex;flex-wrap:wrap;gap:var(--sp-1);min-width:0;padding:2px 0}
 .brtag{position:relative;display:inline-flex;align-items:stretch;box-sizing:border-box;height:28px;max-width:100%;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);transition:background var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease)}
 .brtag:hover{border-color:var(--border-strong)}

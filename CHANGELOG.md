@@ -27,6 +27,11 @@
   colour by its place in `branches.repos`, and each branch a tint by the sort of work: feature, fix, ci, docs, design or other.
 - Completed branches (T-0208): each project has its last 10 merged branches, and the last 10 of each kind, with the merge date, deleted ones too.
 - Points of each branch on the dial (T-0208): `trail` in the answer of `GET /api/branches`, for git and for agent steps; one more GitHub call for each project every 2 minutes.
+- Where a branch is (T-0208): the dial has five rings, Build, PR, CI, Merged and Live. The line is solid to the place where the branch
+  is and dashed after it; only a merged branch reaches the rim with a check sign. A run of commits, an agent round, the CI runs are one
+  point each, with their list in the card. The wedge has the colour of the category. The page grid shows behind the dial.
+- Stages view (T-0208): a switch Dial | Stages. Stages has one row for each branch and nine columns, Local to main; a row opens
+  downward and lists the steps under each stage. The choice is kept in the browser.
 - Branch graph (T-0208): an open branch shows its life as a git graph: cut, commits, pulls, pushes, pull request, CI, merge and deploy.
 - Branches page without the internet (T-0208): the last good answers of GitHub, the remote and the dev server are kept for 24
   hours, also over a restart, so red and stuck branches stay marked. The page says from when they are.

@@ -1,0 +1,116 @@
+/* Delta 2026-12-22 (T-0208 round 9): the Stages view. The colours of the categories (--bc-*), what they fill and the line come from branch-dial.css,
+   those of the points from branch-graph.css. The page's grid shows behind it: only what stands over scrolled rows has a ground. */
+.bllanes{--part:100%;--name:clamp(320px,24cqw,460px);position:relative;flex:1 1 auto;min-width:0;min-height:0;height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;container-type:inline-size;font-size:var(--fs-sm);color:var(--text)}
+:root[data-theme="dark"] .bllanes{--part:65%} /* at night the fills of the dial are made for thin wedges; whole rows of them would drown the red of an alarm */
+.bltable{min-width:max-content;padding-bottom:var(--sp-6)}
+.blheads,.blrow,.blinner{display:grid;grid-template-columns:var(--name) repeat(9,minmax(120px,1fr))}
+.blheads,.blrow,.blmore,.blgroup{width:max(100cqw,calc(var(--name) + 1080px))}
+
+/* The heads stay in sight */
+.blheads{position:sticky;z-index:4;top:0;height:28px;align-items:center;border-bottom:1px solid var(--border);background:var(--g-pg);font-weight:600;color:var(--text)}
+.blcol{display:flex;align-items:center;justify-content:center;gap:var(--sp-1);white-space:nowrap}
+.blcorner{position:sticky;left:0;z-index:1;padding-left:28px;line-height:27px;background:var(--g-pg)}
+.blcount{font-weight:400;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.blgroup{height:28px;display:flex;align-items:center}
+.blgroup > div{position:sticky;left:0;display:flex;align-items:center;gap:6px;padding-left:var(--sp-2)}
+.blhue{width:10px;height:10px;border-radius:2px;background:var(--p)}
+
+/* A row: the name, then nine stages */
+.blrow{position:relative;min-height:44px;border-bottom:1px solid var(--border);cursor:pointer}
+.blrow:hover{background:var(--hover-tint)}
+.blrow[data-current]{box-shadow:inset 3px 0 0 var(--brand)}
+.blhead{position:sticky;z-index:2;left:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;padding:3px var(--sp-1) 3px var(--sp-1)}
+.bllanes[data-aside] .blhead{background:var(--g-pg);box-shadow:1px 0 0 var(--border)}
+.bllanes button.blname{grid-column:1;display:flex;align-items:flex-start;justify-content:flex-start;gap:6px;height:auto;min-height:18px;margin:0;padding:0;border:0;border-radius:var(--radius-sm);background:none;box-shadow:none;color:var(--text);font:500 var(--fs-row)/18px var(--font-sans);text-align:left;white-space:normal}
+.blname .brkindmark{flex:none;margin-top:3px}
+.blbranch{min-width:0;overflow-wrap:anywhere}
+.blchevron{flex:none;width:14px;height:14px;margin:2px -2px 0 0;fill:none;stroke:var(--text-muted);stroke-width:2;transition:transform var(--t-base) var(--ease)}
+.blrow[data-open] .blchevron{transform:rotate(90deg)}
+.blstate{grid-column:1;display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--sp-2);padding-left:34px;line-height:16px;font-size:var(--fs-xs);color:var(--text-muted)}
+.blat{color:var(--text);font-variant-numeric:tabular-nums}
+.blalarm{font-weight:600;color:var(--status-warn)}
+.blrow[data-alarm="bad"] .blalarm{color:var(--status-critical)}
+.blshots{display:inline-flex;color:var(--status-warn)}
+.blcam,.blicon{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.bllanes button.blopen{grid-column:2;grid-row:1/span 2;align-self:center;width:26px;height:26px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--text-muted);opacity:0}
+.blrow:hover .blopen,.blrow[data-open] .blopen,.blrow:focus-within .blopen{opacity:1}
+.bllanes button.blopen:hover{border-color:var(--border);background:var(--surface-2);color:var(--text)}
+.blicon{width:16px;height:16px}
+.bllanes button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+
+/* One stage. The colour of the category fills the row up to where the branch is, the line runs through the points */
+.blcell{--f:color-mix(in srgb,var(--fill) var(--part),transparent);--a:color-mix(in srgb,var(--trace) var(--part),transparent);position:relative;min-width:0;padding-top:26px;text-align:center;font-size:var(--fs-xs);line-height:15px;color:var(--text-muted)}
+.blrow{background-clip:padding-box}
+.blcell[data-out="done"]{background:var(--f)}
+.blcell[data-in="ahead"]{background:var(--a)}
+.blcell[data-in="done"][data-out="ahead"],.blcell[data-in="none"][data-out="ahead"]{background:linear-gradient(to right,var(--f) 50%,var(--a) 50%)}
+.blcell[data-in="done"][data-out="none"]{background:linear-gradient(to right,var(--f) 50%,transparent 50%)}
+.blrow[data-trunk] .blcell{background:none}
+.blcell::before,.blcell::after{content:"";position:absolute;top:14px;width:50%;border-top:2.5px solid var(--bc-line)}
+.blcell::before{left:0}
+.blcell::after{right:0}
+.blcell[data-in="none"]::before,.blcell[data-out="none"]::after{display:none}
+.blcell[data-in="ahead"]::before,.blcell[data-out="ahead"]::after{top:15px;border-top:1px dashed var(--border-strong);opacity:.75}
+.blcell > .bgdot,.blhere,.blhollow{position:absolute;z-index:1;left:50%;top:15px;transform:translate(-50%,-50%)}
+.blcell > .bgdot{width:17px;height:17px}
+.blcell .bghole,.bllist .bghole{fill:var(--g-pg)}
+.blhollow{box-sizing:border-box;width:7px;height:7px;border:1.25px solid var(--border-strong);border-radius:50%;background:var(--g-pg)}
+.blcell[data-state="skipped"] .blhollow{width:8px;height:8px;border-color:var(--bc-line)}
+.blcell[data-state="unread"] .blhollow{width:14px;height:14px;font:600 9px/11px var(--font-sans)}
+.blword{display:block;overflow:hidden;padding:0 var(--sp-1);text-overflow:ellipsis;white-space:nowrap}
+.blcell[data-state="done"] .blword{color:var(--text)}
+.blcell[data-tone="bad"] .blword{font-weight:600;color:var(--status-critical)}
+
+/* "You are here": the largest thing on the line */
+.blhere{--h:var(--text);box-sizing:border-box;width:24px;height:24px;border:2.5px solid var(--h);border-radius:50%;background:var(--g-pg);box-shadow:0 0 0 2px var(--g-pg)}
+.blhere[data-here="bad"]{--h:var(--status-critical)}
+.blhere[data-here="stuck"]{--h:var(--status-warn)}
+.blhere[data-here="run"]{--h:var(--brand)}
+.blhere[data-here="check"]{--h:var(--status-good);background:var(--h)}
+.blhere[data-here="closed"]{--h:var(--text-muted)}
+.blsign{display:block;width:100%;height:100%;fill:var(--h)}
+.blhere[data-here="check"] .blsign,.blhere[data-here="closed"] .blsign{fill:none;stroke:var(--g-pg);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.blhere[data-here="closed"] .blsign{stroke:var(--h)}
+.blhere[data-here="run"]::after{content:"";position:absolute;inset:-3px;border-radius:50%;background:var(--h);opacity:.3;animation:blbeat 2.6s ease-out infinite}
+@keyframes blbeat{from{transform:scale(.8);opacity:.4}70%,to{transform:scale(1.6);opacity:0}}
+.blcell:has(.blhere) .blword{padding-top:1px;font-weight:600;color:var(--text)}
+.blcell[data-tone="bad"]:has(.blhere) .blword{color:var(--status-critical)}
+.blrow[data-pale] .blcell > :not(.blword,.blsaid),.blrow[data-pale] .blcell::before,.blrow[data-pale] .blcell::after{opacity:.55}
+.bllanes .blrow[data-pale]{--part:45%}
+.blrow[data-pale] .blcell .blword,.blrow[data-pale] .blbranch{color:var(--text-muted)}
+.blsaid{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* The steps, under their stage */
+.blmore{display:grid;grid-template-rows:1fr;border-bottom:1px solid var(--border-strong)}
+.blmore[data-fresh]{animation:blunfold var(--t-slow) var(--ease)}
+@keyframes blunfold{from{grid-template-rows:0fr;opacity:0}to{grid-template-rows:1fr;opacity:1}}
+.blinner{min-height:0;overflow:clip;overflow-clip-margin:0;padding:var(--sp-1) 0 var(--sp-2)}
+.blfacts{position:sticky;z-index:2;left:0;padding:var(--sp-1) var(--sp-3) 0 38px;font-size:var(--fs-xs);line-height:16px;color:var(--text-muted)}
+.bllanes[data-aside] .blfacts{background:var(--g-pg);box-shadow:1px 0 0 var(--border)}
+.bltitle{color:var(--text);overflow-wrap:anywhere}
+.bllist{grid-row:1;align-self:start;min-width:0;padding:var(--sp-1) var(--sp-1) 0}
+.bllines{position:relative;margin:0;padding:0;list-style:none}
+.bllines[data-all]{max-height:400px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.bllines li,.bllines[data-all]{width:calc(var(--w,1) * (100% + 8px) - 8px)}
+.bllines li{position:relative;container-type:inline-size}
+.bllines[data-all] li{width:auto}
+.bllines li::before{content:"";position:absolute;left:11px;top:0;bottom:0;border-left:1.5px solid var(--border-strong)}
+.bllines li:first-child::before{top:11px}
+.bllines li:last-child::before{bottom:auto;height:11px}
+.bllines li:only-child::before{display:none}
+.bllist[data-at] li::before{border-left:2.5px solid var(--bc-line);margin-left:-.5px}
+.bllanes button.blstep{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:0 var(--sp-2);width:100%;flex-wrap:wrap;align-content:flex-start;height:22px;margin:0;overflow:hidden;padding:2px var(--sp-1) 2px 24px;border:0;border-radius:var(--radius-sm);background:none;box-shadow:none;color:var(--text);font:400 var(--fs-xs)/18px var(--font-sans);text-align:left}
+.bllanes button.blstep:hover{background:var(--hover-tint)}
+.bllanes button.blstep:focus-visible{outline-offset:-2px}
+.blstep .bgdot{position:absolute;left:4px;top:3.5px;width:15px;height:15px}
+.bltext{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-muted)}
+.blw{color:var(--text)}
+.bllines li[data-inner] .blstep{padding-left:38px}
+.bllines li[data-inner] .bgdot{left:18px}
+.bltime{flex:none;display:flex;gap:var(--sp-1);color:var(--text-muted);font-variant-numeric:tabular-nums}
+/* The text comes first: a time that has no room goes to the second line, which is not shown. The tooltip has both */
+@container (max-width:260px){.blday ~ .blclock{display:none}}
+.bllines[data-all]:not([data-wide]) .blstep{height:auto;line-height:16px}
+.bllines[data-all]:not([data-wide]) .bltext{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+.bllanes button.blrest{display:flex;height:22px;margin:0;padding:0 var(--sp-1) 0 24px;border:0;background:none;box-shadow:none;color:var(--brand);font-size:var(--fs-xs)}
+@media (prefers-reduced-motion:reduce){.blmore[data-fresh],.blhere[data-here="run"]::after{animation:none}.blchevron{transition:none}}

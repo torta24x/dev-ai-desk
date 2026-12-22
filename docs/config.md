@@ -206,6 +206,14 @@ The graph of one branch (`GET /api/branches/events?id=<row id>`) is read when th
 git, pushes and rebases from the reflogs of this machine, pull request and CI runs from GitHub. `whole` false = the list was cut
 or a source was not read. The time of a deploy is when the desk first saw the commit live.
 
+Where a branch is, on the dial and in the Stages view, comes from its nine stages by one set of rules (`public/branch-progress.js`):
+
+- Five milestones: Build (Local, Local CI), PR (Pushed, PR), CI (GitHub CI, Review), Merged (dev, or main in a project without dev), Live (Deployed).
+- A branch stands at the last milestone it reached without a gap. "CI 3/5" is the third of five. A stage the project does not have is not counted.
+- Only a merged branch is done. A branch that is live before its merge says "live, not merged" and keeps its place; Live shows a point on the dashed part.
+- A stage that could not be read counts as not reached and shows "?". A closed pull request ends the line there.
+- One point stands for a run of commits (with the pulls before them), for an agent round (until work follows a run, review or final step) and for all CI runs. At most 5 points of each kind stand in Build; the oldest fold into the first.
+
 The points on the dial (`trail` of a row) follow the same rules as the graph. They come from the commits, refs and reflog files the
 desk reads anyway, and one `gh run list` for each project every 2 minutes while the page is watched or the auto-move looks. That call
 gives the last 100 runs of the project, and the graph of one branch asks for the last 40 of that branch, so the graph can show older runs than

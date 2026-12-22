@@ -23,7 +23,7 @@ export function drawTags({ repos = [], total = 0, chosen = null, fav = [] }, opt
     const box = el('span', 'brtag'); if (on) box.dataset.on = '1';
     const pick = button('brtagpick', repo ? `t:${repo.name}` : 't'); pick.dataset.tag = repo ? repo.name : ''; pick.setAttribute('aria-pressed', String(on));
     pick.setAttribute('aria-label', `${repo?.name ?? 'All projects'}, ${count} ${count === 1 ? 'branch' : 'branches'}${place < 0 ? '' : `, favourite ${place + 1} of ${starred.length}`}`);
-    if (repo) { const hue = el('span', 'brtaghue'); hue.setAttribute('style', `--t:var(${tint(repo.hue, 'feature')})`); pick.append(hue); pick.title = repo.name; }
+    if (repo) { const hue = el('span', 'brtaghue'); hue.setAttribute('style', `--t:var(${tint(repo.hue)})`); pick.append(hue); pick.title = repo.name; }
     pick.append(el('span', 'brtagname', repo ? repo.name : 'All'), ' ', el('span', 'brtagcount', String(count)));
     pick.addEventListener('click', () => opts.onPick?.(repo ? repo.name : null));
     box.append(pick);

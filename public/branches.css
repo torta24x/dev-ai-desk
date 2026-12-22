@@ -6,7 +6,14 @@
 .brupdated[data-bad]{color:var(--status-critical);font-weight:600}
 .brbar button{font-size:var(--fs-xs)}
 .brbody{position:relative;flex:1 1 auto;min-height:0;display:flex;gap:var(--sp-3)}
-.brscroll{flex:1 1 auto;min-width:0;background:var(--surface);border:1px solid var(--border);border-bottom:0}
+.brscroll,.brrows{flex:1 1 auto;min-width:0;border:1px solid var(--border);border-bottom:0} /* the grid of the page shows behind both views */
+.brscroll[hidden],.brrows[hidden]{display:none}
+/* The dial carries the grid of the page itself, from its own corner: it moves and grows with the drawing, so the grid that the dial lays over
+   its wedges (40 px too) always falls on the same lines. 6400 = 160 x 40, enough at the smallest zoom. */
+.brscroll:has(> .brzbox){background:var(--g-pg)}
+.brscroll > .brzbox{overflow:visible}
+.brscroll > .brzbox::before{content:"";position:absolute;z-index:-1;inset:-6400px;pointer-events:none;background:linear-gradient(to right,var(--g-maj) var(--gl,1px),transparent var(--gl,1px)) 0 0/40px 40px,linear-gradient(to bottom,var(--g-maj) var(--gl,1px),transparent var(--gl,1px)) 0 0/40px 40px,var(--g-page)} /* --gl: a line stays one px on the screen when the picture is small */
+.brrows{min-height:0;display:flex}
 .brempty{margin:0;padding:var(--sp-6);color:var(--text-muted)}
 
 .brtrouble{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--status-warn)}
@@ -19,6 +26,12 @@
 .brtagrow button.brdone{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 var(--sp-2);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:var(--fs-row);font-weight:400;white-space:nowrap}
 .brtagrow button.brdone:hover{border-color:var(--border-strong)}
 .brtagrow button.brdone[aria-pressed="true"]{border-color:var(--brand);background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface);font-weight:600}
+.brviews{flex:none;align-self:flex-start;display:inline-flex;height:28px;margin-top:2px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);overflow:clip}
+.brviews button.brview{height:26px;min-width:0;min-height:0;margin:0;padding:0 var(--sp-3);border:0;border-radius:0;background:none;box-shadow:none;color:var(--text-muted);font:400 var(--fs-row)/1 var(--font-sans);cursor:pointer}
+.brviews button.brview + button.brview{border-left:1px solid var(--border)}
+.brviews button.brview:hover{background:var(--hover-tint)}
+.brviews button.brview[aria-checked="true"]{background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface);box-shadow:inset 0 -2px 0 var(--brand);color:var(--text);font-weight:600}
+.brviews button.brview:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
 .brpicks{display:flex;flex:none;gap:2px;margin-left:auto}
 .brtop .brpick{height:26px;border-color:transparent;background:transparent;font-size:var(--fs-sm);gap:var(--sp-1);padding:0 6px;font-weight:400;color:var(--text-muted)}
 .brtop .brpick[data-state="red"]{color:var(--status-critical);font-weight:600}
@@ -26,6 +39,7 @@
 .brtop .brpick[aria-pressed="true"]{background:var(--sel-tint);border-color:currentColor}
 
 .brtop .brpick[data-state="missing"]{color:var(--status-warn);font-weight:600}
+@media (max-width:1599px){.brlong{display:none}} /* the camera sign and the tooltip say it */
 
 /* Marks: colour and shape together */
 .brg{flex:none;display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--surface);forced-color-adjust:none}
@@ -40,9 +54,22 @@
 .brg[data-g="camera"]{width:14px;height:14px;background:none;color:var(--status-warn)}
 .brmerge,.brcamsign{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 
+/* Where a branch is: the marks of its line. here: the ring of the marker; ahead: a hollow point on the dashed part */
+.brg[data-g="dot"],.brg[data-g="here"]{width:14px;height:14px;border:2px solid var(--text);background:radial-gradient(circle,var(--text) 2.5px,transparent 3px)}
+.brg[data-g="ahead"],.brg[data-g="none"]{width:8px;height:8px;margin:1px;border:1.5px solid var(--text-muted);background:none}
+.brg[data-g="check"]{width:14px;height:14px;background:none;color:var(--status-good)}
+.brg[data-g="closed"]{width:14px;height:14px;background:none;color:var(--text-muted)}
+
 /* Hover card */
 .brcard{position:fixed;z-index:6;max-width:320px;padding:var(--sp-2) var(--sp-3);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--elev-2);font-size:var(--fs-xs);line-height:18px;color:var(--text-muted);pointer-events:none;overflow-wrap:anywhere}
 .brcardh{display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);color:var(--text)}
+.brcardi{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:0 6px;justify-items:start}
+.brcardi > .bgdot{width:14px;height:14px}
+.brcardi > .brg{justify-self:center}
+.brcardi[data-state="ahead"],.brcardi[data-state="skipped"]{opacity:.75}
+.brcardi[data-state="here"] .brcardt{color:var(--text);font-weight:600}
+.brcardt{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brcardw{font-variant-numeric:tabular-nums;white-space:nowrap}
 .brcards{color:var(--status-warn);font-weight:600}
 
 .brcardn{font-family:var(--font-mono);color:var(--text);overflow-wrap:anywhere}

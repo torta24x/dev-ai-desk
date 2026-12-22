@@ -3,6 +3,7 @@
 // graphRows says which lines there are, graphLayout where the points, lanes and curves stand (both pure), drawGraph puts them on the page.
 // The order is the one the desk gives (cut, then the first-parent line): times may go back and are never sorted. Text goes in with textContent.
 import { mergeStage } from './branch-dial.js';
+import { isBaseMerge } from './branch-progress.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 export const STEP = 22; export const LANES = 84; // px: one line, at least; the width of the lanes
@@ -45,15 +46,16 @@ const NAMED = new Set(['cut', 'pull', 'merge', 'pr', 'rebase']); // the lines wh
 const sec = (ms) => (time(ms) == null ? null : Math.floor(ms / 1000)); // the trail counts in seconds, all else in ms
 const ms = (s) => (time(s) == null ? null : s * 1000); const keyAt = (name, s) => `${name}:${s ?? 'none'}`;
 function eventRow(e) {
+  const inward = e.kind === 'merge' && e.lane === 'branch'; // another branch came in: a pull, not the merge of this one
   const ci = e.kind === 'ci'; const tone = ci ? toneOf(e.result ?? e.run?.result) : null; const many = e.kind === 'commit' && e.count > 1;
-  const word = many ? `${e.count} commits` : ci ? `CI ${e.result === 'queued' ? 'queued' : RESULT[tone]}` : e.kind === 'pr' && e.pr?.number ? `PR #${e.pr.number}` : own(WORD, e.kind) ?? String(e.kind);
+  const word = many ? `${e.count} commits` : ci ? `CI ${e.result === 'queued' ? 'queued' : RESULT[tone]}` : e.kind === 'pr' && e.pr?.number ? `PR #${e.pr.number}` : inward ? 'Merged in' : own(WORD, e.kind) ?? String(e.kind);
   const full = String((e.kind === 'commit' ? e.subject || e.note : e.note || e.pr?.title || e.subject) || ''); const run = e.run ? [e.run.name, Number.isFinite(e.run.ms) ? took(e.run.ms) : ''].filter(Boolean).join(', ') : '';
   const note = ci ? run || full : e.kind === 'push' && e.count > 0 ? [plural(e.count, 'commit'), full].filter(Boolean).join(', ') : many ? full.replace(/,? ?\d+ (older )?commits?( of [0-9a-f]{40})?/, '') : rest(e.kind, full, e.lane);
   // By its second, so the line of the trail and the line of the event are the same one.
-  return { key: keyAt(e.kind, sec(e.at)), kind: many ? 'group' : e.kind, tone, lane: e.kind === 'cut' || e.lane === 'base' ? 'base' : 'branch', at: time(e.at), word, note, full, off: tone === 'unread', how: e.how, events: [e], stages: [], ahead: false };
+  return { key: keyAt(e.kind, sec(e.at)), kind: many ? 'group' : inward ? 'pull' : e.kind, inward, tone, lane: e.kind === 'cut' || e.lane === 'base' ? 'base' : 'branch', at: time(e.at), word, note, full, off: tone === 'unread', how: e.how, events: [e], stages: [], ahead: false };
 }
 // The points of the dial as events: they stand until the desk has read the whole life. trail.git: [kind, at in seconds, x], oldest first.
-const fromTrail = (row) => (row.trail?.git ?? []).map(([k, at, x]) => ({ kind: k, ...(time(at) == null ? {} : { at: ms(at) }), lane: ['cut', 'merge', 'deploy', 'main'].includes(k) ? 'base' : 'branch', note: '', ...(k === 'ci' ? { result: x } : k === 'pr' && x ? { pr: { number: x } } : {}) }));
+const fromTrail = (row) => (row.trail?.git ?? []).map(([k, at, x], i) => ({ kind: k, ...(time(at) == null ? {} : { at: ms(at) }), lane: ['cut', 'deploy', 'main'].includes(k) || isBaseMerge(row, i) ? 'base' : 'branch', note: '', ...(k === 'ci' ? { result: x } : k === 'pr' && x ? { pr: { number: x } } : {}) }));
 const stepKey = ([id, at]) => keyAt(`step:${id || '?'}`, at);
 // s: [role, at in seconds, ms, state, model]
 function stepRow(s) {
@@ -126,8 +128,8 @@ export function graphLayout(rows, { step = STEP, extra = {} } = {}) {
   rows.forEach((r, i) => {
     const p = points[i]; const before = p.y - step;
     if (r.lane === 'branch') reach(p.y, r.ahead);
-    if (r.kind === 'pull' || (r.kind === 'rebase' && r.lane === 'branch')) bend('pull', BASE, before, BRANCH, p.y, false);
-    if (r.kind === 'merge' && r.lane === 'branch') bend('other', OUTER, before, BRANCH, p.y, false);
+    if ((r.kind === 'pull' && !r.inward) || (r.kind === 'rebase' && r.lane === 'branch')) bend('pull', BASE, before, BRANCH, p.y, false);
+    if (r.inward || (r.kind === 'merge' && r.lane === 'branch')) bend('other', OUTER, before, BRANCH, p.y, false);
     // A squash took the changes, not the line: no curve.
     if ((r.kind === 'merge' || (r.kind === 'next' && from != null)) && r.lane === 'base' && !goes) { goes = true; if (i && forked && r.how !== 'squash') { reach(before, r.ahead); bend('merge', BRANCH, before, BASE, p.y, r.ahead); } }
   });
