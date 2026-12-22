@@ -122,7 +122,7 @@ await step('03b header waiting: fresh Mac, other word', async () => {
 });
 await step('04 mac stale', async () => {
   const old = new Date(Date.now() - 10 * 60_000); utimesSync(MACFILE, old, old);
-  await page.waitForFunction(() => document.body.textContent.includes('Mac not reporting (last'), null, { timeout: 8000 });
+  await page.waitForFunction(() => document.body.textContent.includes('Mac offline, last seen'), null, { timeout: 8000 }); // Δ 2026-12-21 (T-0158): re-pinned by owner 12-21 "refresh rate should be 10s only when someone is watching the page" and "dev desk upgrade for mac , qserver status like htop , btop , pending"
   await shot(page, '04-system-mac-stale.png');
 });
 await step('05 flow chip medium', async () => {

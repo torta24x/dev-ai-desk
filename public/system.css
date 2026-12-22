@@ -25,7 +25,7 @@
 .syscoren{font-family:var(--sys-m);font-size:calc(10px + var(--fs-bump));color:var(--muted);text-align:right}
 .syscorev{font-family:var(--sys-m);font-size:calc(10px + var(--fs-bump));text-align:right;color:var(--ink)}
 .sysprochead{font-size:calc(12px + var(--fs-bump));font-weight:600;margin-bottom:4px}
-.sysprocwrap{overflow:auto;max-height:calc(22px * 26)}
+.sysprocwrap{overflow:auto}
 .sysprocs{border-collapse:collapse;width:100%;font-family:var(--sys-m);font-size:calc(12px + var(--fs-bump))}
 .sysprocs th,.sysprocs td{padding:0 8px;height:20px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 .sysprocs th{color:var(--muted);font-weight:500;position:sticky;top:0;background:var(--surface)}
@@ -40,3 +40,38 @@
 .systable th{color:var(--muted);font-weight:400} .syscmd{overflow-wrap:anywhere}
 .sysoff{color:var(--muted);font-size:calc(14px + var(--fs-bump));padding:8px 4px}
 .syserr{color:var(--sys-warn);font-size:calc(12px + var(--fs-bump));margin-top:8px}
+/* Delta 2026-12-21 (T-0158): owner 12-21 "qserver status like htop , btop , pending": the Machines tab. The page column
+   ends at the window bottom: strip 32 px, panes take the rest, the slot row is --sys-slot-h (declared once, here).
+   The process table wrap shrinks (flex), no fixed max-height. Icons are CSS masks; status is icon + label. */
+.sysmain{--sys-slot-h:240px;height:calc(100vh - var(--sys-top, 64px));display:flex;flex-direction:column;gap:12px;overflow-y:auto;overflow-x:hidden}
+.sysstrip{flex:none;height:32px;display:flex;align-items:center;gap:16px;font-size:calc(12px + var(--fs-bump));color:var(--muted);white-space:nowrap;overflow:hidden}
+.sysstrip .sysn{font-family:var(--sys-m);font-weight:600;color:var(--ink)}
+.syslink{color:var(--sys-brand);text-decoration:none} .syslink:hover{text-decoration:underline}
+.sysheld{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden}
+.systicket{font-family:var(--sys-m);font-size:calc(11px + var(--fs-bump));border:1px solid var(--line);border-radius:4px;padding:0 8px;height:22px;background:var(--surface);color:var(--ink);cursor:pointer}
+.syspaused{margin-left:auto;display:inline-flex;align-items:center;gap:4px;color:var(--sys-warn);font-weight:500}
+.sysmain .sysgrid{flex:1 1 auto;min-height:0;grid-auto-rows:minmax(0,1fr);align-items:stretch}
+.sysmain .sysm{min-height:0;overflow:hidden}
+.syshead{flex:none;height:28px}
+.sysico{display:inline-block;flex:none;width:14px;height:14px;background:currentColor;-webkit-mask:var(--sys-ico) center/contain no-repeat;mask:var(--sys-ico) center/contain no-repeat}
+.sysico-alert{--sys-ico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 21h20z'/%3E%3Cpath d='M12 10v5M12 18v.5'/%3E%3C/svg%3E")} .sysico-pause{--sys-ico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5v14M15 5v14'/%3E%3C/svg%3E")} .sysico-wait{--sys-ico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E")}
+.sysico-live{--sys-ico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l4 4 10-10'/%3E%3C/svg%3E")} .sysico-none{--sys-ico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12h8'/%3E%3C/svg%3E")}
+.syshead .sysico-live{color:var(--sys-good)} .syshead .sysico-wait{color:var(--sys-brand)} .syshead .sysico-alert{color:var(--sys-warn)} .syshead .sysico-none{color:var(--muted)}
+.systiles{flex:none}
+.sysload .sysof{margin-left:0}
+.sysover{display:inline-flex;align-items:center;gap:4px;font-size:calc(10px + var(--fs-bump));font-weight:600}
+.sysover.crit{color:var(--sys-crit)}
+.sysmain .syscores{flex:none;grid-template-columns:repeat(4,1fr)}
+.sysdisks{flex:none;display:grid;grid-template-columns:1fr 1fr auto;grid-auto-rows:16px;gap:4px 16px;max-height:36px;overflow:hidden}
+.sysdisk{display:grid;grid-template-columns:minmax(0,8ch) 1fr auto;align-items:center;gap:8px;min-width:0}
+.sysdiskm,.sysdiskv,.sysdiskmore{font-family:var(--sys-m);font-size:calc(10px + var(--fs-bump));color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sysdiskmore{grid-column:3;grid-row:1 / span 2;align-self:center}
+.syschips{flex:none;display:flex;flex-wrap:wrap;gap:8px;min-height:28px;align-items:center}
+.syschip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);cursor:pointer;font-size:calc(11px + var(--fs-bump))}
+.syschip .syschipn,.syschip .syschipc{font-family:var(--sys-m)} .syschip .syschipc{color:var(--muted)}
+.syschip[aria-pressed="true"]{border-color:var(--sys-brand);color:var(--sys-brand);font-weight:600}
+.syschip:focus-visible,.systicket:focus-visible{outline:2px solid var(--sys-brand)}
+.sysmain .sysprocbox{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.sysmain .sysprocwrap{flex:1 1 auto;min-height:calc(20px * 9)}
+.sysslots{flex:none;height:var(--sys-slot-h);display:grid;grid-template-columns:1fr 1fr;gap:16px;min-height:0}
+.sysslot{min-height:0;min-width:0;overflow:hidden}
