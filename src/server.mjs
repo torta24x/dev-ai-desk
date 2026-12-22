@@ -25,6 +25,8 @@ import { etagFor, unchanged, writeAnswer } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 import { INBOX_PATH, openInbox } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
 import { checkEmails } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
+import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-22 (T-0208): the Branches page API
+import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
@@ -50,6 +52,12 @@ Object.assign(ASSETS, { '/system.js': 'text/javascript', '/system.css': 'text/cs
 Object.assign(ASSETS, { '/sysusage.js': 'text/javascript', '/sysusage.css': 'text/css' }); // Δ 2026-12-21 (T-0158): Claude usage and top token panel (slice S3)
 Object.assign(ASSETS, { '/grid.css': 'text/css' }); // Δ 2026-12-16 (T-0140): the shared background grid
 Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript', '/panes.js': 'text/javascript', '/tables.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
+Object.assign(ASSETS, { '/branches.js': 'text/javascript', '/branches.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the Branches page files
+Object.assign(ASSETS, { '/branch-dial.js': 'text/javascript', '/branch-dial.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the Branches dial
+Object.assign(ASSETS, { '/branch-tags.js': 'text/javascript', '/branch-tags.css': 'text/css', '/branch-detail.js': 'text/javascript', '/branch-detail.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the project tags and the branch details
+Object.assign(ASSETS, { '/branch-zoom.js': 'text/javascript', '/branch-zoom.css': 'text/css', '/branch-cats.js': 'text/javascript', '/branch-cats.css': 'text/css' }); // Δ 2026-12-22 (T-0208): zoom and pan, and the category chips
+// Δ 2026-12-22 (T-0208): the Branches tab is opt in per board: only `"branches": { "enabled": true }` turns the reader on.
+export const branchesEnabled = (config) => config?.branches?.enabled === true;
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
 // Δ 2026-12-21 (T-0158 fix r1): the Claude usage switch, out of the run-as-main block so a test holds it. On only when
@@ -71,6 +79,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const ci = arguments[1]?.ci ?? null; // T-0112: openCi(...) or null (CI tab off); read here so the signature line stays as other branches edit it
   const inbox = arguments[1]?.inbox ?? null; // Δ 2026-12-19 (T-0143): openInbox(...) or null (door off); public listener only
   const claudeUsage = arguments[1]?.claudeUsage ?? null; // Δ 2026-12-21 (T-0158): createClaudeUsage(...) or null (usage route answers off)
+  const branches = arguments[1]?.branches ?? null; // Δ 2026-12-22 (T-0208): openBranches(...) or null (Branches tab off)
+  const branchShots = branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null; // Δ 2026-12-22 (T-0208)
   const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
   const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
@@ -102,6 +112,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     const etag = etagFor(res.req, status, body);
     if (etag && unchanged(res.req, etag)) { res.writeHead(304, { etag, 'cache-control': 'no-store', vary: 'accept-encoding' }); return res.end(); }
     return writeAnswer(res.req, res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(etag ? { etag } : {}) }, JSON.stringify(body));
+  };
+  // Δ 2026-12-22 (T-0208): a Branches answer is JSON, or image bytes that a browser may only show, never run or keep.
+  const writeBranches = (res, { status, body, image }) => {
+    if (!image) return send(res, status, body);
+    res.writeHead(status, { 'content-type': image.type, 'content-length': image.buf.length, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none'", 'content-disposition': 'inline', 'x-shot-at': new Date(image.at).toISOString(), 'x-shot-name': image.name, 'x-shot-total': String(image.total) });
+    return res.end(image.buf);
   };
   // Δ 2026-12-13 (T-0128): one console line per refusal reason per minute, as a code only.
   const said = new Map();
@@ -193,7 +210,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const live = flow ? flowRoute(withTickets(flow), '/api/flow', new URLSearchParams()).summary.active : summary.agentsRunning;
         // Δ 2026-12-21 (T-0193): the email map is personal data and no page reads it: a copy without it goes out
         // (store.config itself keeps it for the next sign-in).
-        const { emails: _emails, ...shownConfig } = store.config;
+        // Δ 2026-12-22 (T-0208): the branches block names private projects and folders; no page reads it from here either.
+        const { emails: _emails, branches: _branches, ...shownConfig } = store.config;
         return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, agentsRunning: live }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) } });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
@@ -203,6 +221,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));
       if (path === '/api/system' || path === '/api/system/usage') return send(res, 200, await systemRoute({ method: req.method, path, query: url.searchParams, system, claudeUsage })); // Δ 2026-12-13 (T-0122); Δ 2026-12-21 (T-0158): watch, peek, usage
+      if (BRANCH_PATHS.has(path)) return writeBranches(res, await branchesRoute({ method: req.method, path, query: url.searchParams, branches, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false, shots: branchShots })); // Δ 2026-12-22 (T-0208)
       // Δ 2026-12-10 (T-0117): Trial usage, read-only counts from the ERP dev database, cached; Refresh reads it now.
       if (path === '/api/usage' && req.method === 'GET') return send(res, 200, usage ? usage.view() : { off: true, orgs: [] });
       if (path === '/api/usage/refresh' && req.method === 'POST') return send(res, 200, usage ? await usage.refresh() : { off: true, orgs: [] });
@@ -298,6 +317,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-21 (T-0158): owner "disaply current accpunt usage (claude)and details what has consume max token": opt in by
   // config.system.claudeUsage true; the module loads only then. Label = system.name, else the word Desk (never a host name).
   const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
+  // Δ 2026-12-22 (T-0208): one Branches reader for both listeners, so one cache; its module loads only when the tab is on.
+  const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.list() }) : null;
   // Δ 2026-12-13 (T-0128): prompts from the page and the Access gate, both configured with defaults from the example file.
   const fullConfig = { ...config, prompt: { ...(example.prompt ?? {}), ...(config.prompt ?? {}) }, access: config.access ?? { enabled: false } };
   const access = fullConfig.access.enabled ? openAccess({ ...fullConfig.access, fetchJson: httpsJson }) : null; // bad config throws: never silently open
@@ -309,8 +330,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { inbox, accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts })
+    createDeskServer(store, { inbox, accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

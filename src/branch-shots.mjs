@@ -1,0 +1,136 @@
+// Delta 2026-12-22 (T-0208): the saved screenshots of a branch's worktree, newest first, for the Branches page. One list
+// gives both the count of a branch and the picture the page asks for.
+// The folder comes from the reader (git worktree list of a configured project), never from a request. A file is served
+// only when it sits, link free, inside that worktree, the worktree sits inside an allowed root, and its first bytes
+// say it is a PNG of a whole page. Files are only ever opened for reading.
+import { constants } from 'node:fs';
+import { lstat, open, opendir, realpath } from 'node:fs/promises';
+import { join, isAbsolute, basename } from 'node:path';
+import { inside } from './ci-files.mjs';
+
+const DEFAULT_DIRS = ['.playwright-mcp', '.cache'], DEFAULT_MAX = 4 * 1024 * 1024, CEILING = 16 * 1024 * 1024;
+const MIN_BYTES = 20 * 1024; // under it: a crop of one control
+const MAX_DEPTH = 3, MAX_ENTRIES = 3000, MAX_TRIES = 400, MAX_LIST = 20, PICK_MS = 60000, MAX_KEPT = 1000;
+const HEAD_BYTES = 24; // the signature, the width and the height
+const MIN_WIDTH = 1920, MIN_HEIGHT = 500; // the size the desk is designed at; a lower one is a strip of a page
+const SKIP_DIRS = new Set(['node_modules', '.git', 'test-results']);
+// Shots of a failure or of a planted fault are not "what this branch looks like".
+const NOT_A_RESULT = /(mutant|base-red|(^|[-_.])red([-_.]|$)|fail|error|diff|actual|expected|retry|trace)/i;
+const HASH_NAME = /^[0-9a-f]{40}\.\w+$/i; // a part of a test report, not a named screenshot
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const realOrNull = (p) => realpath(p).catch(() => null);
+
+// A folder to search, named from the worktree: relative, no "..", no empty part, never a skipped folder.
+const goodDir = (d) => typeof d === 'string' && !isAbsolute(d) && d.split('/').every((p) => p && p !== '.' && p !== '..' && !SKIP_DIRS.has(p));
+
+// The `branches.shots` block with its defaults. A bad root or folder is dropped with one console line.
+export function shotSettings(raw, { home, warn = console.warn } = {}) {
+  const keep = (list, ok, what) => (Array.isArray(list) ? list : []).filter((v) => { if (ok(v)) return true; warn(`branches.shots.${what}: one entry refused`); return false; });
+  const full = (r) => (typeof r === 'string' && r.startsWith('~/') && home ? join(home, r.slice(2)) : r);
+  const max = Number(raw?.maxBytes);
+  return {
+    roots: keep(raw?.roots, (r) => typeof full(r) === 'string' && isAbsolute(full(r)) && full(r) !== '/', 'roots').map(full),
+    dirs: raw?.dirs === undefined ? [...DEFAULT_DIRS] : keep(raw.dirs, goodDir, 'dirs'),
+    maxBytes: max > 0 ? Math.min(max, CEILING) : DEFAULT_MAX,
+  };
+}
+
+// The first bytes alone decide: a PNG by its content, wide enough and not a strip.
+const pageShot = (b) => b.length >= HEAD_BYTES && b.subarray(0, 8).equals(PNG) && b.toString('latin1', 12, 16) === 'IHDR' && b.readUInt32BE(16) >= MIN_WIDTH && b.readUInt32BE(20) >= MIN_HEIGHT;
+
+// Opens one file found by the walk. `file` must be its own real path (no link on the way), and the opened file must be
+// the one the walk saw (`seen`, its lstat): a swap in between is refused. The first bytes are judged before the rest is
+// read, and the rest is read only for `whole`. True or the bytes; null = refused.
+async function readShot(file, seen, maxBytes, whole) {
+  let fh = null;
+  try {
+    fh = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const st = await fh.stat();
+    if (!st.isFile() || st.nlink !== 1 || st.size < HEAD_BYTES || st.size > maxBytes || st.size !== seen.size) return null;
+    if (st.dev !== seen.dev || st.ino !== seen.ino || st.ctimeMs !== seen.ctimeMs || (await realpath(file)) !== file) return null;
+    const head = Buffer.alloc(HEAD_BYTES);
+    if (!(await fill(fh, head)) || !pageShot(head)) return null;
+    if (!whole) return true;
+    const buf = Buffer.alloc(st.size);
+    return (await fill(fh, buf)) && buf.subarray(0, HEAD_BYTES).equals(head) ? buf : null;
+  } catch { return null; } finally { await fh?.close().catch(() => {}); }
+}
+// Fills buf from the start of the file; false when the file is shorter.
+async function fill(fh, buf) {
+  for (let n = 0; n < buf.length;) { const { bytesRead } = await fh.read(buf, n, buf.length - n, n); if (!bytesRead) return false; n += bytesRead; }
+  return true;
+}
+const safeName = (file) => (/^[\w.-]{1,80}$/.test(basename(file)) ? basename(file) : 'screenshot');
+
+// Image files under the searched folders, newest first. Links are never followed; the walk is bounded.
+async function candidates(tree, dirs, sinceMs, maxBytes) {
+  const found = [], queue = []; let left = MAX_ENTRIES;
+  for (const d of dirs.filter(goodDir)) { const path = join(tree, d); if (await realOrNull(path) === path) queue.push({ path, depth: 0 }); }
+  for (let q = queue.shift(); q && left > 0; q = queue.shift()) {
+    let dir = null;
+    try {
+      dir = await opendir(q.path);
+      for (let e = await dir.read(); e && left > 0; e = await dir.read()) {
+        left -= 1;
+        if (NOT_A_RESULT.test(e.name) || HASH_NAME.test(e.name)) continue;
+        const path = join(q.path, e.name);
+        if (e.isDirectory()) { if (q.depth < MAX_DEPTH && !SKIP_DIRS.has(e.name)) queue.push({ path, depth: q.depth + 1 }); continue; }
+        if (!e.isFile() || !/\.png$/i.test(e.name)) continue;
+        const st = await lstat(path).catch(() => null);
+        if (st?.isFile() && st.size >= MIN_BYTES && st.size <= maxBytes && st.mtimeMs >= sinceMs) found.push({ path, st });
+      }
+    } catch { /* a folder that went away */ } finally { await dir?.close().catch(() => {}); }
+  }
+  return { found: found.sort((a, b) => b.st.mtimeMs - a.st.mtimeMs), cut: left <= 0 };
+}
+
+// The screenshots of a worktree, newest first, one per file name, at most MAX_LIST: { tree, files: [{ path, st }], cut }.
+// cut = a limit ended the search, so there may be more. null = this folder may not be read.
+async function listShots({ dir, roots = [], dirs = DEFAULT_DIRS, since = null, maxBytes = DEFAULT_MAX }) {
+  if (typeof dir !== 'string' || !isAbsolute(dir)) return null;
+  const tree = await realOrNull(dir);
+  if (!tree || !(await insideOne(tree, roots))) return null;
+  const { found, cut } = await candidates(tree, dirs, Number.isFinite(since) ? since : 0, maxBytes), files = [], names = new Set();
+  for (const c of found.slice(0, MAX_TRIES)) {
+    if (names.has(basename(c.path)) || !(await readShot(c.path, c.st, maxBytes, false))) continue;
+    names.add(basename(c.path)); files.push(c);
+    if (files.length === MAX_LIST) break;
+  }
+  return { tree, files, cut: cut || found.length > MAX_TRIES };
+}
+
+// One search at a time in this process, for counts and pictures alike: a burst of asks waits in line, off the event loop.
+let line = Promise.resolve();
+const inLine = (fn) => { const mine = line.then(fn); line = mine.catch(() => {}); return mine; };
+
+// { have, cut } for a branch, or null = this folder may not be read.
+export const countShots = (ask) => inLine(async () => { const got = await listShots(ask); return got && { have: got.files.length, cut: got.cut }; });
+
+// The n-th screenshot of a worktree: { buf, type, at, name, total }, or null. `cache` (a Map) and `key` keep the list for a
+// minute, also an empty one, so a second ask does no walk. The checks on the root and on the file run on every ask.
+export const pickShot = (ask) => inLine(() => pick(ask));
+
+async function pick({ cache = null, key = null, n = 0, now = Date.now, ...ask } = {}) {
+  const { dir, roots = [], since = null, maxBytes = DEFAULT_MAX } = ask;
+  const read = async (got) => {
+    const f = got.files[n], buf = f && await readShot(f.path, f.st, maxBytes, true);
+    return buf ? { buf, type: 'image/png', at: f.st.mtimeMs, name: safeName(f.path), total: got.files.length } : null;
+  };
+  const kept = cache?.get(key);
+  if (kept && kept.since === since && now() - kept.picked < PICK_MS) {
+    const tree = typeof dir === 'string' && isAbsolute(dir) ? await realOrNull(dir) : null;
+    if (tree === kept.tree && (await insideOne(tree, roots))) {
+      const shot = await read(kept);
+      if (shot || !kept.files[n]) return shot;
+    }
+  }
+  const got = await listShots(ask);
+  if (!got) return null;
+  if (cache) { cache.delete(key); if (cache.size >= MAX_KEPT) cache.delete(cache.keys().next().value); cache.set(key, { ...got, since, picked: now() }); }
+  return read(got);
+}
+async function insideOne(tree, roots) {
+  for (const r of roots) if (typeof r === 'string' && isAbsolute(r) && inside(tree, await realOrNull(r))) return true;
+  return false;
+}

@@ -118,6 +118,102 @@ reads it from there (30 when the file is empty or not a number) and sends its nu
 | usageUrl | string | none | Address the account usage is read from. Only https on host api.anthropic.com; any other = no call, "not readable". | "https://api.anthropic.com/api/oauth/usage" |
 | relayMeterFile | string or null | null | File with the 7-day Mac share lines; null = no Mac share line. | "data/relay-meter.jsonl" |
 
+## branches
+
+The Branches tab (off by default). Keys sit under `branches` in config.json.
+The desk only reads: no fetch, no checkout, no write to a project. It reads nothing while no one watches the page.
+A leading ~ in a folder expands to the home folder.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| enabled | boolean | false | Turns on the tab, its routes and the reader. | true |
+| ownersOnly | boolean | true | On the public address: true = people who are not owners see only projects with `private` false and no screenshots; false = every signed-in person sees all projects and screenshots. Sign-in is needed in both cases. Only the value false turns it off. | true |
+| refreshMs | integer | 60000 | Least time between two reads. Minimum 30000. | 60000 |
+| stuckMs | integer | 7200000 | A branch that waits longer than this at one stage is stuck. | 7200000 |
+| windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. | 7 |
+| mergedHours | number | 24 | Merged branches stay in the list for this many hours. | 24 |
+| gh | string | "gh" | GitHub command: a name on PATH or a full path. | "gh" |
+| replayHome | string | ~/.cache/ag-ci-replay | Folder with the green/ and tried/ replay stamps (Local CI column). | "/path/to/ci-replay" |
+| preflightDir | string or null | null | Folder with local proof results, one file per commit (Local CI column); null = not read. | "/path/to/preflight" |
+| shots.roots | string[] | [] | Folders whose worktrees may show a screenshot; [] = screenshots off. | ["/path/to/worktrees"] |
+| shots.dirs | string[] | [".playwright-mcp", ".cache"] | Folders searched inside a worktree. Relative, no "..", never test-results. | [".playwright-mcp"] |
+| shots.maxBytes | integer | 4194304 | Largest screenshot served. Never over 16777216. | 4194304 |
+| repos | object[] | [] | The projects; keys below. The page shows the most active first. The place in this list sets the project's colour (8 colours, then again from the first), so add a new project at the end. | see below |
+
+`preflightDir` holds files named `<sha8>-stages.log`; sha8 is the first 8 characters of a commit of the branch. Only
+lines `A<n> start HH:MM:SS` and `A<n> rc=<number> HH:MM:SS` count, and at most 64 KB of a file is read. An rc other than 0
+is a failed proof. It is read only for a project with `proof` true. When a replay stamp and a proof file exist for the
+same commit, the newer file decides.
+
+The dial tints a branch by the sort of work. The desk looks for a whole word in the ticket's category, then in the branch
+name without its date, then in the ticket's name. The first text with a hit decides; in one text the order is as below.
+
+| Kind | Words |
+|---|---|
+| fix | bug, bugs, fix, fixes, hotfix, hotfixes, bugfix, bugfixes, defect, defects, regression; errors, only in the branch name |
+| ci | ci, test, tests, testing, flaky, flake, flakes, shard, shards, gate, gates, preflight, e2e, retro, hooks |
+| docs | docs, documentation, prune, lean, cleanup, chore; note, only in the branch name |
+| design | design, ui, screens, look, icons, theme |
+
+With no hit, dev and main and branches that start with `live/` or `integ/` are other. A branch with a ticket, or one that
+starts with `feature/`, `feat/` or `work/`, is a feature. All else is other.
+
+Keys of one project in `repos`:
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| name | string | required | Project name on the page; letters, digits, dot, dash, underscore, space (1-40). | "alpha" |
+| dir | string | required | Checkout folder. | "/path/to/alpha" |
+| remote | string or null | null | Git remote name; null = no Pushed stage. | "origin" |
+| github | string or null | null | owner/name on GitHub; null = no PR, GitHub CI and Review stages. | "someone/alpha" |
+| dev | string or null | null | Local ref of the integration branch. | "origin/dev" |
+| main | string or null | null | Local ref of the release branch. | "origin/main" |
+| ci | string[] | [] | Workflow names that count for GitHub CI. Other checks are ignored. | ["test"] |
+| proof | boolean | false | Reads replayHome and preflightDir for this project (Local CI stage). | true |
+| deploy | object | {"kind": "none"} | Where the deployed commit is read; see the kinds below. | {"kind": "head", "dir": "/path/to/live", "from": "main"} |
+| concludeAt | "dev" or "main" | dev when set, else main | The branch a row must reach to be merged. | "dev" |
+| private | boolean | true | false = people who are not owners also see this project on the public address. No effect when ownersOnly is false. | false |
+
+Kinds of `deploy`. `from` is the branch that is deployed, "dev" or "main".
+
+| Kind | Keys | The deployed commit is |
+|---|---|---|
+| none | - | not known; the project has no Deployed stage |
+| head | dir, from | the commit checked out in the folder dir |
+| log | dir, pattern, from | in the newest file of dir: the first line that matches pattern, group 1 |
+| ssh | host, path, everyMs, from, fallback | the text of one file on another machine, exactly 40 hex characters |
+
+The ssh kind runs one command, `ssh <host> cat <path>`, with no password prompt and a 20 second limit. It needs a key
+that already works for that host. host is an ssh alias or host name (letters, digits, dot, dash, underscore; it starts
+with a letter or digit). path is absolute, with no "..". Any other value is refused at start. everyMs is the least time
+between two asks (default 300000, minimum 60000), and only while the page is watched. When the ask fails, the last good
+value stays with its time, else `fallback` (a log or head block) is read. Example:
+
+```json
+"deploy": { "kind": "ssh", "host": "dev-server", "path": "/srv/app/deployed-commit", "everyMs": 300000, "from": "dev",
+  "fallback": { "kind": "log", "dir": "/path/to/logs", "pattern": "^serving: ([0-9a-f]{40})$" } }
+```
+
+Screenshots: the page sends only a row id and a number (0 = the newest, up to 19). A screenshot is a PNG at least 1920
+pixels wide and 500 high, between 20 KB and `shots.maxBytes`, saved in `shots.dirs` of the branch's worktree since the
+branch began. The start is the first line of the branch's reflog or its first own commit, the earlier one. A file name
+counts once. The desk refuses links, other files, and worktrees outside `shots.roots`, for every viewer. Names with
+words such as mutant, red, fail, error, diff or trace do not count.
+
+A branch of the kind feature, fix or design needs screenshots: one for each ticket on it that is itself a feature, a fix
+or design work, at least 1 and at most 20. Tickets come from the branch name, from the `branch` field of a ticket, and from numbers
+such as T-0101 in the subjects of the branch's own commits. A merge commit's subject does not count. Merged branches,
+branches with no commits, dev and main need none.
+
+| State | When |
+|---|---|
+| ok | it has as many as it needs |
+| missing | it has fewer |
+| none_needed | it needs none |
+| unknown | no worktree on this machine, a worktree outside `shots.roots`, screenshots off, not counted yet, or a folder too large to search |
+
+The desk counts while the page is watched and keeps a count for 5 minutes.
+
 ## paths
 
 | Key | Type | Default | What it does | Example |

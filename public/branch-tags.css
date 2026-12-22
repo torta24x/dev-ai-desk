@@ -1,0 +1,25 @@
+/* Delta 2026-12-22 (T-0208 round 2): the project tags on top of the Branches page. A line is 32 px: 28 px tags and a 4 px gap.
+   The colours of the squares (--bd-*) come from .branches in branch-dial.css. */
+.brtags{display:flex;flex-wrap:wrap;gap:var(--sp-1);min-width:0;padding:2px 0}
+.brtag{position:relative;display:inline-flex;align-items:stretch;box-sizing:border-box;height:28px;max-width:100%;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);transition:background var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease)}
+.brtag:hover{border-color:var(--border-strong)}
+.brtag[data-on]{border-color:var(--brand);background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface)}
+.brtag[draggable]{cursor:grab}
+.brtags button{box-sizing:border-box;height:auto;min-width:0;min-height:0;margin:0;border:0;border-radius:calc(var(--radius) - 1px);background:transparent;color:var(--text);font:400 var(--fs-row)/1 var(--font-sans);cursor:inherit}
+.brtags button:hover{background:var(--hover-tint)}
+.brtags button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.brtag:not([draggable]) button,.brtagstar{cursor:pointer}
+.brtags .brtagpick{display:inline-flex;align-items:center;gap:6px;padding:0 var(--sp-2);white-space:nowrap}
+.brtags .brtag:has(.brtagstar) .brtagpick{padding-right:6px}
+.brtaghue{flex:none;width:10px;height:10px;border-radius:2px;background:var(--t)}
+.brtagname{overflow:hidden;max-width:24ch;line-height:1.4;text-overflow:ellipsis;unicode-bidi:isolate}
+.brtag[data-on] .brtagname{font-weight:600}
+.brtagcount{color:var(--text-muted);font-variant-numeric:tabular-nums}
+.brtags .brtagstar{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;padding:0;color:var(--text-muted)}
+.brtagstar svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round}
+.brtags .brtagstar[aria-pressed="true"]{color:var(--status-warn)}
+.brtagstar[aria-pressed="true"] svg{fill:currentColor}
+/* Where a dragged tag will land */
+.brtag[data-drop]::before{content:"";position:absolute;inset-block:-1px;width:2px;border-radius:1px;background:var(--brand)}
+.brtag[data-drop="before"]::before{left:-4px}
+.brtag[data-drop="after"]::before{right:-4px}

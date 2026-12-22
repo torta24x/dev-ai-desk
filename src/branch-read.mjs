@@ -1,0 +1,206 @@
+// Delta 2026-12-22 (T-0208): every read of the Branches page: git, gh, ssh and small files. Read only: no fetch, no
+// checkout, no write. Every child process goes through one run(file, args, { cwd, timeoutMs, env, maxBytes }) without a
+// shell; text that git or GitHub gave is only parsed, never put in an argument, except a full 40 hex sha.
+import { execFile as nodeExecFile } from 'node:child_process';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { isAbsolute, join, resolve as fromDir } from 'node:path';
+import { subjectKeys } from './branch-stages.mjs';
+import { memo, readRange, readSmall } from './ci-files.mjs';
+
+export const SHA = /^[0-9a-f]{40}$/;
+const SEC = 1000, MAX_LINE = 20000, PROOF_BYTES = 64 * 1024, LOG_BYTES = 4 * 1024 * 1024, RUNNING_MS = 3 * 3600_000;
+export const RATE_FLOOR = 200;
+
+const no = (why, extra = {}) => Object.assign(new Error(why), { why, ...extra });
+// The one word a failed read shows; the raw error text stays out of the page.
+export function whyOf(e, tool = 'git') {
+  if (e?.why) return e.why;
+  if (e?.code === 'ENOENT') return `no ${tool}`;
+  if (e?.killed || e?.code === 'ETIMEDOUT' || e?.signal === 'SIGKILL') return 'timeout';
+  return 'failed';
+}
+
+// Nothing else of the desk's own environment reaches a child. BatchMode: an ssh prompt would wait on the terminal.
+export const childEnv = (env = process.env, home = env.HOME) => ({
+  PATH: env.PATH ?? '', HOME: home ?? '', LANG: 'C', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0',
+  GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=10', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1',
+});
+
+export function makeRun({ execFile = nodeExecFile } = {}) {
+  return (file, args, { cwd, timeoutMs = 15 * SEC, env = childEnv(), maxBytes = 32 * 1024 * 1024 } = {}) => new Promise((resolve, reject) => {
+    const child = execFile(file, args, { cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: maxBytes, windowsHide: true, shell: false, encoding: 'utf8' },
+      (error, stdout, stderr) => (error ? reject(Object.assign(error, { stderr: String(stderr ?? '') })) : resolve(stdout)));
+    child?.stdin?.on?.('error', () => {}); child?.stdin?.end?.();
+  });
+}
+const text = (out) => (typeof out === 'string' ? out : String(out?.stdout ?? out ?? ''));
+const lines = (out) => text(out).split('\n').filter(Boolean);
+// at = { run, dir, env }: where a git command runs.
+const git = (at, args, s = 15) => at.run('git', args, { cwd: at.dir, env: at.env, timeoutMs: s * SEC });
+const needSha = (sha) => { if (!SHA.test(sha ?? '')) throw no('bad answer'); return sha; };
+
+const REF_FORMAT = '%(refname)%00%(objectname)%00%(committerdate:unix)%00%(authorname)%00%(contents:subject)%00%(worktreepath)';
+export function parseRefs(out) {
+  const refs = new Map();
+  for (const line of lines(out)) {
+    const [ref, sha, unix, by, subject, worktree] = line.split('\0');
+    if (SHA.test(sha ?? '')) refs.set(ref, { ref, sha, at: Number(unix) * 1000 || null, by: by ?? '', subject: subject ?? '', worktree: worktree || null });
+  }
+  return refs;
+}
+const refPlaces = (remote) => ['refs/heads', ...(remote ? [`refs/remotes/${remote}`] : [])];
+export async function gitRefs(at, { remote }) {
+  const raw = text(await git(at, ['for-each-ref', `--format=${REF_FORMAT}`, ...refPlaces(remote)]));
+  return { raw, refs: parseRefs(raw) };
+}
+// Full ref names whose tip is in `ref` (a configured ref, or a full sha).
+export async function gitMerged(at, { ref, remote }) {
+  return new Set(lines(await git(at, ['for-each-ref', '--merged', ref, '--format=%(refname)', ...refPlaces(remote)])));
+}
+export async function gitFirstParent(at, { sha }) {
+  return new Set(lines(await git(at, ['rev-list', '--first-parent', '-n', String(MAX_LINE), needSha(sha)])));
+}
+export function parseOwn(out) {
+  const own = new Map();
+  for (const line of lines(out)) {
+    const [ids, subject] = line.split('\0'), parts = ids.trim().split(' '), at = Number(parts.pop()) * 1000, sha = parts.shift();
+    if (SHA.test(sha ?? '')) own.set(sha, { parents: parts, at, named: parts.length > 1 ? [] : subjectKeys(subject) }); // a merge names the work of others
+  }
+  return own;
+}
+// Every commit of any branch that the base does not have, in one call however many branches there are.
+export async function gitOwn(at, { base, remote }) {
+  return parseOwn(await git(at, ['log', '--format=%H %P %ct%x00%s', '--branches', ...(remote ? [`--remotes=${remote}`] : []), '--not', needSha(base)], 20));
+}
+// The git folder all worktrees of a project share, from its files; null when it is not there.
+export function commonDir(dir) {
+  const own = join(dir, '.git');
+  try {
+    if (lstatSync(own).isDirectory()) return own;
+    const git = fromDir(dir, /^gitdir: (.+)$/m.exec(readSmall(own, 4096).toString('utf8'))[1]);
+    return fromDir(git, readSmall(join(git, 'commondir'), 4096).toString('utf8').trim());
+  } catch { return null; }
+}
+// When a branch was made here: the first line of its reflog. The first commit may come much later, and a rebase makes
+// every commit new. null = no reflog.
+export function branchBegan(common, branch) {
+  try { return common ? Number(/> (\d+) [+-]\d{4}(?:\t|\n|$)/.exec(readRange(join(common, 'logs/refs/heads', branch), 0, 1024).toString('utf8').split('\n')[0])[1]) * 1000 : null; } catch { return null; }
+}
+export function parseWorktrees(out) {
+  const by = new Map(); let path = null;
+  for (const line of lines(out)) {
+    if (line.startsWith('worktree ')) path = line.slice(9);
+    else if (line.startsWith('branch ') && path) by.set(line.slice(7), path);
+  }
+  return by;
+}
+export const gitWorktrees = async (at) => parseWorktrees(await git(at, ['worktree', 'list', '--porcelain']));
+export const gitHeadOf = async (at) => needSha(text(await git(at, ['rev-parse', 'HEAD'], 10)).trim());
+export function parseHeads(out) {
+  const heads = new Map();
+  for (const line of lines(out)) { const m = /^([0-9a-f]{40})\trefs\/heads\/(.+)$/.exec(line); if (m) heads.set(m[2], m[1]); }
+  return heads;
+}
+export const lsRemote = async (at, { remote }) => parseHeads(await git(at, ['ls-remote', '--heads', remote], 25));
+
+const PR_QUERY = `query($owner:String!,$name:String!){rateLimit{cost remaining resetAt} repository(owner:$owner,name:$name){
+open:pullRequests(states:OPEN,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number,title,url isDraft createdAt updatedAt headRefName headRefOid baseRefName reviewDecision isCrossRepository
+commits(last:1){nodes{commit{oid checkSuites(first:30){totalCount nodes{status conclusion createdAt updatedAt workflowRun{url runNumber workflow{name}}}}}}}}}
+done:pullRequests(states:[MERGED,CLOSED],first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number,title,url state createdAt closedAt mergedAt headRefName headRefOid baseRefName isCrossRepository mergeCommit{oid}}}}}`;
+const time = (v) => { const n = Date.parse(v ?? ''); return Number.isFinite(n) ? n : null; };
+export function parsePrs(out) {
+  let data; try { data = JSON.parse(text(out)).data; } catch { throw no('bad answer'); }
+  const open = data?.repository?.open?.nodes, done = data?.repository?.done?.nodes;
+  if (!Array.isArray(open) || !Array.isArray(done)) throw no('bad answer');
+  const same = (p) => ({ number: p.number, title: p.title ?? '', url: p.url, branch: p.headRefName, head: p.headRefOid, base: p.baseRefName, createdAt: time(p.createdAt) });
+  const keep = (p) => p && !p.isCrossRepository && Number.isInteger(p.number) && SHA.test(p.headRefOid ?? '');
+  return {
+    limit: { remaining: Number(data.rateLimit?.remaining ?? Infinity), resetAt: time(data.rateLimit?.resetAt), cost: data.rateLimit?.cost ?? null },
+    over: (data.repository.open.totalCount ?? open.length) > open.length,
+    open: open.filter(keep).map((p) => {
+      const c = p.commits?.nodes?.[0]?.commit, suites = c?.oid === p.headRefOid ? c.checkSuites : null;
+      return { ...same(p), state: 'open', draft: Boolean(p.isDraft), updatedAt: time(p.updatedAt), review: p.reviewDecision ?? null, suites: suites?.nodes ?? [], suiteTotal: suites?.totalCount ?? 0 };
+    }),
+    done: done.filter(keep).map((p) => ({ ...same(p), state: p.state === 'MERGED' ? 'merged' : 'closed', draft: false, closedAt: time(p.closedAt), mergedAt: time(p.mergedAt), mergeOid: p.mergeCommit?.oid ?? null })),
+  };
+}
+// One GitHub call per project: open PRs with their check suites, and the last 100 merged or closed ones.
+export async function ghPrs(at, { gh, github }) {
+  const [owner, name] = github.split('/');
+  return parsePrs(await at.run(gh, ['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${PR_QUERY}`], { cwd: at.dir, env: at.env, timeoutMs: 25 * SEC }));
+}
+// A cron or tmux PATH may miss the folder gh sits in.
+export function findGh(name, { env, home }) {
+  if (isAbsolute(name)) return name;
+  if ((env.PATH ?? '').split(':').some((d) => d && existsSync(join(d, name)))) return name;
+  const own = join(home, '.local/bin', name);
+  return existsSync(own) ? own : name;
+}
+
+// The commit a server says it runs: one file, one value of 40 hex characters, nothing else is ever asked.
+export const SSH_HOST = /^[A-Za-z0-9][A-Za-z0-9._-]*$/, SSH_PATH = /^\/[A-Za-z0-9._/-]+$/;
+export const sshAllowed = (host, path) => SSH_HOST.test(host ?? '') && SSH_PATH.test(path ?? '') && !path.includes('..');
+export async function sshSha(at, { host, path }) {
+  if (!sshAllowed(host, path)) throw no('bad config');
+  return needSha(text(await at.run('ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host, 'cat', path], { cwd: at.dir, env: at.env, timeoutMs: 20 * SEC, maxBytes: 4096 })).trim());
+}
+
+const fileStat = (path) => { try { const st = lstatSync(path); return st.isFile() ? st : null; } catch { return null; } };
+// Newest file of the folder with a line that matches; the two before it are tried too, with their own time.
+export function readDeployLog({ dir, pattern, cache = new Map() }) {
+  let names; try { names = readdirSync(dir); } catch { throw no('no log folder'); }
+  const files = names.filter((n) => /^[\w.-]+$/.test(n)).map((n) => ({ path: join(dir, n), st: fileStat(join(dir, n)) })).filter((f) => f.st)
+    .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs).slice(0, 3);
+  for (const { path, st } of files) {
+    const sha = memo(cache, path, st, () => {
+      let body; try { body = readRange(path, 0, Math.min(st.size, LOG_BYTES)).toString('utf8'); } catch { return null; }
+      for (const line of body.split('\n')) { const m = pattern.exec(line.replace(/\r$/, '')); if (m && SHA.test(m[1] ?? '')) return m[1]; }
+      return null;
+    });
+    if (sha) return { sha, at: Math.round(st.mtimeMs) };
+  }
+  throw no('no commit in the log');
+}
+
+// A <sha8>-stages.log: only "A3 start 08:23:13" and "A3 rc=1 08:42:08" count, and the last line of a step decides for
+// it, so a step that was run again reads as its newest run. null = no such line.
+export function parseProof(body) {
+  const last = new Map(); // step -> its last rc, or null while it has only started
+  for (const line of body.split('\n')) {
+    const m = /^(A\d{1,2}) (?:start|rc=(-?\d{1,6})) \d{2}:\d{2}:\d{2}\r?$/.exec(line);
+    if (m) { last.delete(m[1]); last.set(m[1], m[2] === undefined ? null : Number(m[2])); }
+  }
+  if (!last.size) return null;
+  const going = [...last].findLast(([, rc]) => rc === null)?.[0];
+  const ended = [...last].filter(([, rc]) => rc !== null).sort((a, b) => a[0].slice(1) - b[0].slice(1));
+  const steps = ended.map(([k, rc]) => `${k} ${rc ? `rc ${rc}` : 'ok'}`), bad = ended.find(([, rc]) => rc !== 0)?.[0];
+  return bad ? { kind: 'failed', step: bad, steps } : going ? { kind: 'going', step: going, steps } : { kind: 'passed', step: null, steps };
+}
+// Local proof of any commit, from file names read once per read: replay stamps and preflight result files.
+// find(tip, own) -> { kind, at, step, steps, older } or null.
+export function readStamps({ replayHome, preflightDir = null, now, cache = new Map() }) {
+  let ok = true;
+  const list = (dir, must) => { try { return readdirSync(dir); } catch (e) { if (must || e.code !== 'ENOENT') ok = false; return []; } };
+  if (!existsSync(replayHome)) ok = false;
+  const stamps = Object.fromEntries(['green', 'tried'].map((k) => [k, new Set(list(join(replayHome, k), false).filter((n) => /^[0-9a-f]{40}\.json$/.test(n)).map((n) => n.slice(0, 40)))]));
+  const logs = new Set(preflightDir ? list(preflightDir, true).filter((n) => /^[0-9a-f]{8}-stages\.log$/.test(n)).map((n) => n.slice(0, 8)) : []);
+  function of(sha) {
+    const kind = ['green', 'tried'].find((k) => stamps[k].has(sha));
+    const st = kind && fileStat(join(replayHome, kind, `${sha}.json`));
+    const stamp = st ? { kind, at: Math.round(st.mtimeMs), step: null, steps: [] } : null;
+    if (!logs.has(sha.slice(0, 8))) return stamp;
+    const path = join(preflightDir, `${sha.slice(0, 8)}-stages.log`), ls = fileStat(path);
+    const got = ls && memo(cache, path, ls, () => { try { return parseProof(readRange(path, 0, Math.min(ls.size, PROOF_BYTES)).toString('utf8')); } catch { return null; } });
+    if (!got || (stamp && stamp.at >= ls.mtimeMs)) return stamp;
+    return { ...got, kind: got.kind !== 'going' ? got.kind : now - ls.mtimeMs < RUNNING_MS ? 'running' : 'unfinished', at: Math.round(ls.mtimeMs) };
+  }
+  return {
+    get ok() { return ok; },
+    find(tip, own) {
+      const hit = of(tip); if (hit) return hit;
+      let last = null;
+      for (const sha of own ?? []) if (sha !== tip) { const p = of(sha); if (p && (!last || p.at > last.at)) last = p; }
+      return last ? { ...last, older: true } : null;
+    },
+  };
+}

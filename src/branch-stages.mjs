@@ -1,0 +1,347 @@
+// Delta 2026-12-22 (T-0208): the rules of the Branches page, pure. Facts in, one row of nine stage cells out. No file
+// and no child process is touched here; src/branch-read.mjs reads, src/branches.mjs keeps the cache.
+//
+// facts (one branch) = {
+//   branch, local (false = only on GitHub), trunk (the local dev or main itself), tip, tipAt, by, subject,
+//   worktree: 'present' | 'gone' | 'none',
+//   ahead (own commits not in the base; null = base not read), firstOwnAt, onBaseLine (tip on the base first-parent line),
+//   inBase: { dev, main } (true, false, or null = ref not read),
+//   remoteSha (null = no such head on GitHub), remoteAhead (own commits GitHub does not have; null = cannot be told),
+//   pr: null | { number, url, state: 'open'|'merged'|'closed', draft, title, base, head, createdAt, updatedAt, closedAt,
+//                mergedAt, review (reviewDecision), suites (GraphQL checkSuites nodes), suiteTotal },
+//   inPrHead (true = the tip is one of the PR head's own commits: the local branch is only behind it),
+//   prAhead (own commits the PR head does not have; null = cannot be told),
+//   proof: null | { kind: 'green'|'tried'|'passed'|'failed'|'running'|'unfinished', at, step, steps, older (true = for an older own sha) },
+//   prUnknown (true = the PR list was cut and this branch is not in it),
+//   live (true, false, or null = cannot be told),
+//   named: the T-numbers in the subjects of its own commits, merges left out }
+// repo = one checked entry of the config list: { name, remote, github, dev, main, ci, proof, deploy, concludeAt }
+// ctx = { now, stuckMs, windowDays, mergedHours, tickets, machine, read: { git, remote, gh, proof, base, deploy } (each { ok, at, why }),
+//         seen(branch, stage, key, first) -> ms (first = the time when the desk has no earlier key of this stage) }
+import { createHash } from 'node:crypto';
+
+export const STAGES = [
+  { id: 'local', label: 'Local' }, { id: 'proof', label: 'Local CI' }, { id: 'pushed', label: 'Pushed' },
+  { id: 'pr', label: 'PR' }, { id: 'ci', label: 'GitHub CI' }, { id: 'review', label: 'Review' },
+  { id: 'dev', label: 'dev' }, { id: 'deployed', label: 'Deployed' }, { id: 'main', label: 'main' },
+];
+export const TONES = ['good', 'run', 'bad', 'stuck', 'info', 'none', 'unknown', 'na'];
+export const ROW_STATES = ['red', 'stuck', 'open', 'quiet', 'closed', 'merged', 'nocommits'];
+
+const HOUR = 3600_000, DAY = 24 * HOUR;
+export const WORD_MAX = 12, NOTE_MAX = 160, MAX_SUITES = 30;
+const REACHED = new Set(['good', 'run', 'bad', 'info']);
+const URL_OK = /^https:\/\/github\.com\/[\x21-\x7e]+$/;
+
+const MARKS = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+// Control and bidi marks go, runs of white space become one space, then the cut.
+export function cleanText(s, max = 200) {
+  const text = String(s ?? '').replace(/[\t\r\n]+/g, ' ')
+    .replace(MARKS, '').trim();
+  return [...text].slice(0, max).join('');
+}
+const ms = (v) => { if (v == null) return null; const n = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(n) ? n : null; };
+const newest = (list) => { const v = list.filter(Number.isFinite); return v.length ? Math.max(...v) : null; };
+const oldest = (list) => { const v = list.filter(Number.isFinite); return v.length ? Math.min(...v) : null; };
+const short = (sha) => String(sha ?? '').slice(0, 8);
+const pad = (n) => String(n).padStart(2, '0');
+const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayHm = (t) => { const d = new Date(t); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${hm(t)}`; };
+
+export const baseCol = (repo) => (repo.dev ? 'dev' : repo.main ? 'main' : null);
+export const concludeCol = (repo) => (['dev', 'main'].includes(repo.concludeAt) && repo[repo.concludeAt] ? repo.concludeAt : baseCol(repo));
+// gh/dev -> dev when the remote is gh: the name a PR base and a GitHub head carry.
+export const refName = (ref, remote) => (ref && remote && ref.startsWith(`${remote}/`) ? ref.slice(remote.length + 1) : ref ?? null);
+export const rowId = (repo, branch) => createHash('sha1').update(`${repo}\0${branch}`).digest('hex').slice(0, 16);
+
+const cell = (s, word, tone, at = null, note = '', url = null) => ({
+  s, word: cleanText(word, WORD_MAX), tone, at: Number.isFinite(at) ? at : null, note: cleanText(note, NOTE_MAX),
+  ...(url && URL_OK.test(url) ? { url } : {}),
+});
+const na = (note) => cell('na', '-', 'na', null, note);
+
+const RED = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED']);
+const WAITS = new Set(['QUEUED', 'REQUESTED', 'WAITING', 'PENDING']);
+// One word for the GitHub CI of a sha. Only suites of a workflow named in `names` count; the newest suite per workflow
+// decides for it. The clock is updatedAt also while it runs: a re-run keeps the suite and its createdAt.
+export function ciOf(suites, names) {
+  const last = new Map();
+  for (const x of suites ?? []) {
+    const name = x?.workflowRun?.workflow?.name;
+    if (!name || !(names ?? []).includes(name)) continue;
+    const had = last.get(name), d = had ? (ms(x.createdAt) ?? 0) - (ms(had.createdAt) ?? 0) : 1;
+    if (d > 0 || (d === 0 && (ms(x.updatedAt) ?? 0) > (ms(had.updatedAt) ?? 0))) last.set(name, x);
+  }
+  const all = [...last.values()];
+  const say = (s, word, tone, list, end) => {
+    const pick = list.toSorted((a, b) => (ms(b.updatedAt) ?? 0) - (ms(a.updatedAt) ?? 0));
+    const x = tone === 'run' ? pick.at(-1) : pick[0];
+    const run = Number.isInteger(x?.workflowRun?.runNumber) ? ` run ${x.workflowRun.runNumber}` : '';
+    return { s, word, tone, at: (tone === 'run' ? oldest : newest)(list.map((y) => ms(y.updatedAt) ?? ms(y.createdAt))),
+      url: x?.workflowRun?.url ?? null, note: `${x?.workflowRun?.workflow?.name ?? 'CI'}${run} ${end}` };
+  };
+  if (!all.length) return { s: 'none', word: 'no run', tone: 'none', at: null, url: null, note: 'no CI run for this sha' };
+  const going = all.filter((x) => x.status !== 'COMPLETED');
+  if (going.length) return all.every((x) => WAITS.has(x.status)) ? say('queued', 'queued', 'run', going, 'is queued') : say('running', 'running', 'run', going, 'is running');
+  const by = (f) => all.filter((x) => f(x.conclusion));
+  const red = by((c) => RED.has(c)); if (red.length) return say('red', 'red', 'bad', red, 'failed');
+  const off = by((c) => c === 'CANCELLED' || c === 'STALE'); if (off.length) return say('cancelled', 'cancelled', 'info', off, 'cancelled');
+  const odd = by((c) => !['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(c)); if (odd.length) return say('unread', 'unread', 'unknown', odd, 'has an answer this page does not know');
+  const ok = by((c) => c === 'SUCCESS'); return ok.length ? say('green', 'green', 'good', ok, 'passed') : say('skipped', 'skipped', 'info', all, 'skipped');
+}
+
+// What the dev and main columns say, and the one kind of the row: trunk, merged, nocommits, moved or open.
+export function mergeOf(facts, repo) {
+  const pr = facts.pr?.state === 'merged' ? facts.pr : null;
+  const intoRef = (col) => Boolean(pr && repo[col] && pr.base === refName(repo[col], repo.remote));
+  const byHead = (col) => intoRef(col) && (pr.head === facts.tip || facts.inPrHead === true); // squash, rebase and merge commits alike
+  const cols = ['dev', 'main'];
+  const nocommits = !facts.trunk && !cols.some(byHead) && facts.ahead === 0 && facts.onBaseLine === true;
+  const out = {};
+  for (const col of cols) {
+    const inIt = facts.inBase?.[col] ?? null;
+    if (!repo[col]) out[col] = { s: 'na', at: null };
+    else if (facts.trunk || nocommits) out[col] = { s: 'none', at: null };
+    else if (byHead(col)) out[col] = { s: 'merged', at: ms(pr.mergedAt), by: 'pr' };
+    // Without the own commits or the base line, a tip in the base may just as well be a branch with no commits.
+    else if (inIt === true && (facts.ahead == null || facts.onBaseLine == null)) out[col] = { s: 'unread', at: null };
+    else if (inIt === true) out[col] = { s: 'merged', at: intoRef(col) ? ms(pr.mergedAt) : null, by: 'git' };
+    else if (inIt === null) out[col] = { s: 'unread', at: null };
+    else if (intoRef(col) && facts.prAhead >= 1) out[col] = { s: 'moved', at: ms(pr.mergedAt), n: facts.prAhead };
+    else out[col] = { s: 'none', at: null };
+  }
+  const end = out[concludeCol(repo)]?.s;
+  const kind = facts.trunk ? 'trunk' : nocommits ? 'nocommits' : end === 'merged' ? 'merged' : end === 'moved' ? 'moved' : 'open';
+  return { kind, dev: out.dev, main: out.main };
+}
+
+const okRead = (ctx, src) => ctx.read?.[src]?.ok !== false;
+function unread(ctx, src, what) {
+  const r = ctx.read?.[src] ?? {}, why = r.why ? ` (${r.why})` : '';
+  return cell('unread', 'unread', 'unknown', r.at ?? null, r.at ? `${what} not read since ${hm(r.at)}${why}` : `${what} not read yet${why}`);
+}
+
+function proofCell(f, repo, ctx) {
+  if (!repo.proof) return na('no local CI stage in this project');
+  const p = f.proof;
+  if (!p) return okRead(ctx, 'proof') ? cell('none', 'none', 'none', null, 'no proof found for this tip') : unread(ctx, 'proof', 'proof files');
+  if (p.older) return cell('older', 'older sha', 'info', p.at, 'the last proof is for an older commit of this branch');
+  const steps = p.steps?.length ? `: ${p.steps.join(', ')}` : '';
+  if (p.kind === 'failed') return cell('failed', `failed ${p.step ?? ''}`, 'bad', p.at, `local proof failed at ${p.step}${steps}`);
+  if (p.kind === 'running') return cell('running', `running ${p.step ?? ''}`, 'run', p.at, `local proof is at ${p.step}${steps}`);
+  if (p.kind === 'unfinished') return cell('unfinished', 'unfinished', 'info', p.at, `local proof stopped at ${p.step} with no result${steps}`);
+  if (p.kind === 'passed') return cell('passed', 'passed', 'good', p.at, `local proof passed${steps}`);
+  return cell(p.kind, p.kind, 'good', p.at, p.kind === 'green' ? 'full CI replay green for this tip' : 'GitHub CI try green for this tip');
+}
+
+// The first time this stage read so for this tip. 'none' is noted too, so a later push or merge starts its clock then.
+const seenAt = (ctx, f, stage, s) => ctx.seen?.(f.branch, stage, `${s}:${short(f.tip)}`, f.tipAt ?? null) ?? f.tipAt ?? null;
+
+function pushedCell(f, repo, ctx) {
+  if (!repo.remote) return na('this project has no remote');
+  if (!okRead(ctx, 'remote')) return unread(ctx, 'remote', 'remote');
+  const seen = (s) => seenAt(ctx, f, 'pushed', s);
+  if (!f.remoteSha) { seen('none'); return cell('none', 'not pushed', 'none', null, 'GitHub has no such branch'); }
+  if (f.remoteSha === f.tip) return cell('pushed', 'pushed', 'good', seen('pushed'), 'GitHub has the same sha');
+  if (f.remoteAhead >= 1) { seen('behind'); return cell('behind', f.remoteAhead > 999 ? 'unpushed' : `${f.remoteAhead} unpushed`, 'run', f.tipAt, `${f.remoteAhead} not pushed; GitHub has ${short(f.remoteSha)}, local tip is ${short(f.tip)}`); }
+  return cell('differs', 'differs', 'info', seen('differs'), `newer on GitHub or rewritten: GitHub has ${short(f.remoteSha)}, local tip is ${short(f.tip)}`);
+}
+
+function prCells(f, repo, ctx) {
+  if (!repo.github) return { pr: na('this project is not on GitHub'), ci: na('this project is not on GitHub'), review: na('this project is not on GitHub') };
+  const noCi = !repo.ci?.length;
+  if (!okRead(ctx, 'gh')) {
+    const u = () => unread(ctx, 'gh', 'GitHub');
+    return { pr: u(), ci: noCi ? na('no CI workflow is named for this project') : u(), review: u() };
+  }
+  const p = f.pr, n = `#${p?.number}`;
+  let pr;
+  if (!p && f.prUnknown) { const cut = () => cell('unread', 'unread', 'unknown', null, 'over 100 open PRs; this branch is not in the first 100'); return { pr: cut(), ci: noCi ? na('no CI workflow is named for this project') : cut(), review: cut() }; }
+  if (!p) pr = cell('none', 'no PR', 'none', null, 'no pull request');
+  else if (p.state === 'open') pr = p.draft ? cell('draft', `${n} draft`, 'info', ms(p.createdAt), `draft into ${p.base}`, p.url) : cell('open', n, 'good', ms(p.createdAt), `into ${p.base}`, p.url);
+  else if (p.state === 'merged') {
+    const own = [repo.dev, repo.main].some((r) => r && refName(r, repo.remote) === p.base);
+    pr = own ? cell('merged', n, 'good', ms(p.mergedAt), `merged into ${p.base}`, p.url) : cell('stack', `${n} stack`, 'info', ms(p.mergedAt), `merged into ${p.base}`, p.url);
+  } else pr = cell('closed', `${n} closed`, 'info', ms(p.closedAt), 'closed, not merged', p.url);
+  const over = p && p.state !== 'open';
+  let ci;
+  if (noCi) ci = na('no CI workflow is named for this project');
+  else if (over) ci = cell('past', '-', 'na', null, `CI is not read after a ${p.state === 'merged' ? 'merge' : 'close'}`);
+  else if (p && p.suiteTotal > MAX_SUITES) ci = cell('unread', 'unread', 'unknown', null, `over ${MAX_SUITES} check suites`);
+  else {
+    const c = ciOf(p?.suites, repo.ci);
+    const forSha = p && c.s !== 'none' && p.head !== f.tip ? `, for ${short(p.head)} (not the local tip)` : '';
+    ci = cell(c.s, c.word, c.tone, c.at, c.note + forSha, c.url);
+  }
+  const upd = ms(p?.updatedAt);
+  const review = over ? cell('past', '-', 'na', null, `review is not read after a ${p.state === 'merged' ? 'merge' : 'close'}`)
+    : p?.review === 'APPROVED' ? cell('approved', 'approved', 'good', upd, 'approved on GitHub')
+      : p?.review === 'CHANGES_REQUESTED' ? cell('changes', 'changes', 'bad', upd, 'a reviewer asked for changes')
+        : p?.review === 'REVIEW_REQUIRED' ? cell('waiting', 'waiting', 'none', null, 'waits for a review') : cell('none', 'none', 'none', null, 'no review');
+  return { pr, ci, review };
+}
+
+function refCell(col, m, f, repo, ctx) {
+  const ref = repo[col];
+  if (!ref) return na(`this project has no ${col} branch`);
+  if (m.s === 'unread') return cell('unread', 'unread', 'unknown', null, f.inBase?.[col] ? 'a git read failed, so a merge cannot be told' : f.local === false ? 'this commit is not in the local copy' : `${ref} cannot be read`);
+  // A trunk is never "merged": its own column says so, and a trunk another one holds reads "in".
+  if (f.trunk && refName(ref, repo.remote) === f.branch) return cell('trunk', 'trunk', 'info', f.tipAt, `this is ${f.branch} itself`);
+  if (f.trunk && f.inBase?.[col] === true) return cell('in', 'in', 'good', null, `all of it is in ${ref}`);
+  const first = seenAt(ctx, f, col, m.s);
+  if (m.s === 'merged') return cell('merged', 'merged', 'good', m.at ?? first, m.by === 'pr' ? f.pr.head === f.tip ? `PR #${f.pr.number} merged by head sha` : `PR #${f.pr.number} is merged; the local tip is older than its head` : `the tip is in ${ref}`);
+  if (m.s === 'moved') return cell('moved', m.n > 999 ? 'merged +' : `merged +${m.n}`, 'run', m.at, `PR #${f.pr.number} is merged; ${m.n} newer here`);
+  const b = ctx.read?.base;
+  const age = col !== baseCol(repo) || !b ? '' : b.behindRemote === true ? `; local ${ref} is older than GitHub`
+    : b.behindRemote === false && ctx.read?.remote?.at ? `; same as GitHub at ${hm(ctx.read.remote.at)}` : '; not compared with GitHub';
+  return cell('none', 'not in', 'none', null, `not in ${ref}${col === baseCol(repo) && b?.sha ? ` ${b.sha}` : ''}${age}`);
+}
+
+function deployedCell(f, repo, ctx, merge) {
+  if (!repo.deploy || (repo.deploy.kind ?? 'none') === 'none') return na('no deploy source is set for this project');
+  // A source that failed may still have its last good commit, or its fallback: then the cell answers, and the note says from when.
+  if (f.live == null) return okRead(ctx, 'deploy') ? cell('unread', 'unread', 'unknown', null, 'this commit is not in the local copy') : unread(ctx, 'deploy', 'deploy source');
+  const d = ctx.read?.deploy ?? {}, what = `${d.source ?? 'the live copy'} is at ${d.sha ?? '?'}${d.at ? ` as of ${dayHm(d.at)}` : ''}`;
+  return f.live && merge.kind !== 'nocommits' ? cell('live', 'live', 'good', d.at, what) : cell('none', 'not live', 'none', null, `${what}; this tip is not in it`);
+}
+
+export function cellsFor(facts, repo, ctx) {
+  const f = facts, m = mergeOf(f, repo), stuckMs = ctx.stuckMs ?? 2 * HOUR;
+  const c = { local: null, proof: proofCell(f, repo, ctx), pushed: pushedCell(f, repo, ctx), ...prCells(f, repo, ctx),
+    dev: refCell('dev', m.dev, f, repo, ctx), deployed: deployedCell(f, repo, ctx, m), main: refCell('main', m.main, f, repo, ctx) };
+  const tip = `tip ${short(f.tip)}`;
+  if (f.local === false) c.local = na('only on GitHub, not on this machine');
+  else if (f.trunk) c.local = cell('trunk', 'trunk', 'info', f.tipAt, `${tip}; the project's own ${f.branch}`);
+  else if (m.kind === 'nocommits') {
+    for (const id of Object.keys(c)) if (id !== 'local' && c[id].tone !== 'na') c[id] = cell('none', 'none', 'none', null, 'nothing of its own yet');
+    c.local = cell('nocommits', 'no commits', 'none', f.tipAt, `${tip}: the branch points at a commit already on the base`);
+  } else if (m.kind === 'merged') c.local = cell('done', 'done', 'good', f.tipAt, tip);
+  else {
+    const later = STAGES.slice(1).map((s) => c[s.id]);
+    const maybe = [c.pushed, c.pr, c[concludeCol(repo)]].some((x) => x?.tone === 'unknown'); // an unread source is no proof that it went nowhere
+    const quiet = !maybe && !later.some((x) => REACHED.has(x.tone)) && Number.isFinite(f.tipAt) && ctx.now - f.tipAt > stuckMs;
+    const n = f.ahead, word = n == null || n > 9999 ? 'commits' : `${n} commit${n === 1 ? '' : 's'}`;
+    c.local = quiet ? cell('quiet', 'quiet', 'info', f.tipAt, `${tip}; ${word}, only on this machine`) : cell('commits', word, 'good', f.tipAt, tip);
+  }
+  return Object.fromEntries(STAGES.map((s) => [s.id, c[s.id]]));
+}
+
+const span = (d) => (d >= 2 * DAY ? `${Math.floor(d / DAY)} d` : `${Math.floor(d / HOUR)} h`);
+// The first line that fits is what the branch waits on. An unread cell matches no line, so it starts no clock.
+function stuckOf(c, f, repo, ctx, kind) {
+  if (f.trunk || ['merged', 'nocommits'].includes(kind) || c.pr.s === 'closed' && f.pr?.head === f.tip) return null;
+  const red = c.ci.s === 'red';
+  if (!red && (c.deployed.s === 'live' || c.main.s === 'merged')) return null;
+  if (!red && c[concludeCol(repo)]?.s === 'unread') return null; // it may be merged: nothing to wait on is known
+  const open = c.pr.s === 'open' || c.pr.s === 'draft', onHub = ['pushed', 'behind', 'differs'].includes(c.pushed.s);
+  const line = red ? ['ci', 'CI red']
+    : c.proof.s === 'failed' ? ['proof', 'local proof failed']
+      : c.dev.s === 'merged' ? (repo.deploy?.from === 'dev' && c.deployed.s === 'none' ? ['dev', 'not deployed'] : null)
+        : open && ['queued', 'running'].includes(c.ci.s) ? ['ci', c.ci.s === 'queued' ? 'CI queued' : 'CI running']
+          : open && ['cancelled', 'skipped'].includes(c.ci.s) ? ['ci', `CI ${c.ci.s}`]
+            : open && c.ci.s === 'green' ? ['ci', 'green, not merged']
+              : open && c.ci.s === 'none' ? ['pr', 'no CI']
+                : onHub && c.pr.s === 'none' ? ['pushed', 'no PR']
+                  : ['green', 'tried', 'passed'].includes(c.proof.s) && c.pushed.s === 'none' ? ['proof', 'proved, not pushed'] : null;
+  const since = line && c[line[0]].at;
+  if (!Number.isFinite(since) || ctx.now - since < (ctx.stuckMs ?? 2 * HOUR)) return null;
+  return { stage: line[0], since, word: `${line[1]} ${span(ctx.now - since)}` };
+}
+
+// tickets = the board list, or ticketIndex(list) when many branches are matched against one board.
+export function ticketIndex(tickets) {
+  if (tickets?.byBranch) return tickets;
+  const byBranch = new Map(), byKey = new Map(), allBy = new Map(); // allBy: branch -> every ticket that names it
+  for (const t of tickets ?? []) {
+    if (!t?.key) continue;
+    byKey.set(t.key, t);
+    for (const b of String(t.branch ?? '').split(/[\s,+]+/)) if (b && b !== '-') {
+      if (!byBranch.has(b)) byBranch.set(b, t);
+      allBy.set(b, [...(allBy.get(b) ?? []), t]);
+    }
+  }
+  return { byBranch, byKey, allBy };
+}
+export function ticketOf(branch, tickets) {
+  const ix = ticketIndex(tickets), hit = ix.byBranch.get(branch);
+  if (hit) return { key: hit.key, by: 'branch', name: hit.name ?? '', category: hit.category ?? '' };
+  const t = namedIn(branch, ix)[0];
+  return t ? { key: t.key, by: 'name', name: t.name ?? '', category: t.category ?? '' } : null;
+}
+const namedIn = (branch, ix) => [...String(branch).matchAll(/(?:^|[/_-])t-?(\d{3,4})(?=$|[/_-])/gi)].map((m) => ix.byKey.get(`T-${m[1].padStart(4, '0')}`)).filter(Boolean);
+
+// The T-numbers a commit subject names, written as the board writes them. T-0101 in "XT-0101" or "X-T-0101" is another name.
+export const subjectKeys = (subject) => [...String(subject ?? '').matchAll(/(?<![\w-])T-\d{4,}(?!\w)/g)].map((m) => m[0]);
+
+// The features of a branch: every ticket on the board that its name, a ticket's branch field or its own commits name.
+const MAX_FEATURES = 20;
+function featuresOf(f, tickets) {
+  if (f.trunk) return [];
+  const ix = ticketIndex(tickets), own = (f.named ?? []).toSorted().reverse().map((k) => ix.byKey.get(k)).filter(Boolean);
+  return [...new Set([...namedIn(f.branch, ix), ...(ix.allBy.get(f.branch) ?? []), ...own])].slice(0, MAX_FEATURES);
+}
+// Screenshots a branch owes: one per ticket that is itself a feature, a fix or design work, and at least one.
+const SHOWS = new Set(['feature', 'fix', 'design']);
+function shotNeed(kind, state, trunk, features) {
+  if (trunk || !SHOWS.has(kind) || ['merged', 'nocommits'].includes(state)) return 0;
+  return Math.max(1, features.filter((t) => SHOWS.has(kindOf('', t))).length);
+}
+// count = { have, cut } of the walk, or null = not read (no folder here, screenshots off, not counted yet). A walk that
+// stopped at its limit does not prove that one is missing.
+export function shotsOf(need, count = null) {
+  const have = count?.have ?? 0;
+  return { need, have, state: need === 0 ? 'none_needed' : have >= need ? 'ok' : !count || count.cut ? 'unknown' : 'missing' };
+}
+
+// What sort of work a branch is. It colours the dial and changes no stage or state. The ticket's category, the branch name
+// and the ticket's name are read in turn for a whole word; commit subjects and PR titles are never read.
+export const KINDS = ['feature', 'fix', 'ci', 'docs', 'design', 'other'];
+const KIND_WORDS = [['fix', ['bug', 'bugs', 'fix', 'fixes', 'hotfix', 'hotfixes', 'bugfix', 'bugfixes', 'defect', 'defects', 'regression', 'errors']],
+  ['ci', ['ci', 'test', 'tests', 'testing', 'flaky', 'flake', 'flakes', 'shard', 'shards', 'gate', 'gates', 'preflight', 'e2e', 'retro', 'hooks']],
+  ['docs', ['docs', 'documentation', 'note', 'prune', 'lean', 'cleanup', 'chore']], ['design', ['design', 'ui', 'screens', 'look', 'icons', 'theme']]];
+const NAME_ONLY = ['note', 'errors']; // in a ticket they are mostly the subject of a feature: a rejection note, a list of import errors
+export function kindOf(branch, ticket = null, trunk = false) {
+  const name = String(branch).toLowerCase().replace(/\d{4}-\d{2}-\d{2}/g, '');
+  for (const text of [ticket?.category, name, ticket?.name]) {
+    if (typeof text !== 'string') continue;
+    const parts = new Set(text.toLowerCase().split(/[^a-z0-9]+/));
+    if (text !== name) for (const w of NAME_ONLY) parts.delete(w);
+    const hit = KIND_WORDS.find(([, list]) => list.some((w) => parts.has(w)));
+    if (hit) return hit[0];
+  }
+  if (trunk || /^(live|integ)\//.test(name)) return 'other';
+  return ticket || /^(feature|feat|work)\//.test(name) ? 'feature' : 'other';
+}
+
+export function rowOf(facts, repo, ctx) {
+  const f = facts, m = mergeOf(f, repo), cells = cellsFor(f, repo, ctx), stuck = stuckOf(cells, f, repo, ctx, m.kind);
+  const state = m.kind === 'nocommits' ? 'nocommits' : m.kind === 'merged' ? 'merged'
+    : cells.pr.s === 'closed' && f.pr?.head === f.tip && !f.trunk ? 'closed'
+      : cells.ci.s === 'red' ? 'red' : stuck ? 'stuck' : cells.local.s === 'quiet' ? 'quiet' : 'open';
+  // The deploy time is when the live copy moved, not this branch; the time of an unread cell is a read time.
+  const cellTimes = STAGES.filter((s) => s.id !== 'deployed' && cells[s.id].tone !== 'unknown').map((s) => cells[s.id].at);
+  const p = f.pr, t = f.trunk ? null : ticketOf(f.branch, ctx.tickets);
+  const movedAt = newest([f.tipAt, state === 'merged' ? null : ms(p?.updatedAt), ...cellTimes]);
+  const subject = cleanText(f.subject, 100), kind = kindOf(f.branch, t, f.trunk), features = featuresOf(f, ctx.tickets);
+  return {
+    id: rowId(repo.name, f.branch), branch: f.branch, machines: [f.local === false ? 'github' : ctx.machine ?? 'qserver'],
+    tip: f.tip, tipAt: f.tipAt ?? null, by: cleanText(f.by, 40), subject,
+    title: cleanText(p?.title, 120) || cleanText(t?.name, 120) || subject, ticket: t ? { key: t.key, by: t.by } : null, kind,
+    features: features.map((x) => x.key), shots: shotsOf(shotNeed(kind, state, f.trunk, features)),
+    ahead: f.ahead ?? null, worktree: f.worktree ?? 'none',
+    pr: p ? { number: p.number, ...(URL_OK.test(p.url ?? '') ? { url: p.url } : {}), state: p.state, draft: Boolean(p.draft), title: cleanText(p.title, 120),
+      base: cleanText(p.base, 200), head: p.head, createdAt: ms(p.createdAt), ...(p.state === 'merged' ? { mergedAt: ms(p.mergedAt) } : {}) } : null,
+    state, at: STAGES.findLast((s) => REACHED.has(cells[s.id].tone))?.id ?? (f.local === false ? 'pushed' : 'local'), movedAt, stuck, cells,
+  };
+}
+
+// 'shown', or the hidden bucket the row is counted in.
+export function bucketOf(row, ctx) {
+  if (row.state === 'nocommits') return 'nocommits';
+  const age = Number.isFinite(row.movedAt) ? ctx.now - row.movedAt : Infinity;
+  if (row.state === 'merged') return age <= (ctx.mergedHours ?? 24) * HOUR ? 'shown' : 'merged';
+  return age <= (ctx.windowDays ?? 7) * DAY ? 'shown' : 'old';
+}
+// Most active first (owner 2026-12-22), names break a tie.
+export const byOrder = (a, b) => (b.movedAt ?? 0) - (a.movedAt ?? 0) || (a.branch < b.branch ? -1 : a.branch > b.branch ? 1 : 0);

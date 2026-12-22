@@ -125,6 +125,19 @@
     "usageUrl": "https://api.anthropic.com/api/oauth/usage",
     "relayMeterFile": null
   },
+  "branches": {
+    "enabled": false,
+    "ownersOnly": true,
+    "refreshMs": 60000,
+    "stuckMs": 7200000,
+    "windowDays": 7,
+    "mergedHours": 24,
+    "gh": "gh",
+    "replayHome": "~/.cache/ag-ci-replay",
+    "preflightDir": null,
+    "shots": { "roots": [], "dirs": [".playwright-mcp", ".cache"], "maxBytes": 4194304 },
+    "repos": []
+  },
   "access": {
     "enabled": false,
     "teamDomain": null,
