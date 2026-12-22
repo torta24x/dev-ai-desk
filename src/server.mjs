@@ -20,7 +20,7 @@ import { existsSync } from 'node:fs';
 import { createUsage, dockerPsql, usageIntervalMs } from './usage.mjs';
 import { openCi } from './ci.mjs'; // T-0112: the CI tab
 import { ciCaller, ciRoute, writeCi } from './ciapi.mjs';
-import { systemRoute, openSystem } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API
+import { systemRoute, openSystem, createPending } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API; Δ 2026-12-21 (T-0158): Pending strip
 import { etagFor, unchanged, writeAnswer } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 import { INBOX_PATH, openInbox } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
@@ -52,12 +52,25 @@ Object.assign(ASSETS, { '/grid.css': 'text/css' }); // Δ 2026-12-16 (T-0140): t
 Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript', '/panes.js': 'text/javascript', '/tables.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
 
 // publicMode: the listener the internet can reach. It ignores the x-desk-user header and needs a signed-in person.
+// Δ 2026-12-21 (T-0158 fix r1): the Claude usage switch, out of the run-as-main block so a test holds it. On only when
+// config.system.claudeUsage is exactly true; off = null and claude-usage.mjs is never loaded. Label = system.name, else
+// the word Desk (never a host name; cleanAccounts drops any other label).
+export async function usageFromConfig(config = {}, { example = {}, flow = {}, activityDir = null, flowDb = null, system = null, load = () => import('./claude-usage.mjs'), fetch = globalThis.fetch } = {}) {
+  if (config?.system?.claudeUsage !== true) return null;
+  const sysCfg = { ...(example?.system ?? {}), ...config.system };
+  const label = typeof config.system.name === 'string' && /^[A-Za-z0-9 -]{1,30}$/.test(config.system.name) ? config.system.name : 'Desk';
+  return (await load()).createClaudeUsage({
+    credentialsFile: flow?.credentialsFile, label, machine: label.replaceAll(' ', '-'), refreshMs: sysCfg.refreshMs, usageMs: sysCfg.usageMs, limitPct: sysCfg.usageLimitPct, usageUrl: sysCfg.usageUrl,
+    activityDir, repos: config.repos ?? null, flowDb, relayMeterFile: sysCfg.relayMeterFile ?? null, fetch, remoteAccounts: () => system?.accounts?.() ?? [] });
+}
+
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null, system = null, access = null, prompts = null } = {}) {
   // Δ 2026-12-12 (owner: public URL, grill Q6 "7 days"): one length for the session and its cookie, from config.
   const hours = Number(sessionHours) > 0 ? Number(sessionHours) : 12;
   // A session lives while its person may still sign in and their passcode is the one it started under.
   const ci = arguments[1]?.ci ?? null; // T-0112: openCi(...) or null (CI tab off); read here so the signature line stays as other branches edit it
   const inbox = arguments[1]?.inbox ?? null; // Δ 2026-12-19 (T-0143): openInbox(...) or null (door off); public listener only
+  const claudeUsage = arguments[1]?.claudeUsage ?? null; // Δ 2026-12-21 (T-0158): createClaudeUsage(...) or null (usage route answers off)
   const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
   const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
@@ -189,7 +202,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));
-      if (path === '/api/system') return send(res, 200, systemRoute({ method: req.method, path, system })); // Δ 2026-12-13 (T-0122)
+      if (path === '/api/system' || path === '/api/system/usage') return send(res, 200, await systemRoute({ method: req.method, path, query: url.searchParams, system, claudeUsage })); // Δ 2026-12-13 (T-0122); Δ 2026-12-21 (T-0158): watch, peek, usage
       // Δ 2026-12-10 (T-0117): Trial usage, read-only counts from the ERP dev database, cached; Refresh reads it now.
       if (path === '/api/usage' && req.method === 'GET') return send(res, 200, usage ? usage.view() : { off: true, orgs: [] });
       if (path === '/api/usage/refresh' && req.method === 'POST') return send(res, 200, usage ? await usage.refresh() : { off: true, orgs: [] });
@@ -279,7 +292,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   usage?.refresh();
   // T-0112: the CI tab reads QServer's CI files (read-only); off unless this board's config says ci.enabled true.
   const ci = ciEnabled(config) ? openCi({ ...(example.ci ?? {}), ...config.ci }, { home, tickets: () => store.list() }) : null;
-  const system = openSystem({ config, inboxDir }); system.start(); // Δ 2026-12-13 (T-0122): local sample every config.system.refreshMs
+  // Δ 2026-12-21 (T-0158): owner "refresh rate should be 10s only when someone is watching the page": no timer; a viewer
+  // call samples when the cache is older than config.system.refreshMs. Pending = queued CI runs + open load-blocked tickets.
+  const system = openSystem({ config, inboxDir, pending: createPending({ ci, tickets: () => store.list() }) });
+  // Δ 2026-12-21 (T-0158): owner "disaply current accpunt usage (claude)and details what has consume max token": opt in by
+  // config.system.claudeUsage true; the module loads only then. Label = system.name, else the word Desk (never a host name).
+  const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
   // Δ 2026-12-13 (T-0128): prompts from the page and the Access gate, both configured with defaults from the example file.
   const fullConfig = { ...config, prompt: { ...(example.prompt ?? {}), ...(config.prompt ?? {}) }, access: config.access ?? { enabled: false } };
   const access = fullConfig.access.enabled ? openAccess({ ...fullConfig.access, fetchJson: httpsJson }) : null; // bad config throws: never silently open
@@ -291,8 +309,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { inbox, accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, access, prompts })
+    createDeskServer(store, { inbox, accounts, activityDir, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, prompts }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

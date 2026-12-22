@@ -4,7 +4,7 @@
 // FLW-T49 b  people: unknown user 403; no system object gives off; public listener needs a session.
 // FLW-T49 c  assets /system.js /system.css /tabs.js (red until W1 and W2 are both in).
 // FLW-T49 d  /api/chainflow carries models.medium and models.advanced.
-// FLW-T49 e  start() registers one timer at refreshMs, stop() clears it.
+// FLW-T49 e  start() sets no timer and takes no sample; stop() is safe (T-0158 re-pin).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, utimesSync } from 'node:fs';
@@ -42,8 +42,10 @@ async function desk(t, serverOpts = {}) {
 test('FLW-T49 a /api/system: before the first sample this machine is noSystem; after it, this machine first then inbox machines by name', async (t) => {
   const r = rig();
   const d = await desk(t, { system: r.system });
-  const before = (await d.call('/api/system')).json;
-  assert.deepEqual(before.machines[0], { name: 'qs1', at: null, stale: true, noSystem: true });
+  // Δ 2026-12-21 (T-0158, owner 12-21 "dev desk upgrade for mac , qserver status like htop , btop , pending" / "refresh rate should be 10s only when someone is watching the page also disaply current accpunt usage (claude)and details what has consume max token ,every 10s"):
+  // GET /api/system is a viewer call and samples first, so "before" is read through ?peek=1; the bare row gains state and local (plan 7.2).
+  const before = (await d.call('/api/system?peek=1')).json;
+  assert.deepEqual(before.machines[0], { name: 'qs1', at: null, stale: true, noSystem: true, state: 'noSystem', local: true });
   await r.system.sample();
   writeFileSync(join(r.inbox, 'mac.json'), JSON.stringify(macBody())); aged(join(r.inbox, 'mac.json'), 10);
   writeFileSync(join(r.inbox, 'bare.json'), JSON.stringify(macBody(false))); aged(join(r.inbox, 'bare.json'), 10);
@@ -116,17 +118,18 @@ test('FLW-T49 d /api/chainflow carries models.medium and models.advanced next to
   assert.equal(res.json.models.advanced.plan, 'fable');
 });
 
-test('FLW-T49 e timers: start() samples now and registers one timer at refreshMs, stop() clears it', async () => {
+// Δ 2026-12-21 (T-0158, owner 12-21 "dev desk upgrade for mac , qserver status like htop , btop , pending" / "refresh rate should be 10s only when someone is watching the page also disaply current accpunt usage (claude)and details what has consume max token ,every 10s"):
+// nothing runs with no viewer, so start() no longer samples or sets a timer; the viewer call samples (SYS-T6 a).
+test('FLW-T49 e timers: start() sets no timer and takes no sample; stop() is safe', async () => {
   const set = [], cleared = []; let samples = 0;
   const system = openSystem({ config: { system: { refreshMs: 30000 } }, inboxDir: null, sampler: { sample: async () => { samples += 1; return SAMPLE; } }, now: () => NOW,
     setTimer: (fn, ms) => { set.push([fn, ms]); return { id: 1 }; }, clearTimer: (h) => cleared.push(h) });
   system.start();
-  assert.equal(set.length, 1); assert.equal(set[0][1], 30000);
+  assert.equal(set.length, 0, 'no timer');
   await new Promise((r) => setImmediate(r));
-  assert.ok(samples >= 1, 'sampled at start');
-  system.stop();
-  assert.equal(cleared.length, 1);
-  assert.deepEqual(cleared[0], { id: 1 });
+  assert.equal(samples, 0, 'no sample at start');
+  assert.doesNotThrow(() => system.stop());
+  assert.doesNotThrow(() => system.stop());
 });
 
 // FLW-T49 f (rework F6): an unchanged inbox file is parsed once; a changed mtime parses again.

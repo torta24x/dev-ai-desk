@@ -111,11 +111,19 @@
     "downloadMaxBytes": 209715200
   },
   "system": {
-    "refreshMs": 5000,
+    "refreshMs": 10000,
     "topN": 10,
-    "procN": 25,
+    "procN": 15,
     "staleMs": 90000,
-    "name": null
+    "sysStaleMs": 30000,
+    "name": null,
+    "loadLimit": 18,
+    "machines": ["mac"],
+    "claudeUsage": false,
+    "usageMs": 60000,
+    "usageLimitPct": 91,
+    "usageUrl": "https://api.anthropic.com/api/oauth/usage",
+    "relayMeterFile": null
   },
   "access": {
     "enabled": false,

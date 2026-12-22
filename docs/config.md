@@ -94,15 +94,29 @@ The CI tab (off by default). Keys sit under `ci` in config.json.
 
 ## system
 
-The System tab and monitor page. Keys sit under `system` in config.json.
+The Machines tab (view name `system`) and monitor page. Keys sit under `system` in config.json.
+Nothing is sampled while no one watches: the page asks only while it is visible and focused, and the desk
+samples on that ask when its last sample is older than refreshMs (age counted from the sample start).
+
+Watch window: max(30, ceil(2 * refreshMs / 1000) + 5) seconds (30 at refreshMs 10000). A viewer call keeps the
+watch open for this long. The desk writes the window, one integer line, into the file <inbox>/watching. The Mac
+reads it from there (30 when the file is empty or not a number) and sends its numbers while the file is younger.
 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
-| refreshMs | integer | 5000 | How often this machine is sampled and the page reloads. | 5000 |
+| refreshMs | integer | 30000 | How often the page asks while it is watched, and how old a sample may be before the next ask samples again. Minimum 2000. | 10000 |
 | topN | integer | 10 | Busiest processes kept per sample. | 10 |
-| procN | integer 1-25 | 25 | Process rows the monitor page shows. | 25 |
-| staleMs | integer | 90000 | A machine with no report for this long is marked stale. | 90000 |
-| name | string or null | null | Label of this machine; null = the host name. | "Build box" |
+| procN | integer 1-25 | 25 | Process rows the monitor page shows. | 15 |
+| staleMs | integer | 90000 | A machine whose report file is older than this is offline. | 90000 |
+| sysStaleMs | integer | 30000 | A machine whose numbers file (machine.sys) is older than this is offline; its account rows show "as of". Never under the watch window. | 30000 |
+| name | string or null | null | Label of this machine; null = the host name. Also the label of this desk's Claude account row; null = "Desk". | "Build box" |
+| loadLimit | number | ci.loadLimit, else 18 | Load ceiling of this machine; a load over it shows red. Other machines use their core count. | 18 |
+| machines | list of names or null | null | Inbox machines shown next to this one; unset = every inbox machine. | ["mac"] |
+| claudeUsage | boolean | false | Turns on the Claude account usage and Top token use panels (GET /api/system/usage). | true |
+| usageMs | integer | 60000 | Most often the desk asks the usage address, per account. Minimum 30000. | 60000 |
+| usageLimitPct | number | 91 | Usage percent over which an account shows red. | 91 |
+| usageUrl | string | none | Address the account usage is read from. Only https on host api.anthropic.com; any other = no call, "not readable". | "https://api.anthropic.com/api/oauth/usage" |
+| relayMeterFile | string or null | null | File with the 7-day Mac share lines; null = no Mac share line. | "data/relay-meter.jsonl" |
 
 ## paths
 

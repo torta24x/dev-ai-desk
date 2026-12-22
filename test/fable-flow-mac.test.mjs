@@ -7,6 +7,8 @@
 // §5 write order: word path is a folder, so the word write fails; the until file is there and no .part is left.
 // §6 readWord via snapshot: fable with a future until = fable; past, missing or garbage until = advanced.
 // §7 pushCommand string byte-equal to main ab40417.
+// §8 parseReply takes "fable <epoch>" (9-11 digits) as the flow line; bare, short, long or glued fable lines are not a flow.
+// §9 seam: parseReply output fed to applyFlow writes fable + until under a scratch home (/tmp/claude-1000/t0158-seam).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, utimesSync, readdirSync } from 'node:fs';
@@ -107,4 +109,26 @@ test('FLW-T77 §6 snapshot chainFlow: fable only with a future until; past, miss
 test('FLW-T77 §7 pushCommand byte-equal to main ab40417', () => {
   assert.equal(pushCommand('in/box', 'mac'),
     'mkdir -p in/box && cat > in/box/mac.json.part && mv in/box/mac.json.part in/box/mac.json; rc=$?; cat in/box/chain-flow 2>/dev/null; exit $rc');
+});
+
+test('FLW-T77 §8 parseReply takes the fable <epoch> line as the flow', () => {
+  const e = NOW_S + 3600;
+  assert.deepEqual(R.parseReply(`fable ${e}\nwatching\n`), { flow: `fable ${e}`, watching: true });
+  assert.deepEqual(R.parseReply(` fable ${e} \n`), { flow: `fable ${e}`, watching: false });
+  assert.deepEqual(R.parseReply('fable 123456789\n'), { flow: 'fable 123456789', watching: false }); // 9 digits
+  assert.deepEqual(R.parseReply('fable 12345678901\n'), { flow: 'fable 12345678901', watching: false }); // 11 digits
+  for (const bad of ['fable', 'fable 12345678', 'fable 123456789012', 'fable  1800003600', 'fable 1800003600 x', 'fable1800003600'])
+    assert.deepEqual(R.parseReply(`${bad}\nwatching\n`), { flow: null, watching: true }, bad);
+  assert.deepEqual(R.parseReply(`watching\nfable ${e}\nmedium\n`), { flow: `fable ${e}`, watching: true }, 'first flow line wins');
+});
+
+test('FLW-T77 §9 seam: the ssh reply through parseReply and applyFlow writes fable and the until on the Mac', () => {
+  const root = '/tmp/claude-1000/t0158-seam'; mkdirSync(root, { recursive: true });
+  const home = mkdtempSync(join(root, 'home-'));
+  const file = join(home, '.claude', 'hooks', 'chain-flow');
+  mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, 'advanced\n');
+  const e = NOW_S + 6 * 3600;
+  const { flow } = R.parseReply(`fable ${e}\nwatching\n`);
+  assert.equal(applyFlow(flow, file, { now }), 'written');
+  assert.equal(read(file), 'fable\n'); assert.equal(read(file + '-until'), `${e}\n`);
 });
