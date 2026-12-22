@@ -10,7 +10,8 @@ import { readAccountUsage, cleanAccounts, nowOf } from './claude-usage-read.mjs'
 import { topTokens } from './activity.mjs';
 
 const H5 = 5 * 3_600_000, D7 = 7 * 86_400_000;
-const TOP = 10, LABEL_MAX = 80, METER_TAIL = 65_536;
+// Δ 2026-12-22 (T-0218): 30 rows a group, so a higher Top token use card has more to show (the card shows 10 without a layout).
+const TOP = 30, LABEL_MAX = 80, METER_TAIL = 65_536;
 // Δ 2026-12-21 (T-0158 fix r1): usageMs floor 30000 (C5); the token scan is cached for max(10 s, refreshMs) (C6).
 const USAGE_FLOOR_MS = 30_000, TOP_FLOOR_MS = 10_000, LEAD_CHUNK = 500;
 const emptyGroups = () => ({ session: [], ticket: [], repo: [], model: [] });
@@ -59,7 +60,7 @@ function leadRows(db, ids) {
   return out;
 }
 
-// sessions (topTokens rows) -> the four groups of 7.5, max 10 rows each, most tokens first.
+// sessions (topTokens rows) -> the four groups of 7.5, max TOP rows each, most tokens first.
 function groupsOf(sessions, leads) {
   const g = emptyGroups(); const tickets = new Map(), repos = new Map(), models = new Map();
   const bump = (m, key, n) => { const r = m.get(key) ?? { id: key, label: key, tokens: 0, agent: null, ticket: null }; r.tokens += n; m.set(key, r); };

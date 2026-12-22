@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Window sizes and movable cards (T-0218), part 1: on the Machines tab each card can be made wider or higher and dragged to any place.
+  A card stays where it is put; it only pushes the ones it covers down. Kept for each person on the desk (docs/layout.md) and the same
+  at every address. The round arrow in the header resets this page or all pages. Token use lists up to 30 rows in a larger card.
 - Reports tab (T-0205): one row for each report page that a cron job refreshes, read from `<inbox>/reports.json` on each open.
   `GET /api/reports` answers seven fields for each row: id, name, what, url, schedule, lastPublished, share. Only http and https
   addresses become links. `reports` is now a reserved inbox name, so the file no longer shows as a machine.

@@ -12,7 +12,7 @@
 // d (S2) topTokens: 5 h leaves out an older reply of the same session, 7 d keeps it; order by tokens; subagent
 //   replies count to their session; per-model split; the repos filter.
 // e (S4) top groups h5 and d7: session label, agent and ticket from the flow_agent lead row; no row = agent null;
-//   ticket, repo and model groups; max 10 rows each, sorted by tokens.
+//   ticket, repo and model groups; max 30 rows each (T-0218: a higher card shows more), sorted by tokens.
 // f (S2) cleanAccounts drops emails, long or bad labels and every row after the 6th.
 // g (S4) macShare = the last "days: 7" line of relayMeterFile; no file = null.
 // h (S2) readAccountUsage with no fetch makes no call; no test reached the global fetch; no file under test/ or e2e/
@@ -361,10 +361,10 @@ test('SYS-T9 e session rows: label, agent and ticket from the flow_agent lead ro
   assert.ok(!JSON.stringify(v.top).includes(SC), 'a session outside config.repos is left out');
 });
 
-test('SYS-T9 e each group holds at most 10 rows, biggest first', async (t) => {
+test('SYS-T9 e each group holds at most 30 rows, biggest first; a full answer stays under 64 KB', async (t) => {
   const createClaudeUsage = await loadUsage();
   const dir = mkdtempSync(join(tmpdir(), 'sys-t9-many-'));
-  for (let i = 1; i <= 12; i++) {
+  for (let i = 1; i <= 32; i++) {
     const p = join(dir, `-work-many${i}`); mkdirSync(p);
     writeFileSync(join(p, `sessmany-${i}.jsonl`), reply(`rm${i}`, i % 2 ? OPUS : SONNET, i * 10, 0, 0, HOUR, `/work/many${i}`, `sessmany-${i}`) + '\n');
   }
@@ -372,9 +372,10 @@ test('SYS-T9 e each group holds at most 10 rows, biggest first', async (t) => {
   await svc.watch(); const v = await svc.view();
   for (const w of ['h5', 'd7']) for (const g of ['session', 'repo']) {
     const rows = v.top[w][g];
-    assert.equal(rows.length, 10, `${w}.${g} holds 10 rows`);
-    assert.deepEqual(rows.map((r) => r.tokens), [120, 110, 100, 90, 80, 70, 60, 50, 40, 30], `${w}.${g} sorted, the two smallest out`);
+    assert.equal(rows.length, 30, `${w}.${g} holds 30 rows`);
+    assert.deepEqual(rows.map((r) => r.tokens), Array.from({ length: 30 }, (_, i) => 320 - i * 10), `${w}.${g} sorted, the two smallest out`);
   }
+  assert.ok(JSON.stringify(v).length < 65536, 'the whole answer stays small');
 });
 
 test('SYS-T9 g macShare is the last "days: 7" line of relayMeterFile; no file or a missing file = null', async (t) => {
@@ -464,7 +465,7 @@ test('SYS-T9 i C6 concurrent watches share one pass and one answer', async () =>
   assert.equal(views[0].top.h5.session.length, 2, 'the shared pass carries the rows');
 });
 
-test('SYS-T9 i ticket group counts every session in the window, not only the top 10 sessions', async () => {
+test('SYS-T9 i ticket group counts every session in the window, not only the top 30 sessions', async () => {
   const createClaudeUsage = await loadUsage();
   const dir = mkdtempSync(join(tmpdir(), 'sys-t9-tickets-'));
   const leads = [];
@@ -473,14 +474,14 @@ test('SYS-T9 i ticket group counts every session in the window, not only the top
     writeFileSync(join(p, `${id}.jsonl`), reply(`r-${id}`, OPUS, tokens, 0, 0, HOUR, `/work/${id}`, id) + '\n');
     leads.push({ id: `lead-${id}`, session: id, kind: 'lead', name: `lead ${id}`, ticket });
   };
-  for (let i = 1; i <= 30; i++) put(`sesssmall-${String(i).padStart(2, '0')}`, 20, 'T-0150'); // 30 x 20 = 600, none in the top 10
-  for (let i = 1; i <= 10; i++) put(`sessbig-${String(i).padStart(2, '0')}`, 30, `T-09${String(i).padStart(2, '0')}`);
+  for (let i = 1; i <= 40; i++) put(`sesssmall-${String(i).padStart(2, '0')}`, 15, 'T-0150'); // 40 x 15 = 600, none in the top 30
+  for (let i = 1; i <= 30; i++) put(`sessbig-${String(i).padStart(2, '0')}`, 30, `T-09${String(i).padStart(2, '0')}`);
   const { svc } = service(createClaudeUsage, { activityDir: dir, flowDb: flowDb(leads) });
   await svc.watch(); const v = await svc.view();
   for (const w of ['h5', 'd7']) {
-    assert.ok(v.top[w].session.every((r) => r.tokens === 30), `${w}: the top 10 sessions are the 30-token ones`);
+    assert.ok(v.top[w].session.every((r) => r.tokens === 30), `${w}: the top 30 sessions are the 30-token ones`);
     assert.deepEqual(v.top[w].ticket[0], { id: 'T-0150', label: 'T-0150', tokens: 600, agent: null, ticket: 'T-0150' }, `${w}: T-0150 leads the ticket group`);
-    assert.equal(v.top[w].ticket.length, 10, `${w}: still 10 ticket rows`);
+    assert.equal(v.top[w].ticket.length, 30, `${w}: still 30 ticket rows`);
   }
 });
 

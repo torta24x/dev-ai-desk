@@ -5,7 +5,7 @@
 // SYS-T10 §2 over limitPct: 92% = crit + icon + "Over 91%"; 91% is not.
 // SYS-T10 §3 reset texts: "resets hh:mm" for 5 hours; day and time for the week.
 // SYS-T10 §4 an account with null numbers shows its note.
-// SYS-T10 §5 Top token use: window (5 h, 7 d) and group (Session, Ticket, Repo, Model) switch; 10 rows; order kept; Mac share line.
+// SYS-T10 §5 Top token use: window (5 h, 7 d) and group (Session, Ticket, Repo, Model) switch; 10 rows without a saved layout, up to 30 with one (T-0218); order kept; Mac share line.
 // SYS-T10 §6 clicks: session row with an agent calls openAgent(agent); agent null = no button; ticket row calls openTicket; repo and model rows plain.
 // SYS-T10 §7 off answer shows "Usage is off".
 // SYS-T10 §8 createActivity's handle has openAgent and it opens the agent panel.
@@ -185,6 +185,17 @@ test('SYS-T10 §5 5 h + Session: 10 rows, in the order sent; the 11th and 12th a
   for (const l of shown) { const k = t.indexOf(l); assert.ok(k > at, `${l} shown, after the row before it`); at = k; }
   assert.ok(!t.includes('sess-i'), '11th row not shown');
   assert.ok(!t.includes('sess-j'), '12th row not shown');
+});
+// Δ 2026-12-22 (T-0218): with a card layout (data-grid-on) every row sent, 30 at most; without one the 10 above stay.
+test('SYS-T10 §5 with a card layout up to 30 rows; the switch shows at once, with no new call; back to 10 without it', async () => {
+  let fire = null; const win = Object.assign(makeWin(), { MutationObserver: class { constructor(f) { this.f = f; } observe(n, o) { if (o.attributeFilter?.includes('data-grid-on')) fire = this.f; } disconnect() {} } });
+  const a = ANSWER(); a.top.h5.session = Array.from({ length: 35 }, (_, i) => ({ id: `s${i}`, label: `row-${i}`, tokens: 1000 - i, agent: null, ticket: null }));
+  const p = mount([a], { win }); const main = p.document.createElement('main'); main.dataset.grid = 'machines'; p.document.body.append(main); main.append(p.tokensRoot);
+  const n = () => all(p.tokensRoot, (x) => x.dataset?.row !== undefined).length;
+  await show(p); assert.equal(n(), 10, 'no layout: 10');
+  assert.equal(typeof fire, 'function', 'the card watches the grid switch');
+  const calls = p.calls.length; main.dataset.gridOn = ''; fire(); assert.equal(n(), 30, 'layout: 30 of 35');
+  delete main.dataset.gridOn; fire(); assert.equal(n(), 10, 'reset: 10 again'); assert.equal(p.calls.length, calls, 'no call for the switch');
 });
 test('SYS-T10 §5 the 7 d window and the Ticket, Repo, Model groups switch the rows', async () => {
   const p = mount();
