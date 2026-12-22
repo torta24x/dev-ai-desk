@@ -77,7 +77,7 @@ test('BRN-T16 s2 a time before the one above it gives no strange words', async (
 });
 const inks = (n) => [n, ...n.querySelectorAll('span'), ...n.querySelectorAll('i'), ...n.querySelectorAll('div')];
 test('BRN-T16 s2 solid to where the branch is and dashed after it; the place where it stands is marked once', async (t) => {
-  const g = detail(t); await settle(); const s = g.stages(); assert.deepEqual(s.filter((x) => 'now' in x.dataset).map((x) => x.dataset.stage), ['ci']); const ahead = s.filter((x) => x.dataset.way === 'ahead').map((x) => x.dataset.stage); assert.deepEqual(ahead, ['review', 'dev', 'deployed', 'main']); assert.ok([g.d.el, ...g.d.el.querySelectorAll('ol')].some((x) => /--bd-0-fix/.test(`${x.getAttribute('style') ?? ''}${x.style.getPropertyValue('--t')}`)) || inks(g.d.el).some((x) => /--bd-0-fix/.test(x.getAttribute('style') ?? '')), 'in the tint of the branch');
+  const g = detail(t); await settle(); const s = g.stages(); assert.deepEqual(s.filter((x) => 'now' in x.dataset).map((x) => x.dataset.stage), ['ci']); const ahead = s.filter((x) => x.dataset.way === 'ahead').map((x) => x.dataset.stage); assert.deepEqual(ahead, ['review', 'dev', 'deployed', 'main']); assert.ok([g.d.el, ...g.d.el.querySelectorAll('ol')].some((x) => /--bc-fix/.test(`${x.getAttribute('style') ?? ''}${x.style.getPropertyValue('--t')}`)) || inks(g.d.el).some((x) => /--bc-fix/.test(x.getAttribute('style') ?? '')), 'in the colour of its category');
   g.d.update(row(1, { at: 'dev' })); await settle(); assert.deepEqual(g.stages().filter((x) => 'now' in x.dataset).map((x) => x.dataset.stage), ['dev']);
 });
 test('BRN-T16 s3 moving in: dots come from the places on the dial, all is over in 450 ms, only transform and opacity move', async (t) => {

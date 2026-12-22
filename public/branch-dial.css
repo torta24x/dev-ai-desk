@@ -1,7 +1,19 @@
-/* Delta 2026-12-22 (T-0208 round 3): the dial. One hue per project (its place in the config), one tint of it per category.
-   Status keeps the theme's status colours and its own shape. Lightness is the same for all hues, so no project shouts;
-   the categories spread in lightness and strength inside the hue. --bk-*: the same steps without a hue, for the legend. */
+/* Delta 2026-12-22 (T-0208 round 9): the dial. One hue per project (its place in the config) on the outer band and its tag; one colour per
+   category for the sign and the wedge. Status keeps the theme's status colours, its own shape, a ring and a word. */
 .branches{
+  /* Category colours, one source (T-0208 round 9, the owner's words: feature red, docs yellow): the sign on the tag, beside the name, in the legend, the wedge. */
+  --bc-feature:light-dark(oklch(.56 .22 22),oklch(.70 .20 18)); --bc-docs:light-dark(oklch(.80 .17 98),oklch(.86 .16 100)); --bc-fix:light-dark(oklch(.52 .20 300),oklch(.72 .16 300));
+  --bc-ci:light-dark(oklch(.55 .17 255),oklch(.74 .13 250)); --bc-design:light-dark(oklch(.60 .11 190),oklch(.80 .11 185)); --bc-other:light-dark(oklch(.58 .01 260),oklch(.70 .01 260));
+  --bc-docs-ink:light-dark(oklch(.56 .12 92),transparent); /* the outline of the docs sign: day only, yellow on white is too weak alone */
+  --bc-line:light-dark(oklch(.42 .01 260),oklch(.86 .01 260)); /* the line of a branch */
+  --bc-ring:light-dark(oklch(.42 .01 260 / .28),oklch(.86 .01 260 / .24)); --bc-mesh:light-dark(oklch(.25 .01 260 / .1),transparent); /* the milestone rings; the grid once more over the wedges, day only */
+  /* The wedge: what is done, what is ahead */
+  --bc-feature-done:light-dark(oklch(.56 .22 22 / .18),oklch(.64 .25 22 / .30)); --bc-feature-ahead:light-dark(oklch(.56 .22 22 / .06),oklch(.64 .25 22 / .09));
+  --bc-docs-done:light-dark(oklch(.8 .17 98 / .18),oklch(.88 .18 92 / .30)); --bc-docs-ahead:light-dark(oklch(.8 .17 98 / .06),oklch(.88 .18 92 / .10));
+  --bc-fix-done:light-dark(oklch(.52 .2 300 / .18),oklch(.66 .23 300 / .28)); --bc-fix-ahead:light-dark(oklch(.52 .2 300 / .06),oklch(.66 .23 300 / .09));
+  --bc-ci-done:light-dark(oklch(.55 .17 255 / .18),oklch(.68 .19 252 / .27)); --bc-ci-ahead:light-dark(oklch(.55 .17 255 / .06),oklch(.68 .19 252 / .09));
+  --bc-design-done:light-dark(oklch(.6 .11 190 / .18),oklch(.80 .14 185 / .20)); --bc-design-ahead:light-dark(oklch(.6 .11 190 / .06),oklch(.80 .14 185 / .08));
+  --bc-other-done:light-dark(oklch(.58 .01 260 / .18),oklch(.70 .01 260 / .22)); --bc-other-ahead:light-dark(oklch(.58 .01 260 / .06),oklch(.70 .01 260 / .08));
   --bh0:light-dark(oklch(.52 0.19 256),oklch(.74 0.14 256));
   --bh1:light-dark(oklch(.52 0.19 300),oklch(.74 0.14 300));
   --bh2:light-dark(oklch(.52 0.09 192),oklch(.74 0.1 192));
@@ -10,15 +22,6 @@
   --bh5:light-dark(oklch(.52 0.17 275),oklch(.74 0.13 275));
   --bh6:light-dark(oklch(.52 0.09 50),oklch(.74 0.08 50));
   --bh7:light-dark(oklch(.52 0.17 322),oklch(.74 0.13 322));
-  --bd-0-feature:light-dark(oklch(from var(--bh0) .5 c h),oklch(from var(--bh0) .74 c h)); --bd-0-fix:light-dark(oklch(from var(--bh0) .3 calc(c * 0.8) h),oklch(from var(--bh0) .93 calc(c * 0.45) h)); --bd-0-ci:light-dark(oklch(from var(--bh0) .78 calc(c * 0.65) h),oklch(from var(--bh0) .45 calc(c * 0.8) h)); --bd-0-docs:light-dark(oklch(from var(--bh0) .6 calc(c * 0.28) h),oklch(from var(--bh0) .66 calc(c * 0.28) h)); --bd-0-design:light-dark(oklch(from var(--bh0) .64 calc(c * 1.1) h),oklch(from var(--bh0) .59 calc(c * 1.25) h)); --bd-0-other:var(--border-strong);
-  --bd-1-feature:light-dark(oklch(from var(--bh1) .5 c h),oklch(from var(--bh1) .74 c h)); --bd-1-fix:light-dark(oklch(from var(--bh1) .3 calc(c * 0.8) h),oklch(from var(--bh1) .93 calc(c * 0.45) h)); --bd-1-ci:light-dark(oklch(from var(--bh1) .78 calc(c * 0.65) h),oklch(from var(--bh1) .45 calc(c * 0.8) h)); --bd-1-docs:light-dark(oklch(from var(--bh1) .6 calc(c * 0.28) h),oklch(from var(--bh1) .66 calc(c * 0.28) h)); --bd-1-design:light-dark(oklch(from var(--bh1) .64 calc(c * 1.1) h),oklch(from var(--bh1) .59 calc(c * 1.25) h)); --bd-1-other:var(--border-strong);
-  --bd-2-feature:light-dark(oklch(from var(--bh2) .5 c h),oklch(from var(--bh2) .74 c h)); --bd-2-fix:light-dark(oklch(from var(--bh2) .3 calc(c * 0.8) h),oklch(from var(--bh2) .93 calc(c * 0.45) h)); --bd-2-ci:light-dark(oklch(from var(--bh2) .78 calc(c * 0.65) h),oklch(from var(--bh2) .45 calc(c * 0.8) h)); --bd-2-docs:light-dark(oklch(from var(--bh2) .6 calc(c * 0.28) h),oklch(from var(--bh2) .66 calc(c * 0.28) h)); --bd-2-design:light-dark(oklch(from var(--bh2) .64 calc(c * 1.1) h),oklch(from var(--bh2) .59 calc(c * 1.25) h)); --bd-2-other:var(--border-strong);
-  --bd-3-feature:light-dark(oklch(from var(--bh3) .5 c h),oklch(from var(--bh3) .74 c h)); --bd-3-fix:light-dark(oklch(from var(--bh3) .3 calc(c * 0.8) h),oklch(from var(--bh3) .93 calc(c * 0.45) h)); --bd-3-ci:light-dark(oklch(from var(--bh3) .78 calc(c * 0.65) h),oklch(from var(--bh3) .45 calc(c * 0.8) h)); --bd-3-docs:light-dark(oklch(from var(--bh3) .6 calc(c * 0.28) h),oklch(from var(--bh3) .66 calc(c * 0.28) h)); --bd-3-design:light-dark(oklch(from var(--bh3) .64 calc(c * 1.1) h),oklch(from var(--bh3) .59 calc(c * 1.25) h)); --bd-3-other:var(--border-strong);
-  --bd-4-feature:light-dark(oklch(from var(--bh4) .5 c h),oklch(from var(--bh4) .74 c h)); --bd-4-fix:light-dark(oklch(from var(--bh4) .3 calc(c * 0.8) h),oklch(from var(--bh4) .93 calc(c * 0.45) h)); --bd-4-ci:light-dark(oklch(from var(--bh4) .78 calc(c * 0.65) h),oklch(from var(--bh4) .45 calc(c * 0.8) h)); --bd-4-docs:light-dark(oklch(from var(--bh4) .6 calc(c * 0.28) h),oklch(from var(--bh4) .66 calc(c * 0.28) h)); --bd-4-design:light-dark(oklch(from var(--bh4) .64 calc(c * 1.1) h),oklch(from var(--bh4) .59 calc(c * 1.25) h)); --bd-4-other:var(--border-strong);
-  --bd-5-feature:light-dark(oklch(from var(--bh5) .5 c h),oklch(from var(--bh5) .74 c h)); --bd-5-fix:light-dark(oklch(from var(--bh5) .3 calc(c * 0.8) h),oklch(from var(--bh5) .93 calc(c * 0.45) h)); --bd-5-ci:light-dark(oklch(from var(--bh5) .78 calc(c * 0.65) h),oklch(from var(--bh5) .45 calc(c * 0.8) h)); --bd-5-docs:light-dark(oklch(from var(--bh5) .6 calc(c * 0.28) h),oklch(from var(--bh5) .66 calc(c * 0.28) h)); --bd-5-design:light-dark(oklch(from var(--bh5) .64 calc(c * 1.1) h),oklch(from var(--bh5) .59 calc(c * 1.25) h)); --bd-5-other:var(--border-strong);
-  --bd-6-feature:light-dark(oklch(from var(--bh6) .5 c h),oklch(from var(--bh6) .74 c h)); --bd-6-fix:light-dark(oklch(from var(--bh6) .3 calc(c * 0.8) h),oklch(from var(--bh6) .93 calc(c * 0.45) h)); --bd-6-ci:light-dark(oklch(from var(--bh6) .78 calc(c * 0.65) h),oklch(from var(--bh6) .45 calc(c * 0.8) h)); --bd-6-docs:light-dark(oklch(from var(--bh6) .6 calc(c * 0.28) h),oklch(from var(--bh6) .66 calc(c * 0.28) h)); --bd-6-design:light-dark(oklch(from var(--bh6) .64 calc(c * 1.1) h),oklch(from var(--bh6) .59 calc(c * 1.25) h)); --bd-6-other:var(--border-strong);
-  --bd-7-feature:light-dark(oklch(from var(--bh7) .5 c h),oklch(from var(--bh7) .74 c h)); --bd-7-fix:light-dark(oklch(from var(--bh7) .3 calc(c * 0.8) h),oklch(from var(--bh7) .93 calc(c * 0.45) h)); --bd-7-ci:light-dark(oklch(from var(--bh7) .78 calc(c * 0.65) h),oklch(from var(--bh7) .45 calc(c * 0.8) h)); --bd-7-docs:light-dark(oklch(from var(--bh7) .6 calc(c * 0.28) h),oklch(from var(--bh7) .66 calc(c * 0.28) h)); --bd-7-design:light-dark(oklch(from var(--bh7) .64 calc(c * 1.1) h),oklch(from var(--bh7) .59 calc(c * 1.25) h)); --bd-7-other:var(--border-strong);
-  --bk-feature:light-dark(oklch(.5 0 0),oklch(.74 0 0)); --bk-fix:light-dark(oklch(.3 0 0),oklch(.93 0 0)); --bk-ci:light-dark(oklch(.78 0 0),oklch(.45 0 0)); --bk-docs:light-dark(oklch(.6 0 0),oklch(.66 0 0)); --bk-design:light-dark(oklch(.64 0 0),oklch(.59 0 0)); --bk-other:var(--border-strong);
 }
 
 /* The zoom places and scales the box, from its top left corner */
@@ -27,62 +30,65 @@
 .brdialsvg text{text-anchor:middle;font-size:12px;fill:var(--text-muted)}
 .brsweep{position:absolute;border-radius:50%;pointer-events:none;opacity:.5;background:conic-gradient(from 0deg,transparent 0 300deg,color-mix(in srgb,var(--brand) 11%,transparent) 360deg);animation:brturn 8s linear infinite;animation-delay:var(--ph,0s)}
 
-/* Sectors and rings */
+/* Sectors, wedges and rings */
 .brring,.brstem{fill:none;stroke:var(--border-strong);stroke-width:2.5;pointer-events:none}
-.brband{cursor:pointer;transition:transform var(--t-slow) var(--ease)}
-.brpart{--s:46}
-.brpart[data-part="fix"]{--s:37}
-.brpart[data-part="ci"]{--s:29}
-.brpart[data-part="docs"]{--s:22}
-.brpart[data-part="design"]{--s:15}
-.brpart[data-part="other"]{--s:9}
-.brwedge{fill:var(--p);opacity:calc(.03 + var(--s)/500);transition:opacity var(--t-slow) var(--ease)}
-.brrim{fill:none;stroke:color-mix(in srgb,var(--p) calc(var(--s)*1%),var(--surface));stroke-width:17}
-.brrimline{fill:none;stroke:var(--t);stroke-width:3}
+.brband{cursor:pointer}
+.brarea{fill:transparent}
+.brwedges,.brmesh,.brmile{pointer-events:none}
+.brwedge{fill:var(--w0)}
+.brwedge[data-part="done"]{fill:var(--w1)}
+.brwedges [data-pale]{opacity:.5}
+.brmeshline{fill:none;stroke:var(--bc-mesh)}
+.brmile{fill:none;stroke:var(--bc-ring);stroke-width:1}
+.brrim{fill:none;stroke:color-mix(in srgb,var(--p) 46%,var(--g-pg));stroke-width:17}
+.brband:hover .brrim{stroke:color-mix(in srgb,var(--p) 64%,var(--g-pg))}
 .brguide{fill:none;stroke:none}
 .brdialsvg .brbandname{font-size:11.5px;font-weight:600;fill:var(--text)}
-.brband:hover{transform:scale(1.008)}
-.brband:hover .brwedge{opacity:calc(.08 + var(--s)/500)}
-.brdialsvg .brringname{font-size:11.5px;paint-order:stroke;stroke:var(--surface);stroke-width:5px;stroke-linejoin:round;pointer-events:none}
+.brdialsvg .brringname{font-size:11.5px;font-weight:500;fill:var(--text);paint-order:stroke;stroke:var(--g-pg);stroke-width:5px;stroke-linejoin:round;pointer-events:none}
 .brhub circle{fill:var(--surface);stroke:var(--status-good);stroke-width:2.5}
 .brhub[data-back]{cursor:pointer}
 .brhub[data-back]:hover circle{fill:var(--surface-2)}
 .brdialsvg .brhubname{font-size:16px;font-weight:600;fill:var(--text)}
 .brdialsvg .brhubsub{fill:var(--brand)}
 
-/* Spokes: the line has the category tint, the marks have the status colour and shape */
+/* The line of a branch: bright and solid up to where it is, dashed and dim after it */
 .brspoke{cursor:pointer;transition:opacity var(--t-fast) var(--ease)}
-.brway,.brfork{fill:none;stroke:var(--t);stroke-width:2.25;stroke-linecap:round}
-.brway[data-lane="work"]{stroke:color-mix(in oklab,var(--t) 60%,var(--surface))}
-.brspoke:not([data-wide]) .brway,.brspoke:not([data-wide]) .brfork{stroke-width:1.75}
+.brspoke[data-pale]{opacity:.5}
+.brway,.brfork{fill:none;stroke:var(--bc-line);stroke-width:2.5;stroke-linecap:round}
+.brway[data-lane="work"]{stroke-width:1.25;opacity:.7}
 .brway.brgrow{stroke-dasharray:1;animation:brgrow .7s var(--ease)}
-.brhook,.brhome{fill:none;stroke:var(--gk-merge);stroke-width:1.5;stroke-linecap:round}
-.brhome{visibility:hidden}
-.hot .brhome,.brspoke[data-open] .brhome{visibility:visible}
-.brstate{fill:none;stroke:var(--brand);stroke-width:6;pointer-events:none}
+.brtrunk{fill:none;stroke:var(--border-strong);stroke-width:1.5}
+.brahead{fill:none;stroke:var(--bc-line);stroke-width:1.25;stroke-dasharray:3 5;opacity:.4}
+.brstate{fill:none;stroke:var(--status-warn);stroke-width:6;pointer-events:none}
 .brstate[data-tone="bad"]{stroke:var(--status-critical)}
-.brstate[data-tone="stuck"]{stroke:var(--status-warn)}
-.brpull{fill:none;stroke:var(--gk-pull);stroke-width:1.5;stroke-linecap:round}
-.brwide{fill:var(--t);opacity:.09;pointer-events:none}
-.brahead{fill:none;stroke:var(--border-strong);stroke-width:1;stroke-dasharray:1 4;stroke-linecap:round}
-.brlead{fill:none;stroke:color-mix(in oklab,var(--t) 72%,var(--text));stroke-width:1}
-.brhit{fill:none;stroke:transparent}
-.brspoke[data-pale] .bgmark{opacity:.75}
-.brspoke [data-g]{stroke:var(--surface);stroke-width:1}
-.brspoke [data-g] .brhole{fill:var(--surface);stroke:var(--brand);stroke-width:1.75}
-.brspoke [data-g="bad"]{fill:var(--status-critical)}
-.brspoke [data-g="stuck"]{fill:var(--status-warn)}
-.brspoke [data-g="run"]{fill:var(--brand)}
+.brlead{fill:none;stroke:var(--border-strong);stroke-width:1}
+.brspoke > *{pointer-events:none}
+.brspoke > .brhit{fill:transparent;stroke:none;pointer-events:fill}
+.brspoke > .brhit[data-hit="lead"]{fill:none;stroke:transparent;stroke-width:10;pointer-events:stroke}
+.brglow{visibility:hidden;fill:color-mix(in srgb,var(--t) 26%,transparent);stroke:var(--t);stroke-width:1.5}
+.hot > .brglow,.brspoke[data-open] > .brglow{visibility:visible}
+.brnext{fill:var(--g-pg);stroke:var(--bc-line);stroke-width:1.25}
+.brdialsvg .brask{font-size:9px;font-weight:600;fill:var(--text)}
+/* Where it is: --k is the colour of its state */
+.brspoke [data-g]{--k:var(--bc-line);fill:var(--k)}
+.brspoke [data-g="bad"]{--k:var(--status-critical)}
+.brspoke [data-g="stuck"]{--k:var(--status-warn)}
+.brspoke [data-g="run"]{--k:var(--brand)}
+.brspoke [data-g="done"]{--k:var(--status-good)}
+.brspoke [data-g] .brhalo{fill:var(--g-pg)}
+.brspoke [data-g] .brhole{fill:var(--g-pg);stroke:var(--k);stroke-width:2}
+.brspoke [data-g] .brcore{fill:var(--g-pg)}
+.brcheck,.brcross{fill:none;stroke:var(--g-pg);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.brcross{stroke:var(--text-muted);stroke-width:2.5}
 /* The letter of a step can be read from 150% on: the page sets data-near on the view */
 .brdialsvg .bgletter{font-family:var(--font-sans);font-weight:700;fill:var(--surface)}
 .brdialsvg .bgletter.bgopen{fill:var(--k)}
 .brdialsvg [data-step] .bgletter{display:none}
 [data-near] .brdialsvg [data-step] .bgletter{display:block}
 .brpulse{fill:var(--brand);opacity:.25;pointer-events:none;transform-box:fill-box;transform-origin:center;animation:brbeat 2s ease-out infinite}
-.brmove{fill:var(--t);stroke:var(--surface);stroke-width:1.5;opacity:0;pointer-events:none;animation:brtravel 1.4s var(--ease) 1}
-.hv .brspoke:not(.hot):not([data-open]){opacity:.16}
-.hot .brwide,.brspoke[data-open] .brwide{opacity:.2}
-.hot .brlead,.brspoke[data-open] .brlead{stroke-width:2}
+.brmove{fill:var(--bc-line);stroke:var(--g-pg);stroke-width:1.5;opacity:0;pointer-events:none;animation:brtravel 1.4s var(--ease) 1}
+.hv .brspoke:not(.hot):not([data-open]){opacity:.4}
+.hot .brlead,.brspoke[data-open] .brlead{stroke:var(--bc-line);stroke-width:2}
 
 /* Names: whole and level beside the circle, one line of 18px and 12px for each line more (ROW, LINE); on the left half the mark stands at the end, next to the circle */
 .brnames{position:absolute;inset:0;pointer-events:none}
@@ -94,14 +100,16 @@ button.brbranch:focus-visible{outline-offset:0}
 .brpre{font-size:11px;font-weight:400;color:var(--text-muted)}
 .brcam{display:inline-block;width:14px;height:14px;margin:0 4px;vertical-align:-3px;color:var(--status-warn)}
 .brcam svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.brsay{margin:0 3px;font-weight:600;color:var(--status-warn)}
-.brsay[data-stage]{font-weight:500;color:var(--text-muted)}
-.brsay[data-done]{font-weight:400;color:color-mix(in oklab,var(--status-good) 78%,var(--text))}
-.brbranch[data-state="red"] .brsay{color:var(--status-critical)}
+.brsay{margin:0 3px;font-weight:500;color:var(--text-muted)}
+.brsay[data-done]{color:color-mix(in oklab,var(--status-good) 78%,var(--text))}
+.bralarm{font-weight:600;color:var(--status-warn)}
+.brbranch[data-state="red"] .bralarm{color:var(--status-critical)}
 .brbranch[data-pale] .brname,.brbranch[data-state="merged"] .brname{font-weight:400;color:var(--text-muted)}
-.hv .brbranch:not(.hot):not([data-open]){opacity:.25}
-.brkindmark{flex:none;width:10px;height:10px;fill:none;stroke:color-mix(in oklab,var(--t) 72%,var(--text));stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.brkindmark[data-kind="other"]{stroke-width:3.5}
+.hv .brbranch:not(.hot):not([data-open]){opacity:.45}
+.brkindmark{flex:none;width:12px;height:12px;overflow:visible;fill:none;stroke:var(--t);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.brkindmark[data-kind="docs"]{stroke-width:1.7}
+.brkindmark .brkindedge{stroke:var(--bc-docs-ink);stroke-width:3.3}
+.brkindmark[data-kind="other"]{stroke-width:4.5}
 
 /* The right slot: whoever asks for it fills it. In a smaller window it lies over the dial. */
 .brside{flex:none;width:clamp(420px,27.1vw,520px);min-height:0;overflow:auto;background:var(--surface);border:1px solid var(--border);border-bottom:0}
@@ -113,4 +121,4 @@ button.brbranch:focus-visible{outline-offset:0}
 @keyframes brbeat{from{transform:scale(.7);opacity:.5}to{transform:scale(1.5);opacity:0}}
 @keyframes brtravel{from{transform:translate(var(--dx),var(--dy));opacity:1}85%{transform:none;opacity:1}to{transform:none;opacity:0}}
 .branches[data-still] *{animation-play-state:paused!important}
-@media (prefers-reduced-motion:reduce){.brsweep,.brmove{display:none}.brway,.brpulse{animation:none!important}.brband,.brspoke{transition:none}.brband:hover{transform:none}}
+@media (prefers-reduced-motion:reduce){.brsweep,.brmove{display:none}.brway,.brpulse{animation:none!important}.brspoke{transition:none}}

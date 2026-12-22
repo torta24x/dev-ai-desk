@@ -1,12 +1,12 @@
 // Delta 2026-12-22 (T-0208 round 3): the category chips of the Branches page, right after the project tags. Owner 12-22: "make category".
-// They are the legend of the dial too: mark, tint, word, count. Drawing and gestures only: the page keeps the choice and draws the row again.
-import { kindMark, KINDS } from './branch-dial.js';
+// They are the legend of the dial too: mark, colour, word, count. Drawing and gestures only: the page keeps the choice and draws the row again.
+import { catColour, kindMark, KINDS } from './branch-dial.js';
 
 export const KIND_WORDS = Object.freeze({ feature: 'Feature', fix: 'Bug fix', ci: 'CI or tests', docs: 'Docs or prune', design: 'Design or UI', other: 'Other' });
 
-// view: { counts: { feature: 3, ... }, chosen: a category id or null for All, colour(kind): the css variable of its tint (grey without it) }.
+// view: { counts: { feature: 3, ... }, chosen: a category id or null for All, colour(kind): the css variable of its tint ; default --bc-<kind>, the colour of the wedge }.
 // total: the number on All, when it is not the sum. opts: { document, onPick(idOrNull) }. A category without a branch is left out, unless it is the chosen one.
-export function drawCats({ counts = {}, total = null, chosen = null, colour = (kind) => `--bk-${kind}` }, opts = {}) {
+export function drawCats({ counts = {}, total = null, chosen = null, colour = catColour }, opts = {}) {
   const document = opts.document ?? globalThis.document;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const of = (kind) => Number(counts?.[kind]) || 0; const on = KINDS.includes(chosen) ? chosen : null;
