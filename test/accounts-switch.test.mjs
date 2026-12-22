@@ -32,11 +32,12 @@ await new Promise((r) => profile.listen(0, '127.0.0.1', r)); profile.unref();
 const PROFILE_URL = `http://127.0.0.1:${profile.address().port}/api/oauth/profile`;
 
 const dirs = []; const ALL = []; // every temp dir, and every result object, for ACS-T11
+// Δ 2026-12-22 (CI run 50953153791, main red): 2 s, not 300 ms; a late first answer on a busy runner read as "not confirmed".
 function fresh(opts = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'desk-acs-')); dirs.push(dir);
   const live = join(dir, 'live.credentials.json');
   return { dir, live, slots: join(dir, 'slots'),
-    acc: openAccounts({ slotsDir: join(dir, 'slots'), liveFile: live, loginCommand: ['sh', STUB], profileUrl: PROFILE_URL, profileTimeoutMs: 300, ...opts }) };
+    acc: openAccounts({ slotsDir: join(dir, 'slots'), liveFile: live, loginCommand: ['sh', STUB], profileUrl: PROFILE_URL, profileTimeoutMs: 2000, ...opts }) };
 }
 const cred = (t, extra = {}) => JSON.stringify({ claudeAiOauth: { accessToken: t, refreshToken: `ref-${t}`, expiresAt: Date.now() + 3_600_000, subscriptionType: 'max', ...extra } });
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };

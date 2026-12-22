@@ -556,6 +556,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }, fallback: 'm-other' }));
     },
     refresh,
+    openAgent, // Δ 2026-12-21 (T-0158): owner 12-21 "details what has consume max token": the Machines Top token use list opens a session here
     destroy() { cancel(); revokeKept(); revokeKept = () => {}; clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); barSized?.disconnect(); },
   };
 }

@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { FLOWS } from '../public/chainflow.js'; // Δ 2026-12-21 (T-0172): the flow words, one source
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -30,6 +31,28 @@ export function applyDefaults(raw, { home = homedir() } = {}) {
   return c;
 }
 
+// Δ 2026-12-21 (T-0193): the sign-in email map (top-level emails: email -> person name). A key is a lower-case,
+// trimmed email that is no user name; a value is a user that is not an agent. Absent = no email sign-in.
+export function checkEmails(cfg) {
+  const bad = (what) => { throw fail('bad_config', `config key emails must ${what}`); };
+  const emails = cfg?.emails;
+  if (emails === undefined) return cfg;
+  if (!isObj(emails)) bad('be an object of email to person name');
+  if (!Array.isArray(cfg.users)) bad('come with users as a list');
+  if (!Array.isArray(cfg.agents ?? [])) bad('come with agents as a list');
+  const agents = cfg.agents ?? [];
+  for (const [key, name] of Object.entries(emails)) {
+    if (!key.includes('@')) bad(`have email keys with an @: ${key}`);
+    if (key !== key.trim()) bad(`have keys without outer spaces: "${key}"`);
+    if (key !== key.toLowerCase()) bad(`have lower-case keys: ${key}`);
+    if (cfg.users.includes(key)) bad(`not use a user name as a key: ${key}`);
+    if (typeof name !== 'string') bad(`map ${key} to a person name as text`);
+    if (!cfg.users.includes(name)) bad(`map ${key} to a name in users`);
+    if (agents.includes(name)) bad(`map ${key} to a person, not an agent`);
+  }
+  return cfg;
+}
+
 export function validateConfig(cfg) {
   const bad = (key, what) => { throw fail('bad_config', `config key ${key} must ${what}`); };
   if (typeof cfg.title !== 'string') bad('title', 'be text');
@@ -45,13 +68,14 @@ export function validateConfig(cfg) {
   me.forEach((r, i) => {
     const at = `flow.modelExceptions[${i}]`;
     if (!isObj(r)) bad(at, 'be an object');
-    if (r.flow !== 'medium' && r.flow !== 'advanced') bad(`${at}.flow`, 'be medium or advanced');
+    if (!FLOWS.includes(r.flow)) bad(`${at}.flow`, `be ${FLOWS.slice(0, -1).join(', ')} or ${FLOWS.at(-1)}`); // Δ 2026-12-21 (T-0172): any FLOWS word, fable too
     if (typeof r.role !== 'string') bad(`${at}.role`, 'be text');
     if (!Array.isArray(r.tickets) || r.tickets.some((x) => typeof x !== 'string')) bad(`${at}.tickets`, 'be a list of ticket keys');
     if (!Array.isArray(r.models) || r.models.some((x) => typeof x !== 'string')) bad(`${at}.models`, 'be a list of model names');
   });
   if (!isObj(cfg.paths)) bad('paths', 'be an object');
   for (const k of ['claudeDir', 'accountsDir', 'chainFlowFile']) if (typeof cfg.paths[k] !== 'string') bad(`paths.${k}`, 'be text');
+  checkEmails(cfg); // Δ 2026-12-21 (T-0193): the sign-in email map
   return cfg;
 }
 

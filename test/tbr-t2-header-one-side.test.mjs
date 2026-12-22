@@ -35,11 +35,12 @@ test('TBR-T2 §2 System mount contract', () => {
   const views = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(head)?.[1] ?? '';
   const sys = /<button id="sysTab"[^>]*>[^<]*/.exec(views)?.[0] ?? '';
   assert.match(sys, /data-testid="system-tab"/);
-  assert.match(sys, />System$/);
+  assert.match(sys, />Machines $/); // Δ 2026-12-21 (T-0158): re-pinned by owner 12-21 "refresh rate should be 10s only when someone is watching the page" and "dev desk upgrade for mac , qserver status like htop , btop , pending" (System tab becomes "Machines <n>")
   assert.ok(HTML.includes('<main class="g-page" id="systemMain" hidden data-testid="system-main">'));
   assert.ok(HTML.includes('<link rel="stylesheet" href="/system.css">'));
   assert.ok(HTML.includes("import { mountSystem } from '/system.js'"));
-  assert.ok(HTML.includes("mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi })"));
+  // Δ 2026-12-21 (T-0158): re-pinned by owner 12-21 "refresh rate should be 10s only when someone is watching the page" and "dev desk upgrade for mac , qserver status like htop , btop , pending": the mount gets the watching gate and the window.
+  assert.match(HTML, /mountSystem\(\{ document, root: document\.getElementById\('systemMain'\), api: deskApi,[^)]*\bwatching, win: window \}\)/);
   assert.ok(HTML.includes('mountTabs({ document, storage, dual, usage, system })'));
   assert.ok(TABS.includes("system: 'sysTab'"));
   assert.ok(TABS.includes('system.show()') && TABS.includes('system.hide()'));

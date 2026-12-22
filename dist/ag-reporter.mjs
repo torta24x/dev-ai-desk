@@ -13,29 +13,36 @@ import * as __node_util from 'node:util';
 
 // ---- public/chainflow.js ----
 const __public_chainflow_js = (() => {
-// T-0119: pure helpers for the medium / advanced chain-flow words on the Flow graph. No DOM, no imports.
+// T-0119: pure helpers for the medium / advanced / fable chain-flow words on the Flow graph. No DOM, no imports.
 const COLOUR_CLASS = { orange: 'm-fable', green: 'm-opus', blue: 'm-other', purple: 'm-haiku' };
 const DEFAULT_LEGEND = [{ colour: 'orange', models: ['fable'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: ['sonnet'] }, { colour: 'purple', models: ['haiku'] }];
 // Δ 2026-12-15 (T-0126): the stage-model tables live here (src/chain-flow.mjs re-exports them): one source for flows, models and head words
-const FLOWS = ['medium', 'advanced'];
+// Δ 2026-12-21 (T-0172): third flow word fable (timed, owner 12-21): every role on fable, rewrite included, no effort rule
+const FLOWS = ['medium', 'advanced', 'fable'];
 const ADVANCED = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'opus', review: 'opus', run: 'sonnet', final: 'opus', rework: 'opus' };
 const MEDIUM = { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' };
+const FABLE = { plan: 'fable', check: 'fable', context: 'fable', build: 'fable', test: 'fable', review: 'fable', run: 'fable', final: 'fable', rework: 'fable' };
+const FABLE_PRE_STEPS = { rewrite: 'fable' }; // the fable flow runs its rewrite on fable too (PRE_STEPS stays opus @medium)
+const FABLE_HOURS = { min: 1, max: 24, default: 6 }; // the hours box of the switch reads these (C1 hours)
 const MEDIUM_EFFORT = { build: 'medium', rework: 'medium' };
 const PRE_STEPS = { rewrite: { model: 'opus', effort: 'medium' } };
 const isFlow = (f) => FLOWS.includes(f);
 function expectedModel(flow, role, round = 1) {
+  if (flow === 'fable') return Object.hasOwn(FABLE, role) ? FABLE[role] : Object.hasOwn(FABLE_PRE_STEPS, role) ? FABLE_PRE_STEPS[role] : null; // Δ 2026-12-21 (T-0172): before PRE_STEPS, rewrite too
   if (role in PRE_STEPS) return PRE_STEPS[role].model;
   const map = flow === 'medium' ? MEDIUM : ADVANCED;
   if (!(role in map)) return null;
   if (role === 'plan' && (round == null || round <= 1)) return 'fable';
   return map[role];
 }
-const expectedEffort = (flow, role) => PRE_STEPS[role]?.effort ?? (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null);
+const expectedEffort = (flow, role) => (flow === 'fable' ? null : PRE_STEPS[role]?.effort ?? (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null)); // Δ 2026-12-21 (T-0172): fable has no effort rule
 function stageModels(flow) {
   const out = { plan: 'fable', planLater: expectedModel(flow, 'plan', 2), rewrite: expectedModel(flow, 'rewrite') };
   for (const r of ['check', 'context', 'build', 'test', 'run', 'review', 'final', 'rework']) out[r] = expectedModel(flow, r, 1);
   return out;
 }
+// Δ 2026-12-21 (T-0172): every flow's stage map in one object keyed by FLOWS, so no API file types the list twice
+const allStageModels = () => Object.fromEntries(FLOWS.map((f) => [f, stageModels(f)]));
 function kindWord(n, base) { const b = String(base).toUpperCase(); return n?.kind === 'ticket' && isFlow(n.flow) ? `${b} · ${n.flow.toUpperCase()}` : b; }
 const mismatchWord = (n) => n?.mismatch?.expected ? `WANTS ${String(n.mismatch.expected).toUpperCase()}` : null;
 const mismatchLabel = (n) => n?.mismatch?.expected ? `, wrong model: expected ${n.mismatch.expected}, got ${n.mismatch.got}` : '';
@@ -204,24 +211,28 @@ function hoverRows(n, graph, opts) {
   return rows;
 }
 
-return { COLOUR_CLASS, DEFAULT_LEGEND, FLOWS, ADVANCED, MEDIUM, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels, kindWord, mismatchWord, mismatchLabel, stageModelWord, sigOf, bottomWord, loopHeads, COLUMN_WORDS, columnHeads, LOOKS, isLook, lookOf, storyOf, hoverRows };
+return { COLOUR_CLASS, DEFAULT_LEGEND, FLOWS, ADVANCED, MEDIUM, FABLE, FABLE_PRE_STEPS, FABLE_HOURS, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels, allStageModels, kindWord, mismatchWord, mismatchLabel, stageModelWord, sigOf, bottomWord, loopHeads, COLUMN_WORDS, columnHeads, LOOKS, isLook, lookOf, storyOf, hoverRows };
 })();
 
 // ---- src/chain-flow.mjs ----
 const __src_chain_flow_mjs = (() => {
-// Chain flows (T-0119): the two flows (medium, advanced), the model expected per role, the on-record log of switches.
+// Chain flows (T-0119): the flows (medium, advanced, and fable since T-0172, timed), the model expected per role, the on-record log of switches.
 // File-backed state here; the pure maps come from public/chainflow.js.
-const { readFileSync, writeFileSync, renameSync, mkdirSync, statSync, appendFileSync } = __node_fs;
+const { readFileSync, writeFileSync, renameSync, mkdirSync, statSync, appendFileSync, rmSync } = __node_fs;
 const { dirname, join } = __node_path;
 
 // Δ 2026-12-15 (T-0126): the pure tables and model functions live in public/chainflow.js (one source); re-exported here
-const { FLOWS, ADVANCED, MEDIUM, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels } = __public_chainflow_js;
+// Δ 2026-12-21 (T-0172): FABLE, FABLE_PRE_STEPS, FABLE_HOURS, allStageModels join the re-export (the timed fable flow)
+const { FLOWS, ADVANCED, MEDIUM, FABLE, FABLE_PRE_STEPS, FABLE_HOURS, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels, allStageModels } = __public_chainflow_js;
 
+// the timed word and the word it falls back to when its time is up (owner 12-21: "after 6 hours, we will go back to advanced mode")
+const TIMED = 'fable', AFTER_TIMED = 'advanced';
+const untimed = (f) => isFlow(f) && f !== TIMED;
 
 function readFlowWord(file) {
   let w = '';
   try { w = readFileSync(file, 'utf8').trim().toLowerCase(); } catch { /* missing: medium */ }
-  return { flow: w === 'advanced' ? 'advanced' : 'medium', found: isFlow(w) };
+  return { flow: w === 'advanced' || w === TIMED ? w : 'medium', found: isFlow(w) }; // Δ 2026-12-21 (T-0172): fable is a word too
 }
 
 const MODEL_WORD = /fable|opus|sonnet|haiku/;
@@ -248,9 +259,10 @@ function ticketFlow({ fieldFlow = null, agents = [], createdAt = null, flowAt, n
   return flowAt(now);
 }
 
-function openChainFlow({ file, logFile, outboxFile = null, inboxDir = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 90000 }) {
-  const pin = isFlow(pinned) ? pinned : null;
-  const bef = isFlow(before) ? before : 'advanced';
+// Δ 2026-12-21 (T-0172): untilFile holds the fable end in epoch SECONDS (the guard reads <chain-flow>-until); a timed flow has no pin
+function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile = null, inboxDir = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 90000 }) {
+  const pin = untimed(pinned) ? pinned : null;
+  const bef = untimed(before) ? before : 'advanced';
   let entries = null;
   const writeWhole = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path + '.part', text); renameSync(path + '.part', path); };
   const load = () => {
@@ -266,41 +278,72 @@ function openChainFlow({ file, logFile, outboxFile = null, inboxDir = null, pinn
     return entries;
   };
   const append = (e) => { load(); mkdirSync(dirname(logFile), { recursive: true }); appendFileSync(logFile, JSON.stringify(e) + '\n'); entries.push(e); entries.sort((a, b) => a.at - b.at); };
+  const readUntil = () => { try { const t = readFileSync(untilFile, 'utf8').trim(); return /^\d+$/.test(t) ? Number(t) : null; } catch { return null; } };
+  const dropUntil = () => rmSync(untilFile, { force: true });
+  const lastFlow = () => { const l = load(); return l.length ? l[l.length - 1].flow : null; };
+  const mtimeOf = () => { try { return statSync(file).mtimeMs; } catch { return null; } };
   let seen = null; // the file word and mtime already logged, so a stale mtime is not logged on every call
+  // Δ 2026-12-21 (T-0172): a fable word needs a future until; past, missing or bad = advanced written back, logged by "timer".
+  // A non-fable word deletes only a past until (a hand switch writes the until first, then the word).
   const reconcile = () => {
-    const r = readFlowWord(file);
-    let mt = null; try { mt = statSync(file).mtimeMs; } catch { /* missing */ }
-    const log = load();
+    let r = readFlowWord(file);
+    let mt = mtimeOf();
+    load();
+    let until = null;
+    if (r.flow === TIMED) {
+      until = readUntil();
+      if (until == null || now() >= until * 1000) {
+        if (until != null && mt != null && mt < until * 1000 && lastFlow() !== TIMED) append({ at: Math.min(now(), mt), flow: TIMED, by: 'file', until });
+        writeWhole(file, AFTER_TIMED + '\n'); dropUntil();
+        if (lastFlow() !== AFTER_TIMED) append({ at: until != null ? until * 1000 : now(), flow: AFTER_TIMED, by: 'timer' });
+        mt = mtimeOf(); seen = `${AFTER_TIMED}@${mt}`;
+        r = { flow: AFTER_TIMED, found: true }; until = null;
+      }
+    } else { const u = readUntil(); if (u != null && now() >= u * 1000) dropUntil(); }
     const key = `${r.flow}@${mt}`;
-    if ((!log.length || log[log.length - 1].flow !== r.flow) && key !== seen) { seen = key; append({ at: mt == null ? now() : Math.min(now(), mt), flow: r.flow, by: 'file' }); }
+    if (lastFlow() !== r.flow && key !== seen) { seen = key; append({ at: mt == null ? now() : Math.min(now(), mt), flow: r.flow, by: 'file', ...(until != null ? { until } : {}) }); }
     if (outboxFile && r.found) {
+      const want = until != null ? `${TIMED} ${until}` : r.flow; // the outbox carries the end with the word: one line "fable <until>"
       let o = null; try { o = readFileSync(outboxFile, 'utf8').trim(); } catch { /* none */ }
-      if (o !== r.flow) writeWhole(outboxFile, r.flow + '\n');
+      if (o !== want) writeWhole(outboxFile, want + '\n');
     }
-    return r;
+    return { ...r, until };
   };
   const fileWord = () => { reconcile(); return readFlowWord(file).flow; };
   const current = () => {
     const r = reconcile();
     if (pin) return { flow: pin, source: 'config', since: null };
-    return { flow: r.flow, source: r.found ? 'file' : 'default', since: entries.length ? entries[entries.length - 1].at : null };
+    const c = { flow: r.flow, source: r.found ? 'file' : 'default', since: entries.length ? entries[entries.length - 1].at : null };
+    return r.until == null ? c : { ...c, until: r.until, leftMs: Math.max(0, Math.round(r.until * 1000 - now())) }; // Δ 2026-12-21 (T-0172): until + leftMs only while fable
   };
   const flowAt = (ms) => {
     const r = reconcile();
     if (pin) return pin;
     if (!Number.isFinite(ms)) return r.flow;
-    let w = bef;
-    for (const e of entries) { if (e.at <= ms) w = e.flow; else break; }
-    return w;
+    let last = null;
+    for (const e of entries) { if (e.at <= ms) last = e; else break; }
+    if (!last) return bef;
+    if (last.flow === TIMED && Number.isFinite(last.until) && last.until * 1000 <= ms) return AFTER_TIMED; // Δ 2026-12-21 (T-0172): a fable stretch ends at its until
+    return last.flow;
   };
-  const set = (flow, by) => {
-    if (!isFlow(flow)) throw Object.assign(new Error('flow is medium or advanced'), { code: 'bad_query' });
+  // Δ 2026-12-21 (T-0172): set('fable', by, { hours }) with hours in FABLE_HOURS; order: until file, word file, outbox, log.
+  // A fable restart appends a line; medium or advanced deletes the until file.
+  const set = (flow, by, { hours } = {}) => {
+    if (!isFlow(flow)) throw Object.assign(new Error(`flow is ${FLOWS.join(', ')}`), { code: 'bad_query' });
     if (pin) throw Object.assign(new Error('the chain flow is set in config'), { code: 'flow_pinned' });
+    let until = null;
+    if (flow === TIMED) {
+      if (!Number.isFinite(hours) || hours < FABLE_HOURS.min || hours > FABLE_HOURS.max) {
+        throw Object.assign(new Error(`hours is a number from ${FABLE_HOURS.min} to ${FABLE_HOURS.max}`), { code: 'bad_query' });
+      }
+      until = Math.floor(now() / 1000 + hours * 3600);
+    }
     reconcile();
+    if (until != null) writeWhole(untilFile, `${until}\n`);
     writeWhole(file, flow + '\n');
-    if (outboxFile) writeWhole(outboxFile, flow + '\n');
-    const log = load();
-    if (!log.length || log[log.length - 1].flow !== flow) append({ at: now(), flow, by: String(by ?? 'owner').slice(0, 40) });
+    if (until == null) dropUntil();
+    if (outboxFile) writeWhole(outboxFile, (until != null ? `${TIMED} ${until}` : flow) + '\n');
+    if (until != null || lastFlow() !== flow) append({ at: now(), flow, by: String(by ?? 'owner').slice(0, 40), ...(until != null ? { until } : {}) });
     return current();
   };
   const none = { flow: null, at: null, synced: false };
@@ -320,7 +363,7 @@ function openChainFlow({ file, logFile, outboxFile = null, inboxDir = null, pinn
   return { current, flowAt, set, mac, log, fileWord };
 }
 
-return { FLOWS, ADVANCED, MEDIUM, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels, readFlowWord, modelMismatch, ticketFlow, openChainFlow };
+return { FLOWS, ADVANCED, MEDIUM, FABLE, FABLE_PRE_STEPS, FABLE_HOURS, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels, allStageModels, readFlowWord, modelMismatch, ticketFlow, openChainFlow };
 })();
 
 // ---- src/flow-chain.mjs ----
@@ -1383,7 +1426,7 @@ const __src_system_mjs = (() => {
 // (user, state, rss, time) to the sample; cleanSystem whitelists and bounds each new key. Old five keys and old parsers unchanged.
 const { execFile } = __node_child_process;
 const { promisify } = __node_util;
-const { readFile, readdir, stat } = __node_fs_promises;
+const { readFile, readdir, stat, statfs } = __node_fs_promises;
 const nodeOs = __node_os.default;
 const { join } = __node_path;
 const { homeless, redact } = __src_collector_mjs;
@@ -1536,6 +1579,148 @@ function parseVmStat(text) {
   return seen ? Number(size[1]) * pages : null;
 }
 
+// Δ 2026-12-21 (T-0158): owner "qserver status like htop , btop": pure parsers for disk, network, GPU, macOS memory pressure and
+// process groups. Each one returns null (or []) on input it cannot read; the sampler then leaves the key out.
+const REAL_FS = new Set(['ext2', 'ext3', 'ext4', 'xfs', 'btrfs', 'zfs', 'f2fs', 'jfs', 'reiserfs', 'vfat', 'exfat', 'ntfs', 'ntfs3', 'fuseblk', 'apfs', 'hfs', 'hfsplus']);
+const unOctal = (s) => s.replace(/\\([0-7]{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)));
+
+// /proc/mounts text -> [{ device, mount, type }]: real file systems only, one row per device (first mount wins).
+function parseMounts(text) {
+  const seen = new Set(), rows = [];
+  String(text ?? '').split('\n').forEach((l) => {
+    const f = l.trim().split(/\s+/);
+    if (f.length < 3 || !REAL_FS.has(f[2]) || seen.has(f[0])) return;
+    seen.add(f[0]); rows.push({ device: unOctal(f[0]), mount: unOctal(f[1]), type: f[2] });
+  });
+  return rows;
+}
+
+// Sizes for parseMounts rows through an injectable statfs (node:fs/promises statfs shape). A failing statfs drops that row.
+async function mountSizes(rows, { statfs: sfs = statfs } = {}) {
+  const out = [];
+  for (const r of Array.isArray(rows) ? rows : []) {
+    try {
+      const s = await sfs(r.mount), b = Number(s?.bsize), total = Number(s?.blocks) * b, used = (Number(s?.blocks) - Number(s?.bfree)) * b;
+      if (total > 0 && Number.isFinite(total) && Number.isFinite(used)) out.push({ mount: r.mount, used: Math.max(0, Math.min(total, used)), total });
+    } catch { /* unreadable mount */ }
+  }
+  return out;
+}
+
+// macOS `df -k` -> [{ mount, used, total }] bytes: /dev/ devices only; /System/Volumes/Data shows as "/" and replaces the
+// sealed system snapshot; /Volumes/* kept; other system volumes dropped. One row per device.
+function parseDfK(text) {
+  const rows = [], seen = new Set();
+  String(text ?? '').split('\n').slice(1).forEach((l) => {
+    const m = /^(\/dev\/\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+\d+%\s+(?:\d+\s+\d+\s+\d+%\s+)?(\/.*)$/.exec(l.trimEnd());
+    if (!m || seen.has(m[1])) return;
+    const total = Number(m[2]) * 1024, used = Number(m[3]) * 1024;
+    if (!(total > 0)) return;
+    seen.add(m[1]); rows.push({ mount: m[5], used: Math.min(total, used), total });
+  });
+  const hasData = rows.some((r) => r.mount === '/System/Volumes/Data');
+  return rows.filter((r) => r.mount === '/System/Volumes/Data' || r.mount.startsWith('/Volumes/') || (r.mount === '/' && !hasData))
+    .map((r) => (r.mount === '/System/Volumes/Data' ? { ...r, mount: '/' } : r));
+}
+
+// /proc/net/dev -> { rx, tx } byte totals; skips lo, docker*, veth*, br-*. No counted interface = null.
+function parseNetDev(text) {
+  let rx = 0, tx = 0, n = 0;
+  String(text ?? '').split('\n').forEach((l) => {
+    const m = /^\s*([^\s:|]+):\s*(.*)$/.exec(l);
+    if (!m || m[1] === 'lo' || /^(docker|veth|br-)/.test(m[1])) return;
+    const f = m[2].trim().split(/\s+/).map(Number);
+    if (f.length < 9 || !Number.isFinite(f[0]) || !Number.isFinite(f[8])) return;
+    rx += f[0]; tx += f[8]; n += 1;
+  });
+  return n ? { rx, tx } : null;
+}
+
+// macOS `netstat -ibn` -> { rx, tx } byte totals over the <Link#n> rows of en* interfaces. Columns are found from the header,
+// counted from the right, because a row may have no Address column.
+function parseNetstatIb(text) {
+  const lines = String(text ?? '').split('\n'), head = (lines[0] ?? '').trim().split(/\s+/);
+  const ib = head.indexOf('Ibytes'), ob = head.indexOf('Obytes');
+  if (ib < 0 || ob < 0) return null;
+  const fromEndI = head.length - ib, fromEndO = head.length - ob;
+  let rx = 0, tx = 0, n = 0;
+  lines.slice(1).forEach((l) => {
+    const f = l.trim().split(/\s+/);
+    if (f.length < fromEndI + 2 || !/^en\d+\*?$/.test(f[0]) || !String(f[2]).startsWith('<Link#')) return;
+    const i = Number(f[f.length - fromEndI]), o = Number(f[f.length - fromEndO]);
+    if (!Number.isFinite(i) || !Number.isFinite(o)) return;
+    rx += i; tx += o; n += 1;
+  });
+  return n ? { rx, tx } : null;
+}
+
+// Bytes per second between two { rx, tx } totals; never negative (a counter reset gives 0). Missing input or dt <= 0 = null.
+function netRate(prev, cur, dtMs) {
+  if (!prev || !cur || !(dtMs > 0)) return null;
+  const r = (a, b) => Math.max(0, Math.round((Number(b) - Number(a)) / dtMs * 1000)) || 0;
+  return { rx: r(prev.rx, cur.rx), tx: r(prev.tx, cur.tx) };
+}
+
+// nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits
+// -> [{ name, util, memUsed, memTotal, temp }]; memory in BYTES (the csv gives MiB); "[N/A]" temp = null. Max 4 rows.
+function parseNvidiaSmi(csv) {
+  const rows = [];
+  String(csv ?? '').split('\n').forEach((l) => {
+    const f = l.split(',').map((x) => x.trim());
+    if (f.length < 5) return;
+    const [temp, total, used, util] = f.slice(-4).reverse().map((x) => (/^\d+(\.\d+)?$/.test(x) ? Number(x) : null));
+    const name = f.slice(0, -4).join(',');
+    if (!name || total == null || !(total > 0)) return;
+    rows.push({ name, util: Math.min(100, Math.max(0, util ?? 0)), memUsed: Math.round((used ?? 0) * 1048576), memTotal: Math.round(total * 1048576), temp });
+  });
+  return rows.slice(0, 4);
+}
+
+// macOS `memory_pressure` -> the system-wide memory FREE percent (0..100), else null.
+function parseMemoryPressure(text) {
+  const m = /free percentage:\s*(\d+(?:\.\d+)?)\s*%/i.exec(String(text ?? ''));
+  return m ? Math.min(100, Math.max(0, Number(m[1]))) : null;
+}
+
+// Process groups for the chips. Each pattern matches the WHOLE cleaned command name (arguments never reach here), so
+// "nodeapp" is not node and "pgserver" is not postgres. Names taken from `ps -e -o comm= | sort | uniq -c` on QServer
+// (Linux comm is cut at 15 chars: chrome_crashpad, chrome-headless, containerd-shim) and the macOS app names.
+const PROC_GROUPS = Object.freeze({
+  claude: /^claude(?:\.exe)?$/i,
+  node: /^(?:node|nodejs|MainThread|vitest|npm|npx|pnpm|tsx)(?: \(vitest[^)]*\)| start)?$/,
+  chrome: /^(?:chrome|chromium|chromium-browser|chrome-headless|chrome_crashpad(?:_handler)?|headless_shell|Google Chrome(?: Helper(?: \((?:GPU|Renderer|Plugin)\))?)?)$/,
+  postgres: /^(?:postgres|postmaster)$/,
+  docker: /^(?:docker|dockerd|docker-proxy|containerd|containerd-shim(?:-runc-v2)?|runc|com\.docker\.[A-Za-z.-]+|Docker(?: Desktop)?)$/,
+});
+const GROUP_KEYS = Object.keys(PROC_GROUPS);
+
+function groupOf(name) {
+  const n = cleanCmd(name);
+  return n ? GROUP_KEYS.find((k) => PROC_GROUPS[k].test(n)) ?? null : null;
+}
+
+// Rows of { cmd, cpu, mem } -> { claude, node, chrome, postgres, docker } each { n, cpu, mem }; null when every n is 0.
+function groupCounts(rows) {
+  const g = Object.fromEntries(GROUP_KEYS.map((k) => [k, { n: 0, cpu: 0, mem: 0 }]));
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const k = r && groupOf(r.cmd);
+    if (!k) continue;
+    g[k].n += 1; g[k].cpu += Number(r.cpu) || 0; g[k].mem += Number(r.mem) || 0;
+  }
+  for (const k of GROUP_KEYS) { g[k].cpu = one(g[k].cpu); g[k].mem = one(g[k].mem); }
+  return GROUP_KEYS.some((k) => g[k].n > 0) ? g : null;
+}
+
+// procs = pickProcs rows plus up to 3 top-CPU rows of each group (cap PROC_MAX); a row in a group gets `group`, others keep their keys.
+function withGroups(base, all) {
+  const have = new Set(base.map((r) => r.pid)), extra = [];
+  for (const k of GROUP_KEYS) {
+    all.filter((r) => groupOf(r.cmd) === k).sort(byCpu).slice(0, 3).forEach((r) => { if (!have.has(r.pid)) { have.add(r.pid); extra.push(r); } });
+  }
+  return [...base.slice(0, Math.max(0, PROC_MAX - extra.length)), ...extra.slice(0, PROC_MAX)].sort(byCpu);
+}
+const tagGroup = (r) => { const k = groupOf(r.cmd); return k ? { ...r, group: k } : r; };
+
 function cleanSystem(obj, { topN = 10 } = {}) {
   if (!obj || typeof obj !== 'object') return null;
   const total = Number(obj.mem?.total);
@@ -1561,15 +1746,71 @@ function cleanSystem(obj, { topN = 10 } = {}) {
       cpu: one(Math.min(102400, Math.max(0, r.cpu))), mem: one(Math.min(100, Math.max(0, r.mem))),
       rss: num(r.rss) && r.rss >= 0 && r.rss <= MAX_BYTES ? Math.floor(r.rss) : null,
       time: num(r.time) && r.time >= 0 ? Math.floor(r.time) : null,
-      cmd: redact(cleanCmd(r.cmd)) }));
+      cmd: redact(cleanCmd(r.cmd)), ...(GROUP_KEYS.includes(r.group) ? { group: r.group } : {}) }));
     if (procs.length) out.procs = procs;
+  }
+  // Δ 2026-12-21 (T-0158): disk, net, gpu, pressure and groups are whitelisted and bounded; each is absent when empty or invalid.
+  const int = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
+  const label = (s) => (typeof s === 'string' ? redact(homeless(s.replace(/[\u0000-\u001f\u007f]/g, ''))).trim().slice(0, 40) : '');
+  if (Array.isArray(obj.disk)) {
+    const disk = obj.disk.filter((d) => d && int(d.total, 1, MAX_BYTES) && int(d.used, 0, MAX_BYTES) && label(d.mount)).slice(0, 8)
+      .map((d) => ({ mount: label(d.mount), used: Math.min(d.used, d.total), total: d.total }));
+    if (disk.length) out.disk = disk;
+  }
+  const nt = obj.net;
+  if (nt && typeof nt === 'object' && num(nt.rx) && num(nt.tx) && nt.rx >= 0 && nt.tx >= 0 && nt.rx <= MAX_BYTES && nt.tx <= MAX_BYTES) out.net = { rx: nt.rx, tx: nt.tx };
+  if (Array.isArray(obj.gpu)) {
+    const gpu = obj.gpu.filter((g) => g && label(g.name) && num(g.util) && int(g.memUsed, 0, MAX_BYTES) && int(g.memTotal, 0, MAX_BYTES)).slice(0, 4)
+      .map((g) => ({ name: label(g.name), util: one(Math.min(100, Math.max(0, g.util))), memUsed: g.memUsed, memTotal: g.memTotal,
+        temp: num(g.temp) && g.temp > -100 && g.temp < 200 ? g.temp : null }));
+    if (gpu.length) out.gpu = gpu;
+  }
+  if (num(obj.pressure)) out.pressure = one(Math.min(100, Math.max(0, obj.pressure)));
+  const gr = obj.groups;
+  if (gr && typeof gr === 'object') {
+    const groups = Object.fromEntries(GROUP_KEYS.map((k) => {
+      const v = gr[k];
+      return [k, v && int(v.n, 0, 1000000) && num(v.cpu) && num(v.mem)
+        ? { n: v.n, cpu: one(Math.min(102400, Math.max(0, v.cpu))), mem: one(Math.min(100, Math.max(0, v.mem))) } : { n: 0, cpu: 0, mem: 0 }];
+    }));
+    if (GROUP_KEYS.some((k) => groups[k].n > 0)) out.groups = groups;
   }
   return out;
 }
 
+// Δ 2026-12-21 (T-0158): statfs (disk sizes) and maxGapMs (a sample after a longer gap restarts as a first sample) are injectable.
+const DISK_MS = 10000, GPU_MS = 10000, GPU_RETRY_MS = 60000;
+const NVIDIA_ARGS = ['--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu', '--format=csv,noheader,nounits'];
+
 function createSampler({ platform = process.platform, procRoot = '/proc', exec = defaultExec, os = nodeOs, now = Date.now, topN = 10, procN = 25, passwdFile = '/etc/passwd',
-  wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  wait = (ms) => new Promise((r) => setTimeout(r, ms)), statfs: sfs = statfs, maxGapMs = 60000 } = {}) {
   let prevCpus = null, prevProc = null, prevAt = 0, consts = null, passwd = null;
+  let prevNet = null, prevNetAt = 0, disk = null, diskAt = -Infinity, gpu = null, gpuNext = -Infinity;
+  // disk at most every 10 s; a missing mounts file or failing df = no key (tried again on the next due sample).
+  async function diskNow(linux, t) {
+    if (t - diskAt < DISK_MS && t >= diskAt) return disk;
+    diskAt = t;
+    if (linux) {
+      let txt = null;
+      try { txt = await readFile(join(procRoot, 'mounts'), 'utf8'); } catch { txt = null; }
+      disk = txt == null ? null : await mountSizes(parseMounts(txt), { statfs: sfs });
+    } else disk = parseDfK(await out('df', ['-k']));
+    if (disk) disk = [...disk].sort((a, b) => (b.mount === '/') - (a.mount === '/') || b.total - a.total).slice(0, 8);
+    return disk;
+  }
+  // nvidia-smi on Linux only: every 10 s while it answers; a failed call = no key and the next try 60 s later.
+  async function gpuNow(t) {
+    if (t < gpuNext) return gpu;
+    const txt = await out('nvidia-smi', NVIDIA_ARGS);
+    gpu = txt == null ? null : parseNvidiaSmi(txt);
+    gpuNext = t + (txt == null ? GPU_RETRY_MS : GPU_MS);
+    return gpu;
+  }
+  async function netNow(linux) {
+    if (linux) { try { return parseNetDev(await readFile(join(procRoot, 'net', 'dev'), 'utf8')); } catch { return null; } }
+    // Δ 2026-12-21 (T-0158 rework r1): -n, no name lookups (slow on a VPN; the 5 s exec limit would drop Net)
+    return parseNetstatIb(await out('netstat', ['-ibn']));
+  }
   const out = async (file, args) => { try { return String((await exec(file, args)).stdout ?? ''); } catch { return null; } };
   async function constants() {
     if (consts) return consts;
@@ -1602,8 +1843,11 @@ function createSampler({ platform = process.platform, procRoot = '/proc', exec =
   }
   async function sample() {
     const linux = platform !== 'darwin';
-    if (!prevCpus) { prevCpus = os.cpus(); prevAt = now(); if (linux) prevProc = await readProc(); await wait(500); }
+    if (prevCpus && maxGapMs > 0 && now() - prevAt > maxGapMs) { prevCpus = null; prevProc = null; prevNet = null; } // stale base: start over
+    const first = !prevCpus;
+    if (first) { prevCpus = os.cpus(); prevAt = now(); if (linux) prevProc = await readProc(); await wait(500); }
     const cur = os.cpus(), t = now();
+    let all = null;
     const cpu = cpuPercent(prevCpus, cur);
     const perCore = corePercents(prevCpus, cur);
     const total = os.totalmem();
@@ -1613,17 +1857,29 @@ function createSampler({ platform = process.platform, procRoot = '/proc', exec =
       if (prevProc?.size && curProc.size && t > prevAt) {
         const args = { dtMs: t - prevAt, totalBytes: total, hz: c.hz, pageSize: c.pageSize };
         top = topFromProc(prevProc, curProc, { ...args, n: topN });
-        try { procs = await withUsers(pickProcs(procsFromProc(prevProc, curProc, args), procN)); tasks = curProc.size; } catch { procs = null; }
-      } else { const txt = await out('ps', PS_LINUX); top = txt ? parsePs(txt, { n: topN }) : []; }
+        try { all = procsFromProc(prevProc, curProc, args); procs = (await withUsers(withGroups(pickProcs(all, procN), all))).map(tagGroup); tasks = curProc.size; } catch { procs = null; }
+      } else {
+        const txt = await out('ps', PS_LINUX); top = txt ? parsePs(txt, { n: topN }) : [];
+        // groups still count over the /proc rows (no CPU delta yet: cpu 0), never over the ps top list
+        if (curProc.size) all = procsFromProc(new Map(), curProc, { dtMs: 0, totalBytes: total, hz: c.hz, pageSize: c.pageSize });
+      }
       prevProc = curProc;
       try { swap = parseMeminfoSwap(await readFile(join(procRoot, 'meminfo'), 'utf8')); } catch { swap = null; }
     } else {
       const txt = await out('ps', PS_MAC); top = txt ? parsePs(txt, { n: topN }) : [];
-      try { const rows = parsePsWide(await out('ps', PS_MAC_WIDE)); if (rows.length) { procs = pickProcs(rows, procN); tasks = rows.length; } } catch { procs = null; }
+      try { const rows = parsePsWide(await out('ps', PS_MAC_WIDE)); if (rows.length) { all = rows; procs = withGroups(pickProcs(rows, procN), rows).map(tagGroup); tasks = rows.length; } } catch { procs = null; }
       const avail = parseVmStat(await out('vm_stat', []));
       if (avail != null) used = total - avail;
       swap = parseSwapUsage(await out('sysctl', ['-n', 'vm.swapusage']));
     }
+    // Δ 2026-12-21 (T-0158): new calls come after the old ones (darwin: df -k, netstat -ibn, memory_pressure); each failure = no key.
+    const diskRows = await diskNow(linux, t);
+    const netCur = await netNow(linux);
+    const net = first ? null : netRate(prevNet, netCur, t - prevNetAt);
+    prevNet = netCur; prevNetAt = t;
+    const gpuRows = linux ? await gpuNow(t) : null;
+    const pressure = linux ? null : parseMemoryPressure(await out('memory_pressure', []));
+    const groups = groupCounts(all);
     prevCpus = cur; prevAt = t;
     const res = { at: t, cpu, cores: cur.length, mem: { used, total }, load: os.loadavg().map((x) => Math.round(x * 100) / 100), top };
     if (perCore) res.perCore = perCore;
@@ -1631,12 +1887,17 @@ function createSampler({ platform = process.platform, procRoot = '/proc', exec =
     try { if (typeof os.uptime === 'function') { const u = os.uptime(); if (Number.isFinite(u)) res.uptime = Math.floor(u); } } catch { /* no uptime */ }
     if (tasks != null) res.tasks = tasks;
     if (procs?.length) res.procs = procs;
+    if (diskRows?.length) res.disk = diskRows;
+    if (net) res.net = net;
+    if (gpuRows?.length) res.gpu = gpuRows;
+    if (pressure != null) res.pressure = pressure;
+    if (groups) res.groups = groups;
     return res;
   }
   return { sample };
 }
 
-return { PROC_MAX, cleanCmd, parsePs, cpuPercent, parseProcStat, topFromProc, corePercents, parseMeminfoSwap, parseSwapUsage, procState, parsePsTime, parsePasswd, parsePsWide, procsFromProc, pickProcs, parseVmStat, cleanSystem, createSampler };
+return { PROC_MAX, cleanCmd, parsePs, cpuPercent, parseProcStat, topFromProc, corePercents, parseMeminfoSwap, parseSwapUsage, procState, parsePsTime, parsePasswd, parsePsWide, procsFromProc, pickProcs, parseVmStat, parseMounts, mountSizes, parseDfK, parseNetDev, parseNetstatIb, netRate, parseNvidiaSmi, parseMemoryPressure, PROC_GROUPS, groupOf, groupCounts, cleanSystem, createSampler };
 })();
 
 // ---- src/mac-reporter.mjs ----
@@ -1671,20 +1932,48 @@ const short = (s) => line1(s).slice(0, MAX) || null; // parse has already masked
 const whole = (s) => homeless(String(s ?? '').replace(WRAPPED, '')).trim().slice(0, PROMPT_MAX) || null;
 const names = (d) => { try { return readdirSync(d); } catch { return []; } };
 
-const readWord = (file) => { try { const w = readFileSync(file, 'utf8').trim(); return w === 'medium' || w === 'advanced' ? w : null; } catch { return null; } };
+// Δ 2026-12-21 (T-0172): timed "fable" flow. The until (epoch seconds) sits in <file>-until; fable counts only while it
+// is a plain number in the future, else the word reads "advanced" (the guard's own reading). Deletes go through
+// process.getBuiltinModule so the import line stays as it is (T-0158 rewrites it).
+const readTrim = (f) => { try { return readFileSync(f, 'utf8').trim(); } catch { return null; } };
+const dropFile = (f) => { try { process.getBuiltinModule('node:fs').rmSync(f, { force: true }); } catch { /* a folder or gone: left as is */ } };
+const putFile = (f, text) => {
+  mkdirSync(dirname(f), { recursive: true }); writeFileSync(f + '.part', text);
+  try { renameSync(f + '.part', f); } catch (e) { dropFile(f + '.part'); throw e; }
+};
+const readWord = (file, now = Date.now()) => {
+  const w = readTrim(file);
+  if (w === 'medium' || w === 'advanced') return w;
+  if (w !== 'fable') return null;
+  const u = readTrim(file + '-until');
+  return u !== null && /^\d{1,11}$/.test(u) && Number(u) > now / 1000 ? 'fable' : 'advanced';
+};
 
 function pushCommand(inbox, machine) {
   const dest = `${inbox}/${machine}.json`;
   return `mkdir -p ${inbox} && cat > ${dest}.part && mv ${dest}.part ${dest}; rc=$?; cat ${inbox}/chain-flow 2>/dev/null; exit $rc`;
 }
 
-// The desk's flow word onto the Mac's own file; nothing but the two words is ever written.
-function applyFlow(word, file) {
-  const w = String(word ?? '').trim();
-  if (w !== 'medium' && w !== 'advanced') return 'ignored';
-  let cur = null; try { cur = readFileSync(file, 'utf8').trim(); } catch { /* none yet */ }
-  if (cur === w) return 'same';
-  mkdirSync(dirname(file), { recursive: true }); writeFileSync(file + '.part', w + '\n'); renameSync(file + '.part', file);
+// The desk's flow line onto the Mac's own file: "medium", "advanced" or "fable <epoch>"; any other text writes nothing.
+// Δ 2026-12-21 (T-0172): "fable <epoch>" (9-11 digits, after now, at most FABLE_MAX_AHEAD_S ahead) writes the until
+// file first, then the word, both by .part + rename with canonical bytes. medium/advanced also remove the until file.
+const FABLE_MAX_AHEAD_S = 25 * 3600;
+function applyFlow(word, file, { now = Date.now } = {}) {
+  const w = String(word ?? '').trim(), untilFile = file + '-until';
+  if (w === 'medium' || w === 'advanced') {
+    dropFile(untilFile);
+    if (readTrim(file) === w) return 'same';
+    putFile(file, w + '\n');
+    return 'written';
+  }
+  const m = /^fable (\d{9,11})$/.exec(w);
+  if (!m) return 'ignored';
+  const until = Number(m[1]), nowS = now() / 1000;
+  if (!(until > nowS && until <= nowS + FABLE_MAX_AHEAD_S)) return 'ignored';
+  const untilSame = readTrim(untilFile) === String(until), wordSame = readTrim(file) === 'fable';
+  if (untilSame && wordSame) return 'same';
+  if (!untilSame) putFile(untilFile, until + '\n');
+  if (!wordSame) putFile(file, 'fable\n');
   return 'written';
 }
 
@@ -1800,7 +2089,7 @@ async function main(argv) {
 
 if (process.argv[1] && "bundled:src/mac-reporter.mjs" === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
 
-return { pushCommand, applyFlow, snapshot, backfillBatches };
+return { pushCommand, FABLE_MAX_AHEAD_S, applyFlow, snapshot, backfillBatches };
 })();
 
 // ---- src/ag-reporter.mjs (entry) ----

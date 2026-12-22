@@ -84,10 +84,11 @@ test('FLW-T50 an opened process list stays open after a redraw, per machine; hid
   x.m.hide(); assert.equal(x.live().length, 0);
 });
 
-test('FLW-T50 a stale machine says "<Label> not reporting (last hh:mm)" and keeps its last numbers; no system says so; off says numbers are off', async () => {
+// Δ 2026-12-21 (T-0158): re-pinned by owner 12-21 "refresh rate should be 10s only when someone is watching the page" and "dev desk upgrade for mac , qserver status like htop , btop , pending": a stale row with no state is "offline, last seen" (plan r3 7.3).
+test('FLW-T50 a stale machine says "<Label> offline, last seen hh:mm" and keeps its last numbers; no system says so; off says numbers are off', async () => {
   const x = mount([ANSWER([machine(), machine({ name: 'mac', stale: true, at: 5, cpu: 21 })])], { clock: () => '02:14' });
   x.m.show(); await settle();
-  const mac = x.sections()[1]; assert.ok(flat(mac.textContent).includes(flat('Mac not reporting (last 02:14)')), mac.textContent);
+  const mac = x.sections()[1]; assert.ok(flat(mac.textContent).includes(flat('Mac offline, last seen 02:14')), mac.textContent);
   assert.ok(mac.classList.contains('stale')); assert.ok(flat(mac.textContent).includes('CPU21%'), 'last numbers kept');
   assert.ok(!x.sections()[0].classList.contains('stale'));
   const y = mount([ANSWER([machine(), { name: 'mac', at: 5, stale: false, noSystem: true }])]); y.m.show(); await settle();
@@ -112,11 +113,13 @@ test('FLW-T50 system.css: every font size is calc(<n>px + var(--fs-bump)) and th
   assert.match(css, /\.sysmain/); assert.match(css, /var\(--line\)/);
 });
 
-test('FLW-T50 F7 before any answer the first refresh timer is armed at FIRST_REFRESH_MS (30 s); a failing first call keeps it live and firing it asks again', async () => {
+// Δ 2026-12-21 (T-0158 fix r1): re-pinned. Owner 12-21: "refresh rate should be 10s only when someone is watching the page also disaply current accpunt usage (claude)and details what has consume max token ,every 10s".
+// A failed first call now re-arms at RETRY_MS (10 s) instead of keeping the 30 s first timer.
+test('FLW-T50 F7 before any answer the first refresh timer is armed at FIRST_REFRESH_MS (30 s); a failing first call re-arms at RETRY_MS (10 s) and firing it asks again', async () => {
   const x = mount([new Error('boom'), ANSWER([machine()])]);
   x.m.show(); await settle();
   assert.equal(x.calls.length, 1); assert.equal(x.live().length, 1, 'one live timer after the failed first call');
-  assert.equal(x.live()[0].ms, sys().FIRST_REFRESH_MS); assert.equal(sys().FIRST_REFRESH_MS, 30000);
+  assert.equal(sys().FIRST_REFRESH_MS, 30000); assert.equal(x.live()[0].ms, sys().RETRY_MS); assert.equal(sys().RETRY_MS, 10000);
   await x.live()[0].fn(); await settle();
   assert.equal(x.calls.length, 2); assert.equal(x.sections().length, 1, 'second call drew the machine');
 });

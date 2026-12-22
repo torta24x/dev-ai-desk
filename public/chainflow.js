@@ -1,26 +1,33 @@
-// T-0119: pure helpers for the medium / advanced chain-flow words on the Flow graph. No DOM, no imports.
+// T-0119: pure helpers for the medium / advanced / fable chain-flow words on the Flow graph. No DOM, no imports.
 export const COLOUR_CLASS = { orange: 'm-fable', green: 'm-opus', blue: 'm-other', purple: 'm-haiku' };
 export const DEFAULT_LEGEND = [{ colour: 'orange', models: ['fable'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: ['sonnet'] }, { colour: 'purple', models: ['haiku'] }];
 // Δ 2026-12-15 (T-0126): the stage-model tables live here (src/chain-flow.mjs re-exports them): one source for flows, models and head words
-export const FLOWS = ['medium', 'advanced'];
+// Δ 2026-12-21 (T-0172): third flow word fable (timed, owner 12-21): every role on fable, rewrite included, no effort rule
+export const FLOWS = ['medium', 'advanced', 'fable'];
 export const ADVANCED = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'opus', review: 'opus', run: 'sonnet', final: 'opus', rework: 'opus' };
 export const MEDIUM = { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' };
+export const FABLE = { plan: 'fable', check: 'fable', context: 'fable', build: 'fable', test: 'fable', review: 'fable', run: 'fable', final: 'fable', rework: 'fable' };
+export const FABLE_PRE_STEPS = { rewrite: 'fable' }; // the fable flow runs its rewrite on fable too (PRE_STEPS stays opus @medium)
+export const FABLE_HOURS = { min: 1, max: 24, default: 6 }; // the hours box of the switch reads these (C1 hours)
 export const MEDIUM_EFFORT = { build: 'medium', rework: 'medium' };
 export const PRE_STEPS = { rewrite: { model: 'opus', effort: 'medium' } };
 export const isFlow = (f) => FLOWS.includes(f);
 export function expectedModel(flow, role, round = 1) {
+  if (flow === 'fable') return Object.hasOwn(FABLE, role) ? FABLE[role] : Object.hasOwn(FABLE_PRE_STEPS, role) ? FABLE_PRE_STEPS[role] : null; // Δ 2026-12-21 (T-0172): before PRE_STEPS, rewrite too
   if (role in PRE_STEPS) return PRE_STEPS[role].model;
   const map = flow === 'medium' ? MEDIUM : ADVANCED;
   if (!(role in map)) return null;
   if (role === 'plan' && (round == null || round <= 1)) return 'fable';
   return map[role];
 }
-export const expectedEffort = (flow, role) => PRE_STEPS[role]?.effort ?? (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null);
+export const expectedEffort = (flow, role) => (flow === 'fable' ? null : PRE_STEPS[role]?.effort ?? (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null)); // Δ 2026-12-21 (T-0172): fable has no effort rule
 export function stageModels(flow) {
   const out = { plan: 'fable', planLater: expectedModel(flow, 'plan', 2), rewrite: expectedModel(flow, 'rewrite') };
   for (const r of ['check', 'context', 'build', 'test', 'run', 'review', 'final', 'rework']) out[r] = expectedModel(flow, r, 1);
   return out;
 }
+// Δ 2026-12-21 (T-0172): every flow's stage map in one object keyed by FLOWS, so no API file types the list twice
+export const allStageModels = () => Object.fromEntries(FLOWS.map((f) => [f, stageModels(f)]));
 export function kindWord(n, base) { const b = String(base).toUpperCase(); return n?.kind === 'ticket' && isFlow(n.flow) ? `${b} · ${n.flow.toUpperCase()}` : b; }
 export const mismatchWord = (n) => n?.mismatch?.expected ? `WANTS ${String(n.mismatch.expected).toUpperCase()}` : null;
 export const mismatchLabel = (n) => n?.mismatch?.expected ? `, wrong model: expected ${n.mismatch.expected}, got ${n.mismatch.got}` : '';

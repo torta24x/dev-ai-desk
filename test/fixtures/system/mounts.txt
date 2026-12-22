@@ -1,0 +1,11 @@
+sysfs /sys sysfs rw,nosuid,nodev,noexec,relatime 0 0
+proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0
+udev /dev devtmpfs rw,nosuid,relatime,size=65000000k,nr_inodes=16000000,mode=755 0 0
+tmpfs /run tmpfs rw,nosuid,nodev,noexec,relatime,size=13000000k,mode=755 0 0
+/dev/sda2 / ext4 rw,relatime 0 0
+cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime 0 0
+/dev/loop0 /snap/core20/2318 squashfs ro,nodev,relatime 0 0
+/dev/nvme0n1p1 /data xfs rw,relatime 0 0
+overlay /var/lib/docker/overlay2/abc123/merged overlay rw,relatime,lowerdir=/x,upperdir=/y,workdir=/z 0 0
+/dev/sda2 /var/lib/docker ext4 rw,relatime 0 0
+tmpfs /dev/shm tmpfs rw,nosuid,nodev 0 0

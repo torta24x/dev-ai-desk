@@ -1,0 +1,12 @@
+Filesystem     1024-blocks      Used Available Capacity iused      ifree %iused  Mounted on
+/dev/disk3s1s1   482797652  10000000 300000000     4%  404167 3000000000    0%   /
+devfs                  200       200         0   100%     692          0  100%   /dev
+/dev/disk3s6     482797652   2097152 300000000     1%       2 3000000000    0%   /System/Volumes/VM
+/dev/disk3s2     482797652    500000 300000000     1%    1000 3000000000    0%   /System/Volumes/Preboot
+/dev/disk3s4     482797652     10000 300000000     1%      50 3000000000    0%   /System/Volumes/Update
+/dev/disk1s2        512000      6000    490000     2%       1    4900000    0%   /System/Volumes/xarts
+/dev/disk1s1        512000      6000    490000     2%      30    4900000    0%   /System/Volumes/iSCPreboot
+/dev/disk1s3        512000      2000    490000     1%      40    4900000    0%   /System/Volumes/Hardware
+/dev/disk3s5     482797652 160000000 300000000    35% 1500000 3000000000    0%   /System/Volumes/Data
+map auto_home            0         0         0   100%       0          0     -   /System/Volumes/Data/home
+/dev/disk5s1     976000000 400000000 576000000    41%     100 5760000000    0%   /Volumes/Backup Disk

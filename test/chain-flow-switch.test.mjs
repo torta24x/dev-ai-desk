@@ -175,10 +175,10 @@ function mount(first, { postError = null } = {}) {
 }
 const ANSWER = { flow: 'medium', canSwitch: true, pinned: false, mac: { flow: null } };
 
-test('FLW-T20 mountFlowSwitch draws Flow, two buttons with the flow in force pressed, and the Mac word', async () => {
+test('FLW-T20 mountFlowSwitch draws Flow, three buttons with the flow in force pressed, and the Mac word', async () => {
   const m = mount(ANSWER); await settle();
   assert.ok(m.el.textContent.includes('Flow'));
-  assert.equal(m.el.querySelectorAll('[data-flow]').length, 2);
+  assert.equal(m.el.querySelectorAll('[data-flow]').length, 3); // Δ 2026-12-21 (T-0172): Medium, Advanced, Fable (FLW-T75)
   assert.equal(m.btn('medium').getAttribute('aria-pressed'), 'true'); assert.equal(m.btn('advanced').getAttribute('aria-pressed'), 'false');
   assert.equal(m.status().textContent, 'Mac not reporting');
   assert.equal(m.el.hidden, false);
@@ -195,7 +195,7 @@ test('FLW-T20 a click on the other button posts once and redraws; the pressed bu
   assert.equal(m.calls.filter((c) => c[0] === 'POST').length, 1);
 });
 
-test('FLW-T20 a refused switch shows the message and keeps the buttons usable; canSwitch false disables both; pinned titles the box', async () => {
+test('FLW-T20 a refused switch shows the message and keeps the buttons usable; canSwitch false disables all; pinned titles the box', async () => {
   const m = mount(ANSWER, { postError: 'only an owner switches the chain flow' }); await settle();
   await m.btn('advanced').click(); await settle();
   assert.equal(m.status().textContent, 'only an owner switches the chain flow');
