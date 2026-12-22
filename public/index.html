@@ -56,6 +56,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/flowshapes.css"><!-- Δ 2026-12-13 (T-0121) -->
 <link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
 <link rel="stylesheet" href="/system.css"><!-- Δ 2026-12-13 (T-0122) -->
+<link rel="stylesheet" href="/sysusage.css"><!-- Δ 2026-12-21 (T-0158): usage and top token use slots -->
 <link rel="stylesheet" href="/deploy.css"><!-- Δ 2026-12-16 (T-0072) -->
 <link rel="stylesheet" href="/prompt.css"><!-- Δ 2026-12-13 (T-0128) -->
 <link rel="preconnect" href="https://fonts.googleapis.com"><!-- Δ 2026-12-14 (T-0135, for T-0134): IBM Plex for the System page; --f stays Inter here -->
@@ -75,7 +76,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <header>
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
-  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">System</button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">Machines <span class="tabn" id="sysN"></span></button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
   <button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
   <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
@@ -461,6 +462,7 @@ const ci = createCi({ document, api: ciGet, storage, location, user: () => (meSe
 // Δ 2026-12-10 (T-0117): the Trial usage tab. Δ 2026-12-13 (T-0122): tabs.js owns the four tabs; System joins them.
 import { mountUsage } from '/usage.js';
 import { mountSystem } from '/system.js';
+import { mountSysUsage } from '/sysusage.js';
 import { mountPrompt } from '/prompt.js';
 import { mountTabs } from '/tabs.js';
 const deskApi = async (method, path, body) => {
@@ -468,7 +470,16 @@ const deskApi = async (method, path, body) => {
   if (res.status === 401) { location.href = '/login'; throw new Error('signed out'); }
   const out = await res.json(); if (!res.ok) { const e = new Error(out.message || out.error); e.code = out.error; e.status = res.status; throw e; } return out; };
 const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: deskApi });
-const system = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi });
+// Δ 2026-12-21 (T-0158): owner 12-21 "refresh rate should be 10s only when someone is watching the page": ONE watching
+// function (visible and focused; a missing focus API counts as watching) for the Machines panes and the usage slots.
+const watching = () => document.visibilityState !== 'hidden' && (document.hasFocus?.() ?? true);
+const sysPage = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi, watching, win: window });
+const sysUsage = mountSysUsage({ usageRoot: sysPage.slots.usage, tokensRoot: sysPage.slots.tokens, document, api: deskApi, visible: watching,
+  openAgent: (id) => B.openAgent(id), openTicket: (k) => B.openTicket(k) });
+// #machines (or #system) names the tab; leaving it for another page drops the hash. replaceState fires no hashchange.
+const SYS_HASH = /^#(machines|system)$/;
+const setHash = (h) => { try { history.replaceState(null, '', h || location.pathname + location.search); } catch {} };
+const system = { show() { sysUsage.show(); return sysPage.show(); }, hide() { sysPage.hide(); sysUsage.hide(); } };
 // Δ 2026-12-15 (r14 integrate T-0112 + T-0122): two tab rows share the page under them. wireTabs (Board, Activity, CI)
 // and mountTabs (Board, Activity, System, Trial usage): CI closes System / Trial usage and the other way round.
 let tabs = null; let pages = null;
@@ -476,13 +487,18 @@ const prompt = mountPrompt({ document, root: document.getElementById('promptMain
 document.getElementById('me').addEventListener('change', () => prompt.recheck()); // Δ T-0128 rework r1
 const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy' || pages?.current() === 'prompt';
 B.ready.then(async () => { await prompt.recheck();
-  const { dual } = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage,
+  sysPage.prime(); // Δ 2026-12-21 (T-0158): one peek at load for the "Machines <n>" count
+  const cards = wireCards({ document, root: document.getElementById('cards'), board: B.card, api: B.get, storage,
     onFocus: (id) => tabs?.onFocus(id), hidden: () => tabs?.current() === 'ci' || onPage() });
+  const { dual } = cards;
   // Δ 2026-12-16 (ship, lead "one tab bar"): the CI tab sits in the views row; shell.js owns that row's arrow keys
   tabs = wireTabs({ document, nav: document.querySelector('nav.tabs[aria-label="Views"]'), keys: false, cardsRoot: document.getElementById('cards'), ciRoot: document.getElementById('ciMain'),
     dual, ci, location, storage, window, onSelect: (t) => { if (t === 'ci') pages?.leave(); else if (onPage()) pages.show(t); } });
+  // Δ 2026-12-21 (T-0158): a session row in Top token use opens its agent on the Activity card (the deployOpen pattern)
+  B.openAgent = async (id) => { await pages.show('activity'); return cards.activity.openAgent(id); };
   pages = mountTabs({ document, storage, dual, usage, system });
-  pages.onShow = (view) => tabs.leave(view);
+  pages.onShow = (view) => { tabs.leave(view);
+    if (view === 'system') { if (!SYS_HASH.test(location.hash)) setHash('#machines'); } else if (SYS_HASH.test(location.hash)) setHash(''); }; // Δ 2026-12-21 (T-0158)
   // Δ 2026-12-16 (T-0072): Deployment architecture, a page under the tabs like System. #deploy opens it,
   // #deploy=T-0072 opens it on that item; the ticket panel's "Where in the pipeline" calls deployOpen(key).
   let deploySeg = null;
@@ -498,6 +514,8 @@ B.ready.then(async () => { await prompt.recheck();
   pages.add('deploy', { tab: 'depTab', main: 'deployMain', page: deployPage });
   pages.add('prompt', { tab: 'promptTab', main: 'promptMain', page: prompt }); // Δ 2026-12-16 (T-0128): after the recheck above, so a hidden tab is not restored
   if (dm) B.deployOpen(dm[1] ? decodeURIComponent(dm[1]) : null);
+  if (SYS_HASH.test(location.hash) && pages.current() !== 'system') pages.show('system'); // Δ 2026-12-21 (T-0158; fix r1: a stored Machines tab already showed it, one GET)
+  window.addEventListener('hashchange', () => { if (SYS_HASH.test(location.hash) && pages.current() !== 'system') pages.show('system'); });
   if (onPage()) tabs.leave(pages.current());
 });
 </script>

@@ -1,0 +1,40 @@
+/* Delta 2026-12-21 (T-0158): owner 12-21 "display current account usage (claude) and details what has consume max token".
+   Usage and Top token use cards. They fill their slot (height 100%) and scroll inside it; system.css owns the slot height.
+   Tokens from .sysmain (--sys-*); every font size on --fs-bump; no width media rule. */
+.sysu-card{height:100%;min-height:0;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:hidden;
+  background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 12px;font-family:var(--sys-f);font-variant-numeric:tabular-nums}
+.sysu-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto}
+.sysu-title{font-size:calc(14px + var(--fs-bump));font-weight:600;color:var(--ink);margin-right:auto}
+.sysu-body{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.sysu-acct{display:flex;flex-direction:column;gap:4px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.sysu-acct:last-child{border-bottom:0}
+.sysu-label{font-size:calc(12px + var(--fs-bump));font-weight:600;color:var(--ink)}
+.sysu-meter{display:grid;grid-template-columns:4ch minmax(4rem,1fr) 5ch auto auto;align-items:center;gap:8px;height:20px}
+.sysu-k{font-size:calc(11px + var(--fs-bump));color:var(--muted)}
+.sysu-bar{height:6px;border-radius:4px;background:var(--line);overflow:hidden;min-width:0}
+.sysu-bar i{display:block;height:100%;background:var(--sys-brand)}
+.sysu-bar i.good{background:var(--sys-good)} .sysu-bar i.warn{background:var(--sys-warn)} .sysu-bar i.crit{background:var(--sys-crit)}
+.sysu-pct{font-family:var(--sys-m);font-size:calc(12px + var(--fs-bump));font-weight:600;text-align:right;color:var(--ink)}
+.sysu-meter.crit .sysu-pct{color:var(--sys-crit)}
+.sysu-over{display:inline-flex;align-items:center;gap:4px;font-size:calc(11px + var(--fs-bump));font-weight:600;color:var(--sys-crit)}
+.sysu-icon{display:inline-block;width:12px;height:12px;background:currentColor;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 21h20L12 3z'/%3E%3Cpath d='M12 10v5M12 18v.01'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 21h20L12 3z'/%3E%3Cpath d='M12 10v5M12 18v.01'/%3E%3C/svg%3E") center/contain no-repeat}
+.sysu-reset{font-family:var(--sys-m);font-size:calc(11px + var(--fs-bump));color:var(--muted);white-space:nowrap}
+.sysu-note,.sysu-off{font-size:calc(12px + var(--fs-bump));color:var(--muted)}
+.sysu-err{font-size:calc(12px + var(--fs-bump));color:var(--sys-warn)}
+.sysu-seg{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.sysu-seg button{font:inherit;font-size:calc(11px + var(--fs-bump));padding:2px 8px;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.sysu-seg button + button{border-left:1px solid var(--line)}
+.sysu-seg button.on{background:var(--sys-brand);color:#fff;font-weight:600}
+.sysu-rows{display:flex;flex-direction:column}
+.sysu-row{display:flex;align-items:center;gap:8px;height:20px;padding:0 4px;border:0;border-bottom:1px solid var(--line);background:transparent;
+  font:inherit;font-size:calc(12px + var(--fs-bump));color:var(--ink);text-align:left;width:100%;box-sizing:border-box}
+.sysu-row.sysu-link{cursor:pointer} .sysu-row.sysu-link:hover{background:var(--line)}
+.sysu-row.sysu-link .sysu-rlabel{color:var(--sys-brand)}
+.sysu-rlabel{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sysu-rtok{font-family:var(--sys-m);font-size:calc(12px + var(--fs-bump));text-align:right}
+.sysu-mac{font-size:calc(11px + var(--fs-bump));color:var(--muted)}
+.sysu-seg button:focus-visible,.sysu-row.sysu-link:focus-visible{outline:2px solid var(--sys-brand);outline-offset:-2px}
+.sysu-stale .sysu-bar{opacity:.45}
+.sysu-asof{font-weight:400;color:var(--muted)}

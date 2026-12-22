@@ -30,9 +30,39 @@ export const fmtAge = (sec) => { const s = Math.max(0, Math.floor(Number(sec) ||
 export const sortProcs = (procs, key) => [...procs].sort((a, b) => (Number(b[key]) - Number(a[key])) || (a.pid - b.pid));
 
 export const FIRST_REFRESH_MS = 30000; // until the server sends refreshMs
-export function mountSystem({ document, root, api, schedule = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); }, clock = (ms) => new Date(ms).toTimeString().slice(0, 5) }) {
+// Δ 2026-12-21 (T-0158 fix r1): a failed call with no refreshMs known yet retries at the config default (10 s), not 30 s.
+export const RETRY_MS = 10000;
+
+// Δ 2026-12-21 (T-0158): owner 12-21 "qserver status like htop , btop , pending" and "refresh rate should be 10s only when
+// someone is watching the page": the Machines tab. Load against its ceiling, disk, net, gpu, process groups, the Pending strip.
+// loadBand: over the ceiling = crit; under 60% of it = good; else warn. No ceiling = null (today's tile).
+export const loadBand = (load, ceiling) => {
+  const l = Number(load); const c = Number(ceiling);
+  if (!(c > 0) || !Number.isFinite(l)) return null;
+  return l > c ? 'crit' : l / c < 0.6 ? 'good' : 'warn';
+};
+export const GROUPS = [['claude', 'claude'], ['node', 'node/vitest'], ['chrome', 'chrome'], ['postgres', 'postgres'], ['docker', 'docker']];
+export const DISK_SHOWN = 4;
+// The state a row is in; an old server sends no state key, so derive it.
+export const stateOf = (m) => (['live', 'waiting', 'offline', 'noSystem'].includes(m?.state) ? m.state : m?.noSystem ? 'noSystem' : m?.stale ? 'offline' : 'live');
+// A missing visibility or focus API counts as watching.
+const defaultWatching = (document) => () => document?.visibilityState !== 'hidden' && (typeof document?.hasFocus === 'function' ? document.hasFocus() !== false : true);
+const fmtRate = (b) => (Number.isFinite(Number(b)) && Number(b) >= 0 ? `${fmtSize(b)}/s` : '-');
+
+export function mountSystem({ document, root, api, schedule = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); }, clock = (ms) => new Date(ms).toTimeString().slice(0, 5),
+  watching = defaultWatching(document), win = globalThis.window ?? null, openTicket = (key) => globalThis.DeskBoard?.openTicket?.(key) }) {
   let view = null; let err = ''; let shown = false; let cancel = null; let curMs = null; const open = new Set(); let sortKey = 'cpu'; const scrolls = new Map();
+  let paused = false; let inflight = null; let knownMs = null; const filters = new Map(); // machine name -> group key
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = String(text); return n; };
+  const icon = (kind) => { const i = el('span', `sysico sysico-${kind}`); i.setAttribute('aria-hidden', 'true'); return i; };
+  // Δ 2026-12-21 (T-0158): the two slots W6 fills (usage, top token use); made once, kept on every draw, no data-machine.
+  const slots = { usage: el('div', 'sysslot sysslot-usage'), tokens: el('div', 'sysslot sysslot-tokens') };
+  const slotRow = el('div', 'sysslots'); slotRow.append(slots.usage, slots.tokens);
+  const countEl = () => document.getElementById?.('sysN') ?? null;
+  const writeCount = () => { const c = countEl(); if (!c || !view) return; c.textContent = view.off || !Array.isArray(view.machines) ? '' : String(view.machines.length); };
+  const num = (v) => (Number.isFinite(Number(v)) ? String(Math.max(0, Math.round(Number(v)))) : '0');
+  const fmtNum = (v) => { const n = Number(v); return Number.isInteger(n) ? String(n) : n.toFixed(1); };
+  const STATE_ICON = { live: 'live', waiting: 'wait', offline: 'alert', noSystem: 'none' };
 
   const tile = (name, value, sub, ratio) => {
     const t = el('div', 'systile'); t.append(el('span', 'sysk', name), el('b', 'sysv', value));
@@ -58,10 +88,12 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
     });
     return g;
   };
+  // Δ 2026-12-21 (T-0158): a chip filters the table to its group; the filter is per machine and survives a refresh.
+  const shownProcs = (m) => { const g = filters.get(m.name); return g ? m.procs.filter((p) => p.group === g) : m.procs; };
   const table = (m) => {
     const wrap = el('div', 'sysprocwrap');
     const n = Math.min(Number(view?.procN) > 0 ? Number(view.procN) : 25, 25);
-    const rows = sortProcs(m.procs, sortKey).slice(0, n);
+    const rows = sortProcs(shownProcs(m), sortKey).slice(0, n);
     const box = el('div', 'sysprocbox');
     box.append(el('div', 'sysprochead', `Processes ${rows.length} of ${Number.isFinite(m.tasks) ? m.tasks : m.procs.length}`));
     const tb = el('table', 'sysprocs'); const head = el('tr');
@@ -82,48 +114,145 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
     tb.append(body); wrap.append(tb); box.append(wrap);
     return { box, wrap };
   };
-  const panel = (m) => {
-    const label = machineLabel(m.name);
-    const sec = el('section', m.stale ? 'sysm stale' : 'sysm'); sec.dataset.machine = m.name;
+  // Δ 2026-12-21 (T-0158): Load reads against its ceiling (loadLimit on this desk, cores elsewhere); over it = crit, icon + "Over <n>".
+  const loadTile = (m) => {
+    const t = tile('Load', (m.load ?? []).map((x) => Number(x).toFixed(1)).join(' '), `${m.cores} cores`, null);
+    const c = Number(m.ceiling);
+    if (m.ceiling == null || !(c > 0)) return t;
+    const l1 = Number(m.load?.[0]); const b = loadBand(l1, c);
+    if (!b) return t;
+    t.classList.add('sysload', b); t.dataset.band = b;
+    t.append(el('span', 'syssub sysof', `of ${fmtNum(c)}`));
+    if (b === 'crit') { const o = el('span', 'sysover crit'); o.append(icon('alert'), el('span', '', `Over ${fmtNum(c)}`)); t.append(o); }
+    const bar = el('div', 'sysbar'); const i = el('i', b); i.style.width = `${Math.max(0, Math.min(100, (l1 / c) * 100))}%`; bar.append(i); t.append(bar);
+    return t;
+  };
+  const disks = (m) => {
+    const box = el('div', 'sysdisks');
+    for (const d of m.disk.slice(0, DISK_SHOWN)) {
+      const p = Number(d.total) > 0 ? (Number(d.used) / Number(d.total)) * 100 : 0;
+      const r = el('div', 'sysdisk'); const bar = el('div', 'sysbar'); const i = el('i', band(p)); i.style.width = `${Math.max(0, Math.min(100, p))}%`; bar.append(i);
+      r.append(el('span', 'sysdiskm', d.mount), bar, el('span', 'sysdiskv', `${fmtSize(d.used)} / ${fmtSize(d.total)} ${pct(p)}`)); box.append(r);
+    }
+    if (m.disk.length > DISK_SHOWN) box.append(el('span', 'sysdiskmore', `+${m.disk.length - DISK_SHOWN} more`));
+    return box;
+  };
+  const chips = (m) => {
+    const box = el('div', 'syschips'); const cur = filters.get(m.name);
+    for (const [key, label] of GROUPS) {
+      const g = m.groups[key]; if (!g || !(Number(g.n) > 0)) continue;
+      const b = el('button', 'syschip'); b.type = 'button'; b.dataset.group = key; b.setAttribute('aria-pressed', String(cur === key));
+      b.append(el('span', 'syschipk', label), el('b', 'syschipn', num(g.n)), el('span', 'syschipc', pct(g.cpu)));
+      b.addEventListener('click', () => { if (filters.get(m.name) === key) filters.delete(m.name); else filters.set(m.name, key); scrolls.delete(m.name); draw(); });
+      box.append(b);
+    }
+    return box;
+  };
+  const panel = (m, after) => {
+    const label = machineLabel(m.name); const state = stateOf(m);
+    const stale = Boolean(m.stale) || state === 'offline';
+    const sec = el('section', stale ? 'sysm stale' : 'sysm'); sec.dataset.machine = m.name; sec.dataset.state = state;
     const head = el('div', 'syshead');
-    const dot = el('span', m.stale ? 'sysdot' : 'sysdot on');
-    const at = Number.isFinite(m.at) && m.at !== null ? clock(m.at) : '';
-    const title = m.noSystem ? `${label}: no system numbers yet` : m.stale ? `${label} not reporting (last ${at})` : label;
-    head.append(dot, el('b', 'sysname', title));
-    if (!m.noSystem && !m.stale && at) head.append(el('span', 'systime', at));
-    if (!m.noSystem && Number.isFinite(view?.now) && Number.isFinite(m.at) && m.at !== null) head.append(el('span', 'sysage', fmtAge((view.now - m.at) / 1000)));
+    const at = Number.isFinite(m.at) ? clock(m.at) : '';
+    const seen = Number.isFinite(m.seenAt) ? clock(m.seenAt) : at;
+    const title = state === 'noSystem' ? `${label}: no system numbers yet` : state === 'waiting' ? `${label}: waiting for numbers`
+      : state === 'offline' ? (seen ? `${label} offline, last seen ${seen}` : `${label} offline`) : label;
+    head.append(icon(STATE_ICON[state]), el('b', 'sysname', title));
+    if (state === 'live' && at) head.append(el('span', 'systime', at));
+    if (!m.noSystem && Number.isFinite(view?.now) && Number.isFinite(m.at)) head.append(el('span', 'sysage', fmtAge((view.now - m.at) / 1000)));
     sec.append(head);
-    if (m.noSystem) return sec;
+    if (m.noSystem || state === 'noSystem' || state === 'waiting' || !m.mem) return sec;
     const row = el('div', 'systiles');
-    row.append(tile('CPU', pct(m.cpu), '', m.cpu), tile('RAM', `${fmtBytes(m.mem.used).replace(' GB', '')} / ${fmtBytes(m.mem.total)}`, '', (m.mem.used / m.mem.total) * 100),
-      tile('Load', (m.load ?? []).map((x) => Number(x).toFixed(1)).join(' '), `${m.cores} cores`, null));
+    const ram = Number(m.pressure); const ramSub = m.pressure != null && Number.isFinite(ram) ? `${pct(ram)} free` : '';
+    row.append(tile('CPU', pct(m.cpu), '', m.cpu), tile('RAM', `${fmtBytes(m.mem.used).replace(' GB', '')} / ${fmtBytes(m.mem.total)}`, ramSub, (m.mem.used / m.mem.total) * 100), loadTile(m));
     if (m.swap) row.append(tile('Swap', m.swap.total ? `${fmtBytes(m.swap.used).replace(' GB', '')} / ${fmtBytes(m.swap.total)}` : 'none', '', null));
     if (Number.isFinite(m.tasks)) row.append(tile('Tasks', m.tasks, Number.isFinite(m.uptime) ? `up ${fmtDur(m.uptime)}` : '', null));
+    if (m.net && typeof m.net === 'object') row.append(tile('Net', `${fmtRate(m.net.rx)} in`, `${fmtRate(m.net.tx)} out`, null));
+    if (Array.isArray(m.gpu)) m.gpu.forEach((g, i) => row.append(tile(m.gpu.length > 1 ? `GPU ${i}` : 'GPU', pct(g.util),
+      `${g.name ?? ''} ${fmtSize(g.memUsed)} / ${fmtSize(g.memTotal)}${Number.isFinite(g.temp) ? ` ${Math.round(g.temp)} C` : ''}`.trim(), Number(g.util))));
     sec.append(row);
     if (m.perCore?.length) sec.append(cores(m));
-    if (m.procs?.length) { const { box, wrap } = table(m); sec.append(box); wrap.scrollTop = scrolls.get(m.name) ?? 0; wrap.addEventListener('scroll', () => scrolls.set(m.name, wrap.scrollTop)); }
-    else if (m.top?.length) sec.append(procs(m));
+    if (Array.isArray(m.disk) && m.disk.length) sec.append(disks(m));
+    if (m.procs?.length) {
+      if (filters.has(m.name) && !(Number(m.groups?.[filters.get(m.name)]?.n) > 0)) filters.delete(m.name);
+      if (m.groups && typeof m.groups === 'object') sec.append(chips(m));
+      const { box, wrap } = table(m); sec.append(box);
+      after.push(() => { wrap.scrollTop = scrolls.get(m.name) ?? 0; });
+      wrap.addEventListener('scroll', () => scrolls.set(m.name, wrap.scrollTop));
+    } else if (m.top?.length) sec.append(procs(m));
     return sec;
   };
+  // Δ 2026-12-21 (T-0158): the Pending strip, first row under the tabs; no pending key = no counts. The Paused mark sits here.
+  const strip = () => {
+    const s = el('div', 'sysstrip');
+    const p = view?.pending;
+    if (p && typeof p === 'object') {
+      const tot = el('span', 'syspend'); tot.append(el('span', 'sysk', 'Pending '), el('b', 'sysn', num(p.total))); s.append(tot);
+      if (p.ci && typeof p.ci === 'object') { const a = el('a', 'syslink', `CI queued ${num(p.ci.queued)}`); a.setAttribute('href', '#ci'); s.append(a); }
+      const list = Array.isArray(p.tickets) ? p.tickets.slice(0, 20) : [];
+      const held = el('span', 'sysheld'); held.append(el('span', '', `Held by load ${num(p.ticketN ?? list.length)}`));
+      for (const t of list) {
+        const b = el('button', 'systicket', t.key); b.type = 'button'; b.dataset.ticket = String(t.key); if (t.name) b.title = String(t.name);
+        b.addEventListener('click', () => openTicket(t.key)); held.append(b);
+      }
+      s.append(held);
+    }
+    if (paused) { const pm = el('span', 'syspaused'); pm.append(icon('pause'), el('span', '', 'Paused')); s.append(pm); }
+    return s;
+  };
+  const ordered = (ms) => (ms.some((m) => m?.local === true) ? [...ms].sort((a, b) => Number(b?.local === true) - Number(a?.local === true)) : ms);
+  // The page column ends at the window's bottom: --sys-top = where this main starts (header height), measured on draw.
+  const fitTop = () => { const r = root.getBoundingClientRect?.(); const y = Math.round((r?.top ?? 0) + (win?.scrollY ?? 0)); if (y > 0) root.style?.setProperty?.('--sys-top', `${y}px`); };
   const draw = () => {
     if (!shown) return;
     root.className = 'sysmain';
-    const kids = [];
+    const kids = [strip()]; const after = [];
     if (view && (view.off || !view.machines?.length)) kids.push(el('div', 'sysoff', 'System numbers are off'));
-    else if (view) { const g = el('div', 'sysgrid'); for (const m of view.machines) g.append(panel(m)); kids.push(g); }
+    else if (view) { const g = el('div', 'sysgrid'); for (const m of ordered(view.machines)) g.append(panel(m, after)); kids.push(g); }
     if (err) kids.push(el('div', 'syserr', `Not updated: ${err}`));
-    root.replaceChildren(...kids);
+    for (const k of [...root.children]) if (k !== slotRow) k.remove();
+    if (slotRow.parentNode !== root) root.append(slotRow);
+    for (const k of kids) root.insertBefore(k, slotRow);
+    for (const f of after) f();
+    fitTop();
   };
-  const arm = (ms) => { if (cancel && ms === curMs) return; if (cancel) cancel(); curMs = ms; cancel = schedule(refresh, ms); };
-  async function refresh() {
-    try { view = await api('GET', '/api/system'); err = ''; if (shown && Number(view?.refreshMs) > 0) arm(Number(view.refreshMs)); }
-    catch (e) { err = e?.message ?? String(e); }
-    draw();
+  const setPaused = () => { if (paused) return; paused = true; draw(); };
+  // Every fetch path asks watching() first: show, the timer tick, a regain (visible again, focus again).
+  // Δ 2026-12-21 (T-0158 fix r1): a tick while a call is in flight shares it, never overlaps it.
+  const tick = () => { if (!shown) return undefined; if (!watching()) { setPaused(); return undefined; } if (inflight) return undefined; return refresh(); };
+  const arm = (ms) => { if (cancel && ms === curMs) return; if (cancel) cancel(); curMs = ms; cancel = schedule(tick, ms); };
+  const learn = (v) => { if (Number(v?.refreshMs) > 0) knownMs = Number(v.refreshMs); };
+  // Δ 2026-12-21 (T-0158 fix r1): an answer that lands while not watched keeps the Paused mark (nothing polls);
+  // a failed call with no good answer yet re-arms at the last known refreshMs (peek) or RETRY_MS.
+  function refresh() {
+    if (inflight) return inflight;
+    inflight = (async () => {
+      try { view = await api('GET', '/api/system'); err = ''; learn(view); paused = shown && !watching(); writeCount(); if (shown && knownMs) arm(knownMs); }
+      catch (e) { err = e?.message ?? String(e); if (shown && curMs === FIRST_REFRESH_MS) arm(knownMs ?? RETRY_MS); }
+      finally { inflight = null; }
+      draw();
+    })();
+    return inflight;
   }
+  const onRegain = () => { if (!shown) return; if (!watching()) { setPaused(); return; } if (!inflight) refresh(); };
+  const onLose = () => { if (shown && !watching()) setPaused(); };
+  document?.addEventListener?.('visibilitychange', onRegain);
+  win?.addEventListener?.('focus', onRegain); win?.addEventListener?.('blur', onLose);
   return {
-    show() { shown = true; draw(); arm(FIRST_REFRESH_MS); return refresh(); },
-    hide() { shown = false; if (cancel) cancel(); cancel = null; curMs = null; },
+    // Δ 2026-12-21 (T-0158 fix r1): show() while shown is a no-op (stored tab plus #machines hash = one GET, one timer).
+    show() { if (shown) return inflight ?? Promise.resolve(); shown = true; paused = !watching(); draw(); arm(FIRST_REFRESH_MS); return paused ? Promise.resolve() : refresh(); },
+    hide() { shown = false; paused = false; if (cancel) cancel(); cancel = null; curMs = null; },
     refresh,
-    destroy() { shown = false; if (cancel) cancel(); cancel = null; },
+    // One peek at page load: the count for the tab label; never samples on the server, never starts a watch.
+    async prime() {
+      try { const v = await api('GET', '/api/system?peek=1'); learn(v); if (!view && v && typeof v === 'object') view = v; writeCount(); }
+      catch { /* the label stays without a count */ }
+      draw();
+    },
+    slots,
+    destroy() {
+      shown = false; if (cancel) cancel(); cancel = null;
+      document?.removeEventListener?.('visibilitychange', onRegain); win?.removeEventListener?.('focus', onRegain); win?.removeEventListener?.('blur', onLose);
+    },
   };
 }
