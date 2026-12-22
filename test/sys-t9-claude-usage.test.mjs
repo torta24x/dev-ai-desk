@@ -272,6 +272,125 @@ test('SYS-T9 f cleanAccounts keeps at most 6 rows; junk input gives an empty lis
 });
 
 // ---------------------------------------------------------------------------------------------------------------
+// S4 sections: claude-usage.mjs by dynamic import, so the S2 copy of this file runs before that file exists.
+const USAGE_SRC = join(ROOT, 'src', 'claude-usage.mjs');
+// Δ 2026-12-21 (T-0158 fix r1): S4 has landed, so a missing src/claude-usage.mjs FAILS the c, e, g, i sections (no skip).
+async function loadUsage() {
+  assert.ok(existsSync(USAGE_SRC), 'src/claude-usage.mjs must exist (slice S4 landed)');
+  return (await import('../src/claude-usage.mjs')).createClaudeUsage;
+}
+function credentials(oauth = LIVE()) {
+  const dir = mkdtempSync(join(tmpdir(), 'sys-t9-cred-'));
+  const file = join(dir, 'credentials.json');
+  writeFileSync(file, JSON.stringify({ claudeAiOauth: oauth }), { mode: 0o600 });
+  return file;
+}
+// flow_agent as collector.mjs makes it (ensureTables), in memory.
+function flowDb(rows = []) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE flow_agent (id TEXT PRIMARY KEY, session TEXT, parent TEXT, kind TEXT, name TEXT, description TEXT,
+    ticket TEXT, model TEXT, state TEXT, blocked TEXT, doing TEXT, prompt TEXT, result TEXT, cwd TEXT, branch TEXT,
+    files TEXT, tokens TEXT, by_model TEXT, context INTEGER, mem_kb INTEGER, peak_mem_kb INTEGER, started INTEGER, last INTEGER, seen_at INTEGER, repo TEXT,
+    machine TEXT, prompt_full INTEGER)`);
+  const ins = db.prepare('INSERT INTO flow_agent (id, session, parent, kind, name, ticket) VALUES (?, ?, ?, ?, ?, ?)');
+  for (const r of rows) ins.run(r.id, r.session, r.parent ?? null, r.kind, r.name, r.ticket ?? null);
+  return db;
+}
+function service(createClaudeUsage, extra = {}) {
+  const clock = { t: NOW };
+  const f = fakeFetch(answer(fixture('usage.json')));
+  const svc = createClaudeUsage({ credentialsFile: credentials(), label: 'Desk', machine: 'local', usageMs: 60_000, limitPct: 91,
+    usageUrl: USAGE_URL, activityDir: logs(), repos: ['/work'], flowDb: flowDb(), relayMeterFile: null, fetch: f.fn, now: () => clock.t, ...extra });
+  return { svc, f, clock };
+}
+
+test('SYS-T9 c no watch = no upstream call, however many views', async (t) => {
+  const createClaudeUsage = await loadUsage();
+  const { svc, f } = service(createClaudeUsage);
+  await svc.view(); await svc.view(); await svc.view();
+  assert.equal(f.calls.length, 0);
+});
+
+test('SYS-T9 c two watches inside usageMs = one call; after usageMs a watch calls again; limitPct 91, week 93 over it', async (t) => {
+  const createClaudeUsage = await loadUsage();
+  const { svc, f, clock } = service(createClaudeUsage);
+  const { out } = await captured(async () => {
+    await svc.watch(); clock.t += 1000; await svc.watch(); await svc.view();
+  });
+  assert.equal(f.calls.length, 1, 'one upstream call inside usageMs');
+  assert.equal(new Headers(f.calls[0].init.headers).get('authorization'), `Bearer ${TOKEN}`, 'token read from the credentials file');
+  const v = await svc.view();
+  assert.equal(v.limitPct, 91);
+  assert.equal(v.accounts.length, 1);
+  const acc = v.accounts[0];
+  assert.equal(acc.label, 'Desk');
+  assert.deepEqual(acc.fiveHour, { pct: 42, resetsAt: R5 });
+  assert.deepEqual(acc.week, { pct: 93, resetsAt: R7 });
+  assert.ok(acc.week.pct > v.limitPct, 'the week percent is over the limit: the page shows it red');
+  noSecret(JSON.stringify(v) + out + JSON.stringify(f.calls.map((c) => [c.url, c.init.body ?? null])), 'usage view');
+  clock.t += 60_001; await svc.watch();
+  assert.equal(f.calls.length, 2, 'a watch after usageMs calls again');
+});
+
+test('SYS-T9 c an expired sign-in in the credentials file: no call, note "sign-in expired"', async (t) => {
+  const createClaudeUsage = await loadUsage();
+  const { svc, f } = service(createClaudeUsage, { credentialsFile: credentials({ accessToken: TOKEN, refreshToken: REFRESH, expiresAt: Date.now() - 60_000 }) });
+  await svc.watch(); const v = await svc.view();
+  assert.equal(f.calls.length, 0);
+  assert.equal(v.accounts[0].note, 'sign-in expired');
+  noSecret(JSON.stringify(v), 'expired view');
+});
+
+test('SYS-T9 e session rows: label, agent and ticket from the flow_agent lead row; no row = first 8 chars, agent null', async (t) => {
+  const createClaudeUsage = await loadUsage();
+  const db = flowDb([
+    { id: 'agent-lead-1', session: SA, kind: 'lead', name: 'build T-0158: W5', ticket: 'T-0158' },
+    { id: 'agent-sub-1', session: SA, parent: 'agent-lead-1', kind: 'subagent', name: 'not this one', ticket: 'T-0999' },
+  ]);
+  const { svc } = service(createClaudeUsage, { flowDb: db });
+  await svc.watch(); const v = await svc.view();
+  const h5 = v.top.h5;
+  assert.deepEqual(h5.session.map((r) => [r.id, r.label, r.tokens, r.agent, r.ticket]), [
+    [SB, SB.slice(0, 8), 500, null, null],
+    [SA, 'build T-0158: W5', 210, 'agent-lead-1', 'T-0158'],
+  ]);
+  assert.deepEqual(h5.ticket.map((r) => [r.id, r.label, r.tokens]), [['T-0158', 'T-0158', 210]], 'a session with no ticket is left out');
+  assert.deepEqual(h5.repo.map((r) => [r.id, r.label, r.tokens]), [['beta', 'beta', 500], ['alpha', 'alpha', 210]]);
+  assert.deepEqual(h5.model.map((r) => [r.id, r.label, r.tokens]), [[OPUS, OPUS, 660], [SONNET, SONNET, 50]]);
+  assert.deepEqual(v.top.d7.session.map((r) => [r.id, r.tokens]), [[SA, 1210], [SB, 500]], '7 d keeps the older reply');
+  assert.ok(!JSON.stringify(v.top).includes(SC), 'a session outside config.repos is left out');
+});
+
+test('SYS-T9 e each group holds at most 10 rows, biggest first', async (t) => {
+  const createClaudeUsage = await loadUsage();
+  const dir = mkdtempSync(join(tmpdir(), 'sys-t9-many-'));
+  for (let i = 1; i <= 12; i++) {
+    const p = join(dir, `-work-many${i}`); mkdirSync(p);
+    writeFileSync(join(p, `sessmany-${i}.jsonl`), reply(`rm${i}`, i % 2 ? OPUS : SONNET, i * 10, 0, 0, HOUR, `/work/many${i}`, `sessmany-${i}`) + '\n');
+  }
+  const { svc } = service(createClaudeUsage, { activityDir: dir });
+  await svc.watch(); const v = await svc.view();
+  for (const w of ['h5', 'd7']) for (const g of ['session', 'repo']) {
+    const rows = v.top[w][g];
+    assert.equal(rows.length, 10, `${w}.${g} holds 10 rows`);
+    assert.deepEqual(rows.map((r) => r.tokens), [120, 110, 100, 90, 80, 70, 60, 50, 40, 30], `${w}.${g} sorted, the two smallest out`);
+  }
+});
+
+test('SYS-T9 g macShare is the last "days: 7" line of relayMeterFile; no file or a missing file = null', async (t) => {
+  const createClaudeUsage = await loadUsage();
+  const withFile = service(createClaudeUsage, { relayMeterFile: join(FIX, 'relay-meter.jsonl') });
+  await withFile.svc.watch();
+  assert.deepEqual((await withFile.svc.view()).macShare, { pct: 14, at: '2026-12-21T06:00:00.000Z' });
+  const none = service(createClaudeUsage, { relayMeterFile: null });
+  await none.svc.watch();
+  assert.equal((await none.svc.view()).macShare, null);
+  const missing = service(createClaudeUsage, { relayMeterFile: join(FIX, 'no-such-meter.jsonl') });
+  await assert.doesNotReject(async () => { await missing.svc.watch(); });
+  assert.equal((await missing.svc.view()).macShare, null);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
 // i (fix r1) C4 usage host, C5 usageMs floor, C6 top tokens cache, ticket group over every session, one nowOf.
 test('SYS-T9 i C4 a URL that is not https on exactly the usage host makes no call and says "not readable"', async () => {
   const H = 'api.anthropic' + '.com';
@@ -286,6 +405,106 @@ test('SYS-T9 i C4 a URL that is not https on exactly the usage host makes no cal
   const ok = fakeFetch(answer(fixture('usage.json')));
   await readAccountUsage(base({ oauth: LIVE(), fetch: ok.fn, url: 'https://' + H + '/api/oauth/usage' }));
   assert.equal(ok.calls.length, 1, 'https on the usage host still calls');
+});
+
+test('SYS-T9 i C5 usageMs has a floor of 30000: usageMs 1 asks once per 30 s', async () => {
+  const createClaudeUsage = await loadUsage();
+  const { svc, f, clock } = service(createClaudeUsage, { usageMs: 1 });
+  await svc.watch(); clock.t += 1000; await svc.watch(); clock.t += 28_000; await svc.watch();
+  assert.equal(f.calls.length, 1, 'inside 30 s: one call');
+  clock.t += 1001; await svc.watch();
+  assert.equal(f.calls.length, 2, 'after 30 s: a second call');
+});
+
+test('SYS-T9 i C5 usageMs unset or junk = 60000', async () => {
+  const createClaudeUsage = await loadUsage();
+  for (const usageMs of [undefined, 'x', -5, 0]) {
+    const { svc, f, clock } = service(createClaudeUsage, { usageMs });
+    await svc.watch(); clock.t += 59_000; await svc.watch();
+    assert.equal(f.calls.length, 1, `usageMs ${usageMs}: one call inside 60 s`);
+    clock.t += 1001; await svc.watch();
+    assert.equal(f.calls.length, 2, `usageMs ${usageMs}: a second call after 60 s`);
+  }
+});
+
+function counter() {
+  const seen = { n: 0 };
+  return { seen, scan: (dir, o) => { seen.n++; return topTokens(dir, o); } };
+}
+test('SYS-T9 i C6 the token scan runs at most once per 10 s, whatever the watch count', async () => {
+  const createClaudeUsage = await loadUsage();
+  const c = counter();
+  const { svc, clock } = service(createClaudeUsage, { scanTokens: c.scan, refreshMs: 2000 });
+  await svc.watch(); const passOne = c.seen.n;
+  assert.ok(passOne >= 1, 'the first watch scans');
+  clock.t += 5000; await svc.watch(); clock.t += 4999; await svc.watch();
+  assert.equal(c.seen.n, passOne, 'inside 10 s (refreshMs 2000 is under the 10 s floor): no new scan');
+  clock.t += 2; await svc.watch();
+  assert.equal(c.seen.n, 2 * passOne, 'after 10 s: one new pass');
+});
+
+test('SYS-T9 i C6 the cache lasts refreshMs when refreshMs is over 10 s', async () => {
+  const createClaudeUsage = await loadUsage();
+  const c = counter();
+  const { svc, clock } = service(createClaudeUsage, { scanTokens: c.scan, refreshMs: 20_000 });
+  await svc.watch(); const passOne = c.seen.n;
+  clock.t += 15_000; await svc.watch();
+  assert.equal(c.seen.n, passOne, 'inside refreshMs 20 s: no new scan');
+  clock.t += 5001; await svc.watch();
+  assert.equal(c.seen.n, 2 * passOne, 'after refreshMs: one new pass');
+});
+
+test('SYS-T9 i C6 concurrent watches share one pass and one answer', async () => {
+  const createClaudeUsage = await loadUsage();
+  const c = counter();
+  const { svc } = service(createClaudeUsage, { scanTokens: c.scan });
+  const views = await Promise.all([svc.watch(), svc.watch(), svc.watch(), svc.watch()]);
+  assert.equal(c.seen.n, 2, 'one pass (5 h and 7 d) for four parallel watches');
+  for (const v of views) assert.deepEqual(v.top, views[0].top);
+  assert.equal(views[0].top.h5.session.length, 2, 'the shared pass carries the rows');
+});
+
+test('SYS-T9 i ticket group counts every session in the window, not only the top 10 sessions', async () => {
+  const createClaudeUsage = await loadUsage();
+  const dir = mkdtempSync(join(tmpdir(), 'sys-t9-tickets-'));
+  const leads = [];
+  const put = (id, tokens, ticket) => {
+    const p = join(dir, `-work-${id}`); mkdirSync(p);
+    writeFileSync(join(p, `${id}.jsonl`), reply(`r-${id}`, OPUS, tokens, 0, 0, HOUR, `/work/${id}`, id) + '\n');
+    leads.push({ id: `lead-${id}`, session: id, kind: 'lead', name: `lead ${id}`, ticket });
+  };
+  for (let i = 1; i <= 30; i++) put(`sesssmall-${String(i).padStart(2, '0')}`, 20, 'T-0150'); // 30 x 20 = 600, none in the top 10
+  for (let i = 1; i <= 10; i++) put(`sessbig-${String(i).padStart(2, '0')}`, 30, `T-09${String(i).padStart(2, '0')}`);
+  const { svc } = service(createClaudeUsage, { activityDir: dir, flowDb: flowDb(leads) });
+  await svc.watch(); const v = await svc.view();
+  for (const w of ['h5', 'd7']) {
+    assert.ok(v.top[w].session.every((r) => r.tokens === 30), `${w}: the top 10 sessions are the 30-token ones`);
+    assert.deepEqual(v.top[w].ticket[0], { id: 'T-0150', label: 'T-0150', tokens: 600, agent: null, ticket: 'T-0150' }, `${w}: T-0150 leads the ticket group`);
+    assert.equal(v.top[w].ticket.length, 10, `${w}: still 10 ticket rows`);
+  }
+});
+
+test('SYS-T9 i C3 a stale remote row keeps stale: true and at through the merge in createClaudeUsage', async () => {
+  const createClaudeUsage = await loadUsage();
+  const OLD = NOW - 3_600_000;
+  const stale = { label: 'Mac', machine: 'mac', fiveHour: { pct: 95, resetsAt: R5 }, week: { pct: 40, resetsAt: R7 }, at: OLD, note: null, stale: true };
+  const odd = [{ ...stale, label: 'Mac two', stale: 'yes' }, { ...stale, label: 'Mac three', stale: 1 }, { ...stale, label: 'Mac four', stale: false }];
+  const { svc } = service(createClaudeUsage, { remoteAccounts: () => [stale, ...odd] });
+  await svc.watch(); const v = svc.view();
+  const mac = v.accounts.find((a) => a.label === 'Mac');
+  assert.deepEqual(mac, stale, 'percentages kept, stale: true and at (ms) kept');
+  for (const l of ['Mac two', 'Mac three', 'Mac four']) assert.ok(!('stale' in v.accounts.find((a) => a.label === l)), `${l}: stale only when exactly true`);
+  assert.ok(!('stale' in v.accounts.find((a) => a.label === 'Desk')), 'a fresh row carries no stale key');
+});
+
+test('SYS-T9 i one nowOf: claude-usage reads a number now as the read leaf does', async () => {
+  const createClaudeUsage = await loadUsage();
+  const FIXED = NOW - 123_456;
+  const { svc } = service(createClaudeUsage, { now: FIXED });
+  assert.equal(svc.view().now, FIXED, 'a number now is used, not the wall clock');
+  const src = readFileSync(USAGE_SRC, 'utf8');
+  assert.ok(!/const\s+nowOf\s*=/.test(src), 'claude-usage.mjs has no second nowOf');
+  assert.match(src, /import\s*\{[^}]*\bnowOf\b[^}]*\}\s*from\s*'\.\/claude-usage-read\.mjs'/, 'nowOf comes from the read leaf');
 });
 
 // ---------------------------------------------------------------------------------------------------------------

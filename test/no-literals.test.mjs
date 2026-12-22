@@ -52,18 +52,23 @@ test('FLW-T58 b scripts/mac-reporter-update.sh exists, parses, names no user@hos
 // Run against a temp folder with a fake scp on PATH; never touches a real machine.
 import { mkdtempSync, mkdirSync, writeFileSync, readdirSync as rd, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-const FILES = ['mac-reporter', 'collector', 'flow-chain', 'chain-flow', 'system'];
+// Δ 2026-12-21 (T-0158, owner: "refresh rate should be 10s only when someone is watching the page also disaply current accpunt usage (claude)and details what has consume max token ,every 10s"):
+// the Mac reporter now imports claude-usage-read.mjs for the Mac account usage, so the update script copies six files (was five).
+// Δ 2026-12-21 (T-0158 rework r1, final S2): collector.mjs imports ./repos.mjs and chain-flow.mjs imports ../public/chainflow.js,
+// so the script copies eight files; FILES now holds paths from the desk folder.
+const FILES = ['src/mac-reporter.mjs', 'src/collector.mjs', 'src/flow-chain.mjs', 'src/chain-flow.mjs', 'src/system.mjs', 'src/claude-usage-read.mjs', 'src/repos.mjs', 'public/chainflow.js'];
+const base = (f) => f.split('/').pop();
 function scratch(newReporter) {
   const root = mkdtempSync(join(tmpdir(), 'upd-')), bin = join(root, 'bin'), remote = join(root, 'remote'), work = join(root, 'work'), tmpRoot = join(root, 'tmpd');
   for (const d of [bin, remote, work, tmpRoot]) mkdirSync(d);
-  for (const f of FILES) writeFileSync(join(remote, `${f}.mjs`), f === 'mac-reporter' ? newReporter : `// new ${f}\n`);
+  for (const f of FILES) writeFileSync(join(remote, base(f)), f === 'src/mac-reporter.mjs' ? newReporter : `// new ${f}\n`);
   writeFileSync(join(bin, 'scp'), '#!/usr/bin/env bash\necho "$@" >> "$SCP_LOG"\nsrc="${2#*:}"; cp "$REMOTE/$(basename "$src")" "${3}"\n');
   chmodSync(join(bin, 'scp'), 0o755);
   return { root, bin, remote, work, tmpRoot, log: join(root, 'scp.log') };
 }
 const run = (s, cwd = s.work) => spawnSync('bash', [join(ROOT, 'scripts', 'mac-reporter-update.sh'), 'h', 'd'], { cwd, encoding: 'utf8', env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, REMOTE: s.remote, SCP_LOG: s.log, TMPDIR: s.tmpRoot } });
 const GOOD = 'console.log(JSON.stringify({system:{mem:{total:1}}}));\n', BAD = 'console.log(JSON.stringify({}));\n';
-const seedOld = (s) => { mkdirSync(join(s.work, 'src')); for (const f of FILES) writeFileSync(join(s.work, 'src', `${f}.mjs`), f === 'mac-reporter' ? 'console.log("{}")\n' : `// old ${f}\n`); };
+const seedOld = (s) => { mkdirSync(join(s.work, 'src')); mkdirSync(join(s.work, 'public')); for (const f of FILES) writeFileSync(join(s.work, f), f === 'src/mac-reporter.mjs' ? 'console.log("{}")\n' : `// old ${f}\n`); };
 
 test('FLW-T58 c wrong folder: exit 2, nothing copied or created', () => {
   const s = scratch(GOOD);
@@ -77,7 +82,7 @@ test('FLW-T58 d failed check puts the old files back, exits 1, removes the temp 
   const s = scratch(BAD); seedOld(s);
   const r = run(s);
   assert.equal(r.status, 1, r.stderr);
-  for (const f of FILES) assert.match(readFileSync(join(s.work, 'src', `${f}.mjs`), 'utf8'), f === 'mac-reporter' ? /console.log\("\{\}"\)/ : /old/, f);
+  for (const f of FILES) assert.match(readFileSync(join(s.work, f), 'utf8'), f === 'src/mac-reporter.mjs' ? /console.log\("\{\}"\)/ : /old/, f);
   assert.equal(rd(s.tmpRoot).length, 0, 'temp removed');
 });
 
@@ -85,9 +90,9 @@ test('FLW-T58 e good run installs the new files, one scp per file, no brace path
   const s = scratch(GOOD); seedOld(s);
   const r = run(s);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(readFileSync(join(s.work, 'src', 'system.mjs'), 'utf8'), /new system/);
+  for (const f of FILES.slice(1)) assert.match(readFileSync(join(s.work, f), 'utf8'), /new /, f); // Δ 2026-12-21 (T-0158 rework r1): every file, repos.mjs and chainflow.js too
   const calls = readFileSync(s.log, 'utf8').trim().split('\n');
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 8); // Δ 2026-12-21 (T-0158 rework r1): eight files, one scp each
   for (const c of calls) assert.doesNotMatch(c, /[{}]/);
   assert.equal(rd(s.tmpRoot).length, 0, 'temp removed');
 });

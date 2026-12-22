@@ -4,7 +4,7 @@
 // SYS-T2 b  bounds over the wire: 80 procs cut to 50, 2000 cores dropped, no secret or home path leaks.
 // SYS-T2 c  config.system.procN through view(): 5 stays, 99 and 0 and "x" give 25.
 // SYS-T2 d  an old inbox payload answers a machine with only the old keys; refreshMs still 30000 without config.
-// SYS-T2 e  config.example.json system block (lead ruling X2): 5000 / 10 / 25 / 90000 / null; code default stays 30000.
+// SYS-T2 e  config.example.json system block (T-0158 re-pin, plan 7.6: refreshMs 10000, procN 15, staleMs still 90000); code default stays 30000.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, utimesSync } from 'node:fs';
@@ -84,13 +84,18 @@ test('SYS-T2 d (guard) an old inbox payload answers a machine with only the old 
   const r = rig(); await r.system.sample();
   put(r, { cpu: 5, cores: 2, mem: { used: 1e9, total: 8e9 }, load: [0.5, 0.6, 0.7], top: top(5) });
   const v = r.system.view();
-  assert.deepEqual(Object.keys(v.machines.find((x) => x.name === 'mac')).sort(), ['at', 'cores', 'cpu', 'load', 'mem', 'name', 'stale', 'top']);
+  // Δ 2026-12-21 (T-0158, owner 12-21 "dev desk upgrade for mac , qserver status like htop , btop , pending" / "refresh rate should be 10s only when someone is watching the page also disaply current accpunt usage (claude)and details what has consume max token ,every 10s"):
+  // every row now also carries ceiling, local, seenAt and state (plan 7.2); the old keys stay.
+  assert.deepEqual(Object.keys(v.machines.find((x) => x.name === 'mac')).sort(), ['at', 'ceiling', 'cores', 'cpu', 'load', 'local', 'mem', 'name', 'seenAt', 'stale', 'state', 'top']);
   assert.equal(v.refreshMs, 30000);
   assert.equal(openSystem({ config: {} }).view().refreshMs, 30000);
 });
 
-test('SYS-T2 e config.example.json system block is 5000 / 10 / 25 / 90000 / null; the code default stays 30000', () => {
+// Δ 2026-12-21 (T-0158, owner 12-21 "dev desk upgrade for mac , qserver status like htop , btop , pending" / "refresh rate should be 10s only when someone is watching the page also disaply current accpunt usage (claude)and details what has consume max token ,every 10s"):
+// the example block becomes plan 7.6 (10 s refresh, Machines tab keys, Claude usage keys); staleMs stays 90000.
+test('SYS-T2 e config.example.json system block is plan 7.6 (staleMs still 90000); the code default stays 30000', () => {
   const cfg = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'config.example.json'), 'utf8'));
-  assert.deepEqual(cfg.system, { refreshMs: 5000, topN: 10, procN: 25, staleMs: 90000, name: null });
+  assert.deepEqual(cfg.system, { refreshMs: 10000, topN: 10, procN: 15, staleMs: 90000, sysStaleMs: 30000, name: null, loadLimit: 18,
+    machines: ['mac'], claudeUsage: false, usageMs: 60000, usageLimitPct: 91, usageUrl: 'https://' + 'api.anthropic' + '.com/api/oauth/usage', relayMeterFile: null });
   assert.equal(openSystem({ config: {} }).view().refreshMs, 30000);
 });
