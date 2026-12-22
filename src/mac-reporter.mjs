@@ -9,7 +9,7 @@
 // Δ 2026-12-14 (T-0105 r14): --backfill sends every ended agent's whole prompt in batches (mac.bf-<run>-<n>.json), never over the size guard.
 // Never sent: results, tool calls, files, tokens, emails.
 // Run: node src/mac-reporter.mjs [--once] [--print] [--backfill] [--every 30] [--days 1] [--max-bytes 8000000] [--host Qserver_IP] [--inbox code/my-ops/dev-desk/data/inbox]
-// Sent also: the one chain-flow word. Read back: the desk's chain-flow line (medium|advanced|fable <epoch>).
+// Sent also: the one chain-flow word. Read back: the desk's chain-flow line (one SET_FLOWS word).
 // Δ 2026-12-21 (T-0158, owner: "qserver status like htop , btop" and "refresh rate should be 10s only when someone is
 // watching the page also disaply current accpunt usage (claude)"): two loops. Agents loop every --every (30 s), with no
 // system block while the sys loop is on. Sys loop every --sys-every (10 s, floor 5, 0 = off): a payload-free watch check
@@ -22,6 +22,7 @@ import { join, basename, dirname, win32 } from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { parse, homeless, PROMPT_MAX } from './collector.mjs';
+import { SET_FLOWS, canSetFlow } from '../public/chainflow.js'; // Δ 2026-12-22 (T-0206): the settable flow words, one list
 import { createSampler } from './system.mjs'; // Δ 2026-12-13 (T-0122): system numbers
 
 const MAX = 100, DAY = 86_400_000, MAX_BYTES = 8_000_000;
@@ -34,20 +35,16 @@ const short = (s) => line1(s).slice(0, MAX) || null; // parse has already masked
 const whole = (s) => homeless(String(s ?? '').replace(WRAPPED, '')).trim().slice(0, PROMPT_MAX) || null;
 const names = (d) => { try { return readdirSync(d); } catch { return []; } };
 
-// Δ 2026-12-21 (T-0172): timed "fable" flow. The until (epoch seconds) sits in <file>-until; fable counts only while it
-// is a plain number in the future, else the word reads "advanced" (the guard's own reading).
+// Δ 2026-12-22 (T-0206): the flow word of this Mac. A leftover fable (the retired timer) reads advanced; other text is null.
 const readTrim = (f) => { try { return readFileSync(f, 'utf8').trim(); } catch { return null; } };
 const dropFile = (f) => { try { rmSync(f, { force: true }); } catch { /* a folder or gone: left as is */ } };
 const putFile = (f, text) => {
   mkdirSync(dirname(f), { recursive: true }); writeFileSync(f + '.part', text);
   try { renameSync(f + '.part', f); } catch (e) { dropFile(f + '.part'); throw e; }
 };
-const readWord = (file, now = Date.now()) => {
+const readWord = (file) => {
   const w = readTrim(file);
-  if (w === 'medium' || w === 'advanced') return w;
-  if (w !== 'fable') return null;
-  const u = readTrim(file + '-until');
-  return u !== null && /^\d{1,11}$/.test(u) && Number(u) > now / 1000 ? 'fable' : 'advanced';
+  return canSetFlow(w) ? w : w === 'fable' ? 'advanced' : null;
 };
 
 // Δ 2026-12-21 (T-0158 fix r1): a value outside [A-Za-z0-9._/~-] is single-quoted (a ' becomes '\''), so a space or a ;
@@ -74,34 +71,21 @@ export function watchCommand(inbox) {
   return `cat ${shq(inbox)}/chain-flow 2>/dev/null; ${watchCheck(inbox)}; exit 0`;
 }
 
-// One ssh reply: flow = the first line that is "medium", "advanced" or "fable <epoch>"; watching = any line exactly "watching".
-// Δ 2026-12-22 (T-0158 x T-0172 seam): the fable line was dropped here, so the Mac never switched to fable (FLW-T77 §8, §9).
-const FLOW_LINE = /^(medium|advanced|fable \d{9,11})$/;
+// One ssh reply: flow = the first line that is exactly one SET_FLOWS word; watching = any line exactly "watching".
+const FLOW_LINE = new RegExp(`^(${SET_FLOWS.join('|')})$`); // Δ 2026-12-22 (T-0206): "fable <epoch>" is no flow line any more
 export function parseReply(stdout) {
   const lines = String(stdout ?? '').split('\n').map((l) => l.trim());
   return { flow: lines.find((l) => FLOW_LINE.test(l)) ?? null, watching: lines.includes('watching') };
 }
 
-// The desk's flow line onto the Mac's own file: "medium", "advanced" or "fable <epoch>"; any other text writes nothing.
-// Δ 2026-12-21 (T-0172): "fable <epoch>" (9-11 digits, after now, at most FABLE_MAX_AHEAD_S ahead) writes the until
-// file first, then the word, both by .part + rename with canonical bytes. medium/advanced also remove the until file.
-export const FABLE_MAX_AHEAD_S = 25 * 3600;
-export function applyFlow(word, file, { now = Date.now } = {}) {
-  const w = String(word ?? '').trim(), untilFile = file + '-until';
-  if (w === 'medium' || w === 'advanced') {
-    dropFile(untilFile);
-    if (readTrim(file) === w) return 'same';
-    putFile(file, w + '\n');
-    return 'written';
-  }
-  const m = /^fable (\d{9,11})$/.exec(w);
-  if (!m) return 'ignored';
-  const until = Number(m[1]), nowS = now() / 1000;
-  if (!(until > nowS && until <= nowS + FABLE_MAX_AHEAD_S)) return 'ignored';
-  const untilSame = readTrim(untilFile) === String(until), wordSame = readTrim(file) === 'fable';
-  if (untilSame && wordSame) return 'same';
-  if (!untilSame) putFile(untilFile, until + '\n');
-  if (!wordSame) putFile(file, 'fable\n');
+// The desk's flow line onto the Mac's own file: a SET_FLOWS word; any other text writes nothing.
+// Δ 2026-12-22 (T-0206): a level word also removes a leftover until file of the retired fable timer.
+export function applyFlow(word, file) {
+  const w = String(word ?? '').trim();
+  if (!canSetFlow(w)) return 'ignored';
+  dropFile(file + '-until');
+  if (readTrim(file) === w) return 'same';
+  putFile(file, w + '\n');
   return 'written';
 }
 

@@ -6,8 +6,8 @@
 // REP-T5 s04 a changed file shows on the next open, no restart. s05 the file is gone: "No reports yet".
 // REP-T5 s06 the arrow keys reach the tab; the other tabs still open; the tab is kept over a reload.
 // REP-T5 s07 #reports opens the tab over a stored one, at load and later; #branches still works.
-// REP-T5 s08 night and day. s09 1366x768: the header stays one row and nothing in it is cut or covered.
-// REP-T5 s10 at 1366 the flow switch is still wide enough to press. s11 #machines opens Machines over a stored Reports tab.
+// REP-T5 s08 night and day. s09 1366x768: the header stays one row of 44 px, nothing in it is cut or covered, the page does not scroll sideways.
+// REP-T5 s10 1366 and 1600: the switch gives way first, down to its whole chip, then the tab strip scrolls with the open tab in sight; 1920: nothing gives way. s11 #machines opens Machines over a stored Reports tab.
 // REP-T5 s12 no console error; no request leaves 127.0.0.1.
 // Run by hand by the lead or the run agent: node e2e/reports-page.mjs
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (free port), DESK_E2E_SHOTS (folder for the screenshots).
@@ -95,14 +95,37 @@ try {
     await page.evaluate(() => { location.hash = '#reports'; }); await shown('reportsMain'); await page.evaluate(() => { location.hash = '#branches'; }); await shown('branchesMain'); await page.evaluate(() => { location.hash = '#reports'; }); await shown('reportsMain'); await shot('address');
   });
   await step('08 day', async () => { eq(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'night first'); await open('#themeDay'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light'); await page.mouse.move(900, 900); await page.waitForTimeout(300); await shot('list-day'); });
-  await step('09 header-1366', async () => {
-    await page.setViewportSize({ width: 1366, height: 768 }); await page.waitForTimeout(400); await page.screenshot({ path: join(SHOTS, 't0205-header-1366.png') });
-    const r = await page.evaluate(() => { const h = document.querySelector('body > header'); const seen = [...h.querySelectorAll('nav.tabs > button, #filtBtn, #flowSw, #themeSw, .hright > *')].filter((b) => b.offsetWidth).map((b) => { const q = b.getBoundingClientRect(); return { id: b.id || b.tagName, l: q.left, r: q.right }; }).sort((a, b) => a.l - b.l); const sw = document.getElementById('flowSw');
-      return { h: h.getBoundingClientRect().height, w: document.documentElement.scrollWidth, sw: [sw.clientWidth, sw.scrollWidth], ids: seen.map((x) => x.id), out: seen.filter((x) => x.r > 1366.5 || x.l < 0).map((x) => x.id), over: seen.filter((x, i) => i && x.l < seen[i - 1].r - 0.5).map((x) => x.id), cut: [...h.querySelectorAll('button')].filter((b) => b.offsetWidth && !sw.contains(b) && b.scrollWidth > b.clientWidth + 1).map((b) => b.id) }; });
-    console.log(`     header ${r.h} px, flow switch ${r.sw[0]} of ${r.sw[1]} px, in the row: ${r.ids.join(' ')}`); must(r.h <= 48, `the header is ${r.h} px`); eq([r.w <= 1366, r.out, r.over, r.cut], [true, [], [], []], 'page width, outside, covered, cut'); must(r.ids.includes('repTab') && r.ids.includes('ciTab') && r.ids.includes('brTab') && r.ids.includes('promptTab'), 'all tabs are in the row');
+  // The header as a person sees it: every tab cut to the box of its strip, every part of the switch to the box of the switch.
+  const header = () => page.evaluate(() => {
+    const box = (n) => { const q = n.getBoundingClientRect(); return { id: n.id || n.textContent.trim(), l: q.left, r: q.right, t: q.top, b: q.bottom }; }; const inner = (n) => { const q = box(n); return { ...q, l: q.l + n.clientLeft, r: q.l + n.clientLeft + n.clientWidth }; };
+    const h = document.querySelector('body > header'), strip = document.querySelector('nav.tabs[aria-label="Views"]'), sw = document.getElementById('flowSw'), chip = sw.querySelector('[data-flow-chip]'), S = inner(strip), W = inner(sw); const inside = (x, y) => x.l >= y.l - 0.5 && x.r <= y.r + 0.5;
+    const tabs = [...strip.querySelectorAll('button')].filter((x) => x.offsetWidth).map(box); const parts = [...tabs.map((x) => ({ ...x, l: Math.max(x.l, S.l), r: Math.min(x.r, S.r) })), ...[...h.querySelectorAll('nav.tabs[aria-label="Tools"] button, #filtBtn, #flowSw, #themeSw, .hright > *')].filter((x) => x.offsetWidth).map(box)].filter((x) => x.r - x.l > 0.5).sort((x, y) => x.l - y.l);
+    const open = strip.querySelector('[aria-selected="true"]'), C = box(chip), wide = document.documentElement;
+    return { h: box(h).b - box(h).t, page: wide.scrollWidth - wide.clientWidth, tabs: tabs.map((x) => x.id), out: parts.filter((x) => x.l < -0.5 || x.r > innerWidth + 0.5 || x.t < box(h).t - 0.5 || x.b > box(h).b + 0.5).map((x) => x.id), over: parts.filter((x, i) => i && x.l < parts[i - 1].r - 0.5).map((x) => x.id), cut: [...h.querySelectorAll('button')].filter((x) => x.offsetWidth && !sw.contains(x) && x.scrollWidth > x.clientWidth + 1).map((x) => x.id),
+      chip: chip.textContent, chipIn: inside(C, W) && chip.scrollWidth <= chip.clientWidth + 1, chipW: C.r - C.l, open: open?.id ?? null, openIn: Boolean(open) && inside(box(open), S), strip: [strip.clientWidth, strip.scrollWidth], sw: [sw.clientWidth, sw.scrollWidth], swOver: getComputedStyle(sw).overflowX, stripOver: getComputedStyle(strip).overflowX, note: [...sw.children].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent) };
   });
-  await step('10 flow-switch-1366', async () => { const w = await page.evaluate(() => { const sw = document.getElementById('flowSw'), rep = document.getElementById('repTab'); const now = sw.clientWidth; rep.hidden = true; const without = sw.clientWidth; rep.hidden = false; return { now, without }; }); must(w.now >= 44, `the flow switch keeps ${w.now} px beside the Reports tab, ${w.without} px without it, want 44 to press it`); });
-  await page.setViewportSize({ width: 1920, height: 1080 });
+  const size = async (width) => { await page.setViewportSize({ width, height: width === 1366 ? 768 : 1080 }); await page.waitForTimeout(400); };
+  const plain = (r, w) => { must(Math.abs(r.h - 44) < 0.6, `${w}: the header is ${r.h} px, want one row of 44`); eq([r.page, r.out, r.over, r.cut], [0, [], [], []], `${w}: page scroll, outside, covered, cut`); eq(r.tabs, ['deskTab', 'flowTab', 'sysTab', 'brTab', 'ciTab', 'depTab', 'promptTab', 'repTab', 'actBtn', 'accBtn'], `${w}: tabs in the strip`); };
+  const say = (r, w) => console.log(`     ${w}: header ${r.h} px, tab strip ${r.strip.join(' of ')} px, switch ${r.sw.join(' of ')} px, chip "${r.chip}" ${r.chipW.toFixed(0)} px`);
+  await step('09 header-1366', async () => { await size(1366); await page.screenshot({ path: join(SHOTS, 't0205-header-1366.png') }); const r = await header(); say(r, 1366); plain(r, 1366); });
+  await step('10 switch-and-open-tab', async () => {
+    // pressed from the page itself: a click of the test tool would scroll the tab into sight on its own
+    const press = async (id, main) => { await page.evaluate((x) => document.getElementById(x).click(), id); await shown(main); await page.waitForTimeout(150); };
+    const look = async (w) => { const r = await header(); plain(r, w); must(r.chip.startsWith('Flow: ') && r.chipIn, `${w}: the chip "${r.chip}" (${r.chipW.toFixed(0)} px) is not whole in the switch (${r.sw[0]} px)`); must(r.openIn, `${w}: the open tab ${r.open} is not whole in the strip`);
+        if (r.sw[1] > r.sw[0] + 1) must(/auto|scroll/.test(r.swOver), `${w}: the switch does not scroll inside itself`); if (r.strip[1] > r.strip[0] + 1) { must(/auto|scroll/.test(r.stripOver), `${w}: the strip does not scroll`); must(r.sw[0] <= r.chipW + 16, `${w}: the tabs scroll while the switch is ${r.sw[0]} px, its chip ${r.chipW.toFixed(0)} px`); } return r; };
+    for (const width of [1366, 1600]) {
+      await size(1920); await press('repTab', 'reportsMain'); await size(width);
+      const r = await look(`${width} after a narrower window`); say(r, width); eq(r.open, 'repTab', 'open tab');
+      for (const [id, main] of [['deskTab', 'cards'], ['promptTab', 'promptMain'], ['sysTab', 'systemMain'], ['repTab', 'reportsMain'], ['flowTab', 'cards'], ['depTab', 'deployMain'], ['brTab', 'branchesMain'], ['repTab', 'reportsMain']]) { await press(id, main); eq((await look(`${width} on ${id}`)).open, id, 'open tab'); }
+      await load(); await shown('reportsMain'); await page.waitForTimeout(300); eq((await look(`${width} after a reload`)).open, 'repTab', 'open tab'); await page.screenshot({ path: join(SHOTS, `t0205-header-${width}-reports.png`) });
+    }
+    // the tab about to open is out of sight first: Board with the strip at its end, Reports with the strip at its start on the narrowest one-row window
+    const strip = (end) => page.evaluate((e) => { const n = document.querySelector('nav.tabs[aria-label="Views"]'); n.scrollLeft = e ? n.scrollWidth : 0; }, end); const hidden = (r) => must(!r.tabIn, `${r.want} was in sight before it was opened`);
+    for (const [id, main, end] of [['deskTab', 'cards', true], ['repTab', 'reportsMain', false]]) { await size(1290); await strip(end); await page.waitForTimeout(150); const was = await page.evaluate((x) => { const n = document.querySelector('nav.tabs[aria-label="Views"]').getBoundingClientRect(), q = document.getElementById(x).getBoundingClientRect(); return { want: x, tabIn: q.left >= n.left - 0.5 && q.right <= n.right + 0.5 }; }, id); hidden(was); await press(id, main); eq((await look(`1290 on ${id}`)).open, id, 'open tab'); }
+    await size(1366); for (const [flow, words] of [['medium', 'Flow: Medium'], ['advanced3', 'Flow: Advanced L3'], ['advanced', 'Flow: Advanced L1']]) { // a level scrolled into sight is pressed; then the chip is back, whole
+      await page.locator(`#flowSw [data-flow="${flow}"]`).click(); await page.waitForFunction((w) => document.querySelector('#flowSw [data-flow-chip]').textContent === w, words, { timeout: 10_000 }); await page.evaluate(() => document.activeElement?.blur()); await page.mouse.move(700, 700); await page.waitForTimeout(200); await look(`1366 on ${words}`); }
+    await size(1920); const r = await header(); say(r, 1920); plain(r, 1920); must(r.chipIn && r.openIn, '1920: the chip and the open tab are whole'); must(r.strip[1] <= r.strip[0], `1920: the tab strip scrolls, ${r.strip.join(' of ')}`); must(r.sw[1] <= r.sw[0], `1920: the switch scrolls, ${r.sw.join(' of ')}`); eq(r.note, [], '1920: cut inside the switch'); await shot('header');
+  });
   await step('11 machines-address', async () => { await page.evaluate(() => localStorage.setItem('desk-tab', 'reports')); await load('#machines'); await shown('systemMain'); });
   await step('12 quiet', async () => { eq(errors.slice(0, 3), [], 'console errors'); eq(outside.slice(0, 3), [], 'requests to other hosts'); });
   await ctx.close(); console.log(`shots in ${SHOTS} and ${KEEP}`); console.log(`steps passed: ${passed} of ${total}`); code = passed === total && total === 12 ? 0 : 1;

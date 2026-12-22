@@ -2,7 +2,8 @@
 // Owner words (2026-12-21 21:20, verbatim): "6 hours, everything will be running via Fable only. Every testing, development,
 // prompting, everything will be Fable only. Make this as a setting in dev desk in front of advanced, and deploy it for all changes.
 // Again, after 6 hours, we will go back to advanced mode."
-// §1 FLOWS has fable; FABLE = the 9 roles, all fable; FABLE_HOURS 1 / 24 / 6.
+// Δ 2026-12-22 (T-0206): FLOWS grows to five words, FABLE_HOURS is gone (FLW-T78). Owner: "Fable-only with timer : not needed , insted lets ahev 3 level in advance from current advance to 3rd level with fable only".
+// §1 FLOWS has fable; FABLE = the 9 roles, all fable.
 // §2 expectedModel fable for every role incl. rewrite; expectedEffort null; unknown flow still advanced; unknown role null.
 // §3 stageModels: fable all fable; medium and advanced byte-equal to main ab40417; allStageModels keyed by FLOWS.
 // §4 heads for a fable ticket; kindWord TICKET · FABLE; config accepts a fable model exception.
@@ -17,14 +18,13 @@ const ROLES = ['plan', 'check', 'context', 'build', 'test', 'review', 'run', 'fi
 const MEDIUM_MAIN = '{"plan":"fable","planLater":"opus","rewrite":"opus","check":"opus","context":"sonnet","build":"sonnet","test":"sonnet","run":"haiku","review":"opus","final":"opus","rework":"sonnet"}';
 const ADVANCED_MAIN = '{"plan":"fable","planLater":"fable","rewrite":"opus","check":"fable","context":"opus","build":"opus","test":"opus","run":"sonnet","review":"opus","final":"opus","rework":"opus"}';
 
-test('FLW-T72 §1 FLOWS, FABLE, FABLE_HOURS; src re-exports them', () => {
-  assert.deepEqual(P.FLOWS, ['medium', 'advanced', 'fable']);
+test('FLW-T72 §1 FLOWS, FABLE; src re-exports them', () => {
+  assert.deepEqual(P.FLOWS, ['medium', 'advanced', 'advanced2', 'advanced3', 'fable']); // Δ 2026-12-22 (T-0206)
   assert.equal(P.isFlow('fable'), true); assert.equal(P.isFlow('fast'), false);
   assert.deepEqual(Object.keys(P.FABLE).sort(), [...ROLES].sort());
   for (const r of ROLES) assert.equal(P.FABLE[r], 'fable', r);
   assert.equal('rewrite' in P.FABLE, false, 'FABLE has the 9 role keys only');
-  assert.deepEqual(P.FABLE_HOURS, { min: 1, max: 24, default: 6 });
-  assert.equal(CF.FABLE, P.FABLE); assert.equal(CF.FABLE_HOURS, P.FABLE_HOURS); assert.equal(CF.allStageModels, P.allStageModels);
+  assert.equal(CF.FABLE, P.FABLE); assert.equal(CF.allStageModels, P.allStageModels);
   assert.deepEqual(P.PRE_STEPS, { rewrite: { model: 'opus', effort: 'medium' } }, 'PRE_STEPS unchanged');
 });
 
@@ -46,7 +46,7 @@ test('FLW-T72 §3 stageModels and allStageModels', () => {
   assert.equal(JSON.stringify(P.stageModels('medium')), MEDIUM_MAIN);
   assert.equal(JSON.stringify(P.stageModels('advanced')), ADVANCED_MAIN);
   const all = P.allStageModels();
-  assert.deepEqual(Object.keys(all), P.FLOWS);
+  assert.deepEqual(Object.keys(all), ['medium', 'advanced', 'advanced2', 'advanced3', 'fable']); // Δ 2026-12-22 (T-0206)
   for (const w of P.FLOWS) assert.deepEqual(all[w], P.stageModels(w), w);
 });
 
@@ -62,5 +62,5 @@ test('FLW-T72 §4 heads and kind word for a fable ticket; config accepts fable',
   const ok = validateConfig(applyDefaults({ flow: { modelExceptions: [{ flow: 'fable', role: 'build', tickets: [], models: [] }] } }, { home: '/h' }));
   assert.equal(ok.flow.modelExceptions[0].flow, 'fable');
   assert.throws(() => validateConfig(applyDefaults({ flow: { modelExceptions: [{ flow: 'fast', role: 'build', tickets: [], models: [] }] } }, { home: '/h' })),
-    /be medium, advanced or fable/);
+    /be medium, advanced, advanced2, advanced3 or fable/);
 });

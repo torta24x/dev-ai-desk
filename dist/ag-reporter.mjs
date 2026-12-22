@@ -13,29 +13,43 @@ import * as __node_util from 'node:util';
 
 // ---- public/chainflow.js ----
 const __public_chainflow_js = (() => {
-// T-0119: pure helpers for the medium / advanced / fable chain-flow words on the Flow graph. No DOM, no imports.
+// T-0119: pure helpers for the chain-flow words on the Flow graph. No DOM, no imports.
 const COLOUR_CLASS = { orange: 'm-fable', green: 'm-opus', blue: 'm-other', purple: 'm-haiku' };
 const DEFAULT_LEGEND = [{ colour: 'orange', models: ['fable'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: ['sonnet'] }, { colour: 'purple', models: ['haiku'] }];
 // Δ 2026-12-15 (T-0126): the stage-model tables live here (src/chain-flow.mjs re-exports them): one source for flows, models and head words
-// Δ 2026-12-21 (T-0172): third flow word fable (timed, owner 12-21): every role on fable, rewrite included, no effort rule
-const FLOWS = ['medium', 'advanced', 'fable'];
+// Δ 2026-12-22 (T-0206): three Advanced levels replace the timed fable flow. SET_FLOWS = the words the switch, the API and the
+// Mac reporter may set; FLOWS = the words history, tickets and config exceptions may hold (fable stays readable, T-0172)
+const SET_FLOWS = ['medium', 'advanced', 'advanced2', 'advanced3'];
+const FLOWS = [...SET_FLOWS, 'fable'];
+// The one label table. word: the ticket tag (upper case) and its aria tail; button, aria, chip: the header switch (none for fable)
+const FLOW_LABELS = {
+  medium: { word: 'medium', button: 'Medium', chip: 'Medium' },
+  advanced: { word: 'advanced', button: 'L1', aria: 'Advanced level 1', chip: 'Advanced L1' },
+  advanced2: { word: 'advanced L2', button: 'L2', aria: 'Advanced level 2', chip: 'Advanced L2' },
+  advanced3: { word: 'advanced L3', button: 'L3', aria: 'Advanced level 3', chip: 'Advanced L3' },
+  fable: { word: 'fable' },
+};
 const ADVANCED = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'opus', review: 'opus', run: 'sonnet', final: 'opus', rework: 'opus' };
+const ADVANCED2 = { ...ADVANCED, context: 'fable', review: 'fable', final: 'fable' }; // Δ 2026-12-22 (T-0206): level 2
 const MEDIUM = { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' };
+// Δ 2026-12-22 (T-0206): FABLE is level 3 (advanced3) and the map of the old fable stretches in the log
 const FABLE = { plan: 'fable', check: 'fable', context: 'fable', build: 'fable', test: 'fable', review: 'fable', run: 'fable', final: 'fable', rework: 'fable' };
-const FABLE_PRE_STEPS = { rewrite: 'fable' }; // the fable flow runs its rewrite on fable too (PRE_STEPS stays opus @medium)
-const FABLE_HOURS = { min: 1, max: 24, default: 6 }; // the hours box of the switch reads these (C1 hours)
+const FABLE_PRE_STEPS = { rewrite: 'fable' }; // level 3 and fable run the rewrite on fable too (PRE_STEPS stays opus @medium)
 const MEDIUM_EFFORT = { build: 'medium', rework: 'medium' };
 const PRE_STEPS = { rewrite: { model: 'opus', effort: 'medium' } };
 const isFlow = (f) => FLOWS.includes(f);
+const canSetFlow = (f) => SET_FLOWS.includes(f);
+const flowWord = (f) => (isFlow(f) ? FLOW_LABELS[f].word : String(f));
+const allFable = (f) => f === 'advanced3' || f === 'fable';
 function expectedModel(flow, role, round = 1) {
-  if (flow === 'fable') return Object.hasOwn(FABLE, role) ? FABLE[role] : Object.hasOwn(FABLE_PRE_STEPS, role) ? FABLE_PRE_STEPS[role] : null; // Δ 2026-12-21 (T-0172): before PRE_STEPS, rewrite too
+  if (allFable(flow)) return Object.hasOwn(FABLE, role) ? FABLE[role] : Object.hasOwn(FABLE_PRE_STEPS, role) ? FABLE_PRE_STEPS[role] : null; // Δ 2026-12-21 (T-0172): before PRE_STEPS, rewrite too
   if (role in PRE_STEPS) return PRE_STEPS[role].model;
-  const map = flow === 'medium' ? MEDIUM : ADVANCED;
+  const map = flow === 'medium' ? MEDIUM : flow === 'advanced2' ? ADVANCED2 : ADVANCED;
   if (!(role in map)) return null;
   if (role === 'plan' && (round == null || round <= 1)) return 'fable';
   return map[role];
 }
-const expectedEffort = (flow, role) => (flow === 'fable' ? null : PRE_STEPS[role]?.effort ?? (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null)); // Δ 2026-12-21 (T-0172): fable has no effort rule
+const expectedEffort = (flow, role) => (allFable(flow) ? null : PRE_STEPS[role]?.effort ?? (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null)); // Δ 2026-12-21 (T-0172): no effort rule when every role is on fable
 function stageModels(flow) {
   const out = { plan: 'fable', planLater: expectedModel(flow, 'plan', 2), rewrite: expectedModel(flow, 'rewrite') };
   for (const r of ['check', 'context', 'build', 'test', 'run', 'review', 'final', 'rework']) out[r] = expectedModel(flow, r, 1);
@@ -43,7 +57,7 @@ function stageModels(flow) {
 }
 // Δ 2026-12-21 (T-0172): every flow's stage map in one object keyed by FLOWS, so no API file types the list twice
 const allStageModels = () => Object.fromEntries(FLOWS.map((f) => [f, stageModels(f)]));
-function kindWord(n, base) { const b = String(base).toUpperCase(); return n?.kind === 'ticket' && isFlow(n.flow) ? `${b} · ${n.flow.toUpperCase()}` : b; }
+function kindWord(n, base) { const b = String(base).toUpperCase(); return n?.kind === 'ticket' && isFlow(n.flow) ? `${b} · ${flowWord(n.flow).toUpperCase()}` : b; }
 const mismatchWord = (n) => n?.mismatch?.expected ? `WANTS ${String(n.mismatch.expected).toUpperCase()}` : null;
 const mismatchLabel = (n) => n?.mismatch?.expected ? `, wrong model: expected ${n.mismatch.expected}, got ${n.mismatch.got}` : '';
 const stageModelWord = (n, fallback) => n?.expect ? String(n.expect).toUpperCase() : fallback;
@@ -211,28 +225,27 @@ function hoverRows(n, graph, opts) {
   return rows;
 }
 
-return { COLOUR_CLASS, DEFAULT_LEGEND, FLOWS, ADVANCED, MEDIUM, FABLE, FABLE_PRE_STEPS, FABLE_HOURS, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels, allStageModels, kindWord, mismatchWord, mismatchLabel, stageModelWord, sigOf, bottomWord, loopHeads, COLUMN_WORDS, columnHeads, LOOKS, isLook, lookOf, storyOf, hoverRows };
+return { COLOUR_CLASS, DEFAULT_LEGEND, SET_FLOWS, FLOWS, FLOW_LABELS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, flowWord, expectedModel, expectedEffort, stageModels, allStageModels, kindWord, mismatchWord, mismatchLabel, stageModelWord, sigOf, bottomWord, loopHeads, COLUMN_WORDS, columnHeads, LOOKS, isLook, lookOf, storyOf, hoverRows };
 })();
 
 // ---- src/chain-flow.mjs ----
 const __src_chain_flow_mjs = (() => {
-// Chain flows (T-0119): the flows (medium, advanced, and fable since T-0172, timed), the model expected per role, the on-record log of switches.
+// Chain flows (T-0119): the flows (medium, advanced levels 1 to 3; fable only in history), the model expected per role, the on-record log of switches.
 // File-backed state here; the pure maps come from public/chainflow.js.
 const { readFileSync, writeFileSync, renameSync, mkdirSync, statSync, appendFileSync, rmSync } = __node_fs;
 const { dirname, join } = __node_path;
 
 // Δ 2026-12-15 (T-0126): the pure tables and model functions live in public/chainflow.js (one source); re-exported here
-// Δ 2026-12-21 (T-0172): FABLE, FABLE_PRE_STEPS, FABLE_HOURS, allStageModels join the re-export (the timed fable flow)
-const { FLOWS, ADVANCED, MEDIUM, FABLE, FABLE_PRE_STEPS, FABLE_HOURS, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels, allStageModels } = __public_chainflow_js;
+// Δ 2026-12-22 (T-0206): SET_FLOWS, canSetFlow and ADVANCED2 join the re-export; the timer hours are gone
+const { FLOWS, SET_FLOWS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, expectedModel, expectedEffort, stageModels, allStageModels } = __public_chainflow_js;
 
-// the timed word and the word it falls back to when its time is up (owner 12-21: "after 6 hours, we will go back to advanced mode")
+// Δ 2026-12-22 (T-0206): the retired timed word, and the word a leftover of it becomes (never medium)
 const TIMED = 'fable', AFTER_TIMED = 'advanced';
-const untimed = (f) => isFlow(f) && f !== TIMED;
 
 function readFlowWord(file) {
   let w = '';
   try { w = readFileSync(file, 'utf8').trim().toLowerCase(); } catch { /* missing: medium */ }
-  return { flow: w === 'advanced' || w === TIMED ? w : 'medium', found: isFlow(w) }; // Δ 2026-12-21 (T-0172): fable is a word too
+  return isFlow(w) ? { flow: w, found: true } : { flow: 'medium', found: false }; // Δ 2026-12-22 (T-0206): fable is still read here, reconcile turns it into advanced
 }
 
 const MODEL_WORD = /fable|opus|sonnet|haiku/;
@@ -242,7 +255,7 @@ function modelMismatch({ flow, role, round = null, model, ticket = null }) {
   if (!want || model == null || model === '') return null;
   const m = String(model).toLowerCase();
   if (m.includes(want)) return null;
-  if (flow === 'advanced' && role === 'build' && /^T-0*(102|103)$/i.test(String(ticket ?? '')) && m.includes('sonnet')) return null;
+  if ((flow === 'advanced' || flow === 'advanced2') && role === 'build' && /^T-0*(102|103)$/i.test(String(ticket ?? '')) && m.includes('sonnet')) return null;
   return { expected: want, got: MODEL_WORD.exec(m)?.[0] ?? String(model).slice(0, 40) };
 }
 
@@ -259,10 +272,10 @@ function ticketFlow({ fieldFlow = null, agents = [], createdAt = null, flowAt, n
   return flowAt(now);
 }
 
-// Δ 2026-12-21 (T-0172): untilFile holds the fable end in epoch SECONDS (the guard reads <chain-flow>-until); a timed flow has no pin
+// Δ 2026-12-22 (T-0206): untilFile (<chain-flow>-until) is a leftover of the fable timer: it is only ever removed
 function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile = null, inboxDir = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 90000 }) {
-  const pin = untimed(pinned) ? pinned : null;
-  const bef = untimed(before) ? before : 'advanced';
+  const pin = canSetFlow(pinned) ? pinned : null;
+  const bef = canSetFlow(before) ? before : 'advanced';
   let entries = null;
   const writeWhole = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path + '.part', text); renameSync(path + '.part', path); };
   const load = () => {
@@ -278,43 +291,33 @@ function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile 
     return entries;
   };
   const append = (e) => { load(); mkdirSync(dirname(logFile), { recursive: true }); appendFileSync(logFile, JSON.stringify(e) + '\n'); entries.push(e); entries.sort((a, b) => a.at - b.at); };
-  const readUntil = () => { try { const t = readFileSync(untilFile, 'utf8').trim(); return /^\d+$/.test(t) ? Number(t) : null; } catch { return null; } };
   const dropUntil = () => rmSync(untilFile, { force: true });
   const lastFlow = () => { const l = load(); return l.length ? l[l.length - 1].flow : null; };
   const mtimeOf = () => { try { return statSync(file).mtimeMs; } catch { return null; } };
   let seen = null; // the file word and mtime already logged, so a stale mtime is not logged on every call
-  // Δ 2026-12-21 (T-0172): a fable word needs a future until; past, missing or bad = advanced written back, logged by "timer".
-  // A non-fable word deletes only a past until (a hand switch writes the until first, then the word).
+  // Δ 2026-12-22 (T-0206): a leftover fable word (any until) becomes advanced, logged once; an until file never stays.
   const reconcile = () => {
     let r = readFlowWord(file);
-    let mt = mtimeOf();
-    load();
-    let until = null;
     if (r.flow === TIMED) {
-      until = readUntil();
-      if (until == null || now() >= until * 1000) {
-        if (until != null && mt != null && mt < until * 1000 && lastFlow() !== TIMED) append({ at: Math.min(now(), mt), flow: TIMED, by: 'file', until });
-        writeWhole(file, AFTER_TIMED + '\n'); dropUntil();
-        if (lastFlow() !== AFTER_TIMED) append({ at: until != null ? until * 1000 : now(), flow: AFTER_TIMED, by: 'timer' });
-        mt = mtimeOf(); seen = `${AFTER_TIMED}@${mt}`;
-        r = { flow: AFTER_TIMED, found: true }; until = null;
-      }
-    } else { const u = readUntil(); if (u != null && now() >= u * 1000) dropUntil(); }
-    const key = `${r.flow}@${mt}`;
-    if (lastFlow() !== r.flow && key !== seen) { seen = key; append({ at: mt == null ? now() : Math.min(now(), mt), flow: r.flow, by: 'file', ...(until != null ? { until } : {}) }); }
-    if (outboxFile && r.found) {
-      const want = until != null ? `${TIMED} ${until}` : r.flow; // the outbox carries the end with the word: one line "fable <until>"
-      let o = null; try { o = readFileSync(outboxFile, 'utf8').trim(); } catch { /* none */ }
-      if (o !== want) writeWhole(outboxFile, want + '\n');
+      writeWhole(file, AFTER_TIMED + '\n');
+      if (lastFlow() !== AFTER_TIMED) append({ at: now(), flow: AFTER_TIMED, by: 'fable retired' });
+      r = { flow: AFTER_TIMED, found: true };
     }
-    return { ...r, until };
+    dropUntil();
+    const mt = mtimeOf();
+    const key = `${r.flow}@${mt}`;
+    if (lastFlow() !== r.flow && key !== seen) { seen = key; append({ at: mt == null ? now() : Math.min(now(), mt), flow: r.flow, by: 'file' }); }
+    if (outboxFile && r.found) {
+      let o = null; try { o = readFileSync(outboxFile, 'utf8').trim(); } catch { /* none */ }
+      if (o !== r.flow) writeWhole(outboxFile, r.flow + '\n');
+    }
+    return r;
   };
   const fileWord = () => { reconcile(); return readFlowWord(file).flow; };
   const current = () => {
     const r = reconcile();
     if (pin) return { flow: pin, source: 'config', since: null };
-    const c = { flow: r.flow, source: r.found ? 'file' : 'default', since: entries.length ? entries[entries.length - 1].at : null };
-    return r.until == null ? c : { ...c, until: r.until, leftMs: Math.max(0, Math.round(r.until * 1000 - now())) }; // Δ 2026-12-21 (T-0172): until + leftMs only while fable
+    return { flow: r.flow, source: r.found ? 'file' : 'default', since: entries.length ? entries[entries.length - 1].at : null };
   };
   const flowAt = (ms) => {
     const r = reconcile();
@@ -326,24 +329,15 @@ function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile 
     if (last.flow === TIMED && Number.isFinite(last.until) && last.until * 1000 <= ms) return AFTER_TIMED; // Δ 2026-12-21 (T-0172): a fable stretch ends at its until
     return last.flow;
   };
-  // Δ 2026-12-21 (T-0172): set('fable', by, { hours }) with hours in FABLE_HOURS; order: until file, word file, outbox, log.
-  // A fable restart appends a line; medium or advanced deletes the until file.
-  const set = (flow, by, { hours } = {}) => {
-    if (!isFlow(flow)) throw Object.assign(new Error(`flow is ${FLOWS.join(', ')}`), { code: 'bad_query' });
+  // Δ 2026-12-22 (T-0206): only a SET_FLOWS word, no hours; order: word file, until file away, outbox, log.
+  const set = (flow, by) => {
+    if (!canSetFlow(flow)) throw Object.assign(new Error(`flow is ${SET_FLOWS.join(', ')}`), { code: 'bad_query' });
     if (pin) throw Object.assign(new Error('the chain flow is set in config'), { code: 'flow_pinned' });
-    let until = null;
-    if (flow === TIMED) {
-      if (!Number.isFinite(hours) || hours < FABLE_HOURS.min || hours > FABLE_HOURS.max) {
-        throw Object.assign(new Error(`hours is a number from ${FABLE_HOURS.min} to ${FABLE_HOURS.max}`), { code: 'bad_query' });
-      }
-      until = Math.floor(now() / 1000 + hours * 3600);
-    }
     reconcile();
-    if (until != null) writeWhole(untilFile, `${until}\n`);
     writeWhole(file, flow + '\n');
-    if (until == null) dropUntil();
-    if (outboxFile) writeWhole(outboxFile, (until != null ? `${TIMED} ${until}` : flow) + '\n');
-    if (until != null || lastFlow() !== flow) append({ at: now(), flow, by: String(by ?? 'owner').slice(0, 40), ...(until != null ? { until } : {}) });
+    dropUntil();
+    if (outboxFile) writeWhole(outboxFile, flow + '\n');
+    if (lastFlow() !== flow) append({ at: now(), flow, by: String(by ?? 'owner').slice(0, 40) });
     return current();
   };
   const none = { flow: null, at: null, synced: false };
@@ -363,7 +357,7 @@ function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile 
   return { current, flowAt, set, mac, log, fileWord };
 }
 
-return { FLOWS, ADVANCED, MEDIUM, FABLE, FABLE_PRE_STEPS, FABLE_HOURS, MEDIUM_EFFORT, PRE_STEPS, isFlow, expectedModel, expectedEffort, stageModels, allStageModels, readFlowWord, modelMismatch, ticketFlow, openChainFlow };
+return { FLOWS, SET_FLOWS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, expectedModel, expectedEffort, stageModels, allStageModels, readFlowWord, modelMismatch, ticketFlow, openChainFlow };
 })();
 
 // ---- src/flow-chain.mjs ----
@@ -1919,7 +1913,7 @@ const __src_mac_reporter_mjs = (() => {
 // Δ 2026-12-14 (T-0105 r14): --backfill sends every ended agent's whole prompt in batches (mac.bf-<run>-<n>.json), never over the size guard.
 // Never sent: results, tool calls, files, tokens, emails.
 // Run: node src/mac-reporter.mjs [--once] [--print] [--backfill] [--every 30] [--days 1] [--max-bytes 8000000] [--host Qserver_IP] [--inbox code/my-ops/dev-desk/data/inbox]
-// Sent also: the one chain-flow word. Read back: the desk's chain-flow line (medium|advanced|fable <epoch>).
+// Sent also: the one chain-flow word. Read back: the desk's chain-flow line (one SET_FLOWS word).
 // Δ 2026-12-21 (T-0158, owner: "qserver status like htop , btop" and "refresh rate should be 10s only when someone is
 // watching the page also disaply current accpunt usage (claude)"): two loops. Agents loop every --every (30 s), with no
 // system block while the sys loop is on. Sys loop every --sys-every (10 s, floor 5, 0 = off): a payload-free watch check
@@ -1932,6 +1926,7 @@ const { join, basename, dirname, win32 } = __node_path;
 const { spawn, execFile } = __node_child_process;
 const { pathToFileURL } = __node_url;
 const { parse, homeless, PROMPT_MAX } = __src_collector_mjs;
+const { SET_FLOWS, canSetFlow } = __public_chainflow_js; // Δ 2026-12-22 (T-0206): the settable flow words, one list
 const { createSampler } = __src_system_mjs; // Δ 2026-12-13 (T-0122): system numbers
 
 const MAX = 100, DAY = 86_400_000, MAX_BYTES = 8_000_000;
@@ -1944,20 +1939,16 @@ const short = (s) => line1(s).slice(0, MAX) || null; // parse has already masked
 const whole = (s) => homeless(String(s ?? '').replace(WRAPPED, '')).trim().slice(0, PROMPT_MAX) || null;
 const names = (d) => { try { return readdirSync(d); } catch { return []; } };
 
-// Δ 2026-12-21 (T-0172): timed "fable" flow. The until (epoch seconds) sits in <file>-until; fable counts only while it
-// is a plain number in the future, else the word reads "advanced" (the guard's own reading).
+// Δ 2026-12-22 (T-0206): the flow word of this Mac. A leftover fable (the retired timer) reads advanced; other text is null.
 const readTrim = (f) => { try { return readFileSync(f, 'utf8').trim(); } catch { return null; } };
 const dropFile = (f) => { try { rmSync(f, { force: true }); } catch { /* a folder or gone: left as is */ } };
 const putFile = (f, text) => {
   mkdirSync(dirname(f), { recursive: true }); writeFileSync(f + '.part', text);
   try { renameSync(f + '.part', f); } catch (e) { dropFile(f + '.part'); throw e; }
 };
-const readWord = (file, now = Date.now()) => {
+const readWord = (file) => {
   const w = readTrim(file);
-  if (w === 'medium' || w === 'advanced') return w;
-  if (w !== 'fable') return null;
-  const u = readTrim(file + '-until');
-  return u !== null && /^\d{1,11}$/.test(u) && Number(u) > now / 1000 ? 'fable' : 'advanced';
+  return canSetFlow(w) ? w : w === 'fable' ? 'advanced' : null;
 };
 
 // Δ 2026-12-21 (T-0158 fix r1): a value outside [A-Za-z0-9._/~-] is single-quoted (a ' becomes '\''), so a space or a ;
@@ -1984,34 +1975,21 @@ function watchCommand(inbox) {
   return `cat ${shq(inbox)}/chain-flow 2>/dev/null; ${watchCheck(inbox)}; exit 0`;
 }
 
-// One ssh reply: flow = the first line that is "medium", "advanced" or "fable <epoch>"; watching = any line exactly "watching".
-// Δ 2026-12-22 (T-0158 x T-0172 seam): the fable line was dropped here, so the Mac never switched to fable (FLW-T77 §8, §9).
-const FLOW_LINE = /^(medium|advanced|fable \d{9,11})$/;
+// One ssh reply: flow = the first line that is exactly one SET_FLOWS word; watching = any line exactly "watching".
+const FLOW_LINE = new RegExp(`^(${SET_FLOWS.join('|')})$`); // Δ 2026-12-22 (T-0206): "fable <epoch>" is no flow line any more
 function parseReply(stdout) {
   const lines = String(stdout ?? '').split('\n').map((l) => l.trim());
   return { flow: lines.find((l) => FLOW_LINE.test(l)) ?? null, watching: lines.includes('watching') };
 }
 
-// The desk's flow line onto the Mac's own file: "medium", "advanced" or "fable <epoch>"; any other text writes nothing.
-// Δ 2026-12-21 (T-0172): "fable <epoch>" (9-11 digits, after now, at most FABLE_MAX_AHEAD_S ahead) writes the until
-// file first, then the word, both by .part + rename with canonical bytes. medium/advanced also remove the until file.
-const FABLE_MAX_AHEAD_S = 25 * 3600;
-function applyFlow(word, file, { now = Date.now } = {}) {
-  const w = String(word ?? '').trim(), untilFile = file + '-until';
-  if (w === 'medium' || w === 'advanced') {
-    dropFile(untilFile);
-    if (readTrim(file) === w) return 'same';
-    putFile(file, w + '\n');
-    return 'written';
-  }
-  const m = /^fable (\d{9,11})$/.exec(w);
-  if (!m) return 'ignored';
-  const until = Number(m[1]), nowS = now() / 1000;
-  if (!(until > nowS && until <= nowS + FABLE_MAX_AHEAD_S)) return 'ignored';
-  const untilSame = readTrim(untilFile) === String(until), wordSame = readTrim(file) === 'fable';
-  if (untilSame && wordSame) return 'same';
-  if (!untilSame) putFile(untilFile, until + '\n');
-  if (!wordSame) putFile(file, 'fable\n');
+// The desk's flow line onto the Mac's own file: a SET_FLOWS word; any other text writes nothing.
+// Δ 2026-12-22 (T-0206): a level word also removes a leftover until file of the retired fable timer.
+function applyFlow(word, file) {
+  const w = String(word ?? '').trim();
+  if (!canSetFlow(w)) return 'ignored';
+  dropFile(file + '-until');
+  if (readTrim(file) === w) return 'same';
+  putFile(file, w + '\n');
   return 'written';
 }
 
@@ -2312,7 +2290,7 @@ async function main(argv) {
 
 if (process.argv[1] && "bundled:src/mac-reporter.mjs" === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
 
-return { shq, watchCheck, pushCommand, watchCommand, parseReply, FABLE_MAX_AHEAD_S, applyFlow, snapshot, backfillBatches, SSH_ARGS, SYS_KILL_MS, USAGE_URL, sleep, sshRunner, parseAccounts, makeReadUsage, parseArgs, onePayload, runLoops };
+return { shq, watchCheck, pushCommand, watchCommand, parseReply, applyFlow, snapshot, backfillBatches, SSH_ARGS, SYS_KILL_MS, USAGE_URL, sleep, sshRunner, parseAccounts, makeReadUsage, parseArgs, onePayload, runLoops };
 })();
 
 // ---- src/ag-reporter.mjs (entry) ----

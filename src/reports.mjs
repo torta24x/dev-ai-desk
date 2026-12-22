@@ -15,17 +15,17 @@ const HIDDEN_MARKS = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 export const safeUrl = (u) => {
   if (typeof u !== 'string' || !u || u.length > 500 || HIDDEN.test(u)) return null;
   let p; try { p = new URL(u); } catch { return null; }
-  return (p.protocol === 'http:' || p.protocol === 'https:') && !p.username && !p.password ? p.href : null;
+  return (p.protocol === 'http:' || p.protocol === 'https:') && !p.username && !p.password && p.href.length <= 500 ? p.href : null;
 };
 
 const line = (v, max) => {
-  if (typeof v !== 'string' || CONTROL.test(v)) return null;
+  if (typeof v !== 'string' || CONTROL.test(v) || HIDDEN_MARKS.test(v)) return null;
   const s = v.trim(); return s && s.length <= max ? s : null;
 };
 
 function rowOf(r) {
   if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !ID.test(r.id)) return null;
-  const name = line(r.name, 120); if (!name || HIDDEN_MARKS.test(name)) return null;
+  const name = line(r.name, 120); if (!name) return null;
   return { id: r.id, name, what: line(r.what, 300), url: safeUrl(r.url), schedule: line(r.schedule, 120),
     lastPublished: typeof r.lastPublished === 'string' && DAY.test(r.lastPublished) ? r.lastPublished : null,
     share: r.share === 'owner' || r.share === 'public' ? r.share : null };

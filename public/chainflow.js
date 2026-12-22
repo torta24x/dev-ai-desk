@@ -1,26 +1,40 @@
-// T-0119: pure helpers for the medium / advanced / fable chain-flow words on the Flow graph. No DOM, no imports.
+// T-0119: pure helpers for the chain-flow words on the Flow graph. No DOM, no imports.
 export const COLOUR_CLASS = { orange: 'm-fable', green: 'm-opus', blue: 'm-other', purple: 'm-haiku' };
 export const DEFAULT_LEGEND = [{ colour: 'orange', models: ['fable'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: ['sonnet'] }, { colour: 'purple', models: ['haiku'] }];
 // Δ 2026-12-15 (T-0126): the stage-model tables live here (src/chain-flow.mjs re-exports them): one source for flows, models and head words
-// Δ 2026-12-21 (T-0172): third flow word fable (timed, owner 12-21): every role on fable, rewrite included, no effort rule
-export const FLOWS = ['medium', 'advanced', 'fable'];
+// Δ 2026-12-22 (T-0206): three Advanced levels replace the timed fable flow. SET_FLOWS = the words the switch, the API and the
+// Mac reporter may set; FLOWS = the words history, tickets and config exceptions may hold (fable stays readable, T-0172)
+export const SET_FLOWS = ['medium', 'advanced', 'advanced2', 'advanced3'];
+export const FLOWS = [...SET_FLOWS, 'fable'];
+// The one label table. word: the ticket tag (upper case) and its aria tail; button, aria, chip: the header switch (none for fable)
+export const FLOW_LABELS = {
+  medium: { word: 'medium', button: 'Medium', chip: 'Medium' },
+  advanced: { word: 'advanced', button: 'L1', aria: 'Advanced level 1', chip: 'Advanced L1' },
+  advanced2: { word: 'advanced L2', button: 'L2', aria: 'Advanced level 2', chip: 'Advanced L2' },
+  advanced3: { word: 'advanced L3', button: 'L3', aria: 'Advanced level 3', chip: 'Advanced L3' },
+  fable: { word: 'fable' },
+};
 export const ADVANCED = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'opus', review: 'opus', run: 'sonnet', final: 'opus', rework: 'opus' };
+export const ADVANCED2 = { ...ADVANCED, context: 'fable', review: 'fable', final: 'fable' }; // Δ 2026-12-22 (T-0206): level 2
 export const MEDIUM = { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' };
+// Δ 2026-12-22 (T-0206): FABLE is level 3 (advanced3) and the map of the old fable stretches in the log
 export const FABLE = { plan: 'fable', check: 'fable', context: 'fable', build: 'fable', test: 'fable', review: 'fable', run: 'fable', final: 'fable', rework: 'fable' };
-export const FABLE_PRE_STEPS = { rewrite: 'fable' }; // the fable flow runs its rewrite on fable too (PRE_STEPS stays opus @medium)
-export const FABLE_HOURS = { min: 1, max: 24, default: 6 }; // the hours box of the switch reads these (C1 hours)
+export const FABLE_PRE_STEPS = { rewrite: 'fable' }; // level 3 and fable run the rewrite on fable too (PRE_STEPS stays opus @medium)
 export const MEDIUM_EFFORT = { build: 'medium', rework: 'medium' };
 export const PRE_STEPS = { rewrite: { model: 'opus', effort: 'medium' } };
 export const isFlow = (f) => FLOWS.includes(f);
+export const canSetFlow = (f) => SET_FLOWS.includes(f);
+export const flowWord = (f) => (isFlow(f) ? FLOW_LABELS[f].word : String(f));
+const allFable = (f) => f === 'advanced3' || f === 'fable';
 export function expectedModel(flow, role, round = 1) {
-  if (flow === 'fable') return Object.hasOwn(FABLE, role) ? FABLE[role] : Object.hasOwn(FABLE_PRE_STEPS, role) ? FABLE_PRE_STEPS[role] : null; // Δ 2026-12-21 (T-0172): before PRE_STEPS, rewrite too
+  if (allFable(flow)) return Object.hasOwn(FABLE, role) ? FABLE[role] : Object.hasOwn(FABLE_PRE_STEPS, role) ? FABLE_PRE_STEPS[role] : null; // Δ 2026-12-21 (T-0172): before PRE_STEPS, rewrite too
   if (role in PRE_STEPS) return PRE_STEPS[role].model;
-  const map = flow === 'medium' ? MEDIUM : ADVANCED;
+  const map = flow === 'medium' ? MEDIUM : flow === 'advanced2' ? ADVANCED2 : ADVANCED;
   if (!(role in map)) return null;
   if (role === 'plan' && (round == null || round <= 1)) return 'fable';
   return map[role];
 }
-export const expectedEffort = (flow, role) => (flow === 'fable' ? null : PRE_STEPS[role]?.effort ?? (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null)); // Δ 2026-12-21 (T-0172): fable has no effort rule
+export const expectedEffort = (flow, role) => (allFable(flow) ? null : PRE_STEPS[role]?.effort ?? (flow === 'medium' ? (MEDIUM_EFFORT[role] ?? null) : null)); // Δ 2026-12-21 (T-0172): no effort rule when every role is on fable
 export function stageModels(flow) {
   const out = { plan: 'fable', planLater: expectedModel(flow, 'plan', 2), rewrite: expectedModel(flow, 'rewrite') };
   for (const r of ['check', 'context', 'build', 'test', 'run', 'review', 'final', 'rework']) out[r] = expectedModel(flow, r, 1);
@@ -28,7 +42,7 @@ export function stageModels(flow) {
 }
 // Δ 2026-12-21 (T-0172): every flow's stage map in one object keyed by FLOWS, so no API file types the list twice
 export const allStageModels = () => Object.fromEntries(FLOWS.map((f) => [f, stageModels(f)]));
-export function kindWord(n, base) { const b = String(base).toUpperCase(); return n?.kind === 'ticket' && isFlow(n.flow) ? `${b} · ${n.flow.toUpperCase()}` : b; }
+export function kindWord(n, base) { const b = String(base).toUpperCase(); return n?.kind === 'ticket' && isFlow(n.flow) ? `${b} · ${flowWord(n.flow).toUpperCase()}` : b; }
 export const mismatchWord = (n) => n?.mismatch?.expected ? `WANTS ${String(n.mismatch.expected).toUpperCase()}` : null;
 export const mismatchLabel = (n) => n?.mismatch?.expected ? `, wrong model: expected ${n.mismatch.expected}, got ${n.mismatch.got}` : '';
 export const stageModelWord = (n, fallback) => n?.expect ? String(n.expect).toUpperCase() : fallback;

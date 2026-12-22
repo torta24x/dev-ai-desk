@@ -1,8 +1,9 @@
 // FLW-T01 FLW-T02 FLW-T03 FLW-T04 FLW-T05 FLW-T06 FLW-T07 FLW-T08 FLW-T09 FLW-T10 Dev Desk T-0119: chain flows medium / advanced, server side.
-// Δ 2026-12-21 (T-0172): a third flow word, fable (timed), joins FLOWS; its own pins live in FLW-T72..T74, T76 (fable-flow-*.test.mjs).
+// Δ 2026-12-21 (T-0172): a third flow word, fable (timed), joins FLOWS; its own pins live in FLW-T72, T73, T76, T77 (fable-flow-*.test.mjs).
+// Δ 2026-12-22 (T-0206): advanced2 and advanced3 join FLOWS, the fable timer goes (FLW-T78..T83). Owner: "Fable-only with timer : not needed , insted lets ahev 3 level in advance from current advance to 3rd level with fable only".
 // Owner words (2026-12-12, verbatim): "two versions, the existing version, new version ... the advanced and medium flow graph.
 // And we'll follow the medium right now. If required, we'll switch back to advanced."
-// FLW-T01 chain-flow.mjs tables: ADVANCED, MEDIUM, MEDIUM_EFFORT, FLOWS (medium, advanced, fable), isFlow; STAGE_MODEL is ADVANCED.
+// FLW-T01 chain-flow.mjs tables: ADVANCED, MEDIUM, MEDIUM_EFFORT, FLOWS (medium, advanced, advanced2, advanced3, fable), isFlow; STAGE_MODEL is ADVANCED.
 // FLW-T02 expectedModel, expectedEffort, stageModels.
 // FLW-T03 readFlowWord: the word in the file, medium when missing, empty or garbage.
 // FLW-T04 openChainFlow: current, the log, flowAt, pinned, a corrupt log line.
@@ -14,8 +15,8 @@
 // FLW-T10 DEFAULT_COLOURS, modelColour, flowRoute legend and chainFlow answer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, utimesSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, statSync, utimesSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import * as CF from '../src/chain-flow.mjs';
@@ -23,6 +24,9 @@ import * as C from '../src/flow-chain.mjs';
 import * as K from '../src/collector.mjs';
 import { flowRoute } from '../src/flowapi.mjs';
 
+const REAL_WORD = join(userInfo().homedir, '.claude', 'hooks', 'chain-flow');
+const realState = () => ({ word: existsSync(REAL_WORD) ? readFileSync(REAL_WORD, 'utf8') : null, mtime: existsSync(REAL_WORD) ? statSync(REAL_WORD).mtimeMs : null, until: existsSync(REAL_WORD + '-until') });
+const REAL_BEFORE = realState();
 const FABLE = 'claude-fable-5-2', OPUS = 'claude-opus-5-5', SONNET = 'claude-sonnet-5-5', HAIKU = 'claude-haiku-4-5';
 const NOW = Date.parse('2026-12-12T08:00:00Z');
 const MIN = 60_000;
@@ -47,7 +51,7 @@ test('FLW-T01 the two flow tables, effort, flow words and the advanced map as ST
   assert.deepEqual(CF.MEDIUM, { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' });
   assert.equal(Object.keys(CF.ADVANCED).length, 9); assert.equal(Object.keys(CF.MEDIUM).length, 9);
   assert.deepEqual(CF.MEDIUM_EFFORT, { build: 'medium', rework: 'medium' });
-  assert.deepEqual(CF.FLOWS, ['medium', 'advanced', 'fable']); // Δ 2026-12-21 (T-0172): the flow list grows to three words (FLW-T72)
+  assert.deepEqual(CF.FLOWS, ['medium', 'advanced', 'advanced2', 'advanced3', 'fable']); // Δ 2026-12-22 (T-0206): the flow list grows to five words (FLW-T78)
   assert.equal(CF.isFlow('medium'), true); assert.equal(CF.isFlow('advanced'), true);
   assert.equal(CF.isFlow('fast'), false);
   assert.deepEqual(C.STAGE_MODEL, CF.ADVANCED);
@@ -341,3 +345,6 @@ test('FLW-T32 set as the very first action records the old flow first', () => {
   assert.equal(cf.flowAt(150_000), 'medium');
   assert.equal(cf.flowAt(200_000), 'advanced');
 });
+
+// Δ 2026-12-22 (T-0206): the tests above write only temp files; the real word file must not move (userInfo ignores HOME)
+test('FLW-T01 last: the real ~/.claude/hooks/chain-flow is untouched and no chain-flow-until appeared', () => { assert.deepEqual(realState(), REAL_BEFORE); });
