@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Chain flow "fable" (T-0172): a third, timed flow word. Every role runs on Fable, rewrite included, with no effort rule. The switch starts it for 1 to 24 hours (default 6); at the end the desk writes "advanced" back and logs it by "timer". The end sits in <chain-flow>-until (epoch seconds) and rides to the Mac in the outbox line "fable <until>".
 - Public sign-in takes a person's email in the Name box: config key `emails` maps an email to a person name (T-0193).
 
 ## 0.1.0 - first public cut

@@ -35,7 +35,7 @@ test('FLW-T51 the chip reads "Flow: Medium"; one click on Advanced posts once an
   await m.btn('advanced').click(); await settle();
   assert.deepEqual(m.calls.filter((c) => c[0] === 'POST'), [['POST', '/api/chainflow', { flow: 'advanced' }]]);
   assert.equal(m.chip().textContent, 'Flow: Advanced'); assert.equal(m.chip().dataset.flowNow, 'advanced');
-  assert.equal(m.el.querySelectorAll('[data-flow]').length, 2, 'still exactly two flow buttons');
+  assert.equal(m.el.querySelectorAll('[data-flow]').length, 3, 'still exactly three flow buttons'); // Δ 2026-12-21 (T-0172): Fable joins Medium and Advanced (FLW-T75)
 });
 
 test('FLW-T51 the chip title names the models per stage from the answer: build sonnet in medium, build opus in advanced, empty without models', async () => {
