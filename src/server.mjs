@@ -32,7 +32,7 @@ import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): it
 import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
 import { configReader, openAutoMove } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the Board follows the running agents
 import { EVENTS_PATH, branchEventsRoute, openBranchEvents } from './branch-events.mjs'; // Δ 2026-12-22 (T-0208): what happened on one branch
-import { openLayouts } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
+import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
@@ -125,6 +125,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const branchShots = branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null; // Δ 2026-12-22 (T-0208)
   const branchEvents = branches ? openBranchEvents({ branches, config: store.config }) : null; // Δ 2026-12-22 (T-0208)
   const reportsFile = arguments[1]?.reportsFile ?? (flow?.inboxDir ? join(flow.inboxDir, REPORTS_FILE) : null); // Δ 2026-12-22 (T-0205): read only, never written here
+  const fromOwnPage = originCheck(store.config); // Δ 2026-12-22 (T-0171 review r2)
   const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
   const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
@@ -293,7 +294,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));
-      if (path === '/api/system' || path === '/api/system/usage') return send(res, 200, await systemRoute({ method: req.method, path, query: url.searchParams, system, claudeUsage })); // Δ 2026-12-13 (T-0122); Δ 2026-12-21 (T-0158): watch, peek, usage
+      // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): POST /api/system/refresh. The sign-in check above covers it;
+      // Δ 2026-12-22 (T-0171 review r2): the Origin check is here, on both listeners, the same as POST /api/layout and before the body is read.
+      if (path === '/api/system/refresh' && req.method === 'POST' && !fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused');
+      if (path === '/api/system' || path === '/api/system/usage' || path === '/api/system/refresh') return send(res, 200, await systemRoute({ method: req.method, path, query: url.searchParams, body: req.method === 'POST' ? await readBody(req) : null, system, claudeUsage })); // Δ 2026-12-13 (T-0122); Δ 2026-12-21 (T-0158): watch, peek, usage
       if (path === EVENTS_PATH) return writeBranches(res, await branchEventsRoute({ method: req.method, query: url.searchParams, branches, events: branchEvents, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false })); // Δ 2026-12-22 (T-0208)
       if (BRANCH_PATHS.has(path)) return writeBranches(res, await branchesRoute({ method: req.method, path, query: url.searchParams, branches, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false, shots: branchShots })); // Δ 2026-12-22 (T-0208)
       // Δ 2026-12-10 (T-0117): Trial usage, read-only counts from the ERP dev database, cached; Refresh reads it now.

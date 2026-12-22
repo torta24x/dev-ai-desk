@@ -30,7 +30,8 @@ function mount(answers, { clock = () => '02:14' } = {}) {
   const calls = []; const timers = []; let i = 0;
   const api = async (method, path) => { calls.push([method, path]); const a = answers[Math.min(i++, answers.length - 1)]; if (a instanceof Error) throw a; return a; };
   const schedule = (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return () => { t.live = false; }; };
-  const m = sys().mountSystem({ document, root, api, schedule, clock });
+  // Δ 2026-12-21 (T-0171, owner 12-21 "with manual refresh option on dev desk"): a fake age timer; the default (setInterval) would keep the test process alive. Old: none.
+  const m = sys().mountSystem({ document, root, api, schedule, ageSchedule: () => () => {}, clock });
   const live = () => timers.filter((t) => t.live);
   const sections = () => all(root, (n) => n.dataset?.machine);
   const proc = (sec) => all(sec, (n) => n.tagName === 'DETAILS' && n.classList.contains('sysproc'))[0];

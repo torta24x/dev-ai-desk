@@ -41,9 +41,9 @@
 .sysoff{color:var(--muted);font-size:calc(14px + var(--fs-bump));padding:8px 4px}
 .syserr{color:var(--sys-warn);font-size:calc(12px + var(--fs-bump));margin-top:8px}
 /* Delta 2026-12-21 (T-0158): owner 12-21 "qserver status like htop , btop , pending": the Machines tab. The page column
-   ends at the window bottom: strip 32 px, panes take the rest, the slot row is --sys-slot-h (declared once, here).
+   ends at the window bottom: strip 32 px, panes take the rest (T-0171: the compact grid below places the slots).
    The process table wrap shrinks (flex), no fixed max-height. Icons are CSS masks; status is icon + label. */
-.sysmain{--sys-slot-h:240px;height:calc(100vh - var(--sys-top, 64px));display:flex;flex-direction:column;gap:12px;overflow-y:auto;overflow-x:hidden}
+.sysmain{height:calc(100vh - var(--sys-top, 64px));display:flex;flex-direction:column;gap:12px;overflow-y:auto;overflow-x:hidden}
 .sysstrip{flex:none;height:32px;display:flex;align-items:center;gap:16px;font-size:calc(12px + var(--fs-bump));color:var(--muted);white-space:nowrap;overflow:hidden}
 .sysstrip .sysn{font-family:var(--sys-m);font-weight:600;color:var(--ink)}
 .syslink{color:var(--sys-brand);text-decoration:none} .syslink:hover{text-decoration:underline}
@@ -72,15 +72,72 @@
 .syschip[aria-pressed="true"]{border-color:var(--sys-brand);color:var(--sys-brand);font-weight:600}
 .syschip:focus-visible,.systicket:focus-visible{outline:2px solid var(--sys-brand)}
 .sysmain .sysprocbox{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
-.sysmain .sysprocwrap{flex:1 1 auto;min-height:calc(20px * 9)}
-.sysslots{flex:none;height:var(--sys-slot-h);display:grid;grid-template-columns:1fr 1fr;gap:16px;min-height:0}
+.sysmain .sysprocwrap{flex:1 1 auto;overflow:auto;min-height:calc(20px * 4)} /* Δ 2026-12-21 (T-0171): 4 rows (was 9); the rest by inner scroll */
 .sysslot{min-height:0;min-width:0;overflow:hidden}
+/* Δ 2026-12-21 (T-0171, owner: "make the qserver and mac system information 50% smaller in height and 30% by width to accommodate
+   account usage information to the right"): the compact start layout, what a person sees with nothing saved. Machine cards side
+   by side on the left, usage on the right in full height, top token use under the cards.
+   Δ 2026-12-22 (T-0171 join with T-0218): it stands on the edges of the card grid, so the first drag moves no card: thirds = 4 of
+   the 12 columns each; first row 28 px (the 32 px strip runs 4 px into the gap); 40vh = 7 cells of 64 px less a gap at 1080.
+   Δ 2026-12-22 (T-0171 review r2): each row of machine cards is one pane high; with three machines the page scrolls.
+   Under 1280 px (6 columns) and under 800 px the places change in ui.css, beside the card grid. */
+.sysmain.syscompact{--sys-pane-h:clamp(304px,40vh,432px)}
+.sysmain.syscompact:not([data-grid-on]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-rows:28px max-content minmax(176px,1fr) auto;gap:16px;align-content:stretch}
+.sysmain.syscompact:not([data-grid-on])[hidden]{display:none} /* same weight as the grid rule: hidden must still win */
+.syscompact:not([data-grid-on]) > .sysstrip{grid-column:1 / -1;grid-row:1}
+.syscompact:not([data-grid-on]) > .syserr{grid-column:1 / -1;margin-top:0}
+/* Δ 2026-12-22 (T-0171 review r1 finding 3): off or no machines = the text sits where the panes go. */
+.syscompact:not([data-grid-on]) > .sysoff{grid-column:1 / span 2;grid-row:2;min-height:var(--sys-pane-h);box-sizing:border-box}
+.syscompact:not([data-grid-on]) > .sysgrid{grid-column:1 / span 2;grid-row:2;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:var(--sys-pane-h);gap:16px;align-items:stretch}
+.syscompact:not([data-grid-on]) .sysslots{display:contents}
+.syscompact:not([data-grid-on]) .sysslot-usage{grid-column:3;grid-row:2 / 4}
+.syscompact:not([data-grid-on]) .sysslot-tokens{grid-column:1 / span 2;grid-row:3}
+/* The content of a card is the same with and without a saved layout: the first drag changes places only.
+   The body of a card scrolls, its head and handles stay; what is inside answers to the width of the card, not of the window. */
+.syscompact .sysm{gap:4px;padding:6px 12px;container:sysm / inline-size}
+.syscompact .syscardbody{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-height:0;overflow:auto;container:syscard / inline-size}
+.syscompact .sysslot{container:syscard / inline-size}
+.syscompact .syshead{gap:8px;min-width:0;white-space:nowrap;overflow:hidden}
+.syscompact .sysname{overflow:hidden;text-overflow:ellipsis;min-width:4ch;flex:0 1 auto}
+.syscompact .systime{margin-left:0}
+.syscompact .sysage{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.syswait,.sysnoans{display:inline-flex;align-items:center;gap:4px;flex:none;font-size:calc(11px + var(--fs-bump));font-weight:500}
+.syswait{color:var(--sys-brand)} .sysnoans{color:var(--sys-warn)}
+.sysrefresh{margin-left:auto;flex:none;height:24px;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink);
+  font-family:var(--sys-f);font-size:calc(11px + var(--fs-bump));font-weight:500;cursor:pointer}
+.sysrefresh:hover{border-color:var(--sys-brand);color:var(--sys-brand)}
+.sysrefresh[aria-disabled="true"]{cursor:default;color:var(--muted);border-color:var(--line)}
+.sysrefresh:focus-visible{outline:2px solid var(--sys-brand);outline-offset:-2px}
+/* A narrow card keeps its head on one row: the clock goes first, then the age while a refresh is asked. */
+@container sysm (max-width:30rem){
+  .syscompact .systime{display:none}
+  .syscompact .syshead:has(.syswait) .sysage,.syscompact .syshead:has(.sysnoans) .sysage{display:none}
+}
+/* Δ 2026-12-22 (T-0171 B3 follow-up, E1 shot: Load, RAM, Net values cut): tiles wrap to a second row instead of cutting the
+   value; the value is never cut, a sub line wraps under it, only a long GPU name ends in an ellipsis. */
+.syscompact .systiles{grid-template-columns:repeat(auto-fill,minmax(8rem,1fr));gap:4px 8px}
+.syscompact .systile{display:flex;flex-direction:row;flex-wrap:wrap;align-items:baseline;align-content:flex-start;gap:0 6px;min-width:0;line-height:1.2}
+.syscompact .systile > .sysk,.syscompact .systile > .sysbar{flex:0 0 100%} .syscompact .systile > .sysbar{margin-top:2px}
+.syscompact .systile > .sysv,.syscompact .systile > .syssub,.syscompact .systile > .sysover{white-space:nowrap}
+.syscompact .systile > .syssub{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.syscompact .sysv{font-size:calc(12px + var(--fs-bump))}
+.sysmain.syscompact .syscores{grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:14px;gap:0 8px}
+.syscompact .syscore{height:14px;grid-template-columns:2ch minmax(0,1fr) 4ch;gap:4px}
+.syscompact .sysdisks{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));max-height:none;gap:0 16px}
+.syscompact .sysdisk{grid-template-columns:fit-content(10ch) minmax(1rem,1fr) auto;gap:4px}
+.syscompact .sysdiskmore{grid-column:auto;grid-row:auto}
+.syscompact .syschips{flex-wrap:wrap;gap:4px 6px;min-height:0} /* Δ 2026-12-22 (B3 follow-up): a chip is never cut; a 6th group wraps */
+.syscompact .syschip{gap:4px;padding:0 6px;height:22px}
+.sysmain.syscompact .sysprocbox{flex:1 0 auto;height:0;min-height:calc((20px + var(--fs-bump)) * 7)} /* the table head and 4 rows at least; more by its own scroll */
+@container syscard (max-width:30rem){.sysmain.syscompact .syscores{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container syscard (max-width:18rem){.sysmain.syscompact .syscores{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container syscard (min-width:64rem){.sysmain.syscompact .syscores{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@container syscard (min-width:88rem){.sysmain.syscompact .syscores{grid-template-columns:repeat(12,minmax(0,1fr))}}
 /* Δ 2026-12-22 (T-0218): owner 12-22 "control the width and the height of the modules created ... placeable anywhere".
-   No saved card layout = no data-grid-on = the rules above alone (the card body is then no box of its own).
-   With it: whole cells of 12 (or 6) columns by 48 px; panes.js writes --grid-cols, --gx --gy --gw --gh. A card never scrolls
-   itself, so its head and handles stay; its body does. What is inside answers to the width of the card, not of the window. */
+   No saved card layout = no data-grid-on = the compact start layout above.
+   With it: whole cells of 12 (or 6) columns by 48 px; panes.js writes --grid-cols, --gx --gy --gw --gh. */
 .sysmain [data-card]{position:relative}
-.syscardbody{display:contents}
 .sysmain[data-grid-on]{display:grid;grid-template-columns:repeat(var(--grid-cols,12),minmax(0,1fr));grid-template-rows:28px;grid-auto-rows:48px;gap:16px;align-content:start}
 .sysmain[data-grid-on][hidden]{display:none}
 .sysmain[data-grid-on] .sysgrid,.sysmain[data-grid-on] .sysslots{display:contents}
@@ -91,17 +148,7 @@
 .sysmain[data-grid-on] .syserr{grid-row:1;justify-self:end;align-self:center;margin:0;max-width:22rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sysmain[data-grid-on]:has(> .syserr) .sysstrip{padding-right:23rem}
 .sysmain[data-grid-on] [data-card]{grid-column:calc(var(--gx,0) + 1) / span var(--gw,6);grid-row:calc(var(--gy,0) + 2) / span var(--gh,6);height:auto;min-width:0;min-height:0;overflow:hidden}
-.sysmain[data-grid-on] .syscardbody{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;overflow:auto;container:syscard / inline-size}
-.sysmain[data-grid-on] .sysslot{container:syscard / inline-size}
-.sysmain[data-grid-on] .sysprocbox{min-height:calc((20px + var(--fs-bump)) * 10 + 8px)}
-@container syscard (max-width:40rem){
-  .sysmain[data-grid-on] .syscores{grid-template-columns:repeat(2,1fr)}
-  .sysmain[data-grid-on] .sysdisks{grid-template-columns:1fr;max-height:none}
-  .sysmain[data-grid-on] .sysdiskmore{grid-column:auto;grid-row:auto;align-self:auto}
-}
 @container syscard (min-width:64rem){
-  .sysmain[data-grid-on] .syscores{grid-template-columns:repeat(6,1fr)}
-  .sysmain[data-grid-on] .sysu-usage .sysu-body{display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:8px 24px}
-  .sysmain[data-grid-on] .sysu-rows{display:block;columns:2;column-gap:24px}
+  .syscompact .sysu-usage .sysu-body{display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:8px 24px}
+  .syscompact .sysu-rows{display:block;columns:2;column-gap:24px}
 }
-@container syscard (min-width:88rem){.sysmain[data-grid-on] .syscores{grid-template-columns:repeat(8,1fr)}}

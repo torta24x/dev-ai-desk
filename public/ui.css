@@ -276,6 +276,19 @@ body.moving,body.moving [data-grid] [data-card] :is(.syshead,.sysu-head){cursor:
 body.panes-off .pane-handle,body.panes-off #layoutReset{display:none}
 body.panes-off [data-grid] [data-card] :is(.syshead,.sysu-head){cursor:auto;touch-action:auto;user-select:auto}
 @media (max-width:799px){.pane-handle,body > header #layoutReset{display:none!important}}
+/* Δ 2026-12-22 (T-0171): the start layout of the Machines cards at the two widths where the grid changes (panes.js colsFor): 6 columns =
+   two halves, usage and top token use under the machines; no columns = one card under the other. From 1280 px: system.css. */
+@media (max-width:1279px){
+  #systemMain.syscompact:not([data-grid-on]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  #systemMain.syscompact:not([data-grid-on]) .sysslot-usage{grid-column:1;grid-row:3}
+  #systemMain.syscompact:not([data-grid-on]) .sysslot-tokens{grid-column:2;grid-row:3}
+}
+@media (max-width:799px){
+  #systemMain.syscompact:not([data-grid-on]){grid-template-columns:minmax(0,1fr);grid-template-rows:28px;grid-auto-rows:max-content;align-content:start}
+  #systemMain.syscompact:not([data-grid-on]) > :is(.sysgrid,.sysoff),#systemMain.syscompact:not([data-grid-on]) .sysslot{grid-column:1;grid-row:auto}
+  #systemMain.syscompact:not([data-grid-on]) .sysslot{min-height:176px}
+  #systemMain.syscompact:not([data-grid-on]) > .sysgrid{grid-template-columns:minmax(0,1fr);grid-auto-rows:var(--sys-pane-h)}
+}
 body.resizing{user-select:none;cursor:inherit}
 body.resizing .dcard{transition:none!important}
 .dual > .pane-handle:not([data-edge]){margin:0 calc(-1 * var(--sp-2) - 1px)}

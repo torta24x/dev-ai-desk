@@ -37,6 +37,17 @@ function changed(pages, b) {
   return next;
 }
 
+// The same rule as the chat: JSON only, and from the desk's own address (or one in public.origins). A request with no Origin is no page.
+// Δ 2026-12-22 (T-0171 review r2): its own function, so POST /api/system/refresh asks the same.
+export function originCheck(config) {
+  const origins = Array.isArray(config.public?.origins) ? config.public.origins.map((o) => String(o).toLowerCase()) : [];
+  return (headers) => {
+    if (!/^application\/json\s*(?:;|$)/i.test(String(headers['content-type'] ?? ''))) return false;
+    if (headers.origin === undefined) return true;
+    const from = hostOf(String(headers.origin).replace(/^https?:\/\//i, '')); return Boolean(from) && (from === hostOf(String(headers.host ?? '')) || origins.includes(from));
+  };
+}
+
 // -> the layouts, or null when the file cannot be opened or closed to others: the desk runs on without them.
 export function openLayouts({ file, config, now = Date.now }) {
   let db;
@@ -45,7 +56,7 @@ export function openLayouts({ file, config, now = Date.now }) {
     db.exec('CREATE TABLE IF NOT EXISTS layouts (user TEXT PRIMARY KEY, body TEXT NOT NULL, rev INTEGER NOT NULL, at TEXT NOT NULL)');
     const open = closeToOthers(dirname(file), file); if (open) throw new Error(open);
   } catch (e) { db?.close(); console.error(`window sizes are not kept: ${e.message}`); return null; }
-  const origins = Array.isArray(config.public?.origins) ? config.public.origins.map((o) => String(o).toLowerCase()) : [];
+  const sameOrigin = originCheck(config);
 
   const read = (who) => { const row = db.prepare('SELECT body, rev FROM layouts WHERE user = ?').get(who); return { who, rev: row?.rev ?? 0, pages: row ? JSON.parse(row.body) : {} }; };
   // The write lock comes first, so two changes at once each build on the other. -> the new record, or null when it is too large.
@@ -59,12 +70,6 @@ export function openLayouts({ file, config, now = Date.now }) {
     } catch (e) { try { db.exec('ROLLBACK'); } catch { /* already rolled back */ } throw e; }
   }
 
-  // The same rule as the chat: JSON only, and from the desk's own address.
-  function sameOrigin(headers) {
-    if (!/^application\/json\s*(?:;|$)/i.test(String(headers['content-type'] ?? ''))) return false;
-    if (headers.origin === undefined) return true;
-    const from = hostOf(String(headers.origin).replace(/^https?:\/\//i, '')); return Boolean(from) && (from === hostOf(String(headers.host ?? '')) || origins.includes(from));
-  }
   const posts = new Map(); // who -> times of the last minute; only people on the user list get here
   function countPost(who) {
     const t = now(), recent = (posts.get(who) ?? []).filter((x) => t - x < 60_000);

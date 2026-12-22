@@ -1,6 +1,6 @@
 // WIN-E1 e2e [sev:critical] Dev Desk T-0218: a person moves and sizes the cards of the Machines page with the mouse, at 1920x1080.
 // Owner words (2026-12-22, verbatim): "in the system information, I should be able to control the width and the height of the modules created. It should be more dynamic, should be placeable anywhere."
-// 01 nothing saved: the cards stand where they stood before T-0218 (within 1 px) · 02 a card dropped on another pushes it down; the first drag moves no other card over 32 px · 03 reload: same places, from the first paint
+// 01 nothing saved: the compact start layout of T-0171 (Δ 2026-12-22: was "where they stood before T-0218", compared with the desk of e00aa75) · 02 a card dropped on another pushes it down; the first drag moves no other card over 32 px · 03 reload: same places, from the first paint
 // 04 a corner drag sizes a card · 05 free space stays free · 06 a drag that goes on over two refreshes · 07 another person has the first look; back = the own one · 08 another browser of the same person
 // 09 arrows and focus ring · 10 a click in a card is no move · 11 1366, 1024 and 700 wide · 12 the public address: own layout only · 13 night and day · 14 the reset menu, and a reload after it · 15 no errors
 // Run: PLAYWRIGHT_DIR=/tmp/jd-demo/repo node e2e/windows-machines.mjs   Env: DESK_E2E_PORT (default 5128), DESK_E2E_SHOTS (default <worktree>/.playwright-mcp).
@@ -9,13 +9,13 @@ import { createRequire } from 'node:module';
 import { rmSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, openSync, utimesSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import http from 'node:http';
 import os from 'node:os';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const WT = join(dirname(fileURLToPath(import.meta.url)), '..'); const BEFORE = 'e00aa75'; // the last commit without T-0218
+const WT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { chromium } = createRequire((process.env.PLAYWRIGHT_DIR ?? '/tmp/jd-demo/repo').replace(/\/?$/, '/'))('@playwright/test');
 const { openStore } = await import(join(WT, 'src/store.mjs')); const { openPasscodes } = await import(join(WT, 'src/auth.mjs'));
 const PORT = Number(process.env.DESK_E2E_PORT ?? 5128), SHOTS = process.env.DESK_E2E_SHOTS ?? join(WT, '.playwright-mcp'); mkdirSync(SHOTS, { recursive: true });
@@ -119,12 +119,13 @@ const drag = async (loc, dx, dy, { p = page, hold = null, shotAt = null } = {}) 
 const saved = (p, act) => Promise.all([p.waitForResponse((r) => r.url().endsWith('/api/layout') && r.request().method() === 'POST' && r.ok(), { timeout: 5000 }), act()]);
 let first, moved, sized;
 try {
-  browser = await chromium.launch(); let was = null;
-  try { const dir = join(SCR, 'before'); mkdirSync(dir); execFileSync('tar', ['x', '-C', dir], { input: execFileSync('git', ['-C', WT, 'archive', BEFORE], { maxBuffer: 1 << 28 }) }); await serve(dir); page = await open('owner1'); was = await rects(); await page.context().close(); await stop(); } catch (e) { console.log(`the desk of ${BEFORE} did not run: ${e.message.split('\n')[0]}`); await stop(); }
+  browser = await chromium.launch();
   await serve(WT); page = await open('owner1', { video: true });
 
-  await step('01 nothing saved: today\'s look, to the pixel', async () => {
-    first = await rects(); must(Object.keys(first).length === 4, `cards ${Object.keys(first)}`); must(was, 'no rectangles of the desk before the change'); same(was, first, 'the default differs from before the change');
+  await step('01 nothing saved: two machine cards on the left, usage on the right in full height, top token use under the cards', async () => {
+    first = await rects(); must(Object.keys(first).length === 4, `cards ${Object.keys(first)}`);
+    const q = first['m:QServer'], m = first['m:mac'], u = first.usage, k = first.tokens; must(Math.abs(q.t - m.t) <= 1 && Math.abs(q.t - u.t) <= 1, 'one top edge'); must(q.l + q.w < m.l && m.l + m.w < u.l, 'QServer, Mac, usage from left to right'); must(q.w <= 655 && q.h <= 464 && m.w <= 655 && m.h <= 464, `machine cards ${q.w}x${q.h}`);
+    must(k.t > q.t + q.h && Math.abs(k.l - q.l) <= 1 && Math.abs(k.l + k.w - m.l - m.w) <= 1, 'top token use under both'); must(u.t + u.h > 1000 && Math.abs(u.t + u.h - k.t - k.h) <= 1, 'usage goes down to the end');
     must(!(await page.locator('#systemMain[data-grid-on]').count()), 'a grid without a change'); must((await layout()).rev === 0, 'opening the page wrote a layout'); await page.mouse.move(5, 5); await shot('machines-default');
   });
   await step('02 the usage card is dropped on the Mac card: it stays there, the Mac card goes down, nobody else moves', async () => {
@@ -136,7 +137,7 @@ try {
   await step('03 reload: the same places, already at the first paint', async () => { await page.reload(); await ready(); same(moved, await rects(), 'after the reload'); must(await page.evaluate(() => globalThis.firstPaintGrid === true), 'the first look was painted first'); });
   await step('04 the corner of the QServer card makes it smaller, its content scrolls inside', async () => {
     await page.locator('#systemMain').evaluate((e) => { e.scrollTop = 0; }); const a = moved['m:QServer']; await saved(page, () => drag(card('m:QServer').locator('[data-edge="se"]'), -a.w * 0.34, -200)); sized = await rects(); const b = sized['m:QServer'];
-    must(b.w < a.w - 200 && b.h < a.h - 130, `size ${b.w}x${b.h} from ${a.w}x${a.h}`); must(over(sized).length === 0, over(sized).join()); same({ u: moved.usage, m: moved['m:mac'] }, { u: sized.usage, m: sized['m:mac'] }, 'a smaller card moves nobody'); await page.mouse.move(5, 5); await shot('machines-resized');
+    must(b.w < a.w - 100 && b.h < a.h - 130, `size ${b.w}x${b.h} from ${a.w}x${a.h}`); must(over(sized).length === 0, over(sized).join()); same({ u: moved.usage, m: moved['m:mac'] }, { u: sized.usage, m: sized['m:mac'] }, 'a smaller card moves nobody'); await page.mouse.move(5, 5); await shot('machines-resized');
     const cut = await card('m:QServer').evaluate((c) => c.scrollWidth > c.clientWidth + 1); must(!cut, 'content is cut off at the side'); const body = await card('m:QServer').locator('.syscardbody').evaluate((c) => getComputedStyle(c).overflowY); must(body === 'auto', `card body overflow ${body}`);
     const short = await page.locator('#systemMain .sysdiskv').evaluateAll((a) => a.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent)); must(!short.length, `disk numbers cut off: ${short}`);
   });
@@ -177,7 +178,7 @@ try {
     must(JSON.stringify(await layout()) === JSON.stringify(mine), 'the layout of owner1 changed'); must((await fetch(`${PUBLIC}/api/layout`, { headers: { 'x-desk-user': 'owner1' } })).status === 401, 'answered without a sign-in'); await p.context().close();
   });
   await step('13 day look with moved cards', async () => { await page.click('#themeDay'); await page.waitForTimeout(300); await shot('machines-day'); await page.click('#themeNight'); });
-  await step('14 the reset menu brings back today\'s look, also after a reload; then a first drag at 1366', async () => {
+  await step('14 the reset menu brings back the start layout, also after a reload; then a first drag at 1366', async () => {
     await page.locator('#systemMain').evaluate((e) => { e.scrollTop = 0; }); await page.click('#layoutReset'); await page.waitForSelector('#layoutMenu'); must((await page.locator('#layoutMenu button').allTextContents()).join() === 'This page,All pages', 'menu rows'); await shot('reset-menu');
     await saved(page, () => page.locator('#layoutMenu button', { hasText: 'This page' }).click()); await page.waitForTimeout(200); same(first, await rects(), 'after the reset'); await page.reload(); await ready(); same(first, await rects(), 'after the reload'); must(!Object.keys((await layout()).pages.system ?? {}).length, 'cells are still saved');
     await page.setViewportSize({ width: 1366, height: 768 }); await page.waitForTimeout(400); const small = await rects(); await saved(page, () => drag(head('tokens'), 0, 192)); const r = await rects(), off = far(small, r, ['tokens']); must(off <= 32.01, `the first drag at 1366 moved another card ${off} px`); must(over(r).length === 0, over(r).join());

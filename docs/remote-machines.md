@@ -1,6 +1,6 @@
 # Remote machines
 
-The reporter shows agents running on another computer on your desk. The other machine pushes a short, masked snapshot over ssh every 30 seconds; the desk never dials out.
+The reporter shows agents running on another computer on your desk. The other machine pushes a short, masked snapshot over ssh every 60 seconds; the desk never dials out.
 
 ## Set up
 
@@ -20,14 +20,14 @@ The values can also come from `DESK_REPORT_HOST`, `DESK_REPORT_INBOX` and `DESK_
 
 | Loop | Interval | Sends | ssh kill |
 |---|---|---|---|
-| Agents | `--every` (30 s) | `<inbox>/<machine>.json`, no system block while the sys loop is on | 120 s (none for `--once` and `--backfill`) |
-| Sys | `--sys-every` (10 s, at least 5) | while nobody watches: a check with no payload; while watched: `<inbox>/<machine>.sys` | 20 s |
+| Agents | `--every` (60 s) | `<inbox>/<machine>.json`, no system block while the sys loop is on | 120 s (none for `--once` and `--backfill`) |
+| Sys | check `--sys-every` (10 s, at least 5); push `--sys-push` (60 s) | a check with no payload; `<inbox>/<machine>.sys` every 60 s or on a Refresh stamp | 20 s |
 
 - The desk touches `<inbox>/watching` each time a viewer has the Machines tab open and in focus.
 - The desk writes the watch window in seconds as the file's content (one number). The default is 30.
 - The check reads that file's age on the desk's clock. Younger than the window, the reply holds the line `watching`.
   - An empty file, or text that is not a number, counts as 30.
-- While watched, the sys loop sends `{ machine, at, system, usage }` every interval, until a reply has no `watching` line.
+- The sys loop sends `{ machine, at, system, usage }` every `--sys-push`. Only with `--watch-push` does a viewer make it send every check period.
 - The usage read runs beside the sys loop. A slow read never delays a push: each push carries the last rows read.
 - The reporter writes `<machine>.sys.part`, then renames it, so the desk never reads half a file.
 - `--sys-every 0` turns the sys loop off. The system block then goes back into `mac.json`, as before.
@@ -36,6 +36,29 @@ The values can also come from `DESK_REPORT_HOST`, `DESK_REPORT_INBOX` and `DESK_
 - `--inbox` and `--machine` values with characters other than `A-Z a-z 0-9 . _ / ~ -` go to the desk in single quotes.
   - A quoted value is used as text: a `~` in it does not become the home folder.
 - All reporter ssh calls share one kept connection: `ControlMaster=auto`, `ControlPath=~/.ssh/dev-desk-%C`, `ControlPersist=120`, `ServerAliveInterval=10`, `ServerAliveCountMax=2`.
+
+## Cadence and Refresh (T-0171)
+<!-- Delta 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to check and send at lower frequency lets say 1 min with manual refresh option on dev desk"). -->
+
+| Flag or file | Default | Does |
+|---|---|---|
+| `--every` | 60 s (at least 10) | Agents push period (`<machine>.json`) |
+| `--sys-every` | 10 s (at least 5, 0 = off) | Check period: one payload-free ssh call reads the flow word, `watching` and the refresh stamp |
+| `--sys-push` | 60 s (never under `--sys-every`) | `.sys` push period |
+| `--watch-push` | off | On: push `.sys` every check period while a viewer watches (the T-0158 rule) |
+| `<inbox>/refresh-<machine>` | none | The desk writes it on a Refresh press: one integer, desk ms |
+
+- The check prints `refresh <digits>` only when the stamp holds 1 to 16 digits. Other content prints nothing.
+- A stamp newer than the last one served makes the next check push `.sys` at once (within one check period).
+- The push reads the stamp before it writes `.sys`, so the new file is always newer than the stamp it answers.
+- A failed push changes nothing: the next check period tries again. A link error is logged once, until its text changes.
+- The reporter uses one host only (`--host`, default the ssh alias `Qserver_IP`). No second address, no fallback.
+  - The alias must resolve to the public address. `scripts/mac-reporter-update.sh` prints what it resolves to.
+    - It asks `ssh -G` for the reporter's host: the `--host` in the plist of the label, else `Qserver_IP`.
+    - It warns when that host is in 10/8, 172.16/12 or 192.168/16 (a LAN address).
+- A failed `.sys` push sets "watching" back to off, so the next tick checks before it pushes again.
+- Only a good push clears a link error; a good check between failed pushes logs nothing.
+- In the launchd plist use `--every 60`, or no `--every`.
 
 ## Claude usage of this machine (`--accounts`)
 
@@ -47,13 +70,16 @@ The values can also come from `DESK_REPORT_HOST`, `DESK_REPORT_INBOX` and `DESK_
   - A second account with no item, or with an item an earlier account uses, gets `not readable`. It never shows another account's numbers.
 - Each account is asked at most once in 60 s. Any failure gives the row the note `not readable`.
 - Only the account row leaves the machine: label, machine, 5-hour and week percent, reset times, time, note. Never a token, email or id.
-- `--accounts` calls the usage host from the Mac while a viewer watches, also when the desk's `claudeUsage` switch is off.
+- `--accounts` calls the usage host from the Mac with each `.sys` push (at most once in 60 s), also when no viewer watches and when the desk's `claudeUsage` switch is off.
 
 ## Roll-out order
 
 1. Merge, then set the desk's `system` block in its live config.
 2. Restart the desk when it is idle.
-3. Only then install the new reporter on the Mac with `scripts/mac-reporter-update.sh` (eight files). A new reporter on an old desk shows no Mac numbers.
+3. Only then install the new reporter on the Mac with `scripts/mac-reporter-update.sh` (eight files). A new reporter on a desk from before T-0158 shows no Mac numbers.
+   - T-0171: set `system.sysStaleMs` to 150000 in the live config first. At 30000 the Mac shows as offline for half of each minute.
+   - An older reporter works with the new desk: its next push while a viewer watches answers a Refresh.
+   - A new reporter works with a desk from before T-0171. Use `--watch-push` there until the desk is updated.
 4. Run the key-names probe on the Mac, then turn `--accounts` on.
 
 Way back: if you roll the desk back after the Mac install, run the reporter with `--sys-every 0`.
