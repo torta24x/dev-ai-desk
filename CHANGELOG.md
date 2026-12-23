@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Branches page, clearer still (T-0208): a passed CI run has a green check; what a person has to do stands at its own place with a word
+  ("review", "run again", "push 5 commits"). The colours behind the branches are muted and never mean a state: each sector of the dial
+  says its category in a word, and Stages has one neutral fill. The key line and the Finished button are on both views. Tags count the
+  branches that are not finished, the same in both views. Steps have words, not letters; a base branch names its project.
 - Branches page, easier to read (T-0208): it opens on Stages, with the branches in groups: Needs action, Being built, In use, Finished.
   Each branch has one sentence: where it is and what to do next. "Needs action" shows only the branches where a person must do the next
   step. Seldom used buttons are under More. In a window under 1500 px the categories are there too. The chat starts closed. The page keeps the view that you choose with Stages or Dial.

@@ -3,6 +3,7 @@
 // BRN-T37 s1 every case: its words, its next step, its group and its tone. s2 which rule wins when two fit. s3 at most 60 characters with the longest values.
 // BRN-T37 s4 the tooltips say what the desk cannot know. s5 the rare rows are made by the real stage rules, so no case is dead. s6 the exports of the contract. s7 the short state beside a name on the circle.
 // Changed 12-22 (review of clarity 1): in use without a pull request says "compare it with main"; the word for unpushed commits is taken from the desk's own rules.
+// Changed 12-22 (clarity round 2, plan section 7): a base branch names its project when the row has it (BRN-T45); "Differs from GitHub"; the short word says the step that is needed; the fourth sign "waits for a person".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rowOf } from '../src/branch-stages.mjs';
@@ -24,10 +25,10 @@ const RED = 'The desk knows that a run failed, not why. Open the run.';
 
 // name, row, text, group, tone, a piece of the tooltip (null = none)
 const CASES = [
-  ['base', row({ local: c('trunk', 'info'), main: c('trunk', 'info'), pushed: na }), 'Base branch of the project. Nothing to do here', 'base', 'none', null],
+  ['base', row({ local: c('trunk', 'info'), main: c('trunk', 'info'), pushed: na }), 'Base branch. Nothing to do here', 'base', 'none', null],
   ['base-behind', row({ local: c('trunk', 'info'), main: c('trunk', 'info'), pushed: behindBy(27) }), 'Base branch. 27 commits not pushed. Next: push', 'action', 'stuck', null],
   ['base-behind', row({ local: c('trunk', 'info'), main: c('trunk', 'info'), pushed: behindBy(1200) }), 'Base branch. Newer commits not pushed. Next: push', 'action', 'stuck', null],
-  ['base-differs', row({ dev: c('trunk', 'info'), pushed: c('differs', 'info') }), 'Base branch. This machine and GitHub differ', 'base', 'none', /cannot tell which/],
+  ['base-differs', row({ dev: c('trunk', 'info'), pushed: c('differs', 'info') }), 'Base branch. Differs from GitHub. Next: compare them', 'base', 'none', /cannot tell which/],
   ['base-unread', row({ dev: c('trunk', 'info'), pushed: unread }), 'Base branch. GitHub was not read', 'base', 'unknown', /since 16:02/],
   ['merged-used', row({ ...noDev, main: merged, deployed: live }, DONE), 'Merged 22 Dec 09:59 and in use. Nothing left to do', 'finished', 'good', null],
   ['merged-used', row({ dev: merged, main: merged, deployed: live }, { ...DONE, doneIn: 'dev' }), 'Merged 22 Dec 09:59 and in use. Nothing left to do', 'finished', 'good', null],
@@ -88,7 +89,7 @@ const CASES = [
   ['unpushed', row({ pushed: behindBy(5) }, stuck('no PR 18 h')), '5 commits not pushed, no pull request. Next: push', 'action', 'stuck', null],
   ['unpushed', row({ pushed: behindBy(5) }), '5 commits not pushed, no pull request. Next: push', 'building', 'none', null],
   ['unpushed', row({ pushed: behindBy(1200), pr: na, ci: na }), 'Newer commits not pushed. Next: push', 'building', 'none', null],
-  ['differs', row({ pushed: c('differs', 'info') }), 'This machine and GitHub differ. Next: compare them', 'building', 'none', /cannot tell which/],
+  ['differs', row({ pushed: c('differs', 'info') }), 'Differs from GitHub. Next: compare them', 'building', 'none', /cannot tell which/],
   ['no-pr', row({ pushed }, stuck('no PR 18 h')), 'Pushed, no pull request yet. Next: open one', 'action', 'stuck', null],
   ['no-pr', row({ local: na, pushed }), 'Pushed, no pull request yet. Next: open one', 'building', 'none', null], // only on GitHub: the same sentence is true
   ['local-ok', row({ proof: c('green', 'good') }), 'Local checks passed, not pushed. Next: push', 'building', 'none', null],
@@ -107,8 +108,8 @@ for (const [i, [id, r, text, group, tone, cannot]] of CASES.entries()) test(`BRN
 
 // Beside the name on the circle: the same state, short. Each case of the list above has one.
 const SHORT = {
-  base: 'Base', 'base-behind': 'Base, not pushed', 'base-differs': 'Base', 'base-unread': 'Base', closed: 'Closed, not merged', empty: 'No commits yet', 'ci-and-local': 'CI tests failed 12 h', 'ci-red-behind': 'CI tests failed 12 h', 'ci-red': 'CI tests failed 12 h', changes: 'Changes asked for', 'local-failed': 'Local check failed',
-  unread: 'GitHub not read', 'ci-unread': 'CI tests not read', 'ci-long': 'CI tests running 3 h', 'ci-running': 'CI tests running', 'ci-queued-long': 'CI tests queued 3 h', 'ci-queued': 'CI tests queued', 'ci-cancelled': 'CI tests cancelled 15 h', 'ci-skipped': 'CI tests skipped', 'ready-behind': 'CI tests passed', 'ready-draft': 'CI tests passed', 'ready-review': 'CI tests passed', ready: 'CI tests passed', 'pr-no-run': 'No CI run yet',
+  base: 'Base branch', 'base-behind': 'Base branch, not pushed', 'base-differs': 'Base branch', 'base-unread': 'Base branch', closed: 'Closed, not merged', empty: 'No commits yet', 'ci-and-local': 'CI tests failed 12 h', 'ci-red-behind': 'CI tests failed 12 h', 'ci-red': 'CI tests failed 12 h', changes: 'Changes asked for', 'local-failed': 'Local check failed',
+  unread: 'GitHub not read', 'ci-unread': 'CI tests not read', 'ci-long': 'CI tests running 3 h', 'ci-running': 'CI tests running', 'ci-queued-long': 'CI tests queued 3 h', 'ci-queued': 'CI tests queued', 'ci-cancelled': 'CI tests cancelled 15 h', 'ci-skipped': 'CI tests skipped', 'ready-behind': 'Not pushed', 'ready-draft': 'Draft, mark ready', 'ready-review': 'Review needed', ready: 'Ready to merge', 'pr-no-run': 'No CI run yet',
   'merge-unread': 'Merge not read', 'dev-undeployed': 'Merged into dev', 'dev-only': 'Merged into dev', 'used-unmerged': 'In use, not merged', moved: 'New commits, not merged', 'main-only': 'In main, not in dev', 'pr-merged': 'Pull request merged', 'pr-elsewhere': 'In another branch', 'closed-newer': 'Pull request closed',
   unpushed: 'Not pushed', differs: 'Differs from GitHub', 'no-pr': 'No pull request', 'local-ok': 'Not pushed', 'local-running': 'Local check running', 'local-stopped': 'Local check stopped', building: 'Being built' };
 const VARIES = { 'pr-plain': /^Pull request (open|approved|draft)$/, quiet: /^Quiet [35] [hd]$/ };
@@ -165,6 +166,6 @@ test('BRN-T37 s5 a strange row breaks nothing and shows no "undefined"', () => {
 test('BRN-T37 s6 the contract: groups, steps, stage names, signs; each made-up shape has a sentence in a known group', () => {
   assert.deepEqual(P.GROUPS.map((g) => [g.id, g.label]), [['action', 'Needs action'], ['building', 'Being built'], ['inuse', 'In use, merge still to do'], ['finished', 'Finished'], ['quiet', 'Quiet'], ['base', 'Base branches']]); assert.ok(P.GROUPS.every((g) => g.tip.length > 10)); assert.match(P.GROUPS[3].tip, /Merged into dev or main/);
   assert.deepEqual(P.MILESTONES.map((m) => P.STEPS[m.id].name), ['Build', 'Pull request', 'CI tests', 'Merged', 'In use']); assert.deepEqual(Object.values(P.STAGE_NAMES), ['Commits', 'Local checks', 'Pushed', 'Pull request', 'CI tests', 'Review', 'In dev', 'In use', 'In main']);
-  assert.deepEqual(P.KEY_SIGNS.map((k) => k[1]), ['here now', 'finished', 'failed', 'waiting']); assert.match(P.DIAL_LINE, /One line = one branch/);
+  assert.deepEqual(P.KEY_SIGNS.map((k) => k[1]), ['here now', 'passed or finished', 'failed', 'waits for a person']); assert.match(P.KEY_LINES.dial, /One line = one branch/);
   const groups = new Set(P.GROUPS.map((g) => g.id)); for (const [name, r] of [...shapes(), ...Object.entries(NOT_FINISHED())]) { const s = sentenceOf(r, SHAPES_NOW); assert.ok(groups.has(s.group), name); assert.ok(s.text.length <= 60, `${name}: ${s.text}`); assert.equal(s.group === 'finished', Boolean(r.want.done || r.want.closed), `${name}: ${s.text}`); }
 });

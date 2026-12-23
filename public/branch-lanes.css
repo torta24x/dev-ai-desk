@@ -1,9 +1,7 @@
-/* Delta 2026-12-22 (T-0208 round 9): the Stages view. The colours of the categories (--bc-*), what they fill and the line come from branch-dial.css,
+/* Delta 2026-12-22 (T-0208 round 9): the Stages view. The line (--bc-line) comes from branch-dial.css; clarity 2: the done part has one
+   neutral fill, the category stands only at its sign,
    those of the points from branch-graph.css. The page's grid shows behind it: only what stands over scrolled rows has a ground. */
-.bllanes{--part:100%;--name:clamp(230px,calc(36.1cqw - 181px),500px);--say:440px;--end:44px;position:relative;flex:1 1 auto;min-width:0;min-height:0;height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;container-type:inline-size;font-size:var(--fs-sm);color:var(--text)}
-:root[data-theme="dark"] .bllanes{--part:65%} /* at night the fills of the dial are made for thin wedges; whole rows of them would drown the red of an alarm */
-.bllanes[data-by="action"]{--part:45%} /* the groups mix the categories: a quiet tint, so that only what failed is loud */
-:root[data-theme="dark"] .bllanes[data-by="action"]{--part:35%}
+.bllanes{--bl-done:light-dark(oklch(.42 .01 260 / .07),oklch(.86 .01 260 / .09));--name:clamp(230px,calc(36.1cqw - 181px),500px);--say:440px;--end:44px;position:relative;flex:1 1 auto;min-width:0;min-height:0;height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;container-type:inline-size;font-size:var(--fs-sm);color:var(--text)}
 .bltable{min-width:max-content;padding-bottom:var(--sp-6)}
 /* Name, sentence (60 characters in one line), five steps, the button. At 1334 px: 300, 440, 5 x 110, 44 */
 .blheads,.blrow{display:grid;grid-template-columns:var(--name) var(--say) repeat(5,minmax(84px,1fr)) var(--end)}
@@ -61,14 +59,11 @@
 .bllanes button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 .bllanes button.blname:focus-visible{outline-offset:-1px}
 
-/* One step. The colour of the category fills the row up to where the branch is, the line runs through the points */
-.blcell{--f:color-mix(in srgb,var(--fill) var(--part),transparent);--a:color-mix(in srgb,var(--trace) var(--part),transparent);position:relative;min-width:0;padding-top:26px;text-align:center;font-size:var(--fs-xs);line-height:15px;color:var(--text-muted)}
+/* One step. The row is filled up to where the branch is, the line runs through the points */
+.blcell{position:relative;min-width:0;padding-top:26px;text-align:center;font-size:var(--fs-xs);line-height:15px;color:var(--text-muted)}
 .blrow{background-clip:padding-box}
-.blcell[data-out="done"]{background:var(--f)}
-.blcell[data-in="ahead"]{background:var(--a)}
-.blcell[data-in="done"][data-out="ahead"],.blcell[data-in="none"][data-out="ahead"]{background:linear-gradient(to right,var(--f) 50%,var(--a) 50%)}
-.blcell[data-in="done"][data-out="none"]{background:linear-gradient(to right,var(--f) 50%,transparent 50%)}
-.blrow[data-trunk] .blcell{background:none}
+.blcell[data-out="done"]{background:var(--bl-done)}
+.blcell[data-in="done"]:not([data-out="done"]),.blcell[data-in="none"][data-out="ahead"]{background:linear-gradient(to right,var(--bl-done) 50%,transparent 50%)}
 .blcell::before,.blcell::after{content:"";position:absolute;top:14px;width:50%;border-top:2.5px solid var(--bc-line)}
 .blcell::before{left:0}
 .blcell::after{right:0}
@@ -80,8 +75,8 @@
 .blhollow{box-sizing:border-box;width:7px;height:7px;border:1.25px solid var(--border-strong);border-radius:50%;background:var(--g-pg)}
 .blcell[data-state="skipped"] .blhollow{width:8px;height:8px;border-color:var(--bc-line)}
 .blcell[data-state="unread"] .blhollow{width:14px;height:14px;font:600 9px/11px var(--font-sans)}
-.blword{display:block;overflow:hidden;padding:0 var(--sp-1);text-overflow:ellipsis;white-space:nowrap}
-.blcell[data-state="done"] .blword{color:var(--text)}
+.blword{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding:0 var(--sp-1);white-space:normal}
+.blcell:is([data-state="done"],[data-state="here"]) .blword{color:var(--text)}
 .blcell[data-tone="bad"] .blword{font-weight:600;color:var(--status-critical)}
 
 /* "You are here": the largest thing on the line */
@@ -91,6 +86,10 @@
 .blhere[data-here="run"]{--h:var(--brand)}
 .blhere[data-here="check"]{--h:var(--status-good);background:var(--h)}
 .blhere[data-here="closed"]{--h:var(--text-muted)}
+/* It waits on the border after a passed run: the word starts at the edge of the marker */
+.blcell[data-gate] > .blhere{left:0}
+.blcell[data-gate] > .blword{margin-left:-12px;padding:0;text-align:left}
+.blcell[data-gate] > :is(.blhere,.blword){pointer-events:none}
 .blsign{display:block;width:100%;height:100%;fill:var(--h)}
 .blhere[data-here="check"] .blsign,.blhere[data-here="closed"] .blsign{fill:none;stroke:var(--g-pg);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .blhere[data-here="closed"] .blsign{stroke:var(--h)}
@@ -99,8 +98,6 @@
 .blcell:has(.blhere) .blword{padding-top:1px;font-weight:600;color:var(--text)}
 .blcell[data-tone="bad"]:has(.blhere) .blword{color:var(--status-critical)}
 .blrow[data-pale] .blcell > :not(.blword,.blsaid),.blrow[data-pale] .blcell::before,.blrow[data-pale] .blcell::after{opacity:.55}
-.bllanes .blrow[data-pale]{--part:45%}
-.bllanes[data-by="action"] :is(.blrow[data-pale],.blrow[data-done]){--part:20%}
 .blrow[data-pale] .blcell .blword,.blrow[data-pale] .blbranch{color:var(--text-muted)}
 .blsaid{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
@@ -117,6 +114,7 @@
 .blnine > span{padding-left:var(--sp-2);white-space:nowrap}
 .blnine > [data-state="ahead"],.blnine > [data-state="skipped"],.blnine > [data-state="na"]{font-weight:400;color:var(--text-muted)}
 .blnine > [data-at]{margin-bottom:-1px;border-bottom:2px solid var(--text)}
+.blnotyet{grid-row:1;padding:7px var(--sp-1) 0 var(--sp-2);font-size:var(--fs-xs);line-height:18px;color:var(--text-muted)}
 .bllist{grid-row:1;align-self:start;min-width:0;padding:var(--sp-1) var(--sp-1) 0}
 .bllines{position:relative;margin:0;padding:0;list-style:none}
 .bllines[data-all]{max-height:400px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
@@ -132,11 +130,11 @@
 .bllanes button.blstep:hover{background:var(--hover-tint)}
 .bllanes button.blstep:focus-visible{outline-offset:-2px}
 .bllines li[data-tall] .blstep{height:auto;min-height:22px} /* the time under the text, when it has no room beside it */
-.bllines li[data-tall="words"] .bltext{max-height:36px;white-space:normal}
+.bllines li[data-tall] .bltext{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}
 @container (max-width:190px){li[data-tall="words"] .blnote{display:none}}
 .blstep .bgdot{position:absolute;left:4px;top:3.5px;width:15px;height:15px}
 .bltext{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-muted)}
-@container (max-width:190px){.blstep[aria-expanded] .blnote{display:none}}
+@container (max-width:190px){.blstep[aria-expanded][data-step="group"] .blnote{display:none}} /* the newest subject; the tooltip has it */
 .blw{color:var(--text)}
 .bllines li[data-inner] .blstep{padding-left:38px}
 .bllines li[data-inner] .bgdot{left:18px}

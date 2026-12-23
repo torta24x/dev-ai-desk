@@ -117,7 +117,7 @@ export function mountChat({ document, api, board = () => api('GET', '/api/board'
     // Header
     const head = el('header', 'chthead'); const line1 = el('div', 'chtline'); const title = tid(el('h2', 'chttitle'), 'chat-title'); const state = tid(el('span', 'chtstate'), 'chat-state');
     const hide = button('chtmore', 'Hide', 'chat-hide'); hide.setAttribute('aria-label', 'Hide chat'); line1.append(title, state, hide);
-    const strip = button('chtstrip', 'Chat', 'chat-show'); strip.title = "Chat of this branch's session"; // all that is left when folded: chat.css hides the rest
+    const strip = button('chtstrip', 'Chat with the session', 'chat-show'); strip.title = "Chat of this branch's session"; // all that is left when folded: chat.css hides the rest
     const line2 = el('div', 'chtline chtsub'); const picker = button('chtpick', null, 'chat-picker'); const pickName = el('span', 'chtname'); picker.append(pickName, icon('down'));
     picker.setAttribute('aria-haspopup', 'menu'); picker.setAttribute('aria-expanded', 'false'); const scope = el('span', 'chtscope', 'Whole chat of this session, not only this branch'); 
     const menu = tid(el('div', 'chtmenu'), 'chat-menu'); menu.hidden = true; line2.append(picker, scope, menu);

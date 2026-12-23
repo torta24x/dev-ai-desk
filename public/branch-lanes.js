@@ -3,11 +3,12 @@
 // branch-progress.js alone says what is done, here and ahead; the points and the words of the events are those of branch-graph.js.
 // Delta 2026-12-22 (T-0208 clarity 1): owner: "the clarity is missing". The rows stand in groups by what they need, a closed row says one
 // sentence (sentenceOf) and five steps, and the nine stages stand in the opened row under their own names.
+// Clarity 2: a passed run looks passed and the marker stands after it (markerOf), a round of agent steps is words, a stage without a line says why.
 // stageLists (pure) says which event stands under which stage; drawLanes puts the rows on the page. Text goes in with textContent.
 import { KIND_WORDS } from './branch-cats.js';
 import { kindMark, kindOf } from './branch-dial.js';
-import { graphRows, point, stamp, plainWord } from './branch-graph.js';
-import { GROUPS, isBaseMerge, milestonesOf, sentenceOf, STAGE_NAMES, STEPS } from './branch-progress.js';
+import { graphRows, plainWord, point, roundWord, stamp, stepCount } from './branch-graph.js';
+import { GROUPS, isBaseMerge, markerOf, milestonesOf, sentenceOf, STAGE_NAMES, STEPS } from './branch-progress.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 export const MOST = 10; // lines under one stage before "n more"
@@ -52,7 +53,7 @@ export function stageLists(row, stages, answer = null) {
   for (const l of git.local ?? []) { if (commit(l)) run.push(l); else { flush(); lines.push(l); } } flush();
   const rounds = []; let before = null; for (const s of steps) { if (s.stage === 'local') { if (before !== 'local') rounds.push([]); rounds.at(-1).push(s); } else put(s.stage, s); before = s.stage; }
   for (const r of rounds) {
-    const line = club(r, 'steps', (l) => ({ word: plural(l.length, 'step'), note: l[0].role === l.at(-1).role ? `last ${l.at(-1).word}` : `${l[0].word} to ${l.at(-1).word}`, full: l.map((x) => x.word).join(', '), state: l.some((x) => x.state === 'running') ? 'running' : l.at(-1).state }));
+    const line = club(r, 'steps', (l) => ({ word: roundWord(l.map((x) => x.role)), note: stepCount(l.length), full: l.map((x) => x.word).join(', '), state: l.some((x) => x.state === 'running') ? 'running' : l.at(-1).state }));
     const i = lines.findLastIndex((x) => x.at != null && r[0].at != null && x.at <= r[0].at); lines.splice(i < 0 ? (lines[0]?.kind === 'cut' ? 1 : 0) : i + 1, 0, line);
   }
   const out = {};
@@ -69,6 +70,7 @@ export function stageLists(row, stages, answer = null) {
 const KEPT = new WeakMap(); // the set of open rows -> what a new drawing takes over: the place, the open lists, the answers
 const SIGNS = { check: 'M-5 .4L-1.6 3.8L5.2 -3.6', closed: 'M-4 -4L4 4M4 -4L-4 4', bad: 'M-4.6 -4.6H4.6V4.6H-4.6Z', stuck: 'M0 -5.6L5.6 4.4H-5.6Z', run: 'M0 -4A4 4 0 1 1 0 4A4 4 0 1 1 0 -4Z', dot: 'M0 -4A4 4 0 1 1 0 4A4 4 0 1 1 0 -4Z' };
 const SAYS = { done: 'done', here: 'is here', early: 'done, out of order', skipped: 'left out', ahead: 'still ahead', unread: 'not read', na: 'not in this project', past: 'not there' };
+const EMPTY = { ahead: 'not yet', unread: 'not read', skipped: 'left out' }; // under the name of a stage without a line
 const COLS = Object.keys(STEPS); // build, pr, ci, merged, live
 export const plainOf = plainWord; // the words of the cells, in plain words
 const FOLDED = ['quiet', 'base']; // on a first visit
@@ -99,17 +101,21 @@ export function drawLanes(view, rows, opts = {}) {
   let drawn = []; const byId = new Map(); // drawn: the rows in sight, in order
 
   // One of the five steps of a closed row: the line, the point on it and the short word under it.
-  const cell = (row, m, id, i) => {
+  // mk (markerOf): a run that passed keeps its own sign, and the marker stands on the border to the next step with what a person has to do.
+  const cell = (row, m, mk, id, i) => {
+    const passed = mk.between && m.id === id; const gate = mk.between && mk.next === id;
     const x = m.list.find((q) => q.id === id); const at = COLS.indexOf(m.id); const here = m.id === id; const last = COLS.indexOf(m.list.at(-1)?.id); const state = x?.state ?? (m.trunk || i < last ? 'na' : 'past');
     const n = role(el('div', 'blcell'), 'cell', { 'aria-colindex': i + 3 }); Object.assign(n.dataset, { step: id, state, stage: here ? m.stage : x?.stage ?? id });
     // The two halves of the line in this column; it ends at the last step the branch can take.
-    n.dataset.in = m.trunk || !i || i > last ? 'none' : i <= at ? 'done' : 'ahead'; n.dataset.out = m.trunk || i >= last ? 'none' : i < at ? 'done' : 'ahead';
+    n.dataset.in = m.trunk || !i || i > last ? 'none' : i <= at ? 'done' : 'ahead'; n.dataset.out = m.trunk || i >= last ? 'none' : i < at || passed ? 'done' : 'ahead';
     const bad = x?.tone === 'bad'; const shown = here || ['done', 'early', 'unread'].includes(state); const jumped = ['ahead', 'skipped'].includes(state) && m.list.slice(m.list.indexOf(x)).some((q) => ['done', 'early', 'here'].includes(q.state));
     let word = x?.word && x.word !== '-' ? plainOf(x.word) : ''; if (id === 'build') word = bad ? 'check failed' : row.ahead > 0 && !m.done ? plural(row.ahead, 'commit') : word; const when = row.doneAt ?? x?.at; if (id === 'merged' && m.done && when != null) word = stamp(when);
-    if (here) { const mark = el('span', 'blhere', svg('blsign', '-9 -9 18 18', SIGNS[m.sign] ?? SIGNS.dot)); mark.dataset.here = m.sign; n.append(mark); }
+    const marker = () => { const mark = el('span', 'blhere', svg('blsign', '-9 -9 18 18', SIGNS[m.sign] ?? SIGNS.dot)); mark.dataset.here = m.sign; return mark; };
+    if (here && m.sign === 'stuck' && !passed) word = mk.word ?? word;
+    if (passed) n.append(point(document, { kind: 'ci', tone: 'good' })); else if (here) { const mark = marker(); mark.title = mk.tip; n.append(mark); }
     else if (state === 'done' || state === 'early') n.append(point(document, bad ? { kind: 'ci', tone: 'bad' } : { kind: 'commit' })); else if (state === 'unread') n.append(el('span', 'blhollow', '?')); else if (x) n.append(el('span', 'blhollow'));
-    if (bad) n.dataset.tone = 'bad'; if (shown && word) n.append(el('span', 'blword', word)); if (x) n.append(el('span', 'blsaid', ` ${SAYS[state] ?? ''}`)); const note = row.cells?.[x?.stage]?.note;
-    if (jumped) n.title = 'Not done. The branch went on without it.'; else if (note) n.title = `${STEPS[id].name}: ${note}`; return n;
+    if (bad) n.dataset.tone = 'bad'; if (shown && word && !gate) n.append(el('span', 'blword', word)); if (gate) { n.dataset.gate = '1'; n.append(marker(), el('span', 'blword', mk.word ?? '')); } if (x) n.append(el('span', 'blsaid', gate ? ' is next, before this step' : ` ${SAYS[passed ? 'done' : state] ?? ''}`)); const note = row.cells?.[x?.stage]?.note;
+    if (gate) n.title = mk.tip; /* on the cell: the mouse goes through the marker */ else if (jumped) n.title = 'Not done. The branch went on without it.'; else if (note) n.title = `${STEPS[id].name}: ${note}`; return n;
   };
   // The one sentence: where the branch is, and in bold what comes next.
   const sentence = (say) => {
@@ -118,7 +124,7 @@ export function drawLanes(view, rows, opts = {}) {
   };
 
   const drawRow = (row) => {
-    const m = milestonesOf(row, now); const say = sentenceOf(row, now); const kind = kindOf(row); const sign = el('span', 'blkind', kindMark(document, kind, `--bc-${kind}`)); sign.title = KIND_WORDS[kind];
+    const m = milestonesOf(row, now); const mk = markerOf(row, now); const say = sentenceOf(row, now); const kind = kindOf(row); const sign = el('span', 'blkind', kindMark(document, kind, `--bc-${kind}`)); sign.title = KIND_WORDS[kind];
     const name = button('blname', `b:${row.id}`, svg('blchevron', '0 0 24 24', 'M9 6l6 6-6 6'), sign, el('span', 'blbranch', ...parts(row.branch)));
     const missing = row.shots?.state === 'missing' && !m.done; const under = el('div', 'blunder', byAction ? el('span', 'blproj', square(row.repo), row.repo) : null);
     const pictures = missing ? (row.shots.have > 0 ? `${row.shots.have} of ${row.shots.need} screenshots` : 'no screenshot yet') : '';
@@ -126,8 +132,8 @@ export function drawLanes(view, rows, opts = {}) {
     const go = button('blopen', `w:${row.id}`, svg('blicon', '0 0 24 24', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 3v18', 'M14 9l3 3-3 3')); go.dataset.window = '1'; go.title = 'Open'; go.setAttribute('aria-label', `Open ${row.branch}`);
     name.setAttribute('aria-label', [row.branch, say.text, byAction ? row.repo : '', pictures].filter(Boolean).join(', '));
     const head = role(el('div', 'blhead', name, byAction || missing ? under : null), 'rowheader', { 'aria-colindex': 1 });
-    const n = role(el('div', 'blrow', head, sentence(say), ...COLS.map((id, i) => cell(row, m, id, i)), role(el('div', 'blend', go), 'cell', { 'aria-colindex': 8 })), 'row'); n.dataset.laneRow = row.id; n.dataset.cat = kind; n.dataset.group = say.group; if (m.done) n.dataset.done = '1'; else if (row.state === 'quiet' || row.pale) n.dataset.pale = '1'; if (m.trunk) n.dataset.trunk = '1';
-    n.setAttribute('style', `--fill:var(--bc-${kind}-done);--trace:var(--bc-${kind}-ahead)`); const d = { row, m, n, name, go, more: null }; byId.set(row.id, d);
+    const n = role(el('div', 'blrow', head, sentence(say), ...COLS.map((id, i) => cell(row, m, mk, id, i)), role(el('div', 'blend', go), 'cell', { 'aria-colindex': 8 })), 'row'); n.dataset.laneRow = row.id; n.dataset.cat = kind; n.dataset.group = say.group; if (m.done) n.dataset.done = '1'; else if (row.state === 'quiet' || row.pale) n.dataset.pale = '1'; if (m.trunk) n.dataset.trunk = '1';
+    const d = { row, m, n, name, go, more: null }; byId.set(row.id, d);
     n.addEventListener('click', (ev) => { ev.stopPropagation(); if (go.contains(ev.target)) { opts.onOpen?.(row, null); return; } toggle(d, true); });
     if (open.has(row.id)) unfold(d, false); else name.setAttribute('aria-expanded', 'false'); return d;
   };
@@ -140,7 +146,8 @@ export function drawLanes(view, rows, opts = {}) {
     // The stages this branch has, each with its name over its steps.
     const own = stages.filter((s) => s.id === 'local' || lists[s.id] || (row.cells?.[s.id] && row.cells[s.id].s !== 'na')); const nine = el('div', 'blnine', ...own.map((s) => { const n = el('span', '', nameOf(s)); Object.assign(n.dataset, { stage: s.id, state: lists[s.id] ? 'done' : m.stages[s.id] ?? 'na' }); if (s.id === m.stage) n.dataset.at = '1'; return n; })); nine.setAttribute('aria-hidden', 'true'); // the lists carry the names too
     for (let i = 0; i < own.length; i++) {
-      const s = own[i]; const list = lists[s.id]; if (!list) continue;
+      const s = own[i]; const list = lists[s.id];
+      if (!list) { const says = EMPTY[m.stages[s.id]]; if (says) { const e = role(el('div', 'blnotyet', says), 'group', { 'aria-label': nameOf(s), style: `grid-column:${i + 1}` }); cells.push(e); high[i] = 1; } continue; }
       const cell = role(el('div', 'bllist'), 'group', { 'aria-label': `${nameOf(s)}, ${plural(list.reduce((n, l) => n + (l.members?.length ?? 1), 0), 'step')}` }); cell.dataset.list = s.id; cell.setAttribute('style', `grid-column:${i + 1}`); if (s.id === m.stage) cell.dataset.at = '1';
       // All of it when it fits, also what stands in a club.
       const roomy = list.reduce((n, l) => n + 1 + (l.members?.length ?? 0), 0) <= MOST; const key = `${row.id} ${s.id}`; const all = kept.rest.has(key) || list.length <= MOST; const show = all ? list : list.slice(-MOST);
@@ -154,12 +161,12 @@ export function drawLanes(view, rows, opts = {}) {
       };
       for (const l of show) put(l, false); cell.append(ol); cells.push(cell); drawnLists.push({ i, ol, first: list.length > MOST ? 1 : 0 });
     }
-    // A line that stays in its column is up to two lines high (its time goes under it), one of a stage alone up to three. A line may run on over the
+    // A line that stays in its column is up to three lines high: its text takes two, its time goes under them. A line may run on over the
     // next columns where their lists have surely ended, so the lists are measured from the right. A list that scrolls keeps to the free columns.
     const wide = (i, y) => { let w = 1; while (w < WIDE && i + w < own.length && (high[i + w] ?? 0) <= y) w++; return w; };
     for (const { i, ol, first } of drawnLists.toReversed()) {
       if (ol.dataset.all) { const w = wide(i, 0); ol.style.setProperty('--w', String(w)); if (w > 1) ol.dataset.wide = '1'; high[i] = first + SCROLLS; continue; }
-      high[i] = first; [...ol.children].forEach((li, y) => { const w = wide(i, y + first); li.style.setProperty('--w', String(w)); high[i] += w > 1 ? 1 : li.dataset.tall === 'words' ? 3 : 2; if (w > 1) delete li.dataset.tall; });
+      high[i] = first; [...ol.children].forEach((li, y) => { const w = wide(i, y + first); li.style.setProperty('--w', String(w)); high[i] += w > 1 ? 1 : 3; if (w > 1) delete li.dataset.tall; });
     }
     const lanes = role(el('div', 'blsteps', nine, el('div', 'bllists', ...cells)), 'cell', { 'aria-colindex': 2, 'aria-colspan': 7 }); lanes.setAttribute('style', `--n:${own.length}`);
     const n = role(el('div', 'blmore', el('div', 'blinner', role(el('div', 'blfacts', ...facts), 'cell', { 'aria-colindex': 1 }), lanes)), 'row'); role(n.children[0], 'presentation'); n.dataset.moreOf = row.id; n.dataset.cat = d.n.dataset.cat; n.id = `bl-${row.id}`; if (fresh) n.dataset.fresh = '1';

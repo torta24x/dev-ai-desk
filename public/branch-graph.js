@@ -69,7 +69,7 @@ function cellRow(row, id, label, ahead) {
 }
 
 const well = (row, id) => ['proof', 'review'].includes(id) && ['good', 'info'].includes(row.cells?.[id]?.tone) && row.stuck?.stage !== id;
-const PLAIN = { green: 'passed', red: 'failed', live: 'in use', 'older sha': 'older commit' };
+const PLAIN = { green: 'passed', red: 'failed', live: 'in use', 'older sha': 'older commit', differs: 'differs from GitHub' };
 // A word of the desk in plain words: "failed A3", "5 unpushed".
 export const plainWord = (word) => own(PLAIN, word) ?? String(word ?? '').replace(/^failed (?=\S+$)/, 'failed at step ').replace(/\bunpushed$/, 'not pushed');
 const wellWords = (row) => ['proof', 'review'].filter((id) => well(row, id)).map((id) => `${WORD[OF_STAGE[id]]} ${plainWord(row.cells[id].word)}`);
@@ -80,7 +80,8 @@ export function graphRows({ row, stages, events: read = null, base = 'dev', open
   const alarm = row.stuck?.stage ?? null; const events = read?.length ? read : fromTrail(row);
   if (!events.length) {
     const here = Math.max(0, stages.findIndex((s) => s.id === (mergeStage(row) ?? row.at)));
-    return stages.map((s, i) => ({ ...cellRow(row, s.id, s.label, i > here), now: i === here, alarm: alarm === s.id ? row.stuck.word : null }));
+    const trunk = Object.values(row.cells ?? {}).some((c) => c.s === 'trunk'); // a base branch is dev or main: it has no line that says it came into them
+    return stages.map((s, i) => ({ ...cellRow(row, s.id, s.label, i > here || (['dev', 'main'].includes(s.id) && !HAPPENED.has(row.cells?.[s.id]?.tone)) /* in use without a merge */), now: i === here, alarm: alarm === s.id ? row.stuck.word : null })).filter((r) => !trunk || (r.stage !== 'dev' && r.stage !== 'main'));
   }
   const list = events.map(eventRow); const mergeAt = base === 'main' ? 'main' : 'dev'; const cells = row.cells ?? {};
   const last = (f) => list.findLast(f); const has = (id) => list.some((r) => r.stages.includes(id));
@@ -90,7 +91,7 @@ export function graphRows({ row, stages, events: read = null, base = 'dev', open
   // What only the row knows (a failed local proof, a PR while GitHub is not read) comes in after the last point that is not later. Nothing else moves.
   // A local proof or a review that is well needs no line: wellWords says it above the graph.
   for (const s of stages) {
-    const c = cells[s.id]; if (s.id === 'local' || has(s.id) || !c || !HAPPENED.has(c.tone) || (time(c.at) == null && s.id !== 'deployed') || well(row, s.id)) continue;
+    const c = cells[s.id]; if (s.id === 'local' || has(s.id) || !c || !HAPPENED.has(c.tone) || c.s === 'trunk' /* it is that line, nothing came into it */ || (time(c.at) == null && s.id !== 'deployed') || well(row, s.id)) continue;
     const r = { ...cellRow(row, s.id, s.label, false), label: null }; r.word = [WORD[r.kind], plainWord(r.word)].filter(Boolean).join(' '); if (s.id === 'deployed') r.at = null; // that time is the read
     const i = r.at == null ? -1 : list.findLastIndex((x) => x.at != null && x.at <= r.at); list.splice(r.at == null ? list.length : Math.max(i + 1, list[0].kind === 'cut' ? 1 : 0), 0, r);
   }
@@ -103,14 +104,14 @@ export function graphRows({ row, stages, events: read = null, base = 'dev', open
     if (n - i <= FEW) { out.push(list[i]); i++; continue; }
     const run = list.slice(i, n); const count = run.reduce((k, r) => k + (r.events[0]?.count > 1 ? r.events[0].count : 1), 0); const key = `group:${run[0].key}`; const shown = open.has(key);
     const end = run.at(-1); const steps = Boolean(end.step);
-    out.push({ key, kind: 'group', ...(steps ? { step: true, role: end.role, state: end.state } : {}), tone: null, lane: end.lane, at: end.at, word: `${count} ${steps ? 'steps' : 'commits'}`, note: steps ? `last: ${end.word}` : end.events[0].count > 1 ? '' : end.note, events: [], stages: [], ahead: false, group: true, shown, members: run.map((r) => r.key) }); if (shown) out.push(...run.map((r) => ({ ...r, inner: true }))); i = n;
+    out.push({ key, kind: 'group', ...(steps ? { step: true, role: end.role, state: end.state } : {}), tone: null, lane: end.lane, at: end.at, word: steps ? roundWord(run.map((r) => r.role)) : `${count} commits`, note: steps ? stepCount(count) : end.events[0].count > 1 ? '' : end.note, events: [], stages: [], ahead: false, group: true, shown, members: run.map((r) => r.key) }); if (shown) out.push(...run.map((r) => ({ ...r, inner: true }))); i = n;
   }
   const newest = out.findLast((r) => ['commit', 'group', 'push'].includes(r.kind) && !r.step && !(r.inner && r.kind === 'group')) ?? out[0]; const commit = out.findLast((r) => !r.step && (r.kind === 'commit' || r.kind === 'group')); (commit ?? newest).stages.unshift('local');
   // One line for all that comes next. A closed branch and a trunk have no next, a stage this project does not have is left out.
   const closed = row.state === 'closed'; const trunk = !list.some((r) => r.kind === 'cut' || r.lane === 'branch'); const next = closed || trunk ? [] : stages.filter((s) => ['pr', 'ci', 'dev', 'deployed', 'main'].includes(s.id) && !out.some((r) => r.stages.includes(s.id)) && cells[s.id]?.tone !== 'na' && !(mergeStage(row) && ['pr', 'ci'].includes(s.id)));
   const mark = alarm && out.findLast((r) => r.stages.includes(alarm)); if (mark) mark.alarm = row.stuck.word;
   const late = alarm && !mark ? row.stuck.word : null;
-  if (next.length || late) out.push({ key: 'next', kind: 'next', tone: null, lane: next.length && next.every((s) => ON_BASE.has(s.id)) ? 'base' : 'branch', at: null, word: '', note: next.length ? `next: ${next.map((s) => own(STAGE_NAMES, s.id) ?? s.label).join(', ')}` : '', alarm: late, events: [], stages: next.map((s) => s.id), ahead: true });
+  if (next.length || late) out.push({ key: 'next', kind: 'next', tone: null, lane: next.length && next.every((s) => ON_BASE.has(s.id)) ? 'base' : 'branch', at: null, word: '', note: next.length ? `Not yet: ${next.map((s) => own(STAGE_NAMES, s.id) ?? s.label).join(', ')}` : '', alarm: late, events: [], stages: next.map((s) => s.id), ahead: true });
   const newestDone = out.findLast((r) => !r.ahead); if (newestDone) newestDone.now = true; const timed = out.findLast((r) => !r.ahead && r.at != null); if (timed) timed.latest = true;
   for (const r of out) r.stage = r.stages[0];
   return out;
@@ -162,7 +163,14 @@ export const STEP_ROLES = Object.freeze({
   plan: role('Plan', 'P', 'plan'), check: role('Plan check', 'C', 'check'), context: role('Code read', 'X', 'context'), rewrite: role('Task brief', 'E', 'rewrite'), build: role('Build', 'B', 'build'),
   test: role('Tests written', 'T', 'test'), run: role('Tests run', 'R', 'run'), review: role('Review', 'V', 'review'), final: role('Final check', 'F', 'final'), rework: role('Fixes', 'W', 'rework'),
 });
-const NOBODY = role('Work step', '?'); // a step whose role nobody knows: not in the table, so no legend lists it
+const NOBODY = role('Agent step', '?'); // a step whose role nobody knows: not in the table, so no legend lists it
+// What a round of agent steps did, in a word: its one role, or what the roles do together. roles: the ids of its steps.
+export function roundWord(roles) {
+  const ids = [...new Set(roles)]; const has = (...any) => any.some((id) => ids.includes(id));
+  if (ids.length === 1 && own(STEP_ROLES, ids[0])) return STEP_ROLES[ids[0]].word;
+  return has('rework') && !has('build') ? STEP_ROLES.rework.word : has('plan', 'check', 'rewrite', 'context', 'build') ? 'Plan and build' : 'Agent work';
+}
+export const stepCount = (n) => plural(n, 'agent step');
 const IS_RUN = ['ci', 'proof', 'review']; const SAYS = { good: 'passed', bad: 'failed', off: 'cancelled' };
 // The name in the table for { kind, tone or result } or { role }. An unknown kind looks like a commit.
 export function keyOf(p) {
@@ -190,9 +198,9 @@ export function drawPoint(document, { x = 0, y = 0, r = 7, letter = false, count
   return g;
 }
 const el0 = (document, tag, attrs, ...kids) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); n.append(...kids); return n; };
-// The same as a picture of its own, in a box of 20 px; pulse: the slow ring of the newest point.
-export function point(document, p, pulse = false) {
-  return el0(document, 'svg', { class: 'bgdot', viewBox: '-10 -10 20 20', 'aria-hidden': 'true' }, ...(pulse ? [el0(document, 'circle', { r: 9, class: 'bgpulse' })] : []), drawPoint(document, { kind: p.kind, role: p.role, tone: p.tone, result: p.result, state: p.state, ahead: p.ahead, off: p.off, letter: true }));
+// The same as a picture of its own, in a box of 20 px; pulse: the slow ring of the newest point; letter: the letter of an agent step inside (the dial has them close up, so only its legend asks).
+export function point(document, p, pulse = false, letter = false) {
+  return el0(document, 'svg', { class: 'bgdot', viewBox: '-10 -10 20 20', 'aria-hidden': 'true' }, ...(pulse ? [el0(document, 'circle', { r: 9, class: 'bgpulse' })] : []), drawPoint(document, { kind: p.kind, role: p.role, tone: p.tone, result: p.result, state: p.state, ahead: p.ahead, off: p.off, letter }));
 }
 const LEGEND = [...Object.keys(EVENT_KINDS).filter((k) => k !== 'next' && k !== 'group')]; const LIKE = { passed: 'good', failed: 'bad', cancelled: 'off', running: 'run' };
 
@@ -261,7 +269,7 @@ export function drawGraph(opts = {}) {
     const spot = state.at && typeof state.at !== 'string' ? state.at : null; if (clicked?.spot !== (spot ?? undefined)) clicked = spot ? { spot, key: keyOfSpot(spot) } : null; pointed = clicked?.key != null ? byKey(clicked.key) : null; const top = box.scrollTop; drawn = rows.map(line); for (const [i, d] of drawn.entries()) d.mine.setAttribute('style', `--x:${X[rows[i].lane]}px`);
     art = null; list.replaceChildren(...drawn.map((d) => d.li)); drawArt(); box.scrollTop = top; stopAt(drawn.find((d) => d.r.key === stop) ?? drawn.find((d) => d.r.now) ?? drawn[0]);
     const real = events?.length || row.trail?.git?.length; const kinds = new Set(real ? drawn.map((d) => d.mine.querySelector('[data-point]')?.dataset.point).map((k) => (k === 'group' ? 'commit' : k)) : []);
-    legend.replaceChildren(...LEGEND.filter((k) => kinds.has(k)).map((k) => { const s = el('span', 'bgsaid', point(document, LIKE[k] ? { kind: 'ci', tone: LIKE[k] } : { kind: k }), EVENT_KINDS[k].word); s.dataset.legend = k; return s; }), ...(real && rows.some((r) => r.step) ? [el('span', 'bgsaid', point(document, { role: 'build' }), 'work step')] : []));
+    legend.replaceChildren(...LEGEND.filter((k) => kinds.has(k)).map((k) => { const s = el('span', 'bgsaid', point(document, LIKE[k] ? { kind: 'ci', tone: LIKE[k] } : { kind: k }), EVENT_KINDS[k].word); s.dataset.legend = k; return s; }), ...(real && rows.some((r) => r.step) ? [el('span', 'bgsaid', point(document, { role: 'build' }), 'agent step')] : []));
     const unread = (state.unread ?? []).map((u) => own(UNREAD, u)).filter(Boolean);
     const older = [['steps', 'steps'], ...(events?.length ? [] : [['git', 'points']])].filter(([k]) => row.trail?.more?.[k] > 0).map(([k, w]) => `${row.trail.more[k]} older ${w}`);
     quietNote.textContent = real ? [...wellWords(row), ...older, ...(unread.length ? unread : state.whole === false ? ['not all shown'] : [])].join(', ') : '';

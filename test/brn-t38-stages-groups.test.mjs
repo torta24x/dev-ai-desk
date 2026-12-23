@@ -5,6 +5,7 @@
 // BRN-T38 s3 the opened row: its own named stages, one form of time, no model name; a click on any cell opens it.
 // BRN-T38 s4 the keys pass over a folded group, a group head is a stop of its own, the focus stays.
 // BRN-T38 s5 the sheet: the columns fit 1334 px, the nine stages never push the page sideways.
+// Changed 12-23 (clarity round 2): a local check that failed stands in Needs action, so the triangle at Build says the next step from the first minute; the sentence says that it failed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -46,8 +47,8 @@ test('BRN-T38 s2 five steps, the state of each is that of milestonesOf; what the
 });
 test('BRN-T38 s2 the words under the steps are plain', async () => {
   const box = await byAction(); const say = (r, id) => steps(box, r.id)[id].querySelector('.blword')?.textContent ?? null; assert.equal(say(S.red, 'build'), '3 commits'); assert.equal(say(S.red, 'pr'), '#320'); assert.equal(say(S.red, 'ci'), 'failed'); assert.equal(say(S.green, 'ci'), 'passed'); assert.equal(say(S.liveNotMerged, 'live'), 'in use'); assert.match(say(S.mergedLive, 'merged'), /^\d+ [A-Z][a-z]{2} \d\d:\d\d$/); assert.equal(say(S.mergedLive, 'live'), 'in use'); assert.equal(say(S.red, 'live'), null);
-  const five = { ...S.pushedOnly, cells: { ...S.pushedOnly.cells, pushed: { s: 'behind', tone: 'run', word: '5 unpushed', at: NOW, note: '' } } }; assert.equal(steps(await byAction([five]), five.id).pr.querySelector('.blword').textContent, '5 not pushed');
-  const failed = make('library', 'work/x', 'open', { local: S.red.cells.local, proof: { s: 'failed', tone: 'bad', word: 'failed A3', at: NOW, note: '' } }, {}); const c = steps(await byAction([failed]), failed.id).build; assert.equal(c.querySelector('.blword').textContent, 'check failed'); assert.equal(c.dataset.tone, 'bad');
+  const five = { ...S.pushedOnly, cells: { ...S.pushedOnly.cells, pushed: { s: 'behind', tone: 'run', word: '5 unpushed', at: NOW, note: '' } } }; assert.equal(steps(await byAction([five]), five.id).pr.querySelector('.blword').textContent, 'push 5 commits', 'under a triangle stands what to do (clarity 2)');
+  const failed = make('library', 'work/x', 'open', { local: S.red.cells.local, proof: { s: 'failed', tone: 'bad', word: 'failed A3', at: NOW, note: '' } }, {}); const c = steps(await byAction([failed]), failed.id).build; assert.equal(c.querySelector('.blword').textContent, 'fix, run again'); assert.equal(c.dataset.tone, 'bad');
   for (const n of box.querySelectorAll('.blword')) assert.doesNotMatch(n.textContent, /\b(red|green|live|sha)\b/);
 });
 test('BRN-T38 s2 a step that was jumped over says so', async () => { const c = steps(await byAction(), S.liveNotMerged.id); assert.equal(c.pr.title, 'Not done. The branch went on without it.'); assert.equal(c.live.dataset.state, 'early'); assert.equal(steps(await byAction(), S.local.id).pr.title.includes('went on'), false); });

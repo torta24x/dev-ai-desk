@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openBranches } from '../src/branches.mjs';
-import { milestonesOf } from '../public/branch-progress.js';
+import { milestonesOf, sentenceOf } from '../public/branch-progress.js';
 
 const H = 3600_000; const iso = (ms) => new Date(ms).toISOString(); const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 function box(t) {
@@ -31,7 +31,7 @@ function box(t) {
 const pull = (n, branch, head, ago, oid) => ({ number: n, title: `PR ${n}`, url: `https://github.com/acme/alpha/pull/${n}`, state: 'MERGED', createdAt: iso(Date.now() - 9 * H), updatedAt: iso(Date.now() - ago * H), closedAt: iso(Date.now() - ago * H), mergedAt: iso(Date.now() - ago * H), headRefName: branch, headRefOid: head, baseRefName: 'dev', isCrossRepository: false, mergeCommit: { oid } });
 // work/one: two commits of its own, merged into dev 5 hours ago; `between` runs before the merge.
 const life = (x, between = () => {}) => { x.git(['checkout', '-q', '-b', 'work/one', 'dev']); x.save('one', 8); const tip = x.save('two', 7); between(tip); x.git(['checkout', '-q', 'dev']); x.git(['merge', '-q', '--no-ff', '-m', 'merge one', 'work/one'], 5); const merge = x.git(['rev-parse', 'HEAD']); x.save('dev two', 4); return { tip, merge }; };
-const fresh = (r, done) => { assert.equal(r.state, 'nocommits'); assert.equal(r.at, 'local'); assert.equal(r.cells.local.word, 'no commits'); for (const id of ['pushed', 'pr', 'dev', 'deployed']) assert.ok(['none', 'na'].includes(r.cells[id].tone), `${id}: ${r.cells[id].word}`); assert.equal(r.pr, null); assert.ok(!done.includes(r.branch)); const m = milestonesOf(r); assert.deepEqual([m.done, m.id, m.say, m.sign], [false, 'build', 'no commits yet', 'dot']); };
+const fresh = (r, done) => { assert.equal(r.state, 'nocommits'); assert.equal(r.at, 'local'); assert.equal(r.cells.local.word, 'no commits'); for (const id of ['pushed', 'pr', 'dev', 'deployed']) assert.ok(['none', 'na'].includes(r.cells[id].tone), `${id}: ${r.cells[id].word}`); assert.equal(r.pr, null); assert.ok(!done.includes(r.branch)); const m = milestonesOf(r); assert.deepEqual([m.done, m.id, sentenceOf(r).text, m.sign], [false, 'build', 'No commits of its own yet', 'dot']); };
 
 test('BRN-T34 s1 cut from a tip that git merged later: no commits yet', async (t) => {
   const x = box(t); life(x, (tip) => x.git(['branch', 'work/fresh', tip])); const { row, done } = await x.read(); fresh(row('work/fresh'), done); assert.equal(row('work/one').state, 'merged'); assert.ok(done.includes('work/one'));
@@ -62,7 +62,7 @@ test('BRN-T34 s2 without a reflog, or made here from its own copy on GitHub, the
 });
 test('BRN-T34 s3 cut from a tip that is live and not merged: its commits stay, it is not live', async (t) => {
   const x = box(t); x.git(['checkout', '-q', '-b', 'work/one', 'dev']); x.save('one', 1); x.git(['branch', 'work/fresh']); const { row } = await x.read({ kind: 'head', dir: join(x.top, 'alpha') }); // the live folder stands on work/one
-  assert.equal(row('work/one').cells.deployed.word, 'live'); const r = row('work/fresh'); assert.equal(r.cells.local.word, '1 commit'); assert.equal(r.state, 'open'); assert.equal(r.cells.deployed.word, 'not live'); assert.equal(milestonesOf(r).say, `Build 1/${milestonesOf(r).of}`);
+  assert.equal(row('work/one').cells.deployed.word, 'live'); const r = row('work/fresh'); assert.equal(r.cells.local.word, '1 commit'); assert.equal(r.state, 'open'); assert.equal(r.cells.deployed.word, 'not live'); assert.equal(milestonesOf(r).id, 'build');
 });
 test('BRN-T34 s4 the reflogs cost no git call: ten new branches more, the same number of calls', async (t) => {
   const x = box(t); life(x, (tip) => x.git(['branch', 'work/f0', tip])); const a = (await x.read()).calls; for (let i = 1; i <= 10; i++) x.git(['branch', `work/f${i}`, 'work/f0']); assert.equal((await x.read()).calls, a);
