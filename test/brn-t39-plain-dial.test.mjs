@@ -3,6 +3,7 @@
 // BRN-T39 s1 the five rings carry their number, their whole name and a title. s2 a word without room leaves its number, never nothing; nothing lies over another word or a point.
 // BRN-T39 s3 the window opens with the sentence of the branch, "Next" stronger, what the desk cannot know as the title; the old state chip is gone.
 // BRN-T39 s4 the steps have plain words; a step line has no model, its title has. s5 one time form: "22 Dec 14:05", no "4 h ago". s6 the short state beside a name. s7 "failed at step A3", "5 not pushed".
+// Changed 12-22 (T-0208 clarity round 2): s4 "work step" is "agent step", "next: Pull request, ..." is "Not yet: ...".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';
@@ -40,7 +41,7 @@ async function windowOf(row, opts = {}) {
 test('BRN-T39 s3 the first line under the name is the sentence of the branch', async () => {
   for (const [name, r] of shapes()) {
     const d = await windowOf(r); const say = d.el.querySelector('.bdsay'); const want = P.sentenceOf(r, NOW); assert.ok(say, name); assert.equal(say.textContent, want.text, name); assert.equal(say.dataset.tone, want.tone, name); assert.equal(say.dataset.case, want.id, name);
-    assert.equal(say.title || null, want.cannot, name); assert.equal(say.querySelector('.bdsaynext')?.textContent ?? null, want.next, name); assert.equal(say.querySelector('.brg')?.dataset.g, { good: 'merge', bad: 'bad', stuck: 'stuck', run: 'run', unknown: 'unknown' }[want.tone] ?? 'none', `${name}: a sign, not only a colour`);
+    assert.equal(say.title || null, want.cannot, name); assert.equal(say.querySelector('.bdsaynext')?.textContent ?? null, want.next, name); assert.equal(say.querySelector('.brg')?.dataset.g, { good: want.group === 'finished' ? 'merge' : 'good', bad: 'bad', stuck: 'stuck', run: 'run', unknown: 'unknown' }[want.tone] ?? 'none', `${name}: a sign, not only a colour`);
     assert.equal(d.el.querySelectorAll('.bdstate').length, 0, `${name}: no second word for the state`); assert.ok(d.el.querySelector('.bdproj') && d.el.querySelector('.bdkind') && d.el.querySelector('.bdwhere'), name); d.destroy();
   }
 });
@@ -54,9 +55,9 @@ const LIFE = () => ({ ...SHAPES().pushedOnly, trail: { git: [['cut', S(30)], ['c
 test('BRN-T39 s4 a step line says no model; the title of the line does, and so does its detail', async () => {
   const rows = G.graphRows({ row: LIFE(), stages: STAGES }).filter((r) => r.step); assert.deepEqual(rows.map((r) => [r.word, r.note]), [['Tests written', '2 m'], ['Fixes', 'running']]);
   const d = await windowOf(LIFE()); const list = d.el.querySelector('.bglist'); assert.doesNotMatch(list.textContent, /haiku|opus/); const line = list.querySelectorAll('[data-step]').find((x) => x.dataset.step === 'test'); assert.match(line.querySelector('button').title, /haiku 5\.5/);
-  assert.match(d.el.querySelector('.bglegend').textContent, /work step/); assert.doesNotMatch(d.el.textContent, /agent step/i); await line.querySelector('button').click(); assert.match(d.el.querySelector('.bgmore').textContent, /Model\s*haiku 5\.5/); d.destroy();
+  assert.match(d.el.querySelector('.bglegend').textContent, /agent step/); assert.doesNotMatch(d.el.textContent, /work step/i); await line.querySelector('button').click(); assert.match(d.el.querySelector('.bgmore').textContent, /Model\s*haiku 5\.5/); d.destroy();
 });
-test('BRN-T39 s4 what comes next has the names of the stages', () => { const next = G.graphRows({ row: LIFE(), stages: STAGES }).at(-1); assert.equal(next.kind, 'next'); assert.match(next.note, /^next: Pull request, CI tests, In dev, In use, In main$/); });
+test('BRN-T39 s4 what comes next has the names of the stages', () => { const next = G.graphRows({ row: LIFE(), stages: STAGES }).at(-1); assert.equal(next.kind, 'next'); assert.match(next.note, /^Not yet: Pull request, CI tests, In dev, In use, In main$/); });
 test('BRN-T39 s4 the end of a CI run reads "CI tests passed" and "CI tests failed" on its line, the wait stands only in the sentence; an older check is said in words', async () => {
   const s = SHAPES(); const line = async (row) => { const d = await windowOf(row); const t = d.el.querySelector('.bgalarm')?.textContent ?? null; const note = d.el.querySelector('.bgunread').textContent; d.destroy(); return [t, note]; };
   const ran = (result) => ({ git: [['cut', S(30)], ['commit', S(20)], ['push', S(12)], ['pr', S(11), 320], ['ci', S(9), result]], steps: [], more: { git: 0, steps: 0 } }); const older = { s: 'older', word: 'older sha', tone: 'info', at: NOW - 9 * H, note: 'n' };

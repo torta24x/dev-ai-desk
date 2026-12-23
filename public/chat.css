@@ -7,10 +7,11 @@
 .chtoffscreen{position:fixed;left:-999px;top:0}
 .chtwhen,.chtwhy,.chtn,.chtsize{color:var(--text-muted);font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
 
-/* Folded: a 36 px strip, and the page's slot follows. */
-.branches .brside:has(>.cht[data-folded]){width:36px}
+/* Folded: a 36 px strip, as high as its words, and the page's slot follows. */
+.branches .brside:has(>.cht[data-folded]){width:36px;align-self:flex-start;bottom:auto;border-bottom:1px solid var(--border)}
+.cht[data-folded]{height:auto}
 .cht:focus-visible{outline-offset:-2px}
-.cht .chtstrip{display:none;width:100%;height:100%;padding:var(--sp-3) 0;justify-content:flex-start;writing-mode:vertical-rl;border:0;border-radius:0;background:none;box-shadow:none;color:var(--text-muted);font-weight:500}
+.cht .chtstrip{display:none;width:100%;height:auto;padding:var(--sp-3) 0;justify-content:flex-start;writing-mode:vertical-rl;border:0;border-radius:0;background:none;box-shadow:none;color:var(--text-muted);font-weight:500}
 .cht .chtstrip:hover{background:var(--hover-tint);color:var(--text)}
 .cht .chtstrip:focus-visible{outline-offset:-2px}
 .cht[data-folded]>*{display:none}

@@ -7,12 +7,11 @@
 
 import { catColour, kindMark, kindOf, shotWords, tint } from './branch-dial.js';
 import { breaks, drawGraph, point, safeUrl, stamp } from './branch-graph.js';
-import { sentenceOf } from './branch-progress.js';
+import { sentenceOf, signOf } from './branch-progress.js';
 import { KIND_WORDS } from './branch-cats.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const MACHINE = { qserver: 'QServer', mac: 'Mac', github: 'Only on GitHub' };
-const SIGN = { good: 'merge', bad: 'bad', stuck: 'stuck', run: 'run', unknown: 'unknown' }; // the sign of each tone of the sentence; else a hollow one
 const CAMERA = ['M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z', 'M12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z']; // Lucide camera
 const NEWER = 'M15 18l-6-6 6-6'; const OLDER = 'M9 18l6-6-6-6'; const UNREAD = 'The screenshot could not be read';
 const IN = 250; const OUT = 240; const FLY = 240; const ALL = 450; const WORDS = 150; const MOST = 60; // ms: the frame in, all of the way out, one dot, all dots, the words after them; how many dots fly
@@ -64,7 +63,7 @@ export function drawDetail(row, opts) {
     const { name, hue } = repo(); const project = el('span', 'bdproj', name); if (hue != null) project.setAttribute('style', `--t:var(${tint(hue)})`);
     const id = kindOf(row); const kind = el('span', 'bdkind', kindMark(document, id, catColour(id)), KIND_WORDS[id]);
     // Where the branch is and what is next, in the words of the Stages row (branch-progress.js).
-    const s = sentenceOf(row, now()); const at = s.next ? s.text.lastIndexOf(s.next) : -1; sayLine.replaceChildren(mark(SIGN[s.tone] ?? 'none'), at < 0 ? el('span', '', s.text) : el('span', '', s.text.slice(0, at), el('b', 'bdsaynext', s.next), s.text.slice(at + s.next.length)));
+    const s = sentenceOf(row, now()); const at = s.next ? s.text.lastIndexOf(s.next) : -1; sayLine.replaceChildren(mark(signOf(s)), at < 0 ? el('span', '', s.text) : el('span', '', s.text.slice(0, at), el('b', 'bdsaynext', s.next), s.text.slice(at + s.next.length)));
     sayLine.dataset.tone = s.tone; sayLine.dataset.case = s.id; if (s.cannot) sayLine.title = s.cannot; else sayLine.removeAttribute('title');
     meta.replaceChildren(...[project, kind, el('span', 'bdwhere', (row.machines ?? []).map((m) => MACHINE[m] ?? m).join(', '))].filter(Boolean));
     what.textContent = row.title ?? row.subject ?? ''; what.hidden = !what.textContent;
@@ -133,9 +132,11 @@ export function drawDetail(row, opts) {
   };
   const small = pager(); const caption = el('div', 'bdshotat', said, small.box); shot.append(tally, frame, caption);
   const img = el('img'); const openBtn = button('bdpic', img); openBtn.title = 'Open large'; openBtn.setAttribute('aria-label', 'Open the screenshot large'); openBtn.addEventListener('click', () => openLarge());
-  const drawTally = () => { const c = counted(row); tally.hidden = !c; if (!c) { tally.replaceChildren(); return; } tally.dataset.state = c.state; tally.replaceChildren(...(c.state === 'missing' ? [icon('brcamera', ...CAMERA)] : []), c.state === 'none_needed' ? 'Screenshots: none needed' : shotWords(c)); };
+  const drawTally = () => { const c = counted(row); tally.hidden = !c; drawNone(); if (!c) { tally.replaceChildren(); return; } tally.dataset.state = c.state; tally.replaceChildren(...(c.state === 'missing' ? [icon('brcamera', ...CAMERA)] : []), c.state === 'none_needed' ? 'Screenshots: none needed' : shotWords(c)); };
+  // None needed and none there: the line alone, no box; also while the desk still looks.
+  const drawNone = () => { const none = counted(row)?.state === 'none_needed' && !on && o.shots !== false && (none404 || !!asking); if (none) shot.dataset.none = '1'; else delete shot.dataset.none; frame.hidden = none; if (none) caption.hidden = true; };
   const words = () => [on?.label, on && trouble].filter(Boolean).join('. ');
-  const drawShot = () => { said.textContent = words(); small.draw(); caption.hidden = !on && small.box.hidden; if (asking && on) frame.dataset.busy = '1'; else delete frame.dataset.busy; large?.draw(); };
+  const drawShot = () => { said.textContent = words(); small.draw(); caption.hidden = !on && small.box.hidden; drawNone(); if (asking && on) frame.dataset.busy = '1'; else delete frame.dataset.busy; large?.draw(); };
 
   const closeLarge = () => { if (!large) return; const { layer, from, key } = large; large = null; document.removeEventListener('keydown', key, true); layer.remove(); if (root.contains(from)) from.focus({ preventScroll: true }); };
   const openLarge = () => {

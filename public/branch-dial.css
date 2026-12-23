@@ -7,13 +7,13 @@
   --bc-docs-ink:light-dark(oklch(.56 .12 92),transparent); /* the outline of the docs sign: day only, yellow on white is too weak alone */
   --bc-line:light-dark(oklch(.42 .01 260),oklch(.86 .01 260)); /* the line of a branch */
   --bc-ring:light-dark(oklch(.42 .01 260 / .28),oklch(.86 .01 260 / .24)); --bc-mesh:light-dark(oklch(.25 .01 260 / .1),transparent); /* the milestone rings; the grid once more over the wedges, day only */
-  /* The wedge: what is done, what is ahead */
-  --bc-feature-done:light-dark(oklch(.56 .22 22 / .18),oklch(.64 .25 22 / .30)); --bc-feature-ahead:light-dark(oklch(.56 .22 22 / .06),oklch(.64 .25 22 / .09));
-  --bc-docs-done:light-dark(oklch(.8 .17 98 / .18),oklch(.88 .18 92 / .30)); --bc-docs-ahead:light-dark(oklch(.8 .17 98 / .06),oklch(.88 .18 92 / .10));
-  --bc-fix-done:light-dark(oklch(.52 .2 300 / .18),oklch(.66 .23 300 / .28)); --bc-fix-ahead:light-dark(oklch(.52 .2 300 / .06),oklch(.66 .23 300 / .09));
-  --bc-ci-done:light-dark(oklch(.55 .17 255 / .18),oklch(.68 .19 252 / .27)); --bc-ci-ahead:light-dark(oklch(.55 .17 255 / .06),oklch(.68 .19 252 / .09));
-  --bc-design-done:light-dark(oklch(.6 .11 190 / .18),oklch(.80 .14 185 / .20)); --bc-design-ahead:light-dark(oklch(.6 .11 190 / .06),oklch(.80 .14 185 / .08));
-  --bc-other-done:light-dark(oklch(.58 .01 260 / .18),oklch(.70 .01 260 / .22)); --bc-other-ahead:light-dark(oklch(.58 .01 260 / .06),oklch(.70 .01 260 / .08));
+  /* The wedge: what is done, what is ahead. Muted (the owner, 12-22 17:27), still the hue of the sign; BRN-T46 measures them painted over the page */
+  --bc-feature-done:light-dark(oklch(.60 .21 29 / .19),oklch(.65 .21 21 / .25)); --bc-feature-ahead:light-dark(oklch(.60 .21 29 / .05),oklch(.65 .21 21 / .08));
+  --bc-docs-done:light-dark(oklch(.83 .17 96 / .22),oklch(.71 .16 97 / .26)); --bc-docs-ahead:light-dark(oklch(.83 .17 96 / .06),oklch(.71 .16 97 / .08));
+  --bc-fix-done:light-dark(oklch(.55 .19 300 / .19),oklch(.68 .17 300 / .26)); --bc-fix-ahead:light-dark(oklch(.55 .19 300 / .05),oklch(.68 .17 300 / .08));
+  --bc-ci-done:light-dark(oklch(.56 .17 255 / .19),oklch(.68 .17 252 / .26)); --bc-ci-ahead:light-dark(oklch(.56 .17 255 / .05),oklch(.68 .17 252 / .08));
+  --bc-design-done:light-dark(oklch(.63 .12 188 / .23),oklch(.72 .12 188 / .23)); --bc-design-ahead:light-dark(oklch(.63 .12 188 / .06),oklch(.72 .12 188 / .07));
+  --bc-other-done:light-dark(oklch(.56 .01 260 / .18),oklch(.66 .01 260 / .22)); --bc-other-ahead:light-dark(oklch(.56 .01 260 / .05),oklch(.66 .01 260 / .07));
   --bh0:light-dark(oklch(.52 0.19 256),oklch(.74 0.14 256));
   --bh1:light-dark(oklch(.52 0.19 300),oklch(.74 0.14 300));
   --bh2:light-dark(oklch(.52 0.09 192),oklch(.74 0.1 192));
@@ -43,6 +43,9 @@
 .brguide{fill:none;stroke:none}
 .brdialsvg .brbandname{font-size:11.5px;font-weight:600;fill:var(--text)}
 .brdialsvg .brringname{font-size:11.5px;font-weight:500;fill:var(--text);paint-order:stroke;stroke:var(--g-pg);stroke-width:5px;stroke-linejoin:round;pointer-events:none}
+/* The category of a sector, once, in words, inside its wedges */
+.brcatwords{pointer-events:none}
+.brdialsvg .brcatword{font-size:11px;font-weight:600;fill:var(--text);paint-order:stroke;stroke:var(--g-pg);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
 .brhub circle{fill:var(--surface);stroke:var(--status-good);stroke-width:2.5}
 .brhub[data-back]{cursor:pointer}
 .brhub[data-back]:hover circle{fill:var(--surface-2)}
@@ -63,7 +66,7 @@
 .brspoke > *{pointer-events:none}
 .brspoke > .brhit{fill:transparent;stroke:none;pointer-events:fill}
 .brspoke > .brhit[data-hit="lead"]{fill:none;stroke:transparent;stroke-width:10;pointer-events:stroke}
-.brglow{visibility:hidden;fill:color-mix(in srgb,var(--t) 26%,transparent);stroke:var(--t);stroke-width:1.5}
+.brglow{visibility:hidden;fill:color-mix(in srgb,var(--t) 14%,transparent);stroke:var(--t);stroke-width:1.5}
 .hot > .brglow,.brspoke[data-open] > .brglow{visibility:visible}
 .brnext{fill:var(--g-pg);stroke:var(--bc-line);stroke-width:1.25}
 .brdialsvg .brask{font-size:9px;font-weight:600;fill:var(--text)}
@@ -95,7 +98,7 @@ button.brbranch[data-left]{flex-direction:row-reverse;text-align:right;transform
 button.brbranch:hover,button.brbranch.hot,button.brbranch[data-open]{background:color-mix(in srgb,var(--t,var(--brand)) 16%,var(--surface))}
 button.brbranch:focus-visible{outline-offset:0}
 .brname{font-family:var(--font-mono);font-weight:600}
-.brdial[data-small] :is(.brpre,.brbandname,.brringname,.brask){font-size:12px}
+.brdial[data-small] :is(.brpre,.brbandname,.brringname,.brcatword,.brask){font-size:12px}
 .brpre{font-size:11px;font-weight:400;color:var(--text-muted)}
 .brcam{display:inline-block;width:14px;height:14px;margin:0 4px;vertical-align:-3px;color:var(--status-warn)}
 .brcam svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}

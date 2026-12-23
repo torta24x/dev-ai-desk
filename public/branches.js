@@ -4,11 +4,11 @@
 
 import { doneInto, drawDial, kindMark, KINDS, kindOf, lastAt, mergeStage, shotWords } from './branch-dial.js';
 import { drawLanes, plainOf } from './branch-lanes.js';
-import { ciLess, DIAL_LINE, GROUPS, KEY_SIGNS, milestonesOf, pointsOf, sentenceOf, STAGE_NAMES, STEPS } from './branch-progress.js';
+import { ciLess, GROUPS, KEY_LINES, KEY_SIGNS, milestonesOf, pointsOf, sentenceOf, signOf, STAGE_NAMES, STEPS } from './branch-progress.js';
 import { attachZoom } from './branch-zoom.js';
 import { drawTags } from './branch-tags.js';
 import { drawCats, KIND_WORDS } from './branch-cats.js';
-import { EVENT_KINDS, keyOf, point as pointMark, STEP_ROLES } from './branch-graph.js';
+import { EVENT_KINDS, keyOf, point as pointMark, roundWord, STEP_ROLES, stepCount } from './branch-graph.js';
 import { drawLegend, legendBox } from './branch-legend.js';
 import { drawDetail } from './branch-detail.js';
 
@@ -18,7 +18,6 @@ const SVG = 'http://www.w3.org/2000/svg';
 const STATES = { here: 'here now', bad: 'failed', stuck: 'waiting 2 h+', run: 'running', check: 'finished', ahead: 'not reached yet' }; // what the marks on a line say
 const VIEWS = [['stages', 'Stages'], ['dial', 'Dial']]; // the same branches as rows or as a circle
 const FOLDED = ['quiet', 'base']; // the groups of the Stages view that start folded
-const SIGN = { good: 'merge', bad: 'bad', stuck: 'stuck', run: 'run', unknown: 'unknown' }; // the sign of each tone of the sentence; else a hollow one
 // The events in plain words, for the legend and the card; what is not here has its word in EVENT_KINDS.
 const EVENTS = { cut: 'started', pull: 'took in', pr: 'pull request', passed: 'tests passed', failed: 'tests failed', cancelled: 'tests cancelled', running: 'tests running' };
 const eventWord = (k) => (Object.hasOwn(EVENTS, k) ? EVENTS[k] : EVENT_KINDS[k].word);
@@ -76,7 +75,7 @@ const span = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? 'under 1
 const big = (word) => word[0].toUpperCase() + word.slice(1);
 // inside: the places in the trail that a fold stands for; what the answer left out is of a kind nobody knows here.
 export function pointWords(trail, { lane, i, kind, count = 0, inside = [] }, now, events = []) {
-  if (count > 0) { const what = lane === 'work' ? 'step' : inside.length === count && inside.every((n) => trail?.git?.[n]?.[0] === 'commit') ? 'commit' : 'point'; return { word: `${count} older ${what}${count === 1 ? '' : 's'}`, at: null, note: '', mark: { kind: 'commit' } }; }
+  if (count > 0) { const what = lane === 'work' ? 'agent step' : inside.length === count && inside.every((n) => trail?.git?.[n]?.[0] === 'commit') ? 'commit' : 'point'; return { word: `${count} older ${what}${count === 1 ? '' : 's'}`, at: null, note: '', mark: { kind: 'commit' } }; }
   const q = (lane === 'work' ? trail?.steps : trail?.git)?.[i]; const at = q?.[1] == null ? null : q[1] * 1000;
   if (lane === 'work') {
     const [role = kind, , ms, state, model] = q ?? []; const long = state === 'running' ? now - at : ms; const known = Object.hasOwn(STEP_ROLES, role ?? '') ? STEP_ROLES[role].word : big(String(role || 'step'));
@@ -94,7 +93,7 @@ export function clubWords(row, point, now, events = []) {
   const one = (e) => pointWords(row.trail, { lane: point.lane, i: e.i, kind: e.kind }, now, events); const cell = row.cells?.[point.stage]; const count = (kind) => point.items.filter((e) => e.kind === kind).length;
   if (point.n === 1 && point.items.length === 1) return { ...one(point.items[0]), lines: [], more: 0 };
   const pulls = count('pull') + count('rebase'); const pushes = count('push'); const pr = point.items.findLast((e) => e.kind === 'pr'); const steps = point.lane === 'work';
-  const word = steps ? `${point.fold ? `${point.fold} work rounds` : 'Work round'}, ${many(point.n, 'step')}` : point.kind === 'commit' || point.kind === 'pull' ? big([point.n - pulls > 0 ? many(point.n - pulls, 'commit') : '', pulls ? `took in ${pulls}` : ''].filter(Boolean).join(', '))
+  const word = steps ? `${point.fold ? `${point.fold} rounds of agent work` : roundWord(point.items.map((e) => e.kind))}, ${stepCount(point.n)}` : point.kind === 'commit' || point.kind === 'pull' ? big([point.n - pulls > 0 ? many(point.n - pulls, 'commit') : '', pulls ? `took in ${pulls}` : ''].filter(Boolean).join(', '))
     : point.kind === 'pr' ? [`${STEPS.pr.name} ${pr?.x ? `#${pr.x}` : plainOf(cell?.word ?? '')}`.trim(), pushes ? many(pushes, 'push').replace(/pushs$/, 'pushes') : ''].filter(Boolean).join(', ') : point.kind === 'push' ? many(point.n, 'push').replace(/pushs$/, 'pushes')
     : point.kind === 'ci' ? [`${STEPS.ci.name} ${EVENT_KINDS[keyOf({ kind: 'ci', result: point.result })].word}`, point.items.length > 1 ? many(point.n, 'run') : ''].filter(Boolean).join(', ') : point.kind === 'merge' ? `Merged${row.doneIn ? ` into ${row.doneIn}` : ''}` : point.kind === 'deploy' ? STEPS.live.name : cell?.word ? plainOf(cell.word) : big(point.kind);
   const newest = point.items.toReversed(); const lines = point.items.length > 1 ? newest.slice(0, CARD).map(one) : [];
@@ -109,8 +108,9 @@ const maker = (document) => {
   const mark = (tone) => {
     const g = el('span', 'brg'); g.dataset.g = tone; g.setAttribute('aria-hidden', 'true');
     if (tone === 'camera') g.append(icon('brcamsign', 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z', 'M12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'));
+    if (tone === 'funnel') g.append(icon('brmerge', 'M22 3H2l8 9.46V19l4 2v-8.54L22 3z')); // a filter
     if (tone === 'check') g.append(icon('brmerge', 'M4 12.5l5.5 5.5L20 6.5'));
-    if (tone === 'closed') g.append(icon('brmerge', 'M6 6l12 12', 'M18 6L6 18'));
+    if (tone === 'closed' || tone === 'clear') g.append(icon('brmerge', 'M6 6l12 12', 'M18 6L6 18'));
     if (tone === 'merge') g.append(icon('brmerge', 'M18 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M6 21V9a9 9 0 0 0 9 9'));
     return g;
   };
@@ -142,8 +142,10 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   bar.append(cats, live, trouble, more);
   // Under 1500 px both head rows share one line (branches.css, data-narrow): the categories stand in More, and its button names a chosen one.
   const narrow = () => win?.matchMedia?.('(max-width: 1499px)')?.matches === true;
-  const place = () => { const on = narrow(); if (on) { root.dataset.narrow = '1'; if (!moreBox.contains(cats)) moreBox.prepend(cats); } else { delete root.dataset.narrow; if (cats.parentNode !== bar) bar.prepend(cats); } moreHead.textContent = on && kept.cat ? `More: ${KIND_WORDS[kept.cat]}` : 'More'; };
-  const how = el('div', 'brhow'); how.append(el('span', 'brhowline', DIAL_LINE), ...KEY_SIGNS.map(([sign, word]) => { const k = el('span', 'brhowkey'); k.append(mark(sign), el('span', '', word)); return k; }));
+  const place = () => { const on = narrow(); if (on) { root.dataset.narrow = '1'; if (!moreBox.contains(cats)) moreBox.prepend(cats); } else { delete root.dataset.narrow; if (cats.parentNode !== bar) bar.prepend(cats); } howCats.hidden = !on; moreHead.textContent = on && kept.cat ? `More: ${KIND_WORDS[kept.cat]}` : 'More'; };
+  // The key line of both views. What must stay the longest stands first: the signs, the sentence of the view, then the categories, when their tags are in More.
+  const how = el('div', 'brhow'); const howLine = el('span', 'brhowline'); const howCats = el('span', 'brhowcats'); const keyItem = (cls, sign, word) => { const k = el('span', cls); k.append(sign, el('span', '', word)); return k; };
+  how.append(...KEY_SIGNS.map(([sign, word]) => keyItem('brhowkey', mark(sign), word)), howLine, howCats);
   const body = el('div', 'brbody'); const scroller = el('div', 'brscroll'); scroller.dataset.testid = 'scrollport'; const rowsBox = el('div', 'brrows'); rowsBox.hidden = true; body.append(scroller, rowsBox); const empty = el('p', 'brempty');
   const card = el('div', 'brcard'); card.setAttribute('role', 'tooltip'); card.hidden = true;
   const head = el('div', 'brhead'); head.append(top, bar); root.append(head, how, body, card); place();
@@ -165,7 +167,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     const result = { passed: 'success', failed: 'failure', cancelled: 'cancelled', running: 'running' };
     return [...Object.keys(STATES).filter((k) => states.has(k)).map((k) => [k, STATES[k], () => mark(k)]), ...KINDS.filter((k) => cats.has(k)).map((k) => [`k:${k}`, KIND_WORDS[k], () => kindMark(document, k, `--bc-${k}`)]),
       ...Object.keys(EVENT_KINDS).filter((k) => kinds.has(k)).map((k) => [`g:${k}`, eventWord(k), () => pointMark(document, result[k] ? { kind: 'ci', result: result[k] } : { kind: k })]),
-      ...Object.keys(STEP_ROLES).filter((k) => roles.has(k)).map((k) => [`s:${k}`, STEP_ROLES[k].word, () => pointMark(document, { role: k, state: 'done', letter: true })])];
+      ...Object.keys(STEP_ROLES).filter((k) => roles.has(k)).map((k) => [`s:${k}`, STEP_ROLES[k].word, () => pointMark(document, { role: k, state: 'done' }, false, true)])];
   };
   drawKeys([]); legend.hidden = true;
 
@@ -193,11 +195,11 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   const completed = (cat = kept.cat, list = scope()) => (view?.repos ?? []).flatMap((r) => [...(r.done ?? []), ...shut(r)].map((x) => ({ x, r }))).filter((q, i, all) => all.findIndex((y) => y.x.id === q.x.id) === i).sort((a, b) => endOf(b.x) - endOf(a.x)).slice(0, COMPLETE).filter(({ x, r }) => list.includes(r) && (!cat || kindOf(x) === cat)).map(({ x }) => x);
   const grouped = () => inRows() && kept.by === 'action'; // the rows by what to do next: their Finished group is always there
   const doneShown = (cat, list) => ((kept.done || grouped()) && !only ? completed(cat, list) : []);
-  // How many rows of a project the view shows now, in every category: what the project tags and the category tags count.
-  const showing = (r) => rowsOf(r).filter((x) => fits(x, r)).length + doneShown(null, [r]).length;
-  // What a drawing needs to know of the project: whether it has CI at all.
-  const plain = new Map(); const whole = (row, repo) => { if (!plain.has(repo)) plain.set(repo, ciLess([...repo.rows, ...(repo.done ?? [])])); return plain.get(repo) ? { ...row, noCi: true } : row; };
-  const picked = () => { const last = new Set(doneShown()); return scope().flatMap((r) => inOrder([...rowsOf(r).filter((x) => fits(x, r) && ofKind(x)), ...[...(r.done ?? []), ...shut(r)].filter((x) => last.has(x))]).map((x) => ({ ...whole(x, r), repo: r.name, pale: Boolean(x.older) || x.state === 'quiet' }))); };
+  // One rule for every count: a tag counts the branches that are not finished, the same in both views. The finished ones are counted at "Finished n" alone.
+  const showing = (r) => rowsOf(r).filter((x) => fits(x, r)).length;
+  // What a drawing and a sentence need to know of the project: its name, and whether it has CI at all.
+  const plain = new Map(); const whole = (row, repo) => { if (!plain.has(repo)) plain.set(repo, ciLess([...repo.rows, ...(repo.done ?? [])])); return { ...row, repo: repo.name, ...(plain.get(repo) ? { noCi: true } : {}) }; };
+  const picked = () => { const last = new Set(doneShown()); return scope().flatMap((r) => inOrder([...rowsOf(r).filter((x) => fits(x, r) && ofKind(x)), ...[...(r.done ?? []), ...shut(r)].filter((x) => last.has(x))]).map((x) => ({ ...whole(x, r), pale: Boolean(x.older) || x.state === 'quiet' }))); };
   const findRow = (id) => { for (const r of view?.repos ?? []) { const row = r.done?.find((x) => x.id === id) ?? r.rows.find((x) => x.id === id); if (row) return { row: whole(row, r), repo: r }; } return null; };
   const byKey = (key) => { for (const n of root.querySelectorAll('[data-key]')) if (n.dataset.key === key) return n; return null; };
 
@@ -216,7 +218,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     quietBtn.hidden = !nq; olderBtn.hidden = !no; set(quietBtn, `${quiet ? 'Hide' : 'Show'} quiet ${nq}`); set(olderBtn, `${older ? 'Hide' : 'Show'} older ${no}`);
     const h = (k) => count(sc, (r) => r.counts?.hidden?.[k] ?? 0); const skipped = count(sc, (r) => r.counts?.skipped ?? 0);
     olderBtn.title = `${h('old')} older than ${view.windowDays ?? 7} days, ${h('nocommits')} no commits${skipped ? `, ${skipped} skipped for a bad name` : ''}`;
-    place(); byBtn.hidden = !inRows(); byBtn.setAttribute('aria-pressed', String(kept.by === 'project')); how.hidden = inRows(); warn(sc);
+    place(); byBtn.hidden = !inRows(); byBtn.setAttribute('aria-pressed', String(kept.by === 'project')); warn(sc);
   };
   const drawCount = () => {
     if (!count) return;
@@ -252,20 +254,24 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   const drawTop = () => {
     // One button for what a person must do; the picks that few need are under More.
     const has = (k) => scope().reduce((sum, r) => sum + rowsOf(r).filter((x) => x.state !== 'merged' && one(k, x, r) && (!x.older || older) && ofKind(x)).length, 0);
-    const picker = (k, title, ...kids) => { const b = button('brpick', null, `c:${k}`); b.dataset.count = k; b.dataset.state = k; b.title = title; b.setAttribute('aria-pressed', String(only === k)); b.append(...kids); return b; };
+    const picker = (k, title, ...kids) => { const b = button('brpick', null, `c:${k}`); b.dataset.count = k; b.dataset.state = k; b.title = k === 'action' ? (only === k ? 'Show all' : 'Show only these') : title; b.setAttribute('aria-pressed', String(only === k)); b.append(...kids); return b; };
+    const needs = (n) => { const word = el('span'); word.append('Needs action ', el('span', 'brpickn', String(n))); return picker('action', '', mark('funnel'), word, ...(only === 'action' ? [mark('clear')] : [])); };
     const todo = has('action'); if (!todo && only === 'action') only = null;
-    pick.replaceChildren(...(todo ? [picker('action', 'Branches where a person must do the next step', mark('stuck'), el('span', '', `Needs action ${todo}`))] : []));
+    pick.replaceChildren(...(todo ? [needs(todo)] : []));
     picks.replaceChildren(...Object.entries(PICKS).flatMap(([k, [word, title]]) => { const c = has(k); if (!c) { if (only === k) only = null; return []; } return [k === 'missing' ? picker(k, title, mark('camera'), el('span', '', `Screenshots missing ${c}`)) : picker(k, title, el('span', '', `${word} ${c}`))]; }));
-    const now = chosen()?.name ?? null; const list = repos(); const still = (r) => !active(r) && !showing(r) && !kept.fav.includes(r.name) && r.name !== now; const rest = list.filter(still).length;
+    const now = chosen()?.name ?? null; const list = repos(); const still = (r) => !active(r) && !showing(r) && !doneShown(null, [r]).length && !kept.fav.includes(r.name) && r.name !== now; const rest = list.filter(still).length;
     const row = drawTags({ repos: list.filter((r) => idle || !still(r)).map((r) => ({ name: r.name, hue: hue(r.name), count: showing(r) })), total: list.reduce((k, r) => k + showing(r), 0), chosen: now, fav: kept.fav },
       { document, onPick: setTag, onFav: (names) => { kept.fav = [...names]; writeStore(storage, kept); draw(); } });
     idleBtn.hidden = !rest; idleBtn.textContent = idle ? 'Hide idle projects' : `Idle projects ${rest}`;
-    const nd = completed().length; const on = kept.done && !only; // a state filter shows its rows alone
-    const all = button('brdone', null, 'x:done'); all.setAttribute('aria-pressed', String(on)); all.title = `${on ? 'Hide' : 'Show'} the last ${nd} finished ${nd === 1 ? 'branch' : 'branches'}`; all.append(mark('merge'), el('span', '', `Finished ${nd}`));
-    tags.replaceChildren(row, ...(nd && !grouped() ? [all] : []));
+    // The finished ones have one button, in both views. In the rows by action their group is always there: a press goes to it.
+    const nd = completed().length; const goes = grouped(); const on = kept.done && !only; const all = button('brdone', null, 'x:done'); if (!goes) all.setAttribute('aria-pressed', String(on)); all.append(mark('merge'), el('span', '', `Finished ${nd}`));
+    all.title = only ? 'Clear the filter first' : goes ? 'Go to the finished branches' : `${on ? 'Hide' : 'Show'} the last ${nd} finished ${nd === 1 ? 'branch' : 'branches'}`; if (only) all.setAttribute('disabled', '');
+    tags.replaceChildren(row, ...(nd ? [all] : []));
     const counts = Object.fromEntries(KINDS.map((k) => [k, 0])); for (const r of scope()) for (const x of rowsOf(r)) if (fits(x, r)) counts[kindOf(x)]++;
-    const total = Object.values(counts).reduce((a, b) => a + b, 0) + doneShown(null).length; for (const k of KINDS) counts[k] += doneShown(k).length; // each chip says what its click shows
-    cats.replaceChildren(drawCats({ counts, total, chosen: kept.cat, colour: (k) => `--bc-${k}` }, { document, onPick: setCat })); // the colour of the wedge, the name and the legend
+    const ended = new Set(doneShown(null).map(kindOf)); // a category with only finished branches has its tag while they are drawn, like a project
+    cats.replaceChildren(drawCats({ counts, keep: ended, chosen: kept.cat, colour: (k) => `--bc-${k}` }, { document, onPick: setCat })); // the colour of the wedge, the name and the legend
+    const says = (n) => (only ? `${n} shown` : `${many(n, 'branch').replace(/branchs$/, 'branches')}, not finished`); for (const [box, key, n] of [[row, 't', list.reduce((k, r) => k + showing(r), 0)], [cats, 'k', Object.values(counts).reduce((x, y) => x + y, 0)]]) { const b = [...box.querySelectorAll('[data-key]')].find((x) => x.dataset.key === key); if (b) b.title = says(n); }
+    howCats.replaceChildren(...KINDS.filter((k) => counts[k] || ended.has(k)).map((k) => keyItem('brhowcat', kindMark(document, k, `--bc-${k}`), KIND_WORDS[k])));
   };
 
   const space = () => { const r = scroller.getBoundingClientRect?.() ?? {}; return [Math.max(320, Math.floor((r.width || 960) - covered()) - 2), Math.max(320, Math.floor(r.height || 960) - 1)]; };
@@ -275,15 +281,15 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   const viewBtns = VIEWS.map(([id, word]) => { const b = button('brview', word, `v:${id}`); b.setAttribute('role', 'radio'); b.addEventListener('click', () => setView(id)); return b; });
   views.setAttribute('role', 'radiogroup'); views.setAttribute('aria-label', 'View'); views.append(...viewBtns);
   views.addEventListener('keydown', (ev) => { const by = ['ArrowRight', 'ArrowDown'].includes(ev.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(ev.key) ? -1 : 0; const i = viewBtns.indexOf(ev.target); if (!by || i < 0 || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return; ev.preventDefault(); const to = (i + by + VIEWS.length) % VIEWS.length; setView(VIEWS[to][0]); viewBtns[to].focus(); });
-  const showView = () => { VIEWS.forEach(([id], i) => { const on = kept.view === id; viewBtns[i].setAttribute('aria-checked', String(on)); viewBtns[i].setAttribute('tabindex', on ? '0' : '-1'); }); root.dataset.view = kept.view; scroller.hidden = inRows(); rowsBox.hidden = !inRows(); };
+  const showView = () => { VIEWS.forEach(([id], i) => { const on = kept.view === id; viewBtns[i].setAttribute('aria-checked', String(on)); viewBtns[i].setAttribute('tabindex', on ? '0' : '-1'); }); root.dataset.view = kept.view; howLine.textContent = KEY_LINES[kept.view]; scroller.hidden = inRows(); rowsBox.hidden = !inRows(); };
   function setView(id) { kept.viewPicked = true; if (kept.view === id) { writeStore(storage, kept); return; } hideCard(); kept.view = id; writeStore(storage, kept); if (id === 'dial') rowsBox.replaceChildren(); else { zoom.place(null); legend.hidden = true; } showView(); draw(); }
   showView();
   // The folds that are kept, and what a press opens on top of them: a pick opens every group, "Show quiet" and "Show older" the quiet one.
   // Only for that press: a head the person folds meanwhile is in shutNow (group -> was it folded before the press).
   const folded = new Set(GROUPS.map((g) => g.id).filter((id) => kept.folds[id] ?? FOLDED.includes(id))); const shutNow = new Map(); let goTo = null; // goTo: 'top' or a group: where the list stands after the press
-  const lifted = (id) => Boolean(only) || (id === 'quiet' && (quiet || older));
+  let toEnd = false; /* "Finished n" was pressed: its group is open, and no fold is kept */ const lifted = (id) => Boolean(only) || (id === 'quiet' && (quiet || older)) || (id === 'finished' && toEnd);
   const asked = (to) => { shutNow.clear(); goTo = inRows() ? to : null; };
-  const onFold = (id, on) => { const before = shutNow.get(id) === true; if (on) shutNow.set(id, folded.has(id)); else shutNow.delete(id); const keep = on || (lifted(id) && before); kept.folds[id] = keep; if (keep) folded.add(id); else folded.delete(id); writeStore(storage, kept); };
+  const onFold = (id, on) => { if (id === 'finished' && on) toEnd = false; const before = shutNow.get(id) === true; if (on) shutNow.set(id, folded.has(id)); else shutNow.delete(id); const keep = on || (lifted(id) && before); kept.folds[id] = keep; if (keep) folded.add(id); else folded.delete(id); writeStore(storage, kept); };
   const travel = (list) => { const to = goTo; goTo = null; if (to === 'top') { list.scrollTop = 0; return; } const line = to && [...list.querySelectorAll('.blgroup')].find((x) => x.dataset.group === to); if (line) list.scrollTop += line.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.querySelector('.blheads')?.getBoundingClientRect().height ?? 0); };
   let said = ''; const saying = (rows) => rows.map((x) => sentenceOf(x, view.now).text).join('\n');
   const drawRows = (rows) => {
@@ -292,7 +298,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     empty.remove(); rowsBox.replaceChildren(list); lastEvents.tidy(); if (goTo) Promise.resolve().then(() => travel(list)); // after the list took its old place
   };
   const drawBody = () => {
-    if (!view?.repos?.length) { for (const n of [tags, cats, pick, picks]) n.replaceChildren(); for (const n of [byBtn, idleBtn]) n.hidden = true; how.hidden = inRows(); say(view && !view.reading && goodAt ? 'No projects are set up' : err ? 'The branches could not be read' : 'Reading the branches'); return; }
+    if (!view?.repos?.length) { for (const n of [tags, cats, pick, picks, howCats]) n.replaceChildren(); for (const n of [byBtn, idleBtn]) n.hidden = true; say(view && !view.reading && goodAt ? 'No projects are set up' : err ? 'The branches could not be read' : 'Reading the branches'); return; }
     drawTop(); const rows = picked(); const one = chosen()?.name ?? null; const [width, height] = space(); size = `${width}x${height}`;
     if (!rows.length) { say('No active branch here'); return; }
     if (inRows()) { drawRows(rows); for (const x of rows) drawn.add(x.id); moved = new Set(); return; }
@@ -322,7 +328,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     if (tags.querySelector('[data-dragging]')) { waiting = true; return; }
     root.style.setProperty('--br-over', `${Math.round(covered())}px`); // the zoom buttons stand beside the window that lies over the dial
     const a = document.activeElement; const focusKey = a && (body.contains(a) && !open?.detail.el.contains(a) && !slot.contains(a) || top.contains(a) || cats.contains(a) || more.contains(a)) ? a.dataset?.key : null;
-    how.hidden = inRows(); hideCard(); drawBody(); // the line above the circle takes its room first
+    hideCard(); drawBody();
     if (focusKey) focusBack(byKey(focusKey));
     if (open) { if (findRow(open.id)) { fillDetail(); fillSide(); } else { note = 'The open branch left the list'; closePanel(false); } }
     if (!inRows() && zoom.first()) zoom.reveal(byKey(/^b:/.test(focusKey ?? '') ? focusKey : open ? `b:${open.id}` : ''), false); // a first view starts in the middle: the branch in hand stays in sight
@@ -377,7 +383,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
       if (w.more > 0) line('', `and ${w.more} more`);
     } else {
       // Where it is, then one line for each milestone: what is done, what is still ahead.
-      const m = milestonesOf(row, view.now); const w = sentenceOf(row, view.now); const say = el('span', 'brcardsay'); say.append(el('span', '', w.next ? `${w.state}. Next: ` : w.state)); if (w.next) say.append(el('b', '', w.next)); head.append(mark(SIGN[w.tone] ?? 'none'), say); if (row.doneAt != null) line('', `${doneInto(row, view.now)}, ${fmtSince(row.doneAt, view.now)}`);
+      const m = milestonesOf(row, view.now); const w = sentenceOf(row, view.now); const say = el('span', 'brcardsay'); say.append(el('span', '', w.next ? `${w.state}. Next: ` : w.state)); if (w.next) say.append(el('b', '', w.next)); head.append(mark(signOf(w)), say); if (row.doneAt != null) line('', `${doneInto(row, view.now)}, ${fmtSince(row.doneAt, view.now)}`);
       const all = [...m.list]; const last = row.cells.main; if (row.cells.dev?.tone !== 'na' && last && !['na', 'none'].includes(last.tone)) all.push({ name: STAGE_NAMES.main, state: 'done', tone: last.tone, word: last.word, at: last.at });
       for (const q of all) { const li = el('div', 'brcardi'); li.dataset.state = q.state; li.append(mark(q.state === 'ahead' || q.state === 'skipped' ? 'ahead' : q.state === 'here' && m.sign !== 'dot' ? m.sign : q.tone === 'na' ? 'none' : q.tone), el('span', 'brcardt', `${q.name ?? STEPS[q.id].name}: ${q.state === 'ahead' ? 'not yet' : q.state === 'skipped' ? 'not done' : q.tone === 'na' ? 'done' : plainOf(q.word)}`), el('span', 'brcardw', q.at == null || q.state === 'ahead' ? '' : fmtSince(q.at, view.now))); kids.push(li); }
     }
@@ -508,7 +514,8 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   const press = (ev) => {
     const b = ev.target.closest?.('[data-key]'); if (b?.dataset.count) { only = only === b.dataset.count ? null : b.dataset.count; asked('top'); draw(); }
     else if (b?.dataset.key === 'x:done') {
-      kept.done = !(kept.done && !only); if (kept.done) only = null; writeStore(storage, kept);
+      if (only) return; if (grouped()) { toEnd = true; asked('finished'); draw(); focusBack(byKey('x:done')); return; }
+      kept.done = !kept.done; writeStore(storage, kept);
       if (!kept.done && open && ['merged', 'closed'].includes(findRow(open.id)?.row.state)) closePanel(false); draw(); focusBack(byKey('x:done'));
     }
     else if (b?.dataset.key === 'x:idle') { idle = !idle; drawTop(); }

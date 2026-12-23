@@ -20,6 +20,7 @@
 //   the 5 s loop. The light under the keys and the chosen branch in view on a large circle are in BRN-T13 s11.
 // Changed 12-22 (T-0208 clarity round 1, plan section 5): s9 the pick "open" says "Being built" and shows that group; s9, s11 the picks "red" and "stuck" are one button, "Needs action"; quiet has only its "Show quiet". What a pick does is the same. s4 the words beside a name are those of shortOf. s14 reads branch-cats.js too: branches.css now places its row under More on a small window.
 import { test } from 'node:test';
+import { KIND_WORDS } from '../public/branch-dial.js';
 import { sentenceOf, shortOf } from '../public/branch-progress.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -99,7 +100,7 @@ test('BRN-T9 s5 tags: All first, then a tag per project with its active count; o
   const square = (n) => [g.tag(n), ...['span', 'i', 'svg'].flatMap((t) => g.tag(n).querySelectorAll(t))].map((x) => `${x.getAttribute('style') ?? ''}${x.style.getPropertyValue('--t')}`).join(); assert.ok(square('beta').includes('--bh1)'), 'the tag has the colour of its project'); assert.ok(square('gamma').includes('--bh2)'));
 });
 test('BRN-T9 s6 one project: the full circle; its categories are the sectors, side by side, with their names', async () => {
-  const v = THREE(); const g = await rig(v).show(); await g.tag('alpha').click(); await settle(); const rows = v.repos[0].rows.filter((r) => !['quiet', 'merged'].includes(r.state)); const kindOf = new Map(rows.map((r) => [r.id, r.kind])); same(g.sectors(), new Set(rows.map((r) => r.kind)), 'only the categories it has'); for (const k of new Set(kindOf.values())) assert.ok(g.svg().textContent.includes(k), `${k} is on the rim`);
+  const v = THREE(); const g = await rig(v).show(); await g.tag('alpha').click(); await settle(); const rows = v.repos[0].rows.filter((r) => !['quiet', 'merged'].includes(r.state)); const kindOf = new Map(rows.map((r) => [r.id, r.kind])); same(g.sectors(), new Set(rows.map((r) => r.kind)), 'only the categories it has'); for (const k of new Set(kindOf.values())) assert.ok(g.svg().textContent.includes(KIND_WORDS[k]), `${k} is on the rim in words`);
   const [cx, cy] = centreOf(g.root); const list = nodesOf(g.root).filter((k) => k.now).map((k) => ({ kind: kindOf.get(k.id), deg: (Math.atan2(k.y - cy, k.x - cx) * 180 / Math.PI + 450) % 360 })).sort((a, b) => a.deg - b.deg); const runs = list.filter((k, i) => i === 0 || k.kind !== list[i - 1].kind).length; assert.equal(runs, new Set(kindOf.values()).size, 'a category stands together'); assert.ok(list.at(-1).deg - list[0].deg > 240, 'over the full circle'); for (const r of rows) assert.ok(g.spoke(r.id).getAttribute('style').includes(D.catColour(r.kind)));
 });
 test('BRN-T9 s7 a star puts a project first after All; the others keep the order of the server; it is kept', async () => {

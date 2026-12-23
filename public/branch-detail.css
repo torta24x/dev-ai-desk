@@ -25,6 +25,9 @@
 /* Screenshots: a strip, so the whole line shows below it. The frame has its height before the picture is there, so nothing jumps */
 /* T-0218: a height set by the person makes the picture wider too, as long as the words beside it keep 120 px */
 .bdshot{--bdpicw:min(calc(var(--pane-bdframe-h) * 16 / 9), calc(100% - 120px));display:grid;grid-template:"pic tally" auto "pic said" 1fr/minmax(0,var(--bdpicw, 2fr)) minmax(0,3fr);column-gap:var(--sp-3);margin:var(--sp-3) 0}
+/* No picture is needed and none is there: the line alone */
+.bdshot[data-none]{display:block}
+.bdshot[data-none] > :not(.bdtally){display:none}
 .bdframe{position:relative;grid-area:pic;height:var(--pane-bdframe-h, auto)}
 .bdframe > .pane-handle[data-edge="s"]{bottom:-8px}
 .bdframe > .pane-handle[data-edge="s"]::before{inset:0 0 auto}

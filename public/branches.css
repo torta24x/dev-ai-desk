@@ -24,6 +24,7 @@
 .brtagrow > .link{height:28px;font-size:var(--fs-xs)}
 .brtagrow button.brdone{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 var(--sp-2);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:var(--fs-row);font-weight:400;white-space:nowrap}
 .brtagrow button.brdone:hover{border-color:var(--border-strong)}
+.brtagrow button.brdone:disabled{border-color:var(--border);color:var(--text-muted);cursor:default}
 .brtagrow button.brdone[aria-pressed="true"]{border-color:var(--brand);background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface);font-weight:600}
 .brviews{flex:none;align-self:flex-start;display:inline-flex;height:28px;margin-top:2px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);overflow:clip}
 .brviews button.brview{height:26px;min-width:0;min-height:0;margin:0;padding:0 var(--sp-3);border:0;border-radius:0;background:none;box-shadow:none;color:var(--text-muted);font:400 var(--fs-row)/1 var(--font-sans);cursor:pointer}
@@ -54,6 +55,8 @@
 .brg[data-g="ahead"],.brg[data-g="none"]{width:8px;height:8px;margin:1px;border:1.5px solid var(--text-muted);background:none}
 .brg[data-g="check"]{width:14px;height:14px;background:none;color:var(--status-good)}
 .brg[data-g="closed"]{width:14px;height:14px;background:none;color:var(--text-muted)}
+.brg[data-g="funnel"]{width:14px;height:14px;border-radius:0;background:none;color:var(--text-muted)}
+.brg[data-g="clear"]{width:10px;height:10px;border-radius:0;background:none;color:var(--text-muted)}
 
 /* Hover card */
 .brcard{position:fixed;z-index:6;max-width:320px;padding:var(--sp-2) var(--sp-3);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--elev-2);font-size:var(--fs-xs);line-height:18px;color:var(--text-muted);pointer-events:none;overflow-wrap:anywhere}
@@ -73,9 +76,10 @@
 .brspoke [data-picked]{stroke:var(--focus-ring);stroke-width:4;paint-order:stroke}
 
 /* T-0208 clarity 1 */
-.brtop .brpick[data-state="action"]{height:28px;padding:0 var(--sp-3);gap:6px;border-color:var(--status-warn);background:var(--surface);color:var(--text);font-size:var(--fs-row);font-weight:600;white-space:nowrap}
+.brtop .brpick[data-state="action"]{height:28px;padding:0 var(--sp-3);gap:6px;border-color:var(--border-strong);background:var(--surface-2);color:var(--text);font-size:var(--fs-row);font-weight:400;white-space:nowrap}
+.brpick[data-state="action"] .brpickn{color:var(--status-warn);font-weight:600;font-variant-numeric:tabular-nums}
 .brtop .brpick[data-state="action"]:hover{background:var(--hover-tint)}
-.brtop .brpick[data-state="action"][aria-pressed="true"]{background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface);box-shadow:inset 0 -2px 0 var(--status-warn)}
+.brtop .brpick[data-state="action"][aria-pressed="true"]{border-color:var(--brand);background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface)}
 .brmore{position:relative;flex:none;margin-left:auto}
 .brbar .brmorehead{display:flex;align-items:center;gap:6px;height:24px;padding:0 var(--sp-2);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font-size:var(--fs-xs);cursor:pointer;list-style:none;user-select:none}
 .brmorehead::-webkit-details-marker{display:none}
@@ -91,10 +95,12 @@
 .brmorepart,.brchips{display:flex;flex-direction:column}
 .brchips{gap:2px;margin-top:var(--sp-1);padding:6px var(--sp-2);border-top:1px solid var(--border)}
 .brchips:empty{display:none}
-.brhow{flex:none;display:flex;align-items:center;gap:var(--sp-4);height:22px;overflow:hidden;color:var(--text-muted);font-size:var(--fs-xs);white-space:nowrap}
-.brhow[hidden]{display:none}
+/* The key line: an item without room goes to a second line, which is not shown, so nothing is cut in half. The signs stay the longest. */
+.brhow{flex:none;display:flex;flex-wrap:wrap;align-content:flex-start;gap:0 var(--sp-4);height:22px;overflow:hidden;color:var(--text-muted);font-size:var(--fs-xs);white-space:nowrap}
+.brhow > *,.brhowcat{display:inline-flex;align-items:center;gap:6px;height:22px}
+.brhow > .brhowcats{display:contents}
+.brhow > .brhowcats[hidden]{display:none}
 .brhowline{color:var(--text)}
-.brhowkey{display:inline-flex;align-items:center;gap:6px}
 .brcardsay b{font-weight:600}
 .brcardh > .brg{align-self:flex-start;margin-top:2px}
 /* Under 1500 px: one head row. Both rows give their parts to the line; the tags scroll sideways when there are many. */
