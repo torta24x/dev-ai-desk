@@ -27,7 +27,7 @@ Reads Claude Code transcript files and builds the activity and flow views: which
 The desk works in one thread, so a long step holds every page. `src/loop-lag.mjs` beats every 10 ms and writes one line for each window of 30 s with a stop over 100 ms. The line is about the longest stop. It changes no answer.
 
 ```
-main thread blocked for 187 ms in the last 30 s; at 23:16:49.120; load 17.7; up 512 s; stops 2; steps branches build 121, send 40; unnamed 16; gc 0
+main thread blocked for 187 ms in the last 30 s; at 23:16:49.120; load 17.7; up 512 s; stops 2; steps branches build 121, send 40; unnamed 26; gc 0
 ```
 
 | Field | What it says |
@@ -39,7 +39,7 @@ main thread blocked for 187 ms in the last 30 s; at 23:16:49.120; load 17.7; up 
 | `stops` | The number of stops over 100 ms in the window. |
 | `steps` | The six longest steps, each without the time of a step inside it. `none`: no step has a mark. |
 | `unnamed` | The rest of the stop, which no mark covers. |
-| `(collect sweep, with a wait, 31)` | Behind `unnamed`, when a mark that began before the stop ended in it: the longest one, and its time in the stop. It held a wait, so it is no step. |
+| `(collect sweep, with a wait, 31)` | Behind `unnamed`, when a mark that began before the stop ended in it: the longest one, and its time in the stop. It held a wait, so it is no step. Steps that ran inside it are counted in it too, so read it as a hint; it is never more than `unnamed`. |
 | `gc` | Garbage collections of 10 ms or more in the stop. It is part of the steps too, so do not add it. |
 
 | Step | Where |
