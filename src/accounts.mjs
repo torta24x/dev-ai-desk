@@ -3,11 +3,12 @@
 // Same folder layout as the `cc-account` shell command, so either can be used.
 // Tokens are written to files readable by this user only and are never returned by any function here.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, rmSync, chmodSync, copyFileSync, lstatSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, rmSync, chmodSync, copyFileSync, lstatSync, realpathSync, linkSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { DeskError } from './store.mjs';
+import { procStat } from './chat-pane.mjs';
 
 // What to do next, per refusal code: the page and the API show it as the reason line.
 export const FIX = {
@@ -45,10 +46,41 @@ function sameAccount(a, b) {
 }
 const hasTokens = (file) => Boolean(readJson(file)?.claudeAiOauth?.accessToken);
 
+// Δ 2026-12-25 (T-0247): the desk and the handover engine are two processes over one accounts folder, so a file lock
+// goes round each change. The file holds the pid and its start time: a holder that died is known at once, and its lock is taken.
+const LOCK_OLD_MS = 120_000; // only where there is no /proc to give a start time: far longer than any holder needs
+const textOf = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
+function holderAlive(file, text) {
+  let h; try { h = JSON.parse(text); } catch { return false; }
+  if (!Number.isInteger(h?.pid) || h.pid < 1) return false;
+  if (existsSync('/proc/self/stat')) { const st = procStat(h.pid); return Boolean(st) && !['Z', 'X'].includes(st.state) && st.start === String(h.start); }
+  try { process.kill(h.pid, 0); } catch (e) { if (e.code !== 'EPERM') return false; }
+  try { return Date.now() - statSync(file).mtimeMs < LOCK_OLD_MS; } catch { return false; }
+}
+// One try: a function that lets go, or null when a living process holds it. The file appears with its text in it (a
+// link to a written file), never empty. A dead holder's lock is removed only under a second lock of the same kind, after
+// another look, so of two that see the same dead lock neither removes the other's new one.
+function tryLock(file) {
+  const mine = JSON.stringify({ pid: process.pid, start: procStat(process.pid)?.start ?? null, token: randomUUID() });
+  const take = () => {
+    const tmp = join(dirname(file), `.tmp-${randomUUID()}`);
+    try { writeFileSync(tmp, mine, { mode: 0o600, flag: 'wx' }); linkSync(tmp, file); return true; }
+    catch (e) { if (e.code === 'EEXIST') return false; if (e.code === 'ENOENT') fail('no_account', 'the accounts folder is missing; nothing was changed'); throw e; }
+    finally { rmSync(tmp, { force: true }); }
+  };
+  if (!take()) {
+    const old = textOf(file); if (old !== null && holderAlive(file, old)) return null;
+    const free = old === null ? null : tryLock(`${file}.take`);
+    if (free) try { if (textOf(file) === old) rmSync(file, { force: true }); } finally { free(); }
+    if (!take()) return null;
+  }
+  return () => { try { if (textOf(file) === mine) rmSync(file, { force: true }); } catch { /* the folder is gone */ } };
+}
+
 // profileUrl: Anthropic's profile endpoint, the one Claude Code itself asks. It says which account an access
 // token belongs to, so the desk never has to guess whose sign-in is live.
 export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs = 20_000, finishTimeoutMs = 90_000, pendingTtlMs = 15 * 60_000,
-  profileUrl, profileTimeoutMs = 10_000, liveTtlMs = 60_000 }) {
+  profileUrl, profileTimeoutMs = 10_000, liveTtlMs = 60_000, lockWaitMs = 25_000 }) {
   if (!profileUrl) throw new Error('openAccounts needs profileUrl: the server passes Anthropic\'s; tests pass a stub on 127.0.0.1');
   mkdirSync(slotsDir, { recursive: true, mode: 0o700 });
   const pending = new Map(); // sign-ins waiting for their code
@@ -134,7 +166,24 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   }
   // Switches and finished sign-ins run one after the other: each reads and rewrites slots and their ids.
   let queue = Promise.resolve();
-  const inTurn = (fn) => { const run = queue.then(fn); queue = run.catch(() => {}); return run; };
+  const lockFile = join(slotsDir, '.switch.lock');
+  // First in turn here, then against other processes. The wait covers one normal switch (two profile calls) and no more.
+  const locked = async (fn) => {
+    const until = Date.now() + lockWaitMs; let free;
+    while (!(free = tryLock(lockFile))) {
+      if (Date.now() >= until) throw new DeskError('switch_busy', 'another program is changing the accounts now; nothing was changed', 'Wait a minute, then try again.');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    try { return await fn(); } finally { free(); }
+  };
+  const inTurn = (fn) => { const run = queue.then(() => locked(fn)); queue = run.catch(() => {}); return run; };
+  // For the handover engine a refusal is an answer with its code; only a broken disk still throws.
+  const answer = (none, fn) => inTurn(fn).catch((e) => { if (e instanceof DeskError) return { ...none, code: e.code }; throw e; });
+  // Is the live file, byte for byte, what this slot holds? No network, so it also answers after a crash.
+  const liveIs = (name) => { try {
+    if (!NAME.test(String(name ?? '')) || isLink(slot(name)) || isLink(meta(name)) || !hasTokens(slot(name))) return false;
+    liveTarget(); return readFileSync(liveFile).equals(readFileSync(slot(name)));
+  } catch { return false; } };
   // Where the live sign-in really is: through any link, in the file or in its folders. It must be a plain file
   // outside the accounts folder, or a switch could write one account's tokens over another's slot.
   const badLive = (why) => fail('bad_live', `the live sign-in file ${why}; fix it, then switch`);
@@ -194,25 +243,44 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         return await inTurn(() => {
           if (!pending.has(id) || !hasTokens(cred)) fail('login_failed', 'the sign-in was cancelled or ran out of time while waiting; start again');
           if (isLink(slot(p.name)) || isLink(meta(p.name))) fail('bad_slot', `${p.name} is a link, not a saved sign-in; remove it, then sign in again`);
+          // Δ 2026-12-25 (T-0247): the browser may be signed in to the other account; that sign-in never replaces this one.
+          const had = idsOf(p.name); const now = accountIds(join(p.dir, '.claude.json'));
+          if (existsSync(slot(p.name)) && had.length && !sameAccount(had, now)) fail('wrong_account', now.length
+            ? `the browser was signed in to another account, not ${p.name}; the saved sign-in is unchanged`
+            : `the sign-in did not say whose it is, so it was not saved as ${p.name}; the saved sign-in is unchanged`, p.name);
           if (existsSync(slot(p.name)) && tokenHash(slot(p.name)) !== tokenHash(cred)) keepHistory(p.name); // signing in again keeps the old copy
           putSecret(cred, slot(p.name));
           const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
-          setMeta(p.name, { ids: accountIds(join(p.dir, '.claude.json')), token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }, true);
+          setMeta(p.name, { ids: now, token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }, true);
           return summary(p.name);
         });
       } finally { drop(id); }
     },
 
     cancelLogin: drop,
+    // Would finishing this sign-in write the slot of the account that is live?
+    loginIsLive: (id) => { const p = pending.get(id); return Boolean(p) && (p.name === current() || liveIs(p.name)); },
+    liveIs,
+
+    // Files the live sign-in into its slot and puts nothing live. expect = the account that should be live; another one
+    // is filed under its own name. unverifiedOk: when Anthropic cannot say whose it is, file it under expect with a mark.
+    // The caller gives unverifiedOk only when it proved that no Claude runs and that expect was live before.
+    saveLive: ({ expect, unverifiedOk = false } = {}) => answer({ slot: null, verified: false }, () => saveLiveAs(expect, unverifiedOk)),
+
+    // Does the saved sign-in of this slot still work, and is it that account's? Clears the mark of saveLive when it is.
+    probeSlot: (name) => answer({ verified: false, minutesLeft: null }, () => probe(name)),
 
     // Make an account the one new Claude sessions use. Running sessions keep theirs until restarted.
     // The live sign-in is first filed under the account the profile says it belongs to (a new before-desk slot
     // when the desk never saved that account). If that cannot be known, nothing changes.
     // Switches run one after the other: each reads the live sign-in and rewrites slots across an await.
-    use: (name) => inTurn(() => switchTo(name)),
+    // savedFrom: the slot the caller has just filed the live sign-in in. Only while the live file is byte for byte that
+    // slot is the question skipped, so an expired live sign-in does not block the switch. After a crash between the live
+    // file and .current, liveIs(name) is true: call again with savedFrom = name, which writes .current.
+    use: (name, { savedFrom = null } = {}) => inTurn(() => switchTo(name, { savedFrom })),
 
     // Like use, then asks Anthropic whose sign-in is live now. The switch stands either way; a doubt is a problem field.
-    useVerified: (name) => inTurn(() => verifiedSwitch(name)),
+    useVerified: (name, { savedFrom = null } = {}) => inTurn(() => verifiedSwitch(name, savedFrom)),
 
     // Who is live right now, from one profile call (cached a little). Read only: never writes, never throws for profile trouble.
     async liveNow({ fresh = false } = {}) {
@@ -244,18 +312,18 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         fail('wrong_account', `${name} holds the sign-in of ${holder}, not its own; sign in to ${name} again`, name);
       return target;
   }
-  async function verifiedSwitch(name) {
+  async function verifiedSwitch(name, savedFrom) {
     refuse(name);
     const probedHash = tokenHash(slot(name)); const probe = await askProfile(readJson(slot(name))?.claudeAiOauth);
     if (probe.ok && idsOf(name).length && !sameAccount(idsOf(name), probe.ids)) fail('mismatch', `${name} holds the sign-in of another account; nothing was changed`, name);
-    const seen = {}; await switchTo(name, seen);
+    const seen = {}; await switchTo(name, { savedFrom, seen });
     const liveHash = tokenHash(liveFile); let by = null; let problem = null;
     if (liveHash === probedHash) { if (probe.ok) by = probe; else problem = { code: probe.code, why: probe.why }; }
     else if (seen.home === name && seen.who && (!probe.ok || sameAccount(seen.who.ids, probe.ids))) by = seen.who; // newer tokens of this same account, already asked about
     else problem = { code: 'profile_failed', why: 'the sign-in changed while it was checked' };
     const plan = summary(name).plan; let out;
     if (by) {
-      setMeta(name, { ids: [...new Set([...idsOf(name), ...by.ids])] });
+      setMeta(name, { ids: [...new Set([...idsOf(name), ...by.ids])], unverified: undefined });
       out = { ...summary(name), verified: true, live: { email: by.email, masked: maskEmail(by.email), plan: summary(name).plan, slot: name }, problem: null };
     } else {
       const message = problem.code === 'token_expired' ? `the saved sign-in of ${name} has expired, so it was not sent to Anthropic` : `Anthropic did not confirm the new sign-in: ${problem.why}`;
@@ -265,22 +333,60 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     if (liveHash) liveCache = { key: liveHash, at: Date.now(), value: { ...lv, problem: lv.problem ?? null, checkedAt: new Date().toISOString() } };
     return out;
   }
-  async function switchTo(name, seen = null) {
+  // Another slot that holds these tokens, for an account that is not the one of `name`.
+  function otherHolder(name, token) {
+    return slotNames().find((n) => n !== name && (readJson(meta(n))?.token === token || tokenHash(slot(n)) === token) && !sameAccount(idsOf(n), idsOf(name)));
+  }
+  // The filing half of a switch: the live bytes go into the slot `home`, or where `who` belongs. Nothing is put live.
+  function fileLive({ target, asked, who, home = null, unverified = false }) {
+    if (liveTarget() !== target) badLive('changed while Anthropic was asked; switch again'); // a running Claude replaced it meanwhile
+    // Read the live file once: the copy that is checked is the copy that is filed, whatever writes the file next.
+    const liveBytes = readFileSync(liveFile); const liveHash = hashOfText(liveBytes);
+    if (liveHash !== asked) unavailable('the live sign-in changed while Anthropic was asked; switch again'); // the answer is about other tokens
+    home ??= homeOf(who);
+    const fresh = !home; if (fresh) home = `before-desk-${when()}`;
+    if (unverified) setMeta(home, { unverified: true }); // before the bytes: a crash in between never leaves them without the mark
+    if (!fresh && tokenHash(slot(home)) !== liveHash) keepHistory(home);
+    putBytes(liveBytes, slot(home)); // the meta is written only once the copy is safe
+    setMeta(home, { ...(fresh ? { email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() } : {}),
+      ids: [...new Set([...idsOf(home), ...who.ids])], token: liveHash, unverified: unverified || undefined });
+    return home;
+  }
+  async function saveLiveAs(expect, unverifiedOk) {
+    check(expect); const target = liveTarget();
+    if (isLink(slot(expect)) || isLink(meta(expect))) fail('bad_slot', `${expect} is a link, not a saved sign-in`, expect);
+    if (!hasTokens(liveFile)) fail('no_account', 'no one is signed in on this machine');
+    const asked = tokenHash(liveFile); const r = await askProfile(readJson(liveFile)?.claudeAiOauth);
+    const ids = idsOf(expect); const no = (code) => ({ slot: null, verified: false, code });
+    if (r.ok) {
+      const home = fileLive({ target, asked, who: r, home: ids.length && sameAccount(ids, r.ids) ? expect : null });
+      return { slot: home, verified: true, code: home === expect ? null : ids.length ? 'from_mismatch' : 'from_no_ids' };
+    }
+    if (unverifiedOk !== true) return no(r.code);
+    if (!ids.length || !existsSync(slot(expect))) return no('from_no_ids');
+    if (otherHolder(expect, asked)) return no('from_mismatch'); // these tokens are known, and not as expect's
+    return { slot: fileLive({ target, asked, who: { ids: [] }, home: expect, unverified: true }), verified: false, code: r.code };
+  }
+  async function probe(name) {
+    check(name); if (isLink(slot(name)) || isLink(meta(name))) fail('bad_slot', `${name} is a link, not a saved sign-in`, name);
+    const o = readJson(slot(name))?.claudeAiOauth; if (!o?.accessToken) fail('no_account', `no saved account ${name}`, name);
+    const minutesLeft = Number.isFinite(o.expiresAt) ? Math.max(0, Math.floor((o.expiresAt - Date.now()) / 60_000)) : null;
+    const held = tokenHash(slot(name)); const r = await askProfile(o); const no = (code) => ({ verified: false, minutesLeft, code });
+    if (!r.ok) return no(r.code);
+    const m = readJson(meta(name)) ?? {}; const ids = idsOf(name);
+    if (ids.length && !sameAccount(ids, r.ids)) return no(m.unverified ? 'from_mismatch' : 'mismatch');
+    if (tokenHash(slot(name)) !== held) return no('profile_failed'); // cc-account wrote the slot meanwhile: the answer is about other tokens
+    if (m.unverified || !ids.length) setMeta(name, { ids: [...new Set([...ids, ...r.ids])], unverified: undefined });
+    return { verified: true, minutesLeft, code: null };
+  }
+  async function switchTo(name, { savedFrom = null, seen = null } = {}) {
       const target = refuse(name);
 
-      if (existsSync(liveFile)) {
+      if (existsSync(liveFile) && !(savedFrom !== null && liveIs(savedFrom))) {
         if (hasTokens(liveFile)) {
           const asked = tokenHash(liveFile); const who = await whoIsLive(); // may refuse; nothing has been changed yet
-          if (liveTarget() !== target) badLive('changed while Anthropic was asked; switch again'); // a running Claude replaced it meanwhile
-          // Read the live file once: the copy that is checked is the copy that is filed, whatever writes the file next.
-          const liveBytes = readFileSync(liveFile); const liveHash = hashOfText(liveBytes);
-          if (liveHash !== asked) unavailable('the live sign-in changed while Anthropic was asked; switch again'); // the answer is about other tokens
-          let home = homeOf(who);
-          const fresh = !home; if (fresh) home = `before-desk-${when()}`;
+          const home = fileLive({ target, asked, who });
           if (seen) { seen.who = who; seen.home = home; }
-          if (!fresh && tokenHash(slot(home)) !== liveHash) keepHistory(home);
-          putBytes(liveBytes, slot(home)); // the meta is written only once the copy is safe
-          setMeta(home, { ...(fresh ? { email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() } : {}), ids: [...new Set([...idsOf(home), ...who.ids])], token: liveHash });
         } else { // a file the desk cannot read: kept as it is, never put live again
           const home = `before-desk-${when()}`; putSecret(liveFile, slot(home)); setMeta(home, { ids: [], email: null, plan: null, addedAt: new Date().toISOString() });
         }

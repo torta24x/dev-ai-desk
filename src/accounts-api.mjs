@@ -15,19 +15,26 @@ function restartOptions(b) {
   return { force, dryRun, panes: o.panes ?? null };
 }
 
-export async function accountsRoute({ method, path, query, isOwner, accounts, restarter, readBody }) {
+// Δ 2026-12-25 (T-0247): while a handover run is open, only that run may change who is live or restart sessions.
+const refuseHeld = (run) => { if (run) throw new DeskError('handover_open', `an account handover is open (${run}); nothing was changed`, 'Finish or stop the handover run first.'); };
+
+// held() -> the id of the open handover run, or null.
+export async function accountsRoute({ method, path, query, isOwner, accounts, restarter, readBody, held = () => null }) {
   if (method === 'GET' && path === '/api/accounts/live') {
     const live = await accounts.liveNow({ fresh: isOwner && query?.get('fresh') === '1' });
     return { status: 200, body: isOwner ? live : { ...live, email: null } };
   }
   const us = /^\/api\/accounts\/([A-Za-z0-9_-]+)\/use$/.exec(path);
-  if (method === 'POST' && us) { ownerOnly(isOwner); return { status: 200, body: await accounts.useVerified(us[1]) }; }
+  if (method === 'POST' && us) { ownerOnly(isOwner); refuseHeld(held()); return { status: 200, body: await accounts.useVerified(us[1]) }; }
+  // A sign-in again to the live account waits; one to the other account is what the run may be asking for. server.mjs finishes it.
+  const code = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path); const run = method === 'POST' && code ? held() : null;
+  if (run) { ownerOnly(isOwner); if (accounts.loginIsLive(code[1])) refuseHeld(run); }
   if (method === 'GET' && path === '/api/accounts/sessions') {
     ownerOnly(isOwner); if (!restarter) throw noTmux();
     return { status: 200, body: await restarter.scan() };
   }
   if (method === 'POST' && path === '/api/accounts/restart-sessions') {
-    ownerOnly(isOwner); if (!restarter) throw noTmux();
+    ownerOnly(isOwner); refuseHeld(held()); if (!restarter) throw noTmux();
     return { status: 200, body: await restarter.restart(restartOptions(await readBody())) };
   }
   return null;
