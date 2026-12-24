@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { box, bytes, cred, json, other, tokenIn } from './hnd-t60-signin-box.mjs';
+import { HOUR, box, bytes, cred, json, other, tokenIn } from './hnd-t60-signin-box.mjs';
 
 test('HND-T62 true only for the slot whose whole file is live, without asking anyone', async (t) => {
   const e = await box(t);
@@ -44,4 +44,21 @@ test('HND-T62 killed before each write of a switch: both sign-ins are whole, and
     assert.equal(tokenIn(e.slot('b')), 'tok-b-new', `step ${n}`); assert.ok([tokenIn(e.slot('a')), tokenIn(e.live)].includes('tok-a-renewed'), `step ${n}: the newest sign-in of a is not lost`);
     const next = e.open(); await next.use('b'); assert.deepEqual([tokenIn(e.live), tokenIn(e.slot('a')), e.current()], ['tok-b-new', 'tok-a-renewed', 'b'], `step ${n}`);
   }
+});
+
+test('HND-T62 killed before each write of a save in doubt: the slot never holds unconfirmed bytes without the mark', async (t) => {
+  const late = cred('tok-a-late', { expiresAt: Date.now() - HOUR }); const save = `await acc.saveLive({ expect: 'a', unverifiedOk: true });`;
+  const start = async () => { const e = await box(t); e.putLive(late); return e; };
+  const e0 = await start(); const steps = (await other(t, e0, save).end).lines.at(-1).renames; assert.ok(steps >= 3, `a save has several writes (${steps})`);
+  let between = 0; // stops after the bytes landed and before the end: the moment this test is about
+  for (let n = 1; n <= steps; n += 1) {
+    const e = await start(); const ids = e.meta('a').ids;
+    assert.equal((await other(t, e, save, { dieAtRename: n }).end).signal, 'SIGKILL', `step ${n}`);
+    if (bytes(e.slot('a')) === late) { between += 1; assert.equal(e.meta('a').unverified, true, `step ${n}: unconfirmed bytes without the mark`); }
+    else assert.equal(tokenIn(e.slot('a')), 'tok-a-new', `step ${n}: the old copy is whole`);
+    assert.deepEqual([bytes(e.live), e.current(), e.meta('a').ids], [late, 'a', ids], `step ${n}`);
+    const r = await e.open().saveLive({ expect: 'a', unverifiedOk: true }); // done again after the crash
+    assert.deepEqual([r.slot, r.verified, bytes(e.slot('a')), e.meta('a').unverified], ['a', false, late, true], `step ${n}`);
+  }
+  assert.ok(between >= 1, 'at least one stop fell between the bytes and the end');
 });
