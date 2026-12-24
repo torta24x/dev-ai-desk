@@ -82,7 +82,10 @@ test('REP-T4 s6 the page and the server agree on every address', () => {
 const HTML = text('index.html');
 test('REP-T4 s7 index.html: the tab after Prompts and before Threads, no number typed, no hint', () => {
   const nav = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(HTML)?.[1] ?? ''; const ids = [...nav.matchAll(/<button[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(ids.includes('repTab'), 'repTab is in the Views row'); assert.equal(ids[ids.indexOf('repTab') - 1], 'promptTab'); assert.equal(ids[ids.indexOf('repTab') + 1], 'actBtn');
+  assert.ok(ids.includes('repTab'), 'repTab is in the Views row'); assert.equal(ids[ids.indexOf('repTab') - 1], 'promptTab');
+  // Δ 2026-12-24 (T-0241): the Docs tab stands between Reports and Threads (lead's ruling for T-0241; owner 12-24 "I want you to add doc section in dev desk").
+  // Was: the id after repTab is actBtn (T-0205). Reports still comes after Prompts and before Threads.
+  assert.equal(ids[ids.indexOf('repTab') + 1], 'docsTab'); assert.equal(ids[ids.indexOf('docsTab') + 1], 'actBtn');
   const [whole, label] = /<button[^>]*id="repTab"[^>]*>([\s\S]*?)<\/button>/.exec(nav); assert.match(whole, /data-testid="reports-tab"/); assert.match(label, /^Reports\s*<span[^>]*id="repN"[^>]*><\/span>$/); assert.ok(!/\btitle=|\bhidden\b/.test(whole)); assert.ok(!/\d/.test(label));
 });
 

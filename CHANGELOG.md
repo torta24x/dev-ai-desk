@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Docs tab (T-0241): a map of the md files in the folders that the config names, and the chain flows as a UML diagram. Off until
+  `docs.enabled` is true, for owners only, and only at the local address of the desk: the public address shows no tab. The map opens
+  on one package for each home with its count and its most linked files; a click opens a package, a click on a file opens its text
+  beside the map with what it points to and what points to it, a double click shows its neighbours with the arrows. A link to nothing
+  is "missing", two possible targets are "ambiguous", a target out of the homes is "outside". Search finds a file in a closed package.
+  Flows shows Medium, Advanced L1 to L3 and Fable with a lane for each model, read from the skill file; the level in force opens
+  first and another level marks each step that differs from it. Each source is named with its line. Nothing is kept on disk; tokens,
+  secrets and e-mail addresses are masked (docs/config.md).
 - The desk can read the md files in the folders that the config names, their links, and the chain flows (T-0241, server). Off until
   `docs.enabled` is true, for owners only, and only at the local address of the desk. Nothing is kept on disk; tokens, secrets and
   e-mail addresses are masked as well as patterns can (docs/config.md).

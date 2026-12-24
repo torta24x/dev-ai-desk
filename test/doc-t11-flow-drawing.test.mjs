@@ -1,0 +1,52 @@
+// DOC-T11 [sev:mid] Dev Desk T-0241 Docs tab: the UML signs of the flow diagrams as they are drawn (public/docs-flow.js).
+// Owner words (2026-12-24, verbatim): "I want you to add doc section in dev desk with UML like diagram for all MD file and links and the strcuture of mdeium , advnce mode as UML diagram"
+// DOC-T11 s1 the signs: a lane for each model, steps with role, model and effort, start, end, decision, fork, join. s2 guards in square brackets, a loop sign on each loop, "after rework".
+// DOC-T11 s3 notes with their number, or "could not be read". s4 level chips: the one in force, the retired one last, "3 differ". s5 marks only off the level in force; no level in force = no mark at all.
+// DOC-T11 s6 what could not be read is said. s7 the source line: a button only where there is a file to open; differences, not drawn, not compared. s8 the same as a table. s9 words of a file stay text. s10 clicks.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeDocument } from './fake-dom.mjs';
+import { BIG, byId, cssRules, data, drawnLine, every, flowModel, guardBoxes, LEVELS, says, text, throughBoxes } from './doc-geo.mjs';
+
+const get = (f) => import(f).catch((e) => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return {}; }); const lib = await get('../public/docs-flow-layout.js'), page = await get('../public/docs-flow.js');
+const on = (el, k) => data(el, k) !== null && data(el, k) !== 'false';
+function show(flow = 'medium', model = flowModel()) {
+  assert.equal(typeof lib.layoutFlow, 'function', 'layoutFlow is not there'); assert.equal(typeof page.drawFlow, 'function', 'drawFlow is not there'); const document = makeDocument(); const host = document.createElement('div'); document.body.append(host); const calls = []; const lay = lib.layoutFlow(model, flow, { w: BIG.w });
+  page.drawFlow(host, lay, { document, model, flow, inForce: model.inForce, onLevel: (f) => calls.push(['level', f]), onSource: (s) => calls.push(['source', s?.key]), onList: (w) => calls.push(['list', w]) }); const all = (id) => byId(host, id);
+  return { host, document, lay, calls, all, step: (r, v) => { const got = all('docs-step').filter((s) => data(s, 'role') === r && (v === undefined || data(s, 'variant') === v)); assert.equal(got.length, 1, `one step ${r}`); return got[0]; } };
+}
+test('DOC-T11 s1 each step says its role, model and effort, and nothing when the source says nothing', () => {
+  const { all, step } = show(); assert.equal(all('docs-step').length, 11); assert.deepEqual(all('docs-lane').map((l) => data(l, 'model')), ['opus', 'fable', 'sonnet', 'haiku']); for (const l of all('docs-lane')) assert.ok(says(l).includes(data(l, 'model')));
+  assert.equal(step('rewrite').tagName, 'BUTTON'); assert.match(text(step('rewrite')), /rewrite.*opus, medium/i); assert.equal(data(step('rewrite'), 'effort'), 'medium'); assert.match(text(step('review')), /review.*opus/i); assert.doesNotMatch(text(step('review')), /medium|null|none|undefined/); assert.match(text(step('plan', 'r1')), /r1.*fable/i); assert.match(text(step('plan', 'r2+')), /r2\+.*opus/i);
+  assert.match(step('check').getAttribute('aria-label'), /check, model opus, no effort, differs from the level in force: fable/); const count = (t) => all('docs-node').filter((n) => data(n, 'type') === t).length; assert.deepEqual([count('start'), count('end'), count('decision'), count('fork'), count('join')], [1, 1, 3, 1, 1]);
+});
+test('DOC-T11 s2 guards stand in square brackets and loops carry a sign', () => {
+  const { all, lay, host } = show(); const guards = all('docs-guard'); for (const g of ['revise', 'need-context', 'ready', 'red', 'green', 'rework', 'clear']) { const got = guards.filter((n) => data(n, 'guard') === g); assert.ok(got.length, g); for (const n of got) assert.ok(text(n).includes(`[${g}]`), text(n)); } assert.ok(guards.some((n) => /\[green\] after rework/.test(text(n))), 'the way from a rework back to final');
+  const arrows = all('docs-flow-arrow'); const way = (a) => `${data(a, 'from')}>${data(a, 'to')}`; const loops = arrows.filter((a) => on(a, 'loop')).map(way); for (const w of ['check>plan', 'check>context', 'run>plan']) assert.ok(loops.includes(w), `${w} is a loop`); for (const w of ['rewrite>plan', 'run>review', 'final>end']) assert.ok(!loops.includes(w), `${w} is no loop`);
+  const signs = Object.fromEntries(guardBoxes(host, cssRules('docs-flow.css')).filter((g) => !(g.guard === 'green' && /after/.test(g.text))).map((g) => [g.guard, g.loop])); assert.deepEqual(signs, { revise: true, 'need-context': true, ready: false, red: true, green: false, rework: true, clear: false }, 'loop sign before the guard');
+  const solid = lay.boxes.filter((b) => !['lane', 'channel'].includes(b.type)); for (const a of arrows) { const points = drawnLine(a); assert.ok(points.length > 1); const other = solid.filter((b) => ![data(a, 'from'), data(a, 'to')].some((r) => b.id.split(' ').includes(r))); assert.deepEqual(throughBoxes([{ from: way(a), to: '', points }], other), []); }
+});
+test('DOC-T11 s3 notes carry the number of the text, or say that it could not be read', () => {
+  const { all } = show(); const note = (at, what) => all('docs-note').find((n) => data(n, 'at') === at && data(n, 'what') === what); assert.match(text(note('check', 'round stop')), /round 4 without ready/); assert.match(text(note('check', 'confidence floor')), /85 or more/); assert.match(text(note('final', 'round stop')), /could not be read/); assert.ok(data(note('final', 'round stop'), 'unread')); assert.ok(!data(note('check', 'round stop'), 'unread') || data(note('check', 'round stop'), 'unread') === 'false');
+  const m = flowModel(); m.notes[0].value = 7; assert.match(text(byId(show('medium', m).host, 'docs-note').find((n) => data(n, 'what') === 'round stop')), /round 7/);
+});
+test('DOC-T11 s4 the chips: in force, retired last, how many steps differ', () => {
+  const { all } = show('advanced'); const chips = all('docs-level'); assert.deepEqual(chips.map((c) => data(c, 'flow')), LEVELS); assert.deepEqual(chips.map((c) => c.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false', 'false']); assert.deepEqual(chips.map((c) => on(c, 'inforce')), [false, false, true, false, false]); assert.match(text(chips[2]), /in force/); assert.deepEqual(chips.map((c) => on(c, 'retired')), [false, false, false, false, true]); assert.match(text(chips[4]), /retired, same as L3/); assert.match(text(chips[1]), /3 differ/); assert.equal(data(chips[1], 'differ'), '3'); assert.doesNotMatch(text(chips[2]), /differ/);
+});
+test('DOC-T11 s5 only steps that differ are marked, and none on the level in force', () => {
+  const marks = (r) => r.all('docs-step').filter((s) => on(s, 'differ')).map((s) => data(s, 'role')).sort(); const l1 = show('advanced'); assert.deepEqual(marks(l1), ['context', 'final', 'review']); assert.match(text(l1.step('review')), /in force: fable/); assert.doesNotMatch(text(l1.step('build')), /in force/); assert.deepEqual(marks(show('advanced2')), []);
+  const none = show('advanced', flowModel(null)); assert.deepEqual(marks(none), []); assert.ok(!none.all('docs-level').some((c) => on(c, 'inforce'))); assert.match(says(none.host), /level not readable/); assert.doesNotMatch(says(none.host), /\d+ differ\b/);
+});
+test('DOC-T11 s6 one cell that could not be read is one step, no table is one message', () => {
+  const m = flowModel(); Object.assign(m.levels[0].steps.find((s) => s.role === 'run'), { model: null, unread: 'cell not recognised' }); const one = show('medium', m); assert.ok(on(one.step('run'), 'unread')); assert.equal(one.all('docs-step').filter((s) => on(s, 'unread')).length, 1); assert.ok(one.all('docs-lane').some((l) => /could not be read/.test(says(l))));
+  const bare = { ...flowModel(), levels: [], notes: [], findings: [], unread: [{ what: 'models', key: 'skill', why: 'no table with a role column' }] }; const got = show('medium', bare); assert.equal(got.all('docs-step').length, 0); const said = got.all('docs-flow-unread')[0]; assert.match(text(said), /The flows could not be read/); assert.match(text(said), /no table with a role column|SKILL\.md/); assert.equal(data(said, 'what'), 'models');
+});
+test('DOC-T11 s7 the source line names file and line, opens only what has an id, and counts what it leaves out', () => {
+  const { all } = show(); const src = (k) => all('docs-source').filter((s) => data(s, 'key') === k); assert.ok(src('skill').length && src('guard').length); for (const s of all('docs-source')) assert.equal(s.tagName, ['skill', 'rules'].includes(data(s, 'key')) ? 'BUTTON' : 'SPAN', data(s, 'key')); const line = text(all('docs-sources')[0]); assert.match(line, /SKILL\.md/); assert.match(line, /line 163/); assert.match(line, /23 to 33/); assert.match(line, /own list/i);
+  assert.match(text(all('docs-findings')[0]), /2 differences/); assert.match(text(all('docs-notdrawn')[0]), /not drawn.*2/i); assert.match(text(all('docs-notcompared')[0]), /not compared.*2/i);
+});
+test('DOC-T11 s8 the level as a table with the same steps', () => { const { all } = show(); const [d] = all('docs-flow-table'); assert.ok(d); const rows = d.querySelectorAll('tr').map((r) => [...r.children].map(text)); assert.equal(rows.length, 12); assert.equal(d.querySelectorAll('th').length >= 5, true); assert.ok(rows.some((r) => r.includes('plan') && r.includes('r2+') && r.includes('opus'))); assert.ok(rows.some((r) => r.includes('build') && r.includes('sonnet') && r.includes('medium') && r.some((c) => /28/.test(c)))); });
+test('DOC-T11 s9 words out of a file stay text', () => {
+  const bad = '<img src=x onerror=alert(1)>'; const m = flowModel(); m.sources[0].name = bad; m.levels[0].label = bad; m.levels[0].steps[1].role = 'plan'; m.levels[0].steps[0].model = 'x-model'; m.levels[0].steps[3].effort = bad; const { host } = show('medium', m); assert.ok(says(host).includes(bad)); assert.ok(!every(host).some((n) => /^(img|script)$/i.test(n.tagName))); for (const n of every(host)) assert.ok(!Object.hasOwn(n, 'innerHTML') && !Object.hasOwn(n, 'outerHTML'));
+});
+test('DOC-T11 s10 clicks on a chip, a source and a count reach the page', async () => { const r = show(); await r.document.fire(r.all('docs-level')[3], 'click'); await r.document.fire(r.all('docs-source').find((s) => data(s, 'key') === 'skill'), 'click'); await r.document.fire(r.all('docs-findings')[0], 'click'); assert.deepEqual(r.calls.map((c) => c[0]), ['level', 'source', 'list']); assert.equal(r.calls[0][1], 'advanced3'); assert.equal(r.calls[1][1], 'skill'); });
