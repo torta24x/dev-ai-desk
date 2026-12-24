@@ -107,7 +107,7 @@
     return { ...had, ...saved, fields: keep ? { ...saved.fields, asks: had.fields.asks, asksRev: had.fields.asksRev } : saved.fields };
   };
 
-  function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q), requestPause = null, showInGraph = null }) {
+  function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q), requestPause = null, showInGraph = null, branchNames = () => [] }) {
     const el = (tag, props = {}, ...kids) => {
       const n = document.createElement(tag); const { dataset, ...rest } = props; Object.assign(n, rest);
       if (dataset) Object.assign(n.dataset, dataset); for (const k of kids) if (k !== '' && k != null) n.append(k); return n;
@@ -132,12 +132,22 @@
     }
     const boxes = new Map(); const panel_find = (key) => boxes.get(key);
 
+    // Delta 2026-12-24 (T-0240): each branch name in the two branch fields is its own span, so the page can show what the
+    // branch is for. Whole tokens only: "dev" is not marked inside "develop-x". Null = no name, the value stays plain text.
+    function branchPieces(f, v) {
+      if ((f.key !== 'branch' && f.key !== 'finalBranch') || v == null || v === '') return null;
+      const names = new Set(branchNames(String(v))); if (!names.size) return null;
+      return String(v).split(/([\s,+]+)/).map((x) => (names.has(x) ? el('span', { dataset: { branch: x }, textContent: x }) : x));
+    }
+
     function editable(f, render_as = 'span') {
       const allowed = !f.owner || isOwner();
       const v = f.key in HEAD ? ticket[f.key] : valueOf(ticket, f);
       const shown = v == null || v === '' ? el('span', { className: 'muted', textContent: allowed && !f.required ? 'Add' : 'Not set' })
         : f.link && /^https?:\/\//.test(String(v)) ? el('a', { href: String(v), target: '_blank', rel: 'noopener', textContent: String(v) }) : String(v);
-      const value = el(allowed ? 'button' : render_as, { className: 'value' + (allowed ? ' edit' : ''), dataset: { role: 'value' }, title: allowed ? 'Click to edit' : 'Only an owner records this' }, shown);
+      const pieces = branchPieces(f, v);
+      const value = el(allowed ? 'button' : render_as, { className: 'value' + (allowed ? ' edit' : ''), dataset: { role: 'value' }, title: allowed ? 'Click to edit' : 'Only an owner records this' }, ...(pieces ?? [shown]));
+      if (pieces) { value.dataset.branchRow = ''; if (!allowed && render_as === 'span') value.setAttribute('tabindex', '0'); }
       const err = el('div', { className: 'err', dataset: { role: 'error' } });
       const box = el('div', { className: 'fv', dataset: { field: f.key, editable: allowed ? 'yes' : 'no' } }, value, autoBadge(document, ticket, f.key), err);
       boxes.set(f.key, { box, err });

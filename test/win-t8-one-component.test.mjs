@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const DIR = new URL('../public/', import.meta.url); const read = (f) => readFileSync(new URL(f, DIR), 'utf8');
 const SIZES = ['panes.js', 'tables.js']; // windows and cards; column widths
-const OTHER = { 'activity.js': 'pans its graph', 'branch-legend.js': 'keeps the pointer of a click', 'branch-tags.js': 'order of the project tags', 'branch-zoom.js': 'zoom and pan of the dial', 'branches.js': 'the card under a resting pointer', 'deploy.js': 'pans its graph', 'flow.js': 'tells a pan from a click' }; // none of them sizes a window
+const OTHER = { 'activity.js': 'pans its graph', 'branch-about.js': 'keeps the place of the pointer, to find the name under it after a redraw' /* T-0240 */, 'branch-legend.js': 'keeps the pointer of a click', 'branch-tags.js': 'order of the project tags', 'branch-zoom.js': 'zoom and pan of the dial', 'branches.js': 'the card under a resting pointer', 'deploy.js': 'pans its graph', 'flow.js': 'tells a pan from a click' }; // none of them sizes a window
 const drags = (text) => /\b(setPointerCapture\s*\(|(?:pointermove|mousemove|touchmove)\b)/.test(text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''));
 const files = readdirSync(DIR).filter((f) => /\.(js|html)$/.test(f));
 

@@ -32,6 +32,9 @@ import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): it
 import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
 import { configReader, openAutoMove } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the Board follows the running agents
 import { EVENTS_PATH, RUN_PATH, branchEventsRoute, branchRunRoute, openBranchEvents } from './branch-events.mjs'; // Δ 2026-12-22 (T-0208): what happened on one branch
+import { refName } from './branch-stages.mjs'; // Delta 2026-12-24 (T-0240): with isBase, the base names of the config
+import { isBase } from '../public/branch-about.js';
+import { repoOfCwd } from './repos.mjs';
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -69,6 +72,7 @@ Object.assign(ASSETS, { '/branch-graph.js': 'text/javascript', '/branch-graph.cs
 Object.assign(ASSETS, { '/branch-progress.js': 'text/javascript', '/branch-lanes.js': 'text/javascript', '/branch-lanes.css': 'text/css' }); // Δ 2026-12-22 (T-0208 round 9): how far a branch is, and the Stages view
 Object.assign(ASSETS, { '/branch-yard.js': 'text/javascript', '/branch-yard-plan.js': 'text/javascript', '/branch-yard-solids.js': 'text/javascript', '/branch-yard.css': 'text/css', '/anatomy-iso-kit.mjs': 'text/javascript', '/anatomy-iso.css': 'text/css', '/ANATOMY-LICENSE.txt': 'text/plain' }); // Δ 2026-12-23 (T-0208): the 3D view and the Anatomy kit it is drawn with
 Object.assign(ASSETS, { '/reports.js': 'text/javascript', '/reports.css': 'text/css' }); // Δ 2026-12-22 (T-0205): the Reports tab files
+Object.assign(ASSETS, { '/branch-about.js': 'text/javascript', '/branch-about.css': 'text/css' }); // Delta 2026-12-24 (T-0240): the card of a branch name
 // Δ 2026-12-22 (T-0208): the Branches tab is opt in per board: only `"branches": { "enabled": true }` turns the reader on.
 export const branchesEnabled = (config) => config?.branches?.enabled === true;
 // Δ 2026-12-22 (T-0210): the chat panel of the Branches page: its page files and its refusals. Opt in: `"chat": { "enabled": true }`.
@@ -119,6 +123,14 @@ export async function usageFromConfig(config = {}, { example = {}, flow = {}, ac
     credentialsFile: flow?.credentialsFile, label, machine: label.replaceAll(' ', '-'), refreshMs: sysCfg.refreshMs, usageMs: sysCfg.usageMs, limitPct: sysCfg.usageLimitPct, usageUrl: sysCfg.usageUrl,
     activityDir, repos: config.repos ?? null, flowDb, relayMeterFile: sysCfg.relayMeterFile ?? null, fetch, remoteAccounts: () => system?.accounts?.() ?? [], topSource, topStatus });
 }
+
+// Names of the config's base branches that a page does not know by itself (public/branch-about.js isBase). A guest gets those of open projects only.
+export const basesOf = (config, guest = false) => [...new Set((Array.isArray(config?.branches?.repos) ? config.branches.repos : []).filter((r) => r && (!guest || r.private === false))
+  .flatMap((r) => [r.dev, r.main].filter((x) => typeof x === 'string' && x).map((x) => refName(x, r.remote))))].filter((x) => !isBase(x));
+
+// Delta 2026-12-24 (T-0240): a session's repo is the name of its folder; project = the checkout that folder belongs to, null when it is gone. For the newest
+// sessions only: the page shows 15, and each new folder is a look at the disk.
+const withProjects = (a) => (Array.isArray(a?.sessions) ? { ...a, sessions: a.sessions.map((s, i) => (i < 40 ? { ...s, project: repoOfCwd(s.cwd) } : s)) } : a);
 
 let toldInline = false; // one line per process
 export function createDeskServer(store, { accounts = null, activityDir = null, publicDir = join(ROOT, 'public'), publicMode = false, passcodes = null, secureCookie = false, sessionHours = 12, activityRepos = null, flow = null, restarter = null, usage = null, system = null, access = null, prompts = null } = {}) {
@@ -311,9 +323,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         // Δ 2026-12-22 (T-0214): nor the autoMove block; an owner reads it from /api/auto-move.
         // Δ 2026-12-24 (T-0241): nor the docs block, which names private folders.
         const { emails: _emails, branches: _branches, chat: _chat, autoMove: _autoMove, docs: _docs, ...shownConfig } = store.config;
-        return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
+        const bases = basesOf(store.config, publicMode && !store.config.owners?.includes(who)); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
+        return send(res, 200, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
       }
-      if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
+      if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity()));
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
         if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner reads the auto-move');
         return send(res, 200, { mode: 'off', onAt: null, last: null, ...autoMove?.status(), report: autoMove?.report() ?? [], collectorMs: flow?.status?.().lastMs ?? null });

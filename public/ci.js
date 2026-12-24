@@ -2,6 +2,7 @@
 // run), then a run page: header, stage strip with shard pills, jobs, steps, and per open step its log with error lines
 // marked, previous and next error, live tail while the job runs, and downloads. Read-only, GET only (plan sections 4, 5).
 // All text goes in with textContent; links are built only from ids and keys that passed the plan's rules.
+// Delta 2026-12-24 (T-0240): data-branch marks a branch name, so the page can show what the branch is for (branch-about.js).
 import { isErrorLine, splitLines, fmtDuration, fmtWhen, stateLabel, stageSquares, every, makeH } from './ci-log.js';
 import { ID_RE, KEY_RE, parseHash, hashFor } from './tabs.js';
 
@@ -126,13 +127,13 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     const open = () => go({ id: r.id });
     const cell = (label, ...kids) => h('td', { data: { label } }, ...kids);
     const sha = r.sha ? String(r.sha) : '';
-    return h('tr', { className: `cirow ${r.state}`, data: { run: r.id, state: r.state }, attrs: { tabindex: '0' },
+    return h('tr', { className: `cirow ${r.state}`, data: { run: r.id, state: r.state, branchRow: '' }, attrs: { tabindex: '0' },
       on: { click: open, keydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault?.(); open(); } } } },
     cell('State', pill(r.state)),
     cell('Name', h('span', { className: 'ciname', text: r.name ?? r.id }), h('span', { className: 'cikind', text: r.kind ?? '' }),
       r.source && r.source !== 'qserver' ? h('span', { className: 'cikind', text: r.source }) : null),
     cell('Repo', r.repo ?? ''),
-    cell('Branch', h('span', { className: 'cibranch', text: r.branch ?? '' })),
+    cell('Branch', h('span', { className: 'cibranch', text: r.branch ?? '', data: { branch: r.branch || null, branchRepo: (r.branch && r.repo) || null } })),
     cell('Sha', h('code', { text: sha.slice(0, 7), title: sha })),
     cell('Started by', starterText(r.starter)),
     cell('Started', when(r.startedAt)),
@@ -217,7 +218,10 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
     const head = h('header', { className: 'cirunhead' },
       h('div', { className: 'cititle' }, pill(run.state), h('h2', { text: run.name ?? run.id })),
       h('div', { className: 'cimetas' },
-        meta('Repo', run.repo ?? ''), meta('Branch', h('span', { className: 'cibranch', text: run.branch ?? '' })), meta('Sha', h('code', { text: sha.slice(0, 12), title: sha })),
+        meta('Repo', run.repo ?? ''),
+        meta('Branch', h('span', { className: 'cibranch', text: run.branch ?? '', data: { branch: run.branch || null, branchRepo: (run.branch && run.repo) || null },
+          attrs: { tabindex: run.branch ? '0' : null } })),
+        meta('Sha', h('code', { text: sha.slice(0, 12), title: sha })),
         meta('Started by', starterText(run.starter)), meta('Started', when(run.startedAt)), meta(LIVE.has(run.state) ? 'Running for' : 'Took', dur(run))),
       h('div', { className: 'cichipsrow' },
         stamps.green ? h('span', { className: 'cistamp', text: 'replay stamp' }) : null,

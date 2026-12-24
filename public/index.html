@@ -82,6 +82,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/ui.css">
 <link rel="stylesheet" href="/ui-views.css">
+<link rel="stylesheet" href="/branch-about.css"><!-- Delta 2026-12-24 (T-0240): the card of a branch name -->
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
@@ -254,6 +255,7 @@ async function load() {
 // The side panel on the left; the board stays in view behind it.
 const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),
   onChange: () => load(), confirm: (q) => confirm(q), requestPause: (t) => pauseSheetFor(t),
+  branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [], // Delta 2026-12-24 (T-0240): asked late, the rule comes with a module that loads after this script
   showInGraph: (key) => globalThis.DeskBoard.deployOpen?.(key) }); // Δ 2026-12-16 (T-0072): "Where in the pipeline"
 
 // Moving a card: drag it to a column, or focus it and press M. Both ask the store first (GET .../moves, the same
@@ -422,8 +424,9 @@ function sessionsView(a) {
     return el('div', { className: 'grp' }, el('b', { textContent: title }), el('div', { className: 'bars', style: 'margin-top:8px' },
       ...rows.map(([k, v]) => el('div', { className: 'bar' }, el('span', { textContent: k }), el('i', { style: `width:${Math.max(2, (v / max) * 100)}%` }), el('span', { textContent: fmt(v) }))))); };
   const recent = a.sessions.slice(0, 15);
+  const branchTd = (name, repo) => { if (!name) return el('td'); const n = el('span', { textContent: name }); n.dataset.branch = name; if (repo) n.dataset.branchRepo = repo; n.setAttribute('tabindex', '0'); return el('td', {}, n); }; // Delta 2026-12-24 (T-0240): the name is marked for the branch card
   const table = el('table', { className: 'act' }, el('tr', {}, ...['', 'Repo', 'Branch', 'Model', 'Agents', 'Last active', 'Tokens'].map((h) => el('th', { textContent: h }))),
-    ...recent.map((s) => el('tr', {}, el('td', {}, el('span', { className: 'dot' + (s.running ? ' on' : ''), title: s.running ? 'running' : 'idle' })), el('td', { textContent: s.repo }), el('td', { textContent: s.branch || '' }),
+    ...recent.map((s) => el('tr', {}, el('td', {}, el('span', { className: 'dot' + (s.running ? ' on' : ''), title: s.running ? 'running' : 'idle' })), el('td', { textContent: s.repo }), branchTd(s.branch, s.project ?? s.repo),
       el('td', { textContent: Object.keys(s.tokens).map((m) => m.replace(/^claude-/, '')).join(', ') }), el('td', { textContent: String(1 + s.subagents) }), sortCell(when(s.lastAt), s.lastAt), el('td', { textContent: fmt(s.total) }))));
   return [el('div', { className: 'path', textContent: `Agents running: ${a.summary.agentsRunning} | Sessions: ${a.summary.sessions} | Tokens: ${fmt(a.summary.total)} fresh, ${fmt(a.summary.cacheRead)} cache reads${a.stale ? ` | ${readNote(a, '').trim()}` : ''}${a.partial ? ` | ${bigNote(a)}` : ''}` }),
     bars('TOKENS BY REPO', a.summary.byRepo), bars('TOKENS BY MODEL', a.summary.byModel),
@@ -471,7 +474,8 @@ load(); setInterval(() => { if (!$('dlg').open) load(); }, 10000);
 globalThis.DeskBoard = { acc: { el, api, $, showDlg, leaveActivity: () => { activityOpen = false; } }, ready: boardReady, get: (path) => api('GET', path),
   card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
     busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')],
-    openTicket: openFromActivity, allTickets: () => data.tickets } };
+    openTicket: openFromActivity, allTickets: () => data.tickets,
+    bases: () => data.bases ?? [], isGuest: () => Boolean(data.me) && !(data.config.owners || []).includes(data.me) } }; // Delta 2026-12-24 (T-0240): me is a name on the public listener only; a guest's card text is masked
 globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
 globalThis.DeskBoard.openTicket = (key) => openTicket(key); // Δ 2026-12-16 (T-0072): a ticket in the deploy panel opens here
 </script>
@@ -610,6 +614,13 @@ B.ready.then(async () => { await prompt.recheck();
 import { mountFlowSwitch } from '/flowswitch.js';
 const B = globalThis.DeskBoard;
 B.ready.then(() => { const sw = mountFlowSwitch({ document, el: document.getElementById('flowSw'), call: B.call }); document.getElementById('me').addEventListener('change', () => sw.refresh()); });
+</script>
+<script type="module">
+// Delta 2026-12-24 (T-0240): the card that says what a branch is for, at each branch name of the desk. Without this script and its link the marks do nothing.
+import { branchNames, markAbout, mountBranchAbout } from '/branch-about.js';
+const B = globalThis.DeskBoard;
+B.branchNames = branchNames; B.markAbout = markAbout; // the ticket panel and the chat ask for these late
+B.ready.then(() => mountBranchAbout({ document, win: window, tickets: () => B.card.allTickets(), guest: () => B.card.isGuest(), bases: () => B.card.bases() }));
 </script>
 <script type="module" src="/shell.js"></script>
 </body>

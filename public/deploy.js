@@ -134,9 +134,12 @@
           const word = (i.chunk && i.chunk !== 'all' ? `${i.item} · ${i.chunk}` : i.item).slice(0, 26); const w = Math.round(word.length * 6.6 + 24);
           if (x + w > b.x + b.w + 30 && x > b.x) { row += 1; x = b.x; y += 21; }
           if (row > 2) break;
+          const facts = [`${i.item} (${i.chunk})`, `${i.state} for ${ago(i.since, now())}`, i.branch && `branch ${i.branch}`, i.sha && `sha ${i.sha}`].filter(Boolean).join('\n');
           const m = s('g', { class: 'dmark s-' + i.state + (picked.has(i.item) ? ' hl' : ''), 'data-item': i.item, 'data-chunk': i.chunk, 'data-at': node, role: 'button', tabindex: 0 },
             s('rect', { x, y, width: w, height: 18, rx: 9 }), s('circle', { cx: x + 9, cy: y + 9, r: 4 }), sText({ x: x + 17, y: y + 13, class: 'dmarkword' }, word),
-            sTitle([`${i.item} (${i.chunk})`, `${i.state} for ${ago(i.since, now())}`, i.branch && `branch ${i.branch}`, i.sha && `sha ${i.sha}`].filter(Boolean).join('\n')));
+            sTitle(facts));
+          // Delta 2026-12-24 (T-0240): the branch name is marked, so the page can show what it is for. Set here, not through s(): a browser refuses dataset['branch-facts'].
+          if (i.branch) Object.assign(m.dataset, { branch: i.branch, branchFacts: facts });
           on(m, 'click', (ev) => { ev.stopPropagation?.(); if (dragged) return; picked = new Set([i.item]); select(node); });
           marks.push(m); x += w + 4;
         }
@@ -170,11 +173,12 @@
       const allLinks = [...Object.entries(b.links ?? {}), ...items.flatMap((i) => Object.entries(i.links ?? {}))];
       const close = h('button', { type: 'button', className: 'dbtn', textContent: 'Close', ariaLabel: 'Close panel' });
       on(close, 'click', () => (overlay ? overlay.close(panel) : (panel.hidden = true)));
+      const branchSpan = (name) => { const x = h('span', { dataset: { branch: name }, textContent: name }); x.setAttribute('tabindex', '0'); return x; }; // T-0240
       const nowHere = items.length ? h('ul', { className: 'ditems' }, ...items.map((i) => {
         const t = i.ticket ? h('button', { type: 'button', className: 'link dticket', textContent: i.ticket, title: 'Open ' + i.ticket }) : '';
         if (t) on(t, 'click', async () => { await overlay?.close(panel); openTicket(i.ticket); });
         return h('li', { className: picked.has(i.item) ? 'hl' : '' }, h('b', { textContent: i.item }), ` · ${i.chunk} `, h('span', { className: 'dpill s-' + i.state, textContent: i.state }), ` for ${ago(i.since, now())} `, t,
-          i.branch || i.sha ? h('div', { className: 'dpath', textContent: [i.branch, i.sha].filter(Boolean).join(' @ ') }) : '');
+          i.branch || i.sha ? h('div', { className: 'dpath' }, i.branch ? branchSpan(i.branch) : '', i.branch && i.sha ? ` @ ${i.sha}` : i.sha ?? '') : '');
       })) : h('div', { className: 'muted', textContent: 'Nothing here now.' });
       const runList = runs.length ? h('ol', { className: 'druns' }, ...runs.map((r) => h('li', {}, h('span', { className: 'muted', textContent: new Date(r.at).toLocaleString() }), ` ${r.item} · ${r.chunk} `, h('span', { className: 'dpill s-' + r.state, textContent: r.state }))))
         : h('div', { className: 'muted', textContent: 'No runs recorded yet.' });

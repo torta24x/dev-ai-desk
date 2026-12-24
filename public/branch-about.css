@@ -1,0 +1,7 @@
+/* Delta 2026-12-24 (T-0240): the card at a branch name (public/branch-about.js), the look of .brcard of the Branches page.
+   Fixed and without pointer events: no row changes its height, and the card never takes the pointer from the name. */
+.bacard{position:fixed;z-index:60;box-sizing:border-box;width:max-content;max-width:320px;padding:var(--sp-2) var(--sp-3);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--elev-2);font-family:var(--font-sans,inherit);font-size:var(--fs-xs);font-weight:400;line-height:18px;text-align:left;white-space:normal;color:var(--text-muted);pointer-events:none;overflow-wrap:anywhere}
+.bacard[hidden]{display:none}
+.bacardn{font-family:var(--font-mono);color:var(--text)}
+.bacarda{color:var(--text)}
+.bacardm{color:var(--status-warn)}

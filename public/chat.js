@@ -167,9 +167,15 @@ export function mountChat({ document, api, board = () => api('GET', '/api/board'
     const withPass = (body) => { if (!needsPass()) return body; setPass(pass); return { ...body, passcode: pass }; }; // a use starts the 15 minutes again
 
     // Drawing
+    // Delta 2026-12-24 (T-0240): a title that is the branch name is marked for the branch card. The row's own text wins over the
+    // rule of the lists; markAbout is asked for late, so the chat works without the card's module.
+    function markTitle() {
+      if (!row.branch || title.textContent !== row.branch) { delete title.dataset.branch; title.removeAttribute('tabindex'); return; }
+      title.dataset.branch = row.branch; title.setAttribute('tabindex', '0'); globalThis.DeskBoard?.markAbout?.(title, row.about ?? null); // null: a row that lost its text shows the one of the board
+    }
     function drawHead() {
       const s = session(); const word = STATE[stateNow()] ?? '';
-      say(title, seen?.session?.title || s?.name || row.branch || 'Chat'); title.title = title.textContent;
+      say(title, seen?.session?.title || s?.name || row.branch || 'Chat'); title.title = title.textContent; markTitle();
       show(state, Boolean(word)); if (word) { state.dataset.state = stateNow(); if (state.textContent !== word) state.replaceChildren(el('i', 'chtlamp'), el('span', '', word)); }
       const many = everyone().length > 1; show(line2, Boolean(ref)); say(pickName, s?.name ?? ''); say(scope, s?.tied === false ? 'Not a session of this branch' : 'Whole chat of this session, not only this branch'); picker.disabled = !many || picking; picker.dataset.many = many ? '1' : '0';
       const some = Boolean(hist?.total); const withTabs = info?.send === 'on' && info?.proof?.ok === true || some; show(tabs, withTabs); if (!withTabs && tab !== 'chat') tab = 'chat';

@@ -23,6 +23,8 @@
 // ctx = { now, stuckMs, windowDays, mergedHours, tickets, machine, read: { git, remote, gh, proof, base, deploy } (each { ok, at, why }),
 //         seen(branch, stage, key, first) -> ms (first = the time when the desk has no earlier key of this stage) }
 import { createHash } from 'node:crypto';
+import { aboutOf, cleanText, namedIn, ticketIndex } from '../public/branch-about.js'; // Delta 2026-12-24 (T-0240): what a branch is about, one rule for the desk and its pages
+export { aboutOf, cleanText, ticketIndex };
 
 export const STAGES = [
   { id: 'local', label: 'Local' }, { id: 'proof', label: 'Local CI' }, { id: 'pushed', label: 'Pushed' },
@@ -37,13 +39,6 @@ export const WORD_MAX = 12, NOTE_MAX = 160, MAX_SUITES = 30;
 const REACHED = new Set(['good', 'run', 'bad', 'info']);
 const URL_OK = /^https:\/\/github\.com\/[\x21-\x7e]+$/;
 
-const MARKS = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
-// Control and bidi marks go, runs of white space become one space, then the cut.
-export function cleanText(s, max = 200) {
-  const text = String(s ?? '').replace(/[\t\r\n]+/g, ' ')
-    .replace(MARKS, '').trim();
-  return [...text].slice(0, max).join('');
-}
 const ms = (v) => { if (v == null) return null; const n = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(n) ? n : null; };
 const newest = (list) => { const v = list.filter(Number.isFinite); return v.length ? Math.max(...v) : null; };
 const oldest = (list) => { const v = list.filter(Number.isFinite); return v.length ? Math.min(...v) : null; };
@@ -263,38 +258,12 @@ function stuckOf(c, f, repo, ctx, kind) {
   return { stage: line[0], since, word: `${line[1]} ${span(ctx.now - since)}` };
 }
 
-// Delta 2026-12-24 (T-0235): what a branch is about, in the words of its ticket.
-const isMap = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v), aboutText = (v) => (typeof v === 'string' && cleanText(v, 300)) || null;
-// tickets = the board list, or ticketIndex(list) when many branches are matched against one board.
-export function ticketIndex(tickets) {
-  if (tickets?.byBranch) return tickets;
-  const byBranch = new Map(), byKey = new Map(), allBy = new Map(), described = new Map(); // allBy: branch -> every ticket that names it; described: branch -> its own text in a branchDescriptions map
-  for (const t of tickets ?? []) {
-    if (!t?.key) continue;
-    byKey.set(t.key, t);
-    if (isMap(t.fields?.branchDescriptions)) for (const [b, v] of Object.entries(t.fields.branchDescriptions)) if (!described.has(b) && aboutText(v)) described.set(b, aboutText(v));
-    for (const b of String(t.branch ?? '').split(/[\s,+]+/)) if (b && b !== '-') {
-      if (!byBranch.has(b)) byBranch.set(b, t);
-      allBy.set(b, [...(allBy.get(b) ?? []), t]);
-    }
-  }
-  return { byBranch, byKey, allBy, described };
-}
 export function ticketOf(branch, tickets) {
   const ix = ticketIndex(tickets), hit = ix.byBranch.get(branch);
   if (hit) return { key: hit.key, by: 'branch', name: hit.name ?? '', category: hit.category ?? '' };
   const t = namedIn(branch, ix)[0];
   return t ? { key: t.key, by: 'name', name: t.name ?? '', category: t.category ?? '' } : null;
 }
-// The first text: the branch's own entry in a branchDescriptions map, the branchDescription of a ticket whose branch field is this branch, then that of a ticket its
-// name names. A ticket with a map has one text for each branch, so its single text may be about another one.
-export function aboutOf(branch, tickets, owes = true) {
-  const ix = ticketIndex(tickets), pick = (list) => { for (const t of list) { const v = aboutText(t.fields?.branchDescription); if (v) return v; } return null; };
-  const text = ix.described?.get(branch) ?? pick(ix.allBy.get(branch) ?? []) ?? pick(namedIn(branch, ix).filter((t) => !isMap(t.fields?.branchDescriptions)));
-  const short = [...branch].length < 50;
-  return { text, missing: !owes ? null : short && !text ? 'both' : short ? 'name' : !text ? 'description' : null };
-}
-const namedIn = (branch, ix) => [...String(branch).matchAll(/(?:^|[/_-])t-?(\d{3,4})(?=$|[/_-])/gi)].map((m) => ix.byKey.get(`T-${m[1].padStart(4, '0')}`)).filter(Boolean);
 
 // The T-numbers a commit subject names, written as the board writes them. T-0101 in "XT-0101" or "X-T-0101" is another name.
 export const subjectKeys = (subject) => [...String(subject ?? '').matchAll(/(?<![\w-])T-\d{4,}(?!\w)/g)].map((m) => m[0]);
@@ -366,7 +335,7 @@ export function rowOf(facts, repo, ctx) {
   return {
     id: rowId(repo.name, f.branch), branch: f.branch, machines: [f.local === false ? 'github' : ctx.machine ?? 'qserver'],
     tip: f.tip, tipAt: f.tipAt ?? null, by: cleanText(f.by, 40), subject,
-    title: cleanText(p?.title, 120) || cleanText(t?.name, 120) || subject, ticket: t ? { key: t.key, by: t.by } : null, about: aboutOf(f.branch, ctx.tickets, !f.trunk), kind,
+    title: cleanText(p?.title, 120) || cleanText(t?.name, 120) || subject, ticket: t ? { key: t.key, by: t.by } : null, about: f.trunk ? { text: null, missing: null } : aboutOf(f.branch, ctx.tickets, true, [repo.name, repo.github, repo.dir]), kind,
     features: features.map((x) => x.key), shots: shotsOf(shotNeed(kind, state, f.trunk, features, f.screen)),
     ahead: f.ahead ?? null, worktree: f.worktree ?? 'none',
     pr: p ? { number: p.number, ...(URL_OK.test(p.url ?? '') ? { url: p.url } : {}), state: p.state, draft: Boolean(p.draft), title: cleanText(p.title, 120),

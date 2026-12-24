@@ -339,7 +339,8 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       badge(t.model, t.colour), h('span', { className: 'fmono', text: F.ago(t.finished, now()) }), h('span', { className: 'fmono', text: F.took(t.took_ms) })))
       : [h('div', { className: 'fnone', text: 'No done tasks match these filters.' })]));
   }
-  const kv = (k, v) => h('div', { className: 'fkv' }, h('span', { text: k }), h('b', { text: v }));
+  // Delta 2026-12-24 (T-0240): a third argument marks the value as a branch name, for the branch card
+  const kv = (k, v, branch, repo) => h('div', { className: 'fkv' }, h('span', { text: k }), h('b', { text: v, ...(branch ? { data: { branch, ...(repo ? { branchRepo: repo } : {}) }, attrs: { tabindex: '0' } } : {}) }));
   function drawCli() {
     const u = S.usage;
     if (!u) { usageBody.replaceChildren(h('div', { className: 'fnone', text: 'Loading usage.' })); return; }
@@ -450,7 +451,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
         sec('Memory', h('div', { text: `${F.fmtMem(a.memKb)} now, peak ${F.fmtMem(a.peakMemKb)}` }), memNote ? h('div', { className: 'fsub', text: memNote }) : ''),
         sec('Context', h('div', { text: ctx.tokens > ctx.window ? `${F.fmtTokens(ctx.tokens)}, more than the ${F.fmtTokens(ctx.window)} window set in config.flow` : `${F.fmtTokens(ctx.tokens)} of ${F.fmtTokens(ctx.window)} (${pct}%)` }), h('div', { className: 'utrack' }, h('i', { className: F.colourClass(a.colour), style: `width:${Math.max(2, pct)}%` }))),
         sec('Tokens', h('div', { className: 'fmono', text: `in ${F.fmtTokens(t.input)}, out ${F.fmtTokens(t.output)}, cache read ${F.fmtTokens(t.cacheRead)}, cache write ${F.fmtTokens(t.cacheWrite)}` })),
-        h('div', { className: 'agrid' }, kv('Model', a.model ?? 'unknown'), kv('Branch', a.branch ?? ''), kv('Ticket', a.ticket ?? ''), kv('Folder', a.cwd ?? ''),
+        h('div', { className: 'agrid' }, kv('Model', a.model ?? 'unknown'), kv('Branch', a.branch ?? '', a.branch, a.repo), kv('Ticket', a.ticket ?? ''), kv('Folder', a.cwd ?? ''),
           kv('Started', a.started ? new Date(a.started).toLocaleString() : ''), kv('Last record', a.last ? F.ago(a.last, now()) : '')),
         sec(`Files (${(a.files ?? []).length})`, (a.files ?? []).length ? h('ul', { className: 'afiles' }, ...a.files.slice(0, 200).map((f) => h('li', { text: f }))) : h('div', { className: 'fnone', text: 'No files touched.' })),
         a.result ? sec('Result', h('pre', { className: 'fprompt', text: a.result })) : ''));

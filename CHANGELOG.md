@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A branch name says what the branch is for, on every page (T-0240): rest the pointer on it, or reach it with Tab, and a card shows its description,
+  or "name or description missing". Ticket panel, CI list and run, deploy marker and its panel, sessions table, agent panel and chat title.
+  Esc closes the card first, then the window under it. The rule is the one of the Branches page; see `docs/config.md`.
 - Branches page, the circle reads from the rim to the centre (T-0235): feature branch, local proof, GitHub CI, merged, deployed. Each run of
   the local proof and each attempt on GitHub is its own mark, passed or failed; a press opens the run with its commit, times and what
   failed. Finished branches are one green line and are hidden; the switch "Done (48 h)" shows them. Hover on a branch says what it is

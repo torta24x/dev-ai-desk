@@ -204,7 +204,25 @@ The text comes from the board, the first of these that has one:
 2. `branchDescription` of the ticket whose `branch` field is this branch.
 3. `branchDescription` of a ticket that the branch name names, when that ticket has no `branchDescriptions`.
 
-A name under 50 characters counts as missing. A base branch and a complete branch owe nothing.
+A name under 50 characters counts as missing. A complete branch owes nothing.
+A base branch takes no text of a ticket and owes nothing, because each project has one of that name. Base = main, master, dev, develop, trunk, HEAD, and the `dev` and `main` of each project below.
+
+A ticket with a `repo` speaks only for branches of that project. `T-0150` of one project says nothing of `work/t150-play` of another one.
+
+- The last part of the name counts, letters and figures only: `AC ERP`, `ac-erp` and `someone/AC_ERP` are the same project.
+- A project here goes by its `name`, the name in `github` and its folder.
+- A ticket with no `repo`, or a place that does not know the project of a branch, is matched by the branch name only.
+
+The other pages show the same text on a card when the pointer rests on a branch name, or when the keyboard reaches it: ticket panel, CI list and run, deploy marker and its panel, sessions table, agent panel and chat title.
+There is no key for it. The rule is in one file, `public/branch-about.js`; the server and the pages use it. The texts come from the tickets the page has already. The pages mask a folder and a token in it for all, an email for a guest.
+
+- CI, the sessions table and the agent panel know the project of a branch. The ticket panel and the deploy marker do not.
+- A session whose folder is gone goes by the name of that folder, so its branch can have no text.
+- A list does not know "complete". There a branch owes nothing when each ticket of the branch is done or a duplicate.
+- So the words "name or description missing" can differ from the Branches page in two cases:
+  a complete branch with no ticket; a done ticket whose branch is still open.
+- In a ticket's branch field, a name with no slash that is not a base branch has no card.
+- A card that came by the keyboard closes when the page draws that place again and the focus goes. A card under the pointer stays.
 
 The dial tints a branch by the sort of work. The desk looks for a whole word in the ticket's category, then in the branch
 name without its date, then in the ticket's name. The first text with a hit decides; in one text the order is as below.
