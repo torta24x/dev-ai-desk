@@ -1,7 +1,8 @@
 // Δ 2026-12-06 (T-0099): what goes on the wire. Answers over 1 KB are gzipped when the request accepts it, and the polled
 // reads carry an ETag so a page that sends it back (public/condget.js) gets a bodiless 304 when nothing changed.
 // cache-control stays no-store: the browser keeps nothing on disk; the page keeps the last answer in memory only.
-import { gzipSync } from 'node:zlib';
+import { gzip, gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 
 const MIN_GZIP = 1024;
@@ -43,4 +44,11 @@ export function writeAnswer(req, res, status, headers, body) {
     res.writeHead(status, { ...out, 'content-encoding': 'gzip' }); return res.end(gzipSync(buf));
   }
   res.writeHead(status, out); return res.end(buf);
+}
+// Δ 2026-12-24 (T-0237): the same answer, packed off the main thread: a long one must not hold the desk.
+const gzipLater = promisify(gzip);
+export async function writeAnswerLater(req, res, status, headers, body) {
+  const buf = Buffer.from(String(body), 'utf8');
+  if (buf.length < MIN_GZIP || !accepts(req)) return writeAnswer(req, res, status, headers, buf);
+  const packed = await gzipLater(buf); res.writeHead(status, { ...headers, vary: 'accept-encoding', 'content-encoding': 'gzip' }); return res.end(packed);
 }

@@ -13,7 +13,7 @@ import { openPrompts } from './prompts.mjs'; // Δ 2026-12-13 (T-0128): prompts 
 import { createActivityReader, inlineReader } from './activity-reader.mjs'; // Δ 2026-12-22 (T-0215): the session logs are read in a worker
 import { startLoopLag } from './loop-lag.mjs';
 import { openPasscodes, openSessions } from './auth.mjs';
-import { flowRefresher, flowRoute } from './flowapi.mjs';
+import { flowRefresher, flowRoute, openFlowCache } from './flowapi.mjs';
 import { collect, listAgents } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_FILE as PIPELINE_FILE, readState, pipelineView } from './pipeline.mjs'; // Δ 2026-12-16 (T-0072): deploy graph state
@@ -22,7 +22,7 @@ import { createUsage, dockerPsql, usageIntervalMs } from './usage.mjs';
 import { openCi } from './ci.mjs'; // T-0112: the CI tab
 import { ciCaller, ciRoute, writeCi } from './ciapi.mjs';
 import { systemRoute, openSystem, createPending } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API; Δ 2026-12-21 (T-0158): Pending strip
-import { etagFor, unchanged, writeAnswer } from './compress.mjs';
+import { etagFor, unchanged, writeAnswer, writeAnswerLater } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 import { INBOX_PATH, openInbox } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
 import { checkEmails } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
@@ -170,6 +170,15 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     if (etag && unchanged(res.req, etag)) { res.writeHead(304, { etag, 'cache-control': 'no-store', vary: 'accept-encoding' }); return res.end(); }
     return writeAnswer(res.req, res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(etag ? { etag } : {}) }, JSON.stringify(body));
   };
+  // Δ 2026-12-24 (T-0237): send() for the long Flow answers: a turn of the loop between build, hash, stringify and gzip. The body is
+  // made and frozen before the first turn, so an edit in between is in the next answer; the kept tag of a known answer costs no hash.
+  const turn = () => new Promise((r) => setImmediate(r));
+  const sendFlow = async (res, cache, body) => {
+    await turn(); const etag = cache.tag(res.req, body), head = { 'cache-control': 'no-store', ...(etag ? { etag } : {}) };
+    if (etag && unchanged(res.req, etag)) { res.writeHead(304, { ...head, vary: 'accept-encoding' }); return res.end(); }
+    await turn(); const text = JSON.stringify(body); await turn();
+    return writeAnswerLater(res.req, res, 200, { 'content-type': 'application/json; charset=utf-8', ...head }, text);
+  };
   // Δ 2026-12-22 (T-0208): a Branches answer is JSON, or image bytes that a browser may only show, never run or keep.
   const writeBranches = (res, { status, body, image }) => {
     if (!image) return send(res, status, body);
@@ -272,7 +281,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const { summary, byBranch, sessions: _sessions, ...read } = activity(); // Δ 2026-12-22 (T-0215): read = reading, failed, stale, at
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
         // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
-        const seen = flow ? flowRoute(withTickets(flow), '/api/flow', new URLSearchParams()).summary : null;
+        const seen = flow ? (await flowRoute(withTickets(flow), '/api/flow', new URLSearchParams(), flow.cache ? { turn } : {})).summary : null; if (flow?.cache) await turn(); // Δ 2026-12-24 (T-0237): the build may be the round's first
         const live = seen ? seen.active : summary?.agentsRunning ?? null; const figure = seen?.figure ?? null;
         // Δ 2026-12-22 (T-0214): running = the live agents of the ticket, from the same figure object the Activity card shows
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
@@ -294,7 +303,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipelineView(readState(pipelineFile)));
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
-        return send(res, 200, flowRoute(flow && withTickets(flow), path, url.searchParams));
+        { const body = await flowRoute(flow && withTickets(flow), path, url.searchParams, flow?.cache ? { turn } : {}); return flow?.cache ? await sendFlow(res, flow.cache, body) : send(res, 200, body); }
       // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): POST /api/system/refresh. The sign-in check above covers it;
       // Δ 2026-12-22 (T-0171 review r2): the Origin check is here, on both listeners, the same as POST /api/layout and before the body is read.
       if (path === '/api/system/refresh' && req.method === 'POST' && !fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused');
@@ -380,15 +389,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // The Flow collector: one run every config.flow.refreshMs (30 s) for both listeners, into its own tables in the board
   // SQLite, through its own connection. It reads the same folders the activity view may see (config.repos).
   const flowDb = new DatabaseSync(dbFile, { timeout: 5000 });
+  flowDb.exec('PRAGMA synchronous = NORMAL'); // Δ 2026-12-24 (T-0237): no wait for the disk at each COMMIT; a power cut loses the last rounds, the next one writes the agents again
   const flowConfig = { ...config, flow: { ...(example.flow ?? {}), ...(config.flow ?? {}) } };
   const claudeProjectsDir = config.flow?.projectsDir ?? activityDir;
   // Other machines push <machine>.json here (src/mac-reporter.mjs); their agents join the list with a machine label.
   const inboxDir = config.flow?.inboxDir ?? join(H ?? join(ROOT, 'data'), 'inbox'); mkdirSync(inboxDir, { recursive: true, mode: 0o700 });
   const chainFlow = openDeskChainFlow({ config, home, dataDir: H ?? join(ROOT, 'data'), inboxDir }); // Δ 2026-12-12 (T-0119): chain flow state
+  // Δ 2026-12-24 (T-0237): the round's list for /api/flow and usage, read once before the first page and after each round, a failed one too.
+  const flowCache = openFlowCache({ db: flowDb, config: flowConfig, maxAgeMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000 });
+  await flowCache.refresh().catch((e) => console.error(`flow list not read: ${e?.message ?? e}`));
   let afterCollect = () => {}; // Δ 2026-12-22 (T-0214): set below, once the Branches reader is open
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: async () => { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }); chainFlow.current(); afterCollect(); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
-  const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow }; // Δ 2026-12-12 (T-0119)
+    run: async () => { try { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }); } finally { await flowCache.refresh(); } chainFlow.current(); afterCollect(); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
+  const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow, cache: flowCache }; // Δ 2026-12-12 (T-0119)
   // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
   // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.
   const usageEnv = process.env.DESK_USAGE_ENV ?? config.usage?.envFile;
