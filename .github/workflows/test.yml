@@ -1,15 +1,19 @@
+# Runs on our own server only (WFR-T1): minutes on GitHub's machines are paid. One run for a change: the pull request,
+# then main after the merge. A push to a branch without a pull request starts nothing.
 name: test
 on:
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, qserver-desk]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm test
+      - run: bash scripts/ci-test.sh
