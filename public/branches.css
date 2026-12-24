@@ -74,6 +74,22 @@
 /* The mark of a point in the card and the legend; the point the keys are on */
 .brcardh .bgdot{flex:none;width:16px;height:16px}
 .brspoke [data-picked]{stroke:var(--focus-ring);stroke-width:4;paint-order:stroke}
+/* The parts of a run have a stroke of their own, so its ring is drawn by the clear part that takes the pointer, outside the corners of the mark */
+.brspoke :is([data-run],[data-fold]):focus-visible > .brtickhit,.brspoke [data-picked] > .brtickhit{stroke:var(--focus-ring);stroke-width:1.75;transform:scale(1.5)}
+.brspoke :is([data-run],[data-fold]):focus{outline:0}
+
+/* T-0235: the marks of the runs in the legend, the card and the window; the description */
+.brrun{flex:none;display:block;width:14px;height:14px;--k:var(--text-muted);forced-color-adjust:none}
+.brrun[data-mark="passed"]{--k:var(--status-good)}
+.brrun[data-mark="failed"]{--k:var(--status-critical)}
+.brrun[data-mark="running"]{--k:var(--brand)}
+.brrun .brrf{fill:var(--k)}
+.brrun .brrc{fill:var(--surface)}
+.brrun .brro{fill:none;stroke:var(--k);stroke-width:1.5}
+.brrun .brrq{fill:var(--k);font:600 9px var(--font-sans)}
+.brcardh > .brrun{align-self:flex-start;margin-top:2px}
+.brcarda{color:var(--text)}
+.brcardm{color:var(--status-warn)}
 
 /* T-0208 clarity 1 */
 .brtop .brpick[data-state="action"]{height:28px;padding:0 var(--sp-3);gap:6px;border-color:var(--border-strong);background:var(--surface-2);color:var(--text);font-size:var(--fs-row);font-weight:400;white-space:nowrap}

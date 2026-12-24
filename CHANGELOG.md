@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Branches page, the circle reads from the rim to the centre (T-0235): feature branch, local proof, GitHub CI, merged, deployed. Each run of
+  the local proof and each attempt on GitHub is its own mark, passed or failed; a press opens the run with its commit, times and what
+  failed. Finished branches are one green line and are hidden; the switch "Done (48 h)" shows them. Hover on a branch says what it is
+  for, or "name or description missing". The desk keeps the runs of each branch over a restart; see `docs/config.md`.
 - Docs tab (T-0241): a map of the md files in the folders that the config names, and the chain flows as a UML diagram. Off until
   `docs.enabled` is true, for owners only, and only at the local address of the desk: the public address shows no tab. The map opens
   on one package for each home with its count and its most linked files; a click opens a package, a click on a file opens its text

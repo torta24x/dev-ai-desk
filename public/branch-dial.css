@@ -1,3 +1,4 @@
+/* Delta 2026-12-24 (T-0235): the turned circle: the centre is deployed, a done branch is one green line, a mark for each run. No colour of its own: the status colours and --bc-line. */
 /* Delta 2026-12-22 (T-0208 round 9): the dial. One hue per project (its place in the config) on the outer band and its tag; one colour per
    category for the sign and the wedge. Status keeps the theme's status colours, its own shape, a ring and a word. */
 .branches{
@@ -31,7 +32,6 @@
 .brsweep{position:absolute;border-radius:50%;pointer-events:none;opacity:.5;background:conic-gradient(from 0deg,transparent 0 300deg,color-mix(in srgb,var(--brand) 11%,transparent) 360deg);animation:brturn 8s linear infinite;animation-delay:var(--ph,0s)}
 
 /* Sectors, wedges and rings */
-.brring,.brstem{fill:none;stroke:var(--border-strong);stroke-width:2.5;pointer-events:none}
 .brarea{fill:transparent}
 .brwedges,.brmesh,.brmile{pointer-events:none}
 .brwedge{fill:var(--w0)}
@@ -47,17 +47,24 @@
 .brcatwords{pointer-events:none}
 .brdialsvg .brcatword{font-size:11px;font-weight:600;fill:var(--text);paint-order:stroke;stroke:var(--g-pg);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
 .brhub circle{fill:var(--surface);stroke:var(--status-good);stroke-width:2.5}
+/* Where a project has no server its part of the edge is dashed: the gap in the ground of the centre, then the dashes. */
+.brhubline{fill:none;stroke:var(--status-good);stroke-width:2.5}
+.brhubgap{fill:none;stroke:var(--surface);stroke-width:4}
+.brhubedge[data-none] .brhubline{stroke-dasharray:4 5}
 .brhub[data-back]{cursor:pointer}
 .brhub[data-back]:hover circle{fill:var(--surface-2)}
 .brdialsvg .brhubname{font-size:16px;font-weight:600;fill:var(--text)}
 .brdialsvg .brhubsub{fill:var(--brand)}
+.brdialsvg .brhubdone{fill:var(--text)}
+.brinward{fill:none;stroke:var(--text-muted);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 
 /* The line of a branch: bright and solid up to where it is, dashed and dim after it */
 .brspoke{cursor:pointer;transition:opacity var(--t-fast) var(--ease)}
 .brspoke[data-pale]{opacity:.5}
-.brway,.brfork{fill:none;stroke:var(--bc-line);stroke-width:2.5;stroke-linecap:round}
+.brway{fill:none;stroke:var(--bc-line);stroke-width:2.5;stroke-linecap:round}
 .brway[data-lane="work"]{stroke-width:1.25;opacity:.7}
 .brway.brgrow{stroke-dasharray:1;animation:brgrow .7s var(--ease)}
+.brspoke[data-done] .brway{stroke:var(--status-good)}
 .brtrunk{fill:none;stroke:var(--border-strong);stroke-width:1.5}
 .brahead{fill:none;stroke:var(--bc-line);stroke-width:1.25;stroke-dasharray:3 5;opacity:.4}
 .brstate{fill:none;stroke:var(--status-warn);stroke-width:6;pointer-events:none}
@@ -68,12 +75,12 @@
 .brspoke > .brhit[data-hit="lead"]{fill:none;stroke:transparent;stroke-width:10;pointer-events:stroke}
 .brglow{visibility:hidden;fill:color-mix(in srgb,var(--t) 14%,transparent);stroke:var(--t);stroke-width:1.5}
 .hot > .brglow,.brspoke[data-open] > .brglow{visibility:visible}
-.brnext{fill:var(--g-pg);stroke:var(--bc-line);stroke-width:1.25}
 .brdialsvg .brask{font-size:9px;font-weight:600;fill:var(--text)}
 /* Where it is: --k is the colour of its state */
 .brspoke [data-g]{--k:var(--bc-line);fill:var(--k)}
 .brspoke [data-g="bad"]{--k:var(--status-critical)}
 .brspoke [data-g="stuck"]{--k:var(--status-warn)}
+.brspoke [data-g="good"]{--k:var(--status-good)}
 .brspoke [data-g="run"]{--k:var(--brand)}
 .brspoke [data-g="done"]{--k:var(--status-good)}
 .brspoke [data-g] .brhalo{fill:var(--g-pg)}
@@ -81,6 +88,19 @@
 .brspoke [data-g] .brcore{fill:var(--g-pg)}
 .brcheck,.brcross{fill:none;stroke:var(--g-pg);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .brcross{stroke:var(--text-muted);stroke-width:2.5}
+/* The runs and what was looked for: --k is the colour, the outline says the same */
+.brspoke > .brtick{--k:var(--bc-line)}
+.brspoke > .brtick[data-shape="passed"]{--k:var(--status-good)}
+.brspoke > .brtick[data-shape="failed"]{--k:var(--status-critical)}
+.brspoke > .brtick[data-shape="running"]{--k:var(--brand)}
+.brtickfill{fill:var(--k);stroke:none}
+.brtickring{fill:var(--g-pg);stroke:var(--k)}
+.brtickline{fill:none;stroke:var(--k)}
+.brtickbad{fill:var(--status-critical);stroke:none}
+.brtick .brhalo,.brtick .brcore{fill:var(--g-pg);stroke:none}
+.brtickhit{fill:transparent;stroke:none}
+.brspoke > .brtick:is([data-run],[data-fold]){pointer-events:all}
+.brpush{fill:none;stroke:var(--bc-line);stroke-width:1.5}
 /* The letter of a step can be read from 150% on: the page sets data-near on the view */
 .brdialsvg .bgletter{font-family:var(--font-sans);font-weight:700;fill:var(--surface)}
 .brdialsvg .bgletter.bgopen{fill:var(--k)}

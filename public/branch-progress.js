@@ -2,6 +2,7 @@
 // that particular branch". The ONE place that says done, here, early and the sentence; the dial, the Stages view and the card only draw it.
 // Delta 2026-12-23 (T-0223): a merged branch waits for the deploy (`complete: false`) or is complete, all green to the end. Owner 12-23: "barnches that are
 // merged to dev adn deokoyed on aws should show all green". A project ends at dev when it has one: no step "main" for it.
+// Delta 2026-12-24 (T-0235): dialOf, where a branch stands on the turned dial. Owner 12-24: "we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying".
 // Pure: no DOM, no imports. row: a row of GET /api/branches, as the page hands it on (`noCi: true` when its project never had a CI run, see ciLess).
 //
 // milestonesOf(row, now = Date.now()) = {
@@ -163,7 +164,7 @@ export const STEPS = {
   ci: { name: 'CI tests', tip: 'Automatic tests on GitHub, and the review' }, merged: { name: 'Merged', tip: 'In the branch all work is merged into' }, live: { name: 'In use', tip: 'On the copy that people use' },
 };
 export const STAGE_NAMES = { local: 'Commits', proof: 'Local checks', pushed: 'Pushed', pr: 'Pull request', ci: 'CI tests', review: 'Review', dev: 'In dev', deployed: 'In use', main: 'In main' };
-export const KEY_LINES = { dial: 'One line = one branch. Further out = further along. The outer ring = in use.', stages: 'One row = one branch. Further right = further along.', yard: 'One track = one branch. Further right = further along. A shut gate = it waits.' }; // the line above each view
+export const KEY_LINES = { dial: 'One line = one branch. It starts at the rim and moves in. The centre = deployed.', stages: 'One row = one branch. Further right = further along.', yard: 'One track = one branch. Further right = further along. A shut gate = it waits.' }; // the line above each view
 // The states of a step that the 3D view draws as a shape of their own (milestonesOf, list[].state), in simple words: its key and the card say them.
 export const KEY_SHAPES = { early: 'already there, branch not finished', unread: 'could not be read', skipped: 'step skipped' };
 export const KEY_SIGNS = [['here', 'here now'], ['check', 'passed or finished'], ['bad', 'failed'], ['stuck', 'waits for a person']];
@@ -296,4 +297,29 @@ export function shortOf(row, now = Date.now()) {
   if (id === 'pr-plain') return out(`Pull request ${/(approved|draft)$/.exec(state)?.[1] ?? 'open'}`);
   const long = id === 'ci-and-local' ? agoOf(row.cells?.ci?.at, now).replace(/ ago$| just now$/, '') : / (\d+ [mhd])(?: ago$|$|\.)/.exec(state)?.[1]; const timed = id === 'quiet' || /^CI tests (failed|cancelled|running|queued)$/.test(SHORT[id] ?? '');
   return out(`${SHORT[id] ?? state}${timed && long ? ` ${long.trim()}` : ''}`);
+}
+
+// ---- The turned dial (T-0235): the rim is the branch, the centre is deployed. The one place that says on which ring a branch stands.
+// dialOf(row, now = Date.now()) = { ring: 'branch' | 'proof' | 'ci' | 'merged' | 'live' (null on a base branch), sign (as milestonesOf; on a run ring of the newest run of the head), done,
+//   fellBack: null | { from: 'ci' | 'proof', sha8 } (an older commit passed further in than the head stands),
+//   rings: { proof, ci } = { state: 'here' | 'passed' (the branch went through) | 'ahead' | 'norun' (went through, no run of the head found) | 'unread' | 'na' (draw nothing), ticks: runs of every commit, oldest first },
+//   gate: 'pr' | 'pushed' | null, failed, total: { proof: n, ci: n } of the runs of the head in the row: the history, not the present state }
+const INWARD = ['branch', 'proof', 'ci', 'merged', 'live'];
+export function dialOf(row, now = Date.now()) {
+  const m = milestonesOf(row, now); const done = !m.trunk && isComplete(row); const ticks = (id) => (Array.isArray(row.runs?.[id]) ? row.runs[id].filter(Boolean) : []); const own = (id) => ticks(id).filter((r) => r.head);
+  const says = (id) => reached(row, id) && row.cells[id].s !== 'older'; const fact = (id) => own(id).length > 0 || says(id); // an "older" proof is of another commit
+  const ring = m.trunk ? null : done ? 'live' : row.state === 'merged' ? 'merged' : ['ci', 'proof'].find(fact) ?? 'branch'; const at = INWARD.indexOf(ring);
+  const stateOf = (id) => {
+    const cell = row.cells?.[id]; const past = cell?.s === 'past'; // CI is not read after a merge: the project has it all the same
+    if (m.trunk || (!ticks(id).length && !says(id) && ((toneOf(row, id) === 'na' && !past) || (id === 'ci' && row.noCi)))) return 'na';
+    if (ring === id) return 'here'; if (fact(id)) return 'passed'; if (toneOf(row, id) === 'unknown') return 'unread'; if (at < INWARD.indexOf(id)) return 'ahead';
+    return past && (!row.runs || row.runs.known?.[id] === 'off') ? 'unread' : 'norun'; // nobody looked for its runs, so not "none found"
+  };
+  const last = ['proof', 'ci'].includes(ring) && !m.closed ? own(ring).at(-1)?.result : null;
+  const asks = sentenceOf(row, now).group === 'action'; // a run that takes too long asks for a person: the sign of the sentence, as in Stages
+  const sign = last === 'failed' ? 'bad' : last === 'running' ? (asks ? m.sign : 'run') : last === 'passed' ? (asks ? 'stuck' : 'check') : done ? 'check' : m.sign;
+  const from = ring && !m.closed ? ['ci', 'proof'].find((id) => INWARD.indexOf(id) > at && ticks(id).some((r) => !r.head && r.result === 'passed')) : null;
+  const fellBack = from ? { from, sha8: ticks(from).findLast((r) => !r.head && r.result === 'passed').sha8 } : null;
+  const both = (f) => ({ proof: f('proof'), ci: f('ci') });
+  return { ring, sign, done, fellBack, rings: both((id) => ({ state: stateOf(id), ticks: ticks(id) })), gate: m.trunk ? null : did(row, 'pr') ? 'pr' : did(row, 'pushed') ? 'pushed' : null, failed: both((id) => own(id).filter((r) => r.result === 'failed').length), total: both((id) => own(id).length) };
 }

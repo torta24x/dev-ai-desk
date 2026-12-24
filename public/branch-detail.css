@@ -80,3 +80,33 @@ button.bdpic:hover{border-color:var(--brand)}
 .bdsay > .brg{align-self:flex-start;margin-top:4px}
 .bdsaynext{font-weight:600}
 .bdwin .bdfact{grid-template-columns:96px minmax(0,1fr)}
+
+/* T-0235: the description of the branch, and the runs of one ring, opened from a tick of the circle */
+.bdabout{margin:0 0 var(--sp-2)}
+.bdabout[hidden],.bdfell[hidden],.bdruns[hidden]{display:none}
+.bdabout p{margin:0;overflow-wrap:anywhere}
+.bdabout .bdmissing{font-size:var(--fs-xs);color:var(--status-warn)}
+.bdfell{flex:none;margin:0;padding:0 var(--sp-4) var(--sp-2);color:var(--text-muted);overflow-wrap:anywhere}
+.bdruns{margin:0 0 var(--sp-3);padding-bottom:var(--sp-3);border-bottom:1px solid var(--border)}
+.bdruns h3{margin:0 0 var(--sp-1);font-size:var(--fs-row);line-height:20px;font-weight:600}
+.bdruncount{font-variant-numeric:tabular-nums;color:var(--text-muted)}
+.bdrunlist,.bdparts,.bdreds{margin:0;padding:0;list-style:none}
+/* A long list scrolls in itself, so the picture and the graph stay near */
+.bdrunlist{max-height:44vh;overflow:auto;overscroll-behavior:contain}
+.bdrun + .bdrun{border-top:1px solid var(--border)}
+.bdwin button.bdrunhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:0 var(--sp-2);width:100%;height:auto;min-height:28px;margin:0;padding:4px;border:0;border-radius:var(--radius);background:none;box-shadow:none;color:var(--text);font-size:var(--fs-sm);font-weight:400;text-align:left;white-space:normal}
+.bdwin button.bdrunhead:hover{background:var(--hover-tint)}
+.bdwin button.bdrunhead[aria-expanded="true"]{background:var(--sel-tint)}
+.bdwin button.bdrunhead:focus-visible{outline-offset:-2px}
+.bdruntime{margin-left:auto;font-variant-numeric:tabular-nums}
+.bdrunnote{flex:0 0 100%;padding-left:22px;overflow-wrap:anywhere}
+.bdrunbody{display:grid;gap:var(--sp-1);padding:var(--sp-1) 4px var(--sp-2) 26px}
+.bdwin .bdrunbody .bdfact{grid-template-columns:60px minmax(0,1fr)}
+.bdpartbox > summary{cursor:pointer;color:var(--brand)}
+.bdpartbox > .bdparts{margin-top:var(--sp-1);padding-left:var(--sp-2);border-left:1px solid var(--border)}
+.bdparts li{display:flex;align-items:baseline;gap:6px}
+.bdparts li > span{min-width:0;overflow-wrap:anywhere}
+.bdparts .brrun{align-self:flex-start;margin-top:3px}
+.bdreds li{color:var(--status-critical);overflow-wrap:anywhere}
+.bdruns .bdnone,.bdsource{margin:var(--sp-1) 0 0}
+.bdsource{font-size:var(--fs-xs);color:var(--text-muted)}

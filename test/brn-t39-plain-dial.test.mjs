@@ -5,20 +5,26 @@
 // BRN-T39 s4 the steps have plain words; a step line has no model, its title has. s5 one time form: "22 Dec 14:05", no "4 h ago". s6 the short state beside a name. s7 "failed at step A3", "5 not pushed".
 // Changed 12-23 (T-0223, owner 09:25: "no need for main , as most will be merged to dev"): s4 a project with dev ends at "In use".
 // Changed 12-22 (T-0208 clarity round 2): s4 "work step" is "agent step", "next: Pull request, ..." is "Not yet: ...".
+// Changed 12-24 (T-0235), owner: "the representation seems the other way around ... we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying to AWS": s1, s2 the five rings from the rim inward.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';
 import { pointsOf } from './brn-round.mjs';
 import { crowdOf, dialOf, NOW, SHAPES, STAGES, shapes } from './brn-shapes.mjs';
 const P = await import('../public/branch-progress.js'); const G = await import('../public/branch-graph.js'); const H = 3600_000; const S = (h) => Math.floor((NOW - h * H) / 1000);
-const ORDER = ['build', 'pr', 'ci', 'merged', 'live']; const NAMES = ['1 Build', '2 Pull request', '3 CI tests', '4 Merged', '5 In use'];
+
+// T-0235 (12-24), owner: "the representation seems the other way around. So the representation should have been that we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying to AWS. So the center part would be, let's say, deployed. Before that would be dev"
+const { DIAL_RINGS } = await import('../public/branch-rings.js'); const ORDER = ['branch', 'proof', 'ci', 'merged', 'live']; const NAMES = ['1 Feature branch', '2 Local proof', '3 GitHub CI', '4 Merged', '5 Deployed'];
 const rings = (box) => new Map(box.querySelectorAll('.brringname').filter((t) => t.dataset.ring).map((t) => [t.dataset.ring, t]));
 const place = (t) => { const w = t.textContent.length * 6 / 2; const x = Number(t.getAttribute('x')); const y = Number(t.getAttribute('y')) - 4; return { l: x - w, r: x + w, t: y - 5.5, b: y + 5.5 }; };
 const meet = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0;
 
-for (const n of [5, 39, 49]) test(`BRN-T39 s1 ${n} branches at 1920: five numbered names, each with its title`, async () => {
-  const box = await dialOf(crowdOf(n), { width: 1888, height: 965 }); const r = rings(box); assert.deepEqual(ORDER.map((id) => r.get(id)?.textContent), NAMES);
-  for (const id of ORDER) assert.equal(r.get(id).parentNode.querySelector('title')?.textContent, P.STEPS[id].tip, id);
+// T-0235 (12-24), owner: "the representation seems the other way around. So the representation should have been that we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying to AWS. So the center part would be, let's say, deployed. Before that would be dev"
+// The lines now come together toward the centre: with up to 30 branches all five names stand whole; with more a name with no room between two lines leaves its number, as in s2.
+for (const n of [5, 30, 39, 49]) test(`BRN-T39 s1 ${n} branches at 1920: five numbered ${n > 30 ? 'rings, the two outer and the centre by name' : 'names'}, each with its title`, async () => {
+  const box = await dialOf(crowdOf(n), { width: 1888, height: 965 }); const r = rings(box); const got = ORDER.map((id) => r.get(id)?.textContent); if (n <= 30) assert.deepEqual(got, NAMES); else got.forEach((t, i) => assert.ok(t === NAMES[i] || ([2, 3].includes(i) && t === String(i + 1)), `${ORDER[i]}: ${t}`));
+  const tips = ORDER.map((id) => r.get(id).parentNode.querySelector('title')?.textContent); assert.deepEqual(tips, DIAL_RINGS.map((q) => q.tip)); assert.equal(new Set(tips).size, 5); for (const t of tips) assert.ok(t.length > 15, t);
+  const cy = Number(box.dataset.cy); const far = ORDER.map((id) => cy - (Number(r.get(id).getAttribute('y')) - 4)); assert.deepEqual(far, far.toSorted((a, b) => b - a), 'from the rim inward'); const R = Number(box.dataset.r) - 22; const edge = [1, 0.86, 0.62, 0.36, 0.2, -0.05]; far.forEach((d, i) => assert.ok(d < edge[i] * R && d > edge[i + 1] * R, `${NAMES[i]} at ${d.toFixed(0)} of ${R}: in its band`));
 });
 for (const [w, h] of [[1888, 965], [1334, 640], [860, 965], [768, 965], [550, 654], [500, 654], [420, 420]]) for (const n of [5, 49, 90]) test(`BRN-T39 s2 ${n} in ${w} x ${h}: each ring has its number, no word over a word or a point`, async () => {
   const box = await dialOf(crowdOf(n), { width: w, height: h }); const r = rings(box); assert.equal(r.size, 5);

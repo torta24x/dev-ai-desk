@@ -3,17 +3,23 @@
 // The life of the branch stands in it as a git graph (branch-graph.js); the dots fly in from the dial and back (motion below).
 // Owner 12-22: "when clicked in a branch that shouls be shown in details in liner way with mobing in and out f vew animation".
 // Owner 12-22: "sho left sub window for branch details awith latest progress and ss".
+// Delta 2026-12-24 (T-0235): the description of the branch stands first; a run opened from the circle shows the runs of its ring, newest first, with sha, time and
+// reds. Owner 12-24: "whatever iteration happened, we should show it in detail there"; "every feature branch should have a description".
 // Drawing only: branches.js opens and closes it and puts it on the page. Every text goes in with textContent.
 
-import { catColour, kindMark, kindOf, shotWords, tint } from './branch-dial.js';
+import { catColour, fellTo, kindMark, kindOf, shotWords, tint } from './branch-dial.js';
 import { breaks, drawGraph, point, safeUrl, stamp } from './branch-graph.js';
-import { sentenceOf, signOf } from './branch-progress.js';
+import { dialOf, sentenceOf, signOf } from './branch-progress.js';
+import { countWords, RUN_NAMES, runCount, runMark, runTime, runWord } from './branch-legend.js';
 import { KIND_WORDS } from './branch-cats.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const MACHINE = { qserver: 'QServer', mac: 'Mac', github: 'Only on GitHub' };
 const CAMERA = ['M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z', 'M12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z']; // Lucide camera
 const NEWER = 'M15 18l-6-6 6-6'; const OLDER = 'M9 18l6-6-6-6'; const UNREAD = 'The screenshot could not be read';
+const SOURCES = 'From a3 and a4 logs, replay reports and green stamps on this server. A re-run of a commit can replace an older log.';
+const MOST_REDS = 12; // the desk names and counts no more (ruling 12-24 19:05)
+const ABOUT_MISSING = 'name or description missing';
 const IN = 250; const OUT = 240; const FLY = 240; const ALL = 450; const WORDS = 150; const MOST = 60; // ms: the frame in, all of the way out, one dot, all dots, the words after them; how many dots fly
 
 // What the desk counted; null while it has not counted, or may not say.
@@ -23,8 +29,10 @@ const counted = (row) => (row.shots && row.shots.state !== 'unknown' && Number.i
 //   events(id): a promise of the life of the branch ({ events, base, whole, unread }), asked when it opens and when its row changes; until then its nine stages stand.
 //   from(): the dots of this branch on the dial now, in client px (read at the start of each movement): [{ lane: 'git' | 'work', kind, i, x, y, fold }], i = the place in row.trail; a folded one has
 //     the x, y of its fold. The line is found by kind and second, never by i in the events. Also { stage, x, y } for the nine stages.
+//   run: { band: 'proof' | 'ci', key } shows the runs of that ring with this one open and focused, key null = the list alone, null = no runs; readRun(id, key): a promise of { run } with its reds, asked for an opened run whose details are not known.
 //   at: { lane, kind, i } opens at that point (its detail shows), a stage id marks its line; slide: false = the frame stands at once.
 // update(row, more): more may carry a new repo, at, now, stages, shots or from. A new `at` is scrolled into view; a refresh never scrolls. Another row: its dots fly in, the frame stays.
+// showRun(run): the open window changes to another run or list, or with null to none; same form as opts.run.
 // leave(): the way out; the promise ends when it is over, at once without motion. The page then calls destroy(), which also ends everything at any time.
 export function drawDetail(row, opts) {
   const document = opts.document ?? globalThis.document; const win = opts.win ?? globalThis; const URLS = win.URL ?? globalThis.URL;
@@ -49,10 +57,10 @@ export function drawDetail(row, opts) {
   const root = el('aside', 'bdwin'); root.setAttribute('id', 'brPanel'); root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Branch detail');
   const title = el('h2', 'bdtitle'); title.setAttribute('tabindex', '-1');
   const shut = button('x', 'Close'); shut.addEventListener('click', () => o.onClose?.());
-  const meta = el('div', 'bdmeta'); const what = el('p', 'bdwhat'); const sayLine = el('p', 'bdsay'); const shot = el('div', 'bdshot'); const info = el('div', 'bdinfo');
-  const scroller = el('div', 'bdscroll', meta, what, shot, info); scroller.setAttribute('tabindex', '0'); scroller.setAttribute('role', 'region'); scroller.setAttribute('aria-label', 'Progress and links');
+  const meta = el('div', 'bdmeta'); const what = el('p', 'bdwhat'); const about = el('div', 'bdabout'); const fell = el('p', 'bdfell'); const runsBox = el('section', 'bdruns'); runsBox.hidden = true; const sayLine = el('p', 'bdsay'); const shot = el('div', 'bdshot'); const info = el('div', 'bdinfo');
+  const scroller = el('div', 'bdscroll', about, runsBox, meta, what, shot, info); scroller.setAttribute('tabindex', '0'); scroller.setAttribute('role', 'region'); scroller.setAttribute('aria-label', 'Progress and links');
   const graph = drawGraph({ document, win, now: () => now() }); const links = el('div', 'bdfacts'); info.append(el('div', 'bdinfoh', el('h3', '', 'Latest progress'), graph.note), graph.el, graph.legend, el('h3', '', 'Links'), links);
-  root.append(el('div', 'bdhead', title, shut), sayLine, scroller);
+  root.append(el('div', 'bdhead', title, shut), sayLine, fell, scroller);
   root.addEventListener('keydown', (ev) => { if (ev.key !== 'Escape' || ev.defaultPrevented) return; ev.preventDefault(); o.onClose?.(); });
 
   // Head
@@ -66,12 +74,86 @@ export function drawDetail(row, opts) {
     const s = sentenceOf(row, now()); const at = s.next ? s.text.lastIndexOf(s.next) : -1; sayLine.replaceChildren(mark(signOf(s)), at < 0 ? el('span', '', s.text) : el('span', '', s.text.slice(0, at), el('b', 'bdsaynext', s.next), s.text.slice(at + s.next.length)));
     sayLine.dataset.tone = s.tone; sayLine.dataset.case = s.id; if (s.cannot) sayLine.title = s.cannot; else sayLine.removeAttribute('title');
     meta.replaceChildren(...[project, kind, el('span', 'bdwhere', (row.machines ?? []).map((m) => MACHINE[m] ?? m).join(', '))].filter(Boolean));
+    about.replaceChildren(...(row.about?.text ? [el('p', '', row.about.text)] : []), ...(row.about?.missing ? [el('p', 'bdmissing', ABOUT_MISSING)] : [])); about.hidden = !about.children.length;
+    const back = dialOf(row, now())?.fellBack; fell.hidden = !back; fell.textContent = back ? `new commit ${String(row.tip ?? '').slice(0, 8)}${{ failed: ': local proof failed', passed: ' passed local proof', open: ', not proven' }[fellTo(row, dialOf(row, now()))]}; ${back.sha8} passed ${back.from === 'ci' ? 'CI' : 'local proof'}`.replace(/commit (?=[,: ])/, 'commit') : '';
     what.textContent = row.title ?? row.subject ?? ''; what.hidden = !what.textContent;
   };
 
   const fact = (name, ...kids) => el('div', 'bdfact', el('span', 'bdkey', name), el('div', '', ...kids));
   const ranWord = (c) => ({ green: 'passed', red: 'failed' }[c.word] ?? c.word);
   const none = (text) => el('span', 'bdnone', text);
+  // The runs of one ring. The row says what is true now (the same as the circle), the events answer adds the sha, the parts and the reds, one question more the reds of a GitHub run.
+  let ring = o.run ?? null; const wide = new Set(ring?.key ? [ring.key] : []); let read = new Map(); let runsKey = null; const partsOpen = new Map(); // ring: { band, key }; partsOpen: run key -> what the reader did with its parts; wide: the open ones; read: run key -> { result, run, waits }
+  const pending = (q) => q.result === 'running' || q.result === 'unread'; // a run that has its result never gets back to one of these: the answer is newer than the row
+  const runsOf = (kind) => {
+    const full = life?.runs?.[kind]; const by = new Map((Array.isArray(full) ? full : []).map((q) => [q.key, q]));
+    for (const q of row.runs?.[kind] ?? []) { const f = by.get(q.key); by.set(q.key, !f || f.result === q.result ? { ...f, ...q } : pending(q) && !pending(f) ? f : { ...q, sha: f.sha, url: f.url }); } // another result: the parts and the reds of the older answer are not its own
+    return [...by.values()].map((q) => { const r = read.get(q.key); return r?.run && r.result === q.result ? { ...q, ...r.run, result: q.result, head: q.head, at: q.at } : q; }).reverse();
+  };
+  const lacks = (q) => (q.result === 'failed' && !Array.isArray(q.reds)) || (q.kind === 'proof' && q.parts === undefined);
+  const askRun = async (q) => {
+    if (typeof o.readRun !== 'function' || waits || !lacks(q) || (!asked && typeof o.events === 'function')) return; /* the events answer comes first: it may know */ const was = read.get(q.key); if (was && (was.waits || was.result === q.result)) return;
+    const mine = { result: q.result, run: null, waits: true }; const id = row.id; read.set(q.key, mine);
+    try { const v = await o.readRun(id, q.key); if (v?.run?.key === q.key) { mine.run = v.run; if (v.run.result && v.run.result !== q.result) mine.run = null; } } catch { /* the line says that they were not read */ }
+    mine.waits = false; if (!gone && !going && row.id === id && read.get(q.key) === mine) drawRuns();
+  };
+  const lasted = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? 'under 1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
+  // Parts carried from an earlier run stand together: "e2e 1 to 4: from run 1". A part of its own keeps its line.
+  const partLines = (parts) => {
+    const out = [];
+    for (const p of parts) {
+      const m = p.from != null ? /^(e2e|test) shard (\d+)\/\d+$/.exec(p.id) : null; const last = out.at(-1);
+      if (m && last?.name === m[1] && last.to + 1 === Number(m[2]) && last.p.from === p.from && last.p.result === p.result && last.p.note === p.note) { last.to += 1; continue; }
+      out.push({ p, name: m?.[1] ?? null, from: Number(m?.[2]), to: Number(m?.[2]) });
+    }
+    return out.map(({ p, name, from, to }) => {
+      const id = name && to > from ? `${name} ${from} to ${to}` : p.id; const word = p.result === 'stopped' && p.guessed ? 'stopped (no news for 3 h)' : runWord({ result: p.result });
+      return el('li', '', runMark(document, p.result), el('span', '', [`${id}: ${p.from != null ? `from run ${p.from}` : word}`, p.note].filter(Boolean).join(', ')));
+    });
+  };
+  const ONE = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // Folded: a partial run opens them, because what is missing is its reason.
+  const partsBox = (q, waiting) => {
+    const parts = q.parts ?? []; const missing = q.missing ?? []; if (!parts.length && !missing.length) return el('p', 'bdnone', waiting ? 'Reading the parts' : q.parts ? 'parts not kept' : 'parts not read');
+    const box = el('details', 'bdpartbox', el('summary', '', [ONE(parts.length, 'part'), missing.length ? `${missing.length} missing` : ''].filter(Boolean).join(', ')), el('ul', 'bdparts', ...partLines(parts), ...missing.map((m) => el('li', '', runMark(document, 'norun'), el('span', '', /: /.test(m) ? m : `${m}: no result found on this server`)))));
+    if (partsOpen.get(q.key) ?? q.result === 'partial') box.setAttribute('open', ''); box.addEventListener('toggle', () => partsOpen.set(q.key, box.open)); box.querySelector('summary').dataset.key = `runparts:${q.key}`; return box;
+  };
+  const whichOf = (q) => (q.kind === 'ci' ? `attempt ${q.n ?? 1} of ${q.of ?? 1}` : `run ${q.key.split(':')[2]} of this commit`);
+  const redsOf = (q) => (q.result === 'failed' && Array.isArray(q.reds) ? q.reds : []);
+  // Open: the reds first, then its number, its time, its link; the parts are folded.
+  const runBody = (q) => {
+    const runs = q.result === 'running'; const ms = runs ? (q.startedAt == null ? null : now() - q.startedAt) : q.ms ?? (q.at != null && q.startedAt != null ? q.at - q.startedAt : null); const waiting = read.get(q.key)?.waits || (waits && lacks(q));
+    const reds = redsOf(q); const out = [];
+    if (q.result === 'failed') out.push(fact('Reds', ...(reds.length ? [el('ul', 'bdreds', ...reds.map((t) => el('li', '', t))), reds.length >= MOST_REDS ? el('div', 'bdnone', `${MOST_REDS} or more, the rest is not listed`) : q.failed > reds.length ? el('div', 'bdnone', `and ${q.failed - reds.length} more`) : null] : [none(waiting ? 'Reading the reds' : 'reds not read')])));
+    out.push(fact('Run', [whichOf(q), q.kind === 'ci' && q.name ? `workflow ${q.name}` : ''].filter(Boolean).join(', ')));
+    if (q.result !== 'unread' || q.startedAt != null) out.push(fact('Started', [q.startedAt == null ? 'start not known' : runTime(q.startedAt), ms != null && ms >= 0 ? `${runs ? 'runs for' : 'took'} ${lasted(ms)}` : ''].filter(Boolean).join(', ')));
+    if (safeUrl(q.url)) out.push(fact('GitHub', link('Open the run', q.url, `runlink:${q.key}`)));
+    if (q.kind === 'proof') out.push(partsBox(q, waiting)); return el('div', 'bdrunbody', ...out);
+  };
+  // Closed, one short line under the head at most: how many reds, or how much is missing.
+  const runNote = (q, on) => {
+    const reds = !on && q.result === 'failed' ? Math.max(redsOf(q).length, q.failed ?? 0) : 0;
+    return [q.head === false ? 'older commit' : '', reds ? (reds >= MOST_REDS ? `${MOST_REDS} or more reds` : ONE(reds, 'red')) : '', !on && q.result === 'partial' && q.missing?.length ? `missing ${ONE(q.missing.length, 'part')}` : ''].filter(Boolean).join(', ');
+  };
+  function drawRuns() {
+    if (!ring || (!row.runs && !life?.runs)) { if (runsKey != null) { runsKey = null; runsBox.replaceChildren(); } runsBox.hidden = true; return; }
+    const kind = ring.band; const list = runsOf(kind); for (const q of list) if (wide.has(q.key)) askRun(q);
+    const key = JSON.stringify([kind, list, [...wide], waits, [...read].map(([k, r]) => [k, r.waits]), row.runs?.more, row.runs?.moreBad, !waits && !life, list.some((q) => q.result === 'running') ? Math.floor(now() / 60000) : 0]); if (key === runsKey) return; runsKey = key; // nothing new: a text selection stays
+    const held = runsBox.contains(document.activeElement) ? document.activeElement.dataset.key ?? '' : null; const total = runCount(row, kind, list); const { scrollTop } = runsBox.querySelector('.bdrunlist') ?? {};
+    const items = list.map((q) => {
+      const on = wide.has(q.key); const sha = el('span', 'bdmono bdrunsha', q.sha8); sha.title = q.sha ?? q.sha8; const note = runNote(q, on);
+      const b = button('bdrunhead', ''); b.replaceChildren(runMark(document, q.result), el('b', '', runWord(q, now())), sha, el('span', 'bdruntime', runTime(q.at)), ...(note ? [el('span', 'bdrunnote', note)] : [])); b.dataset.key = `run:${q.key}`; b.setAttribute('aria-expanded', String(on));
+      b.addEventListener('click', () => { if (wide.has(q.key)) wide.delete(q.key); else { wide.add(q.key); const r = read.get(q.key); if (r && !r.waits && (!r.run || lacks(r.run))) read.delete(q.key); /* asked again */ } drawRuns(); });
+      const li = el('li', 'bdrun', b, on ? runBody(q) : null); li.dataset.run = q.key; li.dataset.result = q.result; if (on) li.dataset.open = '1'; if (q.head === false) li.dataset.old = '1'; return li;
+    });
+    runsBox.hidden = false; runsBox.setAttribute('aria-label', `${RUN_NAMES[kind]} runs`);
+    runsBox.replaceChildren(el('div', 'bdinfoh', el('h3', '', `${RUN_NAMES[kind]} runs`), el('span', 'bdruncount', countWords(total))), list.length ? el('ol', 'bdrunlist', ...items) : none('no run found'), ...(total.n > list.length ? [el('p', 'bdnone', `${total.n - list.length} older not listed`)] : []), ...(list.length && !waits && !life ? [el('p', 'bdnone', 'The details could not be read')] : []), ...(kind === 'proof' ? [el('p', 'bdsource', SOURCES)] : []));
+    const box = runsBox.querySelector('.bdrunlist'); if (box && scrollTop) box.scrollTop = scrollTop;
+    if (held != null) ([...runsBox.querySelectorAll('[data-key]')].find((n) => n.dataset.key === held) ?? title).focus({ preventScroll: true });
+  }
+  const setRing = (next) => { ring = next ?? null; wide.clear(); if (ring?.key) { wide.add(ring.key); const r = read.get(ring.key); if (r && !r.waits && !r.run) read.delete(ring.key); } drawRuns(); if (ring) showRun(); };
+  // The runs stand at the top. Once the page has put the window in and set its own focus, the opened run gets it, or the first of a list.
+  const showRun = () => { scroller.scrollTop = 0; const mine = ring; queueMicrotask(() => { if (gone || going || ring !== mine) return; const b = (runsBox.querySelector('[data-open]') ?? runsBox).querySelector('.bdrunhead'); b?.focus({ preventScroll: true }); b?.closest('li').scrollIntoView?.({ block: 'nearest' }); }); };
   // The life of the branch: its nine stages until the desk answers, then the events. An answer in mid-flight waits for the dots.
   let life = null; let asked = null; let lifeKey = null; let late = false; let waits = false; // waits: a question is open; life: the last answer for this row; asked: the last question
   const drawGraphNow = () => { graph.list.setAttribute('style', `--t:var(${catColour(kindOf(row))})`); graph.set({ row, stages: o.stages, events: life?.events ?? null, base: life?.base, whole: life?.whole, unread: life?.unread, at: o.at }); };
@@ -84,15 +166,15 @@ export function drawDetail(row, opts) {
   };
   const same = (a, b) => JSON.stringify([a.events, a.base, a.whole, a.unread]) === JSON.stringify([b.events, b.base, b.whole, b.unread]);
   // What of a row says that its life went on; the times of a read do not.
-  const keyOfLife = () => JSON.stringify([row.id, row.tip, row.state, row.at, row.doneAt, row.complete, row.completeAt, row.pr?.number, row.pr?.state, ...Object.entries(row.cells).map(([id, c]) => [c.tone, c.word, c.url, id === 'deployed' || c.tone === 'unknown' ? 0 : c.at])]);
+  const keyOfLife = () => JSON.stringify([row.id, row.tip, row.state, row.at, row.doneAt, row.complete, row.completeAt, row.pr?.number, row.pr?.state, ...(row.runs ? [row.runs] : []), ...Object.entries(row.cells).map(([id, c]) => [c.tone, c.word, c.url, id === 'deployed' || c.tone === 'unknown' ? 0 : c.at])]);
   const askLife = async () => {
     if (typeof o.events !== 'function') return; const key = keyOfLife(); if (key === lifeKey && (waits || !life?.unread?.length)) return; // while a source is not read, each refresh asks again
-    lifeKey = key; const mine = asked = {}; waits = true;
+    lifeKey = key; const mine = asked = {}; waits = true; drawRuns();
     try {
       const v = await o.events(row.id); if (asked !== mine || gone || going || !Array.isArray(v?.events)) return;
       const before = life; life = v; if (before) { if (!same(before, v)) moreLife(); } else if (flight) late = true; else showLife();
     } catch { if (asked === mine) lifeKey = null; } // the graph on show stays; the next change asks again
-    finally { if (asked === mine) waits = false; }
+    finally { if (asked === mine) { waits = false; if (!gone && !going) drawRuns(); } }
   };
   const drawInfo = () => {
     const held = document.activeElement; const key = held && info.contains(held) ? held.dataset.key ?? '' : null;
@@ -111,7 +193,7 @@ export function drawDetail(row, opts) {
   const draw = () => {
     const key = JSON.stringify([row, repo().name, repo().hue, o.at, Math.floor(now() / 60000)]); if (key === drawnKey) return; // nothing new: a text selection stays
     finish(); // the dots that fly belong to the old list
-    drawnKey = key; const { scrollTop } = scroller; drawHead(); drawTally(); drawInfo(); scroller.scrollTop = scrollTop;
+    drawnKey = key; const { scrollTop } = scroller; drawHead(); drawRuns(); drawTally(); drawInfo(); scroller.scrollTop = scrollTop;
   };
   // The page puts the window in after this call, so look one step later; and once more when the picture has its height, unless the reader scrolled.
   let placed; // where the last look left the scroller
@@ -236,13 +318,13 @@ export function drawDetail(row, opts) {
   scroller.addEventListener('scroll', () => { if (flight && !going && Math.abs(scroller.scrollTop - flight.top) > 1) finish(); }); // the dots would miss their places
 
   const pointAt = () => { if (o.at && typeof o.at === 'object') graph.openAt(o.at); };
-  draw(); pointAt(); load(); showStage(); askLife(); queueMicrotask(() => { enter(o.slide !== false); }); // after the page has put it in
+  draw(); pointAt(); load(); showStage(); askLife(); if (ring) showRun(); queueMicrotask(() => { enter(o.slide !== false); }); // after the page has put it in
   return {
-    el: root, leave,
+    el: root, leave, showRun(run) { if (!gone && !going) setRing(run); },
     update(next, more = {}) {
       if (gone || going) return;
       const other = next.id !== row.id; const before = counted(row); if (more.now != null) clock = Date.now();
-      o = { ...o, ...(other ? { at: null } : {}), ...more }; row = next; if (other) { life = null; asked = null; lifeKey = null; late = false; waits = false; graph.clear(); } draw(); if (more.at) pointAt(); askLife();
+      o = { ...o, ...(other ? { at: null } : {}), ...more }; row = next; if (other) { life = null; asked = null; lifeKey = null; late = false; waits = false; graph.clear(); read = new Map(); partsOpen.clear(); if (!more.run) setRing(null); } if ('run' in more) setRing(more.run); draw(); if (more.at) pointAt(); askLife();
       if (other) { scroller.scrollTop = 0; restart(); } else recount(before);
       if (more.at) showStage();
       if (other) queueMicrotask(() => { enter(false); });

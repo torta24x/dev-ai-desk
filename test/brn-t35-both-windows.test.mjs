@@ -5,6 +5,7 @@
 // BRN-T35 s2 no name over another, over the circle or under the zoom buttons; no joining line through the circle. s3 names in the order of the branches.
 // BRN-T35 s5 (T-0223) both windows open at 1366 x 768 leave 531 px: one branch that waits for the deploy, at any place round the circle, does not push the drawing out of view.
 // BRN-T35 s4 the page: another width fits the view again; a view the reader zoomed or moved stays; what a window covers is no room.
+// Changed 12-24 (T-0235), owner: "the representation seems the other way around ... we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying to AWS": s2 the ids of the five rings; dev is a ring of its own no more.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -48,8 +49,9 @@ test('BRN-T35 s5 30 branches between both windows at 1366: one that is merged an
 test('BRN-T35 s1 a small drawing has no text under 12 px, so none is under 9 px at the smallest fit of 0.75', () => {
   const css = readFileSync(new URL('../public/branch-dial.css', import.meta.url), 'utf8'); const small = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].includes('[data-small]')); for (const c of ['.brpre', '.brbandname', '.brringname', '.brask']) assert.ok(small.some((m) => m[1].includes(c) && /font-size:12px/.test(m[2])), c);
 });
+// T-0235 (12-24), owner: "the representation seems the other way around. So the representation should have been that we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying to AWS. So the center part would be, let's say, deployed. Before that would be dev"
 test('BRN-T35 s2 the words of the rings do not run into each other in a small circle; since clarity round 1 all five always stand, as a number where the name has no room', async () => {
-  for (const [w, h] of [...SIZES, [500, 654]]) { const box = await dialOf(some(49), { width: w, height: h }); const words = box.querySelectorAll('.brringname'); const at = words.map((t) => ({ y: Number(t.getAttribute('y')), x: Number(t.getAttribute('x')), half: t.textContent.length * 3 })); for (const [i, a] of at.entries()) for (const b of at.slice(i + 1)) assert.ok(Math.abs(a.y - b.y) >= 12 || Math.abs(a.x - b.x) >= a.half + b.half, `${w}: ${JSON.stringify([a, b])}`); for (const id of ['build', 'pr', 'ci', 'merged', 'live']) assert.ok(words.some((t) => t.dataset.ring === id), id); assert.equal(words.length, 6, `${w}`); }
+  for (const [w, h] of [...SIZES, [500, 654]]) { const box = await dialOf(some(49), { width: w, height: h }); const words = box.querySelectorAll('.brringname'); const at = words.map((t) => ({ y: Number(t.getAttribute('y')), x: Number(t.getAttribute('x')), half: t.textContent.length * 3 })); for (const [i, a] of at.entries()) for (const b of at.slice(i + 1)) assert.ok(Math.abs(a.y - b.y) >= 12 || Math.abs(a.x - b.x) >= a.half + b.half, `${w}: ${JSON.stringify([a, b])}`); assert.deepEqual(words.map((t) => t.dataset.ring).toSorted(), ['branch', 'ci', 'live', 'merged', 'proof'], `${w}: each ring once, and no other word`); }
 });
 
 // ---- the page, with an area whose size can change ----

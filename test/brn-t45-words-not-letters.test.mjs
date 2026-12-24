@@ -3,6 +3,7 @@
 // 17:27 "use more meuted color for backround"
 // BRN-T45 s1 "differs from GitHub"; the four sentences of a base branch name their project and stay within 60 characters. s2 the word of a round of agent steps, and its count.
 // BRN-T45 s3 a letter only when it is asked for. s4 no sentence and no short word says "Base" or "differs" alone. s5 the key line. s6 the window's graph: a round says what the agents did, what is still to come says "Not yet".
+// Changed 12-24 (T-0235), owner: "the representation seems the other way around", "As of now, it is not clear": s5 the key line of the Dial says the new direction.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';
@@ -44,7 +45,8 @@ test('BRN-T45 s4 no word stands alone that needs a second one', () => {
 });
 
 test('BRN-T45 s5 the key line of each view and its four signs', () => {
-  assert.deepEqual(P.KEY_LINES, { dial: 'One line = one branch. Further out = further along. The outer ring = in use.', stages: 'One row = one branch. Further right = further along.', yard: 'One track = one branch. Further right = further along. A shut gate = it waits.' /* 12-23, the 3D view */ });
+  // T-0235 (12-24), owner: "the representation seems the other way around", "As of now, it is not clear"
+  assert.deepEqual(P.KEY_LINES, { dial: 'One line = one branch. It starts at the rim and moves in. The centre = deployed.', stages: 'One row = one branch. Further right = further along.', yard: 'One track = one branch. Further right = further along. A shut gate = it waits.' /* 12-23, the 3D view */ });
   assert.deepEqual(P.KEY_SHAPES, { early: 'already there, branch not finished', unread: 'could not be read', skipped: 'step skipped' }, 'the shapes of the 3D view'); assert.doesNotMatch(Object.values(P.KEY_SHAPES).join(), /[A-Z]{2}|stage|milestone|early/);
   assert.deepEqual(P.KEY_SIGNS, [['here', 'here now'], ['check', 'passed or finished'], ['bad', 'failed'], ['stuck', 'waits for a person']]);
 });
