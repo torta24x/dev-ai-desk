@@ -41,7 +41,10 @@ export const lastAt = (row) => row.completeAt ?? row.doneAt ?? row.movedAt ?? 0;
 // The type and the date in front of a name are the pale part, the rest is strong.
 const nameParts = (name) => { const [, pale = '', rest] = /^((?:[\w.-]+\/)?(?:\d{4}-\d{2}-\d{2}-)?)(.*)$/s.exec(name) ?? []; return rest ? [pale, rest] : ['', name]; };
 // What is said about the screenshots of a branch; nothing when they were not counted.
-export const shotWords = (shots) => ({ missing: () => `Screenshots missing: ${shots.have} of ${shots.need}`, ok: () => `Screenshots ${shots.have}, ${shots.need} needed`, none_needed: () => 'None needed' }[shots?.state]?.() ?? '');
+// Delta 2026-12-24 (T-0236): a branch with no screen change owes a flowchart and a result picture, and the gap is named. An older server sends no `want`: then the count is said.
+const LACKS = { flowchart: 'the flowchart', result: 'the result picture' };
+const lackWords = ({ want, lack }) => (want === 'logic' ? Object.keys(LACKS).filter((k) => lack?.includes(k)).map((k) => LACKS[k]).join(' and ') : '');
+export const shotWords = (shots) => ({ missing: () => `Screenshots missing: ${lackWords(shots) || `${shots.have} of ${shots.need}`}`, ok: () => (shots.want === 'logic' ? 'Flowchart and result picture saved' : `Screenshots ${shots.have}, ${shots.need} needed`), none_needed: () => 'None needed' }[shots?.state]?.() ?? '');
 const lacksShots = (row) => row.shots?.state === 'missing' && mergeStage(row) == null;
 
 

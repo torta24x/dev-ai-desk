@@ -1,13 +1,15 @@
 // BRN-T15 [sev:high] Dev Desk T-0208 round 3: screenshots are a duty: what a branch needs, what it has, and where the page says so.
 // Owner words (2026-12-22 11:00, verbatim): "5. make it mandate to take ss of feature build for current and future branches , the ss count can be based on no of feature"
 // BRN-T15 s1 need: the feature, fix and design tickets on the branch, at least one for such a branch, 20 at most.
-// BRN-T15 s2 who needs none: ci, docs, other; merged, trunk and no-commit rows are never marked.
+// BRN-T15 s2 ci, docs and other owe too, a flowchart and a result; merged, trunk and no-commit rows are never marked.
 // BRN-T15 s3 have: PNG pages of 1920 px or wider, since the branch began, different names; the refusals of BRN-T5 hold.
 // BRN-T15 s4 unknown is never missing: no folder here, screenshots off, not counted yet.
 // BRN-T15 s5 the n-th shot, its total, bad values; n under have always answers.
 // BRN-T15 s6 guests. s7 the count is bounded, reads no picture in full, is kept 5 minutes, and comes in one step.
 // BRN-T15 s8 the words, the camera sign, the card and the filter on the page. s9 the step through the shots in the left window.
 // Changed 12-22 (T-0208 clarity round 1, plan section 5): s8 the pick stands under More and its count comes last, "Screenshots missing 3".
+// Changed 12-24 (T-0236), owner words (2026-12-24, verbatim): "in all feature branches, make it very mandate to have screenshots. Until it is non-UI change or new feature doesn't require UI, it's more about database logic change. In that case, share the old and new logic in good flowchart, but it has to have some kind of visual understanding in screenshots":
+//   s2 ci, docs and other are not let off any more: they owe two pictures. s3 the answer has more fields now (BRN-T79 holds them), so need, have and state alone are compared; their values are as before.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -39,7 +41,7 @@ function box(t, branches, { bare = [], tickets = [], shots, onTop = () => {} } =
   g.read = async () => { await g.b.watch(); for (let i = 0; i < 1000 && g.b.view().reading; i++) await nap(5); assert.equal(g.b.view().reading, false, 'the read ended'); }; g.later = async (ms) => { g.skew += ms; await g.read(); };
   g.ask = (query, more = {}) => branchesRoute({ method: 'GET', path: '/api/branches/shot', query: new URLSearchParams(query), branches: g.b, isOwner: true, shots: shotSettings(block.shots, { home: join(top, 'home') }), ...more }); g.list = (more = {}) => branchesRoute({ method: 'GET', path: '/api/branches', query: new URLSearchParams({ repo: 'alpha', all: '1' }), branches: g.b, isOwner: true, ...more }); return g;
 }
-const S = '.playwright-mcp/'; const ticket = (n, category, branch = null, name = 'plain') => ({ key: `T-${n}`, category, branch, name });
+const three = ({ need, have, state }) => ({ need, have, state }); const S = '.playwright-mcp/'; const ticket = (n, category, branch = null, name = 'plain') => ({ key: `T-${n}`, category, branch, name });
 
 test('BRN-T15 s1 a feature is a ticket on the branch: by its name, its commits or the branch field of the ticket; only feature, fix and design ones need a shot', async (t) => {
   const g = box(t, { 'work/t-0901-shelves': ['T-0902: labels', 'more of T-0902 and T-0903', 'T-9999 is on no board', 'T-0905 words only'] }, { tickets: [ticket('0901', 'Feature'), ticket('0902', 'Bug'), ticket('0903', 'Design'), ticket('0904', 'Feature', 'work/t-0901-shelves'), ticket('0905', 'Docs'), ticket('0906', 'Feature')] }); await g.read(); const r = g.row('work/t-0901-shelves');
@@ -49,17 +51,17 @@ test('BRN-T15 s1 a feature branch without a ticket needs one; a merge from elsew
   const more = Array.from({ length: 25 }, (_, i) => ticket(String(1000 + i), 'Feature')); const g = box(t, { 'work/plain': ['one'], 'fix/plain': ['one'], 'work/new-ui': ['one'], 'work/crowd': more.map((x) => `${x.key} part`), 'work/merges': ['mine'] }, { tickets: [...more, ticket('0911', 'Feature')], onTop: ({ git }) => { git(['checkout', '-q', '-b', 'work/elsewhere', 'main']); git(['commit', '-q', '--allow-empty', '-m', 'plain work']); git(['checkout', '-q', 'work/merges']); git(['merge', '-q', '--no-ff', '-m', 'Merge T-0911 into this', 'work/elsewhere']); git(['checkout', '-q', '--detach', 'main']); } });
   await g.read(); for (const n of ['work/plain', 'fix/plain', 'work/new-ui', 'work/merges']) assert.deepEqual([n, g.row(n).shots.need, g.row(n).shots.state], [n, 1, 'missing']); assert.ok(!g.row('work/merges').features.includes('T-0911')); assert.equal(g.row('work/crowd').shots.need, 20); assert.equal(g.row('work/crowd').features.length, 20);
 });
-test('BRN-T15 s2 CI, docs and other branches need none; merged, trunk and empty ones are never marked', async (t) => {
+test('BRN-T15 s2 CI, docs and other branches owe two pictures; merged, trunk and empty ones are never marked', async (t) => {
   const g = box(t, { 'work/ci-speed': ['a'], 'work/docs-tidy': ['a'], 'plain-name': ['a'], 'work/landed': ['one that lands'], 'work/empty': [], 'work/marked': ['one that waits'] }, { onTop: ({ git }) => { git(['checkout', '-q', 'main']); git(['merge', '-q', '--no-ff', '-m', 'land it', 'work/landed']); git(['checkout', '-q', '--detach', 'main']); } });
-  await g.read(); assert.equal(g.row('work/marked').shots.state, 'missing'); for (const n of ['work/ci-speed', 'work/docs-tidy', 'plain-name']) assert.deepEqual([n, g.row(n).shots.need, g.row(n).shots.state], [n, 0, 'none_needed']); assert.equal(g.row('work/landed').state, 'merged'); for (const n of ['work/landed', 'work/empty', 'main']) assert.notEqual(g.row(n).shots?.state, 'missing', n);
+  await g.read(); assert.equal(g.row('work/marked').shots.state, 'missing'); for (const n of ['work/ci-speed', 'work/docs-tidy', 'plain-name']) assert.deepEqual([n, g.row(n).shots.need, g.row(n).shots.state], [n, 2, 'missing']); assert.equal(g.row('work/landed').state, 'merged'); for (const n of ['work/landed', 'work/empty', 'main']) assert.equal(g.row(n).shots.state, 'none_needed', n);
 });
 test('BRN-T15 s3 have counts whole 1920 px PNG pages made since the branch began, one for each file name', async (t) => {
   const name = 'work/t-0901-x'; const g = box(t, { [name]: ['T-0902 y'] }, { tickets: [ticket('0901', 'Feature'), ticket('0902', 'Feature')] }); const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(24 * 1024, 32)]);
-  g.put(name, `${S}one.png`); g.put(name, `${S}narrow.png`, png(1919, 1080)); g.put(name, `${S}small.png`, png(1366, 768)); g.put(name, `${S}wide-crop.png`, png(1920, 200)); g.put(name, `${S}photo.jpg`, jpg); g.put(name, `${S}old.png`, png(), Date.now() - 11 * H); g.put(name, `${S}run2/one.png`, png(1920, 1080, 'again'), Date.now() - 2 * H); await g.read(); assert.deepEqual(g.row(name).shots, { need: 2, have: 1, state: 'missing' });
-  g.put(name, '.cache/two.png', png(2560, 1440)); await g.later(6 * MIN); assert.deepEqual(g.row(name).shots, { need: 2, have: 2, state: 'ok' });
+  g.put(name, `${S}one.png`); g.put(name, `${S}narrow.png`, png(1919, 1080)); g.put(name, `${S}small.png`, png(1366, 768)); g.put(name, `${S}wide-crop.png`, png(1920, 200)); g.put(name, `${S}photo.jpg`, jpg); g.put(name, `${S}old.png`, png(), Date.now() - 11 * H); g.put(name, `${S}run2/one.png`, png(1920, 1080, 'again'), Date.now() - 2 * H); await g.read(); assert.deepEqual(three(g.row(name).shots), { need: 2, have: 1, state: 'missing' });
+  g.put(name, '.cache/two.png', png(2560, 1440)); await g.later(6 * MIN); assert.deepEqual(three(g.row(name).shots), { need: 2, have: 2, state: 'ok' });
 });
 test('BRN-T15 s3 a shot made after the branch was made but before its first commit counts, also after a rebase made every commit new', async (t) => {
-  const g = box(t, { 'work/late': ['a'] }); g.git(['commit', '-q', '--allow-empty', '--amend', '-m', 'made new'], Date.now() - 5 * MIN, g.folder('work/late')); g.put('work/late', `${S}a.png`, png(), Date.now() - 4 * H); await g.read(); assert.deepEqual(g.row('work/late').shots, { need: 1, have: 1, state: 'ok' });
+  const g = box(t, { 'work/late': ['a'] }); g.git(['commit', '-q', '--allow-empty', '--amend', '-m', 'made new'], Date.now() - 5 * MIN, g.folder('work/late')); g.put('work/late', `${S}a.png`, png(), Date.now() - 4 * H); await g.read(); assert.deepEqual(three(g.row('work/late').shots), { need: 1, have: 1, state: 'ok' });
 });
 test('BRN-T15 s3 pictures of a failure or a planted fault, links and files outside do not count', async (t) => {
   const g = box(t, { 'work/a': ['a'], 'work/b': ['b'] }); for (const f of ['rec-mutant.png', 'base-red.png', 'test-failed-1.png', 'x-diff.png', 'trace/a.png', 'test-results/a.png', `${'0a'.repeat(20)}.png`]) g.put('work/a', S + f); const far = join(g.top, 'outside', 's.png'); writeFileSync(far, png()); symlinkSync(far, join(g.folder('work/a'), S, 'l.png')); linkSync(far, join(g.folder('work/a'), S, 'h.png')); mkdirSync(join(g.top, 'outside', 'd')); writeFileSync(join(g.top, 'outside', 'd', 's2.png'), png()); symlinkSync(join(g.top, 'outside', 'd'), join(g.folder('work/b'), '.cache'));

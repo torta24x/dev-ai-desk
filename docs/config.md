@@ -177,6 +177,7 @@ Keys of one project in `repos`:
 | dev | string or null | null | Local ref of the integration branch. | "origin/dev" |
 | main | string or null | null | Local ref of the release branch. | "origin/main" |
 | ci | string[] | [] | Workflow names that count for GitHub CI. Other checks are ignored. | ["test"] |
+| screens | string[] | [] | Path starts inside the project that also count as a screen change, up to 20 of 100 characters; relative, no "..". | ["src/terminal/"] |
 | proof | boolean | false | Reads replayHome and preflightDir for this project (Local CI stage). | true |
 | deploy | object | {"kind": "none"} | Where the deployed commit is read; see the kinds below. | {"kind": "head", "dir": "/path/to/live", "from": "main"} |
 | concludeAt | - | - | No longer read (T-0223): a project ends at dev when it has one, else main. | - |
@@ -241,20 +242,49 @@ Screenshots: the page sends only a row id and a number (0 = the newest, up to 19
 pixels wide and 500 high, between 4 KB and `shots.maxBytes`, saved in `shots.dirs` of the branch's worktree since the
 branch began. The start is the first line of the branch's reflog or its first own commit, the earlier one. A file name
 counts once. The desk refuses links, other files, and worktrees outside `shots.roots`, for every viewer. Names with
-words such as mutant, red, fail, error, diff or trace do not count.
+words such as mutant, red, fail, error, diff, actual, expected, retry or trace do not count; a flowchart may have such a word.
 
-A branch of the kind feature, fix or design needs screenshots: one for each ticket on it that is itself a feature, a fix
-or design work, at least 1 and at most 20. Tickets come from the branch name, from the `branch` field of a ticket, and from numbers
-such as T-0101 in the subjects of the branch's own commits. A merge commit's subject does not count,
-and neither do the commits of a branch that was merged in or that this branch is cut from. Merged branches,
-branches with no commits, dev and main need none.
+Every branch owes pictures (T-0236), also a ci, docs, prune, `live/` or `integ/` one. Only merged branches, branches with no
+commits, dev and main owe none. What a branch owes comes from the files that its own commits changed:
+
+| The branch | Owes |
+|---|---|
+| changed a screen, with or without other files | one screenshot for each ticket on it that is itself a feature, a fix or design work, at least 1 and at most 20 |
+| changed no screen | 2 pictures: a flowchart of the old and the new logic, and a picture of the test result |
+| lists no changed file (empty commits, or merges only) | by its kind: feature, fix and design as the first line, all other kinds as the second; the other full set will do too |
+
+A screen change is a changed file that ends in .tsx, .jsx, .css, .scss, .html, .svg, .vue or .svelte, a .js or .mjs file in a
+folder `public`, or a path that begins with an entry of the project's `screens`. A path with a part `__tests__`, `test`,
+`tests`, `e2e`, `docs`, `examples` or `dist`, a part that starts with a dot, or a name with `.test.` or `.spec.` is never a
+screen. A plain .ts file is not one either. A file that was changed and changed back counts as changed.
+
+The file name says what a picture is. Upper case is the same as lower case, and a word ends at a dash, `_`, a dot or the end of the name:
+
+| Picture | Name | Example |
+|---|---|---|
+| flowchart | has the word `flowchart` or `old-vs-new` | `<ticket>-<slug>-flowchart-old-vs-new.png` |
+| result | has the word `result` or `results`, or `tests-pass` | `<ticket>-<slug>-test-results.png` |
+| screenshot | all other names | `<ticket>-<slug>.png` |
+
+Example: a branch for T-0101 changes `src/rule.mjs` only. Save `t0101-loan-rule-flowchart-old-vs-new.png` and
+`t0101-loan-rule-test-results.png`, both 1920 pixels wide, in `.playwright-mcp` of its worktree after the branch is made.
+
+- The words that do not count hold for a result picture: `t0101-result-red-green.png` is not counted, because of "red".
+- On a branch that owes screenshots, a result picture counts as one, so `search-results.png` is good there. A picture of a test run (`test-results`, `tests-pass`) and a flowchart do not.
+- A name with both words is a flowchart. A flowchart or a result picture is found also when more than 20 newer screenshots are there.
+
+Tickets come from the branch name, from the `branch` field of a ticket, and from numbers such as T-0101 in the subjects of the
+branch's own commits. Own commits end where another branch begins: a merge commit does not count, and neither do the commits
+of a branch that was merged in or that this branch is cut from. One limit: when the branch below gets new commits after the cut, its
+older commits count for this one too, and it can say "missing" although it is complete. The changed files are read with one git call for each project, only when
+a branch moved, and no path is sent to the page or kept.
 
 | State | When |
 |---|---|
-| ok | it has as many as it needs |
-| missing | it has fewer |
-| none_needed | it needs none |
-| unknown | no worktree on this machine, a worktree outside `shots.roots`, screenshots off, not counted yet, or a folder too large to search |
+| ok | it has as many as it owes |
+| missing | it has fewer; the page names the flowchart or the result picture that is not there |
+| none_needed | it owes none: merged, dev or main, or no commits |
+| unknown | git did not say which files changed, no worktree on this machine, a worktree outside `shots.roots`, screenshots off, not counted yet, or a folder too large to search |
 
 The desk counts while the page is watched and keeps a count for 5 minutes.
 

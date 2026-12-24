@@ -17,6 +17,7 @@
 //   proof: null | { kind: 'green'|'tried'|'passed'|'failed'|'running'|'unfinished', at, step, steps, older (true = for an older own sha) },
 //   prUnknown (true = the PR list was cut and this branch is not in it),
 //   live (true, false, or null = cannot be told), asking (true = live is null only until git answers; it is asked again),
+//   screen (its own commits changed a file of a screen: true, false, null = they list no file, or undefined = git did not say),
 //   named: the T-numbers in the subjects of its own line of commits, merges and the branch it is cut from left out }
 // repo = one checked entry of the config list: { name, remote, github, dev, main, ci, proof, deploy }
 // ctx = { now, stuckMs, windowDays, mergedHours, tickets, machine, read: { git, remote, gh, proof, base, deploy } (each { ok, at, why }),
@@ -294,17 +295,31 @@ function featuresOf(f, tickets) {
   const ix = ticketIndex(tickets), own = (f.named ?? []).toSorted().reverse().map((k) => ix.byKey.get(k)).filter(Boolean);
   return [...new Set([...namedIn(f.branch, ix), ...(ix.allBy.get(f.branch) ?? []), ...own])].slice(0, MAX_FEATURES);
 }
-// Screenshots a branch owes: one per ticket that is itself a feature, a fix or design work, and at least one.
+// Pictures a branch owes, whatever its kind (T-0236): a screen change = one screenshot per ticket that is itself a feature,
+// a fix or design work, and at least one; no screen change = a flowchart and a test result. No file at all: its kind says
+// which, and the other set (`alt` = its size) will do too. `state` tells "git did not say" from "nothing is owed".
 const SHOWS = new Set(['feature', 'fix', 'design']);
-function shotNeed(kind, state, trunk, features) {
-  if (trunk || !SHOWS.has(kind) || ['merged', 'nocommits'].includes(state)) return 0;
-  return Math.max(1, features.filter((t) => SHOWS.has(kindOf('', t))).length);
+const LOGIC_NEED = 2;
+function shotNeed(kind, state, trunk, features, screen) {
+  if (trunk || ['merged', 'nocommits'].includes(state)) return { need: 0, want: null };
+  if (screen === undefined) return { need: 0, want: null, state: 'unknown' };
+  const n = Math.max(1, features.filter((t) => SHOWS.has(kindOf('', t))).length), screens = screen ?? SHOWS.has(kind);
+  return { ...(screens ? { need: n, want: 'screens' } : { need: LOGIC_NEED, want: 'logic' }), ...(screen === null ? { alt: screens ? LOGIC_NEED : n } : {}) };
 }
-// count = { have, cut } of the walk, or null = not read (no folder here, screenshots off, not counted yet). A walk that
+// ask = a number of screenshots, or what shotNeed or an earlier answer without a count said.
+// count = { have, results, cut, flow, result } of the walk, or null = not read (no folder here, screenshots off, not counted yet). A walk that
 // stopped at its limit does not prove that one is missing.
-export function shotsOf(need, count = null) {
-  const have = count?.have ?? 0;
-  return { need, have, state: need === 0 ? 'none_needed' : have >= need ? 'ok' : !count || count.cut ? 'unknown' : 'missing' };
+export function shotsOf(ask, count = null) {
+  const { need, want = 'screens', alt, state } = typeof ask === 'number' ? { need: ask } : ask;
+  if (!need) return { need: 0, have: 0, state: state === 'unknown' ? state : 'none_needed', want: null, lack: [] };
+  const pages = Math.min(MAX_FEATURES, (count?.have ?? 0) + (count?.results ?? 0)); // a page may have "result" in its name
+  const set = (kind, size, other) => {
+    const gaps = kind === 'logic' ? [...(count?.flow ? [] : ['flowchart']), ...(count?.result ? [] : ['result'])] : pages >= size ? [] : ['screenshot'];
+    const s = !gaps.length ? 'ok' : !count || count.cut ? 'unknown' : 'missing';
+    return { need: size, have: kind === 'logic' ? size - gaps.length : pages, state: s, want: kind, lack: s === 'missing' ? gaps : [], ...(other === undefined ? {} : { alt: other }) };
+  };
+  const asked = set(want, need, alt), second = alt !== undefined && asked.state !== 'ok' ? set(want === 'logic' ? 'screens' : 'logic', alt, need) : null;
+  return second?.state === 'ok' ? second : asked;
 }
 
 // What sort of work a branch is. It colours the dial and changes no stage or state. The ticket's category, the branch name
@@ -341,7 +356,7 @@ export function rowOf(facts, repo, ctx) {
     id: rowId(repo.name, f.branch), branch: f.branch, machines: [f.local === false ? 'github' : ctx.machine ?? 'qserver'],
     tip: f.tip, tipAt: f.tipAt ?? null, by: cleanText(f.by, 40), subject,
     title: cleanText(p?.title, 120) || cleanText(t?.name, 120) || subject, ticket: t ? { key: t.key, by: t.by } : null, kind,
-    features: features.map((x) => x.key), shots: shotsOf(shotNeed(kind, state, f.trunk, features)),
+    features: features.map((x) => x.key), shots: shotsOf(shotNeed(kind, state, f.trunk, features, f.screen)),
     ahead: f.ahead ?? null, worktree: f.worktree ?? 'none',
     pr: p ? { number: p.number, ...(URL_OK.test(p.url ?? '') ? { url: p.url } : {}), state: p.state, draft: Boolean(p.draft), title: cleanText(p.title, 120),
       base: cleanText(p.base, 200), head: p.head, createdAt: ms(p.createdAt), ...(p.state === 'merged' ? { mergedAt: ms(p.mergedAt) } : {}) } : null,

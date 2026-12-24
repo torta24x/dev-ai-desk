@@ -27,7 +27,7 @@ const eventWord = (k) => (Object.hasOwn(EVENTS, k) ? EVENTS[k] : EVENT_KINDS[k].
 const CARD = 8; // lines of a clubbed point in the card
 const NEAR = 8; // px on the screen: this near to a point is on it
 const LETTERS = 1.5; // from this zoom on the steps show their letter
-const PICKS = { open: ['Being built', 'Work goes on, or a check is running'], closed: ['Closed', 'Branches whose pull request was closed without a merge'], missing: ['', 'Branches with fewer pictures of their work than features'] }; // a state of the row; missing: fewer pictures than features
+const PICKS = { open: ['Being built', 'Work goes on, or a check is running'], closed: ['Closed', 'Branches whose pull request was closed without a merge'], missing: ['', 'Branches without the pictures they owe'] }; // a state of the row; missing: fewer pictures than features
 const missing = (row) => row.shots?.state === 'missing' && row.state !== 'merged';
 const COMPLETE = 10; // the older finished branches a press on "Finished n" adds
 

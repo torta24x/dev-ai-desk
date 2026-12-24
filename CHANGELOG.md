@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Branches page, every branch owes a picture (T-0236): also ci, docs, prune, `live/` and `integ/` ones. A branch that changed a screen
+  owes a screenshot for each feature, as before. A branch that changed none owes a flowchart of the old and the new logic and a picture
+  of the test result, and the page names the one that is missing. The file name says what a picture is; the names are in
+  `docs/config.md`. A project can name more screen folders with `screens`. Merged branches, branches with no commits, dev and main owe none.
 - Branches page follows the merge and the deploy (T-0223): a branch that is merged stands in its own group, "Merged, waiting for the
   deploy", with nothing to do. When the version on the server has it, the branch is all green ("in use since"), and it leaves the page
   24 hours after that; "Finished n" shows it again. A project with a dev branch ends at dev: main is not named any more, and

@@ -104,6 +104,27 @@ export function parseOwn(out) {
 export async function gitOwn(at, { base, remote }) {
   return parseOwn(await git(at, ['log', '--format=%H %P %ct%x00%s', '--branches', ...(remote ? [`--remotes=${remote}`] : []), '--not', needSha(base)], 20));
 }
+// Delta 2026-12-24 (T-0236): is a changed file part of a screen. `extra`: more path starts from the project's `screens` key.
+const NO_SCREEN = new Set(['__tests__', 'test', 'tests', 'e2e', 'docs', 'examples', 'dist']);
+export function screenPath(path, extra = []) {
+  const parts = path.toLowerCase().split('/'), name = parts.at(-1);
+  if (parts.some((p) => p.startsWith('.') || NO_SCREEN.has(p)) || /\.(test|spec)\./.test(name)) return false;
+  return /\.(tsx|jsx|css|scss|html|svg|vue|svelte)$/.test(name) || (/\.m?js$/.test(name) && parts.slice(0, -1).includes('public')) || extra.some((x) => path.startsWith(x));
+}
+// sha -> 0 (it lists no file: empty, or a merge), 1 (files, none of a screen) or 2 (a screen file). The paths end here.
+export function parseTouched(out, isScreen) {
+  const touched = new Map(), all = text(out); let sha = null, first = false;
+  for (const part of all.slice(all.indexOf('\x01')).split('\0')) {
+    if (part.startsWith('\x01')) { sha = SHA.test(part.slice(1)) ? part.slice(1) : null; first = true; if (sha) touched.set(sha, 0); continue; } // one that cannot be read is left out, with its paths
+    const path = first ? part.replace(/^\n/, '') : part; first = false;
+    if (sha && path && touched.get(sha) < 2) touched.set(sha, isScreen(path) ? 2 : 1);
+  }
+  return touched;
+}
+// What sort of file each commit of gitOwn changed, in one call too.
+export async function gitTouched(at, { base, remote, isScreen }) {
+  return parseTouched(await git(at, ['log', '--name-only', '-z', '--no-renames', '--format=%x01%H', '--branches', ...(remote ? [`--remotes=${remote}`] : []), '--not', needSha(base)], 20), isScreen);
+}
 // The git folder all worktrees of a project share, from its files; null when it is not there.
 export function commonDir(dir) {
   const own = join(dir, '.git');

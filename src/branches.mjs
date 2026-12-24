@@ -43,6 +43,7 @@ function checkRepo(r, home) {
   const bad = typeof dir !== 'string' || !isAbsolute(dir) || (r.remote != null && !REMOTE.test(r.remote)) || (r.github != null && !SLUG.test(r.github)) || !ref(r.dev) || !ref(r.main);
   return { name: r.name, bad, dir, remote: r.remote ?? null, github: r.github ?? null, dev: r.dev ?? null, main: r.main ?? null,
     ci: Array.isArray(r.ci) ? r.ci.filter((x) => typeof x === 'string') : [], proof: r.proof === true,
+    screens: Array.isArray(r.screens) ? r.screens.filter((x) => typeof x === 'string' && x && x.length <= 100 && !isAbsolute(x) && !x.split('/').includes('..')).slice(0, 20) : [], // only compared, never an argument
     deploy: checkDeploy(r.deploy, home), private: r.private !== false };
 }
 const naOf = (r) => STAGES.map((s) => s.id).filter((id) => ({ proof: !r.proof, pushed: !r.remote, pr: !r.github, ci: !r.github || !r.ci.length,
@@ -157,6 +158,8 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const into = end && merged ? await kept(p, 'end times', end, () => rd.gitArrivals(at, { sha: end })) : null;
     git.end = end; git.into = into;
     git.own = base && await kept(p, 'own commits', `${base}\n${raw}`, () => rd.gitOwn(at, { base, remote: repo.remote }));
+    // Delta 2026-12-24 (T-0236): after a failed read the last answer still holds for the commits it knows.
+    git.touch = git.own && (await kept(p, 'own files', `${base}\n${raw}`, () => rd.gitTouched(at, { base, remote: repo.remote, isScreen: (path) => rd.screenPath(path, repo.screens) })) ?? p.keep.get('own files')?.value ?? null);
     try { git.worktrees = await rd.gitWorktrees(at); } catch (e) { git.worktrees = new Map(); p.subWhy ??= rd.whyOf(e); }
     if (p.subWhy) p.read.git = { ok: false, at: goodAt, why: p.subWhy }; // the branches are there, but not all that is said of them
     p.git = git; p.gitNow = true; p.walks = new Map();
@@ -270,13 +273,15 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   // counts, so a branch merged in keeps its own, and the line ends at the nearest tip of another branch, so a branch cut
   // from an open one does too. Two branches at the same tip both count it.
   function lineOf(p, tip, branch, tips) {
-    const named = new Set(); let firstAt = null, sha = tip;
+    const named = new Set(), touched = new Set(); let firstAt = null, sha = tip;
     for (let x = p.git.own?.get(sha); x; sha = x.parents[0], x = p.git.own.get(sha)) {
       if (sha !== tip && tips.get(sha)?.some((b) => b !== branch)) break;
       for (const k of x.named) named.add(k);
+      touched.add(p.git.touch?.get(sha));
       if (firstAt === null || x.at < firstAt) firstAt = x.at;
     }
-    return { named: [...named], firstAt, cut: sha }; // cut: the commit under its own ones
+    const screen = touched.has(2) ? true : !touched.size || touched.has(undefined) ? undefined : touched.has(1) ? false : null;
+    return { named: [...named], firstAt, cut: sha, screen }; // cut: the commit under its own ones; screen: see branch-stages.mjs
   }
   // Own commits of the tip that `sha` does not have; null when the two cannot be compared from here.
   function aheadOf(p, own, sha) {
@@ -365,7 +370,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       const has = (set) => (set && info ? set.has(ref) : null);
       const f = {
         branch, local: here, trunk: trunks.has(branch), tip, tipAt: info?.at ?? null, by: info?.by ?? '', subject: info?.subject ?? pr?.title ?? '',
-        worktree: !path ? 'none' : isDir(path) ? 'present' : 'gone', ahead: own ? own.shas.size : null, firstOwnAt: line?.firstAt ?? null, named: line?.named ?? [],
+        worktree: !path ? 'none' : isDir(path) ? 'present' : 'gone', ahead: own ? own.shas.size : null, firstOwnAt: line?.firstAt ?? null, named: line?.named ?? [], screen: line?.screen,
         onBaseLine: git.line ? git.line.has(tip) : null, inBase: { dev: has(git.dev), main: has(git.main) },
         remoteSha: heads?.get(branch) ?? null, pr, prUnknown: Boolean(hub && p.prs.over),
         prAhead: pr ? aheadOf(p, own, pr.head) ?? (own && info.at > pr.mergedAt ? own.shas.size : null) : null,
@@ -517,7 +522,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
         const { proof, ...health } = p.read;
         const trail = (r) => { const t = p.trails.get(r.id), s = stepsOf?.get(r.id); const old = r.state === 'merged' && s; // a completed branch has a thin line: no work lane
           return t || s ? { git: t?.git ?? [], steps: old ? [] : s?.steps ?? [], more: { git: t?.more ?? 0, steps: (s?.more ?? 0) + (old ? s.steps.length : 0) } } : null; };
-        const withShots = (r) => ({ ...r, trail: trail(r), shots: r.shots && shotsOf(r.shots.need, p.dirs.has(r.id) ? counts.get(r.id) : null) });
+        const withShots = (r) => ({ ...r, trail: trail(r), shots: r.shots && shotsOf(r.shots, p.dirs.has(r.id) ? counts.get(r.id) : null) });
         return {
           name: p.repo.name, hue: p.hue, private: p.repo.private, na: naOf(p.repo), read: structuredClone(health),
           counts: { total: mine.length + extra.length, local: local + p.skipped, githubOnly: mine.length - local, /* a deleted one that is still in sight is in total, and on no machine */ skipped: p.skipped, shown: shown.length,

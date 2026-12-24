@@ -16,6 +16,10 @@ const MIN_WIDTH = 1920, MIN_HEIGHT = 500; // the size the desk is designed at; a
 const SKIP_DIRS = new Set(['node_modules', '.git', 'test-results']);
 // Shots of a failure or of a planted fault are not "what this branch looks like".
 const NOT_A_RESULT = /(mutant|base-red|(^|[-_.])red([-_.]|$)|fail|error|diff|actual|expected|retry|trace)/i;
+// Delta 2026-12-24 (T-0236): what a picture is, by its file name: a flowchart, a test result, or a plain screenshot.
+const FLOW = /(^|[-_.])(flowchart|old-vs-new)([-_.]|$)/i, RESULT = /(^|[-_.])(results?|tests-pass)([-_.]|$)/i;
+const PROOF = /(^|[-_.])tests?-(results?|pass)([-_.]|$)/i; // the picture of a test run: never a screenshot of a page
+export const shotClass = (name) => { const n = name.replace(/\.png$/i, ''); return FLOW.test(n) ? 'flow' : RESULT.test(n) ? 'result' : 'shot'; };
 const HASH_NAME = /^[0-9a-f]{40}\.\w+$/i; // a part of a test report, not a named screenshot
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -73,7 +77,8 @@ async function candidates(tree, dirs, sinceMs, maxBytes) {
       dir = await opendir(q.path);
       for (let e = await dir.read(); e && left > 0; e = await dir.read()) {
         left -= 1;
-        if (NOT_A_RESULT.test(e.name) || HASH_NAME.test(e.name)) continue;
+        const refused = NOT_A_RESULT.test(e.name) && !(e.isFile() && shotClass(e.name) === 'flow'); // a flowchart is often about errors and retries
+        if (refused || HASH_NAME.test(e.name)) continue;
         const path = join(q.path, e.name);
         if (e.isDirectory()) { if (q.depth < MAX_DEPTH && !SKIP_DIRS.has(e.name)) queue.push({ path, depth: q.depth + 1 }); continue; }
         if (!e.isFile() || !/\.png$/i.test(e.name)) continue;
@@ -85,27 +90,33 @@ async function candidates(tree, dirs, sinceMs, maxBytes) {
   return { found: found.sort((a, b) => b.st.mtimeMs - a.st.mtimeMs), cut: left <= 0 };
 }
 
-// The screenshots of a worktree, newest first, one per file name, at most MAX_LIST: { tree, files: [{ path, st }], cut }.
+// The screenshots of a worktree, newest first, one per file name, at most MAX_LIST: { tree, files: [{ path, st }], cut, plain, results, flow }.
+// plain and results = how many of each, a picture of a test run not counted; looked for until they are MAX_LIST together; flow = there is one. They may be older than the list, so
+// the search goes on past it, and opens only what is still looked for.
 // cut = a limit ended the search, so there may be more. null = this folder may not be read.
 async function listShots({ dir, roots = [], dirs = DEFAULT_DIRS, since = null, maxBytes = DEFAULT_MAX }) {
   if (typeof dir !== 'string' || !isAbsolute(dir)) return null;
   const tree = await realOrNull(dir);
   if (!tree || !(await insideOne(tree, roots))) return null;
   const { found, cut } = await candidates(tree, dirs, Number.isFinite(since) ? since : 0, maxBytes), files = [], names = new Set();
-  for (const c of found.slice(0, MAX_TRIES)) {
-    if (names.has(basename(c.path)) || !(await readShot(c.path, c.st, maxBytes, false))) continue;
-    names.add(basename(c.path)); files.push(c);
-    if (files.length === MAX_LIST) break;
+  const has = { shot: 0, flow: 0, result: 0 }; let proofs = 0; let tries = 0, stopped = false;
+  const wanted = (kind) => (kind !== 'shot' && !has[kind]) || (kind !== 'flow' && has.shot + has.result - proofs < MAX_LIST); // a result is a screenshot too on a branch that owes those
+  for (const c of found) {
+    const name = basename(c.path), kind = shotClass(name), listed = files.length < MAX_LIST;
+    if (names.has(name) || (!listed && !wanted(kind))) continue;
+    if (tries === MAX_TRIES) { stopped = true; break; }
+    tries += 1; if (!(await readShot(c.path, c.st, maxBytes, false))) continue;
+    names.add(name); has[kind] += 1; if (kind === 'result' && PROOF.test(name.replace(/\.png$/i, ''))) proofs += 1; if (listed) files.push(c);
   }
-  return { tree, files, cut: cut || found.length > MAX_TRIES };
+  return { tree, files, cut: cut || stopped, plain: has.shot, results: has.result - proofs, result: has.result > 0, flow: has.flow > 0 };
 }
 
 // One search at a time in this process, for counts and pictures alike: a burst of asks waits in line, off the event loop.
 let line = Promise.resolve();
 const inLine = (fn) => { const mine = line.then(fn); line = mine.catch(() => {}); return mine; };
 
-// { have, cut } for a branch, or null = this folder may not be read.
-export const countShots = (ask) => inLine(async () => { const got = await listShots(ask); return got && { have: got.files.length, cut: got.cut }; });
+// { have, results, cut, flow, result } for a branch, have = its plain screenshots, results = its result pictures, or null = this folder may not be read.
+export const countShots = (ask) => inLine(async () => { const got = await listShots(ask); return got && { have: got.plain, results: got.results, cut: got.cut, flow: got.flow, result: got.result }; });
 
 // The n-th screenshot of a worktree: { buf, type, at, name, total }, or null. `cache` (a Map) and `key` keep the list for a
 // minute, also an empty one, so a second ask does no walk; a number past the list looks again after AGAIN_MS. The checks on the root and on the file run on every ask.
