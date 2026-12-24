@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A round of the collector reads and masks only the files that changed, writes only the rows that differ from the database, and works in
+  short parts (T-0237, part 1 of 2). The desk had stopped for up to a second twice a minute.
 - Branches page, every branch owes a picture (T-0236): also ci, docs, prune, `live/` and `integ/` ones. A branch that changed a screen
   owes a screenshot for each feature, as before. A branch that changed none owes a flowchart of the old and the new logic and a picture
   of the test result, and the page names the one that is missing. The file name says what a picture is; the names are in

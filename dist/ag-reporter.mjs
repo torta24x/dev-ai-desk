@@ -766,6 +766,7 @@ const __src_collector_mjs = (() => {
 // Sources: Claude transcripts (~/.claude/projects/<project>/<session>.jsonl and <session>/subagents/agent-*.jsonl
 // with .meta.json), /proc for memory per process tree, git for the branch, the board for tickets.
 // Paths found inside transcripts are data: shown, never opened.
+// Δ 2026-12-24 (T-0237): a round no longer holds the main thread: what did not change is not worked out again, the rest runs in slices.
 const { createReadStream, readdirSync, readFileSync, readlinkSync, statSync, unlinkSync } = __node_fs;
 const { createInterface } = __node_readline;
 const { join, basename, sep } = __node_path;
@@ -787,7 +788,37 @@ const names = (d) => { try { return readdirSync(d); } catch { return []; } };
 const statOf = (p) => { try { return statSync(p); } catch { return null; } };
 const cut = (s, n) => (s && s.length > n ? s.slice(0, n) : s);
 // Cut first (a little over, so a secret on the edge is still seen whole), mask, then cut to size: a huge text costs no more than a short one.
-const clean = (s, n) => cut(redact(cut(s, n + 256)), n);
+let masks = 0; // texts masked so far (T-0237): a round's figure is the difference
+const clean = (s, n) => { if (s) masks++; return cut(redact(cut(s, n + 256)), n); };
+
+// ---- the clock of a round (T-0237) ----
+// A slice is the work between two turns of the event loop. longestMs is by the wall clock (reading a file: the wait for the disk is in it),
+// longestCpuMs is processor time of the whole process, so a busy machine does not change it much.
+const SLICE_MS = 25;
+const PHASES = ['sweep', 'inbox', 'proc', 'tickets', 'store'];
+let lastFigures = null;
+const cpuMs = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000; };
+function newWork() {
+  const fig = { read: 0, masked: 0, metas: 0, inboxRead: 0, ticketIndexes: 0, txns: 0, maxRowsPerTxn: 0, longestMs: 0, longestCpuMs: 0,
+    rowsWritten: 0, longestCommitMs: 0, checkpoints: 0, checkpointMs: 0, longestCheckpointMs: 0, walBytes: 0, phases: Object.fromEntries(PHASES.map((p) => [p, { ms: 0, longest: 0 }])) };
+  const masks0 = masks; let phase = null, from = performance.now(), cpu = cpuMs(), phaseFrom = from, phaseStart = from;
+  const cutHere = () => { // the slice ends here
+    const t = performance.now(), c = cpuMs();
+    fig.longestMs = Math.max(fig.longestMs, t - from); fig.longestCpuMs = Math.max(fig.longestCpuMs, c - cpu);
+    if (phase) phase.longest = Math.max(phase.longest, t - phaseFrom);
+  };
+  const go = () => { from = phaseFrom = performance.now(); cpu = cpuMs(); };
+  const endPhase = () => { const t = performance.now(); if (phase) { phase.ms += t - phaseStart; phase.longest = Math.max(phase.longest, t - phaseFrom); } phaseFrom = phaseStart = t; };
+  return { fig,
+    phase(name) { endPhase(); phase = fig.phases[name]; },
+    due: () => performance.now() - from >= SLICE_MS,
+    async turn() { cutHere(); await new Promise(setImmediate); go(); }, // always lets the event loop turn
+    async breath() { if (performance.now() - from >= SLICE_MS) await this.turn(); },
+    async wait(p) { cutHere(); try { return await p; } finally { go(); } }, // waiting for something else is not our slice
+    end() { cutHere(); endPhase(); phase = null; fig.masked = masks - masks0; lastFigures = fig; } };
+}
+// The figures of the last parse() or collect() that ended (a collect counts its own parse): for tests and scripts/t0237-round.mjs.
+const lastWork = () => (lastFigures ? structuredClone(lastFigures) : null);
 
 // Secrets never reach the database: keys, tokens, passwords and emails are masked in every text kept.
 const SECRET = [
@@ -817,7 +848,7 @@ function toolDoing(c) {
 
 // One transcript file into one agent's facts. Lines that fail to parse are skipped.
 // ranges: [[start, end], ...] byte ranges to read (an oversized file: its head and tail); null reads the whole file.
-async function readTranscript(file, ranges = null) {
+async function readTranscript(file, ranges = null, w = null) {
   const a = { replies: new Map(), lastReply: null, files: [], prompt: null, doing: null, result: null, first: null, last: null,
     cwd: null, branch: null, title: null, lastKind: null, blocked: null };
   const seenFiles = new Set();
@@ -825,6 +856,7 @@ async function readTranscript(file, ranges = null) {
   for (const [start, end] of ranges ?? [[0, Infinity]]) {
   const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8', start, end: end === Infinity ? undefined : end }), crlfDelay: Infinity });
   for await (const line of rl) {
+    if (w?.due()) await w.breath();
     if (!line || line.startsWith('{"type":"api-request')) continue;
     // Speed (most bytes are tool output): a tool result only says "the agent moved on" and when, so it is not parsed
     // in full once the prompt is known; request dumps and attachments carry nothing used here.
@@ -887,7 +919,19 @@ async function readTranscript(file, ranges = null) {
   return a;
 }
 
-const cache = new Map(); // transcript file -> { key: size:mtime, t } so an unchanged file is not read again
+// Δ 2026-12-24 (T-0237): a file's state. ctime moves on every write, also when the size is the same and the mtime was set back.
+const stateKey = (st) => `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
+// The clock of the disk moves in ticks (4 to 10 ms): a second write in the tick of the first one gives the same state. So a file written
+// less than TICK_MS ago waits one tick before it is read, and what is read of a file that is still that young (or from the future) is not kept.
+const TICK_MS = 10;
+const settled = (st) => Date.now() - st.ctimeMs >= TICK_MS; // ask it before the read, never after
+const young = (st) => !settled(st) && Date.now() - st.ctimeMs > -TICK_MS;
+const nextTick = () => new Promise((resolve) => setTimeout(resolve, TICK_MS + 1));
+
+const cache = new Map(); // transcript file -> { key, rec }: rec is what an agent shows, masked, so an unchanged file is not read or masked again
+const metaKept = new Map(); // a helper's meta file -> { key, meta }
+// A text of its own: a cut text would keep the whole text it was cut from in memory.
+const own = (s, raw) => (typeof s === 'string' && s !== raw ? JSON.parse(JSON.stringify(s)) : s);
 const EMPTY = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 function sum(replies) {
   const tokens = EMPTY(), byModel = {};
@@ -895,33 +939,61 @@ function sum(replies) {
     for (const k of Object.keys(tokens)) into[k] += r[k];
   return { tokens, byModel };
 }
-const readMeta = (file) => { try { const m = JSON.parse(readFileSync(file, 'utf8')); return m && typeof m === 'object' ? m : {}; } catch { return {}; } };
+// What an agent takes from its helper's meta file; no file, or one that cannot be read, is {} as before and asked again.
+async function metaOf(file, seen, w) {
+  let st = statOf(file); if (!st) return metaFacts({});
+  if (young(st)) { await w.wait(nextTick()); st = statOf(file); if (!st) return metaFacts({}); }
+  const sure = settled(st);
+  seen.add(file); const key = stateKey(st); const kept = metaKept.get(file); if (kept?.key === key) return kept.meta;
+  metaKept.delete(file);
+  let text; try { text = readFileSync(file, 'utf8'); w.fig.metas++; } catch { return metaFacts({}); }
+  let m; try { m = JSON.parse(text); } catch { m = null; }
+  const meta = metaFacts(m && typeof m === 'object' ? m : {});
+  if (sure) metaKept.set(file, { key, meta });
+  return meta;
+}
+const metaFacts = (m) => ({ parent: typeof m.parentAgentId === 'string' ? m.parentAgentId : null, name: own(clean(m.name ?? m.description ?? null, DOING_MAX)),
+  description: own(clean(m.description ?? null, DOING_MAX)), finished: m.finished === true });
 
 // Every agent in every transcript under projectsDir. A file over maxFileBytes is read at its first and last edgeBytes only,
 // with a warning (owner 12-04: long manager and Mac lead sessions were missing): prompt and title from the head, model,
 // state, last record and doing now from the tail; its tokens count only what was read.
 // since: files last written before it are left out (the Mac reporter sends only the last day).
-async function parse(projectsDir, now = Date.now(), { activeMs = 90_000, maxFileBytes = 50 * MB, edgeBytes = 8 * MB, since = null } = {}) {
+async function parse(projectsDir, now = Date.now(), opts = {}) {
+  const w = newWork(); w.phase('sweep');
+  try { return await sweep(projectsDir, now, opts, w); } finally { w.end(); }
+}
+async function sweep(projectsDir, now, { activeMs = 90_000, maxFileBytes = 50 * MB, edgeBytes = 8 * MB, since = null }, w) {
   const agents = [], warnings = [], seen = new Set();
+  const isBig = (st) => st.size > maxFileBytes && st.size > 2 * edgeBytes; // head and tail would overlap: read it whole
+  const keyOf = (st) => `${stateKey(st)}:${isBig(st) ? edgeBytes : 'whole'}`; // how much of the file is read hangs on the limits
+  // The facts of one transcript that hang on its bytes only. The file's state, the clock, its meta and its lead are not in here.
+  const factsOf = (t, base) => {
+    const { tokens, byModel } = sum(t.replies); const lr = t.lastReply;
+    for (const x of [tokens, byModel, t.files, ...Object.values(byModel)]) Object.freeze(x);
+    return Object.freeze({ prompt: own(clean(t.prompt, PROMPT_MAX), t.prompt) ?? null, model: lr?.model ?? null, tokens, byModel,
+      context: lr ? lr.input + lr.cacheRead + lr.cacheWrite : 0, files: t.files, doing: own(clean(t.doing, DOING_MAX)) ?? null,
+      result: own(clean(t.result, RESULT_MAX), t.result) ?? null, started: t.first, last: t.last, cwd: t.cwd, branch: t.branch,
+      blocked: t.lastKind === 'error' ? own(clean(t.blocked, DOING_MAX)) : null,
+      name: own(clean(base.kind === 'lead' ? t.title ?? t.aiTitle ?? base.session.slice(0, 8) : base.id, DOING_MAX)) }); // a helper: its id, until its meta names it
+  };
   const one = async (file, base) => {
-    let st; try { st = statSync(file); } catch (e) { if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
-    if (!st.isFile() || (since != null && st.mtimeMs < since)) return null;
-    const big = st.size > maxFileBytes && st.size > 2 * edgeBytes; // head and tail would overlap: read it whole
+    if (w.due()) await w.breath();
+    const stat = () => { try { return statSync(file); } catch (e) { if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; } };
+    const out = (st) => !st || !st.isFile() || (since != null && st.mtimeMs < since);
+    let st = stat(); if (out(st)) return null;
+    let k = keyOf(st), kept = cache.get(file);
+    if (kept?.key !== k && young(st)) { await w.wait(nextTick()); st = stat(); if (out(st)) return null; k = keyOf(st); kept = cache.get(file); }
+    const big = isBig(st), sure = settled(st);
     if (big) warnings.push(`partly read ${file}: ${Math.round(st.size / MB)} MB is over the ${Math.round(maxFileBytes / MB)} MB limit, head and tail only`);
-    const key = `${st.size}:${st.mtimeMs}`; let t = cache.get(file)?.key === key ? cache.get(file).t : null;
-    if (!t) {
-      try { t = await readTranscript(file, big ? [[0, edgeBytes - 1], [Math.max(edgeBytes, st.size - edgeBytes), st.size - 1]] : null); } catch (e) { cache.delete(file); if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
-      cache.set(file, { key, t });
+    let rec = kept?.key === k ? kept.rec : null;
+    if (!rec) {
+      cache.delete(file); w.fig.read++;
+      try { rec = factsOf(await readTranscript(file, big ? [[0, edgeBytes - 1], [Math.max(edgeBytes, st.size - edgeBytes), st.size - 1]] : null, w), base); } catch (e) { if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
+      if (sure) cache.set(file, { key: k, rec });
     }
     seen.add(file);
-    const { tokens, byModel } = sum(t.replies);
-    const lr = t.lastReply;
-    const agent = { ...base, file, mtime: st.mtimeMs, prompt: clean(t.prompt, PROMPT_MAX) ?? null, model: lr?.model ?? null, tokens, byModel,
-      context: lr ? lr.input + lr.cacheRead + lr.cacheWrite : 0, files: t.files, doing: clean(t.doing, DOING_MAX) ?? null,
-      result: clean(t.result, RESULT_MAX) ?? null, started: t.first, last: t.last, cwd: t.cwd, branch: t.branch,
-      blocked: t.lastKind === 'error' ? clean(t.blocked, DOING_MAX) : null };
-    agent.state = now - st.mtimeMs <= activeMs ? 'active' : 'ended';
-    return { agent, t };
+    return { ...base, file, mtime: st.mtimeMs, ...rec, state: now - st.mtimeMs <= activeMs ? 'active' : 'ended' }; // new each round: a round writes on it
   };
   for (const project of names(projectsDir)) {
     const pdir = join(projectsDir, project);
@@ -929,46 +1001,49 @@ async function parse(projectsDir, now = Date.now(), { activeMs = 90_000, maxFile
     for (const f of names(pdir).filter((x) => x.endsWith('.jsonl'))) {
       const session = f.slice(0, -6);
       const lead = await one(join(pdir, f), { id: session, session, project, parent: null, kind: 'lead' });
-      if (lead) { lead.agent.name = clean(lead.t.title ?? lead.t.aiTitle ?? session.slice(0, 8), DOING_MAX); agents.push(lead.agent); }
+      if (lead) agents.push(lead);
       const sub = join(pdir, session, 'subagents'), wf = join(sub, 'workflows');
       const helpers = [sub, ...names(wf).map((w) => join(wf, w))].flatMap((sdir) =>
         names(sdir).filter((x) => x.startsWith('agent-') && x.endsWith('.jsonl')).map((g) => [sdir, g]));
       for (const [sdir, g] of helpers) {
-        const id = g.slice(6, -6); const meta = readMeta(join(sdir, `agent-${id}.meta.json`));
-        const h = await one(join(sdir, g), { id, session, project, parent: typeof meta.parentAgentId === 'string' ? meta.parentAgentId : session, kind: 'helper' });
+        const id = g.slice(6, -6); const h = await one(join(sdir, g), { id, session, project, parent: null, kind: 'helper' });
         if (!h) continue;
-        h.agent.name = clean(meta.name ?? meta.description ?? id, DOING_MAX);
-        h.agent.description = clean(meta.description ?? null, DOING_MAX);
-        h.agent.finished = meta.finished === true;
-        h.agent.cwd ??= lead?.agent.cwd ?? null;
-        agents.push(h.agent);
+        const meta = await metaOf(join(sdir, `agent-${id}.meta.json`), seen, w);
+        h.parent = meta.parent ?? session; h.name = meta.name ?? h.name; h.description = meta.description; h.finished = meta.finished;
+        h.cwd ??= lead?.cwd ?? null;
+        agents.push(h);
       }
     }
   }
-  for (const f of cache.keys()) if (f.startsWith(join(projectsDir, sep)) && !seen.has(f)) cache.delete(f);
+  for (const map of [cache, metaKept]) for (const f of map.keys()) if (f.startsWith(join(projectsDir, sep)) && !seen.has(f)) map.delete(f);
   return { agents, warnings };
 }
 
 // ---- memory: one Claude process tree per session, from /proc (procRoot so tests use a fake tree) ----
-function readProcs(procRoot) {
-  const procs = new Map();
-  for (const n of names(procRoot)) {
-    if (!/^\d+$/.test(n)) continue;
-    const d = join(procRoot, n);
-    let status, cmd, comm = '';
-    try { status = readFileSync(join(d, 'status'), 'utf8'); cmd = readFileSync(join(d, 'cmdline'), 'utf8'); } catch { continue; }
-    try { comm = readFileSync(join(d, 'comm'), 'utf8').trim(); } catch { /* optional */ }
-    let cwd = null; try { cwd = readlinkSync(join(d, 'cwd')); } catch { /* another user's process, or gone */ }
-    procs.set(Number(n), { pid: Number(n), ppid: Number(/^PPid:\s*(\d+)/m.exec(status)?.[1] ?? 0), rssKb: Number(/^VmRSS:\s*(\d+)/m.exec(status)?.[1] ?? 0),
-      comm, argv: cmd.split('\0').filter(Boolean), cwd });
-  }
-  return procs;
+function readProc(procRoot, n) {
+  if (!/^\d+$/.test(n)) return null;
+  const d = join(procRoot, n);
+  let status, cmd, comm = '';
+  try { status = readFileSync(join(d, 'status'), 'utf8'); cmd = readFileSync(join(d, 'cmdline'), 'utf8'); } catch { return null; }
+  try { comm = readFileSync(join(d, 'comm'), 'utf8').trim(); } catch { /* optional */ }
+  let cwd = null; try { cwd = readlinkSync(join(d, 'cwd')); } catch { /* another user's process, or gone */ }
+  return { pid: Number(n), ppid: Number(/^PPid:\s*(\d+)/m.exec(status)?.[1] ?? 0), rssKb: Number(/^VmRSS:\s*(\d+)/m.exec(status)?.[1] ?? 0),
+    comm, argv: cmd.split('\0').filter(Boolean), cwd };
 }
 const isClaude = (p) => p.comm === 'claude' || p.argv.slice(0, 2).some((x) => basename(x) === 'claude');
 
 // session id -> RSS kB of its Claude process tree (a nested Claude process counts for its own session only)
 function sessionMemory(procRoot, leads) {
-  const procs = readProcs(procRoot), kids = new Map();
+  const procs = new Map(); for (const n of names(procRoot)) { const p = readProc(procRoot, n); if (p) procs.set(p.pid, p); }
+  return memoryOf(procs, leads);
+}
+// The same, with a turn of the event loop between processes (T-0237): 2,000 processes took 0.1 s in one block.
+async function sessionMemorySliced(procRoot, leads, w) {
+  const procs = new Map(); for (const n of names(procRoot)) { if (w.due()) await w.breath(); const p = readProc(procRoot, n); if (p) procs.set(p.pid, p); }
+  return memoryOf(procs, leads);
+}
+function memoryOf(procs, leads) {
+  const kids = new Map();
   for (const p of procs.values()) { if (!kids.has(p.ppid)) kids.set(p.ppid, []); kids.get(p.ppid).push(p); }
   const tree = (root) => { let kb = 0; const stack = [root]; while (stack.length) { const p = stack.pop(); kb += p.rssKb;
     for (const c of kids.get(p.pid) ?? []) if (!isClaude(c)) stack.push(c); } return kb; };
@@ -991,22 +1066,44 @@ const defaultRunGit = (cwd) => new Promise((resolve) => {
 const KEY = /\bT-(\d{4,})\b/i;
 // T-0043 item 1: a default branch every repo has links no agent to a ticket (T-0001 on main took every agent on main, in any repo).
 const SHARED_BRANCH = /^(main|master|dev|develop|trunk|HEAD)$/;
-const ownBranch = (t, a) => Boolean(t.branch && t.branch === a.branch && !SHARED_BRANCH.test(t.branch));
 // The ticket an earlier run gave, kept while it could still be right. A ticket on a shared branch links an agent only by
 // its name or key (ticketFor, which found neither here). Such an old link came by the branch, or by a name the ticket
 // had before it was handed to another agent: it is kept until the ticket's agent now holds the ticket (held), then dropped.
-function keptTicket(a, key, tickets, held) {
-  const t = key && (tickets ?? []).find((x) => x.key === key);
+function keptTicket(a, key, index, held) {
+  const t = key && index.byKey.get(key);
   return t && t.branch && SHARED_BRANCH.test(t.branch) && t.agent !== a.name && held(t) ? null : key ?? null;
 }
+// Δ 2026-12-24 (T-0237): one table of the board's tickets for a round, not one for each agent. byAgent and byBranch hold the
+// place of the first ticket in the list with that agent, or on that branch of its own.
+function ticketIndex(tickets) {
+  const list = tickets ?? [], known = new Set(), byKey = new Map(), byAgent = new Map(), byBranch = new Map();
+  const first = (map, k, v) => { if (!map.has(k)) map.set(k, v); };
+  list.forEach((t, i) => {
+    known.add(String(t.key).toUpperCase()); first(byKey, t.key, t);
+    if (t.agent) first(byAgent, t.agent, i);
+    if (t.branch && !SHARED_BRANCH.test(t.branch)) first(byBranch, t.branch, i);
+  });
+  return { list, known, byKey, byAgent, byBranch };
+}
 // prompt: false (another machine's agents, T-0094 review): a key its ask line only mentions is not its ticket.
-function ticketFor(a, tickets, { prompt = true } = {}) {
-  const known = new Map((tickets ?? []).map((t) => [String(t.key).toUpperCase(), t]));
+function ticketFor(a, { list, known, byAgent, byBranch }, { prompt = true } = {}) {
   const ok = (k) => (k && (!known.size || known.has(k)) ? k : null);
   for (const s of [a.name, a.branch, a.description, ...(prompt ? [a.prompt] : [])]) { // its own name or branch before a ticket its prompt mentions
     const m = KEY.exec(s ?? ''); const k = ok(m && `T-${m[1]}`); if (k) return k;
   }
-  return (tickets ?? []).find((t) => (t.agent && t.agent === a.name) || ownBranch(t, a))?.key ?? null;
+  return list[Math.min(byAgent.get(a.name) ?? Infinity, byBranch.get(a.branch) ?? Infinity)]?.key ?? null; // the first ticket of the list that fits either way
+}
+// The same answer as ticketFor for this machine's agents, kept while nothing it hangs on moved: the board's list (sig) and
+// the agent's own four texts. Agents not asked for in a round go.
+let ticketKept = { sig: null, by: new Map() };
+function ticketLookup(tickets, index) {
+  const sig = JSON.stringify((tickets ?? []).map((t) => [t.key, t.agent, t.branch]));
+  const before = ticketKept.sig === sig ? ticketKept.by : new Map(), by = new Map();
+  return { of(a) {
+    let k = before.get(a.id);
+    if (!k || k.name !== a.name || k.branch !== a.branch || k.description !== a.description || k.prompt !== a.prompt) k = { name: a.name, branch: a.branch, description: a.description, prompt: a.prompt, key: ticketFor(a, index) };
+    by.set(a.id, k); return k.key;
+  }, end() { ticketKept = { sig, by }; } };
 }
 
 // ---- store ----
@@ -1036,8 +1133,44 @@ const MACHINE = /^[a-z0-9-]{1,20}$/, BATCH = /^([a-z0-9-]{1,20})\.bf-\d{1,15}-\d
 const num = (v) => (Number.isFinite(v) ? v : null);
 // Δ 2026-12-22 (T-0205): inbox files that are not a machine's snapshot. reports.json is the list for the Reports tab (src/reports.mjs).
 const NOT_MACHINES = new Set(['reports']);
+// Δ 2026-12-24 (T-0237): a machine's file that did not change is not parsed or masked again; of one that did, a text is masked again only
+// when it is not the very text kept for that agent. Batch files are read once and removed: never kept. Whether an agent is
+// active comes from the clock each time. inboxSteps stops every INBOX_SLICE agents, so collect can let the event loop turn there.
+const inboxKept = new Map(); // machine file -> { key, list, texts }
+const INBOX_SLICE = 50;
 function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {}) {
-  const agents = [], warnings = [], consumed = [];
+  const steps = inboxSteps(inboxDir, now, staleMs, null);
+  for (;;) { const s = steps.next(); if (s.done) return s.value; }
+}
+async function readInboxSliced(inboxDir, now, staleMs, w) {
+  const steps = inboxSteps(inboxDir, now, staleMs, w);
+  for (;;) { const s = steps.next(); if (s.done) return s.value; if (s.value === 'young') await w.wait(nextTick()); else if (s.value === 'turn') await w.turn(); else if (w.due()) await w.breath(); }
+}
+// The agents of one machine's file; texts (agent id -> the raw texts and their masked forms) come from the last read of it.
+function* inboxAgents(machine, list, before, texts) {
+  const agents = []; const id = (x) => (typeof x === 'string' && RID.test(x) ? `${machine}-${x}` : null); let n = 0;
+  for (const a of list) {
+    if (++n % INBOX_SLICE === 0) yield 'slice';
+    if (!a || !id(a.id) || !id(a.session)) continue;
+    const old = before?.get(a.id), t = {};
+    const text = (k, raw, make) => { t[k] = { raw, out: old && old[k].raw === raw ? old[k].out : own(make(raw), raw) }; return t[k].out; };
+    const project = text('project', typeof a.project === 'string' ? a.project : null, (s) => (s == null ? null : clean(s.replace(/[/\\]/g, ''), 60)));
+    const full = typeof a.prompt === 'string';
+    agents.push({ id: id(a.id), session: id(a.session), parent: id(a.parent), kind: a.kind === 'helper' ? 'helper' : 'lead', machine,
+      name: text('name', typeof a.title === 'string' ? firstLine(a.title) : null, (s) => clean(s, TITLE_MAX)) || a.id.slice(0, 8),
+      // Δ 2026-12-06 (T-0105): the whole prompt when sent (masked and home-folded again here: the board never trusts the
+      // sender); an old reporter's ask line otherwise. full: false never replaces a longer stored prompt.
+      prompt: full ? text('prompt', a.prompt, (s) => clean(homeless(s), PROMPT_MAX)) || null
+        : text('ask', typeof a.ask === 'string' ? firstLine(a.ask) : null, (s) => clean(homeless(s), TITLE_MAX)) ?? null, full,
+      model: typeof a.model === 'string' ? cut(a.model, 60) : null, state: a.state === 'active' ? 'active' : 'ended', // as its machine says
+      started: num(a.started), last: num(a.last), cwd: project ? `${machine}/${project}` : machine });
+    t.prompt ??= NO_TEXT; t.ask ??= NO_TEXT; texts?.set(a.id, t);
+  }
+  return agents;
+}
+const NO_TEXT = { raw: undefined, out: null };
+function* inboxSteps(inboxDir, now, staleMs, w) {
+  const agents = [], warnings = [], consumed = [], seen = new Set();
   // Δ 2026-12-14 (T-0105 r14): <machine>.bf-<run>-<n>.json are backfill batches: read first (sorted), always 'ended', removed by collect after COMMIT.
   const all = names(inboxDir).filter((x) => x.endsWith('.json')).sort();
   const files = [...all.filter((x) => BATCH.test(x)), ...all.filter((x) => !BATCH.test(x))];
@@ -1045,24 +1178,25 @@ function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {
     const bm = BATCH.exec(f); const machine = bm ? bm[1] : f.slice(0, -5); const file = join(inboxDir, f);
     if (!bm && NOT_MACHINES.has(machine)) continue;
     if (!MACHINE.test(machine) || machine === 'qserver' || NOT_MACHINES.has(machine)) { warnings.push(`skipped ${file}: not a machine name`); continue; }
-    let st, snap; try { st = statSync(file); snap = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { warnings.push(`skipped ${file}: ${e.code ?? 'not JSON'}`); continue; }
-    if (!Array.isArray(snap?.agents)) { warnings.push(`skipped ${file}: no agents`); continue; }
-    if (bm) consumed.push(file);
-    const fresh = !bm && now - st.mtimeMs <= staleMs; const id = (x) => (typeof x === 'string' && RID.test(x) ? `${machine}-${x}` : null);
-    for (const a of snap.agents.slice(0, 2000)) {
-      if (!a || !id(a.id) || !id(a.session)) continue;
-      const project = typeof a.project === 'string' ? clean(a.project.replace(/[/\\]/g, ''), 60) : null;
-      agents.push({ id: id(a.id), session: id(a.session), parent: id(a.parent), kind: a.kind === 'helper' ? 'helper' : 'lead', machine,
-        name: clean(typeof a.title === 'string' ? firstLine(a.title) : null, TITLE_MAX) || a.id.slice(0, 8),
-        // Δ 2026-12-06 (T-0105): the whole prompt when sent (masked and home-folded again here: the board never trusts the
-        // sender); an old reporter's ask line otherwise. full: false never replaces a longer stored prompt.
-        ...(typeof a.prompt === 'string'
-          ? { prompt: clean(homeless(a.prompt), PROMPT_MAX) || null, full: true }
-          : { prompt: clean(typeof a.ask === 'string' ? homeless(firstLine(a.ask)) : null, TITLE_MAX) ?? null, full: false }),
-        model: typeof a.model === 'string' ? cut(a.model, 60) : null, state: fresh && a.state === 'active' ? 'active' : 'ended',
-        started: num(a.started), last: num(a.last), cwd: project ? `${machine}/${project}` : machine });
+    let st, key, kept, sure, snap = null;
+    try {
+      st = statSync(file); kept = bm ? undefined : inboxKept.get(file);
+      if (!bm && kept?.key !== stateKey(st) && young(st)) { yield 'young'; st = statSync(file); }
+      key = stateKey(st); sure = settled(st);
+      if (bm || kept?.key !== key) { yield 'turn'; const text = readFileSync(file, 'utf8'); if (w) w.fig.inboxRead++; snap = JSON.parse(text); yield 'turn'; }
+    } catch (e) { warnings.push(`skipped ${file}: ${e.code ?? 'not JSON'}`); continue; }
+    let list = kept?.list;
+    if (bm || kept?.key !== key) {
+      if (!Array.isArray(snap?.agents)) { warnings.push(`skipped ${file}: no agents`); continue; }
+      const texts = bm ? null : new Map();
+      list = yield* inboxAgents(machine, snap.agents.slice(0, 2000), kept?.texts, texts);
+      if (!bm && sure) inboxKept.set(file, { key, list, texts }); else inboxKept.delete(file);
     }
+    if (bm) consumed.push(file); else seen.add(file);
+    const fresh = !bm && now - st.mtimeMs <= staleMs;
+    for (const a of list) agents.push({ ...a, state: fresh && a.state === 'active' ? 'active' : 'ended' });
   }
+  for (const f of inboxKept.keys()) if (f.startsWith(join(inboxDir, sep)) && !seen.has(f)) inboxKept.delete(f);
   return { agents, warnings, consumed };
 }
 
@@ -1079,31 +1213,78 @@ function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS }
 }
 
 const SNAPSHOTS_KEPT = 200;
+const PART_ROWS = 200, PART_MS = 30; // one transaction of a round: no more rows, no longer
+// The write-ahead log during a round (T-0237). A checkpoint waits for the disk even under synchronous = NORMAL, and SQLite would run one inside
+// any COMMIT once the log is long: off during the round, one after its last COMMIT. The settings are this connection's own and go back after it.
+// Two rounds at once on one handle share them: the first one reads them, the last one puts them back.
+const logSettings = new WeakMap(); // handle -> { rounds, auto, fulls, sync }
+function walOf(db) {
+  const value = (name) => Object.values(db.prepare(`PRAGMA ${name}`).get() ?? {})[0];
+  if (!logSettings.has(db)) logSettings.set(db, { rounds: 0, auto: null, fulls: 0, sync: null });
+  const all = logSettings.get(db); let quiet = false, full = false, wrote = 0; const changes = () => db.prepare('SELECT total_changes() AS n').get().n;
+  return {
+    quiet() { if (!all.rounds) all.auto = value('wal_autocheckpoint'); all.rounds++; quiet = true; wrote = changes(); db.exec('PRAGMA wal_autocheckpoint = 0'); },
+    full() { if (!all.fulls) all.sync = value('synchronous'); all.fulls++; full = true; if (all.sync < 2) db.exec('PRAGMA synchronous = FULL'); }, // only outside a transaction
+    // A FULL COMMIT syncs the whole log, the parts before it too, but only when it writes something: this writes the first page, with no change.
+    touch() { db.exec(`PRAGMA user_version = ${Number(value('user_version')) || 0}`); },
+    back() { if (full) { full = false; if (!--all.fulls && all.sync < 2) db.exec(`PRAGMA synchronous = ${all.sync}`); } },
+    checkpoint(fig) {
+      const t = performance.now(), size = value('page_size'), r = db.prepare('PRAGMA wal_checkpoint(PASSIVE)').get();
+      // The first write after a finished checkpoint starts the log again; with no write SQLite still tells the length of the old one.
+      if (r?.log >= 0) { fig.checkpoints++; fig.walBytes = changes() !== wrote ? r.log * (size + 24) : 0; fig.checkpointMs = performance.now() - t; fig.longestCheckpointMs = Math.max(fig.longestCheckpointMs, fig.checkpointMs); } // -1: this database keeps no log
+    },
+    end() { this.back(); if (quiet) { quiet = false; if (!--all.rounds && all.auto != null) db.exec(`PRAGMA wal_autocheckpoint = ${all.auto}`); } },
+  };
+}
+// An agent's row, written only when it differs from the row in the database at that moment, compared by SQLite in the statement itself: nothing is
+// kept, so nothing is stale. Every row written in every round made a log of 18 MB, and its checkpoint one block of 0.15 to 0.3 s.
+// insert: column -> its value in VALUES. update: column -> what it becomes. One list makes both the SET and the comparison, so no column can miss one of them.
+// seen_at is when the row was last written. A running agent is written in every round: the "ended" sweep goes by its seen_at.
+function upsertAgent(db, insert, update) {
+  const cols = Object.keys(insert), sets = Object.entries(update);
+  return db.prepare(`INSERT INTO flow_agent (${cols.join(', ')}) VALUES (${Object.values(insert).join(', ')})
+    ON CONFLICT(id) DO UPDATE SET ${sets.map(([c, v]) => `${c} = ${v}`).join(', ')}, seen_at = excluded.seen_at
+    WHERE excluded.state = 'active' OR ${sets.map(([c, v]) => `flow_agent.${c} IS NOT ${v}`).join(' OR ')}`);
+}
+const ALL_COLS = ['session', 'parent', 'kind', 'name', 'description', 'ticket', 'model', 'state', 'blocked', 'doing', 'prompt', 'result', 'cwd', 'branch',
+  'files', 'tokens', 'by_model', 'context', 'mem_kb', 'peak_mem_kb', 'started', 'last'];
+const REMOTE_COLS = ['session', 'parent', 'kind', 'name', 'model', 'state', 'cwd', 'started', 'last', 'machine'];
+const same = (cols, v) => Object.fromEntries(cols.map((c) => [c, v(c)]));
+function storeParts(db, w) {
+  let open = false, rows = 0, from = 0;
+  const begin = async () => { await w.turn(); db.exec('BEGIN'); open = true; rows = 0; from = performance.now(); w.fig.txns++; };
+  const commit = () => { const t = performance.now(); db.exec('COMMIT'); open = false; w.fig.longestCommitMs = Math.max(w.fig.longestCommitMs, performance.now() - t); };
+  return { begin, commit,
+    // before each row: a full part ends and the next one starts
+    async row() { if (rows >= PART_ROWS || (rows && performance.now() - from >= PART_MS)) { commit(); await begin(); } w.fig.maxRowsPerTxn = Math.max(w.fig.maxRowsPerTxn, ++rows); },
+    undo() { if (open) { open = false; db.exec('ROLLBACK'); } } };
+}
 const warned = new Set();
 const QUIET_DONE_MS = 30 * 60_000; // a helper with no finished mark may be waiting on a long tool or a retry until then
 
 // One collection: read, enrich, store. Returns counts; never throws on a bad transcript or a gone process.
 async function collect({ db, claudeProjectsDir, now = Date.now(), config = {}, procRoot = '/proc', runGit = defaultRunGit, boardTickets = [],
   activeMs = config.flow?.activeMs ?? 90_000, maxFileBytes, repos = null, inboxDir = null, remoteStaleMs = REMOTE_STALE_MS } = {}) {
-  const t0 = Date.now();
+  const w = newWork();
+  try { return await round({ db, claudeProjectsDir, now, config, procRoot, runGit, boardTickets, activeMs, maxFileBytes, repos, inboxDir, remoteStaleMs }, w); } finally { w.end(); }
+}
+async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boardTickets, activeMs, maxFileBytes, repos, inboxDir, remoteStaleMs }, w) {
+  const t0 = Date.now(); w.phase('sweep');
   ensureTables(db);
-  const parsed = await parse(claudeProjectsDir, now, { activeMs, maxFileBytes }); const { warnings } = parsed;
+  const parsed = await sweep(claudeProjectsDir, now, { activeMs, maxFileBytes }, w); const { warnings } = parsed;
   // repos: the folders this board may see, as the activity view (a company's board never keeps another company's agents)
   const mine = (cwd) => !repos || Boolean(cwd && repos.some((r) => { const root = String(r).replace(/\/+$/, ''); return cwd === root || cwd.startsWith(root + '/'); }));
   const agents = parsed.agents.filter((a) => mine(a.cwd));
   const leads = agents.filter((a) => a.kind === 'lead');
-  let mem = new Map(); try { mem = sessionMemory(procRoot, leads); } catch (e) { warnings.push(`memory not read: ${e.code ?? e.message}`); }
+  w.phase('proc');
+  let mem = new Map(); try { mem = await sessionMemorySliced(procRoot, leads, w); } catch (e) { warnings.push(`memory not read: ${e.code ?? e.message}`); }
+  w.phase('tickets');
   const branches = new Map();
   for (const a of agents) if (a.state === 'active' && a.cwd && !branches.has(a.cwd)) branches.set(a.cwd, null);
-  await Promise.all([...branches.keys()].map(async (cwd) => { try { branches.set(cwd, await runGit(cwd)); } catch { /* no branch */ } }));
+  await w.wait(Promise.all([...branches.keys()].map(async (cwd) => { try { branches.set(cwd, await runGit(cwd)); } catch { /* no branch */ } })));
 
   const prev = db.prepare('SELECT state, peak_mem_kb FROM flow_agent WHERE id = ?');
-  const upsert = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, description, ticket, model, state, blocked, doing, prompt, result, cwd, branch,
-      files, tokens, by_model, context, mem_kb, peak_mem_kb, started, last, seen_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET session=excluded.session, parent=excluded.parent, kind=excluded.kind, name=excluded.name, description=excluded.description,
-      ticket=excluded.ticket, model=excluded.model, state=excluded.state, blocked=excluded.blocked, doing=excluded.doing, prompt=excluded.prompt,
-      result=excluded.result, cwd=excluded.cwd, branch=excluded.branch, files=excluded.files, tokens=excluded.tokens, by_model=excluded.by_model,
-      context=excluded.context, mem_kb=excluded.mem_kb, peak_mem_kb=excluded.peak_mem_kb, started=excluded.started, last=excluded.last, seen_at=excluded.seen_at`);
+  const upsert = upsertAgent(db, same(['id', ...ALL_COLS, 'seen_at'], () => '?'), same(ALL_COLS, (c) => `excluded.${c}`));
   const snap = db.prepare('INSERT INTO flow_snapshot (agent_id, at, state, blocked, doing, model, mem_kb, tokens, context) VALUES (?,?,?,?,?,?,?,?,?)');
   const trim = db.prepare(`DELETE FROM flow_snapshot WHERE agent_id = ? AND n <= (SELECT n FROM flow_snapshot WHERE agent_id = ? ORDER BY n DESC LIMIT 1 OFFSET ${SNAPSHOTS_KEPT})`);
   const task = db.prepare(`INSERT OR IGNORE INTO flow_task (id, ticket, title, agent, model, started, finished, took_ms, tokens, peak_mem_kb, result, prompt, saved_at)
@@ -1111,33 +1292,44 @@ async function collect({ db, claudeProjectsDir, now = Date.now(), config = {}, p
   for (const a of agents) if (a.state === 'active') { const b = branches.get(a.cwd); if (b && b !== 'HEAD') a.branch = b; }
   // ticket: its own key, else the one found on an earlier collection (a live branch is gone once it ends), else its parent's
   const prevTicket = db.prepare('SELECT ticket FROM flow_agent WHERE id = ?');
-  const own = new Map(agents.map((a) => [a.id, ticketFor(a, boardTickets)]));
+  const index = ticketIndex(boardTickets), lookup = ticketLookup(boardTickets, index); w.fig.ticketIndexes++;
+  const own = new Map(); for (const a of agents) { if (w.due()) await w.breath(); own.set(a.id, lookup.of(a)); }
+  lookup.end();
   const holds = db.prepare('SELECT 1 FROM flow_agent WHERE name = ? AND ticket = ? LIMIT 1');
   // Δ 2026-12-22 (T-0216): asked once per ticket. The same whole-table search for each agent blocked the desk for 2 s in every round.
   const heldBy = new Map();
   const held = (t) => { if (!heldBy.has(t.key)) heldBy.set(t.key, Boolean(t.agent) && (agents.some((a) => a.name === t.agent && own.get(a.id) === t.key) || Boolean(holds.get(t.agent, t.key)))); return heldBy.get(t.key); };
-  for (const a of agents) a.ticket = own.get(a.id) ?? keptTicket(a, prevTicket.get(a.id)?.ticket, boardTickets, held);
+  for (const a of agents) { if (w.due()) await w.breath(); a.ticket = own.get(a.id) ?? keptTicket(a, prevTicket.get(a.id)?.ticket, index, held); }
   const byId = new Map(agents.map((a) => [a.id, a]));
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
   for (const a of agents) a.ticket = inherit(a);
-  const remote = inboxDir ? readInbox(inboxDir, now, { staleMs: remoteStaleMs }) : { agents: [], warnings: [], consumed: [] };
+  w.phase('inbox');
+  const remote = inboxDir ? await readInboxSliced(inboxDir, now, remoteStaleMs, w) : { agents: [], warnings: [], consumed: [] };
   warnings.push(...remote.warnings);
+  w.phase('tickets');
   // Δ 2026-12-05 (T-0094): another machine's agent joins its ticket the same way (its name is the helper's description there)
-  for (const a of remote.agents) a.ticket = ticketFor(a, boardTickets, { prompt: false }); // by name only; a stored ticket is kept by the upsert
+  for (const a of remote.agents) a.ticket = ticketFor(a, index, { prompt: false }); // by name only; a stored ticket is kept by the upsert
   const remoteById = new Map(remote.agents.map((a) => [a.id, a]));
   const inheritRemote = (a, depth = 0) => a.ticket ?? (depth < 20 && remoteById.has(a.parent) ? inheritRemote(remoteById.get(a.parent), depth + 1) : null);
   for (const a of remote.agents) a.ticket = inheritRemote(a);
   let saved = 0, active = 0;
-  db.exec('BEGIN');
+  w.phase('store');
+  // Δ 2026-12-24 (T-0237): the rows go in parts, each its own transaction, with a turn of the event loop between two parts and never
+  // inside one (requests read through this same connection). Between two parts a reader sees whole rows, some of this round, some of the last.
+  // Every step that looks at the whole table is in the last part. After a fault the parts before it stay; the next round compares all rows again.
+  const part = storeParts(db, w), log = walOf(db);
   try {
+    log.quiet();
+    await part.begin();
     for (const a of agents) {
+      await part.row();
       if (a.state === 'active') active++;
       a.memKb = a.kind === 'lead' ? mem.get(a.session) ?? null : null; // helpers share the lead's process: read through getAgent
       const p = prev.get(a.id);
       const peak = Math.max(p?.peak_mem_kb ?? 0, a.memKb ?? 0) || null;
       const tokens = JSON.stringify(a.tokens);
-      upsert.run(a.id, a.session, a.parent, a.kind, a.name, a.description ?? null, a.ticket, a.model, a.state, a.blocked, a.doing, a.prompt, a.result,
-        a.cwd, a.branch, JSON.stringify(a.files), tokens, JSON.stringify(a.byModel), a.context, a.memKb, peak, a.started, a.last, now);
+      w.fig.rowsWritten += upsert.run(a.id, a.session, a.parent, a.kind, a.name, a.description ?? null, a.ticket, a.model, a.state, a.blocked, a.doing, a.prompt, a.result,
+        a.cwd, a.branch, JSON.stringify(a.files), tokens, JSON.stringify(a.byModel), a.context, a.memKb, peak, a.started, a.last, now).changes;
       if (a.state === 'active' || p?.state !== a.state) {
         snap.run(a.id, now, a.state, a.blocked, a.doing, a.model, a.memKb, tokens, a.context);
         trim.run(a.id, a.id);
@@ -1152,28 +1344,33 @@ async function collect({ db, claudeProjectsDir, now = Date.now(), config = {}, p
       }
     }
     // Other machines' agents: as their snapshot says, no memory, tokens or done tasks (only the short facts are sent).
-    const remoteUpsert = db.prepare(`INSERT INTO flow_agent (id, session, parent, kind, name, model, state, prompt, cwd, files, tokens, by_model, context, started, last, seen_at, machine, ticket, prompt_full)
-      VALUES (?,?,?,?,?,?,?,?,?,'[]',?,'{}',0,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET session=excluded.session, parent=excluded.parent, kind=excluded.kind,
-      name=excluded.name, model=excluded.model, state=excluded.state, cwd=excluded.cwd, started=excluded.started, last=excluded.last,
-      seen_at=excluded.seen_at, machine=excluded.machine, ticket=coalesce(excluded.ticket, flow_agent.ticket),
-      prompt=CASE WHEN ? OR length(coalesce(flow_agent.prompt, '')) <= length(coalesce(excluded.prompt, '')) THEN excluded.prompt ELSE flow_agent.prompt END,
-      prompt_full=CASE WHEN ? THEN 1 ELSE coalesce(flow_agent.prompt_full, 0) END`);
+    const remoteUpsert = upsertAgent(db, { ...same(['id', 'session', 'parent', 'kind', 'name', 'model', 'state', 'prompt', 'cwd'], () => '?'), files: "'[]'", tokens: '?', by_model: "'{}'", context: '0',
+      ...same(['started', 'last', 'seen_at', 'machine', 'ticket', 'prompt_full'], () => '?') },
+    { ...same(REMOTE_COLS, (c) => `excluded.${c}`), ticket: 'coalesce(excluded.ticket, flow_agent.ticket)',
+      prompt: "CASE WHEN excluded.prompt_full OR length(coalesce(flow_agent.prompt, '')) <= length(coalesce(excluded.prompt, '')) THEN excluded.prompt ELSE flow_agent.prompt END",
+      prompt_full: 'CASE WHEN excluded.prompt_full THEN 1 ELSE coalesce(flow_agent.prompt_full, 0) END' });
     for (const a of remote.agents) {
+      await part.row();
       if (a.state === 'active') active++;
       const p = prev.get(a.id);
       // Δ 2026-12-06 (T-0105): an ask-only row (old reporter, or a prompt dropped for size) never shrinks a stored prompt
-      remoteUpsert.run(a.id, a.session, a.parent, a.kind, a.name, a.model, a.state, a.prompt, a.cwd, JSON.stringify(EMPTY()), a.started, a.last, now, a.machine, a.ticket ?? null, a.full ? 1 : 0, a.full ? 1 : 0, a.full ? 1 : 0);
+      w.fig.rowsWritten += remoteUpsert.run(a.id, a.session, a.parent, a.kind, a.name, a.model, a.state, a.prompt, a.cwd, JSON.stringify(EMPTY()), a.started, a.last, now, a.machine, a.ticket ?? null, a.full ? 1 : 0).changes;
       if (a.state === 'active' || p?.state !== a.state) { snap.run(a.id, now, a.state, null, null, a.model, null, JSON.stringify(EMPTY()), 0); trim.run(a.id, a.id); }
     }
+    part.commit();
+    const once = remote.consumed.length > 0; // batch files are deleted below and exist once: their rows must be on the disk first
+    if (once) log.full();
+    await part.begin(); // the last part
+    if (once) log.touch();
     // Backfill (T-0094): another machine's rows stored before they carried a ticket, from their stored name and prompt.
     const setTicket = db.prepare('UPDATE flow_agent SET ticket = ? WHERE id = ? AND ticket IS NULL');
     for (const r of db.prepare('SELECT id, name, description, prompt, branch FROM flow_agent WHERE machine IS NOT NULL AND ticket IS NULL').all()) {
-      const k = ticketFor(r, boardTickets, { prompt: false }); if (k) setTicket.run(k, r.id);
+      const k = ticketFor(r, index, { prompt: false }); if (k) setTicket.run(k, r.id);
     }
     // Clean-up (T-0094 review, idempotent): a ticket on another machine's row that neither its name nor any parent's name
     // earns was linked from an ask line before: cleared.
     const remoteRows = new Map(db.prepare('SELECT id, parent, name, description, branch, ticket FROM flow_agent WHERE machine IS NOT NULL').all().map((r) => [r.id, r]));
-    const earned = (r, depth = 0) => Boolean(ticketFor(r, boardTickets, { prompt: false })) || (depth < 20 && remoteRows.has(r.parent) && r.parent !== r.id && earned(remoteRows.get(r.parent), depth + 1));
+    const earned = (r, depth = 0) => Boolean(ticketFor(r, index, { prompt: false })) || (depth < 20 && remoteRows.has(r.parent) && r.parent !== r.id && earned(remoteRows.get(r.parent), depth + 1));
     const clearTicket = db.prepare('UPDATE flow_agent SET ticket = NULL WHERE id = ?');
     for (const r of remoteRows.values()) if (r.ticket != null && !earned(r)) clearTicket.run(r.id);
     // T-0043: a row's repo is its folder's checkout, written once found, so a removed worktree keeps it. Another machine's
@@ -1189,10 +1386,12 @@ async function collect({ db, claudeProjectsDir, now = Date.now(), config = {}, p
     if (repos) for (const r of db.prepare('SELECT id, cwd FROM flow_agent WHERE machine IS NULL').all()) if (!mine(r.cwd)) {
       for (const sql of ['DELETE FROM flow_agent WHERE id = ?', 'DELETE FROM flow_task WHERE id = ?', 'DELETE FROM flow_snapshot WHERE agent_id = ?']) db.prepare(sql).run(r.id);
     }
-    db.exec('COMMIT');
+    part.commit(); log.back(); await w.turn();
+    try { log.checkpoint(w.fig); } catch (e) { warnings.push(`log not written back: ${e.code ?? e.message}`); } // the rows are safe in the log; the next round tries again
+    await w.turn();
     for (const f of remote.consumed ?? []) { try { unlinkSync(f); } catch (e) { warnings.push(`could not remove ${f}: ${e.code ?? 'error'}`); } }
-  } catch (e) { db.exec('ROLLBACK'); throw e; }
-  for (const w of warnings) { const k = w.split(': ')[0]; if (!warned.has(k)) { warned.add(k); console.warn(`flow collector: ${w}`); } } // once per file
+  } catch (e) { part.undo(); throw e; } finally { log.end(); }
+  for (const m of warnings) { const k = m.split(': ')[0]; if (!warned.has(k)) { warned.add(k); console.warn(`flow collector: ${m}`); } } // once per file
   return { agents: agents.length + remote.agents.length, active, saved, warnings, ms: Date.now() - t0 };
 }
 
@@ -1231,6 +1430,13 @@ function listAgents(db, { state = 'all', ticket = null, model = null, machine = 
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));
 }
+// Every agent in pages, in table order (T-0237), so a reader of the whole table can let the event loop turn between pages.
+// last: the after of the next page; a page shorter than limit is the last one. Right only while no row comes or goes between pages.
+function listAgentsPage(db, { after = 0, limit = 400, config = {} } = {}) {
+  ensureTables(db);
+  const rows = db.prepare('SELECT rowid AS row_n, * FROM flow_agent WHERE rowid > ? ORDER BY rowid LIMIT ?').all(after, limit);
+  return { rows: rows.map((r) => agentRow(r, config)), last: rows.at(-1)?.row_n ?? after };
+}
 // Agents' ticket, stored repo and folder (T-0043), without the heavy columns, for a done task's repo. ids: these agents only.
 // repo: the agents that can be in that repo (stored there, on one of keys, the tickets of that repo, or not stored yet);
 // repo '': the agents with no stored repo. The caller decides each with its own rule.
@@ -1241,7 +1447,9 @@ function agentRepoRows(db, { ids = null, repo = null, keys = [] } = {}) {
   return db.prepare('SELECT id, ticket, repo, cwd FROM flow_agent WHERE repo = ? OR repo IS NULL OR ticket IN (SELECT value FROM json_each(?))').all(repo, JSON.stringify(keys));
 }
 // The session with the newest record, every agent in it marked newest: what a quiet window shows.
-function newestSession(db, config = {}) {
+// every (T-0237): every agent as listAgents gives them, when the caller has them; then nothing is read from the table.
+function newestSession(db, config = {}, every = null) {
+  if (every) { const top = every[0]; return top ? { last: top.last, agents: every.filter((a) => a.session === top.session).map((a) => ({ ...a, newest: true })) } : null; }
   ensureTables(db);
   const top = db.prepare('SELECT session, last FROM flow_agent ORDER BY last DESC LIMIT 1').get();
   if (!top) return null;
@@ -1301,16 +1509,16 @@ const HANDED_OFF = new Set(['review', 'waiting_owner', 'done']);
 const timeOf = (v) => (typeof v === 'number' ? v : Date.parse(String(v ?? '')));
 const roleOf = (a) => loopRole(a.description) ?? loopRole(a.name);
 // repoOf(agent) (T-0043, given by /api/flow): the repo an agent works in; then every box carries one (a chain's boxes: its ticket's repo, else its first agent's).
-function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '', chainFlow = null, repoOf = null } = {}) { // Δ 2026-12-12 (T-0119): chain flow object
+function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '', chainFlow = null, repoOf = null, agents = null } = {}) { // Δ 2026-12-12 (T-0119): chain flow object. agents (T-0237): every agent as listAgents gives them, when the caller has them
   const since = from ?? now - endedWithinMs;
-  const every = listAgents(db, { config });
+  const every = agents ?? listAgents(db, { config });
   const chainSince = config?.flow?.chainSince != null ? timeOf(config.flow.chainSince) : NaN;
   const moduleSince = config?.flow?.moduleSince != null ? timeOf(config.flow.moduleSince) : NaN;
   const reviews = finalReviews(config);
   let all = every.filter((a) => (from == null ? (a.last ?? 0) >= since : inWindow(a, since))); // by time, so a stopped collector shows nothing stale
   // owner 12-04: a quiet window still shows the newest chain, marked newest, so "Last 5 min" is never a blank page
   let newest = null;
-  if (from != null && !all.length) { const n = newestSession(db, config); if (n) { all = n.agents; newest = { outside: true, last: n.last }; } }
+  if (from != null && !all.length) { const n = newestSession(db, config, agents); if (n) { all = n.agents; newest = { outside: true, last: n.last }; } }
   const byId = new Map(all.map((a) => [a.id, a]));
   const groupOf = (a, seen = new Set()) => {
     if (a.ticket) return a.ticket;
@@ -1414,7 +1622,7 @@ function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_00
   return { nodes, edges, chains: newest ? [] : chains, agents: newest ? [] : all, newest, matches: searchNodes(nodes, searchById, q) }; // a newest chain shown is not counted in the window
 }
 
-return { loopRole, modelColour, DEFAULT_COLOURS, PROMPT_MAX, redact, homeless, parse, sessionMemory, defaultRunGit, REMOTE_STALE_MS, NOT_MACHINES, readInbox, inboxMachines, collect, getAgent, listAgents, agentRepoRows, newestSession, listTasks, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs, inWindow, searchNodes, buildFlow };
+return { loopRole, modelColour, DEFAULT_COLOURS, PROMPT_MAX, lastWork, redact, homeless, parse, sessionMemory, defaultRunGit, REMOTE_STALE_MS, NOT_MACHINES, readInbox, inboxMachines, collect, getAgent, listAgents, listAgentsPage, agentRepoRows, newestSession, listTasks, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs, inWindow, searchNodes, buildFlow };
 })();
 
 // ---- src/system.mjs ----
