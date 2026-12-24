@@ -74,6 +74,13 @@ export const branchesEnabled = (config) => config?.branches?.enabled === true;
 Object.assign(ASSETS, { '/chat.js': 'text/javascript', '/chat-md.js': 'text/javascript', '/chat.css': 'text/css' });
 Object.assign(HTTP_FOR, { chat_off: 404, person_only: 403, locked: 429, day_limit: 429, queue_full: 429, send_off: 409, not_proven: 409, not_running: 409, not_busy: 409, not_queued: 409, marked_text: 400 });
 Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
+Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503 }); // Δ 2026-12-24 (T-0241)
+// Δ 2026-12-24 (T-0241): the Docs tab is opt in. Any value but false loads the module, whose check then stops the start on a bad one.
+export const docsEnabled = (config) => (config?.docs?.enabled ?? false) !== false;
+// Δ 2026-12-24 (T-0241): the local listener trusts x-desk-user, so the docs are open only where no other machine can connect.
+const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
+// A tunnel or proxy on this machine connects from 127.0.0.1 and may rewrite Host; these headers say that the request came from elsewhere.
+const RELAYED = ['cf-connecting-ip', 'cf-ray', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'via', 'forwarded'];
 export const chatEnabled = (config) => config?.chat?.enabled === true && branchesEnabled(config);
 
 // Δ 2026-12-22 (T-0214): what runs after each collection: the auto-move round, then, while a ticket in building or review has
@@ -121,6 +128,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const claudeUsage = arguments[1]?.claudeUsage ?? null; // Δ 2026-12-21 (T-0158): createClaudeUsage(...) or null (usage route answers off)
   const branches = arguments[1]?.branches ?? null; // Δ 2026-12-22 (T-0208): openBranches(...) or null (Branches tab off)
   const chat = arguments[1]?.chat ?? null; // Δ 2026-12-22 (T-0210): openChat(...) or null (chat off)
+  // Δ 2026-12-24 (T-0241): openDocs(...) or null (off). The public listener, and a local one whose host is not loopback, never hold it, whatever they are given: they only know that it is there.
+  const docs = publicMode || !LOOPBACK.has(store.config.host ?? '127.0.0.1') ? null : arguments[1]?.docs ?? null;
+  const docsThere = arguments[1]?.docsThere === true || Boolean(arguments[1]?.docs);
   const layouts = arguments[1]?.layouts ?? null; // Δ 2026-12-22 (T-0218): openLayouts(...) or null (sizes are not kept)
   const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
   const branchShots = branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null; // Δ 2026-12-22 (T-0208)
@@ -270,6 +280,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const r = await chat.route({ method: req.method, path, query: url.searchParams, who, publicMode, headers: req.headers, readBody: () => readBody(req) });
         return send(res, r.status, r.body);
       }
+      if (path === '/api/docs' || path.startsWith('/api/docs/')) { // Δ 2026-12-24 (T-0241): owners on the local listener only; the peek is always 200, so no page logs an error
+        res.setHeader('x-content-type-options', 'nosniff'); // on a refusal too
+        const bound = req.socket.server?.address()?.address; // where this listener really stands, whatever the config says; not known = closed
+        if (docs && LOOPBACK.has(bound) && !RELAYED.some((h) => h in req.headers)) return docs.write(res, await docs.route({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who) }));
+        if (req.method === 'GET' && path === '/api/docs') return send(res, 200, { on: false, ...(docsThere ? { why: 'address' } : {}) });
+        throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
+      }
       if (layouts && path === '/api/layout') { // Δ 2026-12-22 (T-0218): the caller's own window sizes, on both listeners
         const r = await layouts.route({ method: req.method, path, who, headers: req.headers, readBody: (max) => readBody(req, max) });
         return send(res, r.status, r.body);
@@ -290,7 +307,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         // Δ 2026-12-22 (T-0208): the branches block names private projects and folders; no page reads it from here either.
         // Δ 2026-12-22 (T-0210): nor does the chat block, which names folders.
         // Δ 2026-12-22 (T-0214): nor the autoMove block; an owner reads it from /api/auto-move.
-        const { emails: _emails, branches: _branches, chat: _chat, autoMove: _autoMove, ...shownConfig } = store.config;
+        // Δ 2026-12-24 (T-0241): nor the docs block, which names private folders.
+        const { emails: _emails, branches: _branches, chat: _chat, autoMove: _autoMove, docs: _docs, ...shownConfig } = store.config;
         return send(res, 200, { tickets, levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, activity());
@@ -435,13 +453,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   setInterval(() => prompts.deliver(), Number(fullConfig.prompt.deliverMs) > 0 ? Number(fullConfig.prompt.deliverMs) : 5000);
   // Δ 2026-12-22 (T-0210): one chat for both listeners: one reader, one sender, one switch. Loaded only when it is on; a bad key stops the start.
   const chat = chatEnabled(config) ? (await import('./chat-api.mjs')).openChat({ config: fullConfig, example, file: dbFile, dataDir: H ?? join(ROOT, 'data'), home, projectsDir: claudeProjectsDir, sessionsDir: join(home, '.claude', 'sessions'), flowDb, branches, passcodes, exec: realExec }) : null;
+  const docs = docsEnabled(config) ? (await import('./docs-api.mjs')).openDocs({ config, example, home, chainFlow }) : null; // Δ 2026-12-24 (T-0241): loaded only when on; a bad key stops the start; its thread starts with the first look
   const layouts = openLayouts({ file: join(H ?? join(ROOT, 'data'), 'layout.sqlite'), config }); // Δ 2026-12-22 (T-0218): one store for both listeners
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts })
+    createDeskServer(store, { inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs) })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

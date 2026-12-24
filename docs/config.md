@@ -484,6 +484,50 @@ A prompt to a session that was not public when it was sent is in history for own
 The desk's database holds the text of each sent prompt as it was typed, without masking, for `chat.keepDays` days: it is
 what the session gets. Answers are stored masked, and everything shown in the page is masked. Protect the data folder.
 
+## docs
+
+The Docs tab (off by default): a map of the MD files of the folders named here, and the chain flows. Keys sit under `docs`.
+It is for owners, at the local address only. The public address never shows it, whatever this block says.
+The local address counts only when `host` is a loopback address: 127.0.0.1, ::1 or localhost. With any other `host` the tab and its routes are closed there too.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| docs.enabled | boolean | false | Turns on the tab, its routes and its reader. Needs a restart. | true |
+| docs.refreshMs | integer | 60000 | Least time between two scans. 10000 to 3600000. No look at the tab = no scan. | 60000 |
+| docs.maxFileBytes | integer | 262144 | Most bytes of one file shown in the panel. The links of a longer file are still read. 4096 to 4194304. | 262144 |
+| docs.maxFiles | integer | 3000 | Most files on the map; the rest is counted as left out. 100 to 20000. | 3000 |
+| docs.skipFolders | string[] | see example | Folder names that are never entered. No slash. | ["node_modules", ".git"] |
+| docs.skipFiles | string[] | ["*.bak*"] | File name patterns that are left out. No slash. | ["*.bak*"] |
+| docs.homes | object[] | [] | The folders on the map; keys below. [] = "no homes configured". | see below |
+| docs.flows.skill | string or null | null | The skill file with the table of roles and models. null = "no source configured". | "~/skills/chain/SKILL.md" |
+| docs.flows.guard | string or null | null | The guard script with the order rules. | "~/hooks/guard.py" |
+| docs.flows.rules | string or null | null | The rules file that names the level in force. | "~/rules/main.md" |
+
+Each entry of `docs.homes`:
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| id | string | none (required) | a-z, 0-9 and dash, 1 to 40, used once. File ids are made from it, so do not change it. | "rules" |
+| label | string | none (required) | Name on the map, 1 to 40 characters. | "Rules" |
+| kind | string | none (required) | rule, memory, skill, kit or repo. `[[name]]` links are read in a memory home only. | "rule" |
+| root | string | none (required) | Full or ~ path of the folder. A folder that is missing or is a link is drawn as "folder not found". | "~/rules" |
+| repos | boolean | false | true = one home for each project of `branches.repos`, named after it; id, label and root are then not used, and root must be left out. | true |
+| include | string[] | none (required) | Patterns below the root: `*` inside one folder level, `**` at any depth. | ["*.md", "docs/**/*.md"] |
+| groups | object[] | [] | How many folder levels make one group below a folder: under, depth (0 to 8). One level when no entry fits. Under "" with depth 0 = the whole home is one group. | [{"under": "docs", "depth": 2}] |
+| archive | string[] | [] | Folders whose groups start folded. | ["docs/old"] |
+| copies | boolean | false | true = files here are copies: a skill name in another home never points to them. | true |
+
+A bad value stops the start; the message names the key, never the value.
+The text of a file is shown with tokens, secret columns, email addresses and the name of the home folder masked. Nothing is kept on disk.
+The masking is best effort: it knows the usual shapes of a secret, and one of another shape is shown. Do not name a folder here that holds secrets.
+A flow file over 512 KB is not read.
+A link that leaves its home is counted and never read. This is tested at the scan and again each time a file is opened.
+
+Known limit: the local listener trusts the `x-desk-user` header, as for the chat. Any program on this server that names an
+owner in that header can read the masked files. This is why the routes are closed when `host` is not a loopback address, and
+for a request with a header of a tunnel or proxy (cf-connecting-ip, cf-ray, x-forwarded-for, x-forwarded-host, x-real-ip, via,
+forwarded). A proxy that adds none of these is not seen: do not point one at the local port.
+
 ## access
 
 Cloudflare Access in front of the public listener (off by default). Keys sit under `access`.

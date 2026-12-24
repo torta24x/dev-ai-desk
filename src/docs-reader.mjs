@@ -1,0 +1,101 @@
+// The main side of the Docs scan (T-0241): one worker thread, started by the first look at the tab.
+// Δ 2026-12-24 (T-0241): new file. A request never waits for a scan and never reads a file here: the thread does all of it.
+//   createDocsReader({ docs, home, inForce, workerFile, backoffMs, fileMs, scanMs, maxFiles, log, now })
+//     docs = the checked block of docsConfig; inForce() = the flow word of now; now = a clock that never steps back
+// Interface: peek(), map(have), flows() answer at once from the last finished scan; file(id) is a promise.
+//   A map or flows answer is { text } (the thread's own string, handed on as it is) or a small object.
+//   Refusals are DeskErrors: not_found, docs_busy, docs_slow. No answer, error or log line holds a path or file text.
+// A peek, map or flows call starts a scan when the last one ENDED refreshMs or more ago. No request = no scan, no timer.
+import { Worker } from 'node:worker_threads';
+import { DeskError } from './store.mjs';
+
+const WORKER = new URL('./docs-worker.mjs', import.meta.url), HEAP_MB = 256, BACKOFF_CAP = 60;
+// A code, never a message: the message of a file error holds the path.
+export const codeOf = (e) => { const c = String(e?.code ?? e?.name ?? e ?? ''); return /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(c) ? c : 'error'; };
+const slow = () => new DeskError('docs_slow', 'the file could not be read in time, try again');
+export const notThere = () => new DeskError('not_found', 'no such file'); // one wording: never there, gone, or no longer allowed
+
+export function createDocsReader({ docs, home, inForce = () => null, workerFile = WORKER, backoffMs = 1000, fileMs = 5000, scanMs = 120_000, maxFiles = 4,
+  log = console.error, now = () => performance.now() } = {}) {
+  let last = null, worker = null, flight = null, backoff = null, endedAt = null, seq = 0, stopped = false;
+  let failures = 0, failed = null, told = null, scans = 0, restarts = 0;
+  let known = false; // this thread has been asked for a scan, so it holds (or will hold) the ids
+  const files = new Map(); // one entry for each click that waits: seq -> { id, resolve, reject, timer }
+  const out = new Map(); // id -> seq of the read the thread still has: it stays when the click ran out of time, so the next click waits for the same read
+  let waiters = [];
+  const timer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; };
+  const hold = () => worker?.[files.size || waiters.length ? 'ref' : 'unref'](); // the thread keeps the process alive only while someone waits
+  const say = (what, code) => { const s = `${what} ${code}`; if (s !== told) { told = s; log(`docs: ${what}: ${code}`); } };
+
+  function spawn() {
+    try {
+      const w = new Worker(workerFile, { workerData: { docs, home }, resourceLimits: { maxOldGenerationSizeMb: HEAP_MB } });
+      worker = w; known = false;
+      w.on('message', (m) => { if (w === worker) message(m); });
+      w.on('error', (e) => crashed(w, codeOf(e)));
+      w.on('messageerror', (e) => crashed(w, codeOf(e)));
+      w.on('exit', () => crashed(w, 'exit'));
+      hold();
+    } catch (e) { worker = null; crashed(null, codeOf(e)); }
+  }
+
+  function scan() {
+    if (stopped || flight || backoff) return;
+    if (!worker) spawn();
+    const w = worker; if (!w) return;
+    let word = null; try { word = inForce(); } catch { /* the page says "level not readable" */ }
+    flight = { seq: ++seq, timer: timer(() => crashed(w, 'scan_timeout'), scanMs) }; known = true;
+    w.postMessage({ type: 'scan', seq, inForce: word });
+  }
+  const land = () => { clearTimeout(flight?.timer); flight = null; endedAt = now(); };
+
+  function message(m) {
+    if (m?.type === 'file') {
+      const id = [...out].find(([, n]) => n === m.seq)?.[0]; if (id === undefined) return; out.delete(id);
+      for (const [n, f] of files) if (f.id === id) { files.delete(n); clearTimeout(f.timer); if (typeof m.text === 'string') f.resolve(m.text); else f.reject(notThere()); }
+      return hold();
+    }
+    if (!flight || m?.seq !== flight.seq) return;
+    land();
+    if (m.type === 'result') {
+      last = { stamp: m.stamp, count: m.count, partial: m.partial === true, ms: m.ms, mapText: m.mapText, flowsText: m.flowsText };
+      scans++; failures = 0; failed = null; told = null;
+      const done = waiters; waiters = []; hold(); for (const r of done) r(last);
+    } else { failures++; failed = codeOf(m.message); say('scan failed', failed); }
+  }
+
+  // Wait 1, 2, 4 ... 60 s before the next thread; the next request after that starts it. The last result still answers.
+  function crashed(w, code) {
+    if (stopped || w !== worker) return; // an error is followed by an exit
+    worker = null; known = false; if (flight) land(); failures++; failed = code; restarts++;
+    out.clear(); const gone = [...files.values()]; files.clear(); for (const f of gone) { clearTimeout(f.timer); f.reject(slow()); }
+    w?.terminate();
+    clearTimeout(backoff); backoff = timer(() => { backoff = null; if (waiters.length) scan(); }, Math.min(BACKOFF_CAP, 2 ** (failures - 1)) * backoffMs);
+    if (waiters.length) backoff.ref?.();
+    say('worker stopped', code);
+  }
+
+  const ask = () => { if (endedAt === null || !worker || now() - endedAt >= docs.refreshMs) scan(); };
+  const waiting = () => ({ on: true, reading: true, ...(failed ? { failed } : {}) }); // failed = a code, for "the scan failed"
+  return {
+    peek: () => { ask(); return { on: true, count: last?.count ?? null, stamp: last?.stamp ?? null, reading: last === null, partial: last?.partial ?? false, ...(last ? { refreshMs: docs.refreshMs } : {}), ...(failed && !last ? { failed } : {}) }; },
+    map: (have = null) => { ask(); return !last ? waiting() : have === last.stamp ? { on: true, same: true, stamp: last.stamp } : { text: last.mapText }; },
+    flows: () => { ask(); return last ? { text: last.flowsText } : waiting(); },
+    file: (id) => new Promise((resolve, reject) => {
+      if (files.size >= maxFiles || (!out.has(id) && out.size >= maxFiles)) return reject(new DeskError('docs_busy', 'too many files are being read, try again'));
+      if (!worker || !known) scan(); // a new thread holds no ids yet: it scans first, then reads (messages keep their order)
+      if (!worker) return reject(slow());
+      const n = ++seq;
+      files.set(n, { id, resolve, reject, timer: timer(() => { files.delete(n); hold(); reject(slow()); }, fileMs) }); hold();
+      if (!out.has(id)) { out.set(id, n); worker.postMessage({ type: 'file', seq: n, id }); }
+    }),
+    ready: () => (last ? Promise.resolve(last) : stopped ? Promise.resolve(null) : new Promise((r) => { waiters.push(r); scan(); hold(); })),
+    status: () => ({ scans, restarts, failures, failed, running: flight !== null, started: worker !== null, waiting: files.size }),
+    stop: async () => {
+      stopped = true; clearTimeout(backoff); clearTimeout(flight?.timer); backoff = null; flight = null;
+      const w = worker; worker = null; const left = waiters; waiters = [];
+      for (const f of files.values()) { clearTimeout(f.timer); f.reject(slow()); } files.clear();
+      await w?.terminate(); for (const r of left) r(null);
+    },
+  };
+}

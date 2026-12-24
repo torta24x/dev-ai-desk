@@ -145,6 +145,16 @@
     "repos": []
   },
   "autoMove": { "mode": "off", "user": "auto", "since": null, "maxPerRound": 20, "budgetMs": 2000, "mergeLookMs": 600000, "repeatAt": 0.6, "skipRepos": [] },
+  "docs": {
+    "enabled": false,
+    "refreshMs": 60000,
+    "maxFileBytes": 262144,
+    "maxFiles": 3000,
+    "skipFolders": ["node_modules", ".git", "worktrees", "scratch", "plugins", ".trash", "synced"],
+    "skipFiles": ["*.bak*"],
+    "homes": [],
+    "flows": { "skill": null, "guard": null, "rules": null }
+  },
   "access": {
     "enabled": false,
     "teamDomain": null,

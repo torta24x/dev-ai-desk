@@ -390,12 +390,19 @@ function loopRole(s) {
   return tag ? { ...r, module: tag[1].toUpperCase() } : r;
 }
 
+// Δ 2026-12-24 (T-0241): BACK, DEFAULT_LABEL and kindOf are exported, with CHAIN_EDGES below, for the Docs tab (src/docs-flows.mjs)
 const BACK = new Set(['check>plan', 'check>context', 'run>plan']);
 const DEFAULT_LABEL = { 'check>plan': 'revise', 'check>context': 'need-context', 'run>plan': 'red', 'run>review': 'green', 'run>final': 'green', 'final>rework': 'rework' };
 // Δ 2026-12-06 (T-0097 rework r1): every edge into or out of a rework is loop 'rework' (the one field the client reads)
 // contract: loop 'rework' says only "touches a rework"; the client works out the direction (back or forward) from column order
 const kindOf = (from, to) => (from === 'rework' || to === 'rework' ? 'rework' : BACK.has(`${from}>${to}`) ? 'back'
   : from === 'check' && (to === 'build' || to === 'test') ? 'ready' : 'forward');
+// Δ 2026-12-24 (T-0241): the whole order of the chain, typed once, for the UML diagrams of the Docs tab. The skill says it in prose only,
+// so the page names this list as its source. after: the edge is taken only when the step before came from that role.
+const CHAIN_EDGES = Object.freeze([
+  ['start', 'rewrite'], ['rewrite', 'plan'], ['plan', 'check'], ['check', 'plan'], ['check', 'context'], ['context', 'plan'], ['check', 'build'], ['check', 'test'],
+  ['build', 'run'], ['test', 'run'], ['run', 'plan'], ['run', 'review'], ['review', 'final'], ['final', 'rework'], ['rework', 'run'], ['run', 'final', null, 'rework'], ['final', 'end', 'clear'],
+].map(([from, to, guard, after]) => Object.freeze({ from, to, guard: guard ?? DEFAULT_LABEL[`${from}>${to}`] ?? (kindOf(from, to) === 'ready' ? 'ready' : null), ...(after ? { after } : {}) })));
 function confidenceOf(s) {
   const c = s.confidence;
   if (typeof c === 'number' && Number.isFinite(c) && c >= 0) return Math.round(c <= 1 ? c * 100 : c);
@@ -715,7 +722,7 @@ function chainStages(agents, edges = [], { ticket, closed = false, status = null
   return { nodes, edges: newEdges, accepted };
 }
 
-return { loopRole, chainEdges, STAGE_MODEL, DEFAULT_COLOURS, modelColour, finalReviews, chainStages };
+return { loopRole, BACK, DEFAULT_LABEL, kindOf, CHAIN_EDGES, chainEdges, STAGE_MODEL, DEFAULT_COLOURS, modelColour, finalReviews, chainStages };
 })();
 
 // ---- src/repos.mjs ----

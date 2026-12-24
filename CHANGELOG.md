@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The desk can read the md files in the folders that the config names, their links, and the chain flows (T-0241, server). Off until
+  `docs.enabled` is true, for owners only, and only at the local address of the desk. Nothing is kept on disk; tokens, secrets and
+  e-mail addresses are masked as well as patterns can (docs/config.md).
 - The desk keeps every run of a branch (T-0235, server): each local proof and each attempt on GitHub with its result, its commit and
   what failed, also over a restart; see `docs/config.md`. It also knows the description of a branch from its ticket.
 - Branches page, before and after pictures count (T-0244): a picture that a branch commits as `docs/before-after/<branch>/<name>.png` (a slash in the name may be a dash), old left
