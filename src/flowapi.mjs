@@ -7,6 +7,7 @@ import { DeskError } from './store.mjs';
 import { isLook } from '../public/chainflow.js'; // Δ 2026-12-15 (T-0139): the look switch
 import { repoName, repoOfCwd } from './repos.mjs';
 import { etagFor } from './compress.mjs';
+import { step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { figureOf } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the one agents and tickets figure
 
 // Runs `run` every everyMs, first soon after start, never two at once. A failure is logged once per distinct
@@ -36,7 +37,7 @@ export function flowRefresher({ run, everyMs = 30000, log = console.error, setTi
 // is frozen. No list yet, or a failed reading: rows() is null and each answer comes from the database, as without a cache.
 const PAGE = 400, KEPT_MAX = 16, Q_KEPT = 200;
 const freeze = (v) => { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const x of Object.values(v)) freeze(x); } return v; };
-const wholeOf = (parts) => { for (;;) { const s = parts.next(); if (s.done) return s.value; } }; // a generator to its end, with no turn
+const wholeOf = (parts) => { for (;;) { const s = step('flow build', () => parts.next()); if (s.done) return s.value; } }; // a generator to its end, with no turn
 const byLast = (a, b) => (a.last === b.last ? 0 : a.last == null ? 1 : b.last == null ? -1 : b.last - a.last); // ORDER BY last DESC; the sort is stable, so equal times stay in rowid order
 export function openFlowCache({ db, config = {}, maxAgeMs = 30000, now = Date.now }) {
   let list = null, usageKept = null, asked = 0; const kept = new Map(), marks = new WeakMap(), befores = new WeakMap(), building = new Map(); let runs = new WeakMap();
@@ -46,11 +47,11 @@ export function openFlowCache({ db, config = {}, maxAgeMs = 30000, now = Date.no
     const mine = ++asked; const next = [], counted = new WeakMap(); // counted: each row's red and green counts, read from its result once a round
     try {
       for (let after = 0; ;) {
-        const { rows, last } = listAgentsPage(db, { after, limit: PAGE, config }); for (const r of rows) { next.push(freeze(r)); counted.set(r, runCountsOf(r.result)); }
+        const { rows, last } = step('flow list', () => { const page = listAgentsPage(db, { after, limit: PAGE, config }); for (const r of page.rows) { next.push(freeze(r)); counted.set(r, runCountsOf(r.result)); } return page; });
         if (rows.length < PAGE) break; after = last; await new Promise((r) => setImmediate(r));
       }
     } catch (e) { if (mine === asked) swap(null); throw e; } // an old list is worse than a slow answer
-    next.sort(byLast); if (mine !== asked) return; // a later reading is on its way
+    step('flow list', () => next.sort(byLast)); if (mine !== asked) return; // a later reading is on its way
     stats.refreshes++; runs = counted; swap(Object.freeze(next)); // the last statement: nothing waits after the swap
   };
   // The chain flow for one whole answer: its files are read once, not at each box, so key, boxes and word block are of the same moment.
@@ -76,7 +77,7 @@ export function openFlowCache({ db, config = {}, maxAgeMs = 30000, now = Date.no
   };
   // The same with `await turn()` at each yield. Pages that ask meanwhile share the build; one of a list that a new round replaced is given, not kept.
   const answerInTurns = async (key, at, q, rows, build, turn) => {
-    const make = async () => { stats.builds++; const parts = build(); for (;;) { const s = parts.next(); if (s.done) return s.value; await turn(); } }; if (q.length > Q_KEPT) return make();
+    const make = async () => { stats.builds++; const parts = build(); for (;;) { const s = step('flow build', () => parts.next()); if (s.done) return s.value; await turn(); } }; if (q.length > Q_KEPT) return make();
     const t = now(), old = found(key, at, t); if (old) return old.value;
     const going = building.get(key); if (going?.rows === rows) return going.value;
     const mine = { rows, value: make() }; building.set(key, mine);

@@ -22,6 +22,41 @@ Two listeners. The local one trusts the `x-desk-user` header and must stay on lo
 
 Reads Claude Code transcript files and builds the activity and flow views: which agents ran, on which model, for which ticket. It only reads; it never writes to a transcript folder, and it never changes a ticket.
 
+## Stops of the main thread
+
+The desk works in one thread, so a long step holds every page. `src/loop-lag.mjs` beats every 10 ms and writes one line for each window of 30 s with a stop over 100 ms. The line is about the longest stop. It changes no answer.
+
+```
+main thread blocked for 187 ms in the last 30 s; at 23:16:49.120; load 17.7; up 512 s; stops 2; steps branches build 121, send 40; unnamed 16; gc 0
+```
+
+| Field | What it says |
+|---|---|
+| `blocked for` | The time between two beats. Steps with no turn of the timers between them are one stop. |
+| `at` | The local time when the stop began. |
+| `load` | The 1 minute load of the machine when the line was written. |
+| `up` | The age of the process. Under 300 s is the start. |
+| `stops` | The number of stops over 100 ms in the window. |
+| `steps` | The six longest steps, each without the time of a step inside it. `none`: no step has a mark. |
+| `unnamed` | The rest of the stop, which no mark covers. |
+| `(collect sweep, with a wait, 31)` | Behind `unnamed`, when a mark that began before the stop ended in it: the longest one, and its time in the stop. It held a wait, so it is no step. |
+| `gc` | Garbage collections of 10 ms or more in the stop. It is part of the steps too, so do not add it. |
+
+| Step | Where |
+|---|---|
+| `collect sweep`, `inbox`, `proc`, `tickets`, `store` | A phase of a collector round (each name starts with `collect`). `collect sweep` can hold a wait for the disk. |
+| `last part`, `checkpoint` | The end of a round: the steps that look at the whole table, and the log that goes back into the database. |
+| `ticket list`, `flow list`, `chain flow` | Before and after the round: the tickets for it, the new list of agents, the flow word. |
+| `after round`, `auto-move` | The auto-move round. `after round` is the rest: the look at the tickets and the start of a Branches read. |
+| `flow build`, `send` | A part of a Flow answer, and any other JSON answer with its hash and gzip. |
+| `branches build`, `branches view`, `branches save` | The rows of one project, the answer for the page, the kept file. |
+
+To add a step, wrap the call: `const v = step('my step', () => work());` from `src/stop-marks.mjs`. Three rules:
+
+- The name is fixed text of small letters. Never a ticket, a branch, a path or the text of a person: it goes into the log.
+- Do not mark inside a loop for each row. Round an async call, a mark measures only its start, up to the first await.
+- `src/collector.mjs` does not import the marks. It also runs on other machines, so the server hands `note` to `collect()`.
+
 ## Auto-move
 
 `src/auto-move.mjs` runs after a collection has ended, when `autoMove.mode` is not off. It reads the collector's active agents and the Branches reader's merged pull requests, decides in one pure function (`decide`), and acts through `store.update`, `store.move` and `store.autoNote` as its own agent user. It holds no copy of a move rule: a refusal is what the store throws, shown on the card from `fields.autoMove`. It goes forward only, never to Done or Duplicate. A move back by anyone else holds until somebody moves the ticket forward or a new agent starts on it; this is read from the history, so a restart changes nothing. Errors stay inside the round.

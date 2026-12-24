@@ -10,6 +10,7 @@ import { askMemory, history, lifeOf, projectRuns, trailOf } from './branch-event
 import * as rn from './branch-runs.mjs';
 import { KEPT_MS, cleanAnswers, cleanComplete, cleanLooks, cleanMerged, cleanRunlog, fromKept, toKeep } from './branch-kept.mjs';
 import { countShots, shotSettings } from './branch-shots.mjs';
+import { step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
 const READ_MAX_MS = 150_000, MIN_GAP_MS = 15_000, FIRST_WAIT_MS = 8000, KEEP_MERGED = 3000, HUES = 8, DONE_MAX = 10;
@@ -322,7 +323,8 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const key = `${stamp} ${tip}`, had = p.lives.get(branch); if (had?.key === key) return had.life;
     const life = lifeOf(common, branch, tip, p.repo.remote); p.lives.set(branch, { key, life }); return life;
   }
-  function build(p) {
+  function build(p) { return step('branches build', () => buildNow(p)); }
+  function buildNow(p) {
     if (!p.git) return;
     const { repo, git } = p, hub = answered(p, 'gh') && p.prs, heads = answered(p, 'remote') ? p.heads : null, open = hub ? p.prs.open : [], done = hub ? p.prs.done : [];
     const devs = ['dev', 'main'].filter((k) => repo[k]), trunks = new Set(devs.map((k) => refName(repo[k], repo.remote)));
@@ -577,11 +579,12 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       if (!p.git) continue;
       await readDeploy(p, took); await buildAll(p); await readTrails(p); }
     await endCount();
-    save();
+    step('branches save', save);
   }
 
   // ---- what the page gets ----
-  function view({ repo = null, all = false } = {}) {
+  function view(want) { return step('branches view', () => viewNow(want)); }
+  function viewNow({ repo = null, all = false } = {}) {
     if (all && repo !== null) { wanted.add(repo); wantAll.set(repo, now()); }
     const newest = (p) => p.rows.reduce((m, r) => Math.max(m, r.movedAt ?? 0), 0);
     let stepsOf = null; // the agent steps of each row; all rows are asked for, so a step finds its own branch
