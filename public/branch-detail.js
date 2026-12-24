@@ -84,7 +84,7 @@ export function drawDetail(row, opts) {
   };
   const same = (a, b) => JSON.stringify([a.events, a.base, a.whole, a.unread]) === JSON.stringify([b.events, b.base, b.whole, b.unread]);
   // What of a row says that its life went on; the times of a read do not.
-  const keyOfLife = () => JSON.stringify([row.id, row.tip, row.state, row.at, row.doneAt, row.pr?.number, row.pr?.state, ...Object.entries(row.cells).map(([id, c]) => [c.tone, c.word, c.url, id === 'deployed' || c.tone === 'unknown' ? 0 : c.at])]);
+  const keyOfLife = () => JSON.stringify([row.id, row.tip, row.state, row.at, row.doneAt, row.complete, row.completeAt, row.pr?.number, row.pr?.state, ...Object.entries(row.cells).map(([id, c]) => [c.tone, c.word, c.url, id === 'deployed' || c.tone === 'unknown' ? 0 : c.at])]);
   const askLife = async () => {
     if (typeof o.events !== 'function') return; const key = keyOfLife(); if (key === lifeKey && (waits || !life?.unread?.length)) return; // while a source is not read, each refresh asks again
     lifeKey = key; const mine = asked = {}; waits = true;

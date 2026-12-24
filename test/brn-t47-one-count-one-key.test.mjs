@@ -5,6 +5,7 @@
 //   A project or a category that has only finished branches keeps its tag while they are drawn. The titles say what a count holds.
 // BRN-T47 s2 "Finished n" stands in both views in the scope of All: in Stages by action a press opens that group and keeps no fold; with the filter on it is off and says why.
 // BRN-T47 s3 the key line stands in both views, signs first, then the sentence of the view; the categories only when their tags are in More. s4 "Needs action" is a filter with a funnel, no triangle.
+// Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev , barnches that are merged to dev adn deokoyed on aws should show all green and should disapper in next 24 hrs": a branch that waits for the deploy is not finished and counts in the tags; the complete ones of the last day are always in sight, so "Finished n" shows and hides the older ones, in Stages as on the Dial.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { mountBranches } from '../public/branches.js';
 import { NOW, shapes, viewOf } from './brn-shapes.mjs';
 import { makeDocument } from './fake-dom.mjs';
 
-const over = (r) => r.state === 'merged' || r.state === 'closed'; const clean = (n) => n.textContent.replace(/\s+/g, ' ').trim();
+const over = (r) => (r.state === 'merged' && r.complete !== false) || r.state === 'closed'; const clean = (n) => n.textContent.replace(/\s+/g, ' ').trim();
 const only = (repo, kind, n) => { const [, r] = shapes().find(([, x]) => x.state === 'merged'); return { ...structuredClone(r), id: (0xee0 + n).toString(16).padStart(16, '0'), repo, kind, branch: `work/only-${n}`, doneAt: NOW - 60_000 * (n + 1) }; }; // the newest finished ones
 const all = () => [...shapes().map(([, r]) => r), only('attic', 'design', 1)];
 async function page(rows, { wide = true, stored = {} } = {}) {
@@ -40,8 +41,8 @@ test('BRN-T47 s1 the quiet ones and the filter: the parts still make All, and th
   const one = await page([shapes().find(([, r]) => r.state === 'red')[1]]); assert.equal(one.key('t').title, '1 branch, not finished');
 });
 test('BRN-T47 s1 a project and a category with only finished branches keep their tag while those are drawn', async () => {
-  const g = await page(all().filter((r) => r.kind !== 'design' || r.repo === 'attic')); const there = () => [g.key('t:attic'), g.key('k:design')].map((b) => (b ? clean(b) : null)); assert.deepEqual(there(), ['attic 0', 'Design or UI 0'], 'Stages'); await g.press('t:attic'); assert.equal(g.drawn().length, 1); await g.press('t');
-  await g.press('v:dial'); assert.deepEqual(there(), [null, null], 'nothing of them is drawn'); await g.press('x:done'); assert.deepEqual(there(), ['attic 0', 'Design or UI 0']);
+  const day = 25 * 3600_000; const g = await page(all().filter((r) => r.kind !== 'design' || r.repo === 'attic').map((r) => (r.repo === 'attic' ? { ...r, doneAt: NOW - day, completeAt: NOW - day, usedAt: NOW - day, recent: false } : r))); const there = () => [g.key('t:attic'), g.key('k:design')].map((b) => (b ? clean(b) : null)); assert.deepEqual(there(), [null, null], 'it left after a day'); await g.press('x:done'); assert.deepEqual(there(), ['attic 0', 'Design or UI 0'], 'Stages'); await g.press('t:attic'); assert.equal(g.drawn().length, 1); await g.press('t');
+  await g.press('v:dial'); assert.deepEqual(there(), ['attic 0', 'Design or UI 0']); await g.press('x:done'); assert.deepEqual(there(), [null, null], 'nothing of them is drawn');
 });
 
 test('BRN-T47 s2 "Finished n" in both views, in the scope of All', async () => {
@@ -49,11 +50,11 @@ test('BRN-T47 s2 "Finished n" in both views, in the scope of All', async () => {
   const own = {}; for (const v of ['v:dial', 'v:stages']) { await g.press(v); await g.press('t:library'); own[v] = clean(g.key('x:done')); assert.equal(own[v], `Finished ${rows.filter((r) => over(r) && r.repo === 'library').length}`, v); await g.press('t'); } await g.press('t:attic'); assert.equal(clean(g.key('x:done')), 'Finished 1');
 });
 test('BRN-T47 s2 Stages by action: a press opens the group, a fold of the person stays kept', async () => {
-  const g = await page(all(), { stored: { folds: { finished: true } } }); const b = () => g.key('x:done'); assert.equal(g.open('finished'), 'false'); assert.equal(b().getAttribute('aria-pressed'), null, 'it goes there, it is no switch'); assert.equal(b().title, 'Go to the finished branches');
-  await g.press('x:done'); assert.equal(g.open('finished'), 'true'); assert.equal(g.store().folds.finished, true); assert.notEqual(g.store().done, true, 'the Dial keeps its own choice'); await g.press(g.head('finished')); assert.equal(g.open('finished'), 'false', 'the person may fold it'); await g.press('x:done'); assert.equal(g.open('finished'), 'true', 'a new press asks again');
+  const g = await page(all(), { stored: { folds: { finished: true } } }); const b = () => g.key('x:done'); assert.equal(g.open('finished'), 'false'); assert.equal(b().getAttribute('aria-pressed'), 'false', 'a switch, as on the Dial'); assert.match(b().title, /^Show the last \d+ finished branches$/);
+  await g.press('x:done'); assert.equal(g.open('finished'), 'true'); assert.equal(g.store().folds.finished, true); assert.equal(g.store().done, true, 'one choice for both views'); await g.press(g.head('finished')); assert.equal(g.open('finished'), 'false', 'the person may fold it'); await g.press('x:done'); assert.equal(g.open('finished'), 'false', 'the older ones are hidden, the fold stays'); await g.press('x:done'); assert.equal(g.open('finished'), 'true', 'a new press asks again');
 });
 test('BRN-T47 s2 a Finished group that was folded by hand stays folded after another press', async () => {
-  const g = await page(all()); await g.press('x:done'); await g.press(g.head('finished')); assert.equal(g.open('finished'), 'false'); await g.press('c:action'); await g.press('c:action'); assert.equal(g.open('finished'), 'false'); await g.press('x:done'); assert.equal(g.open('finished'), 'true');
+  const g = await page(all()); await g.press('x:done'); await g.press(g.head('finished')); assert.equal(g.open('finished'), 'false'); await g.press('c:action'); await g.press('c:action'); assert.equal(g.open('finished'), 'false'); await g.press('x:done'); assert.equal(g.open('finished'), 'false', 'hidden'); await g.press('x:done'); assert.equal(g.open('finished'), 'true');
 });
 test('BRN-T47 s2 with the filter on it is off, in both views, and says why', async () => {
   const g = await page(all()); await g.press('c:action'); for (const v of ['v:stages', 'v:dial']) { await g.press(v); const b = g.key('x:done'); assert.ok(b.hasAttribute('disabled'), v); assert.equal(b.title, 'Clear the filter first'); const was = g.drawn(); await g.press(b); assert.deepEqual(g.drawn(), was); assert.equal(g.key('c:action').getAttribute('aria-pressed'), 'true'); }

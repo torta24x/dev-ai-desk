@@ -66,6 +66,7 @@ Object.assign(ASSETS, { '/branch-legend.js': 'text/javascript' }); // Δ 2026-12
 Object.assign(ASSETS, { '/branch-legend.css': 'text/css' });
 Object.assign(ASSETS, { '/branch-graph.js': 'text/javascript', '/branch-graph.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the branch as a git graph
 Object.assign(ASSETS, { '/branch-progress.js': 'text/javascript', '/branch-lanes.js': 'text/javascript', '/branch-lanes.css': 'text/css' }); // Δ 2026-12-22 (T-0208 round 9): how far a branch is, and the Stages view
+Object.assign(ASSETS, { '/branch-yard.js': 'text/javascript', '/branch-yard-plan.js': 'text/javascript', '/branch-yard-solids.js': 'text/javascript', '/branch-yard.css': 'text/css', '/anatomy-iso-kit.mjs': 'text/javascript', '/anatomy-iso.css': 'text/css', '/ANATOMY-LICENSE.txt': 'text/plain' }); // Δ 2026-12-23 (T-0208): the 3D view and the Anatomy kit it is drawn with
 Object.assign(ASSETS, { '/reports.js': 'text/javascript', '/reports.css': 'text/css' }); // Δ 2026-12-22 (T-0205): the Reports tab files
 // Δ 2026-12-22 (T-0208): the Branches tab is opt in per board: only `"branches": { "enabled": true }` turns the reader on.
 export const branchesEnabled = (config) => config?.branches?.enabled === true;

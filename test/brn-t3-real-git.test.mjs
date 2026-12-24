@@ -6,6 +6,7 @@
 // BRN-T3 s4 no gh on the machine.
 // BRN-T3 s5 the project is unchanged after a read (in the s1 test: the same fixture).
 // BRN-T3 s6 the live commit from a folder and over ssh.
+// Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev , barnches that are merged to dev adn deokoyed on aws should show all green and should disapper in next 24 hrs": a project with dev has no main cell; a project without it keeps its own (s2).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -57,8 +58,8 @@ const GITHUB = ['pr', 'ci', 'review'];
 test('BRN-T3 s1 and s5 real git: each case reads as the rules say, and the project is left exactly as it was', async (t) => {
   const x = gitBox(t, 'brn-t3-'); const { tip, sq } = alpha(x); const shape = () => [x.git('alpha', ['for-each-ref']), x.git('alpha', ['status', '--porcelain']), x.git('alpha', ['worktree', 'list']), readdirSync(join(x.top, 'alpha', '.git')).sort().join(), statSync(join(x.top, 'alpha', '.git', 'index')).mtimeMs]; const before = shape();
   const { read, row, b } = reader(x, [ALPHA(x)]); await read();
-  assert.deepEqual([row('work/mc').state, ...words(row('work/mc'))], ['merged', 'done', 'pushed', 'no PR', 'merged', 'not in']); assert.deepEqual([row('work/squash').state, ...words(row('work/squash'))], ['merged', 'done', 'pushed', '#1', 'merged', 'not in']);
-  assert.equal(row('work/moved').cells.dev.word, 'merged +2'); assert.notEqual(row('work/moved').state, 'merged'); assert.deepEqual(words(row('work/unpushed')), ['3 commits', '1 unpushed', '#3', 'not in', 'not in']); assert.deepEqual([row('work/unpushed').tip, row('work/unpushed').ahead], [tip['work/unpushed'][2], 3]);
+  assert.deepEqual([row('work/mc').state, ...words(row('work/mc'))], ['merged', 'done', 'pushed', 'no PR', 'merged', '-']); assert.deepEqual([row('work/squash').state, ...words(row('work/squash'))], ['merged', 'done', 'pushed', '#1', 'merged', '-']);
+  assert.equal(row('work/moved').cells.dev.word, 'merged +2'); assert.notEqual(row('work/moved').state, 'merged'); assert.deepEqual(words(row('work/unpushed')), ['3 commits', '1 unpushed', '#3', 'not in', '-']); assert.deepEqual([row('work/unpushed').tip, row('work/unpushed').ahead], [tip['work/unpushed'][2], 3]);
   assert.equal(row('work/local').cells.pushed.word, 'not pushed'); assert.equal(row('work/none').state, 'nocommits'); assert.equal(row('work/none-old').state, 'nocommits'); assert.equal(row('dev').cells.local.word, 'trunk'); assert.equal(row('main').stuck, null); assert.equal(row('work/local').by, 'Test Person'); assert.equal(row('work/local').subject, 'three work/local');
   assert.deepEqual(shape(), before, 's5 no fetch, no ref moved, no lock or file left'); const text = JSON.stringify(b.view({ repo: 'alpha', all: true })); assert.ok(!text.includes(x.top) && !text.includes('person@') && !text.includes('alpha.git')); assert.equal(readFileSync(join(x.top, 'gh.log'), 'utf8'), 'call\ncall\n', 'the pull requests and the runs, once each'); assert.ok(sq);
 });

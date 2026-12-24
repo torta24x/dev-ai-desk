@@ -3,6 +3,7 @@
 // BRN-T39 s1 the five rings carry their number, their whole name and a title. s2 a word without room leaves its number, never nothing; nothing lies over another word or a point.
 // BRN-T39 s3 the window opens with the sentence of the branch, "Next" stronger, what the desk cannot know as the title; the old state chip is gone.
 // BRN-T39 s4 the steps have plain words; a step line has no model, its title has. s5 one time form: "22 Dec 14:05", no "4 h ago". s6 the short state beside a name. s7 "failed at step A3", "5 not pushed".
+// Changed 12-23 (T-0223, owner 09:25: "no need for main , as most will be merged to dev"): s4 a project with dev ends at "In use".
 // Changed 12-22 (T-0208 clarity round 2): s4 "work step" is "agent step", "next: Pull request, ..." is "Not yet: ...".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -57,7 +58,7 @@ test('BRN-T39 s4 a step line says no model; the title of the line does, and so d
   const d = await windowOf(LIFE()); const list = d.el.querySelector('.bglist'); assert.doesNotMatch(list.textContent, /haiku|opus/); const line = list.querySelectorAll('[data-step]').find((x) => x.dataset.step === 'test'); assert.match(line.querySelector('button').title, /haiku 5\.5/);
   assert.match(d.el.querySelector('.bglegend').textContent, /agent step/); assert.doesNotMatch(d.el.textContent, /work step/i); await line.querySelector('button').click(); assert.match(d.el.querySelector('.bgmore').textContent, /Model\s*haiku 5\.5/); d.destroy();
 });
-test('BRN-T39 s4 what comes next has the names of the stages', () => { const next = G.graphRows({ row: LIFE(), stages: STAGES }).at(-1); assert.equal(next.kind, 'next'); assert.match(next.note, /^Not yet: Pull request, CI tests, In dev, In use, In main$/); });
+test('BRN-T39 s4 what comes next has the names of the stages', () => { const next = G.graphRows({ row: LIFE(), stages: STAGES }).at(-1); assert.equal(next.kind, 'next'); assert.match(next.note, /^Not yet: Pull request, CI tests, In dev, In use$/); });
 test('BRN-T39 s4 the end of a CI run reads "CI tests passed" and "CI tests failed" on its line, the wait stands only in the sentence; an older check is said in words', async () => {
   const s = SHAPES(); const line = async (row) => { const d = await windowOf(row); const t = d.el.querySelector('.bgalarm')?.textContent ?? null; const note = d.el.querySelector('.bgunread').textContent; d.destroy(); return [t, note]; };
   const ran = (result) => ({ git: [['cut', S(30)], ['commit', S(20)], ['push', S(12)], ['pr', S(11), 320], ['ci', S(9), result]], steps: [], more: { git: 0, steps: 0 } }); const older = { s: 'older', word: 'older sha', tone: 'info', at: NOW - 9 * H, note: 'n' };

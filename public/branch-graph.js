@@ -3,7 +3,7 @@
 // graphRows says which lines there are, graphLayout where the points, lanes and curves stand (both pure), drawGraph puts them on the page.
 // The order is the one the desk gives (cut, then the first-parent line): times may go back and are never sorted. Text goes in with textContent.
 import { mergeStage } from './branch-dial.js';
-import { isBaseMerge, STAGE_NAMES } from './branch-progress.js';
+import { isBaseMerge, isComplete, STAGE_NAMES, stagesOf } from './branch-progress.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 export const STEP = 22; export const LANES = 84; // px: one line, at least; the width of the lanes
@@ -13,9 +13,9 @@ const X = { base: BASE, branch: BRANCH, work: WORK };
 const FEW = 3; // more commits than this in a run are one point
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const HAPPENED = new Set(['good', 'run', 'bad', 'info']); // the tones of a stage where something happened
-const OF_STAGE = { local: 'commit', proof: 'proof', pushed: 'push', pr: 'pr', ci: 'ci', review: 'review', dev: 'merge', deployed: 'deploy', main: 'main' };
+const OF_STAGE = { local: 'commit', proof: 'proof', pushed: 'push', pr: 'pr', ci: 'ci', review: 'review', dev: 'merge', deployed: 'deploy', main: 'merge' };
 const ON_BASE = new Set(['dev', 'deployed', 'main']);
-const WORD = { cut: 'Started', commit: 'Commit', pull: 'Took in', rebase: 'Rebase', push: 'Push', pr: 'Pull request', ci: 'CI tests', merge: 'Merge', deploy: 'Deploy', main: 'main', proof: 'Local check', review: 'Review' };
+const WORD = { cut: 'Started', commit: 'Commit', pull: 'Took in', rebase: 'Rebase', push: 'Push', pr: 'Pull request', ci: 'CI tests', merge: 'Merge', deploy: 'Deploy', proof: 'Local check', review: 'Review' };
 const RESULT = { good: 'passed', bad: 'failed', run: 'running', off: 'cancelled', unread: 'not read' };
 const UNREAD = { gh: 'GitHub not read', reflog: 'pushes not read', git: 'git not read' };
 
@@ -55,7 +55,7 @@ function eventRow(e) {
   return { key: keyAt(e.kind, sec(e.at)), kind: many ? 'group' : inward ? 'pull' : e.kind, inward, tone, lane: e.kind === 'cut' || e.lane === 'base' ? 'base' : 'branch', at: time(e.at), word, note, full, off: tone === 'unread', how: e.how, events: [e], stages: [], ahead: false };
 }
 // The points of the dial as events: they stand until the desk has read the whole life. trail.git: [kind, at in seconds, x], oldest first.
-const fromTrail = (row) => (row.trail?.git ?? []).map(([k, at, x], i) => ({ kind: k, ...(time(at) == null ? {} : { at: ms(at) }), lane: ['cut', 'deploy', 'main'].includes(k) || isBaseMerge(row, i) ? 'base' : 'branch', note: '', ...(k === 'ci' ? { result: x } : k === 'pr' && x ? { pr: { number: x } } : {}) }));
+const fromTrail = (row) => (row.trail?.git ?? []).map(([k, at, x], i) => ({ kind: k, ...(time(at) == null ? {} : { at: ms(at) }), lane: ['cut', 'deploy'].includes(k) || isBaseMerge(row, i) ? 'base' : 'branch', note: '', ...(k === 'ci' ? { result: x } : k === 'pr' && x ? { pr: { number: x } } : {}) }));
 const stepKey = ([id, at]) => keyAt(`step:${id || '?'}`, at);
 // s: [role, at in seconds, ms, state, model]
 function stepRow(s) {
@@ -87,12 +87,12 @@ export function graphRows({ row, stages, events: read = null, base = 'dev', open
   const last = (f) => list.findLast(f); const has = (id) => list.some((r) => r.stages.includes(id));
   const claim = (id, r) => { if (r) r.stages.push(id); };
   claim('pushed', last((r) => r.kind === 'push')); claim('pr', last((r) => r.kind === 'pr')); claim('ci', last((r) => r.kind === 'ci'));
-  claim(mergeAt, last((r) => r.kind === 'merge' && r.lane === 'base')); claim('deployed', last((r) => r.kind === 'deploy')); if (mergeAt !== 'main') claim('main', last((r) => r.kind === 'main'));
+  claim(mergeAt, last((r) => r.kind === 'merge' && r.lane === 'base')); claim('deployed', last((r) => r.kind === 'deploy'));
   // What only the row knows (a failed local proof, a PR while GitHub is not read) comes in after the last point that is not later. Nothing else moves.
   // A local proof or a review that is well needs no line: wellWords says it above the graph.
   for (const s of stages) {
     const c = cells[s.id]; if (s.id === 'local' || has(s.id) || !c || !HAPPENED.has(c.tone) || c.s === 'trunk' /* it is that line, nothing came into it */ || (time(c.at) == null && s.id !== 'deployed') || well(row, s.id)) continue;
-    const r = { ...cellRow(row, s.id, s.label, false), label: null }; r.word = [WORD[r.kind], plainWord(r.word)].filter(Boolean).join(' '); if (s.id === 'deployed') r.at = null; // that time is the read
+    const r = { ...cellRow(row, s.id, s.label, false), label: null }; r.word = s.id === 'main' && r.word === 'merged' ? 'Merged into main' : [WORD[r.kind], plainWord(r.word)].filter(Boolean).join(' '); if (s.id === 'deployed') r.at = null; // that time is the read
     const i = r.at == null ? -1 : list.findLastIndex((x) => x.at != null && x.at <= r.at); list.splice(r.at == null ? list.length : Math.max(i + 1, list[0].kind === 'cut' ? 1 : 0), 0, r);
   }
   // The steps of the agents, each after the last point that is not later than its start.
@@ -108,7 +108,7 @@ export function graphRows({ row, stages, events: read = null, base = 'dev', open
   }
   const newest = out.findLast((r) => ['commit', 'group', 'push'].includes(r.kind) && !r.step && !(r.inner && r.kind === 'group')) ?? out[0]; const commit = out.findLast((r) => !r.step && (r.kind === 'commit' || r.kind === 'group')); (commit ?? newest).stages.unshift('local');
   // One line for all that comes next. A closed branch and a trunk have no next, a stage this project does not have is left out.
-  const closed = row.state === 'closed'; const trunk = !list.some((r) => r.kind === 'cut' || r.lane === 'branch'); const next = closed || trunk ? [] : stages.filter((s) => ['pr', 'ci', 'dev', 'deployed', 'main'].includes(s.id) && !out.some((r) => r.stages.includes(s.id)) && cells[s.id]?.tone !== 'na' && !(mergeStage(row) && ['pr', 'ci'].includes(s.id)));
+  const closed = row.state === 'closed'; const trunk = !list.some((r) => r.kind === 'cut' || r.lane === 'branch'); const order = stagesOf(row); const next = closed || trunk || isComplete(row) ? [] : stages.toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id)).filter((s) => ['pr', 'ci', 'dev', 'deployed', 'main'].includes(s.id) && !out.some((r) => r.stages.includes(s.id)) && cells[s.id]?.tone !== 'na' && !(mergeStage(row) && ['pr', 'ci'].includes(s.id)));
   const mark = alarm && out.findLast((r) => r.stages.includes(alarm)); if (mark) mark.alarm = row.stuck.word;
   const late = alarm && !mark ? row.stuck.word : null;
   if (next.length || late) out.push({ key: 'next', kind: 'next', tone: null, lane: next.length && next.every((s) => ON_BASE.has(s.id)) ? 'base' : 'branch', at: null, word: '', note: next.length ? `Not yet: ${next.map((s) => own(STAGE_NAMES, s.id) ?? s.label).join(', ')}` : '', alarm: late, events: [], stages: next.map((s) => s.id), ahead: true });
@@ -156,7 +156,7 @@ const kind = (word, colour) => Object.freeze({ word, colour }); const role = (wo
 export const EVENT_KINDS = Object.freeze({
   cut: kind('started', '--gk-cut'), commit: kind('commit', '--gk-commit'), group: kind('commits', '--gk-commit'), pull: kind('took in', '--gk-pull'), rebase: kind('rebase', '--gk-pull'), push: kind('push', '--gk-push'), pr: kind('pull request', '--gk-pr'),
   passed: kind('passed', '--status-good'), failed: kind('failed', '--status-critical'), cancelled: kind('cancelled', '--status-warn'), running: kind('running', '--status-warn'),
-  merge: kind('merge', '--gk-merge'), deploy: kind('deploy', '--gk-deploy'), main: kind('main', '--gk-main'), next: kind('next', '--gk-next'),
+  merge: kind('merge', '--gk-merge'), deploy: kind('deploy', '--gk-deploy'), next: kind('next', '--gk-next'),
 });
 // The steps of the agents. They share one shape, a tag; the letter and the colour tell them apart.
 export const STEP_ROLES = Object.freeze({
@@ -186,7 +186,7 @@ const PARTS = {
   cut: [['bghole', RING(5)]], commit: [['bgfill', RING(4.2)]], group: [['bghole', RING(6.6)], ['bgfill', RING(3.6)]], next: [['bghole', RING(4.5)]],
   pull: [['bgfill', DIAMOND]], rebase: [['bghole', DIAMOND], ['bgfill', RING(1.8)]], push: [['bgfill', 'M0 -6.4L6.4 5H-6.4Z']], pr: [['bghole', 'M-5 -5H5V5H-5Z'], ['bgfill', 'M-2 -2H2V2H-2Z']],
   passed: [['bgfill', DISC], ['bgsign', 'M-3 .3L-.8 2.5L3.2 -2.3']], failed: [['bgfill', 'M-5.7 -5.7H5.7V5.7H-5.7Z'], ['bgsign', 'M-2.6 -2.6L2.6 2.6M2.6 -2.6L-2.6 2.6']], cancelled: [['bgfill', DISC], ['bgsign', 'M-3.2 0H3.2']], running: [['bghole', RING(5.5)], ['bgfill', RING(2.4)]],
-  merge: [['bgfill', DISC], ['bgsign', 'M-2.4 -3.4V3.6M-2.4 -2.4Q-2 1.4 3 1.2']], deploy: [['bgfill', 'M-3.5 -6.2H3.5L7 0L3.5 6.2H-3.5L-7 0Z']], main: [['bgfill', 'M0 -7.6L2.3 -2.6L7.5 -2.2L3.6 1.4L4.8 6.7L0 3.9L-4.8 6.7L-3.6 1.4L-7.5 -2.2L-2.3 -2.6Z']],
+  merge: [['bgfill', DISC], ['bgsign', 'M-2.4 -3.4V3.6M-2.4 -2.4Q-2 1.4 3 1.2']], deploy: [['bgfill', 'M-3.5 -6.2H3.5L7 0L3.5 6.2H-3.5L-7 0Z']],
 };
 // One point as an svg <g>, its middle at x, y and r px from there to its edge.
 // p: { kind, result | tone } or { role, state: running | done | failed }; letter: the letter of a step inside; count: a number inside (many commits folded).

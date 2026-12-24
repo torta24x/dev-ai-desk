@@ -57,6 +57,13 @@ export async function gitRefs(at, { remote }) {
 export async function gitMerged(at, { ref, remote }) {
   return new Set(lines(await git(at, ['for-each-ref', '--merged', ref, '--format=%(refname)', ...refPlaces(remote)])));
 }
+// Delta 2026-12-23 (T-0223): is `sha` in `of`: git says no (1) or does not know one of them (128) = false. No answer at all = null.
+export async function gitIsAncestor(at, { sha, of }) {
+  try { await git(at, ['merge-base', '--is-ancestor', needSha(sha), needSha(of)]); return true; } catch (e) { return !e.killed && (e.code === 1 || e.code === 128) ? false : null; }
+}
+export const gitHas = async (at, sha) => { try { await git(at, ['cat-file', '-e', `${needSha(sha)}^{commit}`]); return true; } catch { return false; } };
+// true, false, or null = git did not say. A shallow copy cannot prove that a commit is missing.
+export const gitShallow = async (at) => { try { return { true: true, false: false }[text(await git(at, ['rev-parse', '--is-shallow-repository'])).trim()] ?? null; } catch { return null; } };
 // The first-parent line of a ref, newest first: sha -> { parents, at, subject }. rev-list puts "commit <sha>" before each.
 export async function gitFirstParent(at, { sha }) {
   const line = new Map(); let x = null;

@@ -3,6 +3,7 @@
 // BRN-T35 s1 graph widths 1888, 1096, 860, 768 and 550 with 39 and 49 branches, names as long as the real ones: nothing outside, not smaller than 0.7, text of 9 px or more on the screen.
 //   Under 600 px of width the graph shows the strong part of a name; the title, the label for a screen reader and the card keep all of it.
 // BRN-T35 s2 no name over another, over the circle or under the zoom buttons; no joining line through the circle. s3 names in the order of the branches.
+// BRN-T35 s5 (T-0223) both windows open at 1366 x 768 leave 531 px: one branch that waits for the deploy, at any place round the circle, does not push the drawing out of view.
 // BRN-T35 s4 the page: another width fits the view again; a view the reader zoomed or moved stays; what a window covers is no room.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,6 +35,15 @@ for (const [w, h] of SIZES) for (const n of [39, 49]) test(`BRN-T35 s1 s2 s3 ${n
   }
   for (const side of [1, -1]) { const ys = lay.spokes.filter((s) => s.side === side).map((s) => s.name.y * side); assert.deepEqual(ys, [...ys].sort((a, b) => a - b)); }
   const box = await dialOf(rows, opts); assert.equal(Number(box.dataset.fit), k); assert.equal(box.dataset.small, lay.small ? '1' : undefined); for (const r of rows) { const b = box.querySelectorAll('[data-row]').find((q) => q.dataset.row === r.id); assert.equal(b.title, r.branch); assert.ok(b.getAttribute('aria-label').startsWith(r.branch)); }
+});
+// Seen in the browser on 12-23: its words were 24 letters, two more than any other, and the circle stood half behind the window on the right.
+test('BRN-T35 s5 30 branches between both windows at 1366: one that is merged and not deployed fits at every place', () => {
+  const { green, mergedNotLive } = SHAPES(); const out = [];
+  for (let at = 0; at < 30; at++) {
+    const rows = Array.from({ length: 30 }, (_, i) => ({ ...structuredClone(i === at ? mergedNotLive : green), id: `row-${i}`, repo: 'library', kind: 'feature', branch: i === at ? 'feature/squash-merged' : `work/slice-${String(i).padStart(2, '0')}-of-a-longer-piece-of-work`, movedAt: 1e12 - i, doneAt: i === at ? 1e12 - i : null }));
+    if (dialLayout(rows, { width: 531, height: 665 }).grown) out.push(at);
+  }
+  assert.deepEqual(out, [], 'places where the drawing does not fit');
 });
 test('BRN-T35 s1 a small drawing has no text under 12 px, so none is under 9 px at the smallest fit of 0.75', () => {
   const css = readFileSync(new URL('../public/branch-dial.css', import.meta.url), 'utf8'); const small = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].includes('[data-small]')); for (const c of ['.brpre', '.brbandname', '.brringname', '.brask']) assert.ok(small.some((m) => m[1].includes(c) && /font-size:12px/.test(m[2])), c);

@@ -44,7 +44,8 @@ test('BRN-T45 s4 no word stands alone that needs a second one', () => {
 });
 
 test('BRN-T45 s5 the key line of each view and its four signs', () => {
-  assert.deepEqual(P.KEY_LINES, { dial: 'One line = one branch. Further out = further along. The outer ring = in use.', stages: 'One row = one branch. Further right = further along.' });
+  assert.deepEqual(P.KEY_LINES, { dial: 'One line = one branch. Further out = further along. The outer ring = in use.', stages: 'One row = one branch. Further right = further along.', yard: 'One track = one branch. Further right = further along. A shut gate = it waits.' /* 12-23, the 3D view */ });
+  assert.deepEqual(P.KEY_SHAPES, { early: 'already there, branch not finished', unread: 'could not be read', skipped: 'step skipped' }, 'the shapes of the 3D view'); assert.doesNotMatch(Object.values(P.KEY_SHAPES).join(), /[A-Z]{2}|stage|milestone|early/);
   assert.deepEqual(P.KEY_SIGNS, [['here', 'here now'], ['check', 'passed or finished'], ['bad', 'failed'], ['stuck', 'waits for a person']]);
 });
 

@@ -138,7 +138,7 @@ A leading ~ in a folder expands to the home folder.
 | refreshMs | integer | 60000 | Least time between two reads. Minimum 30000. | 60000 |
 | stuckMs | integer | 7200000 | A branch that waits longer than this at one stage is stuck. | 7200000 |
 | windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. | 7 |
-| mergedHours | number | 24 | Merged branches stay in the list for this many hours. | 24 |
+| mergedHours | number | 24 | A complete branch stays in sight this many hours after it turned complete. | 24 |
 | helperPrefixes | string[] | ["backup/", "ci-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none. | ["backup/"] |
 | gh | string | "gh" | GitHub command: a name on PATH or a full path. | "gh" |
 | replayHome | string | ~/.cache/ag-ci-replay | Folder with the green/ and tried/ replay stamps (Local CI column). | "/path/to/ci-replay" |
@@ -179,7 +179,7 @@ Keys of one project in `repos`:
 | ci | string[] | [] | Workflow names that count for GitHub CI. Other checks are ignored. | ["test"] |
 | proof | boolean | false | Reads replayHome and preflightDir for this project (Local CI stage). | true |
 | deploy | object | {"kind": "none"} | Where the deployed commit is read; see the kinds below. | {"kind": "head", "dir": "/path/to/live", "from": "main"} |
-| concludeAt | "dev" or "main" | dev when set, else main | The branch a row must reach to be merged. | "dev" |
+| concludeAt | - | - | No longer read (T-0223): a project ends at dev when it has one, else main. | - |
 | private | boolean | true | false = people who are not owners also see this project on the public address. No effect when ownersOnly is false. | false |
 
 Kinds of `deploy`. `from` is the branch that is deployed, "dev" or "main".
@@ -198,20 +198,22 @@ between two asks (default 300000, minimum 60000), and only while the page is wat
 value stays with its time, else `fallback` (a log or head block) is read. Example:
 
 ```json
-"deploy": { "kind": "ssh", "host": "dev-server", "path": "/srv/app/deployed-commit", "everyMs": 300000, "from": "dev",
+"deploy": { "kind": "ssh", "host": "dev-server", "path": "/srv/app/deployed-commit", "everyMs": 120000, "from": "dev",
   "fallback": { "kind": "log", "dir": "/path/to/logs", "pattern": "^serving: ([0-9a-f]{40})$" } }
 ```
 
-Completed branches: each project also has its last 10 merged branches and the last 10 of each kind with their
-date, those deleted after the merge too.
-A branch is completed when it is in the project's `concludeAt` branch. The date is the merge time of its pull request, or the
-time of the commit that brought it into that branch. Deleted branches come from the pull requests the desk has read.
+A branch is merged when it is in dev, or in main for a project without dev. It is complete when that merge is also in the
+deployed commit; with no `deploy` source, merged is complete. Until then it waits in the list, however long that takes.
+A branch turns complete when the desk first reads its merge in the deployed commit. That time is kept over a restart; one that
+was deployed before the desk looked takes its merge date. After `mergedHours` it leaves the list. An old answer of the server
+and the `fallback` keep a complete branch complete, but never make one complete. Finished: all still in sight, the last 10, and the last 10 of each kind.
+The desk never fetches: a merge without a pull request from another machine shows only after the checkout's next fetch.
 
 The graph of one branch (`GET /api/branches/events?id=<row id>`) is read when the branch is opened: commits and merges from
 git, pushes and rebases from the reflogs of this machine, pull request and CI runs from GitHub. `whole` false = the list was cut
 or a source was not read. The time of a deploy is when the desk first saw the commit live.
 
-Where a branch is, on the dial and in the Stages view, comes from its nine stages by one set of rules (`public/branch-progress.js`):
+Where a branch is, on the dial, in the Stages view and in the 3D view, comes from its nine stages by one set of rules (`public/branch-progress.js`):
 
 - Five steps: Build (Local, Local CI), Pull request (Pushed, PR), CI tests (GitHub CI, Review), Merged (dev, or main in a project without dev), In use (Deployed).
 - A branch stands at the last milestone it reached without a gap. A stage the project does not have is not counted.
@@ -219,6 +221,9 @@ Where a branch is, on the dial and in the Stages view, comes from its nine stage
 - Only a merged branch is done. A branch that is live before its merge says "in use, not merged" and keeps its place; In use shows a point on the dashed part.
 - A stage that could not be read counts as not reached and shows "?". A closed pull request ends the line there.
 - One point stands for a run of commits (with the pulls before them), for an agent round (until work follows a run, review or final step) and for all CI runs. At most 5 points of each kind stand in Build; the oldest fold into the first.
+
+The 3D view has no setting of its own. It draws the same rows: one track for each branch, the carriage at its step, a shut gate where it
+waits. The key line above it says how to read it; the lamp at a gate has the colour and the shape of the signs there.
 
 The points on the dial (`trail` of a row) follow the same rules as the graph. They come from the commits, refs and reflog files the
 desk reads anyway, and one `gh run list` for each project every 2 minutes while the page is watched or the auto-move looks. That call

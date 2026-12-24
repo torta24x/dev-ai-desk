@@ -1,6 +1,6 @@
 // BRN-T21 [sev:high] Dev Desk T-0208: GET /api/branches/events: what happened on one branch, read from real git, a fake gh and the desk's own facts.
 // Owner words (2026-12-22 12:00, verbatim): "make teh line center as git graph , including pull , merge , etc and demote points in diff color"
-// BRN-T21 s1 the whole life of a branch in order: cut, commits, pull, push, PR, red and green CI, merge, deploy, main.
+// BRN-T21 s1 the whole life of a branch in order: cut, commits, pull, push, PR, red and green CI, merge, deploy.
 // BRN-T21 s2 what each event says: sha, subject, author, files, PR, run, from and to, lane.
 // BRN-T21 s3 a rebase and a forced push from the reflogs; without a reflog nothing is guessed.
 // BRN-T21 s4 a project with no dev, no remote, no GitHub.
@@ -10,6 +10,7 @@
 // BRN-T21 s9 (addendum 7, point 18) fast-forward, merge of another branch, clocks, stacked, shared tip, fetch, fork run, deleted.
 // BRN-T21 s10 merges of all sorts: fast-forward into the base, through another branch, work after the merge, a trunk, commits that are not here.
 // BRN-T21 s8 a failing gh or a slow one gives the rest with whole false; private things stay out of the text.
+// Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev": the story of a branch has no point "in main" any more; its life here still goes into main, and nothing tells of it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -56,17 +57,17 @@ function life(g) {
 const LIVE = (g) => ({ deploy: { kind: 'head', dir: join(g.top, 'live'), from: 'dev' } });
 const kinds = (v) => v.events.map((e) => e.kind); const of = (v, kind) => v.events.filter((e) => e.kind === kind); const close = (a, b, what, tol = 90_000) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${new Date(a).toISOString()}, wanted ${new Date(b).toISOString()}`);
 
-test('BRN-T21 s1 the life of a branch, oldest first: cut, commits, pull, push, PR, red, green, merge, main and deploy', async (t) => {
+test('BRN-T21 s1 the life of a branch, oldest first: cut, commits, pull, push, PR, red, green, merge and deploy; nothing of main', async (t) => {
   const g = box(t); life(g); const d = await desk(t, g, { repo: LIVE(g) }); const v = await d.events(); assert.equal(v.base, 'dev'); assert.equal(v.id, d.id()); assert.ok(Number.isFinite(v.at)); assert.equal(v.whole, true); assert.deepEqual(v.unread ?? [], []);
-  assert.deepEqual(kinds(v).filter((k) => k !== 'deploy'), ['cut', 'commit', 'commit', 'pull', 'commit', 'push', 'pr', 'ci', 'commit', 'push', 'ci', 'merge', 'main']); assert.equal(of(v, 'deploy').length, 1); const times = v.events.map((e) => e.at).filter((x) => x != null); assert.deepEqual(times, [...times].sort((a, b) => a - b), 'in the order of time'); assert.ok(times.length >= 12);
-  for (const e of v.events) { assert.ok(['branch', 'base'].includes(e.lane), e.kind); assert.equal(typeof e.note, 'string', e.kind); assert.equal(e.lane, { merge: 'base', deploy: 'base', main: 'base', cut: e.lane }[e.kind] ?? 'branch', `the lane of ${e.kind}`); if ('at' in e) assert.ok(Number.isFinite(e.at), e.kind); }
+  assert.deepEqual(kinds(v).filter((k) => k !== 'deploy'), ['cut', 'commit', 'commit', 'pull', 'commit', 'push', 'pr', 'ci', 'commit', 'push', 'ci', 'merge']); assert.equal(of(v, 'deploy').length, 1); const times = v.events.map((e) => e.at).filter((x) => x != null); assert.deepEqual(times, [...times].sort((a, b) => a - b), 'in the order of time'); assert.ok(times.length >= 12);
+  for (const e of v.events) { assert.ok(['branch', 'base'].includes(e.lane), e.kind); assert.equal(typeof e.note, 'string', e.kind); assert.equal(e.lane, { merge: 'base', deploy: 'base', cut: e.lane }[e.kind] ?? 'branch', `the lane of ${e.kind}`); if ('at' in e) assert.ok(Number.isFinite(e.at), e.kind); }
   const line = v.events.filter((e) => ['cut', 'commit', 'pull'].includes(e.kind)).map((e) => e.sha); for (const e of v.events.filter((x) => ['push', 'pr', 'ci'].includes(x.kind))) { assert.ok(line.includes(e.after), `${e.kind} hangs on a point of the line: ${e.after}`); assert.ok(v.events.indexOf(e) > v.events.findIndex((x) => x.sha === e.after && line.includes(x.sha)), `${e.kind} comes after it`); }
 });
 test('BRN-T21 s2 each event says its own facts', async (t) => {
   const g = box(t); const s = life(g); const d = await desk(t, g, { repo: LIVE(g) }); const v = await d.events(); const same = (sha, want, what) => assert.ok(typeof sha === 'string' && sha.length >= 7 && want.startsWith(sha), `${what}: ${sha}`); const commits = of(v, 'commit'); assert.deepEqual(commits.map((e) => e.subject), ['first step', 'second step', 'third step', 'fourth step']); for (const [i, k] of ['c1', 'c2', 'c3', 'c4'].entries()) { same(commits[i].sha, s[k], k); close(commits[i].at, g.ago([48, 47, 40, 30][i]), k); } assert.deepEqual(commits.map((e) => e.author), ['Test Person', 'Other Person', 'Test Person', 'Test Person']); assert.deepEqual(commits.map((e) => e.files), [3, 1, 1, 1]);
   same(of(v, 'cut')[0].sha, s.cut, 'cut'); same(of(v, 'pull')[0].sha, s.pull, 'pull'); close(of(v, 'pull')[0].at, g.ago(44), 'pull'); const [p1, p2] = of(v, 'push'); same(p1.to, s.c3, 'first push'); same(p2.from, s.c3, 'second push from'); same(p2.to, s.c4, 'second push to'); close(p1.at, g.ago(39), 'push'); for (const p of [p1, p2]) assert.match(p.note, /seen on this machine/);
   const pr = of(v, 'pr')[0]; assert.deepEqual([pr.pr.number, pr.pr.url, pr.pr.title], [7, `${HUB}/pull/7`, 'A line for review']); close(pr.at, g.ago(38), 'PR'); const [red, green] = of(v, 'ci'); assert.deepEqual([red.run.name, red.run.url, red.run.ms], ['ci', `${HUB}/actions/runs/11`, H]); assert.equal(green.run.ms, H / 2); assert.match(`${red.result} ${red.run.result}`, /red|fail/i); assert.match(`${green.result} ${green.run.result}`, /green|success|pass/i); assert.notEqual(red.result, green.result);
-  same(of(v, 'merge')[0].sha, s.merge, 'merge'); close(of(v, 'merge')[0].at, g.ago(20), 'merge'); close(of(v, 'main')[0].at, g.ago(10), 'main'); same(of(v, 'deploy')[0].sha, s.merge, 'the live commit');
+  same(of(v, 'merge')[0].sha, s.merge, 'merge'); close(of(v, 'merge')[0].at, g.ago(20), 'merge'); assert.equal(of(v, 'main').length, 0); assert.doesNotMatch(JSON.stringify(v.events), /in main/); same(of(v, 'deploy')[0].sha, s.merge, 'the live commit');
 });
 test('BRN-T21 s2 a run that goes on and one that was cancelled are neither green nor red', async (t) => {
   const g = box(t); const s = life(g); g.hub({ open: [], runs: [run(g, 13, s.c4, null, 0.5, 0.4), run(g, 12, s.c4, 'cancelled', 27, 26.9), run(g, 14, s.c4, 'success', 25, 24)] }); const v = await (await desk(t, g)).events(); const ci = of(v, 'ci'); assert.equal(ci.length, 3); const said = ci.map((e) => `${e.result} ${e.run.result}`); assert.match(said[0], /cancel/i); assert.match(said[2], /run|progress/i); assert.ok(!Number.isNaN(ci[2].run.ms ?? 0)); for (const x of [said[0], said[2]]) assert.doesNotMatch(x, /green|success|pass|red\b|fail/i);

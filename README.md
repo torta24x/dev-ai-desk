@@ -63,3 +63,10 @@ Lists the report pages that cron jobs refresh; a click on the name opens the pag
 - `prompt.targets` maps a name to a tmux target; the pane gets one fixed line with the thread id, never the owner's text.
 - `prompt.maxChars`, `maxReplyChars`, `perMinute`, `deliverMs`, `queueMinutes`, `pollMs`, `inputLine` tune limits and delivery.
 - The manager reads text with `desk prompts`, `desk prompt P-n`, `desk reply P-n <text>`.
+
+## Third-party code
+
+Copied into `public/`, each under its own licence; the desk serves the licence texts too.
+
+- Lucide icons (ISC): paths in `public/flowshapes.js`; text in `public/LUCIDE-LICENSE.txt`.
+- [Anatomy](https://github.com/wheresryan22/anatomy) drawing kit (MIT, Copyright (c) 2026 Ryan): `public/anatomy-iso-kit.mjs` and `public/anatomy-iso.css`, unchanged under one header line; text in `public/ANATOMY-LICENSE.txt`.

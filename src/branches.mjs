@@ -3,10 +3,10 @@
 // GitHub, then the dev server's commit, so a slow source never holds up a quick one.
 import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { STAGES, ROW_STATES, baseCol, bucketOf, byOrder, concludeCol, doneRow, mergeOf, refName, rowOf, shotsOf, ticketIndex } from './branch-stages.mjs';
+import { STAGES, ROW_STATES, baseCol, bucketOf, byOrder, completeOf, concludeCol, doneRow, isRecent, mergeOf, refName, rowOf, shotsOf, ticketIndex } from './branch-stages.mjs';
 import * as rd from './branch-read.mjs';
 import { askMemory, history, lifeOf, projectRuns, trailOf } from './branch-events.mjs';
-import { KEPT_MS, cleanAnswers, cleanMerged, fromKept, toKeep } from './branch-kept.mjs';
+import { KEPT_MS, cleanAnswers, cleanComplete, cleanLooks, cleanMerged, fromKept, toKeep } from './branch-kept.mjs';
 import { countShots, shotSettings } from './branch-shots.mjs';
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
@@ -15,6 +15,7 @@ const RUNS_EVERY_MS = 2 * MIN, ALL_KEPT_MS = 10 * MIN;
 const COUNT_KEEP_MS = 5 * MIN, COUNT_WAIT_MS = 20_000;
 const WAIT_MS = [2, 4, 8, 10].map((n) => n * MIN); // after a failed GitHub or remote read
 const TRY_MS = [MIN / 2, MIN, ...WAIT_MS]; // the same until the first good one of this process: often the network is late after a restart
+const IN_MAX = 50; // new questions of one round: is this merge in the deployed version
 const slackOf = (ms) => Math.min(1000, ms / 10);
 const NAME = /^[A-Za-z0-9._ -]{1,40}$/, REMOTE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,39}$/, REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
 const SLUG = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}\/[A-Za-z0-9._-]{1,60}$/;
@@ -41,11 +42,11 @@ function checkRepo(r, home) {
   const dir = tilde(r.dir, home), ref = (v) => v == null || (REF.test(v) && !v.includes('..'));
   const bad = typeof dir !== 'string' || !isAbsolute(dir) || (r.remote != null && !REMOTE.test(r.remote)) || (r.github != null && !SLUG.test(r.github)) || !ref(r.dev) || !ref(r.main);
   return { name: r.name, bad, dir, remote: r.remote ?? null, github: r.github ?? null, dev: r.dev ?? null, main: r.main ?? null,
-    ci: Array.isArray(r.ci) ? r.ci.filter((x) => typeof x === 'string') : [], proof: r.proof === true, concludeAt: r.concludeAt ?? null,
+    ci: Array.isArray(r.ci) ? r.ci.filter((x) => typeof x === 'string') : [], proof: r.proof === true,
     deploy: checkDeploy(r.deploy, home), private: r.private !== false };
 }
 const naOf = (r) => STAGES.map((s) => s.id).filter((id) => ({ proof: !r.proof, pushed: !r.remote, pr: !r.github, ci: !r.github || !r.ci.length,
-  review: !r.github, dev: !r.dev, deployed: r.deploy.kind === 'none', main: !r.main })[id]);
+  review: !r.github, dev: !r.dev, deployed: r.deploy.kind === 'none', main: !r.main || Boolean(r.dev) })[id]); // a project with dev ends there
 
 export function openBranches({ config = {}, example = {}, dataDir, home, tickets = () => [], steps = null, run = rd.makeRun(), now = Date.now, env = process.env } = {}) {
   const c = { ...(example?.branches ?? {}), ...(config.branches ?? {}) };
@@ -57,6 +58,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   const machine = config.flow?.localMachine ?? { id: 'qserver', label: 'QServer' };
   const kidEnv = rd.childEnv(env, home), gh = rd.findGh(typeof c.gh === 'string' && c.gh && !c.gh.startsWith('-') ? c.gh : 'gh', { env, home });
   const shotSet = shotSettings(c.shots, { home, warn: () => {} }), shots = shotSet.roots.length > 0; // the server says what it refused
+  let roundAt = 0; const late = () => now() - roundAt > READ_MAX_MS; // one round of reads ends after this long
   let calls = 0, startedAt = null, endedAt = null, busy = null, first = true;
   const counted = (...a) => { calls += 1; return run(...a); };
   const complain = (where, why, e) => console.error(`branches: ${where}: ${why}${e?.stderr ? ` (${e.stderr.replace(/\/\/[^@\s/]*@/g, '//').replace(/\s+/g, ' ').slice(0, 200)})` : ''}`);
@@ -68,7 +70,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     names.add(r.name);
     const repo = checkRepo(r, home);
     if (repo.bad) complain(repo.name, 'a config value is not allowed');
-    projects.push({ repo, hue: place % HUES, at: { run: counted, dir: repo.dir, env: kidEnv }, keep: new Map(), late: false, hubAt: 0, rows: [], done: [], doneCount: 0, facts: new Map(), trails: new Map(), lives: new Map(), runs: { at: null, list: null, askedAt: null }, skipped: 0, dirs: new Map(),
+    projects.push({ repo, hue: place % HUES, at: { run: counted, dir: repo.dir, env: kidEnv }, keep: new Map(), late: false, hubAt: 0, rows: [], finished: [], gone: new Set(), lastLook: null, fresh: false, heardRemote: false, fallback: false, asked: new Set(), shallow: null, notIn: new Set(), facts: new Map(), trails: new Map(), lives: new Map(), runs: { at: null, list: null, askedAt: null }, skipped: 0, dirs: new Map(),
       git: null, heads: null, prs: null, live: null, hold: {}, got: new Set(), said: {}, ssh: { askedAt: null, good: null, why: null, fails: 0 }, logs: new Map(),
       read: { git: { ok: false, at: null, why: 'not read yet' }, remote: unread(repo.remote), gh: unread(repo.github),
         base: { ref: repo[baseCol(repo)] ?? null, sha: null, fetchedAt: null, behindRemote: null }, deploy: { ...unread(repo.deploy.kind !== 'none'), sha: null, source: null }, proof: { ok: true, at: null } } });
@@ -84,8 +86,12 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       state = s; saved = JSON.stringify(s);
     } catch { complain('state file', 'not readable, starting empty'); }
   }
-  state.merged = cleanMerged(state.merged); state.answers = cleanAnswers(state.answers);
+  state.merged = cleanMerged(state.merged); state.answers = cleanAnswers(state.answers); state.complete = cleanComplete(state.complete); state.looks = cleanLooks(state.looks);
+  // Without a prototype, so a branch named __proto__ is a key like any other.
+  const plain = (x) => Object.assign(Object.create(null), x);
+  state.complete = plain(Object.fromEntries(Object.entries(state.complete).map(([name, x]) => [name, plain(x)])));
   for (const p of projects) {
+    p.lastLook = [state.looks[p.repo.name], state.answers[p.repo.name]?.deploy?.at].find(Number.isFinite) ?? null; // before this process looked
     const { gh: hub, remote, runs, deploy } = p.repo.bad ? {} : fromKept(state.answers[p.repo.name], p.repo, now());
     if (hub) { p.prs = hub.v; p.read.gh.at = hub.at; }
     if (remote) { p.heads = remote.v; p.read.remote.at = remote.at; }
@@ -95,10 +101,11 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   // A good answer is kept for the next start; the file is written at the end of the round.
   const keep = (p, key, v) => { (state.answers[p.repo.name] ??= {})[key] = toKeep(key, p.repo, v, now()); };
   function save() {
-    const known = new Set(projects.flatMap((p) => [...p.rows, ...p.done].map((r) => `${p.repo.name}\n${r.branch}`)));
+    const known = new Set(projects.flatMap((p) => [...p.rows, ...p.finished].map((r) => `${p.repo.name}\n${r.branch}`)));
     const unsure = new Set(projects.filter((p) => !p.git).map((p) => p.repo.name)); // never read since the start: keep its times
     for (const k of Object.keys(state.seen)) if (!known.has(k) && !unsure.has(k.split('\n')[0])) delete state.seen[k];
-    for (const k of Object.keys(state.answers)) if (!names.has(k)) delete state.answers[k];
+    for (const of of [state.answers, state.complete, state.looks]) for (const k of Object.keys(of)) if (!names.has(k)) delete of[k];
+    for (const p of projects) if (p.fresh) p.lastLook = state.looks[p.repo.name] = now();
     const body = JSON.stringify(state);
     if (!stateFile || body === saved) return;
     try { writeFileSync(`${stateFile}.tmp`, body, { mode: 0o600 }); renameSync(`${stateFile}.tmp`, stateFile); saved = body; } catch (e) { complain('state file', `not written: ${e.code ?? 'error'}`); }
@@ -134,7 +141,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   const resolve = (refs, ref) => (ref ? (refs.get(`refs/heads/${ref}`) ?? refs.get(`refs/remotes/${ref}`))?.sha ?? null : null);
 
   async function readGit(p) {
-    const { repo, at } = p, goodAt = p.read.git.at; p.subWhy = null; p.gitNow = false;
+    const { repo, at } = p, goodAt = p.read.git.at; p.subWhy = null; p.gitNow = false; p.fresh = false; p.heardRemote = false; p.asked = new Set();
     const got = await source(p, 'git', 'git', async () => {
       if (repo.bad || !isDir(repo.dir)) throw Object.assign(new Error('dir'), { why: 'not readable' });
       return rd.gitRefs(at, repo);
@@ -160,8 +167,8 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   // ---- the live commit ----
   const sshDue = (p) => p.repo.deploy.kind === 'ssh' && p.repo.deploy.ok && (p.ssh.askedAt === null || now() - p.ssh.askedAt >= Math.min(p.repo.deploy.everyMs, (!p.got.has('ssh') && TRY_MS.slice(0, 2)[p.ssh.fails - 1]) || Infinity));
   async function askSsh(p) {
-    p.ssh.askedAt = now();
-    try { p.ssh.good = { sha: await rd.sshSha(p.at, p.repo.deploy), at: now() }; p.ssh.why = null; p.got.add('ssh'); keep(p, 'deploy', p.ssh.good.sha); }
+    p.ssh.askedAt = now(); p.ssh.next = null; // the new answer counts from the last build of the round on, which then knows it is fresh
+    try { p.ssh.next = { sha: await rd.sshSha(p.at, p.repo.deploy), at: now() }; p.got.add('ssh'); keep(p, 'deploy', p.ssh.next.sha); }
     catch (e) { const why = rd.whyOf(e, 'ssh'); p.ssh.fails += 1; if (p.ssh.why !== why) complain(`${p.repo.name} dev server`, why, e); p.ssh.why = why; }
   }
   async function liveFrom(p, d) {
@@ -169,7 +176,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     if (d.kind === 'log') return { ...rd.readDeployLog({ dir: d.dir, pattern: d.pattern, cache: p.logs }), source: 'nightly log' };
     throw Object.assign(new Error('deploy'), { why: 'bad config' });
   }
-  async function readDeploy(p) {
+  async function readDeploy(p, took = false) { // took: the server answered in this round
     const d = p.repo.deploy; let v = null, why = null;
     try {
       if (d.kind !== 'ssh') v = await liveFrom(p, d);
@@ -186,8 +193,34 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       if (p.subWhy) why = p.subWhy === 'failed' && !inIt ? 'commit not in the local copy' : p.subWhy; // git refuses a sha it does not have with a plain failure
     } else p.live = null;
     p.liveSha = v?.sha ?? null;
+    p.fresh = Boolean(v) && (d.kind !== 'ssh' || took); p.fallback = Boolean(v) && d.kind === 'ssh' && !p.ssh.good;
     p.read.deploy = { ok: !why, at: v?.at ?? p.read.deploy.at, sha: v?.sha.slice(0, 8) ?? null, source: v?.source ?? p.read.deploy.source, ...(why ? { why } : {}) };
   }
+
+  // Delta 2026-12-23 (T-0223): a pull request whose merge commit is not on the first-parent line of the deployed version may still be in it.
+  // Asked once for each merge and version. "No" holds only when this copy has the version and its whole history.
+  const inKey = (oid) => `merge ${oid}`;
+  function inLive(p, pr, inIt) {
+    const oid = pr?.state === 'merged' ? pr.mergeOid : null;
+    if (inIt === true || p.live.line.has(oid)) return true;
+    if (!rd.SHA.test(oid ?? '')) return inIt;
+    const had = p.keep.get(inKey(oid)); if (had?.key === p.liveSha) return had.value;
+    p.notIn.add(oid); return null;
+  }
+  // Its question to git is open: not asked yet, or no answer came. A shallow copy never gets one, so there is nothing to wait for.
+  const asking = (p, f) => f.live === null && Boolean(p.live) && p.shallow !== true && p.notIn.has(f.pr?.mergeOid);
+  async function askIn(p) {
+    const list = p.live ? [...p.notIn].filter((x) => !p.asked.has(`${x} ${p.liveSha}`)).slice(0, IN_MAX - p.asked.size) : []; if (!list.length) return false;
+    const of = p.liveSha; let sure = null; // no answer is asked again in the next round
+    for (const sha of list) {
+      if (late()) { p.late = true; break; } // the rest is asked in the next round, this project first
+      p.asked.add(`${sha} ${of}`); let value = await rd.gitIsAncestor(p.at, { sha, of });
+      if (value === false) { p.shallow ??= await rd.gitShallow(p.at); sure ??= p.shallow === false && await rd.gitHas(p.at, of); if (!sure) value = null; }
+      if (value !== null) p.keep.set(inKey(sha), { key: of, value });
+    }
+    return true;
+  }
+  async function buildAll(p) { build(p); if (await askIn(p)) build(p); }
 
   // ---- GitHub: the remote heads, then one call for the PRs and their CI ----
   async function held(p, key, tool, fn) {
@@ -206,7 +239,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const { repo, at } = p; p.hubAt = now();
     if (repo.remote) {
       const heads = await held(p, 'remote', 'git', () => rd.lsRemote(at, repo));
-      if (heads) { p.heads = heads; keep(p, 'remote', heads); }
+      if (heads) { p.heads = heads; p.heardRemote = true; keep(p, 'remote', heads); }
     }
     if (repo.github) {
       let limit = null;
@@ -281,6 +314,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     p.read.base.behindRemote = p.read.remote.ok && p.heads && git.base ? (p.heads.get(refName(p.read.base.ref, repo.remote)) ?? git.base) !== git.base : null;
     const stamps = repo.proof ? rd.readStamps({ replayHome, preflightDir, now: now(), cache: p.logs }) : null;
     const ctx = { now: now(), stuckMs, windowDays, mergedHours, tickets: board, machine: machine.id, read: { ...p.read, gh: { ...p.read.gh, ok: answered(p, 'gh') }, remote: { ...p.read.remote, ok: answered(p, 'remote') } }, seen: seenIn(repo.name) };
+    p.notIn = new Set(); for (const [k, x] of p.keep) if (k.startsWith('merge ') && x.key !== p.liveSha) p.keep.delete(k); // an answer of an older version
     const list = [], dirs = new Map(), common = repo.bad ? null : rd.commonDir(repo.dir); p.skipped = 0;
     for (const x of git.refs.values()) if (x.ref.startsWith('refs/heads/')) list.push({ branch: x.ref.slice(11), ref: x.ref, tip: x.sha, info: x, local: true });
     const local = new Set(list.map((x) => x.branch));
@@ -288,7 +322,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       const ref = `refs/remotes/${repo.remote}/${branch}`, info = git.refs.get(ref);
       list.push({ branch, ref, tip, info: info?.sha === tip ? info : null, local: false });
     }
-    const rows = [], finished = [], endCol = concludeCol(repo), tips = new Map(), far = `refs/remotes/${repo.remote}/`; // tips: sha -> the branches that end there, here or on GitHub
+    const rows = [], finished = [], gone = new Set(), endCol = concludeCol(repo), tips = new Map(), far = `refs/remotes/${repo.remote}/`; // tips: sha -> the branches that end there, here or on GitHub
     for (const x of git.refs.values()) {
       const name = x.ref.startsWith(far) ? x.ref.slice(far.length) : x.ref.slice(11);
       if (!helpers.some((h) => name.startsWith(h))) tips.set(x.sha, [...(tips.get(x.sha) ?? []), name]);
@@ -296,9 +330,29 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     // What the event reader asks of a row: only facts of this build. The first time the desk saw a tip live is kept in the
     // state file; null = it was live already when the desk first looked.
     const facts = new Map(), slim = ({ number, url, title, state: s, draft, base, head, createdAt, closedAt, mergedAt, mergeOid }) => ({ number, url, title, state: s, draft, base, head, createdAt, closedAt, mergedAt, mergeOid });
+    // "live" is noted only from an answer of this round: the next build would take the note for a look, and an old answer never completes a branch.
+    // The nightly log is not the dev server: nothing is noted from it.
     const remember = (id, f, cut) => {
-      const live = f.live && !f.fresh; const first = f.live === null ? null : seenIn(repo.name)(f.branch, 'deployed', `${live ? 'live' : 'none'}:${f.tip.slice(0, 8)}`, null);
+      const live = f.live && !f.fresh, key = `${live ? 'live' : 'none'}:${f.tip.slice(0, 8)}`, had = seenLive(f.branch);
+      const first = f.live === null ? null : p.fallback || (live && !p.fresh) ? (had.key === key ? had.at : null) : seenIn(repo.name)(f.branch, 'deployed', key, null);
       facts.set(id, { branch: f.branch, tip: f.tip, cut: f.trunk ? null : cut, pr: f.pr ? slim(f.pr) : null, firstLiveAt: live ? first : null, trunk: f.trunk });
+    };
+    // Delta 2026-12-23 (T-0223): GitHub's own head of the end branch is what the server runs, so all that was merged by a pull request before the
+    // heads were read is in it, also when this copy does not have that commit yet.
+    const end = refName(repo[endCol], repo.remote), atHead = !p.live && p.liveSha && p.heardRemote && p.liveSha === p.heads.get(end);
+    const byHead = (f) => (atHead && f.pr?.state === 'merged' && f.pr.base === end && (f.pr.head === f.tip || f.inPrHead) && f.pr.mergedAt + MIN < p.read.remote.at ? true : null);
+    const complete = Object.hasOwn(state.complete, repo.name) ? state.complete[repo.name] : (state.complete[repo.name] = Object.create(null)), merged = new Map(), sourced = repo.deploy.kind !== 'none';
+    const seenLive = (branch) => ({ ...state.seen[`${repo.name}\n${branch}`]?.deployed }); // as it stands before this build notes it
+    // The merged row as the page gets it: when and where it was merged, and since when it is complete.
+    const finish = (row, f, at, had, gone = false) => {
+      const r = doneRow(row, repo, at ?? null, gone); if (!sourced) return { ...r, complete: true, completeAt: at ?? null, usedAt: null };
+      const sha = f.pr?.state === 'merged' && f.pr.base === end && f.inPrHead ? f.pr.head : f.tip, key = sha.slice(0, 8), tip8 = f.tip.slice(0, 8); // a local tip behind the pull request keeps its time when the branch is deleted
+      const c = completeOf({ live: p.fallback ? null : f.live, fresh: p.fresh, key, mergeAt: at ?? null, now: ctx.now, entry: Object.hasOwn(complete, row.branch) ? complete[row.branch] : null,
+        had: had.key ? { ...had, key: had.key.replace(tip8, key) } : null, lastLook: p.lastLook });
+      merged.set(row.branch, key); if (c.store) complete[row.branch] = c.store;
+      // Live by the nightly log, or not read again in this round: not known, and never "live" on a row that waits.
+      if (!c.complete && r.cells.deployed.s === 'live') r.cells.deployed = { s: 'unread', word: 'unread', tone: 'unknown', at: null, note: p.fallback ? 'the dev server was not read; the nightly log has it' : 'the deployed version is being read again' };
+      return { ...r, complete: c.complete, completeAt: c.complete ? c.at : null, usedAt: c.complete && c.seen ? c.at : null };
     };
     for (const { branch, ref, tip, info, local: here } of list) {
       if (branch.length > 200 || MARKED.test(branch)) { if (here) p.skipped += 1; continue; }
@@ -317,18 +371,18 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
         prAhead: pr ? aheadOf(p, own, pr.head) ?? (own && info.at > pr.mergedAt ? own.shas.size : null) : null,
         fresh, cutIn, work: life.work,
         inPrHead: Boolean(info && pr?.state === 'merged' && git.own?.has(pr.head) && ownOf(p, pr.head).shas.has(tip)),
-        live: p.live ? (p.live.line.has(pr?.mergeOid) ? true : has(p.live.inIt)) : null,
       };
+      f.live = p.live ? inLive(p, pr, has(p.live.inIt)) : byHead(f); f.asking = asking(p, f);
       f.remoteAhead = aheadOf(p, own, f.remoteSha);
       f.proof = stamps?.find(tip, own?.shas) ?? null;
       if (stamps) ctx.read.proof = p.read.proof = { ok: stamps.ok, at: stamps.ok ? now() : p.read.proof.at };
-      const row = rowOf(f, repo, ctx);
-      rows.push({ ...row, bucket: bucketOf(row, ctx) });
+      let row = rowOf(f, repo, ctx); const had = seenLive(branch);
       remember(row.id, f, line?.cut ?? null);
       if (row.state === 'merged') { // merged by git after its pull request: the later merge counts
         const m = mergeOf(f, repo)[endCol], came = git.into?.all.get(git.into.came.get(f.work ?? tip))?.at; // moved forward since: the merge of its own commits counts
-        finished.push(doneRow(row, repo, (m.by === 'git' ? came ?? m.at : m.at ?? came) ?? f.tipAt));
+        row = finish(row, f, (m.by === 'git' ? came ?? m.at : m.at ?? came) ?? f.tipAt, had); finished.push(row);
       }
+      rows.push({ ...row, bucket: bucketOf(row, ctx) });
       if (f.worktree === 'present') {
         const began = [f.firstOwnAt, rd.branchBegan(common, branch)].filter(Number.isFinite);
         dirs.set(row.id, { dir: path, since: began.length ? Math.min(...began) : (f.tipAt ?? now()) - 7 * DAY });
@@ -336,25 +390,36 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     }
     // Merged and then deleted: the newest pull request into the end branch tells, unless a branch of that name is here again.
     // While the heads of the remote are not known, the branch may still be there: then it is not called deleted.
-    const last = new Map(), known = new Set([...list.map((x) => x.branch), ...trunks]), end = refName(repo[endCol], repo.remote);
+    const last = new Map(), known = new Set([...list.map((x) => x.branch), ...trunks]);
     for (const [head, k] of Object.entries(repo.github ? state.merged[repo.name] ?? {} : {})) {
       if (k.base === end && !known.has(k.branch) && !MARKED.test(k.branch) && k.branch.length <= 200 && !(last.get(k.branch)?.k.mergedAt >= k.mergedAt)) last.set(k.branch, { head, k });
     }
     for (const [branch, { head, k }] of last) {
       const pr = mergedPr(p, head, done), inBase = { dev: null, main: null };
       const f = { branch, local: false, trunk: false, tip: head, tipAt: null, by: '', subject: pr.title || `Pull request #${k.number}`, worktree: 'none', ahead: null, firstOwnAt: null, named: [], onBaseLine: null, inBase,
-        remoteSha: null, remoteAhead: null, pr, prUnknown: false, prAhead: null, inPrHead: false, live: p.live?.line.has(k.mergeOid) ? true : null, proof: null };
-      const row = rowOf(f, repo, { ...ctx, seen: null });
-      finished.push(doneRow(row, repo, k.mergedAt, Boolean(heads))); remember(row.id, f, null);
+        remoteSha: null, remoteAhead: null, pr, prUnknown: false, prAhead: null, inPrHead: false, proof: null };
+      f.live = p.live ? inLive(p, pr, null) : byHead(f); f.asking = asking(p, f);
+      const row = rowOf(f, repo, { ...ctx, seen: null }), had = seenLive(branch); remember(row.id, f, null);
+      finished.push(finish(row, f, k.mergedAt, had, Boolean(heads))); gone.add(row.id);
     }
+    // All was read, so what is kept for a branch that is not merged any more, or is another commit now, can go.
+    if (p.gitNow && p.read.git.ok && (!repo.github || hub) && (!repo.remote || heads)) for (const [branch, x] of Object.entries(complete)) if (merged.get(branch) !== x.key) delete complete[branch];
     // One merge can bring in many branches: the one its pull request names is first, then the ones worked on last.
     const byPr = new Set(Object.values(state.merged[repo.name] ?? {}).map((k) => `${k.number} ${k.branch}`)), own = (r) => Number(byPr.has(`${r.pr?.number} ${r.branch}`));
-    finished.sort((a, b) => b.doneAt - a.doneAt || own(b) - own(a) || (b.tipAt ?? 0) - (a.tipAt ?? 0) || (a.branch < b.branch ? -1 : 1));
-    const of = {}; // the last ones, and the last ones of each kind
-    p.done = finished.filter((r, i) => { of[r.kind] = (of[r.kind] ?? 0) + 1; return i < DONE_MAX || of[r.kind] <= DONE_MAX; });
-    p.doneCount = finished.length; p.facts = facts;
+    finished.sort((a, b) => (b.completeAt ?? 0) - (a.completeAt ?? 0) || b.doneAt - a.doneAt || own(b) - own(a) || (b.tipAt ?? 0) - (a.tipAt ?? 0) || (a.branch < b.branch ? -1 : 1));
+    p.finished = finished; p.gone = gone; p.facts = facts;
     p.rows = rows.sort(byOrder); p.dirs = dirs;
   }
+
+  // Delta 2026-12-23 (T-0223): the finished ones the page gets: each complete one that is still in sight, then the last ones, and the last ones of each kind.
+  function doneOf(p, at = now()) {
+    const of = {}; let n = 0;
+    return p.finished.filter((r) => r.complete).map((r) => ({ ...r, recent: isRecent(r, at, mergedHours) }))
+      .filter((r) => { if (r.recent) return true; of[r.kind] = (of[r.kind] ?? 0) + 1; n += 1; return n <= DONE_MAX || of[r.kind] <= DONE_MAX; });
+  }
+  // Rows of deleted branches that stand among the others: they wait for the deploy, or are complete and still in sight.
+  const goneRows = (p, at = now()) => p.finished.filter((r) => p.gone.has(r.id) && (!r.complete || isRecent(r, at, mergedHours)));
+  const everyRow = (p) => [...new Map([...doneOf(p).filter((r) => !r.machines.length), ...goneRows(p), ...p.rows].map((r) => [r.id, r])).values()]; // each once
 
   // The CI runs of the whole project, for the points of the dial. A failed read keeps the last list.
   async function readRuns(p) {
@@ -370,8 +435,8 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     if (!p.git) return;
     const { git, repo } = p, common = repo.bad ? null : rd.commonDir(repo.dir), get = (sha) => git.own?.get(sha) ?? git.line?.get(sha) ?? git.into?.all.get(sha);
     const ask = askMemory({ refs: git.refs, get, came: (tip) => (tip === git.end ? git.into?.came : null) });
-    const runs = p.runs.at !== null && now() - p.runs.at <= KEPT_MS ? p.runs.list : [], next = new Map(), done = new Set(p.done.map((r) => r.id));
-    const all = [...p.rows, ...p.done.filter((r) => !r.machines.length)]; let n = 0;
+    const runs = p.runs.at !== null && now() - p.runs.at <= KEPT_MS ? p.runs.list : [], next = new Map(), done = new Set(doneOf(p).map((r) => r.id));
+    const all = everyRow(p); let n = 0;
     for (const r of all) {
       if (r.bucket && r.bucket !== 'shown' && !done.has(r.id) && !(now() - wantAll.get(repo.name) <= ALL_KEPT_MS)) continue;
       const src = eventSource(r.id), ref = (x) => rd.reflogStamp(common, x);
@@ -392,12 +457,12 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   function startCount() {
     if (!shots || counting) return;
     const due = [];
-    for (const p of projects) for (const r of p.rows) {
-      const inDone = p.done.some((x) => x.id === r.id);
+    for (const p of projects) { const done = new Set(doneOf(p).map((x) => x.id)); for (const r of p.rows) {
+      const inDone = done.has(r.id);
       const at = p.dirs.get(r.id), had = walked.get(r.id);
       if (!at || (r.bucket !== 'shown' && !inDone && !wanted.has(p.repo.name))) continue;
       if (!had || had.dir !== at.dir || now() - had.at >= COUNT_KEEP_MS) due.push([r.id, at]);
-    }
+    } }
     wanted.clear();
     counting = (async () => {
       for (const [id, at] of due) walked.set(id, { dir: at.dir, at: now(), count: await countShots({ ...shotSet, ...at }) });
@@ -412,21 +477,24 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
 
   let board = ticketIndex([]);
   async function read() {
-    const t0 = now(), late = () => now() - t0 > READ_MAX_MS;
+    roundAt = now();
     try { board = ticketIndex(tickets()); } catch { /* the last board stays */ }
-    const skip = (p, keys) => { p.late = true; if (keys[0] === 'git') p.gitNow = false; for (const k of keys) p.read[k] = { ...p.read[k], ok: false, why: 'skipped' }; build(p); };
+    const skip = (p, keys) => { p.late = true; if (keys[0] === 'git') p.gitNow = p.fresh = p.heardRemote = false; for (const k of keys) p.read[k] = { ...p.read[k], ok: false, why: 'skipped' }; build(p); };
     const order = projects.toSorted((a, b) => Number(b.late) - Number(a.late) || (a.late ? a.hubAt - b.hubAt : 0)); // left over = first now, the longest wait in front
     const servers = order.filter(sshDue);
     const asked = servers.reduce((prev, p) => prev.then(() => askSsh(p)), Promise.resolve()); // beside the reads, never in front of them
-    for (const p of order) { if (late()) { skip(p, ['git']); continue; } await readGit(p); p.late = p.read.git.why === 'timeout'; build(p); await readTrails(p); }
+    for (const p of order) { if (late()) { skip(p, ['git']); continue; } await readGit(p); p.late = p.read.git.why === 'timeout'; await buildAll(p); await readTrails(p); }
     startCount();
     for (const p of order) {
       if (!p.gitNow || (!p.repo.remote && !p.repo.github)) continue;
       if (late()) { skip(p, [...(p.repo.remote ? ['remote'] : []), ...(p.repo.github ? ['gh'] : [])]); continue; }
-      await readHub(p); build(p); await readRuns(p); await readTrails(p);
+      await readHub(p); await buildAll(p); await readRuns(p); await readTrails(p);
     }
     await asked;
-    for (const p of servers) if (p.git) { await readDeploy(p); build(p); await readTrails(p); }
+    for (const p of servers) {
+      const took = Boolean(p.ssh.next); if (took) { p.ssh.good = p.ssh.next; p.ssh.why = null; p.ssh.next = null; }
+      if (!p.git) continue;
+      await readDeploy(p, took); await buildAll(p); await readTrails(p); }
     await endCount();
     save();
   }
@@ -436,13 +504,15 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     if (all && repo !== null) { wanted.add(repo); wantAll.set(repo, now()); }
     const newest = (p) => p.rows.reduce((m, r) => Math.max(m, r.movedAt ?? 0), 0);
     let stepsOf = null; // the agent steps of each row; all rows are asked for, so a step finds its own branch
-    try { stepsOf = steps?.forRows(projects.flatMap((p) => [...p.rows, ...p.done.filter((r) => !r.machines.length)])); } catch (e) { complain('steps', e?.message ?? 'failed'); }
+    try { stepsOf = steps?.forRows(projects.flatMap(everyRow)); } catch (e) { complain('steps', e?.message ?? 'failed'); }
     const gitAt = projects.reduce((m, p) => Math.max(m, p.read.git.at ?? 0), 0) || null;
     return {
       enabled, now: now(), refreshMs: everyMs(), stuckMs, windowDays, reading: busy !== null, shots, stages: STAGES.map((s) => ({ ...s })),
       machines: [{ name: machine.id, label: machine.label, state: 'live', at: gitAt }, { name: 'mac', label: 'Mac', state: 'not_reporting', at: null, note: 'Mac: not reporting branches yet' }],
       repos: projects.toSorted((a, b) => newest(b) - newest(a)).map((p) => {
-        const shown = p.rows.filter((r) => r.bucket === 'shown'), hidden = (b) => p.rows.filter((r) => r.bucket === b).length;
+        const at = now(), done = doneOf(p, at), waiting = p.finished.filter((r) => !r.complete).length; // the 24 h run on this clock alone
+        const mine = p.rows.map((r) => (r.state === 'merged' ? { ...r, bucket: bucketOf(r, { now: at, mergedHours }) } : r)), hidden = (b) => mine.filter((r) => r.bucket === b).length;
+        const extra = goneRows(p, at).map((r) => ({ ...r, bucket: 'shown' })), shown = [...mine.filter((r) => r.bucket === 'shown'), ...extra].sort(byOrder);
         const local = p.rows.filter((r) => r.machines[0] !== 'github').length;
         const { proof, ...health } = p.read;
         const trail = (r) => { const t = p.trails.get(r.id), s = stepsOf?.get(r.id); const old = r.state === 'merged' && s; // a completed branch has a thin line: no work lane
@@ -450,11 +520,11 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
         const withShots = (r) => ({ ...r, trail: trail(r), shots: r.shots && shotsOf(r.shots.need, p.dirs.has(r.id) ? counts.get(r.id) : null) });
         return {
           name: p.repo.name, hue: p.hue, private: p.repo.private, na: naOf(p.repo), read: structuredClone(health),
-          counts: { total: p.rows.length, local: local + p.skipped, githubOnly: p.rows.length - local, skipped: p.skipped, shown: shown.length,
+          counts: { total: mine.length + extra.length, local: local + p.skipped, githubOnly: mine.length - local, /* a deleted one that is still in sight is in total, and on no machine */ skipped: p.skipped, shown: shown.length,
             ...Object.fromEntries(ROW_STATES.filter((s) => s !== 'nocommits').map((s) => [s, shown.filter((r) => r.state === s).length])),
-            done: p.doneCount, hidden: { merged: hidden('merged'), old: hidden('old'), nocommits: hidden('nocommits') } },
-          rows: (all && p.repo.name === repo ? p.rows : shown).map(({ bucket, ...r }) => withShots(r)),
-          done: p.done.map(withShots),
+            waiting, done: p.finished.length - waiting, hidden: { merged: hidden('merged'), old: hidden('old'), nocommits: hidden('nocommits') } },
+          rows: (all && p.repo.name === repo ? [...mine, ...extra].sort(byOrder) : shown).map(({ bucket, ...r }) => withShots(r.state === 'merged' ? { ...r, recent: isRecent(r, at, mergedHours) } : r)),
+          done: done.map(withShots),
         };
       }),
     };

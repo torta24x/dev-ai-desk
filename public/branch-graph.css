@@ -6,7 +6,7 @@
   --gs-final:light-dark(oklch(.52 .19 20),oklch(.74 .15 18)); --gs-rework:light-dark(oklch(.52 .13 60),oklch(.79 .14 65));
   --gk-cut:var(--text-muted); --gk-commit:var(--text-muted); --gk-next:var(--border-strong);
   --gk-pull:light-dark(oklch(.5 .19 258),oklch(.72 .15 252)); --gk-push:light-dark(oklch(.5 .09 195),oklch(.8 .11 190)); --gk-pr:light-dark(oklch(.54 .21 350),oklch(.75 .17 350));
-  --gk-merge:light-dark(oklch(.46 .22 298),oklch(.72 .17 300)); --gk-deploy:light-dark(oklch(.54 .15 45),oklch(.74 .16 48)); --gk-main:var(--gk-merge);
+  --gk-merge:light-dark(oklch(.46 .22 298),oklch(.72 .17 300)); --gk-deploy:light-dark(oklch(.54 .15 45),oklch(.74 .16 48));
 }
 /* At least the room of 14 points and the line of what comes next. More lines take the free height of the window, then they scroll inside */
 .bgbox{position:relative;flex:0 1 auto;min-height:334px;margin:0 calc(-1 * var(--sp-2));overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable both-edges}

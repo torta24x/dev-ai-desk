@@ -16,9 +16,9 @@
 //   prAhead (own commits the PR head does not have; null = cannot be told),
 //   proof: null | { kind: 'green'|'tried'|'passed'|'failed'|'running'|'unfinished', at, step, steps, older (true = for an older own sha) },
 //   prUnknown (true = the PR list was cut and this branch is not in it),
-//   live (true, false, or null = cannot be told),
+//   live (true, false, or null = cannot be told), asking (true = live is null only until git answers; it is asked again),
 //   named: the T-numbers in the subjects of its own line of commits, merges and the branch it is cut from left out }
-// repo = one checked entry of the config list: { name, remote, github, dev, main, ci, proof, deploy, concludeAt }
+// repo = one checked entry of the config list: { name, remote, github, dev, main, ci, proof, deploy }
 // ctx = { now, stuckMs, windowDays, mergedHours, tickets, machine, read: { git, remote, gh, proof, base, deploy } (each { ok, at, why }),
 //         seen(branch, stage, key, first) -> ms (first = the time when the desk has no earlier key of this stage) }
 import { createHash } from 'node:crypto';
@@ -53,7 +53,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const dayHm = (t) => { const d = new Date(t); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${hm(t)}`; };
 
 export const baseCol = (repo) => (repo.dev ? 'dev' : repo.main ? 'main' : null);
-export const concludeCol = (repo) => (['dev', 'main'].includes(repo.concludeAt) && repo[repo.concludeAt] ? repo.concludeAt : baseCol(repo));
+// Delta 2026-12-23 (T-0223): the branch all work ends in is dev when the project has one, else main; concludeAt is no longer read.
+export const concludeCol = baseCol;
 // gh/dev -> dev when the remote is gh: the name a PR base and a GitHub head carry.
 export const refName = (ref, remote) => (ref && remote && ref.startsWith(`${remote}/`) ? ref.slice(remote.length + 1) : ref ?? null);
 export const rowId = (repo, branch) => createHash('sha1').update(`${repo}\0${branch}`).digest('hex').slice(0, 16);
@@ -207,19 +208,24 @@ function refCell(col, m, f, repo, ctx) {
 function deployedCell(f, repo, ctx, merge) {
   if (!repo.deploy || (repo.deploy.kind ?? 'none') === 'none') return na('no deploy source is set for this project');
   // A source that failed may still have its last good commit, or its fallback: then the cell answers, and the note says from when.
-  if (f.live == null) return okRead(ctx, 'deploy') ? cell('unread', 'unread', 'unknown', null, 'this commit is not in the local copy') : unread(ctx, 'deploy', 'deploy source');
+  if (f.live == null) return okRead(ctx, 'deploy') ? cell('unread', 'unread', 'unknown', null, f.asking ? 'being checked: is this merge in the deployed version' : 'this commit is not in the local copy') : unread(ctx, 'deploy', 'deploy source');
   if (f.live && f.fresh) return cell('none', 'not live', 'none', null, 'the commit it was cut from is live; it has none of its own');
   const d = ctx.read?.deploy ?? {}, what = `${d.source ?? 'the live copy'} is at ${d.sha ?? '?'}${d.at ? ` as of ${dayHm(d.at)}` : ''}`;
   return f.live && merge.kind !== 'nocommits' ? cell('live', 'live', 'good', d.at, what) : cell('none', 'not live', 'none', null, `${what}; this tip is not in it`);
 }
 
+// Delta 2026-12-23 (T-0223): a project with dev does not follow main, except to say that a branch is in main and not in dev.
+const mainCounts = (repo, m) => !repo.dev || (m.main.s === 'merged' && ['none', 'moved'].includes(m.dev.s));
+
 export function cellsFor(facts, repo, ctx) {
   const f = facts, m = mergeOf(f, repo), stuckMs = ctx.stuckMs ?? 2 * HOUR;
   const c = { local: null, proof: proofCell(f, repo, ctx), pushed: pushedCell(f, repo, ctx), ...prCells(f, repo, ctx),
-    dev: refCell('dev', m.dev, f, repo, ctx), deployed: deployedCell(f, repo, ctx, m), main: refCell('main', m.main, f, repo, ctx) };
+    dev: refCell('dev', m.dev, f, repo, ctx), deployed: deployedCell(f, repo, ctx, m),
+    main: mainCounts(repo, m) ? refCell('main', m.main, f, repo, ctx) : na('main is not followed in this project') };
   const tip = `tip ${short(f.tip)}`;
-  if (f.local === false) c.local = na('only on GitHub, not on this machine');
-  else if (f.trunk) c.local = cell('trunk', 'trunk', 'info', f.tipAt, `${tip}; the project's own ${f.branch}`);
+  // Delta 2026-12-23 (T-0223): a base branch says so here also when only GitHub has it: main has no other cell for it in a project with dev.
+  if (f.trunk) c.local = cell('trunk', 'trunk', 'info', f.tipAt, `${tip}; the project's own ${f.branch}${f.local === false ? ', only on GitHub' : ''}`);
+  else if (f.local === false) c.local = na('only on GitHub, not on this machine');
   else if (m.kind === 'nocommits') {
     for (const id of Object.keys(c)) if (id !== 'local' && c[id].tone !== 'na') c[id] = cell('none', 'none', 'none', null, 'nothing of its own yet');
     c.local = cell('nocommits', 'no commits', 'none', f.tipAt, `${tip}: the branch points at a commit already on the base`);
@@ -244,7 +250,7 @@ function stuckOf(c, f, repo, ctx, kind) {
   const open = c.pr.s === 'open' || c.pr.s === 'draft', onHub = ['pushed', 'behind', 'differs'].includes(c.pushed.s);
   const line = red ? ['ci', 'CI red']
     : c.proof.s === 'failed' ? ['proof', 'local proof failed']
-      : c.dev.s === 'merged' ? (repo.deploy?.from === 'dev' && c.deployed.s === 'none' ? ['dev', 'not deployed'] : null)
+      : c.dev.s === 'merged' ? null
         : open && ['queued', 'running'].includes(c.ci.s) ? ['ci', c.ci.s === 'queued' ? 'CI queued' : 'CI running']
           : open && ['cancelled', 'skipped'].includes(c.ci.s) ? ['ci', `CI ${c.ci.s}`]
             : open && c.ci.s === 'green' ? ['ci', 'green, not merged']
@@ -351,11 +357,38 @@ export function doneRow(row, repo, at, gone = false) {
   return { ...row, cells, ...(gone ? { machines: [], shots: null } : {}), doneAt: at, doneIn: col };
 }
 
-// 'shown', or the hidden bucket the row is counted in.
+// Delta 2026-12-23 (T-0223): when a merged branch is complete, and since when. Pure; called once per merged row and build.
+//   live   true, false or null (not known) = is its merge in the deployed version; fresh = the source gave that version in this round
+//   key    first 8 of the merged sha; mergeAt = when it was merged; lastLook = the last round before this one with a fresh answer
+//   entry  what was kept for it: { key, at, seen, off? }; off = the first time it read as not deployed any more
+//   had    the first-seen note of its deployed cell before this build: { key: 'live:<key>' or 'none:<key>', at }; `live:` is only ever
+//          noted from a fresh answer, so it may complete a row also when this answer is old
+// Out: complete, at, seen (true = the desk saw it go live, so `at` is the deploy), store (the entry to keep, or null).
+export function completeOf({ live, fresh, key, mergeAt, now, entry = null, had = null, lastLook = null, gapMs = 1_500_000 }) {
+  const no = (store = null) => ({ complete: false, at: null, seen: false, store });
+  const yes = (at, seen) => ({ complete: true, at, seen, store: Number.isFinite(at) ? { key, at, seen } : null });
+  if (entry?.key === key) {
+    const off = Number.isFinite(entry.off);
+    if (fresh && live === false) return no({ ...entry, off: off ? entry.off : now });
+    if (!off) return yes(entry.at, entry.seen);
+    if (!fresh || live !== true) return no(entry);
+    return now - entry.off <= gapMs ? yes(entry.at, entry.seen) : yes(now, true);
+  }
+  if (live !== true) return no();
+  if (had?.key === `live:${key}`) return yes(newest([mergeAt, had.at]), Number.isFinite(had.at) && had.at >= (mergeAt ?? 0));
+  if (!fresh) return no();
+  if (!had) return yes(mergeAt, false);
+  const recent = lastLook !== null && now - lastLook <= gapMs;
+  return had.key === `none:${key}` || recent ? yes(now, recent) : yes(newest([mergeAt, lastLook]), false);
+}
+// A complete branch stays in sight for mergedHours after it turned complete.
+export const isRecent = (row, now, mergedHours = 24) => row.complete === true && Number.isFinite(row.completeAt) && now - row.completeAt < mergedHours * HOUR;
+
+// 'shown', or the hidden bucket the row is counted in. A merged row that waits for the deploy is always shown.
 export function bucketOf(row, ctx) {
   if (row.state === 'nocommits') return 'nocommits';
+  if (row.state === 'merged') return row.complete === false || isRecent(row, ctx.now, ctx.mergedHours) ? 'shown' : 'merged';
   const age = Number.isFinite(row.movedAt) ? ctx.now - row.movedAt : Infinity;
-  if (row.state === 'merged') return age <= (ctx.mergedHours ?? 24) * HOUR ? 'shown' : 'merged';
   return age <= (ctx.windowDays ?? 7) * DAY ? 'shown' : 'old';
 }
 // Most active first (owner 2026-12-22), names break a tie.

@@ -21,6 +21,8 @@
 // BRN-T1 s19 Review and draft words.
 // BRN-T1 s20 a failed git read is never a verdict (review R1).
 // BRN-T1 s21 squash merged with an older local tip (review R4).
+// Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev": a project with dev has no main cell; s10 reads main in a project without dev.
+//   In dev and not live is no longer "stuck": it waits for the next deploy, and nobody has to act (s11). concludeAt is not read.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -135,7 +137,7 @@ test('BRN-T1 s1 a branch that only points at a base commit reads "no commits", n
   const g = await rig(t, m);
   for (const n of ['work/at-tip', 'work/on-line']) {
     const r = g.row(n); assert.equal(r.state, 'nocommits', n); assert.deepEqual(cell(r, 'local'), ['nocommits', 'no commits', 'none'], n);
-    assert.equal(r.cells.dev.s, 'none', n); assert.equal(r.cells.main.s, 'none', n); assert.equal(r.cells.deployed.s === 'live', false, n); assert.equal(r.stuck, null, n);
+    assert.equal(r.cells.dev.s, 'none', n); assert.equal(r.cells.main.s, 'na', n); assert.equal(r.cells.deployed.s === 'live', false, n); assert.equal(r.stuck, null, n);
   }
   assert.equal(g.project().counts.hidden.nocommits, 2); assert.equal(g.shown().rows.length, 0, 'hidden behind the count at first');
 });
@@ -143,7 +145,7 @@ test('BRN-T1 s1 a branch that only points at a base commit reads "no commits", n
 test('BRN-T1 s2 a tip that came in through a merge commit reads merged', async (t) => {
   const m = gitModel(); const w = m.work('work/mc'); const mc = m.commit('merge', [m.base, w.tip], NOW - MIN); m.refs.set('refs/remotes/gh/dev', mc); m.remote.dev = mc;
   const r = (await rig(t, m)).row('work/mc');
-  assert.equal(r.state, 'merged'); assert.deepEqual(cell(r, 'dev'), ['merged', 'merged', 'good']); assert.deepEqual(cell(r, 'local'), ['done', 'done', 'good']); assert.equal(r.cells.main.s, 'none', 'main does not have it yet'); assert.equal(r.stuck, null);
+  assert.equal(r.state, 'merged'); assert.deepEqual(cell(r, 'dev'), ['merged', 'merged', 'good']); assert.deepEqual(cell(r, 'local'), ['done', 'done', 'good']); assert.equal(r.cells.main.s, 'na', 'main is not followed'); assert.equal(r.stuck, null);
 });
 
 test('BRN-T1 s3 a squash merge is known by the PR head sha, not by the branch name', async (t) => {
@@ -218,7 +220,7 @@ test('BRN-T1 s10 not reached, not read and no such stage never look the same', a
   for (const k of ['proof', 'pushed', 'pr', 'ci', 'review', 'dev', 'deployed']) {
     assert.deepEqual([N[k].tone, U[k].tone, na.cells[k].tone], ['none', 'unknown', 'na'], k); assert.equal(new Set([N[k].word, U[k].word, na.cells[k].word]).size, 3, `${k}: three words`); assert.equal(new Set([N[k].s, U[k].s, na.cells[k].s]).size, 3, k);
   }
-  assert.deepEqual([none.cells.main.tone, unread.cells.main.tone], ['none', 'unknown']); assert.deepEqual([unread.state, lost.state].filter((s) => ['red', 'stuck', 'merged', 'nocommits'].includes(s)), [], 'an unread source is never a verdict');
+  const alone = async (main) => (await one(t, 'work/a', (x) => x.work('work/a'), { repo: { dev: null, main } })).r.cells.main.tone; assert.deepEqual([await alone('gh/main'), await alone('gh/nowhere')], ['none', 'unknown']); assert.deepEqual([none.cells.main.tone, unread.cells.main.tone], ['na', 'na'], 'not followed beside dev'); assert.deepEqual([unread.state, lost.state].filter((s) => ['red', 'stuck', 'merged', 'nocommits'].includes(s)), [], 'an unread source is never a verdict');
 });
 
 const at = (x, y) => x + y; // a case is built around T, then read at T + 1 h 59 min and T + 2 h 1 min
@@ -232,8 +234,13 @@ const STUCK = [
   ['CI green, not merged', (m) => { const w = m.work('work/s', { pushed: true, at: T0 - 5 * H }); m.open.push(pull({ branch: 'work/s', head: w.tip, created: T0 - 4 * H, suites: [suite({ conclusion: 'SUCCESS', created: T0 - 3 * H, updated: T0 })] })); }, {}, 'ci', /^green, not merged 2 h$/],
   ['proved, not pushed', (m) => m.work('work/s', { at: T0 - 5 * H }), { stamps: { [`green/${sha('work/s#1')}.json`]: T0 } }, 'proof', /^proved, not pushed 2 h$/],
   ['local proof failed', (m) => m.work('work/s', { at: T0 - 5 * H }), { proofs: { [`${sha('work/s#1').slice(0, 8)}-stages.log`]: ['A3 start 08:23:13\nA3 rc=1 08:42:08\n', T0] } }, 'proof', /^local proof failed\b/],
-  ['in dev, not live', (m) => { const w = m.work('work/s', { pushed: true, at: T0 - 5 * H }); m.head = m.base; m.done.push(pull({ branch: 'work/s', head: w.tip, state: 'MERGED', merged: T0, created: T0 - 4 * H })); }, { repo: (top) => ({ concludeAt: 'main', deploy: { kind: 'head', dir: join(top, 'live'), from: 'dev' } }) }, 'dev', /^not deployed 2 h$/],
 ];
+test('BRN-T1 s11 never stuck: in dev, not live: it waits for the next deploy, also after a day', async (t) => {
+  for (const concludeAt of [undefined, 'main']) for (const ago of [119 * MIN, 121 * MIN, 25 * H]) {
+    const { r } = await one(t, 'work/s', (m) => { const w = m.work('work/s', { pushed: true, at: T0 - 5 * H }); m.head = m.base; m.done.push(pull({ branch: 'work/s', head: w.tip, state: 'MERGED', merged: T0, created: T0 - 4 * H })); }, { repo: (top) => ({ concludeAt, deploy: { kind: 'head', dir: join(top, 'live'), from: 'dev' } }), now: at(T0, ago) });
+    assert.deepEqual([r.state, r.stuck, r.complete], ['merged', null, false], `after ${ago / MIN} m`);
+  }
+});
 for (const [what, set, opts, stage, word] of STUCK) test(`BRN-T1 s11 stuck: ${what}`, async (t) => {
   const early = await one(t, 'work/s', set, { ...opts, now: at(T0, 119 * MIN) }); assert.equal(early.r.state, 'open', '1 h 59 min is not stuck'); assert.equal(early.r.stuck, null);
   const late = await one(t, 'work/s', set, { ...opts, now: at(T0, 121 * MIN) }); assert.equal(late.r.state, 'stuck', '2 h 1 min is stuck'); assert.match(late.r.stuck.word, word); assert.equal(late.r.stuck.since, T0); assert.equal(late.r.stuck.stage, stage);
@@ -325,7 +332,7 @@ test('BRN-T1 s16 trunk branches: never merged, never stuck, the unpushed count s
   const g = await rig(t, m, { stamps: { [`green/${p}.json`]: NOW - 8 * H } });
   for (const n of ['dev', 'main']) { const r = g.row(n); assert.deepEqual([r.cells.local.word, r.cells.local.tone], ['trunk', 'info'], n); assert.equal(r.stuck, null, n); assert.ok(!['merged', 'stuck', 'red'].includes(r.state), `${n} is ${r.state}`); }
   assert.deepEqual(cell(g.row('main'), 'pushed'), ['behind', '21 unpushed', 'run']);
-  assert.equal(g.row('dev').cells.dev.word, 'trunk', 'its own column'); assert.equal(g.row('main').cells.main.word, 'trunk'); const b = await rig(t, m, { tickets: [{ key: 'T-0001', name: 'x', branch: 'main, dev' }] }); for (const n of ['dev', 'main']) assert.equal(b.row(n).ticket, null, `${n} carries no ticket`);
+  assert.equal(g.row('dev').cells.dev.word, 'trunk', 'its own column'); assert.equal(g.row('main').cells.main.tone, 'na', 'main is not followed beside dev (T-0223); its first cell says trunk'); const b = await rig(t, m, { tickets: [{ key: 'T-0001', name: 'x', branch: 'main, dev' }] }); for (const n of ['dev', 'main']) assert.equal(b.row(n).ticket, null, `${n} carries no ticket`);
 });
 
 test('BRN-T1 s17 Pushed: same sha, N unpushed, differs, not pushed', async (t) => {

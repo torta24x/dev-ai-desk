@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Branches page follows the merge and the deploy (T-0223): a branch that is merged stands in its own group, "Merged, waiting for the
+  deploy", with nothing to do. When the version on the server has it, the branch is all green ("in use since"), and it leaves the page
+  24 hours after that; "Finished n" shows it again. A project with a dev branch ends at dev: main is not named any more, and
+  `concludeAt` is no longer read. The time a branch turned complete is kept over a restart.
+- Branches page, a third view "3D" beside Stages and Dial (T-0208): a rail yard, one level track for each branch. The carriage stands at
+  the step the branch has reached; a shut gate with a lamp and a word says why it waits. The wheel scrolls the yard, Shift and the wheel
+  go across, Ctrl and the wheel zoom; PageUp, PageDown, Home and End work too. Groups, folds, tags and filters are the same as in the
+  other views. The page still opens on Stages. A small key
+  under the tracks explains the shapes that are drawn. The solids are drawn with the Anatomy kit (MIT, `public/ANATOMY-LICENSE.txt`).
+- "A reviewer asked for changes" is amber in all views, not red (T-0208): nothing failed, a person must act. Under "Needs action" such a
+  branch now stands with the waiting ones, after the failed ones.
+- The marker has the same sign as the sentence (T-0208): a failed local check is red in both places, with "fix, run again". CI tests that
+  run or wait for a runner have the ring also when a reviewer approved before.
 - Branches page, clearer still (T-0208): a passed CI run has a green check; what a person has to do stands at its own place with a word
   ("review", "run again", "push 5 commits"). The colours behind the branches are muted and never mean a state: each sector of the dial
   says its category in a word, and Stages has one neutral fill. The key line and the Finished button are on both views. Tags count the

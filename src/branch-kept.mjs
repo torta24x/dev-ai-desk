@@ -31,6 +31,10 @@ const read = {
 const goodMerged = ([head, k]) => SHA.test(head) && obj(k) && Number.isInteger(k.number) && text(k.base) && text(k.branch) && Number.isFinite(k.mergedAt);
 export const cleanMerged = (merged) => Object.fromEntries(Object.entries(merged).map(([name, list]) => [name, Object.fromEntries(Object.entries(list).filter(goodMerged))]));
 export const cleanAnswers = (answers) => Object.fromEntries(Object.entries(obj(answers) ? answers : {}).filter(([, x]) => obj(x)));
+// Delta 2026-12-23 (T-0223): since when each merged branch is complete, and when each project's deployed version was last read.
+const goodComplete = ([, x]) => obj(x) && text(x.key) && Number.isFinite(x.at) && typeof x.seen === 'boolean' && (x.off === undefined || Number.isFinite(x.off));
+export const cleanComplete = (all) => Object.fromEntries(Object.entries(obj(all) ? all : {}).filter(([, x]) => obj(x)).map(([name, x]) => [name, Object.fromEntries(Object.entries(x).filter(goodComplete))]));
+export const cleanLooks = (looks) => Object.fromEntries(Object.entries(obj(looks) ? looks : {}).filter(([, at]) => Number.isFinite(at)));
 // { gh, remote, runs, deploy } of one project, each { at, v } and only when it is good to use now.
 export function fromKept(kept, repo, now) {
   const out = {};

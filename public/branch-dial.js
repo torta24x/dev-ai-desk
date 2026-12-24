@@ -1,4 +1,5 @@
-// Delta 2026-12-22 (T-0208 round 9): the dial of the Branches page. main is the hub; each branch forks off its base and runs outward through five
+// Delta 2026-12-23 (T-0223): the hub is the base of every project; a complete branch has a green check on each ring, one that waits for the deploy ends at Merged.
+// Delta 2026-12-22 (T-0208 round 9): the dial of the Branches page. The base is the hub; each branch forks off its base and runs outward through five
 // milestones, the same five rings for all: Build, Pull request, CI tests, Merged, In use (numbered from the middle). The distance is the progress and the rim is done: solid up to where the
 // branch is, dashed after it, its wedge filled in the colour of its category up to the same place. Where a branch is, is said by branch-progress.js alone.
 // Its whole name stands level beside the circle. Sectors are the projects in category parts, or the categories of one project.
@@ -6,7 +7,7 @@
 // Drawing only: branches.js keeps the choices and listens for clicks, hover and keys; branch-zoom.js zooms. Text goes in with textContent.
 
 import { drawPoint, EVENT_KINDS, STEP_ROLES } from './branch-graph.js';
-import { clubbed, markerOf, milestonesOf, sentenceOf, shortOf, STEPS } from './branch-progress.js';
+import { clubbed, isComplete, markerOf, milestonesOf, missedOf, sentenceOf, shortOf, STEPS } from './branch-progress.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 export const KINDS = ['feature', 'fix', 'ci', 'docs', 'design', 'other'];
@@ -21,10 +22,10 @@ const BAND = 13; const OUT = 22; // px outside the lines: the middle of the colo
 const ROW = 18; const LINE = 12; const FS = 11; const EDGE = 4; // px: a name of one line, each line more, its smallest font (data-fs), the free edge of the canvas
 const PALE = 6.7; const CHAR = 7.3; const WORD = 6.5; const MARK = 21; const CAM = 18; const RINGCHAR = 6.1; // px per character of the pale part, the strong part, the alarm word; the category mark with the padding; the camera sign; a character of a ring name
 const CLEAR = 16; const HERE = 7; const DOT = 3; const AHEAD = 1.5; const MOST = 5; const LANES = 31; // px: a word of a category keeps so far from a point, along the line; then, half: where the branch is, a point, a milestone ahead; so many points in Build; the wedge that has room for two lanes
-const REACH = { commit: 4.2, cut: 5, next: 4.5, main: 7.4 }; // half of these marks in the box of 7 that branch-graph.js draws in: with it a point is as large as said here
+const REACH = { commit: 4.2, cut: 5, next: 4.5 }; // half of these marks in the box of 7 that branch-graph.js draws in: with it a point is as large as said here
 const reachOf = (kind) => (Object.hasOwn(REACH, kind) ? REACH[kind] : Object.hasOwn(EVENT_KINDS, kind) || Object.hasOwn(STEP_ROLES, kind) || ['ci', 'group', 'step'].includes(kind) ? 6.8 : REACH.commit);
 
-export const mergeStage = (row) => (row.state !== 'merged' ? null : ['main', 'dev'].find((id) => row.cells?.[id]?.s === 'merged') ?? row.doneIn ?? null);
+export const mergeStage = (row) => (row.state !== 'merged' ? null : row.doneIn ?? ['dev', 'main'].find((id) => row.cells?.[id]?.s === 'merged') ?? null);
 export const kindOf = (row) => (KINDS.includes(row.kind) ? row.kind : 'other');
 // The word of a category that has room in px along an arc: the whole one, the short one, or none.
 const wordPx = (text) => text.length * RINGCHAR; export const partWord = (kind, px) => [KIND_WORDS[kind], KIND_SHORT[kind]].find((t) => px >= Math.round(wordPx(t) + 12)) ?? '';
@@ -36,7 +37,7 @@ const saysOf = (row, now) => { const { text, tone, group } = shortOf(row, now); 
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; const two = (n) => String(n).padStart(2, '0');
 export const doneWords = (row, now = Date.now()) => { if (row.doneAt == null) return ''; const d = new Date(row.doneAt); const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`; return `merged ${d.getDate()} ${MONTH[d.getMonth()]}${year} ${two(d.getHours())}:${two(d.getMinutes())}`; };
 export const doneInto = (row, now) => [doneWords(row, now), row.doneAt != null && row.doneIn && `into ${row.doneIn}`].filter(Boolean).join(' ');
-export const lastAt = (row) => row.doneAt ?? row.movedAt ?? 0; // what "newest first" goes by
+export const lastAt = (row) => row.completeAt ?? row.doneAt ?? row.movedAt ?? 0; // what "newest first" goes by
 // The type and the date in front of a name are the pale part, the rest is strong.
 const nameParts = (name) => { const [, pale = '', rest] = /^((?:[\w.-]+\/)?(?:\d{4}-\d{2}-\d{2}-)?)(.*)$/s.exec(name) ?? []; return rest ? [pale, rest] : ['', name]; };
 // What is said about the screenshots of a branch; nothing when they were not counted.
@@ -166,30 +167,46 @@ export function dialLayout(rows, opts = {}) {
   for (const s of ring.spokes) shape(s, { w, h, R });
   return { spokes: ring.spokes.map(({ ways, small, row, c, ...s }) => s), sectors: ring.sectors, step: ring.step, R, R0: HUB, hub: HUB, devR, outer, nameR: outer + got.away, cx: w, cy: h, width: 2 * w, height: 2 * h, grown, small: fit < 1, fit: grown ? null : Math.min(1, w0 / w, h0 / h) };
 }
+// Delta 2026-12-23 (T-0223): CI passed and a person is next: three marks on the way from the CI ring to the next one. ci, to: how far out the two rings are; ahead: the size of the
+// point on the next ring; room: the largest half width the wedge has there. The marker stands half way and the CI point is 5/7 of it. A small circle has only 7 px between these rings,
+// so both get smaller with the way that is free, with a tenth of it (at most 3 px) left open: no two of the three touch on any circle, and the marker is never more than 1 px off the middle. The next point takes a fifth of the way at most.
+// Would the marker get under 3 px, its sign could not be read: then the CI point is left out (ci 0) and the marker takes its room, still between the two rings and clear of `before`, the outer end of the
+// point on the ring before CI. Gives { ci, size, next: their sizes, end: where the marker stands }.
+export function gateSeat(ci, to, ahead, room = HERE, before = -Infinity) {
+  const way = to - ci; const free = Math.min(3, way / 10); const next = Math.min(ahead, way / 5); const both = 1 + 5 / HERE; const most = Math.min((way - next - free) / (both + 1), (way / 2 + 1 - free / 2) / both); const high = to - next - free / 2;
+  if (most < 3) { const alone = Math.min(5, room, high - ci, (high - before - free / 2) / 2); return { ci: 0, size: alone, next, end: Math.min(Math.max((ci + to) / 2, before + alone + free / 2), high - alone) }; }
+  const size = Math.min(HERE, room, most); const own = size * 5 / HERE;
+  return { ci: own, size, next, end: Math.min(Math.max((ci + to) / 2, ci + own + size + free / 2), high - size) };
+}
 // The lines and points of one branch. on(r, off, turn): px from main along it, px beside it (clockwise), or an angle beside it.
 function shape(s, { w, h, R }) {
   const on = (r, off = 0, turn = 0) => { const t = s.angle * RAD + turn; return [w + Math.sin(t) * r + Math.cos(t) * off, h - Math.cos(t) * r + Math.sin(t) * off].map((v) => Math.round(v * 10) / 10); }; const P = (...a) => on(...a).join(' ');
   const { m, c, mk } = s; const a = (s.to - s.from) * RAD; const fit = (cap, r) => Math.max(1, Math.min(cap, (a * r - 1) / 2)); const here = m.list[m.here]; const trunk = m.trunk;
   const base = s.dev ? INNER : HUB + 2; const lean = Math.min(a / 4, 0.16); const join = Math.max(INNER, base) + 14;
-  const gate = mk?.between === true && mk.next != null; const end = trunk ? join : m.done ? R : gate ? Math.min(Math.max(Math.round((ringOf('ci', R) + ringOf(mk.next, R)) / 2), ringOf('ci', R) + 14), ringOf(mk.next, R) - 9) : here ? ringOf(here.id, R) : join; // CI passed and a person is next: the marker stands half way to the next ring, clear of the check on a small circle
+  const aheadOf = (q) => (['done', 'early'].includes(q.state) ? fit(q.tone === 'bad' ? 5 : DOT, ringOf(q.id, R)) : q.state === 'unread' ? fit(4, ringOf(q.id, R)) : AHEAD); // the size of a milestone that is not the marker
+  const gate = mk?.between === true && mk.next != null ? gateSeat(ringOf('ci', R), ringOf(mk.next, R), aheadOf(m.list.find((q) => q.id === mk.next)), fit(HERE, ringOf('ci', R)), ringOf('pr', R) + DOT) : null; const end = trunk ? join : m.done ? R : gate ? gate.end : here ? ringOf(here.id, R) : join;
   Object.assign(s, { base, end, points: [], paths: [{ cls: 'brfork', d: `M${P(base, 0, -lean)}C${P(base + 8, 0, -lean)} ${P(base + 4)} ${P(join)}` }] });
   const line = (cls, from, to, more) => { if (to > from) s.paths.push({ cls, d: `M${P(from)}L${P(to)}`, ...more }); }; if (trunk) { s.paths[0].cls = 'brtrunk'; line('brtrunk', join, R); return; }
   line('brway', join, end, { lane: 'git' }); if (!m.closed) line('brahead', end, R);
   const put = (e, p, size, more = {}) => { const [x, y] = on(p, more.off); s.points.push({ ...e, size, x, y, ...more }); };
   // Build: a run of commits and a round of the agents are one point each. The newest is the marker itself while the branch is in Build.
   let lists = [c.build.git, c.build.work]; const newest = lists.map((l) => l.at(-1)).filter(Boolean).sort((p, q) => (q.at ?? 0) - (p.at ?? 0))[0]; const inBuild = m.id === 'build';
-  if (inBuild) lists = lists.map((l) => l.filter((e) => e !== newest)); const last = ringOf('build', R); const top = last - (inBuild ? fit(HERE, last) + 2 : 2); const two = lists[1].length > 0 && a * (INNER + last) / 2 >= LANES; const off = two ? Math.min(10, a * (INNER + last) / 8) : 0;
+  if (inBuild) lists = lists.map((l) => l.filter((e) => e !== newest)); const last = ringOf('build', R); const top = last - (inBuild ? fit(HERE, last) + 2 : m.done ? fit(4, last) + 3 : 2); const two = lists[1].length > 0 && a * (INNER + last) / 2 >= LANES; const off = two ? Math.min(10, a * (INNER + last) / 8) : 0;
   const along = (list, low, beside) => { const pitch = (top - low) / Math.max(1, list.length); list.forEach((e, k) => { const p = low + (k + 0.5) * pitch; put(e, p, fit(DOT, p), { off: beside }); }); };
   if (two) {
     const low = Math.max(join, (off + DOT + 1) / Math.tan(Math.min(a, 2) / 2)); const [git, work] = [fewer([lists[0]], MOST)[0], fewer([lists[1]], Math.min(MOST, Math.max(1, Math.floor((top - low) / 8))))[0]]; const pitch = (top - low) / work.length; const from = low + pitch / 2; const to = top - pitch / 2; const turn = Math.max(14, pitch / 2);
     s.paths.push({ cls: 'brway', lane: 'work', d: `M${P(from - turn)}C${P(from - turn / 2)} ${P(from - turn / 2, off)} ${P(from, off)}L${P(to, off)}C${P(to + turn / 2, off)} ${P(to + turn / 2)} ${P(Math.min(last, to + turn))}` }); along(git, join, 0); along(work, low, off);
   } else along(fewer(lists, Math.min(MOST, Math.max(1, Math.floor((top - join) / 8)))).flat().sort((p, q) => (p.at ?? 0) - (q.at ?? 0)), join, 0);
+  const sizeAt = (q) => (gate && q.id === mk.next ? gate.next : aheadOf(q));
   // The milestones: a point for each that was reached, a hollow one for each ahead; then the marker, over all.
   m.list.forEach((q, k) => {
-    if (k === m.here && gate) { put({ ...c.ci, stage: 'ci' }, ringOf('ci', R), fit(5, ringOf('ci', R)), {}); put({ lane: 'git', kind: 'gate', i: null, stage: m.stage }, end, fit(HERE, end), { now: true, tone: 'stuck' }); return; } // the CI run keeps its own point; the marker is no event
-    if (k === m.here) { put({ ...(q.id === 'build' ? newest : c[q.id]), stage: m.stage }, end, fit(HERE, end), { now: true, tone: { check: 'done', dot: 'here' }[m.sign] ?? m.sign }); return; } if (q.id === 'build') return;
-    const r = ringOf(q.id, R); const bad = q.tone === 'bad'; if (['done', 'early'].includes(q.state)) { put({ ...c[q.id], stage: q.stage }, r, fit(bad ? 5 : DOT, r), { early: q.state === 'early', tone: bad ? 'bad' : null }); return; }
-    const ask = q.state === 'unread'; put({ lane: 'git', kind: 'next', i: null, stage: q.stage }, m.done && r === R ? R - 2 * HERE - 1 : r, ask ? fit(4, r) : AHEAD, { ask }); // the live point a merged branch lacks stands just inside its check
+    if (k === m.here && gate) { put({ lane: 'git', kind: 'gate', i: null, stage: m.stage }, end, gate.size, { now: true, tone: 'stuck' }); if (gate.ci) put({ ...c.ci, stage: 'ci' }, ringOf('ci', R), gate.ci, {}); return; } // the CI run keeps its own point, over the light edge of the marker; the marker is no event
+    // Complete: a check on every ring. Where nothing happened it is no event, and its tooltip says so.
+    const event = m.done && !c[q.id]?.kind ? { lane: 'git', kind: 'next', i: null, miss: missedOf(q) } : c[q.id];
+    if (m.done && k !== m.here) { const r = ringOf(q.id, R); put({ ...event, stage: q.stage }, r, fit(4, r), { tone: 'done' }); return; }
+    if (k === m.here) { put({ ...(q.id === 'build' ? newest : event), stage: m.stage }, end, fit(HERE, end), { now: true, tone: { check: 'done', dot: 'here' }[m.sign] ?? m.sign }); return; } if (q.id === 'build') return;
+    const r = ringOf(q.id, R); const bad = q.tone === 'bad'; if (['done', 'early'].includes(q.state)) { put({ ...c[q.id], stage: q.stage }, r, sizeAt(q), { early: q.state === 'early', tone: bad ? 'bad' : null }); return; }
+    const ask = q.state === 'unread'; put({ lane: 'git', kind: 'next', i: null, stage: q.stage }, r, sizeAt(q), { ask });
   });
 }
 function at(cx, cy, deg, r) { const t = (deg - 90) * RAD; return [cx + Math.cos(t) * r, cy + Math.sin(t) * r].map((v) => Math.round(v * 10) / 10); }
@@ -237,7 +254,7 @@ export function drawDial(view, given, opts = {}) {
   const sweep = el('div', 'brsweep'); for (const [k, v] of [['left', cx - R], ['top', cy - R], ['width', 2 * R], ['height', 2 * R]]) sweep.style.setProperty(k, `${v.toFixed(1)}px`);
   sweep.style.setProperty('--ph', `${-(Date.now() % 8000)}ms`);
   const n = (k) => rows.filter((r) => r.state === k).length; const art = svg('svg', { class: 'brdialsvg', width: lay.width, height: lay.height, role: 'img',
-    'aria-label': `Branches as a git graph round main${zoom ? ` in ${zoom}` : ''}: ${['red', 'stuck', 'open', 'quiet', 'merged'].map((k) => `${n(k)} ${k}`).join(', ')}. The names around it are buttons.` });
+    'aria-label': `Branches as a git graph${zoom ? ` in ${zoom}` : ''}: ${['red', 'stuck', 'open', 'quiet', 'merged'].map((k) => `${n(k)} ${k}`).join(', ')}. The names around it are buttons.` });
 
   lay.sectors.forEach((s, i) => {
     // The outer band has the colour of the project; the categories are in the wedges.
@@ -260,7 +277,7 @@ export function drawDial(view, given, opts = {}) {
   const reach = (p, i) => { const [a, b] = [lay.spokes[i - 1], lay.spokes[i + 1]]; return [a?.sector === p.sector ? (a.to + p.from) / 2 : p.from, b?.sector === p.sector ? (p.to + b.from) / 2 : p.to]; };
   const mesh = `${uid}-mesh`; art.append(fills, svg('pattern', { id: mesh, width: 40, height: 40, patternUnits: 'userSpaceOnUse' }, svg('path', { class: 'brmeshline', d: 'M.5 0V40M0 .5H40' })), svg('circle', { class: 'brmesh', cx, cy, r: R, fill: `url(#${mesh})` }));
   for (const [id] of RINGS) { const c = svg('circle', { class: 'brmile', cx, cy, r: ringOf(id, R) }); c.dataset.ring = id; art.append(c); }
-  // The base lines: dev round the sectors that have one, main is the hub.
+  // The base lines: dev round the sectors that have one; the hub is the base.
   if (lay.devR) art.append(svg('path', { class: 'brstem', d: `M${point(0, lay.hub)}L${point(0, lay.devR)}` }), svg('path', { class: 'brring', d: lay.sectors.length && lay.sectors.every((s) => s.dev) ? `${arc(0, 180, lay.devR)}${arc(180, 360, lay.devR)}` : lay.sectors.filter((s) => s.dev).map((s) => arc(s.from - 1, s.to + 1, lay.devR)).join('') + arc(-4, 4, lay.devR) }));
 
   const names = el('div', 'brnames');
@@ -276,7 +293,7 @@ export function drawDial(view, given, opts = {}) {
       if (tone === 'run' || q.state === 'running') g.append(svg('circle', { class: 'brpulse', cx: q.x, cy: q.y, r: q.size + 3, style: tone === 'run' ? null : `fill:var(${STEP_ROLES[q.role]?.colour ?? '--text-muted'})` }));
       const m = tone ? mark(tone, q) : q.kind === 'next' ? svg('g', { transform: `translate(${q.x} ${q.y})` }, svg('circle', { class: 'brnext', r: q.size }), ...(q.ask ? [words(0, 3, 'brask', '?')] : [])) : drawPoint(document, { x: q.x, y: q.y, r: q.size * 7 / reachOf(count ? 'group' : q.kind), kind: count ? 'group' : q.kind, role: step ? (Object.hasOwn(STEP_ROLES, q.role ?? '') ? q.role : '?') : undefined, result: q.result, state: q.state, letter: true, count });
       for (const t of m.querySelectorAll('text')) if (t.getAttribute('font-size')) t.style.setProperty('font-size', `${t.getAttribute('font-size')}px`); // stronger than the size of the words in the drawing
-      const tip = q.kind === 'next' ? `${labelOf(q.stage)}: ${q.ask ? 'not read' : 'not yet'}` : q.now ? p.mk?.tip : null; if (tip) { const title = svg('title'); title.textContent = tip; m.append(title); if (q.kind === 'gate') { m.setAttribute('role', 'img'); m.setAttribute('aria-label', [p.mk.word, tip].filter(Boolean).join(': ')); } }
+      const tip = q.kind === 'next' && !q.now ? (q.tone === 'done' ? (q.miss ? `${labelOf(q.stage)}: ${q.miss}${q.miss === 'not read' && r.cells?.[q.stage]?.note ? `. ${r.cells[q.stage].note}` : ''}` : null) : `${labelOf(q.stage)}: ${q.ask ? 'not read' : 'not yet'}`) : q.now ? p.mk?.tip : null; if (tip) { const title = svg('title'); title.textContent = tip; m.append(title); if (q.kind === 'gate') { m.setAttribute('role', 'img'); m.setAttribute('aria-label', [p.mk.word, tip].filter(Boolean).join(': ')); } }
       for (const [k, v] of [['kind', q.kind], ['lane', q.lane], ['i', q.i], ['n', q.n], ['node', q.stage], ['now', q.now && '1'], ['early', q.early && '1']]) if (v != null && v !== false) m.dataset[k] = String(v); g.append(m);
     }
     if (opts.moved?.has(p.id)) { const q = p.points.find((x) => x.now); const [x0, y0] = at(cx, cy, p.angle, p.base); if (q) g.append(svg('circle', { class: 'brmove', cx: q.x, cy: q.y, r: 5, style: `--dx:${(x0 - q.x).toFixed(1)}px;--dy:${(y0 - q.y).toFixed(1)}px` })); }
@@ -286,7 +303,7 @@ export function drawDial(view, given, opts = {}) {
     const left = p.side < 0; const b = el('button', 'brbranch'); b.setAttribute('type', 'button'); b.dataset.row = p.id; b.dataset.key = `b:${p.id}`; b.dataset.state = r.state; if (left) b.dataset.left = '1'; if (r.pale) b.dataset.pale = '1'; if (opts.open === p.id) b.dataset.open = '1';
     // left and top: the point where its line ends; the css puts the name beside it, on the left half with its end there.
     for (const [k, v] of [['left', `${p.name.x}px`], ['top', `${p.name.y}px`], ['max-width', `${Math.floor(p.name.room)}px`]]) b.style.setProperty(k, v);
-    b.title = r.branch; b.setAttribute('aria-expanded', String(opts.open === p.id)); b.setAttribute('aria-label', [r.branch, p.repo, p.kind, r.doneAt != null ? doneInto(r, view.now) : sentenceOf(r, view.now).text, lacksShots(r) ? shotWords(r.shots) : null].filter(Boolean).join(', '));
+    b.title = r.branch; b.setAttribute('aria-expanded', String(opts.open === p.id)); b.setAttribute('aria-label', [r.branch, p.repo, p.kind, r.doneAt != null && isComplete(r) ? doneInto(r, view.now) : sentenceOf(r, view.now).text, lacksShots(r) ? shotWords(r.shots) : null].filter(Boolean).join(', '));
     // The whole name in its lines; the camera, the alarm word or the date beside the last one, on the left half before the first one.
     const name = el('span', 'brname'); p.name.lines.forEach(([pale, strong], i) => { if (i) name.append(el('br')); const l = el('span', 'brline'); if (pale) l.append(el('span', 'brpre', pale)); if (strong) l.append(el('span', '', strong)); name.append(l); });
     const more = []; let cam = null; if (lacksShots(r)) { const c = el('span', 'brcam'); c.title = shotWords(r.shots); c.append(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z' }), svg('circle', { cx: 12, cy: 13, r: 3 }))); cam = c; }
@@ -305,6 +322,6 @@ export function drawDial(view, given, opts = {}) {
   // It stands between two lines where it can; over a line only when nothing else has room, so it comes after the lines.
   if (!zoom) { const all = svg('g', { class: 'brcatwords' }); for (const s of lay.sectors) for (const q of s.parts) { const w = seatWord(lay, s, q, said); if (!w) continue; const low = w.deg > 90 && w.deg < 270; const half = wordPx(w.text) / 2 / w.r / RAD + 2; const id = `${uid}-w${all.children.length}`;
     const p = svg('textPath', { href: `#${id}`, startOffset: '50%' }); p.textContent = w.text; const t = svg('text', { class: 'brcatword' }, p); for (const [k, v] of [['word', q.kind], ['of', s.key], ['deg', w.deg.toFixed(2)], ['r', w.r]]) t.dataset[k] = String(v); all.append(svg('g', {}, svg('path', { id, class: 'brguide', d: arc(w.deg - half, w.deg + half, w.r + (low ? 4 : -4), low) }), t)); } art.append(all); }
-  const hub = svg('g', { class: 'brhub' }, svg('circle', { cx, cy, r: lay.hub }), words(cx, cy + (zoom ? -2 : 5), 'brhubname', labelOf('main'))); hub.dataset.hub = '1'; if (zoom) { hub.dataset.back = '1'; hub.append(words(cx, cy + 15, 'brhubsub', 'Show all')); } art.append(hub);
+  const hub = svg('g', { class: 'brhub' }, svg('circle', { cx, cy, r: lay.hub }), words(cx, cy + (zoom ? -2 : 5), 'brhubname', 'Base')); hub.dataset.hub = '1'; if (zoom) { hub.dataset.back = '1'; hub.append(words(cx, cy + 15, 'brhubsub', 'Show all')); } art.append(hub);
   box.append(sweep, art, names); return box;
 }

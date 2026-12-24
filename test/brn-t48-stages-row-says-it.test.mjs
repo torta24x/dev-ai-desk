@@ -5,6 +5,7 @@
 // BRN-T48 s3 the opened row: no letters, a round in words, "not yet" under a stage without a line, room before a text is cut.
 // BRN-T48 s4 the window: none needed and no picture = one line, no box. s5 the folded chat strip says what it is.
 // BRN-T48 s6 the fill is one neutral tone and ends where the marker stands; the category stands only at its sign.
+// Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev , barnches that are merged to dev adn deokoyed on aws should show all green and should disapper in next 24 hrs": no main stage; the merge sign is for what is complete, not for what waits for the deploy.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -44,9 +45,9 @@ test('BRN-T48 s3 the opened row: a round is words and a count, no letters', asyn
   const r = busy(); const box = await lanesOf([r], { open: new Set([r.id]) }); const m = more(box, r.id); assert.equal(count(m, '.bgletter'), 0); const club = m.querySelectorAll('.blstep').find((b) => b.getAttribute('aria-expanded') != null && b.dataset.step !== 'group'); assert.equal(plain(club.querySelector('.bltext')), 'Plan and build 7 agent steps'); assert.doesNotMatch(plain(m), /\b7 steps\b/);
 });
 test('BRN-T48 s3 a stage without a line says why under its name, and no line runs over that', async () => {
-  const r = busy(); r.cells.review = cell('unread', 'unknown', 'unread'); const box = await lanesOf([r], { open: new Set([r.id]) }); const cols = more(box, r.id).querySelector('.blnine').querySelectorAll('[data-stage]').map((x) => x.dataset.stage); const said = Object.fromEntries(more(box, r.id).querySelectorAll('.blnotyet').map((n) => [cols[Number(/grid-column:(\d+)/.exec(n.getAttribute('style'))[1]) - 1], plain(n)])); assert.deepEqual(said, { review: 'not read', dev: 'not yet', deployed: 'not yet', main: 'not yet' });
+  const r = busy(); r.cells.review = cell('unread', 'unknown', 'unread'); const box = await lanesOf([r], { open: new Set([r.id]) }); const cols = more(box, r.id).querySelector('.blnine').querySelectorAll('[data-stage]').map((x) => x.dataset.stage); const said = Object.fromEntries(more(box, r.id).querySelectorAll('.blnotyet').map((n) => [cols[Number(/grid-column:(\d+)/.exec(n.getAttribute('style'))[1]) - 1], plain(n)])); assert.deepEqual(said, { review: 'not read', dev: 'not yet', deployed: 'not yet' });
   for (const n of more(box, r.id).querySelectorAll('[data-list]')) { const i = cols.indexOf(n.dataset.list); const w = Number(n.querySelector('li').style.getPropertyValue('--w')); for (let k = 1; k < w; k++) assert.ok(!(cols[i + k] in said), `${n.dataset.list} runs over ${cols[i + k]}`); }
-  const gone = SHAPES().mergedNoPr; const two = await lanesOf([gone], { open: new Set([gone.id]) }); assert.ok(more(two, gone.id).querySelectorAll('.blnotyet').some((n) => plain(n) === 'left out'), 'jumped over');
+  const gone = SHAPES().mergedNoPr; const two = await lanesOf([gone], { open: new Set([gone.id]) }); assert.ok(more(two, gone.id).querySelectorAll('.blnotyet').some((n) => plain(n) === 'no pull request'), 'jumped over: in words, for its steps are green');
 });
 test('BRN-T48 s3 a text goes to a second line before it is cut', () => {
   const css = sheet('branch-lanes.css'); for (const q of ['.bllines li[data-tall] .bltext', '.blword']) { const own = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === q)?.[2] ?? ''; assert.match(own, /-webkit-line-clamp:2/, q); assert.match(own, /white-space:normal/, q); }
@@ -67,7 +68,7 @@ test('BRN-T48 s4 the box stays: one is missing, one is there, or it could not be
 });
 test('BRN-T48 s4 the merge sign stands before the sentence of a finished branch only; in use and not merged is a green dot, as in the row', async (t) => {
   const document = makeDocument(); const before = globalThis.document; globalThis.document = document; t.after(() => { globalThis.document = before; });
-  for (const [r, sign] of [[S.liveNotMerged, 'good'], [S.livePrOpen, null], [S.mergedLive, 'merge'], [S.mergedNotLive, 'merge']]) { const d = drawDetail(r, { document, win: { setTimeout, clearTimeout }, repo: r.repo, stages: STAGES, now: NOW, shots: false }); const g = d.el.querySelector('.bdsay').querySelector('.brg').dataset.g; if (sign) assert.equal(g, sign, r.branch); else assert.notEqual(g, 'merge', r.branch); d.destroy(); }
+  for (const [r, sign] of [[S.liveNotMerged, 'good'], [S.livePrOpen, null], [S.mergedLive, 'merge'], [S.mergedNotLive, null]]) { const d = drawDetail(r, { document, win: { setTimeout, clearTimeout }, repo: r.repo, stages: STAGES, now: NOW, shots: false }); const g = d.el.querySelector('.bdsay').querySelector('.brg').dataset.g; if (sign) assert.equal(g, sign, r.branch); else assert.notEqual(g, 'merge', r.branch); d.destroy(); }
 });
 test('BRN-T48 s5 the folded chat strip says "Chat with the session" and is no higher than its words', async () => {
   const document = makeDocument(); const before = globalThis.document; globalThis.document = document; try {

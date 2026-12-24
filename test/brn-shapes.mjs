@@ -1,10 +1,12 @@
 // Shared by BRN-T29 to BRN-T32 (T-0208 round 9): one made-up branch for each shape that the real rows of the desk have (read 2026-12-22:
 // 93 active and 82 completed ones), with made-up names, and what the owner must be told about it. No test in here.
 // want: done, here (milestone), early (milestones reached after a gap), word (beside the name; null = not held here).
+// Changed 12-23 (T-0223, owner 09:25): the rows are as a real answer has them now: "no need for main" = no main cell beside dev; "barnches that are merged to dev adn deokoyed on aws should show all green" = complete, completeAt, usedAt, recent;
+//   the one that is merged and not deployed waits (complete: false) and stands among the rows, the complete ones of the last day in both lists. The branch that waited for main can not be made any more.
 export const H = 3600_000; export const NOW = 1_900_000_000_000; export const sec = (h) => Math.floor((NOW - h * H) / 1000);
 export const IDS = ['local', 'proof', 'pushed', 'pr', 'ci', 'review', 'dev', 'deployed', 'main'];
 const LABEL = { local: 'Local', proof: 'Local CI', pushed: 'Pushed', pr: 'PR', ci: 'GitHub CI', review: 'Review', dev: 'dev', deployed: 'Deployed', main: 'main' }; export const STAGES = IDS.map((id) => ({ id, label: LABEL[id] }));
-const NA = { shelf: ['proof', 'dev'], lamp: ['proof', 'dev', 'deployed'], plain: ['proof', 'pushed', 'pr', 'ci', 'review', 'dev', 'deployed'] }; // the stages a project has not; library has all nine
+const NA = { library: ['main'], shelf: ['proof', 'dev'], lamp: ['proof', 'dev', 'deployed'], plain: ['proof', 'pushed', 'pr', 'ci', 'review', 'dev', 'deployed'] }; // the stages a project has not; library has all but main
 const none = { s: 'none', word: 'none', tone: 'none', at: null, note: 'none' }; const na = { s: 'na', word: '-', tone: 'na', at: null, note: '' };
 const c = (s, tone, word = s, h = 2) => ({ s, tone, word, at: NOW - h * H, note: `note ${word}` });
 const past = { s: 'past', word: 'past', tone: 'na', at: null, note: '' }; const T = { git: [['cut', sec(30)], ['commit', sec(20)], ['commit', sec(19)], ['commit', sec(18)]], steps: [], more: { git: 0, steps: 0 } };
@@ -15,7 +17,7 @@ export function make(repo, branch, state, cells, want, more = {}) {
 }
 const local = c('commits', 'good', '3 commits', 18); const pushed = c('pushed', 'good', 'pushed', 10); const pr = c('open', 'good', '#320', 9); const green = c('green', 'good', 'green', 3); const red = c('red', 'bad', 'red', 3); const live = c('live', 'good', 'live', 1); const merged = c('merged', 'good', 'merged', 2); const done = c('done', 'good', 'done', 18); const trunk = c('trunk', 'info', 'trunk'); const unread = { s: 'unknown', word: 'not read', tone: 'unknown', at: null, note: 'not read' };
 const full = { git: [['cut', sec(30)], ['commit', sec(20)], ['commit', sec(19)], ['push', sec(10)], ['pr', sec(9), 320], ['ci', sec(8), 'failure'], ['commit', sec(7)], ['ci', sec(3), 'success']], steps: [['plan', sec(20), H, 'done', 'opus'], ['build', sec(19), H, 'done', 'opus'], ['run', sec(18), H, 'done', 'haiku'], ['build', sec(8), H, 'done', 'opus'], ['test', sec(7), H, 'done', 'opus']], more: { git: 0, steps: 0 } };
-const over = { doneAt: NOW - 2 * H, doneIn: 'dev' };
+const over = { doneAt: NOW - 2 * H, doneIn: 'dev', complete: true, completeAt: NOW - H, usedAt: NOW - H, recent: true }; const waits = { ...over, complete: false, completeAt: null, usedAt: null, recent: false };
 export const SHAPES = () => { made = 0; return {
   local: make('library', 'feature/shelf-labels', 'open', { local }, { done: false, here: 'build', early: [] }),
   quiet: make('library', 'work/old-lamp', 'quiet', { local: c('quiet', 'info') }, { done: false, here: 'build', early: [] }),
@@ -26,12 +28,12 @@ export const SHAPES = () => { made = 0; return {
   red: make('library', 'feature/2026-12-20-loans', 'red', { local, proof: c('older', 'info'), pushed: c('behind', 'run', '2 behind'), pr, ci: red }, { done: false, here: 'ci', early: [] }, { stuck: { stage: 'ci', since: 1, word: 'CI red 3 h' }, at: 'ci', trail: full }),
   mergedLive: make('library', 'feature/returns', 'merged', { local: na, pushed, pr: c('merged', 'good', '#300'), ci: past, review: past, dev: merged, deployed: live }, { done: true, early: [] }, { ...over, at: 'deployed' }),
   mergedNoPr: make('library', 'docs/house-rules', 'merged', { local: done, dev: merged, deployed: live }, { done: true, early: [] }, { ...over, kind: 'docs', at: 'deployed' }), // 48 of the real ones: no PR, no CI was seen
-  mergedNotLive: make('library', 'feature/index-cards', 'merged', { local: done, pushed, pr: c('merged', 'good', '#301'), ci: past, review: past, dev: merged }, { done: true, early: [], word: /merged, not in use/ }, { ...over, at: 'dev' }),
+  mergedNotLive: make('library', 'feature/index-cards', 'merged', { local: done, pushed, pr: c('merged', 'good', '#301'), ci: past, review: past, dev: merged }, { done: false, here: 'merged', early: [], word: /^Merged, not deployed$/ }, { ...waits, at: 'dev' }),
   redAfter: make('library', 'fix/stamp', 'merged', { local: done, pushed, pr: c('merged', 'good', '#302'), ci: red, dev: merged, deployed: live }, { done: true, early: [] }, { ...over, kind: 'fix', at: 'deployed' }),
   liveNotMerged: make('shelf', 'live/2026-12-22-room', 'open', { local, deployed: live }, { done: false, here: 'build', early: ['live'], word: /^in use, not merged$/ }, { at: 'deployed' }), // 19 of the real ones: the reason of this round
   livePrOpen: make('shelf', 'integ/2026-12-22-library', 'open', { local, pushed, pr, ci: green, deployed: live }, { done: false, here: 'ci', early: ['live'], word: /^in use, not merged$/ }, { at: 'deployed' }),
   shelfMerged: make('shelf', 'feature/t-0901-labels', 'merged', { local: done, pushed, pr: c('merged', 'good', '#303'), ci: past, review: past, deployed: live, main: merged }, { done: true, early: [] }, { ...over, doneIn: 'main', at: 'main' }),
-  lampMerged: make('lamp', 'work/bulb', 'merged', { local: done, main: merged }, { done: true, early: [] }, { ...over, doneIn: 'main', at: 'main' }), // no deploy: Merged is the rim
+  lampMerged: make('lamp', 'work/bulb', 'merged', { local: done, main: merged }, { done: true, early: [] }, { ...over, completeAt: over.doneAt, usedAt: null, doneIn: 'main', at: 'main' }), // no deploy: Merged is the rim
   trunk: make('lamp', 'main', 'open', { local: trunk, pushed: c('behind', 'run', '4 behind'), main: trunk }, { trunk: true, done: false, word: /^base$/ }),
   plainTrunk: make('plain', 'master', 'open', { local: trunk, main: trunk }, { trunk: true, done: false, word: /^base$/ }),
   closed: make('library', 'feature/given-up', 'closed', { local, pushed, pr: c('closed', 'info', 'closed') }, { done: false, here: 'pr', early: [], closed: true, word: /^closed$/ }, { at: 'pr' }),
@@ -39,10 +41,10 @@ export const SHAPES = () => { made = 0; return {
   mergeInto: make('library', 'work/trial-three', 'open', { local }, { done: false, here: 'build', early: [] }, { trail: { git: [['cut', sec(30)], ['commit', sec(20)], ['merge', sec(10)], ['commit', sec(9)]], steps: [], more: { git: 0, steps: 0 } } }), // another branch was merged INTO it: like a pull
   bare: make('library', 'work/no-trail', 'open', { local }, { done: false, here: 'build', early: [] }, { trail: null }),
 }; };
-// Reached to the end and still not merged: commits after the merge of its PR ("merged +2"), and a project that ends at main while the branch is only in dev.
-export const NOT_FINISHED = () => { const moved = c('moved', 'run', 'merged +2'); const was = { local, pushed, pr: c('merged', 'good', '#310'), ci: past, review: past }; const w = { done: false }; return { movedDev: make('library', 'feature/more-after-the-merge', 'open', { ...was, dev: moved }, w), movedLive: make('library', 'feature/more-and-live', 'open', { ...was, dev: moved, deployed: live }, w), movedLamp: make('lamp', 'work/more-in-main', 'open', { ...was, main: moved }, w), devNotMain: make('library', 'feature/waits-for-main', 'open', { ...was, dev: merged, deployed: live }, w) }; };
+// Reached to the end and still not merged: commits after the merge of its PR ("merged +2").
+export const NOT_FINISHED = () => { const moved = c('moved', 'run', 'merged +2'); const was = { local, pushed, pr: c('merged', 'good', '#310'), ci: past, review: past }; const w = { done: false }; return { movedDev: make('library', 'feature/more-after-the-merge', 'open', { ...was, dev: moved }, w), movedLive: make('library', 'feature/more-and-live', 'open', { ...was, dev: moved, deployed: live }, w), movedLamp: make('lamp', 'work/more-in-main', 'open', { ...was, main: moved }, w)}; };
 export const shapes = () => Object.entries(SHAPES());
-export const reposOf = (rows) => [...new Set(rows.map((r) => r.repo))].map((name, i) => ({ name, hue: i, na: NA[name] ?? [], private: true, collapsed: false, counts: { hidden: {}, red: 0, stuck: 0, open: 0 }, read: { base: { ref: 'gh/dev' } }, rows: rows.filter((r) => r.repo === name && r.state !== 'merged'), done: rows.filter((r) => r.repo === name && r.state === 'merged') }));
+export const reposOf = (rows) => [...new Set(rows.map((r) => r.repo))].map((name, i) => ({ name, hue: i, na: NA[name] ?? [], private: true, collapsed: false, counts: { hidden: {}, red: 0, stuck: 0, open: 0 }, read: { base: { ref: 'gh/dev' } }, rows: rows.filter((r) => r.repo === name && (r.state !== 'merged' || r.complete === false || r.recent)), done: rows.filter((r) => r.repo === name && r.state === 'merged' && r.complete !== false) }));
 export const viewOf = (rows) => ({ enabled: true, now: NOW, refreshMs: 60000, stuckMs: 2 * H, windowDays: 7, reading: false, shots: true, stages: STAGES, machines: [], repos: reposOf(rows) });
 // n branches of all shapes, each with its own id and name.
 export const crowdOf = (n) => { const all = shapes().map(([, r]) => r).filter((r) => !r.want.trunk); return Array.from({ length: n }, (_, i) => { const r = structuredClone({ ...all[i % all.length], want: null }); r.want = all[i % all.length].want; r.id = (0x9000 + i).toString(16).padStart(16, '0'); if (i >= all.length) r.branch = `${r.branch}-${i}`; r.kind = ['feature', 'fix', 'ci', 'docs', 'design', 'other'][i % 6]; return r; }).sort((a, b) => a.repo.localeCompare(b.repo)); };

@@ -4,6 +4,9 @@
 // BRN-T37 s4 the tooltips say what the desk cannot know. s5 the rare rows are made by the real stage rules, so no case is dead. s6 the exports of the contract. s7 the short state beside a name on the circle.
 // Changed 12-22 (review of clarity 1): in use without a pull request says "compare it with main"; the word for unpushed commits is taken from the desk's own rules.
 // Changed 12-22 (clarity round 2, plan section 7): a base branch names its project when the row has it (BRN-T45); "Differs from GitHub"; the short word says the step that is needed; the fourth sign "waits for a person".
+// Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev , barnches that are merged to dev adn deokoyed on aws should show all green and should disapper in next 24 hrs": a merged branch names the branch it went into;
+//   one that waits for the deploy has a group of its own and no next step; the sentences that asked for a merge of dev into main, or for a deploy, are gone; in a project with dev, dev is the end.
+// Changed 12-23 (3D view, check r2 rule 2): "changes asked for" waits for a person, nothing failed: its tone is stuck, like its marker.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rowOf } from '../src/branch-stages.mjs';
@@ -30,17 +33,17 @@ const CASES = [
   ['base-behind', row({ local: c('trunk', 'info'), main: c('trunk', 'info'), pushed: behindBy(1200) }), 'Base branch. Newer commits not pushed. Next: push', 'action', 'stuck', null],
   ['base-differs', row({ dev: c('trunk', 'info'), pushed: c('differs', 'info') }), 'Base branch. Differs from GitHub. Next: compare them', 'base', 'none', /cannot tell which/],
   ['base-unread', row({ dev: c('trunk', 'info'), pushed: unread }), 'Base branch. GitHub was not read', 'base', 'unknown', /since 16:02/],
-  ['merged-used', row({ ...noDev, main: merged, deployed: live }, DONE), 'Merged 22 Dec 09:59 and in use. Nothing left to do', 'finished', 'good', null],
-  ['merged-used', row({ dev: merged, main: merged, deployed: live }, { ...DONE, doneIn: 'dev' }), 'Merged 22 Dec 09:59 and in use. Nothing left to do', 'finished', 'good', null],
-  ['merged-dev-used', row({ dev: merged, deployed: live }, { ...DONE, doneIn: 'dev' }), 'Merged into dev 22 Dec 09:59 and in use', 'finished', 'good', null],
-  ['merged-dev-used', row({ dev: merged, deployed: live }, { state: 'merged' }), 'Merged into dev and in use', 'finished', 'good', null], // no date was read: none is made up
-  ['merged-used', row({ ...noDev, main: { ...merged, at: DONE.doneAt, note: 'PR #19 merged by head sha' }, deployed: live }, { state: 'merged' }), 'Merged 22 Dec 09:59 and in use. Nothing left to do', 'finished', 'good', null], // the time of its pull request
-  ['merged-used', row({ ...noDev, main: { ...merged, note: 'the tip is in gh/main' }, deployed: live }, { state: 'merged' }), 'Merged and in use. Nothing left to do', 'finished', 'good', null], // that is only when the desk first saw it
-  ['merged-waits', row({ ...noDev, main: merged }, DONE), 'Merged 22 Dec 09:59. Not seen in the live copy', 'finished', 'good', /another branch name.*next deploy/],
-  ['merged-dev-waits', row({ dev: merged }, { ...DONE, doneIn: 'dev' }), 'Merged into dev 22 Dec 09:59. Not seen in the live copy', 'finished', 'good', /another branch name.*next deploy/],
-  ['merged-use-unread', row({ ...noDev, main: merged, deployed: unread }, DONE), 'Merged 22 Dec 09:59. Not known if it is in use', 'finished', 'good', /since 16:02/],
-  ['merged', row({ ...noDev, main: merged, deployed: na }, DONE), 'Merged 22 Dec 09:59. Nothing left to do', 'finished', 'good', null],
-  ['merged-dev', row({ dev: merged, deployed: na }, { ...DONE, doneIn: 'dev' }), 'Merged into dev 22 Dec 09:59', 'finished', 'good', null],
+  ['merged-used', row({ ...noDev, main: merged, deployed: live }, DONE), 'Merged into main 22 Dec 09:59 and in use', 'finished', 'good', null],
+  ['merged-used', row({ dev: merged, main: na, deployed: live }, { ...DONE, doneIn: 'dev' }), 'Merged into dev 22 Dec 09:59 and in use', 'finished', 'good', null],
+  ['merged-used', row({ dev: merged, main: na, deployed: live }, { ...DONE, doneIn: 'dev', complete: true, usedAt: new Date(2026, 11, 22, 11, 5).getTime() }), 'Merged into dev 22 Dec 09:59, in use since 22 Dec 11:05', 'finished', 'good', null],
+  ['merged-used', row({ dev: merged, main: na, deployed: live }, { state: 'merged' }), 'Merged into dev and in use', 'finished', 'good', null], // no date was read: none is made up
+  ['merged-used', row({ ...noDev, main: { ...merged, at: DONE.doneAt, note: 'PR #19 merged by head sha' }, deployed: live }, { state: 'merged' }), 'Merged into main 22 Dec 09:59 and in use', 'finished', 'good', null], // the time of its pull request
+  ['merged-used', row({ ...noDev, main: { ...merged, note: 'the tip is in gh/main' }, deployed: live }, { state: 'merged' }), 'Merged into main and in use', 'finished', 'good', null], // that is only when the desk first saw it
+  ['merged-waits', row({ ...noDev, main: merged }, { ...DONE, complete: false }), 'Merged into main 22 Dec. Goes live with the next deploy', 'landed', 'none', /another branch name.*next deploy/],
+  ['merged-waits', row({ dev: merged, main: na }, { ...DONE, doneIn: 'dev', complete: false }), 'Merged into dev 22 Dec 09:59. Goes live with the next deploy', 'landed', 'none', /another branch name.*next deploy/],
+  ['merged-use-unread', row({ dev: merged, main: na, deployed: unread }, { ...DONE, doneIn: 'dev', complete: false }), 'Merged into dev 22 Dec 09:59. Not known if it is in use', 'landed', 'unknown', /since 16:02/],
+  ['merged', row({ ...noDev, main: merged, deployed: na }, DONE), 'Merged into main 22 Dec 09:59. Nothing left to do', 'finished', 'good', null],
+  ['merged', row({ dev: merged, main: na, deployed: na }, { ...DONE, doneIn: 'dev' }), 'Merged into dev 22 Dec 09:59. Nothing left to do', 'finished', 'good', null],
   ['closed', hub({ pr: c('closed', 'info') }, { state: 'closed' }), 'Pull request #330 was closed without a merge', 'finished', 'none', null],
   ['empty', row({}, { state: 'nocommits' }), 'No commits of its own yet', 'building', 'none', null],
   ['ci-and-local', hub({ ci: ci.red, proof: failed, pushed: behind }, { state: 'red' }), 'CI tests and the local check failed. Next: fix, then push', 'action', 'bad', RED],
@@ -48,7 +51,7 @@ const CASES = [
   ['ci-red-behind', hub({ ci: ci.red, pushed: behindBy(1) }, { state: 'red' }), 'CI tests failed 12 h ago. Next: push 1 newer commit', 'action', 'bad', /not tested/],
   ['ci-red-behind', hub({ ci: ci.red, pushed: behindBy(1200) }, { state: 'red' }), 'CI tests failed 12 h ago. Next: push the newer commits', 'action', 'bad', /not tested/],
   ['ci-red', hub({ ci: ci.red }, { state: 'red' }), 'CI tests failed 12 h ago. Next: open the run and fix it', 'action', 'bad', RED],
-  ['changes', hub({ ci: ci.running, review: c('changes', 'bad') }), 'A reviewer asked for changes. Next: make them, then push', 'action', 'bad', null],
+  ['changes', hub({ ci: ci.running, review: c('changes', 'bad') }), 'A reviewer asked for changes. Next: make them, then push', 'action', 'stuck', null],
   ['local-failed', row({ proof: failed }), 'Local check failed at step A3. Next: fix, run again', 'action', 'bad', null],
   ['local-failed', row({ proof: c('failed', 'bad', 'failed') }), 'Local check failed. Next: fix, run again', 'action', 'bad', null],
   ['unread', row({ pushed: unread, pr: unread, ci: unread }), 'GitHub was not read. The state is not known', 'building', 'unknown', /since 16:02/],
@@ -64,7 +67,7 @@ const CASES = [
   ['ready-review', hub({ ci: ci.green, review: c('waiting', 'none') }), 'CI tests passed. Next: review pull request #330', 'action', 'stuck', /other checks/],
   ['ready-review', hub({ ci: ci.green }), 'CI tests passed. Next: review pull request #330', 'action', 'stuck', /other checks/], // no review yet: never "merge"
   ['ready-review', hub({ ci: ci.green, review: unread }), 'CI tests passed. Next: review pull request #330', 'action', 'stuck', /other checks/],
-  ['changes', hub({ ci: ci.green, review: c('changes', 'bad') }), 'CI tests passed. Next: answer the review of #330', 'action', 'bad', /other checks/],
+  ['changes', hub({ ci: ci.green, review: c('changes', 'bad') }), 'CI tests passed. Next: answer the review of #330', 'action', 'stuck', /other checks/],
   ['ready', hub({ ci: ci.green, review: APPROVED }), 'CI tests passed. Next: merge pull request #330', 'action', 'stuck', /other checks/],
   ['pr-no-run', hub(), 'Pull request #330 has no CI run yet. Next: start one', 'action', 'stuck', null],
   ['pr-plain', hub({ ci: na }), 'Pull request #330 is open. Next: review it', 'action', 'stuck', null],
@@ -72,8 +75,6 @@ const CASES = [
   ['pr-plain', hub({ ci: na, review: APPROVED }), 'Pull request #330 is approved. Next: merge it', 'action', 'stuck', /other checks/],
   ['pr-plain', hub({ ci: na, pr: draft }), 'Pull request #330 is a draft. Next: mark it ready', 'action', 'stuck', null],
   ['merge-unread', row({ dev: c('unread', 'unknown', 'unread', 1, 'gh/dev cannot be read'), deployed: live }), 'The desk could not read if this is merged', 'building', 'unknown', /gh\/dev/],
-  ['dev-undeployed', row({ dev: merged, pushed }, stuck('not deployed 3 h')), 'Merged into dev, not in use yet. Next: deploy dev', 'action', 'stuck', null],
-  ['dev-only', row({ dev: merged, pushed, deployed: live }), 'Merged into dev. Next: merge dev into main', 'action', 'stuck', null],
   ['used-unmerged', row({ ...noDev, deployed: live }), 'In use, not in main yet. Next: compare it with main', 'inuse', 'good', /another branch name/],
   ['used-unmerged', row({ deployed: live }), 'In use, not in dev yet. Next: compare it with dev', 'inuse', 'good', /deploy/],
   ['used-unmerged', row({ ...noDev, pr: na, ci: na, pushed: na, deployed: live }), 'In use, not in main yet. Next: compare it with main', 'inuse', 'good', /another branch name/],
@@ -110,13 +111,13 @@ for (const [i, [id, r, text, group, tone, cannot]] of CASES.entries()) test(`BRN
 const SHORT = {
   base: 'Base branch', 'base-behind': 'Base branch, not pushed', 'base-differs': 'Base branch', 'base-unread': 'Base branch', closed: 'Closed, not merged', empty: 'No commits yet', 'ci-and-local': 'CI tests failed 12 h', 'ci-red-behind': 'CI tests failed 12 h', 'ci-red': 'CI tests failed 12 h', changes: 'Changes asked for', 'local-failed': 'Local check failed',
   unread: 'GitHub not read', 'ci-unread': 'CI tests not read', 'ci-long': 'CI tests running 3 h', 'ci-running': 'CI tests running', 'ci-queued-long': 'CI tests queued 3 h', 'ci-queued': 'CI tests queued', 'ci-cancelled': 'CI tests cancelled 15 h', 'ci-skipped': 'CI tests skipped', 'ready-behind': 'Not pushed', 'ready-draft': 'Draft, mark ready', 'ready-review': 'Review needed', ready: 'Ready to merge', 'pr-no-run': 'No CI run yet',
-  'merge-unread': 'Merge not read', 'dev-undeployed': 'Merged into dev', 'dev-only': 'Merged into dev', 'used-unmerged': 'In use, not merged', moved: 'New commits, not merged', 'main-only': 'In main, not in dev', 'pr-merged': 'Pull request merged', 'pr-elsewhere': 'In another branch', 'closed-newer': 'Pull request closed',
+  'merge-unread': 'Merge not read', 'used-unmerged': 'In use, not merged', moved: 'New commits, not merged', 'main-only': 'In main, not in dev', 'pr-merged': 'Pull request merged', 'pr-elsewhere': 'In another branch', 'closed-newer': 'Pull request closed',
   unpushed: 'Not pushed', differs: 'Differs from GitHub', 'no-pr': 'No pull request', 'local-ok': 'Not pushed', 'local-running': 'Local check running', 'local-stopped': 'Local check stopped', building: 'Being built' };
 const VARIES = { 'pr-plain': /^Pull request (open|approved|draft)$/, quiet: /^Quiet [35] [hd]$/ };
 test('BRN-T37 s7 the short state beside the name: one for each case, at most 24 characters, never another state than the sentence', () => {
   for (const [id, r] of CASES) {
     const s = sentenceOf(r, NOW); const q = P.shortOf(r, NOW); assert.equal(q.id, id); assert.equal(q.tone, s.tone); assert.equal(q.group, s.group);
-    if (id.startsWith('merged')) assert.equal(q.text, /22 Dec/.test(s.text) ? 'Merged 22 Dec' : 'Merged', s.text); else if (VARIES[id]) assert.match(q.text, VARIES[id]); else assert.equal(q.text, SHORT[id], id);
+    if (id.startsWith('merged')) assert.equal(q.text, id === 'merged-use-unread' ? 'Merged, use not known' : s.group === 'landed' ? 'Merged, not deployed' : /22 Dec/.test(s.text) ? 'Merged 22 Dec' : 'Merged', s.text); else if (VARIES[id]) assert.match(q.text, VARIES[id]); else assert.equal(q.text, SHORT[id], id);
     const big = structuredClone(r); if (big.doneAt) big.doneAt = new Date(2025, 11, 22, 9, 59).getTime(); if (big.stuck) big.stuck.word = big.stuck.word.replace(/\d+ [hd]$/, '365 d'); big.movedAt = NOW - 365 * 24 * H; for (const c2 of Object.values(big.cells)) if (c2.at) c2.at = NOW - 365 * 24 * H;
     const long = P.shortOf(big, NOW).text; assert.ok(long.length <= 24, `${id}: ${long.length} ${long}`); assert.doesNotMatch(long, /undefined|null|NaN|Next/);
   }
@@ -153,10 +154,10 @@ test('BRN-T37 s5 the rare rows come out of the real stage rules', () => {
   const SHA = 'a'.repeat(40); const repo = { name: 'library', remote: 'gh', github: 'o/library', dev: 'gh/dev', main: 'gh/main', ci: ['ci'], proof: true, deploy: { kind: 'head', from: 'dev' }, concludeAt: 'main' };
   const real = (facts, r = repo) => sentenceOf(rowOf({ branch: 'work/x', local: true, trunk: false, tip: SHA, tipAt: at(9), subject: 's', ahead: 5, onBaseLine: false, inBase: { dev: false, main: false }, fresh: false, remoteSha: SHA, remoteAhead: 0, pr: null, proof: null, live: false, named: [], ...facts }, r, { now: NOW, stuckMs: 2 * H, tickets: [], read: {}, seen: (b, s, k, first) => first }), NOW).id;
   const pr = (state, base, head = SHA) => ({ number: 330, url: 'https://github.com/o/library/pull/330', state, base, head, createdAt: at(9), mergedAt: at(5), closedAt: at(5), updatedAt: at(5), suites: [] }); const dev = { ...repo, concludeAt: null };
-  assert.equal(real({ inBase: { dev: true, main: false } }), 'dev-undeployed'); assert.equal(real({ inBase: { dev: true, main: false }, live: true }), 'dev-only');
+  const ends = (facts) => { const x = { branch: 'work/x', local: true, trunk: false, tip: SHA, tipAt: at(9), subject: 's', ahead: 5, onBaseLine: false, inBase: { dev: true, main: false }, remoteSha: SHA, remoteAhead: 0, pr: null, proof: null, named: [], ...facts }; const r = rowOf(x, repo, { now: NOW, stuckMs: 2 * H, tickets: [], read: {}, seen: (b, st, k, first) => first }); assert.equal(r.state, 'merged', 'dev is the end, also with an old concludeAt'); assert.equal(r.stuck, null); return sentenceOf({ ...r, complete: facts.live === true }, NOW).id; }; assert.equal(ends({ live: false }), 'merged-waits'); assert.equal(ends({ live: true }), 'merged-used');
   assert.equal(real({ inBase: { dev: null, main: false } }, dev), 'merge-unread'); assert.equal(real({ pr: pr('merged', 'dev', 'b'.repeat(40)), prAhead: 2 }, dev), 'moved'); assert.equal(real({ pr: pr('merged', 'dev', 'b'.repeat(40)), prAhead: null }, dev), 'pr-merged');
   assert.equal(real({ pr: pr('merged', 'main') }, dev), 'main-only'); assert.equal(real({ pr: pr('merged', 'work/other') }, dev), 'pr-elsewhere'); assert.equal(real({ pr: pr('closed', 'dev', 'b'.repeat(40)) }, dev), 'closed-newer');
-  assert.equal(real({ local: false }, dev), 'no-pr'); assert.equal(real({ proof: { kind: 'unfinished', at: at(1), step: 'A3', steps: [] }, remoteSha: null }, dev), 'local-stopped'); assert.equal(real({ inBase: { dev: true, main: false }, live: true }, dev), 'merged-dev-used');
+  assert.equal(real({ local: false }, dev), 'no-pr'); assert.equal(real({ proof: { kind: 'unfinished', at: at(1), step: 'A3', steps: [] }, remoteSha: null }, dev), 'local-stopped'); assert.equal(real({ inBase: { dev: true, main: false }, live: true }, dev), 'merged-used');
 });
 
 test('BRN-T37 s5 a strange row breaks nothing and shows no "undefined"', () => {
@@ -164,7 +165,7 @@ test('BRN-T37 s5 a strange row breaks nothing and shows no "undefined"', () => {
 });
 
 test('BRN-T37 s6 the contract: groups, steps, stage names, signs; each made-up shape has a sentence in a known group', () => {
-  assert.deepEqual(P.GROUPS.map((g) => [g.id, g.label]), [['action', 'Needs action'], ['building', 'Being built'], ['inuse', 'In use, merge still to do'], ['finished', 'Finished'], ['quiet', 'Quiet'], ['base', 'Base branches']]); assert.ok(P.GROUPS.every((g) => g.tip.length > 10)); assert.match(P.GROUPS[3].tip, /Merged into dev or main/);
+  assert.deepEqual(P.GROUPS.map((g) => [g.id, g.label]), [['action', 'Needs action'], ['building', 'Being built'], ['landed', 'Merged, waiting for the deploy'], ['inuse', 'In use, merge still to do'], ['finished', 'Finished'], ['quiet', 'Quiet'], ['base', 'Base branches']]); assert.ok(P.GROUPS.every((g) => g.tip.length > 10)); assert.equal(P.GROUPS[4].tip, 'Merged and in use, or closed'); for (const g of [...P.GROUPS, ...Object.values(P.STEPS)]) assert.doesNotMatch(g.tip, /\bmain\b/);
   assert.deepEqual(P.MILESTONES.map((m) => P.STEPS[m.id].name), ['Build', 'Pull request', 'CI tests', 'Merged', 'In use']); assert.deepEqual(Object.values(P.STAGE_NAMES), ['Commits', 'Local checks', 'Pushed', 'Pull request', 'CI tests', 'Review', 'In dev', 'In use', 'In main']);
   assert.deepEqual(P.KEY_SIGNS.map((k) => k[1]), ['here now', 'passed or finished', 'failed', 'waits for a person']); assert.match(P.KEY_LINES.dial, /One line = one branch/);
   const groups = new Set(P.GROUPS.map((g) => g.id)); for (const [name, r] of [...shapes(), ...Object.entries(NOT_FINISHED())]) { const s = sentenceOf(r, SHAPES_NOW); assert.ok(groups.has(s.group), name); assert.ok(s.text.length <= 60, `${name}: ${s.text}`); assert.equal(s.group === 'finished', Boolean(r.want.done || r.want.closed), `${name}: ${s.text}`); }

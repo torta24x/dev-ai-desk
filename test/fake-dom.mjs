@@ -7,6 +7,8 @@ function nodeList(items) {
   items.forEach((x, i) => { l[i] = x; });
   return l;
 }
+const hidden = (o) => Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value, writable: true, configurable: true, enumerable: false }]));
+let pages = 0;
 export function makeDocument({ strictLists = false } = {}) {
   const doc = { listeners: [], activeElement: null };
   const on = (owner) => ({
@@ -25,15 +27,16 @@ export function makeDocument({ strictLists = false } = {}) {
     if (s.startsWith('.')) return n.classList.contains(s.slice(1));
     return n.tagName.toUpperCase() === s.toUpperCase();
   });
-  const make = (tag, ns = null) => {
+  let made = 0; const make = (tag, ns = null) => {
     const attrs = new Map(); const vars = new Map();
     const cls = () => new Set(String(attrs.get('class') ?? '').split(/\s+/).filter(Boolean));
     const setCls = (set) => attrs.set('class', [...set].join(' '));
-    const n = {
-      tagName: ns ? tag : tag.toUpperCase(), namespaceURI: ns, ownerDocument: doc, parentNode: null, kids: [], listeners: [],
+    // What a node can do stands on its prototype and its links are not enumerable: an assertion that fails prints every enumerable key, and through
+    // the links that was the whole page, tens of GB (TST-T2). nodeNo: so that two nodes are never deepEqual.
+    const can = {
+      namespaceURI: ns,
       // like the browser's HTMLCollection: indexable and iterable, but no array methods
-      get children() { return collection(n.kids); }, dataset: {}, title: '', hidden: false,
-      _text: '',
+      get children() { return collection(n.kids); },
       get textContent() { return n.kids.length ? n.kids.map((c) => c.textContent).join('') : n._text; },
       set textContent(v) { n.kids = []; n._text = String(v); },
       get className() { return attrs.get('class') ?? ''; }, set className(v) { attrs.set('class', String(v)); },
@@ -57,7 +60,8 @@ export function makeDocument({ strictLists = false } = {}) {
       focus() { doc.activeElement = n; },
       click() { return doc.fire(n, 'click'); },
     };
-    Object.assign(n, on(n));
+    const n = Object.create(can, hidden({ ownerDocument: doc, parentNode: null, kids: [], listeners: [] })); Object.assign(can, on(n));
+    Object.assign(n, { tagName: ns ? tag : tag.toUpperCase(), nodeNo: ++made, dataset: {}, title: '', hidden: false, _text: '' });
     return n;
   };
   doc.createElement = (tag) => make(tag);
@@ -77,5 +81,6 @@ export function makeDocument({ strictLists = false } = {}) {
     await Promise.all(waits); await new Promise((r) => setTimeout(r, 0));
     return ev;
   };
+  Object.defineProperties(doc, hidden(doc)); doc.pageNo = ++pages; // so that two pages are never deepEqual
   return doc;
 }

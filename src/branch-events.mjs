@@ -18,7 +18,7 @@ const RUNS_KEPT_MS = MIN, GUEST_RUNS_MS = 10 * MIN, GH_PER_MIN = 6;
 const SLUG = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}\/[A-Za-z0-9._-]{1,60}$/, BRANCH = /^[A-Za-z0-9_][A-Za-z0-9._/@#+=-]{0,199}$/;
 const ZERO = '0'.repeat(40), RUN_FIELDS = 'databaseId,workflowName,conclusion,status,url,createdAt,startedAt,updatedAt,headSha,event';
 const safeRef = (v) => typeof v === 'string' && v !== '' && !/[\0-\x1f]/.test(v) && !v.split('/').includes('..');
-const RANK = ['push', 'pr', 'ci', 'pull', 'rebase', 'merge', 'main', 'deploy'];
+const RANK = ['push', 'pr', 'ci', 'pull', 'rebase', 'merge', 'deploy'];
 const s8 = (sha) => String(sha).slice(0, 8);
 const plural = (n) => `${n} commit${n === 1 ? '' : 's'}`;
 const msOf = (v) => { const n = typeof v === 'number' ? v : Date.parse(v ?? ''); return Number.isFinite(n) ? n : null; };
@@ -136,10 +136,10 @@ export async function history(src, { ask, runs, ci, helpers, unread }) {
 
   const common = rd.commonDir(src.dir);
   const refs = await read(() => ask.refs(), new Map());
-  const baseAt = resolve(refs, src.base), mainAt = base === 'dev' ? resolve(refs, src.main) : null;
+  const baseAt = resolve(refs, src.base);
   const none = { tip: null, list: [], at: new Map(), has: () => false };
   const empty = { ...none }, walk = rd.SHA.test(tip ?? '') ? await read(() => ask.line(tip, trunk ? MAX_TRUNK + 1 : MAX_WALK), empty) : empty;
-  const baseLine = baseAt ? await read(() => ask.lineOf(baseAt.sha), none) : none, mainLine = mainAt ? await read(() => ask.lineOf(mainAt.sha), none) : none;
+  const baseLine = baseAt ? await read(() => ask.lineOf(baseAt.sha), none) : none;
 
   const here = refs.has(`refs/heads/${branch}`), log = ask.log(common, `refs/heads/${branch}`);
   const far = remote ? ask.log(common, `refs/remotes/${remote}/${branch}`) : { lines: [], ok: true, missing: false, cut: false };
@@ -242,7 +242,7 @@ export async function history(src, { ask, runs, ci, helpers, unread }) {
     side.push(timed({ kind: 'ci', note: `${name} ${r}`, lane, sha: x.headSha, result: r, after, run: { name, result: r, ...(linkOk(x.url) ? { url: x.url } : {}), ...(ended && to >= from ? { ms: to - from } : {}) } }, ended ? to : from));
   }
 
-  // ---- into the base, to the server, into main ----
+  // ---- into the base, to the server ----
   const onto = [];
   if (!trunk) {
     const isBase = pr?.state === 'merged' && (pr.base === endName);
@@ -269,13 +269,6 @@ export async function history(src, { ask, runs, ci, helpers, unread }) {
   }
   const landed = trunk ? null : onto.at(-1), goal = trunk ? null : landed?.sha ?? (own.length ? tip : null);
   const ends = [];
-  if (goal && mainLine.tip) {
-    const got = pr?.state === 'merged' && pr.base === mainName && pr.head === tip ? { sha: pr.mergeOid, at: msOf(pr.mergedAt) } : await (async () => {
-      const sha = await read(() => ask.arrival(goal, mainLine), null);
-      return sha && { sha, at: baseLine.has(sha) || ownAt.has(sha) ? movedAt(ask.log(common, mainAt.ref), mainLine, sha) : mainLine.list[mainLine.at.get(sha)].at };
-    })();
-    if (got) ends.push(timed({ kind: 'main', note: 'in main', lane: 'base', ...(got.sha ? { sha: got.sha } : {}), after: goal }, got.at));
-  }
   const { live } = src;
   if (rd.SHA.test(live ?? '') && (goal || (trunk && ownAt.has(live)))) {
     const inIt = trunk || goal === live || await read(() => ask.isIn(goal, live), false);

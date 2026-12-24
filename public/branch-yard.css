@@ -1,0 +1,123 @@
+/* Delta 2026-12-23 (T-0208, 3D view): the rail yard. The kit's own tokens (anatomy-iso.css) get the greys of this page, day and night; the owner: "use more muted color".
+   The zoom (branch-zoom.css) gives the yard its place. The ground has next to no colour. Red, amber and green are only in the lenses and in the sign of a label. A colour that has to change inside a <use> is an inherited variable. */
+.iso.byard{
+  --anatomy-paper:var(--g-pg); --anatomy-face:var(--g-pg); --anatomy-weight:.8px;
+  --by-top:light-dark(oklch(.965 .003 250),oklch(.285 .008 250)); --by-top-odd:light-dark(oklch(.945 .004 250),oklch(.265 .008 250));
+  --by-hall:light-dark(oklch(.930 .007 250),oklch(.245 .012 250));
+  --anatomy-shade-0:light-dark(oklch(.845 .005 250),oklch(.175 .008 250)); --anatomy-shade-1:light-dark(oklch(.875 .005 250),oklch(.20 .008 250));
+  --anatomy-shade-2:light-dark(oklch(.89 .006 250),oklch(.225 .008 250)); --anatomy-shade-3:light-dark(oklch(.93 .005 250),oklch(.245 .008 250));
+  --anatomy-hi:light-dark(oklch(.27 .01 260),oklch(.90 .01 260)); --anatomy-mid:light-dark(oklch(.52 .01 260),oklch(.68 .01 260));
+  --anatomy-lo:light-dark(oklch(.70 .01 260),oklch(.47 .01 260)); --anatomy-faint:light-dark(oklch(.85 .01 260),oklch(.33 .01 260));
+  --by-iron:light-dark(oklch(.60 .012 260),oklch(.575 .012 260)); --by-shadow:light-dark(oklch(.35 .012 260 / .13),oklch(.08 .01 260 / .38));
+  /* the light solids: carriage, boards, lamp head, buffer stop */
+  --by-light-0:light-dark(oklch(.87 .005 250),oklch(.27 .008 250)); --by-light-1:light-dark(oklch(.91 .004 250),oklch(.30 .008 250));
+  --by-light-2:light-dark(oklch(.965 .003 250),oklch(.335 .008 250)); --by-light-3:light-dark(oklch(.98 .002 250),oklch(.37 .008 250)); --by-light-top:light-dark(oklch(.995 .001 250),oklch(.42 .008 250));
+  --by-lamp-red:light-dark(oklch(.55 .20 27),oklch(.70 .17 25)); --by-lamp-amber:light-dark(oklch(.62 .14 70),oklch(.80 .14 78)); --by-lamp-green:light-dark(oklch(.52 .13 152),oklch(.74 .15 152));
+  --anatomy-lit:light-dark(oklch(.995 .001 250),oklch(.44 .010 250)); --by-ahead:light-dark(oklch(.89 .005 250),oklch(.335 .008 250));
+  --by-edge:var(--anatomy-hi); --by-heat:0%; --k:var(--bc-other);
+  font-family:var(--font-sans);color:var(--text)}
+.byard .bysvg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+
+/* What each solid is made of. A part is drawn once in <defs> and comes back through <use>: there a browser matches a rule only against the part itself, so a rule for
+   what is inside a part never names the yard (BRN-T55). Only inherited values, the variables too, come in from outside. */
+[data-mat="step0"]{--anatomy-top:color-mix(in oklab,var(--brand) var(--by-heat),var(--by-top))}
+[data-mat="step1"]{--anatomy-top:color-mix(in oklab,var(--brand) var(--by-heat),var(--by-top-odd))}
+[data-mat="light"],[data-mat="car"]{--anatomy-shade-0:var(--by-light-0);--anatomy-shade-1:var(--by-light-1);--anatomy-shade-2:var(--by-light-2);--anatomy-shade-3:var(--by-light-3);--anatomy-top:var(--by-light-top)}
+[data-mat="iron"]{--anatomy-shade-0:light-dark(oklch(.47 .012 260),oklch(.42 .012 260));--anatomy-shade-1:light-dark(oklch(.52 .012 260),oklch(.49 .012 260));--anatomy-shade-2:var(--by-iron);--anatomy-shade-3:light-dark(oklch(.66 .012 260),oklch(.62 .012 260));--anatomy-top:light-dark(oklch(.79 .009 260),oklch(.65 .012 260));--anatomy-hi:light-dark(oklch(.44 .012 260),oklch(.30 .012 260));--anatomy-mid:light-dark(oklch(.38 .012 260),oklch(.30 .012 260));--anatomy-lit:light-dark(oklch(.88 .008 260),oklch(.76 .010 260))}
+[data-mat="dark"]{--anatomy-shade-0:var(--by-dark);--anatomy-shade-2:var(--by-dark);--anatomy-top:var(--by-dark)}
+/* the roof carries the kind of the branch, softly: under a third of the colour of its sign */
+[data-mat="roof"]{--anatomy-shade-0:color-mix(in oklab,var(--k) 28%,var(--by-roof-0));--anatomy-shade-1:color-mix(in oklab,var(--k) 28%,var(--by-roof-1));--anatomy-shade-2:color-mix(in oklab,var(--k) 30%,var(--by-roof-2));--anatomy-shade-3:color-mix(in oklab,var(--k) 28%,var(--by-roof-3));--anatomy-top:var(--by-light-top)}
+.byard{--by-dark:light-dark(oklch(.40 .012 260),oklch(.13 .008 260));
+  --by-roof-0:light-dark(oklch(.62 .008 250),oklch(.44 .008 250));--by-roof-1:light-dark(oklch(.70 .008 250),oklch(.50 .008 250));--by-roof-2:light-dark(oklch(.76 .008 250),oklch(.56 .008 250));--by-roof-3:light-dark(oklch(.82 .006 250),oklch(.62 .008 250))}
+
+/* The step and the track on it */
+.byhall{fill:color-mix(in oklab,var(--brand) var(--by-heat),var(--by-hall));stroke:none}
+.byshade{fill:var(--by-shadow);stroke:none}
+.bycope{stroke-width:.6px}
+.bystation{stroke-width:1.1px}
+.byard .byahead{fill:var(--by-ahead);stroke:none}
+.bysleep{fill:var(--anatomy-lo);stroke:none}
+.byrail{stroke-width:1.4px}
+.byjoint{stroke-width:.6px}
+.byunread{fill:var(--by-top);stroke-dasharray:3 2.5}
+.iso-bevel{stroke-width:.6px}
+
+/* The carriage */
+/* drawn once in <defs>, so matched there; --by-edge comes in through the <use> from .bycar */
+[data-mat="car"] > .iso-edge,[data-mat="roof"] > .iso-edge{stroke:var(--by-edge)}
+[data-mat="roof"] > .iso-crease{stroke:var(--by-crease,var(--anatomy-lo))}
+.bywheel{fill:var(--by-dark);stroke:none}
+.bywheelface{stroke:var(--anatomy-mid);stroke-width:.6px}
+.byhub{fill:var(--anatomy-lo);stroke:none}
+.byseam{stroke-width:.6px}
+/* the underframe is dark: a second bright line under the body would shout at night */
+[data-mat="dark"] > .iso-edge{stroke:var(--by-dark)}
+.byard .byproj{fill:var(--p,transparent)}
+.byard .bysvg text{text-anchor:middle;font-size:12px;fill:var(--text);font-variant-numeric:tabular-nums}
+.byard .bysvg .byn{font-weight:600}
+.byard .bysvg .byplate{font-size:11px;fill:var(--text-muted)}
+.byard .bysvg .bystationname{font-size:12.5px;font-weight:500;white-space:pre}
+.byard .byboard[data-here] .bystationname{font-weight:600}
+.byask{text-anchor:middle;font-size:11px;fill:var(--text-muted);font-variant-numeric:tabular-nums}
+.byard .bycar[data-tone="pale"]{--by-edge:var(--anatomy-lo)}
+.byard .bycar[data-tone="faint"]{--by-edge:var(--anatomy-faint);--by-crease:var(--anatomy-faint)}
+.byard .bysvg .bycar[data-tone="pale"] .byn,.byard .bysvg .bycar[data-tone="faint"] .byn{fill:var(--text-muted)}
+
+/* The lamp: the only strong colour in the yard, each with its own shape */
+.bylens{stroke:none}
+.bylens[data-lamp="red"]{fill:var(--by-lamp-red)}
+.bylens[data-lamp="amber"]{fill:var(--by-lamp-amber)}
+.bylens[data-lamp="green"]{fill:var(--by-lamp-green)}
+.bylens[data-lamp="ring"]{fill:none;stroke:var(--anatomy-mid);stroke-width:2.4px;animation:var(--by-beat,by-pulse 1600ms ease-in-out infinite);animation-play-state:var(--by-play,running)}
+.bylens[data-lamp="off"],.bylens[data-lamp="ask"]{fill:var(--anatomy-mid)}
+.byglyph{fill:none;stroke:var(--by-light-2);stroke-width:1.8px;stroke-linecap:round;stroke-linejoin:round}
+@keyframes by-pulse{50%{opacity:.4}}
+
+/* The row under the pointer or with the window: its step takes a little of the accent, the edge of its carriage is stronger */
+.byard .byhit{fill:transparent;cursor:pointer}
+.byard [data-spoke][data-hot]{--by-heat:5%;--anatomy-weight:1.1px}
+.byard [data-spoke][data-open]{--by-heat:11%;--anatomy-weight:1.2px}
+.byard [data-spoke] .bycar text,.byard .bysignal{pointer-events:none}
+
+/* The words: level with the track */
+.byard .bylabels{margin:0;padding:0;list-style:none}
+.byard button.bylabel{position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:var(--sp-2);margin:0;padding:0 var(--sp-1) 0 0;border:0;border-radius:var(--radius-sm);background:none;box-shadow:none;color:var(--text);font:400 12px/16px var(--font-sans);text-align:left;white-space:nowrap;cursor:pointer}
+.byard button.bylabel[data-hot]{background:var(--hover-tint)}
+.byard button.bylabel[data-open]{background:var(--sel-tint);box-shadow:inset 3px 0 0 var(--brand)}
+.byard button.byhead:hover{background:var(--hover-tint)}
+.byard button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-1px}
+.byard .byno{flex:none;width:16px;font-size:11px;font-variant-numeric:tabular-nums;text-align:right;color:var(--text-muted)}
+.byard .bytext{flex:1;display:grid;grid-template-columns:minmax(0,1fr);gap:1px;min-width:0} /* two lines, never more: the row is 39.75 px high */
+.byard .byline{display:flex;align-items:center;gap:6px;min-width:0;line-height:17px}
+.byard .bykind{flex:none;display:flex}
+.byard .byname{display:flex;min-width:0;overflow:hidden;font-size:13px;font-weight:600}
+.byard .bynamestart{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+.byard .bynameend{flex:none}
+.byard .bycam{flex:none;display:flex;color:var(--text-muted)}
+.byard .byicon{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.byard .byproj2{flex:none;max-width:35%;overflow:hidden;text-overflow:ellipsis;font-size:11px;font-weight:400;color:var(--text-muted)}
+.byard .byproj2::before{content:"";width:7px;height:7px;border-radius:1.5px;margin-right:5px;display:inline-block;vertical-align:.5px;background:var(--p)}
+.byard .bysay{display:flex;align-items:center;min-width:0;overflow:hidden;color:var(--text-muted)}
+.byard .bystate{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+.byard .bynext{flex:none} /* what to do next is never cut */
+.byard .bysay b{font-weight:600;color:var(--text)}
+.byard .bytone{flex:none;margin-right:6px;width:13px;height:13px;fill:var(--h,var(--text-muted))}
+.byard .bysay[data-tone="bad"]{--h:var(--status-critical)}
+.byard .bysay[data-tone="stuck"]{--h:var(--status-warn)}
+.byard .bysay[data-tone="run"]{--h:var(--brand)}
+.byard .bysay[data-tone="good"]{--h:var(--status-good)}
+.byard .bysay[data-sign="check"] .bytone{fill:none;stroke:var(--h);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.byard .bylabel[data-pale] :is(.byname,.bysay b){font-weight:500;color:var(--text-muted)}
+.byard .byword{position:absolute;transform:translateY(-50%);font-size:12.5px;font-weight:600;line-height:16px;white-space:nowrap;color:var(--text)}
+.byard .byhead{position:absolute;left:12px;height:30px;margin:0;padding:0 var(--sp-2) 0 0;font:600 15px/30px var(--font-sans);white-space:nowrap;color:var(--text)} /* a button, or a heading when the platforms are projects */
+.byard button.byhead{border:0;border-radius:var(--radius-sm);background:none;box-shadow:none;cursor:pointer}
+.byard .byheadpart{margin-left:var(--sp-1);font-size:12px;font-weight:400;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.byard .byheadcount{margin-left:var(--sp-1);font-weight:400;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.byard button.byhead[aria-expanded="false"] .byheadname{color:var(--text-muted)}
+/* What the shapes on the tracks mean, under the platforms */
+.byard .bykey{position:absolute;display:flex;gap:var(--sp-5);height:24px;align-items:center;font-size:12px;white-space:nowrap;color:var(--text-muted)}
+.byard .bykeyitem{display:flex;align-items:center;gap:var(--sp-2)}
+.byard .bykeyshape{flex:none;width:64px;height:18px}
+@media (prefers-reduced-motion:reduce){.bylens[data-lamp="ring"]{animation:none}}
+.byard[data-still]{--by-beat:none}
+.branches[data-still],.brzview[data-moving]{--by-play:paused} /* the page's own pause (branch-dial.css, branch-zoom.css) does not reach a part that is used again */
