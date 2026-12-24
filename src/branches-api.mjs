@@ -59,6 +59,6 @@ async function shotAnswer({ query, branches, viewer, shots }) {
   if (!shots?.roots?.length) return answer(404, { error: 'shots_off' });
   const source = branches.shotSource(id);
   if (!picks.has(branches)) picks.set(branches, new Map());
-  const image = source ? await pickShot({ ...shots, dir: source.dir, since: source.since, cache: picks.get(branches), key: id, n: Number(n) }) : null;
+  const image = source ? await pickShot({ ...shots, dir: source.dir, branch: source.branch, dash: source.dash, since: source.since, cache: picks.get(branches), key: id, n: Number(n) }) : null;
   return image ? { status: 200, image } : answer(404, { error: 'no_shot' });
 }

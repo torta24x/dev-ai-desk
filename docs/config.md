@@ -244,6 +244,20 @@ branch began. The start is the first line of the branch's reflog or its first ow
 counts once. The desk refuses links, other files, and worktrees outside `shots.roots`, for every viewer. Names with
 words such as mutant, red, fail, error, diff, actual, expected, retry or trace do not count; a flowchart may have such a word.
 
+Before and after pictures (T-0244): the desk also reads `docs/before-after/<branch>/` of the worktree, for example
+`docs/before-after/feature/2026-01-31-loan-rule/due-date.png` for the branch `feature/2026-01-31-loan-rule`. One picture shows both: the old one
+left, the new one right. The folder has the whole branch name, with its slashes or with a dash for each slash
+(`docs/before-after/feature-2026-01-31-loan-rule/`). With both folders there, both count, and a file name counts once. Commit the picture on the branch.
+
+- Only the files right in the folder of the branch itself count. Folders of other branches in the same worktree do not.
+- Branches `a/b/c` and `a/b-c` share the dash folder `a-b-c`. When a branch is named exactly `a-b-c`, that folder is its own and the others do not take it.
+- The time of these files does not matter, because a checkout makes all files new. Type, size and links are checked as above.
+- On a branch that owes screenshots each counts as one. `due-date-close.png` beside `due-date.png` is the same picture, close, and does not count again.
+- A picture with `flowchart` or `old-vs-new` in its name is a flowchart only. It is never a screenshot, on no branch.
+- On a branch that changed no screen, each such picture is the flowchart. With `result` in its name it is the result picture, and only that.
+- A picture of a test run (`test-results`, `tests-pass`) is not a screenshot here either. A result name with a word such as red does not count; other names there may have such a word.
+- The window shows these pictures first, the newest in front. Pictures with the same time are in the order of their names.
+
 Every branch owes pictures (T-0236), also a ci, docs, prune, `live/` or `integ/` one. Only merged branches, branches with no
 commits, dev and main owe none. What a branch owes comes from the files that its own commits changed:
 
@@ -263,14 +277,14 @@ The file name says what a picture is. Upper case is the same as lower case, and 
 | Picture | Name | Example |
 |---|---|---|
 | flowchart | has the word `flowchart` or `old-vs-new` | `<ticket>-<slug>-flowchart-old-vs-new.png` |
-| result | has the word `result` or `results`, or `tests-pass` | `<ticket>-<slug>-test-results.png` |
+| result | has the word `result` or `results`, or `tests-pass`, or ends in `-tests` | `<ticket>-<slug>-test-results.png` |
 | screenshot | all other names | `<ticket>-<slug>.png` |
 
 Example: a branch for T-0101 changes `src/rule.mjs` only. Save `t0101-loan-rule-flowchart-old-vs-new.png` and
 `t0101-loan-rule-test-results.png`, both 1920 pixels wide, in `.playwright-mcp` of its worktree after the branch is made.
 
 - The words that do not count hold for a result picture: `t0101-result-red-green.png` is not counted, because of "red".
-- On a branch that owes screenshots, a result picture counts as one, so `search-results.png` is good there. A picture of a test run (`test-results`, `tests-pass`) and a flowchart do not.
+- On a branch that owes screenshots, a result picture counts as one, so `search-results.png` is good there. A picture of a test run (`test-results`, `tests-pass`, `-tests` at the end) and a flowchart do not.
 - A name with both words is a flowchart. A flowchart or a result picture is found also when more than 20 newer screenshots are there.
 
 Tickets come from the branch name, from the `branch` field of a ticket, and from numbers such as T-0101 in the subjects of the

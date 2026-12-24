@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Branches page, before and after pictures count (T-0244): a picture that a branch commits as `docs/before-after/<branch>/<name>.png` (a slash in the name may be a dash), old left
+  and new right, is a screenshot of a screen branch and the flowchart of a branch that changed no screen. Only the folder of the branch
+  itself counts, whatever the time of its files, and the window shows these pictures first. A picture with `flowchart` or `old-vs-new`
+  in its name is a flowchart only.
+- A round of the collector reads and masks only the files that changed, writes only the rows that differ from the database, and works in
+  short parts (T-0237, part 1 of 2). The desk had stopped for up to a second twice a minute.
 - The desk no longer stops for up to a second twice a minute (T-0237). A round of the collector reads and masks only the files that changed,
   writes only the rows that differ from the database, and works in short parts. The Flow answer is built once per round and window for all
   pages; a change of a ticket or of the chain flow still shows in the very next answer.

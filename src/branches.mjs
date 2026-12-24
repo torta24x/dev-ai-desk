@@ -390,7 +390,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       rows.push({ ...row, bucket: bucketOf(row, ctx) });
       if (f.worktree === 'present') {
         const began = [f.firstOwnAt, rd.branchBegan(common, branch)].filter(Number.isFinite);
-        dirs.set(row.id, { dir: path, since: began.length ? Math.min(...began) : (f.tipAt ?? now()) - 7 * DAY });
+        dirs.set(row.id, { dir: path, branch, dash: !local.has(branch.replaceAll('/', '-')) && !heads?.has(branch.replaceAll('/', '-')), since: began.length ? Math.min(...began) : (f.tipAt ?? now()) - 7 * DAY });
       }
     }
     // Merged and then deleted: the newest pull request into the end branch tells, unless a branch of that name is here again.

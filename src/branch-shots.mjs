@@ -17,8 +17,8 @@ const SKIP_DIRS = new Set(['node_modules', '.git', 'test-results']);
 // Shots of a failure or of a planted fault are not "what this branch looks like".
 const NOT_A_RESULT = /(mutant|base-red|(^|[-_.])red([-_.]|$)|fail|error|diff|actual|expected|retry|trace)/i;
 // Delta 2026-12-24 (T-0236): what a picture is, by its file name: a flowchart, a test result, or a plain screenshot.
-const FLOW = /(^|[-_.])(flowchart|old-vs-new)([-_.]|$)/i, RESULT = /(^|[-_.])(results?|tests-pass)([-_.]|$)/i;
-const PROOF = /(^|[-_.])tests?-(results?|pass)([-_.]|$)/i; // the picture of a test run: never a screenshot of a page
+const FLOW = /(^|[-_.])(flowchart|old-vs-new)([-_.]|$)/i, RESULT = /(^|[-_.])(results?|tests-pass)([-_.]|$)|[-_.]tests$/i;
+const PROOF = /(^|[-_.])tests?-(results?|pass)([-_.]|$)|[-_.]tests$/i; // the picture of a test run: never a screenshot of a page
 export const shotClass = (name) => { const n = name.replace(/\.png$/i, ''); return FLOW.test(n) ? 'flow' : RESULT.test(n) ? 'result' : 'shot'; };
 const HASH_NAME = /^[0-9a-f]{40}\.\w+$/i; // a part of a test report, not a named screenshot
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -65,48 +65,62 @@ async function fill(fh, buf) {
   for (let n = 0; n < buf.length;) { const { bytesRead } = await fh.read(buf, n, buf.length - n, n); if (!bytesRead) return false; n += bytesRead; }
   return true;
 }
+// Delta 2026-12-24 (T-0244): the pictures "old left, new right" that a branch commits for itself: docs/before-after/<branch>/<name>.png.
+// Only the files right in the folder of that branch: the folders of other branches come along in the same worktree.
+const BEFORE_AFTER = 'docs/before-after';
+// The folder has the name as it is, or with each slash as a dash; `dash` false = another branch has exactly that name.
+const ownDirs = (branch, dash) => (typeof branch === 'string' && branch.split('/').every((p) => p && p !== '.' && p !== '..' && !p.includes('\0')) ? [...new Set([branch, ...(dash ? [branch.replaceAll('/', '-')] : [])])].map((n) => join(BEFORE_AFTER, n)) : []);
+
 const safeName = (file) => (/^[\w.-]{1,80}$/.test(basename(file)) ? basename(file) : 'screenshot');
 
-// Image files under the searched folders, newest first. Links are never followed; the walk is bounded.
-async function candidates(tree, dirs, sinceMs, maxBytes) {
-  const found = [], queue = []; let left = MAX_ENTRIES;
+// Image files of the branch's own folders, whatever their time (a checkout makes all files new), then those under the searched folders, newest first. Links are never followed; the walk is bounded.
+async function candidates(tree, dirs, own, sinceMs, maxBytes) {
+  const found = [], queue = [], shelf = join(tree, BEFORE_AFTER); let left = MAX_ENTRIES;
+  for (const d of own) { const path = join(tree, d); if (await realOrNull(path) === path) queue.push({ path, depth: MAX_DEPTH, own: true }); }
   for (const d of dirs.filter(goodDir)) { const path = join(tree, d); if (await realOrNull(path) === path) queue.push({ path, depth: 0 }); }
   for (let q = queue.shift(); q && left > 0; q = queue.shift()) {
+    if (!q.own && inside(q.path, shelf)) continue;
     let dir = null;
     try {
       dir = await opendir(q.path);
       for (let e = await dir.read(); e && left > 0; e = await dir.read()) {
         left -= 1;
-        const refused = NOT_A_RESULT.test(e.name) && !(e.isFile() && shotClass(e.name) === 'flow'); // a flowchart is often about errors and retries
+        const refused = NOT_A_RESULT.test(e.name) && !(e.isFile() && (q.own ? shotClass(e.name) !== 'result' : shotClass(e.name) === 'flow')); // a flowchart is often about errors and retries
         if (refused || HASH_NAME.test(e.name)) continue;
         const path = join(q.path, e.name);
         if (e.isDirectory()) { if (q.depth < MAX_DEPTH && !SKIP_DIRS.has(e.name)) queue.push({ path, depth: q.depth + 1 }); continue; }
         if (!e.isFile() || !/\.png$/i.test(e.name)) continue;
         const st = await lstat(path).catch(() => null);
-        if (st?.isFile() && st.size >= MIN_BYTES && st.size <= maxBytes && st.mtimeMs >= sinceMs) found.push({ path, st });
+        if (st?.isFile() && st.size >= MIN_BYTES && st.size <= maxBytes && (q.own || st.mtimeMs >= sinceMs)) found.push({ path, st, own: q.own === true });
       }
     } catch { /* a folder that went away */ } finally { await dir?.close().catch(() => {}); }
   }
-  return { found: found.sort((a, b) => b.st.mtimeMs - a.st.mtimeMs), cut: left <= 0 };
+  const byName = (a, b) => { const x = basename(a.path), y = basename(b.path); return x < y ? -1 : x > y ? 1 : 0; }; // a checkout gives many files one time, and a folder has no fixed order
+  return { found: found.sort((a, b) => b.own - a.own || b.st.mtimeMs - a.st.mtimeMs || byName(a, b)), cut: left <= 0 };
 }
 
 // The screenshots of a worktree, newest first, one per file name, at most MAX_LIST: { tree, files: [{ path, st }], cut, plain, results, flow }.
 // plain and results = how many of each, a picture of a test run not counted; looked for until they are MAX_LIST together; flow = there is one. They may be older than the list, so
 // the search goes on past it, and opens only what is still looked for.
 // cut = a limit ended the search, so there may be more. null = this folder may not be read.
-async function listShots({ dir, roots = [], dirs = DEFAULT_DIRS, since = null, maxBytes = DEFAULT_MAX }) {
+async function listShots({ dir, roots = [], dirs = DEFAULT_DIRS, since = null, maxBytes = DEFAULT_MAX, branch = null, dash = true }) {
   if (typeof dir !== 'string' || !isAbsolute(dir)) return null;
   const tree = await realOrNull(dir);
   if (!tree || !(await insideOne(tree, roots))) return null;
-  const { found, cut } = await candidates(tree, dirs, Number.isFinite(since) ? since : 0, maxBytes), files = [], names = new Set();
+  const { found, cut } = await candidates(tree, dirs, ownDirs(branch, dash), Number.isFinite(since) ? since : 0, maxBytes), files = [], names = new Set();
   const has = { shot: 0, flow: 0, result: 0 }; let proofs = 0; let tries = 0, stopped = false;
   const wanted = (kind) => (kind !== 'shot' && !has[kind]) || (kind !== 'flow' && has.shot + has.result - proofs < MAX_LIST); // a result is a screenshot too on a branch that owes those
+  const told = new Set();
   for (const c of found) {
     const name = basename(c.path), kind = shotClass(name), listed = files.length < MAX_LIST;
-    if (names.has(name) || (!listed && !wanted(kind))) continue;
+    const kinds = c.own && kind === 'shot' ? ['shot', 'flow'] : [kind]; // old and new side by side: a screenshot, or the flowchart of a branch that owes that; a flowchart by its name is never a screenshot
+    if (names.has(name) || (!listed && !kinds.some(wanted))) continue;
     if (tries === MAX_TRIES) { stopped = true; break; }
     tries += 1; if (!(await readShot(c.path, c.st, maxBytes, false))) continue;
-    names.add(name); has[kind] += 1; if (kind === 'result' && PROOF.test(name.replace(/\.png$/i, ''))) proofs += 1; if (listed) files.push(c);
+    names.add(name); if (listed) files.push(c);
+    if (c.own) { const one = name.toLowerCase().replace(/-close\.png$/, '.png'); if (told.has(one)) continue; told.add(one); } // x-close.png is the close look of x.png
+    for (const k of kinds) has[k] += 1;
+    if (kind === 'result' && PROOF.test(name.replace(/\.png$/i, ''))) proofs += 1;
   }
   return { tree, files, cut: cut || stopped, plain: has.shot, results: has.result - proofs, result: has.result > 0, flow: has.flow > 0 };
 }
