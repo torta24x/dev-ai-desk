@@ -1,0 +1,1 @@
+usage limit|limit reached|hit your limit|limit will reset|session expired|run /login|please log in|api error|overloaded|rate.limit|connection error|internal server error
