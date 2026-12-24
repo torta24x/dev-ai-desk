@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { DeskError } from './store.mjs';
-import { procStat } from './chat-pane.mjs';
+import { procStat } from './proc-stat.mjs';
 
 // What to do next, per refusal code: the page and the API show it as the reason line.
 export const FIX = {
@@ -18,7 +18,7 @@ export const FIX = {
   profile_unavailable: () => 'Open Claude once so the live sign-in refreshes, then switch again.',
   bad_live: () => 'Make ~/.claude/.credentials.json a plain file outside the accounts folder, then switch.',
   bad_slot: () => 'Remove the linked file in the accounts folder, then sign in to that account again.',
-  wrong_account: () => 'Sign in to that account again with Add account.',
+  wrong_account: () => 'Sign in to that account again with Add account, or use a new short name.',
   no_account: () => 'Add the account first with Add account.',
   restart_running: () => 'Wait for the running restart to finish, then press Restart sessions again.',
   no_tmux: () => 'Start sessions inside tmux, then try again.',
@@ -83,6 +83,10 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   profileUrl, profileTimeoutMs = 10_000, liveTtlMs = 60_000, lockWaitMs = 25_000 }) {
   if (!profileUrl) throw new Error('openAccounts needs profileUrl: the server passes Anthropic\'s; tests pass a stub on 127.0.0.1');
   mkdirSync(slotsDir, { recursive: true, mode: 0o700 });
+  // A switch that was killed leaves a copy of a sign-in under the name putSecret and its like give it: gone after an hour.
+  for (const f of readdirSync(slotsDir)) if (/^\.tmp-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(f)) try {
+    const st = lstatSync(join(slotsDir, f)); if (st.isFile() && Date.now() - st.mtimeMs > 3_600_000) rmSync(join(slotsDir, f), { force: true });
+  } catch { /* another program was faster */ }
   const pending = new Map(); // sign-ins waiting for their code
   const slot = (name) => join(slotsDir, `${name}.json`);
   const meta = (name) => join(slotsDir, `${name}.meta`);
@@ -231,30 +235,43 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     },
 
     // Step 2: pass the pasted code to the waiting sign-in; on success keep the new sign-in under its name.
-    async finishLogin(id, code) {
+    // guard: asked once more under the lock; it throws when the caller may not do this any more.
+    async finishLogin(id, code, { guard = () => {} } = {}) {
       const p = pending.get(id) ?? fail('no_login', 'that sign-in is not waiting any more; start again');
-      const cred = join(p.dir, '.credentials.json');
+      const cred = join(p.dir, '.credentials.json'); let keep = false;
       try {
-        if (p.exited === null) p.child.stdin.write(String(code ?? '').trim() + '\n');
+        if (p.exited === null && !hasTokens(cred)) p.child.stdin.write(String(code ?? '').trim() + '\n');
         const until = Date.now() + finishTimeoutMs;
         while (!hasTokens(cred) && p.exited === null && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
         if (!hasTokens(cred)) await new Promise((r) => setTimeout(r, 150)); // let a just-exited command flush its file
         if (!hasTokens(cred)) fail('login_failed', 'sign-in did not complete; check the code and start again');
         return await inTurn(() => {
           if (!pending.has(id) || !hasTokens(cred)) fail('login_failed', 'the sign-in was cancelled or ran out of time while waiting; start again');
+          guard();
           if (isLink(slot(p.name)) || isLink(meta(p.name))) fail('bad_slot', `${p.name} is a link, not a saved sign-in; remove it, then sign in again`);
           // Δ 2026-12-25 (T-0247): the browser may be signed in to the other account; that sign-in never replaces this one.
           const had = idsOf(p.name); const now = accountIds(join(p.dir, '.claude.json'));
-          if (existsSync(slot(p.name)) && had.length && !sameAccount(had, now)) fail('wrong_account', now.length
-            ? `the browser was signed in to another account, not ${p.name}; the saved sign-in is unchanged`
-            : `the sign-in did not say whose it is, so it was not saved as ${p.name}; the saved sign-in is unchanged`, p.name);
+          if (!existsSync(slot(p.name)) || !sameAccount(had, now)) {
+            const owner = (ids) => slotNames().find((n) => n !== p.name && !n.startsWith('before-desk-') && sameAccount(idsOf(n), ids));
+            const taken = owner(now);
+            if (taken) throw new DeskError('wrong_account', `the browser was signed in to an account that is already saved as ${taken}; nothing was changed`,
+              `Sign in to the account of ${p.name} in the browser first, then try again. To renew ${taken}, use the name ${taken}.`);
+            if (existsSync(slot(p.name)) && had.length) {
+              // Ids that another slot has too: this slot was filed wrongly once, and the right sign-in repairs it.
+              const right = now.length ? owner(had) : null;
+              if (!right) fail('wrong_account', now.length ? `the browser was signed in to another account, not ${p.name}; the saved sign-in is unchanged`
+                : `the sign-in did not say whose it is, so it was not saved as ${p.name}; the saved sign-in is unchanged`, p.name);
+              if (current() === p.name) putText(currentFile, right + '\n'); // what is live is still that account
+            }
+          }
           if (existsSync(slot(p.name)) && tokenHash(slot(p.name)) !== tokenHash(cred)) keepHistory(p.name); // signing in again keeps the old copy
           putSecret(cred, slot(p.name));
           const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
           setMeta(p.name, { ids: now, token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }, true);
           return summary(p.name);
         });
-      } finally { drop(id); }
+      } catch (e) { keep = ['switch_busy', 'handover_open'].includes(e.code); throw e; // the sign-in is good: a second try saves it
+      } finally { if (!keep) drop(id); }
     },
 
     cancelLogin: drop,
@@ -277,10 +294,10 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     // savedFrom: the slot the caller has just filed the live sign-in in. Only while the live file is byte for byte that
     // slot is the question skipped, so an expired live sign-in does not block the switch. After a crash between the live
     // file and .current, liveIs(name) is true: call again with savedFrom = name, which writes .current.
-    use: (name, { savedFrom = null } = {}) => inTurn(() => switchTo(name, { savedFrom })),
+    use: (name, { savedFrom = null, guard = () => {} } = {}) => inTurn(() => { guard(); return switchTo(name, { savedFrom }); }),
 
     // Like use, then asks Anthropic whose sign-in is live now. The switch stands either way; a doubt is a problem field.
-    useVerified: (name, { savedFrom = null } = {}) => inTurn(() => verifiedSwitch(name, savedFrom)),
+    useVerified: (name, { savedFrom = null, guard = () => {} } = {}) => inTurn(() => { guard(); return verifiedSwitch(name, savedFrom); }),
 
     // Who is live right now, from one profile call (cached a little). Read only: never writes, never throws for profile trouble.
     async liveNow({ fresh = false } = {}) {
@@ -365,6 +382,9 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     if (unverifiedOk !== true) return no(r.code);
     if (!ids.length || !existsSync(slot(expect))) return no('from_no_ids');
     if (otherHolder(expect, asked)) return no('from_mismatch'); // these tokens are known, and not as expect's
+    if (current() && current() !== expect) return no('from_mismatch'); // the last switch put another account live
+    const ends = (file) => { const at = readJson(file)?.claudeAiOauth?.expiresAt; return Number.isFinite(at) ? at : 0; };
+    if (tokensOf(slot(expect)) !== tokensOf(liveFile) && ends(slot(expect)) > ends(liveFile)) return no('live_older'); // the slot has the fresher one
     return { slot: fileLive({ target, asked, who: { ids: [] }, home: expect, unverified: true }), verified: false, code: r.code };
   }
   async function probe(name) {

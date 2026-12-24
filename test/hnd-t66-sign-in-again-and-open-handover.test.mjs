@@ -76,9 +76,9 @@ test('HND-T66 §2 during a handover a sign-in to the live account waits, one to 
     const { id } = await e.acc.startLogin(name); t.after(() => e.acc.cancelLogin(id));
    
       return outcome(() => accountsRoute({ method: 'POST', path: `/api/accounts/login/${id}/code`,
-      query: new URLSearchParams(), isOwner, accounts: e.acc, restarter: null, readBody: async () => ({}), held: () => run }));
+      query: new URLSearchParams(), isOwner, accounts: e.acc, restarter: null, readBody: async () => ({ code: `${name}/${name}` }), held: () => run }));
   };
   assert.equal((await code('a')).code, 'handover_open'); assert.equal((await code('a', false)).code, 'owner_only');
-  assert.deepEqual(await code('b'), { refused: false, code: null, answer: null, error: null }, 'null = server.mjs finishes it');
-  run = null; assert.equal((await code('a')).answer, null); assert.equal(e.everything(), before);
+  assert.equal(e.everything(), before); assert.equal((await code('b')).answer?.status, 200);
+  run = null; assert.equal((await code('a')).answer?.status, 200);
 });

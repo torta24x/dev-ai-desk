@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOUR, box, bytes, cred, json, outcome, tokenIn } from './hnd-t60-signin-box.mjs';
+import { HOUR, aged, box, bytes, cred, json, outcome, tokenIn } from './hnd-t60-signin-box.mjs';
 
 const late = { expiresAt: Date.now() - HOUR };
 
@@ -17,7 +17,7 @@ test('HND-T63 the saved sign-in is live: switched without a question, nothing fi
 
 test('HND-T63 an expired live sign-in that was saved no longer blocks the switch', async (t) => {
   for (const door of ['use', 'useVerified']) {
-    const e = await box(t); e.putLive(cred('tok-a-late', late)); await e.acc.saveLive({ expect: 'a', unverifiedOk: true });
+    const e = await box(t); aged(e); e.putLive(cred('tok-a-late', late)); await e.acc.saveLive({ expect: 'a', unverifiedOk: true });
     const r = await e.acc[door]('b', { savedFrom: 'a' });
     assert.deepEqual([tokenIn(e.live), tokenIn(e.slot('a')), e.current()], ['tok-b-new', 'tok-a-late', 'b'], door);
     assert.equal(e.profile.asked.includes('tok-a-late'), false, door);
@@ -33,7 +33,7 @@ test('HND-T63 an expired live sign-in still blocks every other switch', async (t
     ['same access token, renewed refresh token', { savedFrom: 'a' }, (e) => e.putLive(JSON.stringify({ claudeAiOauth: { ...json(e.live).claudeAiOauth, refreshToken: 'ref-other' } }))],
     ['only the note says so', { savedFrom: 'a' }, (e) => writeFileSync(e.slot('a'), cred('tok-a-older', late))]]) {
     for (const door of ['use', 'useVerified']) {
-      const e = await box(t); e.putLive(cred('tok-a-late', late)); await e.acc.saveLive({ expect: 'a', unverifiedOk: true }); spoil(e); const before = e.everything();
+      const e = await box(t); aged(e); e.putLive(cred('tok-a-late', late)); await e.acc.saveLive({ expect: 'a', unverifiedOk: true }); spoil(e); const before = e.everything();
       const o = await outcome(() => e.acc[door]('b', options));
       assert.deepEqual([o.refused, o.code, e.everything() === before], [true, 'profile_unavailable', true], `${what}, ${door}`);
     }

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOUR, box, bytes, cred, outcome, tokenIn } from './hnd-t60-signin-box.mjs';
+import { HOUR, aged, box, bytes, cred, outcome, tokenIn } from './hnd-t60-signin-box.mjs';
 
 const DOUBTS = [['Anthropic answers with an error', 'tok-down-1', {}], ['the token is refused', 'odd-1', {}],
       ['the sign-in has expired', 'tok-a-late', { expiresAt: Date.now() - HOUR }], ['no expiry is given', 'tok-a-late', { expiresAt: null }]];
@@ -19,7 +19,7 @@ test('HND-T61 in doubt and not allowed: refused, nothing written', async (t) => 
 
 test('HND-T61 in doubt and allowed: the bytes are saved, marked as not confirmed, ids and history kept', async (t) => {
   for (const [what, tok, more] of DOUBTS) {
-    const e = await box(t); const ids = e.meta('a').ids; const now = cred(tok, more); e.putLive(now);
+    const e = await box(t); aged(e); const ids = e.meta('a').ids; const now = cred(tok, more); e.putLive(now);
     const r = await e.acc.saveLive({ expect: 'a', unverifiedOk: true });
     assert.deepEqual([r.slot, r.verified, typeof r.code], ['a', false, 'string'], what);
     assert.deepEqual([bytes(e.slot('a')), bytes(e.live), e.current()], [now, now, 'a'], what);
@@ -50,7 +50,7 @@ test('HND-T61 a slot without ids, or no slot, takes no save in doubt', async (t)
 });
 
 test('HND-T61 in doubt, but the bytes are the ones slot b holds: never filed under a', async (t) => {
-  const e = await box(t); const late = cred('tok-b-late', { expiresAt: Date.now() - HOUR });
+  const e = await box(t); aged(e); const late = cred('tok-b-late', { expiresAt: Date.now() - HOUR });
   writeFileSync(e.slot('b'), late); e.putLive(late); const a = bytes(e.slot('a')); // another tool put b live by hand
   await outcome(() => e.acc.saveLive({ expect: 'a', unverifiedOk: true }));
   assert.deepEqual([bytes(e.slot('a')), bytes(e.slot('b'))], [a, late]);

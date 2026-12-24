@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOUR, SECRET, box, cred, other, outcome, until, words } from './hnd-t60-signin-box.mjs';
+import { HOUR, SECRET, aged, box, cred, other, outcome, until, words } from './hnd-t60-signin-box.mjs';
 
 test('HND-T64 a working slot: confirmed, with the minutes it has left, live untouched', async (t) => {
   const e = await box(t); writeFileSync(e.slot('b'), cred('tok-b-new', { expiresAt: Date.now() + 90 * 60_000 })); const live = readFileSync(e.live, 'utf8');
@@ -31,7 +31,7 @@ test('HND-T64 no token and no address in any answer, error, printed line, lock o
   const real = { log: console.log, error: console.error, warn: console.warn, info: console.info }; const heard = (...a) => said.push(['console', a.map(String).join(' ')]);
   Object.assign(console, { log: heard, error: heard, warn: heard, info: heard }); t.after(() => Object.assign(console, real));
   for (const [tok, more] of [['tok-a-renewed', {}], ['tok-b-hand', {}], ['tok-zed', {}], ['tok-down-1', {}], ['tok-a-late', { expiresAt: Date.now() - HOUR }]]) {
-    const e = await box(t); e.putLive(cred(tok, more)); writeFileSync(e.slot('b'), cred(tok === 'tok-zed' ? 'tok-c' : 'tok-b-new'));
+    const e = await box(t); aged(e); e.putLive(cred(tok, more)); writeFileSync(e.slot('b'), cred(tok === 'tok-zed' ? 'tok-c' : 'tok-b-new'));
     for (const [what, work] of [['save', () => e.acc.saveLive({ expect: 'a' })],
       ['save in doubt', () => e.acc.saveLive({ expect: 'a', unverifiedOk: true })],
       ['look a', () => e.acc.probeSlot('a')], ['look b', () => e.acc.probeSlot('b')],

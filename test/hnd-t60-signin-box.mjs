@@ -67,6 +67,9 @@ export async function box(t, { more = {} } = {}) {
   return e;
 }
 
+// The saved copy ended long ago, so an unconfirmed live sign-in is the fresher one (review fix 2: a fresher slot is never replaced).
+export const aged = (e, name = 'a') => { const o = json(e.slot(name)); o.claudeAiOauth.expiresAt = 0; writeFileSync(e.slot(name), JSON.stringify(o)); };
+
 // A refusal may be thrown or answered; both are read as { refused, code, answer, error }.
 export async function outcome(work) {
   try { const answer = await work(); return { refused: answer?.slot == null && answer?.code != null, code: answer?.code ?? null, answer, error: null }; }

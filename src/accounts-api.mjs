@@ -25,10 +25,16 @@ export async function accountsRoute({ method, path, query, isOwner, accounts, re
     return { status: 200, body: isOwner ? live : { ...live, email: null } };
   }
   const us = /^\/api\/accounts\/([A-Za-z0-9_-]+)\/use$/.exec(path);
-  if (method === 'POST' && us) { ownerOnly(isOwner); refuseHeld(held()); return { status: 200, body: await accounts.useVerified(us[1]) }; }
-  // A sign-in again to the live account waits; one to the other account is what the run may be asking for. server.mjs finishes it.
-  const code = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path); const run = method === 'POST' && code ? held() : null;
-  if (run) { ownerOnly(isOwner); if (accounts.loginIsLive(code[1])) refuseHeld(run); }
+  if (method === 'POST' && us) { 
+    const guard = () => refuseHeld(held()); ownerOnly(isOwner); guard(); // asked again under the lock: a run may open while this waits
+    return { status: 200, body: await accounts.useVerified(us[1], { guard }) };
+  }
+  // A sign-in again to the live account waits; one to the other account is what the run may be asking for.
+  const code = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path);
+  if (method === 'POST' && code) {
+    const guard = () => { const run = held(); if (run && accounts.loginIsLive(code[1])) refuseHeld(run); }; ownerOnly(isOwner); guard();
+    return { status: 200, body: await accounts.finishLogin(code[1], (await readBody()).code, { guard }) };
+  }
   if (method === 'GET' && path === '/api/accounts/sessions') {
     ownerOnly(isOwner); if (!restarter) throw noTmux();
     return { status: 200, body: await restarter.scan() };

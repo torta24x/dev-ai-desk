@@ -11,6 +11,7 @@ import { linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, wr
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { ASKING, BUSY } from './sessions.mjs';
+import { procStat } from './proc-stat.mjs';
 
 const PANE = /^%\d+$/, TMUX_KEY = /^[\w.-]{1,64}:@\d+\.(%\d+)$/, PROMPT_ID = /^P-\d{4,}$/;
 const HEADER = /^From the desk, [A-Za-z0-9_.-]{1,40}, P-\d{4,}:$/;
@@ -67,13 +68,6 @@ export function realExecIn(cmd, args, input) {
   });
 }
 
-// /proc/<pid>/stat: the fields behind the name, which may itself hold spaces and brackets.
-export function procStat(pid) {
-  try {
-    const raw = readFileSync(`/proc/${pid}/stat`, 'utf8'); const f = raw.slice(raw.lastIndexOf(')') + 2).split(' ');
-    return { state: f[0], ppid: Number(f[1]), pgrp: Number(f[2]), tpgid: Number(f[5]), start: f[19] };
-  } catch { return null; }
-}
 // A tmux prompt asks this before typing (src/prompts.mjs): true only when the pane is alive and takes keys.
 export async function paneTakesKeys(exec, target) {
   const r = await exec('tmux', ['display-message', '-p', '-t', target, '#{pane_dead}|#{pane_in_mode}|#{pane_input_off}']);
