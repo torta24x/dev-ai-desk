@@ -5,7 +5,15 @@ import { join, basename, dirname } from 'node:path';
 import { normaliseRecord, expectedJob, jobKey, KEY_RE, SHA_RE } from './ci-schema.mjs';
 import { MAX_JSON, MAX_SCAN, MAX_ENTRIES, DIED, realOrNull, pinFolder, isFile, lsdir, readSmall, readRange, memo, linesOf, alive } from './ci-files.mjs';
 // replay.mjs result words, for a run and a job alike; no result = running while the runner lives, else cancelled.
-const RESULT_STATE = Object.freeze(Object.assign(Object.create(null), { green: 'passed', red: 'failed', interrupted: 'cancelled', skipped: 'skipped' }));
+export const RESULT_STATE = Object.freeze(Object.assign(Object.create(null), { green: 'passed', red: 'failed', interrupted: 'cancelled', skipped: 'skipped' }));
+// Delta 2026-12-24 (T-0235): one report from its file, for the CI tab and for src/branch-runs.mjs.
+// body = its bytes when the caller has read them; cache null = the caller keeps its own.
+export function readReport(file, st, cache, body = null) {
+  const parse = () => {
+    try { const v = JSON.parse((body ?? readSmall(file, MAX_JSON)).toString('utf8')); return v && typeof v === 'object' && Array.isArray(v.jobs) ? v : null; } catch { return null; }
+  };
+  return cache ? memo(cache, file, st, parse) : parse();
+}
 const birth = async (ctx, file) => { try { const st = await ctx.statFile(file); return st && st.birthtimeMs > 0 ? st.birthtimeMs : null; } catch { return null; } };
 
 // ---- replay job logs: step sections (plan 3.2, S2) -------------------------------------------------------
@@ -94,9 +102,7 @@ export async function runs(ctx) {
     for (const name of names) {
       const file = join(root, name); let st; try { st = lstatSync(file); } catch { continue; }
       if (st.size > MAX_JSON) { ctx.skipped += 1; continue; }
-      const report = memo(ctx.caches.report, file, st, () => {
-        try { const v = JSON.parse(readSmall(file, MAX_JSON).toString('utf8')); return v && typeof v === 'object' && Array.isArray(v.jobs) ? v : null; } catch { return null; }
-      });
+      const report = readReport(file, st, ctx.caches.report);
       if (!report) { ctx.skipped += 1; continue; }
       const s = name.slice(7, 22); const n = (seen.get(s) ?? 0) + 1; seen.set(s, n);
       const id = `replay-${s}${n > 1 ? `-${n}` : ''}`; // same stamp in two roots: root order decides

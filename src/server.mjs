@@ -31,7 +31,7 @@ import { REPORTS_FILE, readReports } from './reports.mjs'; // Δ 2026-12-22 (T-0
 import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
 import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
 import { configReader, openAutoMove } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the Board follows the running agents
-import { EVENTS_PATH, branchEventsRoute, openBranchEvents } from './branch-events.mjs'; // Δ 2026-12-22 (T-0208): what happened on one branch
+import { EVENTS_PATH, RUN_PATH, branchEventsRoute, branchRunRoute, openBranchEvents } from './branch-events.mjs'; // Δ 2026-12-22 (T-0208): what happened on one branch
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -309,6 +309,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (path === '/api/system/refresh' && req.method === 'POST' && !fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused');
       if (path === '/api/system' || path === '/api/system/usage' || path === '/api/system/refresh') return send(res, 200, await systemRoute({ method: req.method, path, query: url.searchParams, body: req.method === 'POST' ? await readBody(req) : null, system, claudeUsage })); // Δ 2026-12-13 (T-0122); Δ 2026-12-21 (T-0158): watch, peek, usage
       if (path === EVENTS_PATH) return writeBranches(res, await branchEventsRoute({ method: req.method, query: url.searchParams, branches, events: branchEvents, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false })); // Δ 2026-12-22 (T-0208)
+      if (path === RUN_PATH) return writeBranches(res, await branchRunRoute({ method: req.method, query: url.searchParams, branches, events: branchEvents, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false })); // Δ 2026-12-24 (T-0235): one run with its reds
       if (BRANCH_PATHS.has(path)) return writeBranches(res, await branchesRoute({ method: req.method, path, query: url.searchParams, branches, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false, shots: branchShots })); // Δ 2026-12-22 (T-0208)
       // Δ 2026-12-10 (T-0117): Trial usage, read-only counts from the ERP dev database, cached; Refresh reads it now.
       if (path === '/api/usage' && req.method === 'GET') return send(res, 200, usage ? usage.view() : { off: true, orgs: [] });

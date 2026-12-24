@@ -139,10 +139,12 @@ A leading ~ in a folder expands to the home folder.
 | stuckMs | integer | 7200000 | A branch that waits longer than this at one stage is stuck. | 7200000 |
 | windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. | 7 |
 | mergedHours | number | 24 | A complete branch stays in sight this many hours after it turned complete. | 24 |
+| doneHours | number | 48 | The page gets every branch that turned complete in this many hours, at most 200 for each project, for the Done switch on the dial. Stages and 3D still use mergedHours. | 48 |
 | helperPrefixes | string[] | ["backup/", "ci-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none. | ["backup/"] |
 | gh | string | "gh" | GitHub command: a name on PATH or a full path. | "gh" |
 | replayHome | string | ~/.cache/ag-ci-replay | Folder with the green/ and tried/ replay stamps (Local CI column). | "/path/to/ci-replay" |
 | preflightDir | string or null | null | Folder with local proof results, one file per commit (Local CI column); null = not read. | "/path/to/preflight" |
+| replayRoots | string[] | the list of `ci.replayRoots` | Folders with replay reports (`replay-<8 digits>-<6 digits>.json`), for the local proof runs. A `*` stands for one whole folder name. | ["/path/to/reports"] |
 | shots.roots | string[] | [] | Folders whose worktrees may show a screenshot; [] = screenshots off. | ["/path/to/worktrees"] |
 | shots.dirs | string[] | [".playwright-mcp", ".cache"] | Folders searched inside a worktree. Relative, no "..", never test-results. | [".playwright-mcp"] |
 | shots.maxBytes | integer | 4194304 | Largest screenshot served. Never over 16777216. | 4194304 |
@@ -152,6 +154,57 @@ A leading ~ in a folder expands to the home folder.
 lines `A<n> start HH:MM:SS` and `A<n> rc=<number> HH:MM:SS` count, and at most 64 KB of a file is read. An rc other than 0
 is a failed proof. It is read only for a project with `proof` true. When a replay stamp and a proof file exist for the
 same commit, the newer file decides.
+
+### The runs of a branch
+
+Each row has `runs`: every local proof run and every GitHub CI attempt, oldest first. The row has the last 12 of each kind and
+says how many are older. `GET /api/branches/events` has up to 60 of each kind. `GET /api/branches/run?id=<row id>&key=<run key>` gives one run.
+
+Local proof runs come from these files only, for a project with `proof` true:
+
+| File | Folder | What it proves |
+|---|---|---|
+| `<sha8>-a3.log` | preflightDir | Gates, and Unit tests when vitest ran |
+| `<sha8>-a4.log` | preflightDir | Changed tests; never needed for a green run |
+| `replay-<date>-<time>.json` | replayRoots | each test shard and e2e shard; a green report with a stamp proves all |
+| `<sha40>.json` | replayHome/green | all |
+
+- Results of one commit that follow each other in 30 minutes are one run. A second result of the same part starts the next run.
+- A run is green only when Gates, Unit tests and every e2e shard are green. A later run may take a green part from an earlier one; the answer says from which.
+- A run with a red part of its own is always red. A run with a part that has no result is partial.
+- A run with a stopped or unread part of its own is never green, also when all needed parts are.
+- A preflight that passed but did not run some gates counts as passed. The part says "3 gates did not run".
+- A file without a verdict is running. It is stopped when it says so, when its process is gone, or after 3 hours without a change.
+- An ended run is kept in `branches-state.json` (`runlog`). A log that is replaced or deleted later does not change it.
+- A log is known by its verdict and its seconds, not by the time of the file. Lines after the verdict make no new run.
+- Of the logs in preflightDir only the newest 5000 count. Behind a `*` in replayRoots no link is followed.
+- The desk reads at most 40 new files in one round. Until all are read, it shows only the kept runs.
+
+GitHub: one `gh run list` for each workflow name in `ci` every 2 minutes, at most two names at a time; more names take turns.
+Older attempts of a run are read once each, at most 6 in 2 minutes. The names of the red jobs are read when an owner opens the run.
+
+| Call | How often | In the limit of 120 an hour |
+|---|---|---|
+| Older attempt of a run | at most 6 in 2 minutes for all projects | yes |
+| Names of red jobs | on a click of an owner, at most 6 in a minute | yes |
+| `gh run list` | each name every 2 minutes: 30 calls an hour for one name, 60 for two | no |
+| `gh api rate_limit` | at most once in 10 minutes, only when a call of the first two rows is due; it costs nothing | no |
+
+Calls of the first two rows stop when the login has under 1000 REST calls left, or when that is not known.
+An attempt that GitHub answers three times with "not there" (404) is not asked again. A timeout or a broken answer does not count.
+
+The kept runs are cut when they are over 1,000,000 characters: first branches that are not shown, then the parts of the oldest proof runs, then the oldest runs.
+
+### What a branch is about
+
+Each row has `about`: `text` (at most 300 characters, or null) and `missing` (`name`, `description`, `both` or null).
+The text comes from the board, the first of these that has one:
+
+1. The entry of this branch in `branchDescriptions` of any ticket: a map from branch name to text.
+2. `branchDescription` of the ticket whose `branch` field is this branch.
+3. `branchDescription` of a ticket that the branch name names, when that ticket has no `branchDescriptions`.
+
+A name under 50 characters counts as missing. A base branch and a complete branch owe nothing.
 
 The dial tints a branch by the sort of work. The desk looks for a whole word in the ticket's category, then in the branch
 name without its date, then in the ticket's name. The first text with a hit decides; in one text the order is as below.
@@ -227,8 +280,8 @@ The 3D view has no setting of its own. It draws the same rows: one track for eac
 waits. The key line above it says how to read it; the lamp at a gate has the colour and the shape of the signs there.
 
 The points on the dial (`trail` of a row) follow the same rules as the graph. They come from the commits, refs and reflog files the
-desk reads anyway, and one `gh run list` for each project every 2 minutes while the page is watched or the auto-move looks. That call
-gives the last 100 runs of the project, and the graph of one branch asks for the last 40 of that branch, so the graph can show older runs than
+desk reads anyway, and one `gh run list` for each workflow name every 2 minutes while the page is watched or the auto-move looks. That call
+gives the last 100 runs of the workflow, and the graph of one branch asks for the last 40 of that branch, so the graph can show older runs than
 the dial. Times are in seconds. Reflogs
 exist only on the machine that did the work: a branch pushed from another machine shows its commits, pull request and CI
 here, but no push or rebase, and its cut has no time. A completed branch has at most its cut, pull request, last CI run, merge and deploy.

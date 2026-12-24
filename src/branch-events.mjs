@@ -10,8 +10,9 @@ import * as rd from './branch-read.mjs';
 import { readRange } from './ci-files.mjs';
 import { ciOf, cleanText, refName } from './branch-stages.mjs';
 import { forViewer } from './branches-api.mjs';
+import { RUN_KEY, fullRuns, parseJobs } from './branch-runs.mjs'; // Delta 2026-12-24 (T-0235): the runs of the branch, and GET /api/branches/run: one of them with its reds
 
-export const EVENTS_PATH = '/api/branches/events';
+export const EVENTS_PATH = '/api/branches/events', RUN_PATH = '/api/branches/run';
 const MIN = 60_000, GIT_MS = 5000, GH_MS = 5000, LOG_BYTES = 256 * 1024;
 const MAX_EVENTS = 200, MAX_SIDE = 90, MAX_TRUNK = 100, MAX_WALK = 3000, MAX_LINE = 20_000, MAX_KEPT = 60;
 const RUNS_KEPT_MS = MIN, GUEST_RUNS_MS = 10 * MIN, GH_PER_MIN = 6;
@@ -289,7 +290,7 @@ export async function history(src, { ask, runs, ci, helpers, unread }) {
   for (const list of hang.values()) for (const x of list.sort(order)) { if (!x.after) delete x.after; events.push(x); if (x === landed) events.push(...ends.sort(order)); } // the commits are not in this copy
   if (!landed) events.push(...ends.sort(order));
   if (!walk.list.length) whole = false;
-  return { base, events: events.slice(-MAX_EVENTS), whole: whole && events.length <= MAX_EVENTS };
+  return { base, events: events.slice(-MAX_EVENTS), whole: whole && events.length <= MAX_EVENTS, mine: trunk ? new Set(ownAt.keys()) : mine }; // mine: the commits whose runs count for the branch
 }
 
 // The points of one branch for the dial: { git: [[kind, at, x]], more }. at = seconds, or null; x = the result of a run or
@@ -302,11 +303,18 @@ export function trailOf(events, completed) {
   const x = (e) => (e.kind === 'ci' ? [e.result] : e.kind === 'pr' ? [e.pr.number] : []);
   return { git: keep.map((e) => [e.kind, Number.isFinite(e.at) ? Math.floor(e.at / 1000) : null, ...x(e)]), more: weight(events) - weight(keep) };
 }
-// The last 100 runs of a project in one call, for all its branches.
-export async function projectRuns({ run, dir, env, gh, github }) {
+// The last runs of a project for all its branches: 100 of each name in `names`, one call each (T-0235: the mixed list reaches back only days);
+// without names the last 100 of all. miss(e, name) = that one could not be read, the others stand.
+const WORKFLOW = /^[A-Za-z0-9_.][A-Za-z0-9 _.()&/-]{0,99}$/;
+export async function projectRuns({ run, dir, env, gh, github, names = [], miss = () => {} }) {
   if (!SLUG.test(github)) return null;
-  const got = JSON.parse(await run(gh, ['run', 'list', '-R', github, '--limit', '100', '--json', RUN_FIELDS], { cwd: dir, env, timeoutMs: 2 * GH_MS }));
-  return Array.isArray(got) ? got.filter((x) => rd.SHA.test(x?.headSha ?? '')).slice(0, 100) : null;
+  const one = async (more) => { const got = JSON.parse(await run(gh, ['run', 'list', '-R', github, ...more, '--limit', '100', '--json', `${RUN_FIELDS},attempt,headBranch`], { cwd: dir, env, timeoutMs: 2 * GH_MS })); return Array.isArray(got) ? got.filter((x) => rd.SHA.test(x?.headSha ?? '')).slice(0, 100) : null; };
+  if (!names.length || !names.every((x) => WORKFLOW.test(x))) return one([]);
+  const lists = [], bad = [];
+  for (const name of names) try { const got = await one(['--workflow', name]); if (got) lists.push(got); else bad.push([null, name]); } catch (e) { bad.push([e, name]); }
+  if (!lists.length) { const e = bad.find((x) => x[0])?.[0]; if (e) throw e; return null; }
+  for (const [e, name] of bad) miss(e, name);
+  return lists.flat();
 }
 
 // source(id) = branches.eventSource. `run`, `env`, `gh` and `now` come with it when the desk's reader has its own.
@@ -349,20 +357,36 @@ export function openBranchEvents({ branches, config = {}, home = process.env.HOM
     const wants = Boolean(src.github) && !(Array.isArray(ci) && !ci.length), runs = wants ? await readRuns(src, tools, mayAsk) : [];
     if (runs === null) unread.add('gh');
     const got = await history(at, { ask: askGit(git, at, lineOf), runs, ci, helpers, unread });
-    return { id, base: got.base, at: tools.clock(), whole: got.whole && !unread.size, unread: [...unread], events: got.events };
+    return { id, base: got.base, at: tools.clock(), whole: got.whole && !unread.size, unread: [...unread], events: got.events, runs: fullRuns(branches.runSource?.(id)?.runs()) };
   }
   // The same facts within a minute give the same answer without a child process, also when a source was not read.
   async function events(id, { mayAsk = true } = {}) {
     const src = branches.eventSource?.(id); if (!src) return null;
     const { clock } = toolsOf(src), common = rd.commonDir(src.dir), t = clock(), key = `${id}\n${mayAsk}`;
     const stat = (ref) => { try { const s = statSync(join(common, 'logs', ref)); return `${s.size}:${s.mtimeMs}`; } catch { return '-'; } };
-    const facts = JSON.stringify([src, safeRef(src.branch) && [stat(`refs/heads/${src.branch}`), src.remote && stat(`refs/remotes/${src.remote}/${src.branch}`)], mayAsk ? null : guestRuns(`${src.github}\n${src.branch}`, t)?.at ?? null]);
+    const facts = JSON.stringify([src, branches.runSource?.(id)?.stamp ?? null, safeRef(src.branch) && [stat(`refs/heads/${src.branch}`), src.remote && stat(`refs/remotes/${src.remote}/${src.branch}`)], mayAsk ? null : guestRuns(`${src.github}\n${src.branch}`, t)?.at ?? null]);
     const had = kept.get(key); if (had?.facts === facts && t - had.at < RUNS_KEPT_MS) return had.answer;
     if (busy.has(key + facts)) return busy.get(key + facts);
     const job = read(id, src, mayAsk).then((answer) => { kept.delete(key); kept.set(key, { facts, at: t, answer }); trim(kept); return answer; }).finally(() => busy.delete(key + facts));
     busy.set(key + facts, job); return job;
   }
-  return { events };
+  // One run by its key. The names of the red jobs of a GitHub run are read on the first ask of an owner and kept.
+  const jobs = new Map();
+  async function run1(id, key, { mayAsk = true } = {}) {
+    const find = () => { const src = branches.runSource?.(id), all = src?.runs(); return { src, hit: all && [...all.proof, ...all.ci].find((r) => r.key === key) }; };
+    const { src, hit } = find(); if (!hit) return null;
+    if (hit.kind !== 'ci' || hit.reds !== null || !['failed', 'stopped'].includes(hit.result) || !mayAsk || !SLUG.test(src.github ?? '')) return hit;
+    const name = `${src.github} ${key}`;
+    if (!jobs.has(name)) jobs.set(name, (async () => {
+      if (!(await src.room())) return;
+      const t = src.now(); asked = asked.filter((x) => t - x < MIN); if (asked.length >= GH_PER_MIN) return;
+      asked.push(t); src.spend();
+      try { const reds = parseJobs(await src.run(src.gh, ['api', `repos/${src.github}/actions/runs/${hit.id}/attempts/${hit.n}/jobs?per_page=100`], { cwd: src.dir, env: src.env, timeoutMs: GH_MS })); if (reds) src.keepReds(hit.id, hit.n, reds); }
+      catch (e) { console.error(`branches: run jobs: ${rd.whyOf(e, 'gh')}`); }
+    })().finally(() => jobs.delete(name)));
+    await jobs.get(name); return find().hit ?? hit;
+  }
+  return { events, run: run1 };
 }
 
 // Only the id is taken from the address. A row this viewer may not see answers as one that is not there.
@@ -374,5 +398,16 @@ export async function branchEventsRoute({ method, query, branches = null, events
   const answer = await events.events(id, { mayAsk: !guest });
   if (!answer) return no;
   const { repos: _none, ...body } = forViewer({ ...answer, repos: [] }, viewer); // masks folders, tokens and, for a guest, emails
+  return { status: 200, body };
+}
+// GET /api/branches/run?id=<row>&key=<Run.key>: the rights of the events route. A read that fails gives reds null, never its error text.
+export async function branchRunRoute({ method, query, branches = null, events = null, publicMode = false, isOwner = false, ownersOnly = true }) {
+  const no = { status: 404, body: { error: 'not_found', message: 'no such run' } }, id = query.get('id') ?? '', key = query.get('key') ?? '', viewer = { publicMode, isOwner, ownersOnly };
+  if (method !== 'GET' || !branches || branches.enabled === false || !events?.run || !/^[0-9a-f]{16}$/.test(id)) return no;
+  if (!RUN_KEY.test(key)) return { status: 400, body: { error: 'bad_query', message: 'unknown value in the address' } };
+  const guest = publicMode && !isOwner, src = branches.eventSource?.(id);
+  if (!src || (guest && ownersOnly) || !forViewer(branches.view(), viewer).repos.some((r) => r.name === src.name)) return no;
+  const run = await events.run(id, key, { mayAsk: !guest }); if (!run) return no;
+  const { repos: _none, ...body } = forViewer({ run, repos: [] }, viewer);
   return { status: 200, body };
 }

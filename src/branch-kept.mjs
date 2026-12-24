@@ -4,12 +4,13 @@
 // file is checked; a bad, foreign or old answer is left out and the others stay.
 import { createHash } from 'node:crypto';
 import { SHA } from './branch-read.mjs';
+import { LINK, MAX_ATTEMPTS, MAX_PARTS, MAX_REDS, cleanName } from './branch-runs.mjs';
 
 export const KEPT_MS = 24 * 3600_000;
 const MAX_CHARS = 1024 * 1024, MAX_PRS = 100, MAX_SUITES = 30;
 const FROM = { gh: (r) => r.github, remote: (r) => r.remote && `${r.dir}\n${r.remote}`, runs: (r) => r.github, deploy: (r) => r.deploy.kind === 'ssh' && `${r.deploy.host}\n${r.deploy.path}` };
 const hash = (key, repo) => createHash('sha1').update(FROM[key](repo)).digest('hex');
-const pack = { gh: ({ over, open, done }) => ({ over, open, done }), remote: (heads) => [...heads], runs: (list) => list.map(({ workflowName, conclusion, status, createdAt, startedAt, updatedAt, headSha }) => ({ workflowName, conclusion, status, createdAt, startedAt, updatedAt, headSha })), deploy: (sha) => sha };
+const pack = { gh: ({ over, open, done }) => ({ over, open, done }), remote: (heads) => [...heads], runs: (list) => list.map(({ workflowName, conclusion, status, createdAt, startedAt, updatedAt, headSha, databaseId, attempt, url }) => ({ workflowName, conclusion, status, createdAt, startedAt, updatedAt, headSha, databaseId, attempt, url })), deploy: (sha) => sha };
 
 // The answer as it goes into the file, or undefined when it is too large to keep.
 export function toKeep(key, repo, v, at) {
@@ -45,3 +46,27 @@ export function fromKept(kept, repo, now) {
   }
   return out;
 }
+
+// Delta 2026-12-24 (T-0235): the runs of each branch: runlog[project][branch] = { at, ci, last, proof, held?, open? }; the forms stand at the top of src/branch-runs.mjs.
+// What has a wrong shape goes, the rest stays. Without a prototype, so a branch or a commit named __proto__ is a key like any other.
+const RESULTS = new Set(['passed', 'failed', 'running', 'stopped', 'partial', 'unread', 'skipped']), when = (v) => v === null || (Number.isInteger(v) && v >= 0), whole = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+const names = (v) => (Array.isArray(v) ? v.filter(text).map((x) => cleanName(x)).filter(Boolean).slice(0, MAX_REDS) : []);
+const sign = (v) => text(v) && /^\d{1,3}:[\d.ms]{0,13}:[0-9a-f]{8}$/.test(v);
+const goodPart = (p) => Array.isArray(p) && (p.length === 6 || (p.length === 7 && sign(p[6]))) && text(p[0]) && p[0] === cleanName(p[0]) && (RESULTS.has(p[1]) || p[1] === 'missing') && whole(p[2], 1e12) && whole(p[3], 1e12) && text(p[4]) && p[4].length <= 20 && (p[5] === 0 || p[5] === 1);
+const pick = (v, fn) => { const out = Object.create(null); for (const [k, x] of Object.entries(obj(v) ? v : {})) { const y = fn(k, x); if (y !== undefined) out[k] = y; } return out; };
+const attempts = (v, fn) => pick(v, (n, x) => (/^[1-9]\d?$/.test(n) ? fn(x) : undefined));
+const cleanCi = (id, x) => (/^\d{1,15}$/.test(id) && obj(x) && SHA.test(x.sha) && text(x.name) && whole(x.of, 99) && x.of > 0 ? {
+  sha: x.sha, name: cleanName(x.name, 60), url: text(x.url) && x.url.length <= 300 && LINK.test(x.url) ? x.url : null, of: x.of,
+  a: pick(Object.fromEntries(Object.entries(attempts(x.a, (a) => (Array.isArray(a) && RESULTS.has(a[0]) && when(a[1]) && when(a[2]) ? a.slice(0, 3) : undefined))).slice(-MAX_ATTEMPTS)), (n, a) => a),
+  tries: attempts(x.tries, (n) => (whole(n, 99) ? n : undefined)), reds: attempts(x.reds, (r) => (Array.isArray(r) ? names(r) : undefined)) } : undefined);
+const cleanProof = (key, e) => (/^proof:[0-9a-f]{8}:[1-9]\d{0,11}$/.test(key) && Array.isArray(e) && e.length === 7 && e[0] === key.slice(6, 14) && RESULTS.has(e[1]) && e[1] !== 'running' && when(e[2]) && whole(e[3], 1e12) && whole(e[4], 9999) && Array.isArray(e[5]) && Array.isArray(e[6])
+  ? [...e.slice(0, 5), names(e[5]), e[6].filter(goodPart).slice(0, MAX_PARTS)] : undefined);
+const goodHeld = (g) => Array.isArray(g) && ['a3', 'a4'].includes(g[0]) && when(g[1]) && whole(g[2], 1e12) && Array.isArray(g[3]) && g[3].length > 0 && g[3].length <= MAX_PARTS && g[3].every((p) => Array.isArray(p) && text(p[0]) && RESULTS.has(p[1])) && Array.isArray(g[4]) && sign(g[5]);
+export const cleanRunlog = (all) => pick(all, (name, of) => (obj(of) ? pick(of, (branch, x) => {
+  if (!obj(x) || !Number.isFinite(x.at)) return undefined;
+  const proof = pick(x.proof, cleanProof), last = pick(x.last, (sha8, k) => (/^[0-9a-f]{8}$/.test(sha8) && whole(k, 999_999_999_999) ? k : undefined));
+  for (const key of Object.keys(proof)) last[key.slice(6, 14)] = Math.max(last[key.slice(6, 14)] ?? 0, Number(key.slice(15))); // no number is given twice
+  const held = pick(x.held, (sha8, list) => (/^[0-9a-f]{8}$/.test(sha8) && Array.isArray(list) && list.some(goodHeld) ? list.filter(goodHeld).slice(-8).map((g) => [...g.slice(0, 4), names(g[4]), g[5]]) : undefined));
+  const open = pick(x.open, (sha8, of1) => { const got = /^[0-9a-f]{8}$/.test(sha8) && pick(of1, (k, v) => (/^[1-9]\d{0,11}$/.test(k) && Array.isArray(v) ? v.filter((y) => text(y) && y.length <= 60).slice(0, 32) : undefined)); if (!got || !Object.keys(got).length) return undefined; last[sha8] = Math.max(last[sha8] ?? 0, ...Object.keys(got).map(Number)); return got; });
+  return { at: x.at, ci: pick(x.ci, cleanCi), last, proof, ...(Object.keys(held).length ? { held } : {}), ...(Object.keys(open).length ? { open } : {}) };
+}) : undefined));

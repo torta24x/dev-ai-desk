@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The desk keeps every run of a branch (T-0235, server): each local proof and each attempt on GitHub with its result, its commit and
+  what failed, also over a restart; see `docs/config.md`. It also knows the description of a branch from its ticket.
 - Branches page, before and after pictures count (T-0244): a picture that a branch commits as `docs/before-after/<branch>/<name>.png` (a slash in the name may be a dash), old left
   and new right, is a screenshot of a screen branch and the flowchart of a branch that changed no screen. Only the folder of the branch
   itself counts, whatever the time of its files, and the window shows these pictures first. A picture with `flowchart` or `old-vs-new`
