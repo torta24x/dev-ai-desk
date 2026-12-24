@@ -155,6 +155,7 @@
     "homes": [],
     "flows": { "skill": null, "guard": null, "rules": null }
   },
+  "limits": { "on": false, "dir": null, "scanMs": 30000 },
   "access": {
     "enabled": false,
     "teamDomain": null,

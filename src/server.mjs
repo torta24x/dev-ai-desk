@@ -59,6 +59,7 @@ Object.assign(ASSETS, { '/deploy.js': 'text/javascript', '/deploy.css': 'text/cs
 
 Object.assign(ASSETS, { '/system.js': 'text/javascript', '/system.css': 'text/css', '/tabs.js': 'text/javascript' }); // Δ 2026-12-13 (T-0122): System tab and tab strip files
 Object.assign(ASSETS, { '/sysusage.js': 'text/javascript', '/sysusage.css': 'text/css' }); // Δ 2026-12-21 (T-0158): Claude usage and top token panel (slice S3)
+Object.assign(ASSETS, { '/limits.js': 'text/javascript', '/limits.css': 'text/css' }); // Δ 2026-12-24 (T-0248): the Limits card
 Object.assign(ASSETS, { '/grid.css': 'text/css' }); // Δ 2026-12-16 (T-0140): the shared background grid
 Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript', '/panes.js': 'text/javascript', '/tables.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
 Object.assign(ASSETS, { '/branches.js': 'text/javascript', '/branches.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the Branches page files
@@ -88,6 +89,14 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 // A tunnel or proxy on this machine connects from 127.0.0.1 and may rewrite Host; these headers say that the request came from elsewhere.
 const RELAYED = ['cf-connecting-ip', 'cf-ray', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'via', 'forwarded'];
 export const chatEnabled = (config) => config?.chat?.enabled === true && branchesEnabled(config);
+// Δ 2026-12-24 (T-0248): the usage-limit process. Off unless config.limits.on is exactly true; off = src/limits.mjs is never loaded.
+export async function limitsFromConfig(config, { example = {}, home = process.env.HOME ?? '', accounts = null, restarter = null, claudeUsage = null, store = null, exec = realExec, load = () => import('./limits.mjs') } = {}) {
+  if (config?.limits?.on !== true) return null;
+  const c = { ...(example?.limits ?? {}), ...config.limits }; const n = config.system?.name;
+  return (await load()).createLimits({ dir: typeof c.dir === 'string' && c.dir ? c.dir : '~/.claude/limit-stops', exec, restarter, accounts, home, scanMs: c.scanMs,
+    machine: (typeof n === 'string' && /^[A-Za-z0-9 -]{1,30}$/.test(n) ? n : 'Desk').replaceAll(' ', '-'), usageView: () => claudeUsage?.view?.() ?? null, // the usage row's machine name
+    tickets: () => store?.list() ?? [], setTicket: store ? (key, patch, who) => store.update(key, patch, who) : null });
+}
 
 // Δ 2026-12-22 (T-0214): what runs after each collection: the auto-move round, then, while a ticket in building or review has
 // a branch of its own, one Branches read at most every lookMs (its merges count on the next round). Nothing here throws.
@@ -151,6 +160,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const branchEvents = branches ? openBranchEvents({ branches, config: store.config }) : null; // Δ 2026-12-22 (T-0208)
   const reportsFile = arguments[1]?.reportsFile ?? (flow?.inboxDir ? join(flow.inboxDir, REPORTS_FILE) : null); // Δ 2026-12-22 (T-0205): read only, never written here
   const fromOwnPage = originCheck(store.config); // Δ 2026-12-22 (T-0171 review r2)
+  const limits = arguments[1]?.limits ?? null; // Δ 2026-12-24 (T-0248): createLimits(...) or null (off: GET { off: true }, POST 404)
   const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
   const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
@@ -285,6 +295,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       // (local listener only, same-origin requests only; plan section 7). The name still has to pass knownUser below.
       if ((path === '/api/ci' || path.startsWith('/api/ci/')) && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
       knownUser(who); // every other API call names someone on the user list
+      if (path === '/api/limits' || path.startsWith('/api/limits/')) { // Δ 2026-12-24 (T-0248): switch and resume need the public listener and a signed-in owner (src/limits-api.mjs)
+        const r = limits ? await limits.route({ method: req.method, path, who, isOwner: store.config.owners.includes(who), publicMode, fromOwnPage: fromOwnPage(req.headers), readBody: () => readBody(req) }) : null;
+        return r ? send(res, r.status, r.body) : send(res, ...(req.method === 'GET' && path === '/api/limits' && !limits ? [200, { off: true }] : [404, { error: 'not_found' }]));
+      }
       if (path === '/api/prompts' || path.startsWith('/api/prompts/')) { // Δ 2026-12-13 (T-0128)
         const r = prompts && await prompts.route({ method: req.method, path, who, publicMode, headers: req.headers, body: req.method === 'POST' ? await readBody(req) : null });
         return r ? send(res, r.status, r.body) : send(res, 404, { error: 'not_found' });
@@ -449,6 +463,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-21 (T-0158): owner "disaply current accpunt usage (claude)and details what has consume max token": opt in by
   // config.system.claudeUsage true; the module loads only then. Label = system.name, else the word Desk (never a host name).
   const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system, topSource: activityReader.top, topStatus: activityReader.status }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
+  const limits = await limitsFromConfig(config, { example, home, accounts, restarter, claudeUsage, store, exec: realExec }); // Δ 2026-12-24 (T-0248): one instance for both listeners
   // Δ 2026-12-22 (T-0208): one Branches reader for both listeners, so one cache; its module loads only when the tab is on.
   const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.list(),
     steps: (await import('./branch-steps.mjs')).openBranchSteps({ db: flowDb, tickets: () => store.list(), repos: (config.branches.repos ?? example.branches?.repos ?? []).map((r) => r?.name) }) }) : null; // the agent steps come from the collector's own table
@@ -474,8 +489,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs) })
+    createDeskServer(store, { inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs), limits })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs, limits }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }
