@@ -7,7 +7,7 @@
 import crypto from 'node:crypto';
 import { classify, BUSY } from './limit-detect.mjs';
 
-// The one place for F3a (warnPct null), the tell rules and G1 (skillSwitch). Not frozen: tests flip skillSwitch.
+// The one place for F3a (warnPct null), the tell rules and G1 (skillSwitch). Callers may pass { policy } instead.
 export const POLICY = {
   tellKinds: ['usage-limit', 'expiry'],
   tellAfterPasses: { 'rate-limit': 3, other: 3 },
@@ -193,12 +193,12 @@ function figures(rec) {
 const LEADS = { 'usage-limit': 'Usage limit hit', expiry: 'Sign-in expired', 'rate-limit': 'Rate limit hit', other: 'API stop' };
 
 // Step 2: the one owner message. code = the code from issueCode at `tell` (skill door only), else null.
-export function ownerMessage(rec, code = null) {
+export function ownerMessage(rec, code = null, { policy = POLICY } = {}) {
   const sessions = (rec?.sessions ?? []).filter((s) => s.state === 'stopped');
   const n = sessions.length;
   const names = sessions.map((s) => s.session).filter(Boolean).join(', ') || '-';
   const time = resetWord(rec);
-  const skill = POLICY.skillSwitch === true;
+  const skill = policy?.skillSwitch === true;
   const word = skill ? `switch account <slot> ${code ?? '<code shown in chat>'}` : DESK_ONLY_FIX;
   const lead = `${LEADS[rec?.kind] ?? 'Usage limit hit'}: ${n} session${n === 1 ? '' : 's'} stopped on ${rec?.machine ?? '-'}. Same account kept.`;
   const row = {
@@ -219,10 +219,10 @@ export function ownerMessage(rec, code = null) {
 }
 
 // The ticket blocker for one stopped session. Never holds the code.
-export function ticketBlocker(rec, hit) {
+export function ticketBlocker(rec, hit, { policy = POLICY } = {}) {
   const h = hit ?? rec?.sessions?.[0] ?? {};
   const u = rec?.usage ?? {};
-  const skill = POLICY.skillSwitch === true;
+  const skill = policy?.skillSwitch === true;
   return {
     what: cut(`Claude usage limit: ${h.session ?? '-'} stopped`, BLOCK_MAX),
     evidence: cut(`${h.line ?? '-'}; 5 h ${pctWord(u.fiveHourPct)}, 7 d ${pctWord(u.weekPct)}`, BLOCK_MAX),
@@ -242,10 +242,10 @@ function sameHash(a, b) {
 }
 
 // Pure gate for step 4. door 'desk' = signed-in owner (no word, no code); door 'skill' = owner word + code,
-// only when POLICY.skillSwitch is true. crontab = text of `crontab -l` (optional).
-export function gateCheck(rec, { door = 'skill', word = null, slot = null, now = Date.now(), slots = [], current = null, env = {}, crontab = '' } = {}) {
+// only when policy.skillSwitch is true (opts.policy, default POLICY). crontab = text of `crontab -l` (optional).
+export function gateCheck(rec, { door = 'skill', word = null, slot = null, now = Date.now(), slots = [], current = null, env = {}, crontab = '', policy = POLICY } = {}) {
   if (door !== 'desk' && door !== 'skill') return no('bad_word');
-  if (door === 'skill' && POLICY.skillSwitch !== true) return no('desk_only');
+  if (door === 'skill' && policy?.skillSwitch !== true) return no('desk_only');
   if (!rec || !OPEN_STATES.includes(rec.state)) return no('no_stop');
   let target = slot;
   if (door === 'skill') {
