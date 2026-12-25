@@ -504,7 +504,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       const src = eventSource(r.id), ref = (x) => rd.reflogStamp(common, x);
       const key = JSON.stringify([p.facts.get(r.id), src.live, r.state, p.runs.at, ref(`refs/heads/${r.branch}`), repo.remote && ref(`refs/remotes/${repo.remote}/${r.branch}`)]), had = p.trails.get(r.id);
       if (had?.key === key && had.raw === git.raw && had.into === git.into) { next.set(r.id, had); continue; }
-      try { const got = await history(src, { ask, runs, ci: repo.ci, helpers, unread: new Set() }); next.set(r.id, { key, raw: git.raw, into: git.into, mine: got.mine, ...trailOf(got.events, r.state === 'merged') }); }
+      try { const got = await history(src, { ask, runs, ci: repo.ci, helpers, unread: new Set() }); next.set(r.id, { key, raw: git.raw, into: git.into, mine: got.mine, origin: got.origin, ...trailOf(got.events, r.state === 'merged') }); }
       catch (e) { complain(`${repo.name} points`, e?.message ?? 'failed'); }
       if (++n % 10 === 0) await new Promise((ok) => { setImmediate(ok); }); // the desk answers others in between
     }
@@ -643,13 +643,17 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
           return t || s ? { git: t?.git ?? [], steps: old ? [] : s?.steps ?? [], more: { git: t?.more ?? 0, steps: (s?.more ?? 0) + (old ? s.steps.length : 0) } } : null; };
         const known = { proof: p.repo.proof ? 'files' : 'off', ci: hasCi(p) ? 'kept' : 'off' };
         const withShots = (r) => ({ ...r, runs: rn.rowRuns(runsOf(p, r), known), trail: trail(r), shots: r.shots && shotsOf(r.shots, p.dirs.has(r.id) ? counts.get(r.id) : null) });
+        // Delta 2026-12-26 (T-0297): `origin` = where the branch was pulled from; row = the id of the parent's row in this answer, else null.
+        const rowsOut = (all && p.repo.name === repo ? [...mine, ...extra].sort(byOrder) : shown).map(({ bucket, ...r }) => withShots(r.state === 'merged' ? { ...r, recent: isRecent(r, at, mergedHours) } : r)), doneOut = done.map(withShots);
+        const byName = new Map(); for (const r of [...rowsOut, ...doneOut]) if (!byName.has(r.branch)) byName.set(r.branch, r.id);
+        const withOrigin = (r) => { const o = p.trails.get(r.id)?.origin; return o ? { ...r, origin: { branch: o.branch, sure: o.sure, base: o.base, row: !o.base && o.branch !== null && o.branch !== r.branch ? byName.get(o.branch) ?? null : null } } : r; };
         return {
           name: p.repo.name, hue: p.hue, private: p.repo.private, na: naOf(p.repo), read: structuredClone(health),
           counts: { total: mine.length + extra.length, local: local + p.skipped, githubOnly: mine.length - local, /* a deleted one that is still in sight is in total, and on no machine */ skipped: p.skipped, shown: shown.length,
             ...Object.fromEntries(ROW_STATES.filter((s) => s !== 'nocommits').map((s) => [s, shown.filter((r) => r.state === s).length])),
             waiting, done: p.finished.length - waiting, hidden: { merged: hidden('merged'), old: hidden('old'), nocommits: hidden('nocommits') } },
-          rows: (all && p.repo.name === repo ? [...mine, ...extra].sort(byOrder) : shown).map(({ bucket, ...r }) => withShots(r.state === 'merged' ? { ...r, recent: isRecent(r, at, mergedHours) } : r)),
-          done: done.map(withShots),
+          rows: rowsOut.map(withOrigin),
+          done: doneOut.map(withOrigin),
         };
       }),
     };

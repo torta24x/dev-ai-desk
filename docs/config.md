@@ -401,6 +401,14 @@ One limit: the cut is known only from a reflog on this machine. A branch that is
 remote copy ends only where another branch ends now: then older commits of the branch below can count for this one too, and it
 can say "missing" although it is complete.
 
+The dial has one more ring outside the rim (T-0297). It says from where each branch was pulled. Nothing inside the rim changes.
+- The ring is the base, `dev` or `main` (each project has its own word). A branch cut from the base has a dot on the ring.
+- A branch cut from a feature has a triangle on the ring and an arc outside it to its parent. Without a spoke for the parent there is no arc.
+- A branch whose origin is not known has a "?" and the ring is cut there. It is never drawn as "from dev".
+- Hollow signs and dashed arcs are a guess ("Probably pulled from"). The desk guesses when a branch has no reflog on this machine.
+- A server of an older version sends no `origin`: then the page draws no ring, no legend entry and no card line.
+- On a small dial the arcs show only for the branch under the pointer. The window still says "cut from dev" in a case the dial calls not known.
+
 A number in a branch name or in a commit subject links no ticket whose `repo` is another project of `branches.repos`. A `repo` that is
 empty or names no project here still links, and so does a ticket whose `branch` field holds the branch name.
 

@@ -119,7 +119,7 @@ const askGit = (git, src, lineOf) => ({
 });
 // refs = the refs of the project; get(sha) = { parents, at, subject } or undefined. Nothing here starts a child process.
 export function askMemory({ refs, get, came = () => null }) {
-  const logs = new Map(), lineAt = new Map(), cameTo = new Map(), under = new Map(), once = (map, key, fn) => { if (!map.has(key)) map.set(key, fn()); return map.get(key); };
+  const logs = new Map(), lineAt = new Map(), cameTo = new Map(), under = new Map(), aboveAt = new Map(), once = (map, key, fn) => { if (!map.has(key)) map.set(key, fn()); return map.get(key); };
   const line = (tip, max) => {
     const list = [], at = new Map();
     for (let sha = tip, x = get(sha); x && list.length < max; sha = x.parents[0], x = get(sha)) { at.set(sha, list.length); list.push({ sha, parents: x.parents, at: x.at, author: '', subject: x.subject ?? '' }); }
@@ -130,6 +130,8 @@ export function askMemory({ refs, get, came = () => null }) {
     log: (common, ref) => once(logs, ref, () => readReflog(common, ref)),
     arrival: (sha, l) => (l.has(sha) ? sha : once(cameTo, l.tip, () => came(l.tip) ?? rd.arrivals(l.list.map((x) => x.sha), get)).get(sha) ?? null),
     isIn: (sha, tip) => once(under, tip, () => rd.arrivals([tip], get)).has(sha),
+    // Delta 2026-12-26 (T-0297): the first-parent commits from `tip` down to (not into) `stop`'s line; only the dial can ask this.
+    above: (tip, stop) => once(aboveAt, tip, () => { const set = new Set(); for (let sha = tip, x = get(sha); x && !stop.has(sha) && set.size < MAX_WALK; sha = x.parents[0], x = get(sha)) set.add(sha); return set; }),
   };
 }
 export async function history(src, { ask, runs, ci, helpers, unread }) {
@@ -210,8 +212,24 @@ export async function history(src, { ask, runs, ci, helpers, unread }) {
   }
   // An open graph starts at the cut; the page draws the ring where the base's line is left.
   let cut = null;
+  // Delta 2026-12-26 (T-0297): where the branch was pulled from, for the ring on the dial. No git call is made here.
+  const names = tips.get(cutSha) ?? [], told = bornFrom ? plain(bornFrom) : null, stands = (n) => Boolean(n) && refs.has(`refs/heads/${n}`);
+  const pick = names.includes(told) ? told : names[0], ontoSha = / onto ([0-9a-f]{40})/.exec(log.lines.findLast((y) => REBASED.test(y.msg))?.msg ?? '')?.[1] ?? null;
+  const proven = cutSha !== null && (cutSha === start || cutSha === ontoSha);
+  const nameOf = (ref) => (ref.startsWith('refs/heads/') ? ref.slice(11) : ref.slice(`refs/remotes/${remote}/`.length));
+  const taken = () => Boolean(own[0] && ask.above) && [...refs.values()].some((r) => { const n = nameOf(r.ref); if (n === branch || n === endName || helpers.some((h) => n.startsWith(h))) return false; const s = ask.above(r.sha, baseLine); return s.has(own[0].sha) && (r.sha === tip || !s.has(tip)); });
+  const from1 = (name, sure) => (name === endName ? { branch: base, sure, base: true } : { branch: cleanText(name, 200), sure, base: false }), dark = { branch: null, sure: 'unknown', base: false };
+  const originOf = () => {
+    if (trunk || cutSha === null) return trunk ? null : dark;
+    if (start === tip && !baseLine.has(tip)) { const at = tips.get(tip) ?? []; return at.includes(told) || stands(told) ? from1(told, 'exact') : at[0] ? from1(at[0], 'guessed') : dark; }
+    if (baseLine.has(cutSha)) return proven ? { branch: base, sure: 'exact', base: true } : taken() ? dark : { branch: base, sure: 'guessed', base: true };
+    if (names.length) return from1(pick, proven && pick === told ? 'exact' : 'guessed');
+    if (cutSha === start && stands(told)) return from1(told, 'exact');
+    return dark;
+  };
+  const origin = originOf();
   if (!trunk && cutSha) {
-    let from = baseLine.has(cutSha) ? base : tips.get(cutSha)?.[0] ?? (cutSha === start && refs.size && bornFrom && refs.has(`refs/heads/${bornFrom}`) ? bornFrom : null);
+    let from = baseLine.has(cutSha) ? base : pick ?? (cutSha === start && refs.size && bornFrom && refs.has(`refs/heads/${bornFrom}`) ? bornFrom : null);
     if (!from) { // the branch that stood on this commit, by its own reflog
       const names = (await read(() => ask.holders(cutSha), [])).filter((x) => x !== `refs/heads/${branch}` && !helpers.some((h) => x.slice(11).startsWith(h)));
       const stood = names.slice(0, 500).map((ref) => ({ ref, at: ask.log(common, ref).lines.find((x) => x.to === cutSha && x.from !== ZERO)?.at })).filter((x) => x.at).sort((a, b) => a.at - b.at)[0];
@@ -297,7 +315,7 @@ export async function history(src, { ask, runs, ci, helpers, unread }) {
   for (const list of hang.values()) for (const x of list.sort(order)) { if (!x.after) delete x.after; events.push(x); if (x === landed) events.push(...ends.sort(order)); } // the commits are not in this copy
   if (!landed) events.push(...ends.sort(order));
   if (!walk.list.length) whole = false;
-  return { base, events: events.slice(-MAX_EVENTS), whole: whole && events.length <= MAX_EVENTS, mine: trunk ? new Set(ownAt.keys()) : mine }; // mine: the commits whose runs count for the branch
+  return { base, origin, events: events.slice(-MAX_EVENTS), whole: whole && events.length <= MAX_EVENTS, mine: trunk ? new Set(ownAt.keys()) : mine }; // mine: the commits whose runs count for the branch
 }
 
 // The points of one branch for the dial: { git: [[kind, at, x]], more }. at = seconds, or null; x = the result of a run or
