@@ -566,12 +566,16 @@ forwarded). A proxy that adds none of these is not seen: do not point one at the
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
 | runsDir | string | see example | Folder that gets one folder for each run. Keep it outside git. | "~/desk/handover" |
+| loadMax | number | 18 | 1-minute load of the machine from which a check says "wait". | 18 |
 | parkLast | string[] | [] | Session names that come last in the steps by hand. | ["lead"] |
 | proofLock | string or null | null | Lock file of a long local test run; a run that holds it is named. null = a real run is refused, and a dry run cannot see a local test run. | "~/proof.lock" |
 | typerFiles | string[] | [] | Scripts, beside the crontab, that are searched for commands that type into tmux or start Claude. Empty = only the crontab is searched, so such a script is not seen. | ["~/bin/watchdog"] |
 | sumRoots | string[] | see example | Files and folders whose checksums are kept, to compare after a handover. | ["~/.claude/skills"] |
 | send | boolean | false | A real run may type its messages into the sessions. Only with `park`. | true |
 | park | boolean | false | A real run may end the sessions, switch the account and start them again. Only with `send`. | true |
+| idleQuietSec | number | 120 | Seconds between the two looks that show whether a session is at rest. | 120 |
+| idleCpuTicks | number | 200 | Work of the programs of a session between those looks, in clock ticks, above which it is busy. | 200 |
+| busyCommands | string[] | see example | Programs that always count as work, whatever they use. | ["vitest", "git push"] |
 | exitWaitSec | number | 60 | Seconds that Claude has to end after `/exit`. It is never forced. | 60 |
 | exitPollMs | number | 500 | Milliseconds between two looks at a session that ends. | 500 |
 | settleMs | number | 400 | Milliseconds after a key before the screen is read. | 400 |
