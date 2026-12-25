@@ -79,4 +79,3 @@ A map of the md files in the folders that `docs.homes` names, the chain flows an
 Copied into `public/`, each under its own licence; the desk serves the licence texts too.
 
 - Lucide icons (ISC): paths in `public/flowshapes.js`; text in `public/LUCIDE-LICENSE.txt`.
-- [Anatomy](https://github.com/wheresryan22/anatomy) drawing kit (MIT, Copyright (c) 2026 Ryan): `public/anatomy-iso-kit.mjs` and `public/anatomy-iso.css`, unchanged under one header line; text in `public/ANATOMY-LICENSE.txt`.

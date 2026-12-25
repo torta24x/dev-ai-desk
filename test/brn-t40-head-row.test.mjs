@@ -7,7 +7,7 @@
 // Changed 12-22 (review of clarity 1): a press that asks for branches opens their group and saves no fold; "11 open" is "Being built 11"; closed pull requests are inside the last ten; the card names the five steps.
 // Changed 12-22 (clarity round 2, plan section 5 and 6): the key line and "Finished n" stand in both views; the button is a filter, so its title says what a press does.
 // Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev , barnches that are merged to dev adn deokoyed on aws should show all green and should disapper in next 24 hrs": the waiting ones have a group of their own; the complete ones of the last day are always in sight, and "the last ten" are those that left after 24 hours, after a press in Stages too.
-// Changed 12-23 (3D view): the switch has a third view, 3D (BRN-T56).
+// Changed 12-25 (T-0277, owner: 'Simply delete the 3D version of branches. That doesn't make a lot of sense. What we have in Radial is much more sensible.'): the switch has two views again, Stages and Dial (BRN-T90); these words of 25 December replace the earlier ones on the third view (12-23, BRN-T56).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -71,7 +71,7 @@ test('BRN-T40 s6 a browser that never chose a view opens on Stages, also when it
 test('BRN-T40 s6 only the switch is a choice: a tag, a star, a fold is none; a chosen Dial is kept', async () => {
   const g = await page(all()); await g.press('t:library'); await g.press('t'); await g.press('k:fix'); await g.press('k:fix'); assert.notEqual(g.store().viewPicked, true); assert.equal((await page(all(), { stored: g.kept })).seen(), 'stages'); await g.press('v:dial'); assert.equal(g.store().viewPicked, true); assert.equal((await page(all(), { stored: g.kept })).seen(), 'dial', 'kept'); const back = await page(all(), { stored: g.kept }); await back.press('v:stages'); assert.equal((await page(all(), { stored: back.kept, firstView: 'dial' })).seen(), 'stages', 'and the other way round');
 });
-test('BRN-T40 s6 Stages stands first in the switch, and the desk page opens on it', () => { const js = readFileSync(new URL('../public/branches.js', import.meta.url), 'utf8'); const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'); assert.match(js, /VIEWS = \[\['stages', 'Stages'\], \['dial', 'Dial'\], \['yard', '3D'\]\]/); const at = html.indexOf('= mountBranches({'); assert.match(html.slice(at, html.indexOf('});', at)), /firstView: 'stages'/); });
+test('BRN-T40 s6 Stages stands first in the switch, and the desk page opens on it', () => { const js = readFileSync(new URL('../public/branches.js', import.meta.url), 'utf8'); const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'); assert.match(js, /VIEWS = \[\['stages', 'Stages'\], \['dial', 'Dial'\]\]/); const at = html.indexOf('= mountBranches({'); assert.match(html.slice(at, html.indexOf('});', at)), /firstView: 'stages'/); });
 test('BRN-T40 s6 a blocked storage opens on Stages too', async () => { const no = () => { throw new Error('blocked'); }; const g = await page(all(), { storage: { getItem: no, setItem: no } }); assert.equal(g.seen(), 'stages'); await g.press('v:dial'); assert.equal(g.seen(), 'dial'); });
 
 test('BRN-T40 s7 a fold is kept over a refresh and a new visit; first Base and Quiet are folded', async () => {

@@ -2,7 +2,7 @@
 // Owner words (2026-12-22, verbatim): 15:05 "the completed branch and incompleted branch seems to be same ... it just is not comprehensible in terms of where we are for that particular branch"
 // 16:20 "the curretn dev desk barch UI is more confusion , use playwrite to agive acces sto a agent haiku withjout any context ... then you improvide on it 2 tmes"  17:27 "use more meuted color for backround"
 // BRN-T44 s1 where the marker stands, its sign and its word, for each case of the plan. s2 the next step in at most 17 characters, or nothing where no person is asked.
-// Changed 12-23 (3D view, lead): a failed local check has the red sign at its marker too, with the same word; CI that runs or waits for a runner has the ring also after an approval.
+// Changed 12-23 (lead; that round was of the third view, deleted by the owner on 12-25, T-0277: 'Simply delete the 3D version of branches'; the rule stays): a failed local check has the red sign at its marker too, with the same word; CI that runs or waits for a runner has the ring also after an approval.
 // BRN-T44 s3 half way only after CI passed and only for a review, a merge or a draft; never for a cancelled, failed, running or merged one, nor in a project without CI. s4 the tooltip is the sentence.
 // Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev , barnches that are merged to dev adn deokoyed on aws should show all green and should disapper in next 24 hrs": nobody merges dev into main or deploys by hand here, so those two words are gone; the rows that asked for them wait or are complete, with nothing to do.
 import { test } from 'node:test';
