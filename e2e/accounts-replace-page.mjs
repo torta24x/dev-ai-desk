@@ -59,7 +59,7 @@ printf '{"oauthAccount":{"accountUuid":"made-up-%s","emailAddress":"%s@example.c
 writeFileSync(ONLY_HERE, `const real = globalThis.fetch;
 globalThis.fetch = async (to, how) => {
   const u = new URL(typeof to === 'string' || to instanceof URL ? to : to.url);
-  if (u.href === 'https://api.anthropic.com/api/oauth/profile') return real(${JSON.stringify(PROFILE)}, how);
+  if (u.protocol === 'https:' && u.host + u.pathname + u.search === 'api.anthropic.com/api/oauth/profile') return real(${JSON.stringify(PROFILE)}, how);
   if (u.hostname !== '127.0.0.1') throw new Error('this run asks nothing outside');
   return real(to, how);
 };
