@@ -7,6 +7,7 @@
 // DOC-T12 s9 a failed peek, no owner, docs off: hidden, no throw, no other call. s10 the public address: hidden, and #docs says one line.
 // DOC-T12 s11 the tails open the package, the file, the neighbours and the flows; a gone id opens the homes and says so.
 // DOC-T12 s12 the address holds ids only; shown() sets and drops it. s13 the segment reads the level in force.
+// Delta 2026-12-25 (T-0251): s2 and s6 count one style more, docs-box.css between docs.css and docs-map.css, and the server gives docs-box.js: the box drawer ships before the page uses it.
 // DOC-T12 s14 the tab row opens and closes the page. s15 no homes, a failed scan and a scan under way are told apart. s16 docs.css: tokens only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,9 +27,9 @@ test('DOC-T12 s1 index.html: the tab after Reports and before Threads, hidden, n
   assert.match(label, /^Docs\s*<span[^>]*id="docsN"[^>]*><\/span>$/); assert.ok(!/\d/.test(label)); assert.ok(!/\btitle=/.test(whole));
 });
 
-test('DOC-T12 s2 index.html: the pane, the three styles, the import and the mount', () => {
+test('DOC-T12 s2 index.html: the pane, the four styles, the import and the mount', () => {
   const main = /<main[^>]*id="docsMain"[^>]*>/.exec(HTML)?.[0] ?? ''; assert.match(main, /class="g-page"/); assert.match(main, /\shidden\b/); assert.match(main, /data-testid="docs-main"/); assert.ok(HTML.indexOf('id="reportsMain"') < HTML.indexOf('id="docsMain"'));
-  const at = ['/reports.css', '/docs.css', '/docs-map.css', '/docs-flow.css'].map((f) => HTML.indexOf(`<link rel="stylesheet" href="${f}">`)); assert.ok(at.every((x) => x > 0), `the style lines: ${at}`); assert.deepEqual([...at].sort((a, b) => a - b), at, 'after reports.css, in order');
+  const at = ['/reports.css', '/docs.css', '/docs-box.css', '/docs-map.css', '/docs-flow.css'].map((f) => HTML.indexOf(`<link rel="stylesheet" href="${f}">`)); assert.ok(at.every((x) => x > 0), `the style lines: ${at}`); assert.deepEqual([...at].sort((a, b) => a - b), at, 'after reports.css, in order');
   assert.match(HTML, /^import \{ mountDocs \} from '\/docs\.js'/m); const call = /mountDocs\(\{([^\n]*)\}\)/.exec(HTML)?.[1] ?? '';
   for (const part of ["root: document.getElementById('docsMain')", "tab: document.getElementById('docsTab')", "count: document.getElementById('docsN')", 'api: deskApi', 'watching', 'storage', 'win: window']) assert.ok(call.includes(part), `mountDocs gets ${part}`);
 });
@@ -50,7 +51,7 @@ test('DOC-T12 s5 index.html: the shared onShow line stays as it is and the wrap 
 });
 
 test('DOC-T12 s6 every file that the tab loads exists and is on the list of the server; a missing one leaves the whole desk empty', () => {
-  const server = text('src/server.mjs'); const todo = ['/docs.js', ...[...HTML.matchAll(/href="(\/docs[^"]*\.css)"/g)].map((m) => m[1])]; const seen = new Set(); assert.equal(todo.length, 4);
+  const server = text('src/server.mjs'); const todo = ['/docs.js', ...[...HTML.matchAll(/href="(\/docs[^"]*\.css)"/g)].map((m) => m[1])]; const seen = new Set(); assert.equal(todo.length, 5); todo.push('/docs-box.js');
   while (todo.length) { const f = todo.pop(); if (seen.has(f)) continue; seen.add(f); assert.ok(existsSync(join(ROOT, 'public', f)), `public${f} exists`); assert.ok(server.includes(`'${f}': 'text/${f.endsWith('.css') ? 'css' : 'javascript'}'`), `${f} is served`);
     if (f.endsWith('js')) for (const [, to] of text(`public${f}`).matchAll(/(?:from|import)\s*\(?\s*'(?:\.)?\/([\w.-]+)'/g)) todo.push(`/${to}`); }
   for (const f of ['/docs-panel.js', '/docs-map.js', '/docs-map-layout.js', '/docs-flow.js', '/docs-flow-layout.js']) assert.ok(seen.has(f), `the page reaches ${f}`);

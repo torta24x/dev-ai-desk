@@ -79,7 +79,7 @@ export const branchesEnabled = (config) => config?.branches?.enabled === true;
 Object.assign(ASSETS, { '/chat.js': 'text/javascript', '/chat-md.js': 'text/javascript', '/chat.css': 'text/css' });
 Object.assign(HTTP_FOR, { chat_off: 404, person_only: 403, locked: 429, day_limit: 429, queue_full: 429, send_off: 409, not_proven: 409, not_running: 409, not_busy: 409, not_queued: 409, marked_text: 400 });
 Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
-Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-map.js': 'text/javascript', '/docs-map-layout.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-map.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files
+Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-map.js': 'text/javascript', '/docs-map-layout.js': 'text/javascript', '/docs-box.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-box.css': 'text/css', '/docs-map.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files; Delta 2026-12-25 (T-0251): the box drawer
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503 }); // Δ 2026-12-24 (T-0241)
 // Δ 2026-12-24 (T-0241): the Docs tab is opt in. Any value but false loads the module, whose check then stops the start on a bad one.
 export const docsEnabled = (config) => (config?.docs?.enabled ?? false) !== false;

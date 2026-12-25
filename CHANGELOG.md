@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs tab, Flows (T-0251): the chain modes have the look of the System map: one box for each step with its rows, in the colour of its model.
 - A branch name says what the branch is for, on every page (T-0240): rest the pointer on it, or reach it with Tab, and a card shows its description,
   or "name or description missing". Ticket panel, CI list and run, deploy marker and its panel, sessions table, agent panel and chat title.
   Esc closes the card first, then the window under it. The rule is the one of the Branches page; see `docs/config.md`.
