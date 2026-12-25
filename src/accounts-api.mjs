@@ -25,7 +25,7 @@ export async function accountsRoute({ method, path, query, isOwner, accounts, re
     return { status: 200, body: isOwner ? live : { ...live, email: null } };
   }
   const us = /^\/api\/accounts\/([A-Za-z0-9_-]+)\/use$/.exec(path);
-  if (method === 'POST' && us) { 
+  if (method === 'POST' && us) {
     const guard = () => refuseHeld(held()); ownerOnly(isOwner); guard(); // asked again under the lock: a run may open while this waits
     return { status: 200, body: await accounts.useVerified(us[1], { guard }) };
   }
