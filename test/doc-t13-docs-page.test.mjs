@@ -54,8 +54,9 @@ test('DOC-T13 s5 a click on the empty stage closes the panel, a drag does not', 
   await w.press(w.file(HUB)); await w.press(w.one('docs-panel-out')); assert.ok(w.panel(), 'a click in the panel'); await w.press(w.one('docs-panel-close')); assert.equal(w.panel(), null);
 });
 
-test('DOC-T13 s6 chips: one per home; off and on again; the counts read "n of all"', async (t) => {
-  const w = await world(t); assert.deepEqual(w.all('docs-chip').map((c) => [data(c, 'home'), c.getAttribute('aria-pressed')]), [['rules', 'true'], ['skills', 'true'], ['notes', 'true'], ['alpha', 'true']]); assert.match(w.chip('skills').textContent, /Skills\s*20/); assert.ok(!/ of /.test(w.all('docs-chip').map((c) => c.textContent).join('|')));
+// Delta 2026-12-25 (T-0246 point 10): one chip for each home WITH FILES (it was one for each home); a home with 0 files took room and did nothing. DOC-T15 holds the rest.
+test('DOC-T13 s6 chips: one per home with files; off and on again; the counts read "n of all"', async (t) => {
+  const map = docsMap(); map.homes.push({ ...map.homes[0], id: 'dock', label: 'Dock', files: 0 }); const w = await world(t, { map }); assert.deepEqual(w.all('docs-chip').map((c) => [data(c, 'home'), c.getAttribute('aria-pressed')]), [['rules', 'true'], ['skills', 'true'], ['notes', 'true'], ['alpha', 'true']]); assert.match(w.chip('skills').textContent, /Skills\s*20/); assert.ok(!/ of /.test(w.all('docs-chip').map((c) => c.textContent).join('|')));
   await w.press(w.chip('alpha')); assert.equal(w.chip('alpha').getAttribute('aria-pressed'), 'false'); assert.equal(w.box(PKG.logs), null); assert.equal(w.boxes('folder').length, 3); assert.match(w.root.textContent, new RegExp(`\\b64 of ${TOTAL}\\b`));
   await w.press(w.chip('alpha')); assert.equal(w.boxes('folder').length, 6); assert.ok(!w.root.textContent.includes(` of ${TOTAL}`));
 });

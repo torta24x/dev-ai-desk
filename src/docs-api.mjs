@@ -4,10 +4,11 @@
 import { basename, isAbsolute, join, normalize } from 'node:path';
 import { writeAnswer } from './compress.mjs';
 import { createDocsReader } from './docs-reader.mjs';
+import { DOCS_LIMITS } from './docs-scan.mjs';
 import { DeskError } from './store.mjs';
 
-export const DOCS_DEFAULTS = { enabled: false, refreshMs: 60_000, maxFileBytes: 262_144, maxFiles: 3000,
-  skipFolders: ['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced'], skipFiles: ['*.bak*'], homes: [], flows: { skill: null, guard: null, rules: null }, graphs: { dir: null, crontab: 'crontab' } };
+// Delta 2026-12-25 (T-0246): the four limits of the scan are no second copy here, they come from src/docs-scan.mjs (only the values: the scan still runs in the worker).
+export const DOCS_DEFAULTS = { enabled: false, refreshMs: 60_000, ...DOCS_LIMITS, homes: [], flows: { skill: null, guard: null, rules: null }, graphs: { dir: null, crontab: 'crontab' } };
 const WHOLE = { refreshMs: [10_000, 3_600_000], maxFileBytes: [4096, 4_194_304], maxFiles: [100, 20_000] };
 const KINDS = ['rule', 'memory', 'skill', 'kit', 'repo'], HOME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/, FILE_ID = /^f_[0-9a-f]{12}$/, GRAPH_ID = /^[a-z][a-z0-9-]{0,30}$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/, REPO_NAME = /^[A-Za-z0-9._ -]{1,40}$/; // the project names src/branches.mjs takes

@@ -198,7 +198,8 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     const on = ui.crumb.contains(document.activeElement); ui.crumb.replaceChildren(...steps.flatMap((s, i) => (i ? [el('span', 'docssep', null, '/'), s] : [s]))); if (on) steps.findLast((s) => s.dataset.to)?.focus?.({ preventScroll: true });
     if (!ui.only.hidden) ui.only.replaceChildren(`Only: ${wayIn(state.only, state.onlySub).at(-1)?.name ?? ''}`, ' ', button('docslink', 'docs-only-all', 'Show all', () => { noOnly(); draw(); focusOn(picked() ?? onlyFrom); }));
     const files = readMap(map).files, all = files.length; const seen = files.filter(inSight).length;
-    chips(ui.chips, 'home', map.homes.map((h) => ({ id: h.id, on: !state.off.includes(h.id), words: [`${h.label} ${number(h.files)}`], act: () => toggle('off', h.id) })), 'docschip', 'docs-chip');
+    // Delta 2026-12-25 (T-0246): a home without files takes no room here; one whose folder is missing stays in "left out"
+    chips(ui.chips, 'home', map.homes.filter((h) => h.files > 0).map((h) => ({ id: h.id, on: !state.off.includes(h.id), words: [`${h.label} ${number(h.files)}`], act: () => toggle('off', h.id) })), 'docschip', 'docs-chip');
     const of = new Map(); for (const f of files) of.set(f.fkind, (of.get(f.fkind) ?? 0) + 1);
     chips(ui.kinds, 'kind', FILE_KINDS.filter((k) => of.get(k.kind)).map((k) => ({ id: k.kind, on: !state.kinds.includes(k.kind), words: [el('span', 'docskindsigil', null, k.sigil), ` ${k.kind} ${number(of.get(k.kind))}`], act: () => toggle('kinds', k.kind) })), 'docskind', 'docs-kind');
     const t = new Date(map.at); const two = (n) => String(n).padStart(2, '0');
