@@ -26,7 +26,7 @@ export function paidJobs(text) {
 const job = (line, more = '') => `name: x\non:\n  push:\njobs:\n  a:\n${line}\n    steps:\n      - run: echo runs-on\n${more}`;
 
 test('WFR-T1 §1 a job on our own server passes', () => {
-  assert.deepEqual(paidJobs(job('    runs-on: [self-hosted, qserver-desk]')), []);
+  assert.deepEqual(paidJobs(job('    runs-on: [self-hosted, dev-desk]')), []);
   assert.deepEqual(paidJobs(job('    runs-on: ["self-hosted", other] # ours')), []);
 });
 for (const [name, line] of [['a GitHub machine', '    runs-on: ubuntu-latest'], ['a list without the word', '    runs-on: [ubuntu-latest]'], ['the word only in a comment', '    runs-on: ubuntu-latest # self-hosted'],

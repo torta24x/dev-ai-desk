@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    runs-on: [self-hosted, qserver-desk]
+    runs-on: [self-hosted, dev-desk]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
