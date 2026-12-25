@@ -155,7 +155,8 @@ A leading ~ in a folder expands to the home folder.
 | windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. | 7 |
 | mergedHours | number | 24 | A complete branch stays in sight this many hours after it turned complete. | 24 |
 | doneHours | number | 48 | The page gets every branch that turned complete in this many hours, at most 200 for each project, for the Done switch on the dial. Stages still uses mergedHours. | 48 |
-| helperPrefixes | string[] | ["backup/", "ci-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none. | ["backup/"] |
+| helperPrefixes | string[] | ["backup/", "ci-try/", "e2e-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none; the names of hidePrefixes always count here too. | ["backup/"] |
+| hidePrefixes | string[] | ["ci-try/", "e2e-try/"] | Branches whose name starts so make no row and no count, before and after their merge. A proof of the same commit still counts for the real branch. The start is compared as written, with case; an entry without "/" hides every name that begins so. A value that is no text is left out. [] = none. dev, main, master, develop and the project's own base branches are never hidden. | ["ci-try/"] |
 | gh | string | "gh" | GitHub command: a name on PATH or a full path. | "gh" |
 | replayHome | string | ~/.cache/ag-ci-replay | Folder with the green/ and tried/ replay stamps (Local CI column). | "/path/to/ci-replay" |
 | preflightDir | string or null | null | Folder with local proof results, one file per commit (Local CI column); null = not read. | "/path/to/preflight" |
@@ -393,8 +394,17 @@ Example: a branch for T-0101 changes `src/rule.mjs` only. Save `t0101-loan-rule-
 
 Tickets come from the branch name, from the `branch` field of a ticket, and from numbers such as T-0101 in the subjects of the
 branch's own commits. Own commits end where another branch begins: a merge commit does not count, and neither do the commits
-of a branch that was merged in or that this branch is cut from. One limit: when the branch below gets new commits after the cut, its
-older commits count for this one too, and it can say "missing" although it is complete. The changed files are read with one git call for each project, only when
+of a branch that was merged in or that this branch is cut from. The place of the cut is
+read from the branch's own reflog, so it holds also when the branch below got new commits. It counts only while another branch still
+owes the commits under it: when the branch below was deleted or set back, or the commits were made on no branch, this branch owes them all.
+One limit: the cut is known only from a reflog on this machine. A branch that is only on GitHub, has no reflog, or was made again here from its
+remote copy ends only where another branch ends now: then older commits of the branch below can count for this one too, and it
+can say "missing" although it is complete.
+
+A number in a branch name or in a commit subject links no ticket whose `repo` is another project of `branches.repos`. A `repo` that is
+empty or names no project here still links, and so does a ticket whose `branch` field holds the branch name.
+
+The changed files are read with one git call for each project, only when
 a branch moved, and no path is sent to the page or kept.
 
 | State | When |
