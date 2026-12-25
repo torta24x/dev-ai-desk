@@ -5,6 +5,7 @@
 // Owner 12-22: "sho left sub window for branch details awith latest progress and ss".
 // Delta 2026-12-24 (T-0235): the description of the branch stands first; a run opened from the circle shows the runs of its ring, newest first, with sha, time and
 // reds. Owner 12-24: "whatever iteration happened, we should show it in detail there"; "every feature branch should have a description".
+// Delta 2026-12-25 (T-0246): opened by its name, the window has one closed line for each kind that has runs; a press opens the list. So the keys reach the runs of a branch that is not open.
 // Drawing only: branches.js opens and closes it and puts it on the page. Every text goes in with textContent.
 
 import { catColour, fellTo, kindMark, kindOf, shotWords, tint } from './branch-dial.js';
@@ -29,10 +30,10 @@ const counted = (row) => (row.shots && row.shots.state !== 'unknown' && Number.i
 //   events(id): a promise of the life of the branch ({ events, base, whole, unread }), asked when it opens and when its row changes; until then its nine stages stand.
 //   from(): the dots of this branch on the dial now, in client px (read at the start of each movement): [{ lane: 'git' | 'work', kind, i, x, y, fold }], i = the place in row.trail; a folded one has
 //     the x, y of its fold. The line is found by kind and second, never by i in the events. Also { stage, x, y } for the nine stages.
-//   run: { band: 'proof' | 'ci', key } shows the runs of that ring with this one open and focused, key null = the list alone, null = no runs; readRun(id, key): a promise of { run } with its reds, asked for an opened run whose details are not known.
+//   run: { band: 'proof' | 'ci', key } shows the runs of that ring with this one open and focused, key null = the list alone, null = one closed line per kind that has runs; readRun(id, key): a promise of { run } with its reds, asked for an opened run whose details are not known.
 //   at: { lane, kind, i } opens at that point (its detail shows), a stage id marks its line; slide: false = the frame stands at once.
 // update(row, more): more may carry a new repo, at, now, stages, shots or from. A new `at` is scrolled into view; a refresh never scrolls. Another row: its dots fly in, the frame stays.
-// showRun(run): the open window changes to another run or list, or with null to none; same form as opts.run.
+// showRun(run): the open window changes to another run or list, or with null to the closed lines; same form as opts.run.
 // leave(): the way out; the promise ends when it is over, at once without motion. The page then calls destroy(), which also ends everything at any time.
 export function drawDetail(row, opts) {
   const document = opts.document ?? globalThis.document; const win = opts.win ?? globalThis; const URLS = win.URL ?? globalThis.URL;
@@ -60,7 +61,8 @@ export function drawDetail(row, opts) {
   const meta = el('div', 'bdmeta'); const what = el('p', 'bdwhat'); const about = el('div', 'bdabout'); const fell = el('p', 'bdfell'); const runsBox = el('section', 'bdruns'); runsBox.hidden = true; const sayLine = el('p', 'bdsay'); const shot = el('div', 'bdshot'); const info = el('div', 'bdinfo');
   const scroller = el('div', 'bdscroll', about, runsBox, meta, what, shot, info); scroller.setAttribute('tabindex', '0'); scroller.setAttribute('role', 'region'); scroller.setAttribute('aria-label', 'Progress and links');
   const graph = drawGraph({ document, win, now: () => now() }); const links = el('div', 'bdfacts'); info.append(el('div', 'bdinfoh', el('h3', '', 'Latest progress'), graph.note), graph.el, graph.legend, el('h3', '', 'Links'), links);
-  root.append(el('div', 'bdhead', title, shut), sayLine, fell, scroller);
+  root.append(el('div', 'bdhead', shut, title), sayLine, fell, scroller);
+  // T-0246: the title has the focus at open. Close stands before it in the document (the css puts it at the right), so the next stop of Tab is a line of runs.
   root.addEventListener('keydown', (ev) => { if (ev.key !== 'Escape' || ev.defaultPrevented) return; ev.preventDefault(); o.onClose?.(); });
 
   // Head
@@ -135,8 +137,17 @@ export function drawDetail(row, opts) {
     const reds = !on && q.result === 'failed' ? Math.max(redsOf(q).length, q.failed ?? 0) : 0;
     return [q.head === false ? 'older commit' : '', reds ? (reds >= MOST_REDS ? `${MOST_REDS} or more reds` : ONE(reds, 'red')) : '', !on && q.result === 'partial' && q.missing?.length ? `missing ${ONE(q.missing.length, 'part')}` : ''].filter(Boolean).join(', ');
   };
+  // No ring asked for: one closed line per kind that has runs, in the words of the hover card. A press opens the list, as a mark of the circle does.
+  const drawClosed = () => {
+    const lines = Object.keys(RUN_NAMES).map((kind) => [kind, runCount(row, kind, runsOf(kind))]).filter(([, c]) => c.n).map(([kind, c]) => [kind, `${RUN_NAMES[kind]}: ${countWords(c)}`]);
+    const key = JSON.stringify(['closed', lines]); if (key === runsKey) return; runsKey = key; const held = runsBox.contains(document.activeElement) ? document.activeElement.dataset.key ?? '' : null;
+    runsBox.replaceChildren(...lines.map(([kind, text]) => { const b = button('bdrunhead', text); b.dataset.key = `runs:${kind}`; b.setAttribute('aria-expanded', 'false'); b.addEventListener('click', () => setRing({ band: kind, key: null })); return b; }));
+    runsBox.hidden = !lines.length; runsBox.setAttribute('aria-label', 'Runs'); scroller.setAttribute('tabindex', lines.length ? '-1' : '0'); // the lines are stops themselves: the arrows scroll from there
+    if (held != null) ([...runsBox.querySelectorAll('[data-key]')].find((n) => n.dataset.key === held) ?? title).focus({ preventScroll: true });
+  };
   function drawRuns() {
-    if (!ring || (!row.runs && !life?.runs)) { if (runsKey != null) { runsKey = null; runsBox.replaceChildren(); } runsBox.hidden = true; return; }
+    if (!ring) { drawClosed(); return; } scroller.setAttribute('tabindex', '0');
+    if (!row.runs && !life?.runs) { if (runsKey != null) { runsKey = null; runsBox.replaceChildren(); } runsBox.hidden = true; return; }
     const kind = ring.band; const list = runsOf(kind); for (const q of list) if (wide.has(q.key)) askRun(q);
     const key = JSON.stringify([kind, ciOffWords(row), list, [...wide], waits, [...read].map(([k, r]) => [k, r.waits]), row.runs?.more, row.runs?.moreBad, !waits && !life, list.some((q) => q.result === 'running') ? Math.floor(now() / 60000) : 0]); if (key === runsKey) return; runsKey = key; // nothing new: a text selection stays
     const held = runsBox.contains(document.activeElement) ? document.activeElement.dataset.key ?? '' : null; const total = runCount(row, kind, list); const { scrollTop } = runsBox.querySelector('.bdrunlist') ?? {};
