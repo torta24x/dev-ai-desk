@@ -580,6 +580,16 @@ A made-up example that you can copy: `examples/docs-graphs/sample.json`. The fil
 A bad value stops the start; the message names the key, never the value.
 The text of a file is shown with tokens, secret columns, email addresses and the name of the home folder masked. Nothing is kept on disk.
 The masking is best effort: it knows the usual shapes of a secret, and one of another shape is shown. Do not name a folder here that holds secrets.
+Headings (H2 and H3) go with the map of all files, not only with one file. They are taken from the masked text of the whole file.
+A label is a heading or a line of at most five words with a secret word in it: password, login, token, secret,
+API key, Wi-Fi code, "Super admin", "Test user". "pass" and "pin" count alone, before a sign or a value, not as a verb ("Tests pass").
+Each heading under a label heading is shown as "[hidden]", up to a heading of the same level or above. The same goes for a heading
+in the six lines after a label line, and for each heading past `docs.maxFileBytes`. Harmless headings are hidden by this too.
+The map of all files is stricter than the view of one file: a heading or a purpose with such a word anywhere in it is hidden there,
+and so is each heading of a page whose file name, folder or `title:` is a label (`wifi-password.md`).
+Not caught: a value in a heading with no such label near it, also as the text of a link, and a label in a word or language that is not in the list.
+The view of one file still shows a value that stands before its label in a heading, and the headings of a page that only its name or title marks.
+An underlined heading (=== or ---) is no row on the map.
 A flow file over 512 KB is not read.
 A link that leaves its home is counted and never read. This is tested at the scan and again each time a file is opened.
 

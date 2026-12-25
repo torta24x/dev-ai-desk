@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs tab, headings (T-0251): the answers for the map and for one file hold the H2 and H3 headings, and each link says which heading holds it.
+  Headings are masked as the text is (docs/config.md). A file asked for while a scan runs waits for the scan.
 - Docs tab, Diagrams (T-0252): the way from a prompt to the handoff, the loops that run by themselves, and the harness with its guards, each
   drawn from a small definition in the folder of `docs.graphs.dir`. Each box is checked against its real file at each scan: a file that is
   gone, a proof line that is lost, a guard that is not wired, a loop that is late or a loop whose last log holds an error says so in words and counts as "to check". The chain comes from
