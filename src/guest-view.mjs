@@ -1,0 +1,216 @@
+// Delta 2026-12-25 (T-0256): the one door for what a guest gets. A guest is a person who signed in on the public listener
+// and is not an owner, or (T-0269) a user of kind view. He gets nothing of a project that is not open, and no folder,
+// command or machine address. Closed by default: a route with no row in GUEST_ROUTES answers a guest 404.
+// Pure: no file, clock, network or environment. The filters of the big answers are in guest-flow.mjs and guest-misc.mjs.
+import { repoName } from './repos.mjs';
+import { masked } from './branches-api.mjs';
+import { guestActivity, guestBoardActivity, guestFlow, guestFlowAgent, guestFlowAgents, guestFlowTasks, guestFlowUsage } from './guest-flow.mjs';
+import { guestAccounts, guestPipeline, guestReports, guestSystem, guestSystemUsage, guestUsage } from './guest-misc.mjs';
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const list = (v) => (Array.isArray(v) ? v : []);
+
+// kind is not given today: then the listener and config.owners decide. A kind nobody knows is a guest.
+export function guestOf(config, { who, publicMode = false, kind } = {}) {
+  if (kind === undefined || kind === null) return Boolean(publicMode) && !list(config?.owners).includes(who);
+  return kind !== 'admin' && kind !== 'agent';
+}
+
+// Open = the Branches rows that carry the name (as `name` or as the last folder of `dir`) all say private: false.
+// A name in no row is private. Worked out once for each config object.
+const rowNames = (row) => [repoName(row?.name), repoName(row?.dir)].filter(Boolean);
+const known = new WeakMap();
+function projectsOf(config) {
+  if (!isObject(config)) return { words: null, openOf: { has: () => false } };
+  if (known.has(config)) return known.get(config);
+  const open = new Set(), hidden = new Set();
+  for (const row of list(config.branches?.repos)) for (const n of rowNames(row)) (row.private === false ? open : hidden).add(n);
+  for (const n of hidden) open.delete(n);
+  const found = { open, words: wordRule(open, hidden), openOf: { has: (name) => { const n = repoName(name); return n !== null && open.has(n); } } }; known.set(config, found); return found;
+}
+export const openOf = (config) => projectsOf(config).openOf;
+
+// Free text of an open ticket can name a hidden project. The longest name wins, so an open name is never cut by a
+// hidden one inside it. A hyphen ends a word: beta in beta-login is found.
+const plain = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function wordRule(open, hidden) {
+  if (!hidden.size) return null;
+  const names = [...hidden, ...open].sort((a, b) => b.length - a.length).map(plain).join('|');
+  const find = new RegExp(`(?<![\\w])(?:personal-)?(${names})(?![\\w])`, 'gi');
+  const lower = new Set([...hidden].map((n) => n.toLowerCase()));
+  const near = (s) => { const low = s.toLowerCase(); for (const n of lower) if (low.includes(n)) return true; return false; }; // cheap look first
+  return { text: (s) => !near(s) ? s : s.replace(find, (m, n) => (open.has(n) || !lower.has(n.toLowerCase()) ? m : '[project]')),
+    key: (s) => s.replace(find, (m, n) => (hidden.has(n) ? '[project]' : m)) };
+}
+
+// Machine addresses: every link that is not https, an IPv4 with or without a port, localhost. A version of four parts
+// reads as an address; three parts, or a letter before it (v1.2.3.4), do not.
+const LINK = /\b([a-z][a-z0-9+.-]*):\/\/[^\s"'`<>)]+/gi;
+const PART = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)';
+const HOST = new RegExp(`(?:[\\w.+-]+@)?(?:(?<![A-Za-z0-9_]|\\d\\.)${PART}(?:\\.${PART}){3}(?!\\.?\\d)|(?<![\\w.-])localhost(?![\\w-]))(?::\\d+)?`, 'gi');
+// Folders that masked() leaves: after a colon (host:/tmp/x), under $HOME, and the folder names of the session logs.
+const FOLDER = /(?<![\w./-])(?:~|\$\{?HOME\}?|\/(?:tmp|var|etc|opt|mnt|srv|usr|private|Volumes|media|run|data))\/[^\s"'`)]*|(?<![\w-])-(?:home|Users|root|tmp)-[\w.-]+/g;
+// A branch name writes T-0072 as t0072. Without the hyphen only four digits or more count: T1 is a test id.
+const TICKET = /(?<![A-Za-z0-9])T(?:-(\d+)|(\d{4,}))(?!\d)/gi;
+// IPv6: in brackets with or without a port, or bare; bare it needs a digit, so a::b in code is none.
+const G6 = '[0-9a-f]{1,4}', FULL6 = `(?:${G6}:){7}${G6}`, SHORT6 = `(?:${G6}(?::${G6})*)?::(?:${G6}(?::${G6})*)?`;
+const HOST6 = new RegExp(`(?<![\\w:.])(?:\\[(?:${FULL6}|${SHORT6})(?:%\\w+)?\\](?::\\d+)?|(?:${FULL6}|(?=[a-f:]*\\d)${SHORT6})(?![\\w:]))`, 'gi');
+const REF_KEYS = new Set(['branch', 'base', 'ref']); // as in masked(): a branch name keeps its slashes
+const isRef = (key, s) => REF_KEYS.has(key) && !/^[~/$-]|[\s:]/.test(s);
+// Each rule runs only on a text that can hold its sign: the Flow answer has thousands of short texts, polled.
+const MAY_HOST = /\d\.\d{1,3}\.\d{1,3}\.\d|localhost/i, MAY_MASK = /[/@]|gh[opsur]_|github_pat_|sk-ant-/, MAY_FOLDER = /\/|-(?:home|Users|root|tmp)-/, MAY_TICKET = /T-?\d/i, MAY_HOST6 = /::|(?:[0-9a-f]{1,4}:){7}/i;
+function cleanText(s, key, { words, open }, isKey = false) {
+  let out = s; const ref = isRef(key, s);
+  if (out.includes('://')) out = out.replace(LINK, (m, scheme) => (scheme.toLowerCase() === 'https' ? m : '[address]'));
+  if (MAY_HOST.test(out)) out = out.replace(HOST, '[address]');
+  if (MAY_HOST6.test(out)) out = out.replace(HOST6, '[address]');
+  if (MAY_MASK.test(out)) out = masked(out, out.includes('@'), ref ? key : '');
+  if (!ref && MAY_FOLDER.test(out)) out = out.replace(FOLDER, '[path]');
+  if (MAY_TICKET.test(out)) out = out.replace(TICKET, (m, n, bare) => (open.has(Number(n ?? bare)) ? m : 'T-[hidden]'));
+  return words ? words[isKey ? 'key' : 'text'](out) : out;
+}
+function clean(v, rules, key = '') {
+  if (typeof v === 'string') {
+    if (v.length > 40 || REF_KEYS.has(key)) return cleanText(v, key, rules);
+    let out = rules.texts.get(v); // states, models, keys: few texts, thousands of times
+    if (out === undefined) rules.texts.set(v, out = cleanText(v, key, rules));
+    return out;
+  }
+  if (Array.isArray(v)) return v.map((x) => clean(x, rules));
+  if (!isObject(v)) return v;
+  const out = {};
+  for (const k of Object.keys(v)) {
+    let name = rules.keys.get(k); // the same few keys come thousands of times
+    if (name === undefined) rules.keys.set(k, name = cleanText(k, '', rules, true));
+    if (name === '__proto__') continue;
+    out[name] = clean(v[k], rules, k);
+  }
+  return out;
+}
+
+// ---- the ticket answers -------------------------------------------------------------------------------------------
+const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+const PAUSE_FILES = ['pauseFile', 'pauseFiles', 'lastPauseFile', 'pauseLine'];
+const bareTicket = (t) => {
+  const out = { ...t };
+  if (isObject(t.fields)) out.fields = without(t.fields, PAUSE_FILES);
+  if (isObject(t.action)) out.action = without(t.action, ['prompt']);
+  if (Array.isArray(t.history)) {
+    // What was written before the ticket came to its project belongs to the project it was in.
+    const from = t.history.findLastIndex((h) => isObject(h?.detail) && Object.hasOwn(h.detail, 'repo'));
+    out.history = t.history.slice(Math.max(from, 0)).map((h) => (isObject(h?.detail) ? { ...h, detail: without(h.detail, ['prompt', ...PAUSE_FILES]) } : h));
+  }
+  return out;
+};
+const readTicket = (t, see) => (see.ticketOpen(t) ? bareTicket(t) : null);
+const writtenTicket = (t, see) => (see.ticketOpen(t) ? bareTicket(t) : { key: t?.key, status: t?.status }); // the writer's own, now or from the start in no open project
+// The levels are a tree by id; a ticket names its three by name.
+function levelsOf(levels, tickets) {
+  const keep = new Set();
+  const find = (kind, name, parent) => levels.find((l) => l.kind === kind && l.name === name && (l.parentId ?? null) === parent);
+  for (const t of tickets) {
+    let parent = null;
+    for (const kind of ['version', 'category', 'feature']) { const l = find(kind, t[kind], parent); if (!l) break; keep.add(l); parent = l.id; }
+  }
+  return levels.filter((l) => keep.has(l));
+}
+// A new key of the board answer is left out until it stands here.
+const BOARD_KEEP = ['config', 'me', 'statuses', 'moves', 'prompt', 'chat'];
+const guestBoard = (body, see) => {
+  const out = {};
+  // tokensSpent is summed by branch name alone, and two projects can share one: not known for a guest
+  out.tickets = list(body.tickets).filter(see.ticketOpen).map((t) => ({ ...bareTicket(t), tokensSpent: null }));
+  for (const k of ['bases', ...BOARD_KEEP]) if (Object.hasOwn(body, k)) out[k] = body[k];
+  out.levels = levelsOf(list(body.levels), out.tickets);
+  out.activity = guestBoardActivity(body.activity, see);
+  return out;
+};
+const guestSimilar = (body, see) => list(body).filter((r) => see.keyOpen(r?.key));
+
+// ---- the routes ---------------------------------------------------------------------------------------------------
+// how: a filter (body, see) -> body (null = 404 with `gone`), 'scrub' (text only), 'own' (the route has its own guard,
+// tested in `proof`), 'refuse' (never runs for a guest). keep: top level keys that are not scrubbed.
+const row = (method, path, how, more = {}) => Object.freeze({ method, path, how, ...more });
+const own = (method, path, proof) => row(method, path, 'own', { proof: `test/${proof}.test.mjs` });
+const NO_KEY = Object.freeze({ error: 'not_found', message: 'no ticket T-[hidden]', reason: 'No such ticket' }); // as an unknown key reads after scrub
+export const GUEST_ROUTES = Object.freeze([
+  row('GET', /^\/api\/board$/, guestBoard, { keep: BOARD_KEEP }),
+  row('GET', /^\/api\/tickets\/T-\d+$/, readTicket, { gone: NO_KEY }),
+  row('PATCH', /^\/api\/tickets\/T-\d+$/, writtenTicket, { keep: ['key'] }),
+  row('GET', /^\/api\/tickets\/T-\d+\/moves$/, 'scrub'),
+  row('POST', /^\/api\/tickets\/T-\d+\/(?:move|claim|autofill)$/, writtenTicket, { keep: ['key'] }),
+  row('POST', /^\/api\/tickets$/, writtenTicket, { keep: ['key'] }),
+  row('GET', /^\/api\/similar$/, guestSimilar),
+  row('GET', /^\/api\/activity$/, guestActivity),
+  row('GET', /^\/api\/flow$/, guestFlow),
+  row('GET', /^\/api\/flow\/agents$/, guestFlowAgents),
+  row('GET', /^\/api\/flow\/tasks$/, guestFlowTasks),
+  row('GET', /^\/api\/flow\/agents\/[^/]+$/, guestFlowAgent, { gone: Object.freeze({ error: 'not_found', message: 'no such agent' }) }),
+  row('GET', /^\/api\/flow\/usage$/, guestFlowUsage),
+  row('GET', /^\/api\/system$/, guestSystem),
+  row('POST', /^\/api\/system\/refresh$/, 'refuse'), // it writes a stamp file, and its answer tells whether a machine name is right
+  row('GET', /^\/api\/system\/usage$/, guestSystemUsage),
+  row('GET', /^\/api\/pipeline$/, guestPipeline),
+  row('GET', /^\/api\/reports$/, guestReports),
+  row('GET', /^\/api\/usage$/, guestUsage),
+  row('GET', /^\/api\/accounts$/, guestAccounts),
+  row('GET', /^\/api\/chainflow$/, 'scrub'),
+  own('POST', /^\/api\/chainflow$/, 'chain-flow-switch'),
+  // Each address by itself: a new one under the same start has no guard yet, so it has no row and is closed.
+  own('GET', /^\/api\/branches(?:\/(?:shot|events|run))?$/, 'brn-t28-hidden-and-guests'),
+  own('GET', /^\/api\/chat(?:\/(?:sessions|rows|history|audit))?$/, 'cht-t5-gates'),
+  own('POST', /^\/api\/chat\/(?:send|stop|pick|switch|cancel)$/, 'cht-t5-gates'),
+  own('GET', /^\/api\/docs(?:\/(?:map|file|flows))?$/, 'doc-t3-privacy'),
+  own('GET', /^\/api\/layout$/, 'win-t5-layout-api'),
+  own('POST', /^\/api\/layout$/, 'win-t5-layout-api'),
+  own('GET', /^\/api\/prompts(?:\/P-\d{4,}(?:\/messages)?)?$/, 'prm-t5-prompt-flag-owner'),
+  own('POST', /^\/api\/prompts(?:\/P-\d{4,}\/(?:messages|reply))?$/, 'prm-t5-prompt-flag-owner'),
+  own('GET', /^\/api\/ci\/runs(?:\/[^/]+(?:\/log(?:\/download)?)?)?$/, 'ci-api'),
+  own('GET', /^\/api\/accounts\/(?:live|sessions)$/, 'accounts-switch'),
+  own('GET', /^\/api\/auto-move$/, 'bmv-t15-mode'),
+  own('GET', /^\/api\/people$/, 'public'),
+  row('POST', /^\/api\/usage\/refresh$/, 'refuse'), // it reads the customer database
+]);
+export const routeOf = (method, path) => GUEST_ROUTES.find((r) => r.method === method && r.path.test(path)) ?? null;
+
+// ---- one request --------------------------------------------------------------------------------------------------
+const NONE = Object.freeze({ error: 'not_found' });
+const yes = () => true;
+export function guestSee(config, { who, publicMode = false, kind, tickets = () => [] } = {}) {
+  if (!guestOf(config, { who, publicMode, kind })) {
+    const same = (_method, _path, status, body) => ({ status, body });
+    return { guest: false, open: yes, ticketOpen: yes, keyOpen: yes, rowOpen: yes, runOpen: yes, openTickets: () => list(tickets()),
+      closed: () => false, pass: same, scrub: (v) => v, answer: same };
+  }
+  const { words } = projectsOf(config); const open = openOf(config).has;
+  let rows = null, numbers = null; // the tickets are read once, when a rule first needs them
+  const ticketOpen = (t) => open(t?.repo);
+  const openTickets = () => (rows ??= list(tickets()).filter(ticketOpen));
+  const openNumbers = () => (numbers ??= new Set(openTickets().map((t) => Number(String(t.key).slice(2)))));
+  const keyOpen = (key) => { const m = /^T-(\d+)$/.exec(typeof key === 'string' ? key : ''); return m !== null && openNumbers().has(Number(m[1])); };
+  const none = (key) => key === undefined || key === null || key === '';
+  const rowOpen = (r) => open(r?.repo) && (none(r.ticket) || keyOpen(r.ticket));
+  const runOpen = (r) => rowOpen(r) && [r.ticketKey, r.starter?.ticket].every((k) => none(k) || keyOpen(k));
+  const rules = { words, keys: new Map(), texts: new Map(), open: { has: (n) => openNumbers().has(n) } };
+  const scrub = (v) => clean(v, rules);
+
+  const see = { guest: true, open, ticketOpen, keyOpen, rowOpen, runOpen, openTickets, scrub };
+  see.closed = (method, path) => { if (method === 'GET') return false; const r = routeOf(method, path); return !r || r.how === 'refuse'; };
+  const step = (method, path, status, body) => {
+    const r = routeOf(method, path);
+    if (!(status >= 200 && status < 300)) return { status, body, r: null };
+    if (!r || r.how === 'refuse') return { status: 404, body: NONE, r: null };
+    if (typeof r.how !== 'function') return { status, body, r };
+    const out = r.how(body, see);
+    return out === null || out === undefined ? { status: 404, body: r.gone ?? NONE, r: null } : { status, body: out, r };
+  };
+  see.pass = (method, path, status, body) => { const g = step(method, path, status, body); return { status: g.status, body: g.body }; };
+  see.answer = (method, path, status, body) => {
+    const g = step(method, path, status, body);
+    if (g.r?.how === 'own') return { status: g.status, body: g.body };
+    const out = scrub(g.body);
+    if (g.r?.keep && isObject(g.body)) for (const k of g.r.keep) if (Object.hasOwn(g.body, k) && g.body[k] !== undefined) out[k] = g.body[k];
+    return { status: g.status, body: out };
+  };
+  return see;
+}
