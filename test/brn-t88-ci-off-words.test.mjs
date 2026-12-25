@@ -6,6 +6,7 @@
 // BRN-T88 s4 the mark "CI off": its word in the legend, a ring with a level bar and not the diagonal of "no run found", the tip says the reason.
 // BRN-T88 s5 the window: the fact "CI tests" and the box of the runs say the reason; an earlier run keeps its link (A4).
 // BRN-T88 s6 A7 no date is written in the code for these words: the day comes from GitHub, the remark from the config.
+// BRN-T88 s7 (browser run, BRN-T89 s5) a project that never had a run and whose CI is off HAS a CI step: ciOff wins over noCi in ciLess, the ring and the dial.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -131,4 +132,9 @@ test('BRN-T88 s6 A7 no date and no remark of the config is written in the code t
     const mine = codeOf(file).filter((l) => OURS.test(l)); assert.ok(mine.length > 0, `${file} has the words`); for (const l of mine) assert.doesNotMatch(l, DATED, `${file}: ${l.trim().slice(0, 120)}`);
   }
   assert.match('note: `CI off: no runner (hosted disabled 12-25)`', DATED, 'the search finds such a line');
+});
+test('BRN-T88 s7 no run ever and CI off: the project is not "without CI", the ring is "off" and the dial draws the mark with its reason', async () => {
+  const bare = { ...NO_RUNNER, note: 'CI off: no runner' }; const r = offRow(bare); assert.equal(P.ciLess([r]), false, 'a project whose CI is off has CI'); assert.equal(P.ciLess([offRow(null)]), true, 'without ciOff as before');
+  const handed = { ...r, noCi: true }; /* an older page, or another row list: ciOff still wins */ assert.equal(P.dialOf(handed, NOW).rings.ci.state, 'off'); assert.equal(P.dialOf({ ...offRow(null), noCi: true }, NOW).rings.ci.state, 'na', 'noCi alone as before');
+  for (const row of [r, handed]) { const marks = marksOf(await drawnDial([row]), row.id).filter((p) => p.shape === 'off'); assert.equal(marks.length, 1); assert.equal(marks[0].title, 'GitHub CI: CI off: no runner'); }
 });

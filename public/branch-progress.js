@@ -61,7 +61,8 @@ const cellsOf = (row) => ({ build: ['local', 'proof'], pr: ['pushed', 'pr'], ci:
 const ms = (s) => (Number.isFinite(s) ? s * 1000 : null);
 
 // A project whose branches never had a CI run has no CI milestone: else its branches would wait for ever for something that does not come.
-export const ciLess = (rows) => !rows.some((row) => reached(row, 'ci') || toneOf(row, 'ci') === 'unknown' || row.trail?.git?.some(([kind]) => kind === 'ci'));
+// Delta (T-0276): a project whose CI is off (row.ciOff) has CI, also when no run was ever seen: it says "CI off", it does not lose the step.
+export const ciLess = (rows) => !rows.some((row) => row.ciOff || reached(row, 'ci') || toneOf(row, 'ci') === 'unknown' || row.trail?.git?.some(([kind]) => kind === 'ci'));
 
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; const two = (n) => String(n).padStart(2, '0');
 function doneOn(at, now) { // " 22 Dec 09:59", or nothing when the desk has no date
@@ -320,7 +321,7 @@ export function dialOf(row, now = Date.now()) {
   const ring = m.trunk ? null : done ? 'live' : row.state === 'merged' ? 'merged' : ['ci', 'proof'].find(fact) ?? 'branch'; const at = INWARD.indexOf(ring);
   const stateOf = (id) => {
     const cell = row.cells?.[id]; const past = cell?.s === 'past'; // CI is not read after a merge: the project has it all the same
-    if (m.trunk || (!ticks(id).length && !says(id) && ((toneOf(row, id) === 'na' && !past) || (id === 'ci' && row.noCi)))) return 'na';
+    if (m.trunk || (!ticks(id).length && !says(id) && ((toneOf(row, id) === 'na' && !past) || (id === 'ci' && row.noCi && !row.ciOff)))) return 'na'; // T-0276: ciOff wins over noCi
     if (ring === id) return 'here'; if (fact(id)) return 'passed'; if (toneOf(row, id) === 'unknown') return 'unread'; if (id === 'ci' && row.ciOff && !fact('ci')) return 'off'; /* T-0276 */ if (at < INWARD.indexOf(id)) return 'ahead';
     return past && (!row.runs || row.runs.known?.[id] === 'off') ? 'unread' : 'norun'; // nobody looked for its runs, so not "none found"
   };
