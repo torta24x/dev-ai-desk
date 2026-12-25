@@ -66,5 +66,5 @@ test('BRN-T17 s4 a helper branch (a backup, a CI try) at an older commit does no
   assert.equal(await need({}), 4, 'the default: only keep/a ends the line');
   assert.equal(await need({ helperPrefixes: ['keep/', 'backup/', 'ci-try/', 'tmp/'] }), 5, 'a prefix of the config');
   assert.equal(await need({ helperPrefixes: [] }), 1, 'none: every branch ends the line');
-  assert.equal(await need({ helperPrefixes: ['', 7, 'tmp/'] }), 2, 'an empty or wrong entry is dropped, it does not match all');
+  assert.equal(await need({ helperPrefixes: ['', 7, 'tmp/'], hidePrefixes: [] }), 2, 'an empty or wrong entry is dropped, it does not match all'); // Changed 26 Dec (T-0246): hidden prefixes (ci-try/) end no line either; off here, this line is about helperPrefixes
 });
