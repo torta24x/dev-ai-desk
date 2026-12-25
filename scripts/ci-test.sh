@@ -7,5 +7,5 @@ image=desk-ci:$(sha256sum .github/ci.Dockerfile | cut -c1-12)
 docker image inspect "$image" >/dev/null 2>&1 || docker build -q -t "$image" - < .github/ci.Dockerfile
 run=(npm test); [ $# -eq 0 ] || run=(node --no-warnings --test "$@")
 exec docker run --rm --init --network none --user "$(id -u):$(id -g)" --memory "${DESK_CI_MEMORY:-12g}" --cpus "${DESK_CI_CPUS:-6}" \
-  --tmpfs /tmp:exec,size=6g --tmpfs /home/ci:exec,uid="$(id -u)",gid="$(id -g)" -e HOME=/home/ci -e CI=true \
+  --tmpfs /tmp:exec,size=6g --tmpfs /ci-home:exec,uid="$(id -u)",gid="$(id -g)" -e HOME=/ci-home -e CI=true \
   -v "$PWD:/desk" -w /desk "$image" "${run[@]}"
