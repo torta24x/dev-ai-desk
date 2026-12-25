@@ -3,6 +3,8 @@
 ## Unreleased
 
 - A request with an address that cannot be read gets the answer 400 (T-0275). Before, one such request stopped the whole desk.
+- The log line of a stop of the main thread says what stopped it (T-0245): when it began, the load, how long the desk has run, the
+  steps in it with their times, and the rest as "unnamed". Log only; the words "scan running" are gone. See `docs/architecture.md`.
 - A branch name says what the branch is for, on every page (T-0240): rest the pointer on it, or reach it with Tab, and a card shows its description,
   or "name or description missing". Ticket panel, CI list and run, deploy marker and its panel, sessions table, agent panel and chat title.
   Esc closes the card first, then the window under it. The rule is the one of the Branches page; see `docs/config.md`.

@@ -12,6 +12,7 @@ import { openAccess, httpsJson } from './access.mjs'; // Δ 2026-12-13 (T-0128):
 import { openPrompts } from './prompts.mjs'; // Δ 2026-12-13 (T-0128): prompts from the page
 import { createActivityReader, inlineReader } from './activity-reader.mjs'; // Δ 2026-12-22 (T-0215): the session logs are read in a worker
 import { startLoopLag } from './loop-lag.mjs';
+import { note, step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute, openFlowCache } from './flowapi.mjs';
 import { collect, listAgents } from './collector.mjs';
@@ -97,7 +98,7 @@ export function autoMoveStep({ autoMove, branches = null, tickets, lookMs = 6000
   const say = (e) => { const m = `auto-move: ${e?.message ?? e}`; if (!said.has(m)) { said.add(m); log(m); } };
   const own = (t) => (t.status === 'building' || t.status === 'review') && t.branch && !SHARED_BRANCH.test(t.branch);
   return () => {
-    try { autoMove.round(); } catch (e) { say(e); }
+    try { step('auto-move', () => autoMove.round()); } catch (e) { say(e); }
     try {
       if (!branches?.look || autoMove.status?.().mode === 'off' || now() - lookedAt < lookMs || !tickets().some(own)) return;
       lookedAt = now(); Promise.resolve(branches.look()).catch(say);
@@ -189,11 +190,11 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
   // Δ 2026-12-06 (T-0099): gzip when accepted; a polled read carries an ETag and answers 304 with no body when the page's
   // if-none-match still names it. no-store stays: nothing lands in the browser's disk cache.
-  const send = (res, status, body) => {
+  const send = (res, status, body) => step('send', () => {
     const etag = etagFor(res.req, status, body);
     if (etag && unchanged(res.req, etag)) { res.writeHead(304, { etag, 'cache-control': 'no-store', vary: 'accept-encoding' }); return res.end(); }
     return writeAnswer(res.req, res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(etag ? { etag } : {}) }, JSON.stringify(body));
-  };
+  });
   // Δ 2026-12-24 (T-0237): send() for the long Flow answers: a turn of the loop between build, hash, stringify and gzip. The body is
   // made and frozen before the first turn, so an edit in between is in the next answer; the kept tag of a known answer costs no hash.
   const turn = () => new Promise((r) => setImmediate(r));
@@ -421,7 +422,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-22 (T-0215): one reader for both listeners and the usage view; its first scan starts here, in its own thread.
   const activityReader = createActivityReader({ dir: activityDir, repos: config.repos ?? null, maxMb: config.activity?.workerMaxMb ?? example.activity?.workerMaxMb,
     keptFile: join(H ?? join(ROOT, 'data'), 'activity-last.json'), log: console.error });
-  startLoopLag({ scanRunning: () => activityReader.status().running, log: console.error });
+  startLoopLag({ log: console.error });
   // The Flow collector: one run every config.flow.refreshMs (30 s) for both listeners, into its own tables in the board
   // SQLite, through its own connection. It reads the same folders the activity view may see (config.repos).
   const flowDb = new DatabaseSync(dbFile, { timeout: 5000 });
@@ -436,7 +437,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await flowCache.refresh().catch((e) => console.error(`flow list not read: ${e?.message ?? e}`));
   let afterCollect = () => {}; // Δ 2026-12-22 (T-0214): set below, once the Branches reader is open
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: async () => { try { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }); } finally { await flowCache.refresh(); } chainFlow.current(); afterCollect(); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
+    run: async () => { try { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: step('ticket list', () => store.list().map(flowTicket)), repos: Array.isArray(config.repos) ? config.repos : null, note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
   const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow, cache: flowCache }; // Δ 2026-12-12 (T-0119)
   // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
   // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.
