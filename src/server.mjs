@@ -220,7 +220,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   };
 
   return createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://desk'); const path = url.pathname; let who = req.headers['x-desk-user'] ?? '';
+    // Delta 2026-12-25 (T-0275): `GET //` is no address. Thrown here, outside the try, it ended the whole desk, without a sign-in.
+    let url; try { url = new URL(req.url, 'http://desk'); } catch { res.writeHead(400, { 'content-type': 'application/json', connection: 'close' }); return res.end('{"error":"bad_address"}'); }
+    const path = url.pathname; let who = req.headers['x-desk-user'] ?? '';
     try {
       if (!publicMode && INBOX_PATH.test(path)) return send(res, 404, { error: 'not_found' }); // Δ 2026-12-19 (T-0143): public listener only
       if (!publicMode && !addressedHere(req)) throw new DeskError('bad_host', 'this listener answers only requests addressed to this machine');
