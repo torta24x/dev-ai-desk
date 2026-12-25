@@ -39,11 +39,11 @@ test('BCF-T3 s1 the pages read these config keys and no other', () => {
   // a comment behind code goes too, but only when no quote follows, so a text with // in it hides nothing
   const left = all.map(({ file, code }) => ({ file, code: code.replace(/\s\/\/\s[^'"`\n]*$/gm, '') }));
   const takeOut = (use) => { const p = left.find(({ code }) => code.includes(use)); if (p) p.code = p.code.replace(use, () => ''); return Boolean(p); };
-  TEXTS.forEach(takeOut); for (const use of USES) assert.ok(takeOut(use), `gone from the pages, take it off the list of this test: ${use}`);
+  TEXTS.forEach(takeOut); for (const use of USES) assert.ok(takeOut(use), `changed or gone: put the new wording in USES of this test, or take it off: ${use}`);
   const plain = /(?<![\w.$])config\??\.(\w+)/g;
   assert.deepEqual(left.flatMap(({ file, code }) => reads(code, plain).map((k) => `${file}: config.${k}`)), ['cards.js: config.dual', 'dual.js: config.animateMs', 'dual.js: config.focused', 'dual.js: config.refreshMs'], FIX);
   const more = left.flatMap(({ file, code }) => code.replace(/\bdata\??\.config\??\.\w+/g, '').replace(plain, '').split('\n').filter((l) => /\bconfig\b/.test(l)).map((l) => `${file}: ${l.trim().slice(0, 120)}`));
-  assert.deepEqual(more, [], `a new way to the config; read data.config.<key>, and ${FIX}`);
+  assert.deepEqual(more, [], `New use of the word config. Reads a desk setting: use data.config.<key> and add the key to src/board-config.mjs. Text for people: add it to TEXTS in this test. Another thing named config: rename it, or add the line to USES. Comment: put it on its own line. Never add a key to board-config.mjs only to make this test green.`);
 });
 
 test('BCF-T3 s2 every key a page reads is in the answer, the nested ones too', async () => {
