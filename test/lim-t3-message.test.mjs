@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { ownerMessage, ticketBlocker, DESK_ONLY_FIX } from '../src/limit-process.mjs';
+import { ownerMessage, ticketBlocker, OWNER_SWITCH_FIX } from '../src/limit-process.mjs';
 
 const P01 = "You've hit your Fable limit · resets Dec 25, 2:30pm (Asia/Kolkata). /model to switch models.";
 const P02 = "You've hit your limit · resets 3:30am (Asia/Kolkata)";
@@ -89,7 +89,7 @@ test('LIM-T3 /model option only for a model limit', () => {
 
 test('LIM-T3 default POLICY (skillSwitch false): the word points to Dev Desk, no typed switch word with a code', () => {
   const m = ownerMessage(rec({ codeHash: HASH }), null);
-  assert.ok(text(m).includes(DESK_ONLY_FIX) || /Dev Desk/.test(text(m)), 'points to Dev Desk');
+  assert.ok(text(m).includes(OWNER_SWITCH_FIX) || /Dev Desk/.test(text(m)), 'points to Dev Desk');
   assert.doesNotMatch(text(m), /switch account \S+ [A-HJ-NP-Z2-9]{6}\b/);
 });
 

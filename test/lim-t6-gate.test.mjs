@@ -6,13 +6,13 @@
 // no code issued yet), bad_word, wrong_code, expired, used, no_stop, unknown_slot, same_slot, slot_mismatch,
 // rotate_on. Desk door: signed-in owner, no word and no code. Skill door with skillSwitch true: word + code, single use,
 // 12 h. Both POLICY values run.
-// Seam: gateCheck, POLICY, REFUSALS, DESK_ONLY_FIX of src/limit-process.mjs.
+// Seam: gateCheck, POLICY, REFUSALS, OWNER_SWITCH_FIX of src/limit-process.mjs.
 // CONTRACT SEAM (asked of B1, not in PLAN 5.2): gateCheck takes opts.policy (default POLICY) so the test can run
 // skillSwitch true without editing the frozen constant. Without it the skillSwitch-true tests stay red.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { gateCheck, POLICY, REFUSALS, DESK_ONLY_FIX } from '../src/limit-process.mjs';
+import { gateCheck, POLICY, REFUSALS, OWNER_SWITCH_FIX } from '../src/limit-process.mjs';
 
 const T0 = Date.parse('2026-12-24T18:00:00Z');
 const TTL = 12 * 3600_000;
@@ -51,7 +51,7 @@ test('LIM-T6 POLICY.skillSwitch is false by default (C2 fail-closed until the ow
 test('LIM-T6 desk_only: skill door with the default POLICY, even with a right word and code', () => {
   const out = gateCheck(rec(), skill({ policy: undefined }));
   refused(out, 'desk_only', 'default policy');
-  assert.equal(out.fix, DESK_ONLY_FIX);
+  assert.equal(out.fix, OWNER_SWITCH_FIX);
   refused(gateCheck(rec(), skill({ policy: OFF })), 'desk_only', 'explicit skillSwitch false');
 });
 
