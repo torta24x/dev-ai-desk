@@ -104,6 +104,16 @@ export function accountsOrWords(open, { dir, log = console.error }) {
     return real[key](...args);
   }) });
 }
+// Δ 2026-12-25 (T-0258): a stop removes the folders of waiting sign-ins, then the desk ends by the same signal, as before.
+// opened() is asked at that moment: the accounts can be opened later than this, or never (null). A signal that was ignored at the
+// start gets no handler, which would end the desk; Node itself sets SIGHUP, SIGINT and SIGTERM back to default when it starts.
+const ignoredAtStart = (n) => { try { return Boolean((BigInt(`0x${/^SigIgn:\s*([0-9a-f]+)/m.exec(readFileSync('/proc/self/status', 'utf8'))[1]}`) >> BigInt(n - 1)) & 1n); } catch { return false; } };
+export function stopBySignal(opened, { proc = process, log = console.log, ignored = ignoredAtStart } = {}) {
+  for (const [signal, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) if (!ignored(n)) proc.on(signal, function onSignal() {
+    // The handler stays on until the clean-up is over (it has a deadline): a second signal must not end the desk half-way.
+    try { opened()?.stopLogins(); } catch { log('Dev Desk could not remove the sign-in folders at its stop'); } finally { proc.off(signal, onSignal); proc.kill(proc.pid, signal); }
+  });
+}
 // Δ 2026-12-24 (T-0241): the Docs tab is opt in. Any value but false loads the module, whose check then stops the start on a bad one.
 export const docsEnabled = (config) => (config?.docs?.enabled ?? false) !== false;
 // Δ 2026-12-24 (T-0241): the local listener trusts x-desk-user, so the docs are open only where no other machine can connect.
@@ -463,8 +473,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Sign-in files live in the Claude folder of the user running this server; the command comes from config.
   const home = process.env.HOME;
   const slotsDir = join(home, '.claude-accounts');
-  const accounts = config.loginCommand && accountsOrWords(() => openAccounts({ slotsDir,
+  let opened = null; // Δ 2026-12-25 (T-0258): the accounts themselves, not the stand-in: the stop and the sweep do nothing when there are none
+  const accounts = config.loginCommand && accountsOrWords(() => opened = openAccounts({ slotsDir,
     liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' }), { dir: slotsDir });
+  stopBySignal(() => opened);
+  try { const n = opened?.sweepLogins(); if (n?.removed + n?.failed > 0) console.log(`Dev Desk removed ${n.removed} sign-in folders of an ended desk (${n.failed} could not be removed)`); } catch { /* the desk starts all the same */ }
   // Δ 2026-12-25 (T-0247): asked at each account door and before each prompt, whatever handover.enabled says: the shell can start a run without the tab.
   const runsDir = [config.handover?.runsDir, example.handover.runsDir].find((d) => typeof d === 'string' && d), held = openHolds({ runsDir: runsDir.startsWith('~/') ? join(home, runsDir.slice(2)) : runsDir }).heldBy;
   const restarter = openRestarter({ exec: realExec, projectsDir: join(home, '.claude', 'projects'), sessionsDir: join(home, '.claude', 'sessions'), held });

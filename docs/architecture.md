@@ -18,6 +18,10 @@ SQLite through `node:sqlite`. Tickets, their history and the move rules (`transi
 
 Two listeners. The local one trusts the `x-desk-user` header and must stay on loopback (see [SECURITY.md](../SECURITY.md)). The public one is optional, ignores the header and needs sign-in. Both serve the same pages and API.
 
+A Claude sign-in of the Accounts page runs in a temporary folder with a mark file (process, start time, pid namespace, hash of the accounts folder). A stop by signal removes these folders; the start removes the ones whose desk has ended, and leaves any folder it is not sure of.
+
+Two limits of the stop. After a plain Ctrl-C the sign-in command can end before the desk looks; a child of it in a session of its own is then not found and lives on; the folder is gone, unless that child makes it again. A browser that the sign-in command starts itself is ended together with the command.
+
 ## Collector
 
 Reads Claude Code transcript files and builds the activity and flow views: which agents ran, on which model, for which ticket. It only reads; it never writes to a transcript folder, and it never changes a ticket.
