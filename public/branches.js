@@ -384,6 +384,11 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   // The ticks of the runs (branch-dial.js: data-run, data-fold). They get a key, so the focus finds them again in a new drawing; no stop for Tab, like every point.
   const isTick = (n) => n?.closest?.('[data-run], [data-fold]') ?? null; const tickKey = (id, n) => (n.dataset.fold ? `f:${id}:${n.dataset.fold}` : `r:${id}:${n.dataset.run}`);
   const dress = (dial) => { for (const g of dial.querySelectorAll('[data-spoke]')) for (const n of g.querySelectorAll('[data-run], [data-fold]')) { const said = tickWords(g.dataset.spoke, n); n.dataset.key = tickKey(g.dataset.spoke, n); n.setAttribute('tabindex', '-1'); n.setAttribute('role', 'button'); if (said) n.setAttribute('aria-label', said); } };
+  // Delta 2026-12-25 (T-0246): a proof that runs grows silent while the picture stands: its mark says so in the words of the window, with no new drawing.
+  const redress = () => { for (const g of scroller.querySelectorAll('[data-spoke]')) for (const n of g.querySelectorAll('[data-run]')) {
+    const row = findRow(g.dataset.spoke)?.row; const q = row && runOf(row, n.dataset.run); if (q?.kind !== 'proof' || q.result !== 'running') continue;
+    const said = runTitle(q, view.now); n.setAttribute('aria-label', said); const title = [...n.children].find((x) => x.tagName.toLowerCase() === 'title'); if (title) title.textContent = said;
+  } };
   const runOf = (row, key) => { const [kind] = String(key).split(':'); const own = row.runs?.[kind]?.find((q) => q.key === key); const full = lastEvents.known(row.id)?.runs?.[kind]?.find((q) => q.key === key); return own ? { ...(full?.result === own.result ? full : {}), ...own } : full ?? null; };
   const tickWords = (id, n) => { const row = findRow(id)?.row; if (!row) return ''; if (n.dataset.fold) return foldTitle(n.dataset.fold, runCount(row, n.dataset.fold)); const q = runOf(row, n.dataset.run); return q ? runTitle(q, view.now) : ''; };
   // The points of one branch as they stand on the screen now: { el, lane: 'git' | 'work', kind, i (the place of its newest event in its trail), point (of pointsOf; null for a run), node, run: its key, fold: 'proof' | 'ci' (the mark stands for several), x, y }.
@@ -520,7 +525,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     const key = JSON.stringify(steady(v));
     if (!shown) { drawnKey = null; return; }
     if (key === drawnKey && lately === idsLately() && !(inRows() && v.repos && said !== saying(picked()))) { // the rows say how long: they follow the clock
-       if (open && findRow(open.id)) fillDetail(); drawBar(); return; }
+       if (!inRows()) redress(); if (open && findRow(open.id)) fillDetail({ now: view.now }); /* one clock for the mark and the window */ drawBar(); return; }
     drawnKey = key; draw();
   };
   const wanted = () => (older ? scope().filter(hiddenOf).map((r) => r.name) : []); const kin = new Map(); // project -> its hidden rows, as last read

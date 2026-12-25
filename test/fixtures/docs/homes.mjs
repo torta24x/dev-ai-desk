@@ -9,6 +9,7 @@ import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFil
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { DOCS_LIMITS } from '../../../src/docs-scan.mjs';
 
 const hash = (s, n) => createHash('sha256').update(s).digest('hex').slice(0, n);
 export const fileId = (home, path) => `f_${hash(`${home}\0${path}`, 12)}`; // plan 2.2
@@ -79,7 +80,7 @@ export function readMap(text) {
 }
 
 // ---- small trees for the scan tests ----
-export const LIMITS = { maxFileBytes: 262144, maxFiles: 3000, skipFolders: ['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced'], skipFiles: ['*.bak*'] };
+export const LIMITS = DOCS_LIMITS; // Delta 2026-12-25 (T-0246 point 11): the one place is src/docs-scan.mjs, no copy here; DOC-T16 and DOC-T5 s1 hold the values
 export const load = async (file, ...names) => { let m; try { m = await import(`../../../src/${file}`); } catch (e) { throw new Error(`src/${file} must exist and load: ${e.message}`); } for (const n of names) if (typeof m[n] !== 'function') throw new Error(`src/${file} must export ${n}`); return m; };
 // A temp HOME named "marlowe" with these files ({ path: text }); removed after the test.
 export function homeOf(t, files = {}, name = 'marlowe') {

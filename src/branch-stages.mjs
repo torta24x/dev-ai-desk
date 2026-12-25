@@ -23,7 +23,7 @@
 // ctx = { now, stuckMs, windowDays, mergedHours, tickets, machine, read: { git, remote, gh, proof, base, deploy } (each { ok, at, why }),
 //         seen(branch, stage, key, first) -> ms (first = the time when the desk has no earlier key of this stage) }
 import { createHash } from 'node:crypto';
-import { aboutOf, cleanText, namedIn, ticketIndex } from '../public/branch-about.js'; // Delta 2026-12-24 (T-0240): what a branch is about, one rule for the desk and its pages
+import { aboutOf, cleanText, foreignTo, isBase, namedIn, ticketIndex } from '../public/branch-about.js'; // Delta 2026-12-24 (T-0240): what a branch is about, one rule for the desk and its pages
 export { aboutOf, cleanText, ticketIndex };
 
 export const STAGES = [
@@ -267,22 +267,35 @@ function stuckOf(c, f, repo, ctx, kind) {
   return { stage: line[0], since, word: `${line[1]} ${span(ctx.now - since)}` };
 }
 
-export function ticketOf(branch, tickets) {
+// Delta 2026-12-25 (T-0246): `foreign` (see foreignTo) refuses a ticket of another project that only a number in a name or a subject points at.
+// The Branch field of a ticket was written by a person: it links whatever the project.
+export function ticketOf(branch, tickets, foreign = null) {
   const ix = ticketIndex(tickets), hit = ix.byBranch.get(branch);
   if (hit) return { key: hit.key, by: 'branch', name: hit.name ?? '', category: hit.category ?? '' };
-  const t = namedIn(branch, ix)[0];
+  const t = namedIn(branch, ix).find((x) => !foreign?.(x));
   return t ? { key: t.key, by: 'name', name: t.name ?? '', category: t.category ?? '' } : null;
 }
+
+// Delta 2026-12-25 (T-0246): the two prefix lists of the config, for the reader and the event reader. hide = branches that make no row;
+// helpers = branches that end no line of another one: the hidden ones too, also when helperPrefixes leaves them out.
+const prefixes = (v, other) => (Array.isArray(v) ? v : other).filter((x) => typeof x === 'string' && x);
+export function branchPrefixes(c) {
+  const hide = prefixes(c?.hidePrefixes, ['ci-try/', 'e2e-try/']);
+  return { hide, helpers: [...new Set([...prefixes(c?.helperPrefixes, ['backup/', 'ci-try/', 'e2e-try/', 'tmp/']), ...hide])] };
+}
+// A base branch is never hidden, whatever the config says.
+export const isHidden = (branch, hide, trunks) => !isBase(branch) && !trunks.has(branch) && hide.some((x) => branch.startsWith(x));
 
 // The T-numbers a commit subject names, written as the board writes them. T-0101 in "XT-0101" or "X-T-0101" is another name.
 export const subjectKeys = (subject) => [...String(subject ?? '').matchAll(/(?<![\w-])T-\d{4,}(?!\w)/g)].map((m) => m[0]);
 
 // The features of a branch: every ticket on the board that its name, a ticket's branch field or its own commits name.
 const MAX_FEATURES = 20;
-function featuresOf(f, tickets) {
+function featuresOf(f, tickets, foreign) {
   if (f.trunk) return [];
   const ix = ticketIndex(tickets), own = (f.named ?? []).toSorted().reverse().map((k) => ix.byKey.get(k)).filter(Boolean);
-  return [...new Set([...namedIn(f.branch, ix), ...(ix.allBy.get(f.branch) ?? []), ...own])].slice(0, MAX_FEATURES);
+  const ours = (list) => list.filter((t) => !foreign(t));
+  return [...new Set([...ours(namedIn(f.branch, ix)), ...(ix.allBy.get(f.branch) ?? []), ...ours(own)])].slice(0, MAX_FEATURES);
 }
 // Pictures a branch owes, whatever its kind (T-0236): a screen change = one screenshot per ticket that is itself a feature,
 // a fix or design work, and at least one; no screen change = a flowchart and a test result. No file at all: its kind says
@@ -345,13 +358,13 @@ export function rowOf(facts, repo, ctx) {
       : cells.ci.s === 'red' ? 'red' : stuck ? 'stuck' : cells.local.s === 'quiet' ? 'quiet' : 'open';
   // The deploy time is when the live copy moved, not this branch; the time of an unread cell is a read time.
   const cellTimes = STAGES.filter((s) => s.id !== 'deployed' && cells[s.id].tone !== 'unknown' && cells[s.id].s !== 'off').map((s) => cells[s.id].at); // Delta (T-0276): nor the day CI was switched off
-  const p = f.pr, t = f.trunk ? null : ticketOf(f.branch, ctx.tickets);
+  const p = f.pr, names = [repo.name, repo.github, repo.dir], foreign = foreignTo(names, ctx.projects), t = f.trunk ? null : ticketOf(f.branch, ctx.tickets, foreign);
   const movedAt = newest([f.tipAt, state === 'merged' ? null : ms(p?.updatedAt), ...cellTimes]);
-  const subject = cleanText(f.subject, 100), kind = kindOf(f.branch, t, f.trunk), features = featuresOf(f, ctx.tickets);
+  const subject = cleanText(f.subject, 100), kind = kindOf(f.branch, t, f.trunk), features = featuresOf(f, ctx.tickets, foreign);
   return {
     id: rowId(repo.name, f.branch), branch: f.branch, machines: [f.local === false ? 'github' : ctx.machine ?? 'qserver'],
     tip: f.tip, tipAt: f.tipAt ?? null, by: cleanText(f.by, 40), subject,
-    title: cleanText(p?.title, 120) || cleanText(t?.name, 120) || subject, ticket: t ? { key: t.key, by: t.by } : null, about: f.trunk ? { text: null, missing: null } : aboutOf(f.branch, ctx.tickets, true, [repo.name, repo.github, repo.dir]), kind,
+    title: cleanText(p?.title, 120) || cleanText(t?.name, 120) || subject, ticket: t ? { key: t.key, by: t.by } : null, about: f.trunk ? { text: null, missing: null } : aboutOf(f.branch, ctx.tickets, true, names), kind,
     features: features.map((x) => x.key), shots: shotsOf(shotNeed(kind, state, f.trunk, features, f.screen)),
     ahead: f.ahead ?? null, worktree: f.worktree ?? 'none',
     pr: p ? { number: p.number, ...(URL_OK.test(p.url ?? '') ? { url: p.url } : {}), state: p.state, draft: Boolean(p.draft), title: cleanText(p.title, 120),
