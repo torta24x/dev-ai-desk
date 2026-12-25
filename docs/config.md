@@ -557,6 +557,18 @@ Cloudflare Access in front of the public listener (off by default). Keys sit und
 | access.aud | string or null | null | Access application audience tag. | "aud-tag" |
 | access.emails | object | {} | Access email to desk user. | {"me@example.test": "owner"} |
 
+## limits
+
+The usage-limit process (T-0248, off by default): the Limits card in the Machines tab and the /api/limits routes.
+Keys sit under `limits`. Off = src/limits.mjs is not loaded, GET /api/limits answers { "off": true }, each POST is 404.
+Switch and Resume need the public listener and a signed-in owner. The local listener answers them 403.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| limits.on | boolean | false | Turns on the card and the routes. Only exactly true counts. Needs a restart. | true |
+| limits.dir | string or null | null (= ~/.claude/limit-stops) | Folder of the stop records, one JSON file per stop. ~ allowed. | "~/.claude/limit-stops" |
+| limits.scanMs | integer | 30000 | Least time between two live scans of the panes. Floor 30000. No look at the card = no scan. | 30000 |
+
 ## env
 
 Environment variables override or locate things. Put them in `.env` (see `.env.example`).
