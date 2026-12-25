@@ -223,9 +223,10 @@ test('DCI-T2 a job log with no job in the JSON is a synthetic job named from its
 
 test('DCI-T2 a job starts at its log file\'s birthtime; without one it is derived and marked approx', async (t) => {
   const dir = ciHome(t);
-  const file = join(dir, RA, 'replay-20261207-232458/test-shard-1-4.log');
-  const real = job(await (await ciDesk(t, dir)).run('replay-20261207-232458'), 'test-shard-1-4');
-  assert.ok(Math.abs(Date.parse(real.startedAt) - statSync(file).birthtimeMs) < 1000, `${real.startedAt} vs birthtime`);
+  // Delta 2026-12-25 (T-0254): the time a file was made is given here, not taken from the disk: a /tmp in memory has none (the test box).
+  const born = Date.parse('2026-12-07T18:10:11.000Z'); const withBirth = (p) => { const s = statSync(p); if (p.endsWith('replay-20261207-232458/test-shard-1-4.log')) { s.birthtimeMs = born; s.birthtime = new Date(born); } return s; };
+  const real = job(await (await ciDesk(t, dir, { statFile: withBirth })).run('replay-20261207-232458'), 'test-shard-1-4');
+  assert.equal(real.startedAt, '2026-12-07T18:10:11.000Z');
   assert.equal(real.approx, false);
   const noBirth = (p) => { const s = statSync(p); s.birthtimeMs = 0; s.birthtime = new Date(0); return s; };
   const rec = await (await ciDesk(t, dir, { statFile: noBirth })).run('replay-20261207-232458');
