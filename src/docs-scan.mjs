@@ -25,7 +25,8 @@ export { maskDoc };
 
 export const MAX_SCAN_BYTES = 8388608, MAX_ENTRIES = 20000, MAX_DEPTH = 8;
 const MAX_KEPT = 48e6; // signs of link targets kept for all files, so that the thread stays inside its heap
-const LIMITS = { maxFileBytes: 262144, maxFiles: 3000, skipFolders: ['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced'], skipFiles: ['*.bak*'] };
+// Delta 2026-12-25 (T-0246): the one place of the four limits; src/docs-api.mjs takes its defaults from here. Frozen: both threads and the tests share it.
+export const DOCS_LIMITS = Object.freeze({ maxFileBytes: 262144, maxFiles: 3000, skipFolders: Object.freeze(['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced']), skipFiles: Object.freeze(['*.bak*']) });
 const KINDS = ['import', 'memory', 'link', 'skill', 'path'];
 const FILE_COLS = ['id', 'pkg', 'name', 'path', 'purpose', 'lines', 'bytes', 'rev', 'big', 'in', 'out', 'missing', 'ambiguous', 'outside', 'notHere'];
 const LINK_COLS = ['from', 'to', 'kind', 'n', 'line', 'at'];
@@ -125,7 +126,7 @@ function byPath(a, b) {
 }
 
 export function scanDocs({ homes, limits = {}, home, cache = new Map(), flows = {} }) {
-  const t0 = performance.now(), lim = { ...LIMITS, ...Object.fromEntries(Object.entries(limits).filter(([k, v]) => k in LIMITS && v != null)) };
+  const t0 = performance.now(), lim = { ...DOCS_LIMITS, ...Object.fromEntries(Object.entries(limits).filter(([k, v]) => k in DOCS_LIMITS && v != null)) };
   const rules = { skip: new Set(lim.skipFolders), backup: lim.skipFiles.map(segRe) }, mask = { home };
   const used = new Set(), files = [], packages = [], outHomes = []; let partial = false, held = 0;
   const kept = (key, st, make) => { // from the cache while size and time stand
@@ -261,7 +262,7 @@ function wantsOf(rows, text, masked, mask) {
   const lines = masked.split('\n'), known = lines.length === text.split('\n').length;
   return rows.map((u) => { const want = maskDoc(u.want, mask); return { ...u, want: known && want && lines[u.line - 1]?.includes(want) ? cutText(want, WANT_MAX) : HIDDEN }; });
 }
-export function readDoc(entry, { maxFileBytes = LIMITS.maxFileBytes, home } = {}) {
+export function readDoc(entry, { maxFileBytes = DOCS_LIMITS.maxFileBytes, home } = {}) {
   let got; // the place is tested again now: the same place as at the scan, or it is not read (a link put there since)
   try { const real = fs.realpathSync(entry.path); if (real !== entry.real || !inside(real, fs.realpathSync(entry.root))) return null; got = readPlain(real, maxFileBytes); } catch { return null; }
   if (!got) return null;

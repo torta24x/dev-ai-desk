@@ -8,7 +8,7 @@
 // DFM-T7 s7 also: a double click while the file is still being read asks for it once.
 // DFM-T7 s8 a double click on a folder only opens it: detail 2 picks no file; a dblclick on another box than the first click does nothing.
 // DFM-T7 s9 the menu: its entries, copy and a refused copy, nothing kept; Esc shuts the menu and not the panel; a click outside shuts it; no menu of ours on the ground.
-// DFM-T7 s10 only this folder, and Show all. s11 kind chips and home chips; all off says so. s12 a search hit is marked; a pick opens the group and the subfolder; a panel row and the address follow the same rule.
+// DFM-T7 s10 only this folder, and Show all. s11 kind chips and home chips; a home without files has no chip; all off says so. s12 a search hit is marked; a pick opens the group and the subfolder; a panel row and the address follow the same rule.
 // DFM-T7 s13 Esc: list, panel, subfolder, group, one for each press. s14 a new stamp keeps group, subfolder, pick and chips. s15 the status line: lines, hops, the way back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -124,7 +124,8 @@ test('DFM-T7 s11 one chip for each kind that is there, with its sign and count; 
 test('DFM-T7 s11 every chip off: the page says so, and one chip brings its files back', async (t) => {
   const w = await world(t); for (const k of ['doc', 'memory', 'rule', 'skill']) await w.press(w.kind(k)); assert.equal(w.all('uml-box').length, 0); assert.match(w.root.textContent, /No file fits the chips/); await w.press(w.kind('rule')); assert.deepEqual(w.ids('folder'), [PKG.rules]); assert.ok(!w.seen('docs-stage')[0].textContent.includes('No file fits'));
 });
-test('DFM-T7 s11 a home without files is a chip with 0 and no box', async (t) => { const map = docsMap(); map.homes.push({ ...map.homes[0], id: 'gone', label: 'Gone', files: 0, found: false }); const w = await world(t, { map }); assert.match(w.chip('gone').textContent, /Gone\s*0/); assert.equal(w.boxes('folder').length, 6); });
+// Changed 26 Dec (T-0246 point 10, lead ruling): a home without files has no chip (it was a chip with 0); still no box.
+test('DFM-T7 s11 a home without files has no chip and no box', async (t) => { const map = docsMap(); map.homes.push({ ...map.homes[0], id: 'gone', label: 'Gone', files: 0, found: false }); const w = await world(t, { map }); assert.equal(w.chip('gone'), null); assert.equal(w.all('docs-chip').length, 4); assert.equal(w.boxes('folder').length, 6); });
 
 test('DFM-T7 s12 while the search is typed its hits are marked and nothing is picked', async (t) => {
   const lit = (w) => w.all('uml-box').filter((b) => data(b, 'hop') === 'one').map((b) => data(b, 'id'));
