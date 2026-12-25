@@ -142,14 +142,18 @@ try {
   await ctx.addInitScript(() => { try { localStorage.setItem('desk-theme', 'light'); } catch { /* none */ } }); // daylight first
   const page = await ctx.newPage();
   const consoleErrors = [], pageErrors = [], aborted = [], switchAnswers = [];
+  // T-0248 TW2: only these 2 exact hosts are skipped; any other outside host still fails step 08.
+  const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+  const fontUrl = (url) => { try { return FONT_HOSTS.has(new URL(url).hostname); } catch { return false; } };
   await page.route('**/*', (r) => {
     const u = r.request().url();
     if (/^(data:|about:|blob:)/.test(u) || new URL(u).host === `127.0.0.1:${OPEN}`) return r.continue();
+    if (FONT_HOSTS.has(new URL(u).hostname)) return r.abort(); // index.html font link (T-0127): cut, not counted
     aborted.push(u); return r.abort();
   });
   // By design: owner-only or off routes answer 403/404 on the public listener; the refused switch answers 4xx on purpose.
   const expected = (url) => /\/api\/(prompts|ci\/runs|limits\/switch)\b/.test(url);
-  page.on('console', (m) => { if (m.type() === 'error' && !expected(m.location()?.url ?? '')) consoleErrors.push(`${m.text()} ${m.location()?.url ?? ''}`); });
+  page.on('console', (m) => { if (m.type() === 'error' && !expected(m.location()?.url ?? '') && !fontUrl(m.location()?.url ?? '')) consoleErrors.push(`${m.text()} ${m.location()?.url ?? ''}`); });
   page.on('pageerror', (e) => pageErrors.push(e.message));
   page.on('response', async (r) => { if (r.url().endsWith('/api/limits/switch') && r.request().method() === 'POST') switchAnswers.push({ status: r.status(), body: await r.json().catch(() => null) }); });
   const shot = async (name, dirs = [SHOTS]) => { for (const d of dirs) await page.screenshot({ path: join(d, name) }); const f = join(dirs[0], name); if (!existsSync(f) || statSync(f).size <= 20000) throw new Error(`${name} missing or under 20 kB`); };
@@ -209,7 +213,8 @@ try {
     const saveBtn = card.getByRole('button', { name: /^Save\b/ });
     if (await saveBtn.count()) await saveBtn.first().click();
     else { const r = await page.evaluate(async () => { const x = await fetch('/api/limits/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); return { status: x.status, body: await x.json().catch(() => null) }; });
-      if (r.status !== 200) throw new Error(`save answered ${r.status} ${JSON.stringify(r.body)?.slice(0, 120)}`); }
+      // 201 = a new record, 200 = a repeat run; both must carry the record id. Any other status fails.
+      if (!((r.status === 201 || r.status === 200) && typeof r.body?.record?.id === 'string')) throw new Error(`save answered ${r.status} ${JSON.stringify(r.body)?.slice(0, 120)}`); }
     await page.click('[data-testid="deploy-tab"]'); await page.click('[data-testid="system-tab"]'); // leave and come back: a fresh read
     await page.waitForFunction(() => document.querySelector('[data-lim-e1="card"] select, [data-testid="limits-slot"]'), null, { timeout: 15000 }).catch(() => {});
     if (!(await limitsCard())) throw new Error('card gone after the save');
