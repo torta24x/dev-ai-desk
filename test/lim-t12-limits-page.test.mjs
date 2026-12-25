@@ -20,7 +20,7 @@
 // LIM-T12 s10 after a switch: "Resume <n>" sends one POST /api/limits/resume with the stop id.
 // LIM-T12 s11 values by textContent only; no innerHTML in limits.js.
 // LIM-T12 s12 poll: GET /api/limits only while visible(); one timer of 30 s; hide() stops it.
-// LIM-T12 s13 limits.css: no hex colour; font sizes 12 or 13 px on --fs-bump, or a token.
+// LIM-T12 s13 limits.css: no hex colour; font sizes 11 to 14 px on --fs-bump (AC ERP 11 badge, 12 meta, 13 body, 14 card head = system.css .syshead), or a token.
 // LIM-T12 s14 wiring: index.html links limits.css and imports limits.js once, mounts after mountSysUsage into
 //            sysPage.slots.usage with tab #sysTab, holds no literal #limN (pinned text);
 //            server.mjs serves /limits.js and /limits.css (ASSETS list; the public listener serves nothing else).
@@ -262,14 +262,14 @@ test('LIM-T12 s12 GET /api/limits only while visible(); one 30 s timer; hide() s
 });
 
 // ---- s13 css ----
-test('LIM-T12 s13 limits.css: no hex colour; font sizes 12 or 13 px on --fs-bump, or a token', () => {
+test('LIM-T12 s13 limits.css: no hex colour; font sizes 11 to 14 px on --fs-bump (AC ERP 11 badge, 12 meta, 13 body, 14 card head = system.css .syshead), or a token', () => {
   const f = join(ROOT, 'public', 'limits.css');
   assert.ok(existsSync(f), 'public/limits.css exists');
   const css = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(/\{[^}]*:/.test(css), 'has rules');
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b(?![\w-]*\s*\{)/i, 'no hex colour: AC ERP tokens only');
   for (const m of css.matchAll(/font-size\s*:\s*([^;}]+)/g)) {
-    assert.match(m[1].trim(), /^(calc\(\s*1[23]px\s*\+\s*var\(--fs-bump\)\s*\)|var\(--[\w-]+\))$/, `font-size ${m[1]}`);
+    assert.match(m[1].trim(), /^(calc\(\s*1[1-4]px\s*\+\s*var\(--fs-bump\)\s*\)|var\(--[\w-]+\))$/, `font-size ${m[1]}`);
   }
 });
 
