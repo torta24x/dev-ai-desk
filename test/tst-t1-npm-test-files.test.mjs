@@ -12,7 +12,7 @@ const all = (dir) => readdirSync(join(ROOT, dir), { recursive: true }).map((f) =
 
 test('§1 npm test takes every test file and no helper', () => {
   const script = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts.test;
-  const pattern = /^node --no-warnings --test "([^"]+)"$/.exec(script)?.[1]; assert.ok(pattern, `npm test names no pattern: ${script}`);
+  const pattern = /^node --no-warnings --test --import \.\/test\/helpers\/own-tmp\.mjs "([^"]+)"$/.exec(script)?.[1]; assert.ok(pattern, `npm test names no pattern: ${script}`);
   const taken = globSync(pattern, { cwd: ROOT }).map((f) => f.split(sep).join('/')).sort();
   assert.deepEqual(taken, all('test').filter((f) => f.endsWith('.test.mjs'))); assert.ok(taken.length > 100);
 });
