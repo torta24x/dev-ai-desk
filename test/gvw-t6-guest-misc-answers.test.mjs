@@ -247,6 +247,7 @@ test('GVW-T6 s5 reports: an address of a private network gives no link, a public
 });
 
 test('GVW-T6 s6 usage: a guest gets the off shape, also when the database gave an error', async () => {
+  const { guestLimits } = await misc(); for (const body of [{ off: true }, { stopped: 3, step: 2, sessions: [{ pane: '%12' }] }, null]) assert.deepEqual(ask(guestLimits, body), { off: true }); // T-0248
   const { guestUsage } = await misc();
   const org = { orgId: 'zzmk-org', company: 'zzmk-company', emails: [MAIL], people: 7654321, signIns: 4, daily: [{ day: 'zzmk-day', signIns: 1, actions: 1, views: 1 }] };
   const make = (run) => createUsage({ run, now: () => new Date(NOW), setTimer: () => null, clearTimer: () => {} });

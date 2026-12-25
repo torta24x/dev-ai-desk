@@ -64,4 +64,5 @@ export const guestReports = (body) => ({ reports: list(body?.reports).filter((r)
 
 // Trial usage holds customers and their people; the accounts list holds the sign-ins. A guest gets the empty shape of each.
 export const guestUsage = () => ({ off: true, orgs: [] });
+export const guestLimits = () => ({ off: true }); // T-0248: how many sessions stopped, and on which account, is not told
 export const guestAccounts = () => [];

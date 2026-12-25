@@ -5,7 +5,7 @@
 import { repoName } from './repos.mjs';
 import { masked } from './branches-api.mjs';
 import { guestActivity, guestBoardActivity, guestFlow, guestFlowAgent, guestFlowAgents, guestFlowTasks, guestFlowUsage } from './guest-flow.mjs';
-import { guestAccounts, guestPipeline, guestReports, guestSystem, guestSystemUsage, guestUsage } from './guest-misc.mjs';
+import { guestAccounts, guestLimits, guestPipeline, guestReports, guestSystem, guestSystemUsage, guestUsage } from './guest-misc.mjs';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -183,6 +183,7 @@ export const GUEST_ROUTES = Object.freeze([
   row('GET', /^\/api\/pipeline$/, guestPipeline),
   row('GET', /^\/api\/reports$/, guestReports),
   row('GET', /^\/api\/usage$/, guestUsage),
+  row('GET', /^\/api\/limits$/, guestLimits),
   row('GET', /^\/api\/accounts$/, guestAccounts),
   row('GET', /^\/api\/chainflow$/, 'scrub'),
   own('POST', /^\/api\/chainflow$/, 'chain-flow-switch'),

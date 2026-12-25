@@ -59,7 +59,7 @@ test('GVW-T9 s2 the door stands before the tags and before the first route', () 
 
 // ---- s3: each address ---------------------------------------------------------------------------------------------
 // Closed to a guest on purpose, with no row: the answer is 404 (or the refusal of the route).
-const CLOSED = [['GET', '/api/limits'], ['POST', '/api/limits/save'], ['POST', '/api/limits/switch'], ['POST', '/api/limits/resume'], ['GET', '/api/docs/graphs'], ['GET', '/api/docs/graph'], ['GET', '/api/ci'], ['POST', '/api/accounts/login'], ['POST', '/api/accounts/x/use'], ['POST', '/api/accounts/a/use'], ['POST', `/api/accounts/login/${'0'.repeat(36)}/code`], ['POST', '/api/accounts/restart-sessions']];
+const CLOSED = [['POST', '/api/limits/save'], ['POST', '/api/limits/switch'], ['POST', '/api/limits/resume'], ['GET', '/api/docs/graphs'], ['GET', '/api/docs/graph'], ['GET', '/api/ci'], ['POST', '/api/accounts/login'], ['POST', '/api/accounts/x/use'], ['POST', '/api/accounts/a/use'], ['POST', `/api/accounts/login/${'0'.repeat(36)}/code`], ['POST', '/api/accounts/restart-sessions']];
 const closed = (method, path) => CLOSED.some(([a, b]) => a === method && b === path);
 const FAMILIES = ['/api/']; // "is it an API call?" of server.mjs; any other prefix must be the start of a listed route
 // A line with a method that is not GET whose address stands elsewhere: how many, by file. SGN-T2 s1 says which routes each opens.
