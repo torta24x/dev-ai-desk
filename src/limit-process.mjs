@@ -83,7 +83,12 @@ function idOf(now, key) {
   const d = new Date(now);
   return `LS-${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}-${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}-${key.slice(0, 4)}`;
 }
-const tilde = (dir, home) => (typeof dir === 'string' && home && (dir === home || dir.startsWith(`${home}/`)) ? `~${dir.slice(home.length)}` : dir ?? null);
+// The run's home becomes ~/...; any other /home/<u> or /Users/<u> becomes ~other/... (no user name kept).
+const tilde = (dir, home) => {
+  if (typeof dir !== 'string') return dir ?? null;
+  if (home && (dir === home || dir.startsWith(`${home}/`))) return `~${dir.slice(home.length)}`;
+  return dir.replace(HOME_PATH, '~other');
+};
 const USAGE_KEYS = ['fiveHourPct', 'weekPct', 'fiveHourResetsAt', 'weekResetsAt', 'at', 'note'];
 
 // hits: classify results plus session facts -> the record of PLAN 6 (state saved).
