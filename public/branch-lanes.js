@@ -7,7 +7,7 @@
 // Delta 2026-12-23 (T-0223): a complete row is green to its end with a check on each step, and says in words what did not happen; one that waits for the deploy stands at Merged.
 // stageLists (pure) says which event stands under which stage; drawLanes puts the rows on the page. Text goes in with textContent.
 import { KIND_WORDS } from './branch-cats.js';
-import { kindMark, kindOf, lastAt } from './branch-dial.js';
+import { kindMark, kindOf, lastAt, shotWords } from './branch-dial.js';
 import { graphRows, plainWord, point, roundWord, stamp, stepCount } from './branch-graph.js';
 import { GROUPS, isBaseMerge, markerOf, milestonesOf, missedOf, sentenceOf, STAGE_NAMES, stagesOf, STEPS } from './branch-progress.js';
 
@@ -128,7 +128,8 @@ export function drawLanes(view, rows, opts = {}) {
     const m = milestonesOf(row, now); const mk = markerOf(row, now); const say = sentenceOf(row, now); const kind = kindOf(row); const sign = el('span', 'blkind', kindMark(document, kind, `--bc-${kind}`)); sign.title = KIND_WORDS[kind];
     const name = button('blname', `b:${row.id}`, svg('blchevron', '0 0 24 24', 'M9 6l6 6-6 6'), sign, el('span', 'blbranch', ...parts(row.branch)));
     const missing = row.shots?.state === 'missing' && !m.landed; const under = el('div', 'blunder', byAction ? el('span', 'blproj', square(row.repo), row.repo) : null);
-    const pictures = missing ? (row.shots.have > 0 ? `${row.shots.have} of ${row.shots.need} screenshots` : 'no screenshot yet') : '';
+    // Delta 2026-12-25 (T-0246): a branch with no screen change says which picture is missing, in the words of the circle, the card and the window.
+    const pictures = !missing ? '' : row.shots.want === 'logic' && row.shots.lack?.length ? shotWords(row.shots) : (row.shots.have > 0 ? `${row.shots.have} of ${row.shots.need} screenshots` : 'no screenshot yet');
     if (missing) { const w = el('span', 'blshots', svg('blcam', '0 0 24 24', 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z', 'M12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'), el('span', 'blshotw', pictures)); w.title = capital(pictures); under.append(w); }
     const go = button('blopen', `w:${row.id}`, svg('blicon', '0 0 24 24', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 3v18', 'M14 9l3 3-3 3')); go.dataset.window = '1'; go.title = 'Open'; go.setAttribute('aria-label', `Open ${row.branch}`);
     name.setAttribute('aria-label', [row.branch, say.text, byAction ? row.repo : '', pictures].filter(Boolean).join(', '));

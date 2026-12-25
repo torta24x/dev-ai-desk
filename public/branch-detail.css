@@ -10,6 +10,7 @@
 .bdhead{flex:none;display:flex;align-items:flex-start;gap:var(--sp-2);padding:var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4)}
 .bdtitle{flex:1 1 auto;min-width:0;margin:0;padding:5px 0;font-family:var(--font-mono);font-size:var(--fs-base);line-height:22px;font-weight:600;overflow-wrap:anywhere}
 .bdtitle:focus{outline:0}
+.bdhead>.x{order:1} /* T-0246: Close is before the title in the document, at the right on the screen */
 .bdpale{font-weight:400;color:var(--text-muted)}
 .bdscroll{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--sp-4) var(--sp-6)}
 .bdscroll:focus-visible{outline-offset:-2px}
