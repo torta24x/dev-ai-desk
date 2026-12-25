@@ -72,7 +72,11 @@ function doneOn(at, now) { // " 22 Dec 09:59", or nothing when the desk has no d
 // What did not happen, in plain words, by the cell that would tell of it. missedOf(item of list) or missedOf({ stage, real }) = such a word, or null when it did happen.
 const MISSED = { local: 'no commits', proof: 'no local check', pushed: 'not pushed', pr: 'no pull request', ci: 'no run', review: 'no review', dev: 'not in dev', deployed: 'not in use', main: 'not in main' };
 // ran: of the CI item of a complete branch, what its last run in the trail said; the desk reads no CI after a merge, but it may have seen that run.
-export const missedOf = ({ stage, real, ran }) => (real === 'skipped' ? MISSED[stage] ?? 'not done' : real === 'unread' ? ran ?? 'not read' : null);
+// Delta (T-0276): a project whose CI cannot run says "CI off", not "no run". Owner: "PR has no CI run". row (or off: true): the row of the item, for its ciOff.
+export const missedOf = ({ stage, real, ran, off }, row = null) => (real === 'skipped' ? (stage === 'ci' && (off || row?.ciOff) ? 'CI off' : MISSED[stage] ?? 'not done') : real === 'unread' ? ran ?? 'not read' : null);
+// What the desk read about CI that is off, with the result of the local check of this commit: one text for the tip, the window and the list (T-0276).
+export const ciOffWords = (row) => (row?.ciOff ? `${row.ciOff.note}${LOCAL_SAYS[row.ciOff.local] ? `; local check ${row.ciOff.local}` : ''}` : null);
+const LOCAL_SAYS = { passed: 'good', failed: 'bad' }; // T-0276: the tone of a sentence about CI that is off, by the local check
 const ranOf = (row) => { const x = String(row.trail?.git?.findLast(([kind]) => kind === 'ci')?.[2] ?? ''); return /^(fail|red|bad|time|start|error)/i.test(x) ? 'last run failed' : /^(success|green|pass|good)/i.test(x) ? 'passed' : null; };
 
 export function milestonesOf(row, now = Date.now()) {
@@ -186,14 +190,16 @@ function agoOf(at, now) {
 const DO = {
   'ci-cancelled': 'run again', 'local-stopped': 'run again', 'ci-skipped': 'run tests', 'pr-no-run': 'start tests', 'ready-review': 'review', ready: 'merge', 'ready-draft': 'mark ready', 'ready-behind': 'push', unpushed: 'push', 'local-ok': 'push', building: 'push', changes: 'answer review', 'local-failed': 'fix, run again',
   'no-pr': 'open pull request', moved: 'open pull request', differs: 'compare', 'ci-long': 'look at run', 'ci-queued-long': 'check runners', 'main-only': 'merge to dev',
+  'ci-off': 'turn CI on', 'ci-off-runner': 'start a runner', // T-0276: when the row names no fix of its own
 };
+const OFF_DO = new Set(['turn CI on', 'connect a runner', 'start a runner']); // T-0276: the fixes a row may name (row.ciOff.fix), each within 17 characters
 const PLAIN_DO = { 'review it': 'review', 'merge it': 'merge', 'mark it ready': 'mark ready' }; // of pr-plain, by its next step
 const HALF = new Set(['ready-review', 'ready', 'ready-draft']); // CI passed and a person decides. Not with newer commits: the next push runs CI again
 
 export function sentenceOf(row, now = Date.now()) {
   const cell = (id) => row.cells?.[id] ?? {}; const s = (id) => cell(id).s; const is = (id, ...any) => any.includes(s(id)); const tone = (id) => toneOf(row, id);
   // Without a next step `state` is the whole sentence.
-  const say = (id, group, colour, state, next = null, cannot = null) => ({ id, state, next, text: next ? `${state}. Next: ${next}` : state, group, tone: colour, cannot: cannot || null, do: !next ? null : id === 'pr-plain' ? PLAIN_DO[next] : ahead != null && (id === 'ready-behind' || id === 'unpushed') ? `push ${count(ahead, 'commit')}` : DO[id] ?? null });
+  const say = (id, group, colour, state, next = null, cannot = null) => ({ id, state, next, text: next ? `${state}. Next: ${next}` : state, group, tone: colour, cannot: cannot || null, do: !next ? null : id === 'pr-plain' ? PLAIN_DO[next] : ahead != null && (id === 'ready-behind' || id === 'unpushed') ? `push ${count(ahead, 'commit')}` : OFF_DO.has(next) && id.startsWith('ci-off') ? next : DO[id] ?? null });
   const act = (id, state, next, cannot, colour = 'stuck') => say(id, 'action', colour, state, next, cannot);
   const waits = row.state === 'stuck'; const work = (id, state, next, cannot) => say(id, waits ? 'action' : 'building', waits ? 'stuck' : 'none', state, next, cannot); // a person is asked only after two hours
   const number = row.pr?.number != null ? `#${row.pr.number}` : /^#\d+/.exec(cell('pr').word ?? '')?.[0]; const pull = number ? `Pull request ${number}` : 'The pull request'; const it = number ? `pull request ${number}` : 'the pull request'; const base = tone('dev') === 'na' ? 'main' : 'dev';
@@ -228,7 +234,10 @@ export function sentenceOf(row, now = Date.now()) {
   if (red && is('pushed', 'behind')) return act('ci-red-behind', failedAt, `push ${newer}`, `${CANNOT.why} ${CANNOT.newer}`, 'bad');
   if (red) return act('ci-red', failedAt, 'open the run and fix it', CANNOT.why, 'bad');
   if (is('review', 'changes')) return is('ci', 'green') ? act('changes', 'CI tests passed', number ? `answer the review of ${number}` : 'answer the review', CANNOT.others) : act('changes', 'A reviewer asked for changes', 'make them, then push'); // nothing failed: a person answers, so its tone is "stuck" like its marker
-  if (is('proof', 'failed')) return act('local-failed', `Local check failed${step ? ` at step ${step}` : ''}`, 'fix, run again', null, 'bad');
+  // Delta (T-0276): CI cannot run for this project. Nobody can "start one" or "run them again": the sentence says why, and what the local check of this commit said. Not "Needs action", unless the local check of this commit failed.
+  const off = is('pr', 'open', 'draft') ? row.ciOff : null;
+  if (is('proof', 'failed')) return act('local-failed', `Local check failed${step ? ` at step ${step}` : ''}`, 'fix, run again', off ? off.note : null, 'bad'); // T-0276: a failed local check of this commit keeps its own sentence; that CI is off stands behind it as the note
+  if (off) { const fix = OFF_DO.has(off.fix) ? off.fix : DO[off.why === 'workflow' ? 'ci-off' : 'ci-off-runner']; return say(off.why === 'workflow' ? 'ci-off' : 'ci-off-runner', 'building', LOCAL_SAYS[off.local] ?? 'none', `${pull}: CI is off, ${off.reason}${LOCAL_SAYS[off.local] ? `. Local check ${off.local}` : ''}`, fix); }
 
   // GitHub was not read, or not to the end.
   const dark = ['pushed', 'pr'].find((id) => tone(id) === 'unknown');
@@ -286,7 +295,7 @@ export function markerOf(row, now = Date.now()) {
 const SHORT = {
   base: 'Base branch', 'base-behind': 'Base branch, not pushed', 'base-differs': 'Base branch', 'base-unread': 'Base branch', closed: 'Closed, not merged', empty: 'No commits yet', changes: 'Changes asked for', 'local-failed': 'Local check failed', unread: 'GitHub not read', 'ci-unread': 'CI tests not read',
   'ci-and-local': 'CI tests failed', 'ci-red-behind': 'CI tests failed', 'ci-red': 'CI tests failed', 'ci-long': 'CI tests running', 'ci-running': 'CI tests running', 'ci-queued-long': 'CI tests queued', 'ci-queued': 'CI tests queued', 'ci-cancelled': 'CI tests cancelled', 'ci-skipped': 'CI tests skipped',
-  'ready-behind': 'Not pushed', 'ready-draft': 'Draft, mark ready', 'ready-review': 'Review needed', ready: 'Ready to merge', 'pr-no-run': 'No CI run yet', 'pr-plain': 'Pull request open', 'merge-unread': 'Merge not read', 'used-unmerged': 'In use, not merged',
+  'ready-behind': 'Not pushed', 'ready-draft': 'Draft, mark ready', 'ready-review': 'Review needed', ready: 'Ready to merge', 'pr-no-run': 'No CI run yet', 'ci-off': 'CI off', 'ci-off-runner': 'CI off', 'pr-plain': 'Pull request open', 'merge-unread': 'Merge not read', 'used-unmerged': 'In use, not merged',
   moved: 'New commits, not merged', 'main-only': 'In main, not in dev', 'pr-merged': 'Pull request merged', 'pr-elsewhere': 'In another branch', 'closed-newer': 'Pull request closed', quiet: 'Quiet', unpushed: 'Not pushed', differs: 'Differs from GitHub', 'no-pr': 'No pull request',
   'local-ok': 'Not pushed', 'local-running': 'Local check running', 'local-stopped': 'Local check stopped', building: 'Being built',
 };
@@ -302,7 +311,7 @@ export function shortOf(row, now = Date.now()) {
 // ---- The turned dial (T-0235): the rim is the branch, the centre is deployed. The one place that says on which ring a branch stands.
 // dialOf(row, now = Date.now()) = { ring: 'branch' | 'proof' | 'ci' | 'merged' | 'live' (null on a base branch), sign (as milestonesOf; on a run ring of the newest run of the head), done,
 //   fellBack: null | { from: 'ci' | 'proof', sha8 } (an older commit passed further in than the head stands),
-//   rings: { proof, ci } = { state: 'here' | 'passed' (the branch went through) | 'ahead' | 'norun' (went through, no run of the head found) | 'unread' | 'na' (draw nothing), ticks: runs of every commit, oldest first },
+//   rings: { proof, ci } = { state: 'here' | 'passed' (the branch went through) | 'ahead' | 'norun' (went through, no run of the head found) | 'off' (T-0276: CI cannot run for this project, row.ciOff) | 'unread' | 'na' (draw nothing), ticks: runs of every commit, oldest first },
 //   gate: 'pr' | 'pushed' | null, failed, total: { proof: n, ci: n } of the runs of the head in the row: the history, not the present state }
 const INWARD = ['branch', 'proof', 'ci', 'merged', 'live'];
 export function dialOf(row, now = Date.now()) {
@@ -312,7 +321,7 @@ export function dialOf(row, now = Date.now()) {
   const stateOf = (id) => {
     const cell = row.cells?.[id]; const past = cell?.s === 'past'; // CI is not read after a merge: the project has it all the same
     if (m.trunk || (!ticks(id).length && !says(id) && ((toneOf(row, id) === 'na' && !past) || (id === 'ci' && row.noCi)))) return 'na';
-    if (ring === id) return 'here'; if (fact(id)) return 'passed'; if (toneOf(row, id) === 'unknown') return 'unread'; if (at < INWARD.indexOf(id)) return 'ahead';
+    if (ring === id) return 'here'; if (fact(id)) return 'passed'; if (toneOf(row, id) === 'unknown') return 'unread'; if (id === 'ci' && row.ciOff && !fact('ci')) return 'off'; /* T-0276 */ if (at < INWARD.indexOf(id)) return 'ahead';
     return past && (!row.runs || row.runs.known?.[id] === 'off') ? 'unread' : 'norun'; // nobody looked for its runs, so not "none found"
   };
   const last = ['proof', 'ci'].includes(ring) && !m.closed ? own(ring).at(-1)?.result : null;

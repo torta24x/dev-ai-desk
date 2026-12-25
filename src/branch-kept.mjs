@@ -8,9 +8,10 @@ import { LINK, MAX_ATTEMPTS, MAX_PARTS, MAX_REDS, cleanName } from './branch-run
 
 export const KEPT_MS = 24 * 3600_000;
 const MAX_CHARS = 1024 * 1024, MAX_PRS = 100, MAX_SUITES = 30;
-const FROM = { gh: (r) => r.github, remote: (r) => r.remote && `${r.dir}\n${r.remote}`, runs: (r) => r.github, deploy: (r) => r.deploy.kind === 'ssh' && `${r.deploy.host}\n${r.deploy.path}` };
+const FROM = { gh: (r) => r.github, remote: (r) => r.remote && `${r.dir}\n${r.remote}`, runs: (r) => r.github, deploy: (r) => r.deploy.kind === 'ssh' && `${r.deploy.host}\n${r.deploy.path}`, ci: (r) => r.github };
 const hash = (key, repo) => createHash('sha1').update(FROM[key](repo)).digest('hex');
-const pack = { gh: ({ over, open, done }) => ({ over, open, done }), remote: (heads) => [...heads], runs: (list) => list.map(({ workflowName, conclusion, status, createdAt, startedAt, updatedAt, headSha, databaseId, attempt, url }) => ({ workflowName, conclusion, status, createdAt, startedAt, updatedAt, headSha, databaseId, attempt, url })), deploy: (sha) => sha };
+const pack = { gh: ({ over, open, done }) => ({ over, open, done }), remote: (heads) => [...heads], runs: (list) => list.map(({ workflowName, conclusion, status, createdAt, startedAt, updatedAt, headSha, databaseId, attempt, url }) => ({ workflowName, conclusion, status, createdAt, startedAt, updatedAt, headSha, databaseId, attempt, url })), deploy: (sha) => sha,
+  ci: ({ flows, runners, runsOn }) => ({ flows, runners, runsOn }) }; // Delta (T-0276): the workflow states and runners of a project (src/branch-ci-state.mjs)
 
 // The answer as it goes into the file, or undefined when it is too large to keep.
 export function toKeep(key, repo, v, at) {
@@ -27,6 +28,10 @@ const read = {
   remote: (v) => (Array.isArray(v) && v.every((x) => Array.isArray(x) && text(x[0]) && SHA.test(x[1])) ? new Map(v) : null),
   runs: (v) => (listOf(v, (x) => obj(x) && SHA.test(x.headSha)) ? v : null),
   deploy: (v) => (text(v) && SHA.test(v) ? v : null),
+  ci: (v) => (obj(v) && listOf(v.flows, (x) => obj(x) && [x.name, x.state, x.path].every(text) && (x.since === null || text(x.since))) && obj(v.runsOn)
+    && Object.values(v.runsOn).every((x) => obj(x) && typeof x.selfHosted === 'boolean' && (x.labels === null || (Array.isArray(x.labels) && x.labels.every(text))))
+    && (v.runners === null || listOf(v.runners, (x) => obj(x) && text(x.name) && typeof x.online === 'boolean' && Array.isArray(x.labels) && x.labels.every(text)))
+    ? { flows: v.flows, runners: v.runners, runsOn: v.runsOn } : null),
 };
 // The merged pull requests and the answers of the state file, without the entries that cannot be used.
 const goodMerged = ([head, k]) => SHA.test(head) && obj(k) && Number.isInteger(k.number) && text(k.base) && text(k.branch) && Number.isFinite(k.mergedAt);
@@ -36,7 +41,7 @@ export const cleanAnswers = (answers) => Object.fromEntries(Object.entries(obj(a
 const goodComplete = ([, x]) => obj(x) && text(x.key) && Number.isFinite(x.at) && typeof x.seen === 'boolean' && (x.off === undefined || Number.isFinite(x.off));
 export const cleanComplete = (all) => Object.fromEntries(Object.entries(obj(all) ? all : {}).filter(([, x]) => obj(x)).map(([name, x]) => [name, Object.fromEntries(Object.entries(x).filter(goodComplete))]));
 export const cleanLooks = (looks) => Object.fromEntries(Object.entries(obj(looks) ? looks : {}).filter(([, at]) => Number.isFinite(at)));
-// { gh, remote, runs, deploy } of one project, each { at, v } and only when it is good to use now.
+// { gh, remote, runs, deploy, ci } of one project, each { at, v } and only when it is good to use now.
 export function fromKept(kept, repo, now) {
   const out = {};
   for (const key of obj(kept) ? Object.keys(FROM) : []) {

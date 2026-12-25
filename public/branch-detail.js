@@ -9,7 +9,7 @@
 
 import { catColour, fellTo, kindMark, kindOf, shotWords, tint } from './branch-dial.js';
 import { breaks, drawGraph, point, safeUrl, stamp } from './branch-graph.js';
-import { dialOf, sentenceOf, signOf } from './branch-progress.js';
+import { ciOffWords, dialOf, sentenceOf, signOf } from './branch-progress.js';
 import { countWords, RUN_NAMES, runCount, runMark, runTime, runWord } from './branch-legend.js';
 import { KIND_WORDS } from './branch-cats.js';
 
@@ -138,7 +138,7 @@ export function drawDetail(row, opts) {
   function drawRuns() {
     if (!ring || (!row.runs && !life?.runs)) { if (runsKey != null) { runsKey = null; runsBox.replaceChildren(); } runsBox.hidden = true; return; }
     const kind = ring.band; const list = runsOf(kind); for (const q of list) if (wide.has(q.key)) askRun(q);
-    const key = JSON.stringify([kind, list, [...wide], waits, [...read].map(([k, r]) => [k, r.waits]), row.runs?.more, row.runs?.moreBad, !waits && !life, list.some((q) => q.result === 'running') ? Math.floor(now() / 60000) : 0]); if (key === runsKey) return; runsKey = key; // nothing new: a text selection stays
+    const key = JSON.stringify([kind, ciOffWords(row), list, [...wide], waits, [...read].map(([k, r]) => [k, r.waits]), row.runs?.more, row.runs?.moreBad, !waits && !life, list.some((q) => q.result === 'running') ? Math.floor(now() / 60000) : 0]); if (key === runsKey) return; runsKey = key; // nothing new: a text selection stays
     const held = runsBox.contains(document.activeElement) ? document.activeElement.dataset.key ?? '' : null; const total = runCount(row, kind, list); const { scrollTop } = runsBox.querySelector('.bdrunlist') ?? {};
     const items = list.map((q) => {
       const on = wide.has(q.key); const sha = el('span', 'bdmono bdrunsha', q.sha8); sha.title = q.sha ?? q.sha8; const note = runNote(q, on);
@@ -147,7 +147,7 @@ export function drawDetail(row, opts) {
       const li = el('li', 'bdrun', b, on ? runBody(q) : null); li.dataset.run = q.key; li.dataset.result = q.result; if (on) li.dataset.open = '1'; if (q.head === false) li.dataset.old = '1'; return li;
     });
     runsBox.hidden = false; runsBox.setAttribute('aria-label', `${RUN_NAMES[kind]} runs`);
-    runsBox.replaceChildren(el('div', 'bdinfoh', el('h3', '', `${RUN_NAMES[kind]} runs`), el('span', 'bdruncount', countWords(total))), list.length ? el('ol', 'bdrunlist', ...items) : none('no run found'), ...(total.n > list.length ? [el('p', 'bdnone', `${total.n - list.length} older not listed`)] : []), ...(list.length && !waits && !life ? [el('p', 'bdnone', 'The details could not be read')] : []), ...(kind === 'proof' ? [el('p', 'bdsource', SOURCES)] : []));
+    runsBox.replaceChildren(el('div', 'bdinfoh', el('h3', '', `${RUN_NAMES[kind]} runs`), el('span', 'bdruncount', countWords(total))), list.length ? el('ol', 'bdrunlist', ...items) : none((kind === 'ci' ? ciOffWords(row) : null) ?? 'no run found'), /* T-0276: CI cannot run, so none was looked for in vain */ ...(total.n > list.length ? [el('p', 'bdnone', `${total.n - list.length} older not listed`)] : []), ...(list.length && !waits && !life ? [el('p', 'bdnone', 'The details could not be read')] : []), ...(kind === 'proof' ? [el('p', 'bdsource', SOURCES)] : []));
     const box = runsBox.querySelector('.bdrunlist'); if (box && scrollTop) box.scrollTop = scrollTop;
     if (held != null) ([...runsBox.querySelectorAll('[data-key]')].find((n) => n.dataset.key === held) ?? title).focus({ preventScroll: true });
   }
@@ -181,7 +181,8 @@ export function drawDetail(row, opts) {
     drawGraphNow(); links.replaceChildren(); const pr = row.pr; const ci = row.cells.ci;
     links.append(fact('Pull request', ...(pr ? [link(`#${pr.number}`, pr.url, 'pr'), ` ${[pr.draft ? 'draft' : pr.state, pr.base && `into ${pr.base}`].filter(Boolean).join(', ')}`, pr.title && pr.title !== row.title ? el('div', '', pr.title) : null] : [none('No pull request')])));
     const ran = ci && !['na', 'none'].includes(ci.tone);
-    links.append(fact('CI tests', ran ? link(ci.url ? `${ranWord(ci)}, open the run` : ranWord(ci), ci.url, 'ci') : none(ci?.s === 'past' ? 'Not read after a merge' : ci?.tone === 'na' ? 'No CI in this project' : 'No CI run')));
+    const off = ciOffWords(row); // Delta (T-0276): CI cannot run for this project: the reason, after the link of an earlier run when there is one
+    links.append(fact('CI tests', ...(ran ? [link(ci.url ? `${ranWord(ci)}, open the run` : ranWord(ci), ci.url, 'ci'), off ? el('div', 'bdcioff', off) : null] : [none(off ?? (ci?.s === 'past' ? 'Not read after a merge' : ci?.tone === 'na' ? 'No CI in this project' : 'No CI run'))])));
     const keys = [...new Set([row.ticket?.key, ...(row.features ?? [])].filter(Boolean))]; // its own ticket first, then the other features on it
     const tickets = keys.map((k) => { const b = button('link bdticket', k); b.dataset.key = `ticket:${k}`; b.addEventListener('click', () => o.openTicket?.(k)); return b; });
     links.append(fact(keys.length > 1 ? 'Tickets' : 'Ticket', keys.length ? el('div', 'bdtickets', ...tickets) : none('No ticket')));

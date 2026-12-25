@@ -14,6 +14,9 @@
 // BRN-T2 s12 the Mac notice, an old base, and off.
 // BRN-T2 s13 the deployed version read over ssh (owner Q10: read it from the dev server; lead addendum 2 point 1).
 // BRN-T2 s14 projects: most active first (owner Q5, verbatim: "order by most active").
+// Changed 12-25 (T-0276, lead ruling; owner: "pull request issue ... multiple feature branches ... PR has no CI run"): a project with an open pull request asks GitHub two more things, by name: the state of its
+//   workflows and its runners, once for the project and not for each branch. s1 still holds what it was made for: the same number for 4 and for 400 branches, 2 calls as before plus these 2; a project without an open pull request makes none of them.
+//   The fake gh answers the two (one active workflow, one online runner), so no row changes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -81,11 +84,13 @@ function fakeExec(repos, log = [], hook = () => null) {
   const answer = (file, argv, opts) => {
     let args = [...argv]; let cwd = opts?.cwd; while (args[0]?.startsWith('-')) { if (args[0] === '-C') { cwd = args[1]; args = args.slice(2); } else if (args[0] === '-c') args = args.slice(2); else args = args.slice(1); }
     const isSsh = /(^|\/)ssh$/.test(file); const isGh = !isSsh && !/(^|\/)git$/.test(file); let m = repos.get(cwd);
-    if (isGh) { const slug = argv.join('\n'); m = [...repos.values()].find((x) => slug.includes(`owner=${(x.slug ?? 'acme/alpha').split('/')[0]}`) && slug.includes(`name=${(x.slug ?? 'acme/alpha').split('/')[1]}`)); }
+    const state = isGh ? /^repos\/([^/]+\/[^/?]+)\/actions\/(workflows|runners)\?/.exec(argv[1] ?? '') : null; // T-0276: can the CI of the project run
+    if (isGh) { const slug = argv.join('\n'); m = [...repos.values()].find((x) => (state ? (x.slug ?? 'acme/alpha') === state[1] : slug.includes(`owner=${(x.slug ?? 'acme/alpha').split('/')[0]}`) && slug.includes(`name=${(x.slug ?? 'acme/alpha').split('/')[1]}`))); }
     const kind = isSsh ? 'ssh' : isGh ? 'gh' : args[0] === 'ls-remote' ? 'remote' : 'git'; log.push({ file, args: argv, cwd, kind, repo: m, opts });
     const h = hook({ kind, args, m }); if (h) return h;
     const f = m?.fail?.[kind]; if (f) return { error: f };
     if (!m) return { error: Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }) };
+    if (state) return { stdout: JSON.stringify(state[2] === 'workflows' ? { total_count: 1, workflows: [{ name: 'ci', path: '.github/workflows/ci.yml', state: 'active', updated_at: iso(NOW - H) }] } : { total_count: 1, runners: [{ name: 'box-1', status: 'online', labels: [{ name: 'self-hosted' }] }] }) };
     if (isGh) return { stdout: JSON.stringify({ data: { rateLimit: { cost: 2, limit: 5000, remaining: m.remaining ?? 4800, resetAt: iso(m.resetAt ?? NOW + H) }, repository: {
       open: { totalCount: m.openTotal ?? m.open.length, pageInfo: { hasNextPage: (m.openTotal ?? 0) > 100 }, nodes: m.open }, done: { totalCount: m.done.length, pageInfo: { hasNextPage: false }, nodes: m.done } } } }) };
     try { return { stdout: git(m, args) }; } catch (e) { return { error: e }; }
@@ -123,11 +128,14 @@ function rig(t, models, { config = {}, repo = {}, hook, data = null } = {}) {
 }
 
 test('BRN-T2 s1 the number of git and gh calls does not grow with the number of branches', async (t) => {
+  const isNew = (c) => c.kind === 'gh' && /\/actions\/(workflows|runners)\?/.test(c.args[1] ?? ''); const newOf = (g) => g.log.filter(isNew).map((c) => /actions\/(\w+)/.exec(c.args[1])[1]); const fresh = []; // T-0276: the two calls for the state of CI, by their names
   const counts = []; for (const n of [4, 400]) {
     const m = gitModel(); for (let i = 0; i < n; i++) { const w = m.work(`work/b${i}`, { n: 1 + (i % 3), pushed: i % 2 === 0 }); if (i < 50) m.open.push(pull({ n: i + 1, branch: `work/b${i}`, head: w.tip })); } m.head = m.base;
-    const g = rig(t, { alpha: m }, { repo: { alpha: {} } }); g.cfg.branches.repos[0].deploy = { kind: 'head', dir: join(g.top, 'live'), from: 'main' }; g.b = g.open(); await g.read(); assert.equal(g.project().counts.local, n); counts.push([g.n('git'), g.n('remote'), g.n('gh')]);
+    const g = rig(t, { alpha: m }, { repo: { alpha: {} } }); g.cfg.branches.repos[0].deploy = { kind: 'head', dir: join(g.top, 'live'), from: 'main' }; g.b = g.open(); await g.read(); assert.equal(g.project().counts.local, n); counts.push([g.n('git'), g.n('remote'), g.log.filter((c) => c.kind === 'gh' && !isNew(c)).length]); fresh.push(newOf(g));
   }
   assert.deepEqual(counts[0], counts[1]); assert.ok(counts[1][0] <= 10 && /* one log per project tells when a branch came in (BRN-T20) */ counts[1][0] > 0, `${counts[1][0]} local git calls`); assert.deepEqual(counts[1].slice(1), [1, 2], 'one ls-remote; one gh call for the pull requests and one for the runs of the project (BRN-T23)');
+  assert.deepEqual(fresh, [['workflows', 'runners'], ['workflows', 'runners']], 'T-0276: the workflows and the runners, once for the project, the same for 4 and for 400 branches');
+  const m = gitModel(); for (let i = 0; i < 4; i++) m.work(`work/b${i}`, { pushed: true }); const quiet = rig(t, { alpha: m }); await quiet.read(); assert.deepEqual(newOf(quiet), [], 'no open pull request: none of the two'); assert.ok(quiet.n('gh') >= 1, 'GitHub was asked for the pull requests');
 });
 
 test('BRN-T2 s2 one read at a time, one child at a time; a call during a read gets the cache and "reading"', async (t) => {
