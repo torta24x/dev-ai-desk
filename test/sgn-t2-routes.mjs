@@ -51,6 +51,8 @@ export const ROUTES = T(`
   GET   /api/docs/map                           any    a
   GET   /api/docs/file                          any    a
   GET   /api/docs/flows                         any    a
+  GET   /api/docs/graphs                        any    a
+  GET   /api/docs/graph                         any    a
   GET   /api/chat/sessions                      both   a
   GET   /api/chat/rows                          both   a
   GET   /api/chat/history                       both   a

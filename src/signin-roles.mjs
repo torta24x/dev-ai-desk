@@ -68,6 +68,8 @@ export const RULES = Object.freeze([
   row('docs-map', 'GET', /^\/api\/docs\/map$/, ADMIN, LOCAL),
   row('docs-file', 'GET', /^\/api\/docs\/file$/, ADMIN, LOCAL),
   row('docs-flows', 'GET', /^\/api\/docs\/flows$/, ADMIN, LOCAL),
+  row('docs-graphs', 'GET', /^\/api\/docs\/graphs$/, ADMIN, LOCAL),
+  row('docs-graph', 'GET', /^\/api\/docs\/graph$/, ADMIN, LOCAL),
   row('chat-sessions', 'GET', /^\/api\/chat\/sessions$/, ADMIN),
   row('chat-rows', 'GET', /^\/api\/chat\/rows$/, ADMIN),
   row('chat-history', 'GET', /^\/api\/chat\/history$/, ADMIN),

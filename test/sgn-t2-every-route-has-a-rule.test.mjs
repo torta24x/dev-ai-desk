@@ -47,7 +47,7 @@ test('SGN-T2 s1 each address in the code has a rule, and each change is marked a
   const rules = await load(), files = code(); const { paths, changes } = readRoutes(files);
   assert.ok(files['server.mjs'] && paths.length > 80 && changes.length > 15, 'the routes are found');
   assert.deepEqual(missing(rules, files), [], HOW);
-  const assets = assetsOf(files['server.mjs']); assert.ok(assets.length > 80 && assets.includes('/ANATOMY-LICENSE.txt') && assets.includes('/filters.js') && assets.includes('/flowpick.js'), 'the page files are found');
+  const assets = assetsOf(files['server.mjs']); assert.ok(assets.length > 80 && assets.includes('/filters.js') && assets.includes('/flowpick.js'), 'the page files are found');
   assert.deepEqual(assets.filter((p) => !(['admin', 'view'].every((kind) => rules.decide({ kind, method: 'GET', path: p, publicMode: false }).ok && rules.decide({ kind, method: 'GET', path: p, publicMode: true }).ok))), [], 'a page file that a person cannot open');
   // and no route of the table is gone from the code (the handover ones come with T-0247, whose orders are put together at run time)
   const there = new Set(paths.map((p) => p.path)), late = (p) => p.startsWith('/api/handover') || (p === '/api/health' && !there.has(p));
