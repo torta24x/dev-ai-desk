@@ -184,3 +184,13 @@ test('LIM-T14 s8 limitsRoute POST /api/limits/save passes isOwner false for a no
   assert.equal(calls[1].isOwner, true); assert.equal(calls[1].who, 'u1');
   assert.equal(calls[2].isOwner, false, 'only a strict true counts as owner');
 });
+
+test('LIM-T14 s9 F2 undated line, clock just past the reset: a second save is the same stop (200, same id, 1 file) and Resume stays', async (t) => {
+  const g = rig4(t, { line: UNDATED });
+  const a = await ownerSave(g); assert.equal(a.status, 201, JSON.stringify(a.body));
+  const [ra] = g.recs();
+  g.at(ra.resetsAt + 60_000);
+  const b = await ownerSave(g);
+  assert.equal(b.status, 200, `next reset is about 24 h away: not a new stop: ${JSON.stringify(b.body).slice(0, 200)}`);
+  assert.equal(b.body.id ?? b.body.record?.id, ra.id); assert.equal(g.files().length, 1);
+});

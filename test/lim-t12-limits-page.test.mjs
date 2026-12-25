@@ -382,3 +382,13 @@ test('LIM-T12 s20 state resumed, switch null, reset passed: select + Switch, no 
   assert.ok(a.record.resetsAt <= a.now && a.record.switch === null, 'reset passed, no switch');
   await noResume(a, 's20');
 });
+
+test('LIM-T12 s21 F3 a refusal that carries a reason: the card shows the reason', async () => {
+  const REASON = 'Finish or stop that run first.';
+  const refuse = () => { const e = new Error('an account handover is open'); Object.assign(e, { code: 'handover_open', status: 409, reason: REASON }); throw e; }; // the deskApi shape
+  const p = mount([ANSWER()], { post: refuse });
+  await show(p);
+  const sel = tags(p.card(), 'SELECT')[0]; sel.value = 'slotB'; await p.document.fire(sel, 'change');
+  await p.document.fire(btn(p.card(), /^Switch$/)[0], 'click'); await settle();
+  assert.ok(txt(p.card()).includes(REASON), `reason shown in: ${txt(p.card())}`);
+});

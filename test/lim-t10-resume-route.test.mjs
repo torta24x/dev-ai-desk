@@ -49,7 +49,7 @@ async function listen(t, server) {
 
 // Real store and server on port 0; the restarter, accounts, tmux and crontab are stubs of this file (no real pane is touched).
 // The restarter scan knows two panes: %12 (in the record) and %13 (not in it).
-async function rig(t, { rec = record() } = {}) {
+async function rig(t, { rec = record(), held = () => null, results = null } = {}) {
   const top = mkdtempSync(join(tmpdir(), 'lim-t10-')); t.after(() => rmSync(top, { recursive: true, force: true }));
   const dir = join(top, 'limit-stops'); mkdirSync(dir, { mode: 0o700 });
   const file = join(dir, `${ID}.json`); if (rec) writeFileSync(file, JSON.stringify(rec, null, 2), { mode: 0o600 });
@@ -64,6 +64,7 @@ async function rig(t, { rec = record() } = {}) {
     scan: async () => ({ panes: [{ pane: '%12', session: 'desk1224', busy: false }, { pane: '%13', session: 'other', busy: false }] }),
     restart: async (o) => {
       calls.restart.push(o);
+      if (results) return { sessions: o.panes.map((pane) => ({ pane, session: pane, result: results[pane] ?? 'restarted' })) };
       const panes = Array.isArray(o?.panes) ? o.panes : ['%12', '%13'];
       return { dryRun: o?.dryRun === true, counts: { restarted: panes.length, skipped_busy: 0, failed: 0 }, sessions: panes.map((pane) => ({ pane, session: pane === '%12' ? 'desk1224' : 'other', result: 'restarted' })) };
     },
@@ -72,7 +73,7 @@ async function rig(t, { rec = record() } = {}) {
   const config = { users: ['owner1', 'guest1', 'manager'], owners: ['owner1'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {}, limits: { on: true, dir, scanMs: 30000 } };
   const store = openStore(':memory:', config); t.after(() => { try { store.close(); } catch { /* closed */ } });
   const passcodes = openPasscodes(join(top, 'passcodes.json')); for (const u of ['owner1', 'guest1']) passcodes.set(u, PASS);
-  const limits = (await import('../src/limits.mjs')).createLimits({ dir, exec, restarter, accounts, env: {},
+  const limits = (await import('../src/limits.mjs')).createLimits({ dir, exec, restarter, accounts, env: {}, held,
     usageView: () => ({ now: NOW, limitPct: 91, accounts: [] }), tickets: () => store.list(), setTicket: () => {}, now: () => NOW, scanMs: 30000 });
   const local = await listen(t, createDeskServer(store, { limits }));
   const pub = await listen(t, createDeskServer(store, { publicMode: true, passcodes, limits }));
@@ -145,4 +146,24 @@ test('LIM-T10 s6 a bad body (no stop, dryRun not true or false, a path in stop) 
     const r = await g.as('public', 'owner1', body); assert.ok(r.status >= 400 && r.status < 500, `${JSON.stringify(body)}: ${r.status} ${r.text}`);
   }
   assert.deepEqual(g.calls.restart, []); assert.equal(g.bytes(), before);
+});
+
+// ---- r5 review findings F1 and F4 ----
+test('LIM-T10 s8 F1 an open handover: resume and its dry run answer 409 handover_open, no restart, record unchanged', async (t) => {
+  const g = await rig(t, { held: () => 'H-20261224-231500-a1b2' }); const before = g.bytes();
+  for (const body of [{ stop: ID }, { stop: ID, dryRun: true }]) {
+    const r = await g.as('public', 'owner1', body); assert.equal(r.status, 409, r.text); assert.equal(r.json?.error, 'handover_open', r.text);
+  }
+  assert.deepEqual(g.calls.restart, []); assert.equal(g.bytes(), before);
+});
+
+test('LIM-T10 s9 F4 two panes, one back: state stays switched, a second Resume restarts only the pane that does not run yet', async (t) => {
+  const two = record({ sessions: [record().sessions[0], { ...record().sessions[0], session: 'desk2', pane: '%14', ticket: null }] });
+  const results = { '%14': 'failed' }; const g = await rig(t, { rec: two, results });
+  const a = await g.as('public', 'owner1', { stop: ID }); assert.equal(a.status, 200, a.text);
+  assert.notEqual(g.rec().state, 'resumed', 'one of two is not resumed');
+  results['%14'] = 'restarted';
+  const b = await g.as('public', 'owner1', { stop: ID }); assert.equal(b.status, 200, b.text);
+  assert.deepEqual(g.calls.restart[1].panes, ['%14'], 'only the pane that did not run');
+  assert.equal(g.rec().state, 'resumed', 'all running now');
 });

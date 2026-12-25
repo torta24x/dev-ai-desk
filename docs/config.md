@@ -728,6 +728,7 @@ Off by default. On: both addresses ask everybody to sign in, and an agent sends 
 The usage-limit process (T-0248, off by default): the Limits card in the Machines tab and the /api/limits routes.
 Keys sit under `limits`. Off = src/limits.mjs is not loaded, GET /api/limits answers { "off": true }, each POST is 404.
 Switch and Resume need the public listener and a signed-in owner. The local listener answers them 403.
+While an account handover is open, Switch and Resume (also a dry run) answer 409 handover_open and change nothing. A refused Switch shows its own code, message and reason.
 A stop record must exist before limits.on: add the skill watch cron line or run one skill save. With no record the Switch button stays disabled.
 
 | Key | Type | Default | What it does | Example |

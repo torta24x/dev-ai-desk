@@ -114,10 +114,10 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 const RELAYED = ['cf-connecting-ip', 'cf-ray', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'via', 'forwarded'];
 export const chatEnabled = (config) => config?.chat?.enabled === true && branchesEnabled(config);
 // Δ 2026-12-24 (T-0248): the usage-limit process. Off unless config.limits.on is exactly true; off = src/limits.mjs is never loaded.
-export async function limitsFromConfig(config, { example = {}, home = process.env.HOME ?? '', accounts = null, restarter = null, claudeUsage = null, store = null, exec = realExec, load = () => import('./limits.mjs') } = {}) {
+export async function limitsFromConfig(config, { example = {}, home = process.env.HOME ?? '', accounts = null, restarter = null, claudeUsage = null, store = null, held = null, exec = realExec, load = () => import('./limits.mjs') } = {}) {
   if (config?.limits?.on !== true) return null;
   const c = { ...(example?.limits ?? {}), ...config.limits }; const n = config.system?.name;
-  return (await load()).createLimits({ dir: typeof c.dir === 'string' && c.dir ? c.dir : '~/.claude/limit-stops', exec, restarter, accounts, home, scanMs: c.scanMs,
+  return (await load()).createLimits({ dir: typeof c.dir === 'string' && c.dir ? c.dir : '~/.claude/limit-stops', exec, restarter, accounts, home, scanMs: c.scanMs, ...(held ? { held } : {}),
     machine: (typeof n === 'string' && /^[A-Za-z0-9 -]{1,30}$/.test(n) ? n : 'Desk').replaceAll(' ', '-'), usageView: () => claudeUsage?.view?.() ?? null, // the usage row's machine name
     tickets: () => store?.list() ?? [], setTicket: store ? (key, patch, who) => store.update(key, patch, who) : null });
 }
@@ -519,7 +519,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-21 (T-0158): owner "disaply current accpunt usage (claude)and details what has consume max token": opt in by
   // config.system.claudeUsage true; the module loads only then. Label = system.name, else the word Desk (never a host name).
   const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system, topSource: activityReader.top, topStatus: activityReader.status }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
-  const limits = await limitsFromConfig(config, { example, home, accounts, restarter, claudeUsage, store, exec: realExec }); // Δ 2026-12-24 (T-0248): one instance for both listeners
+  const limits = await limitsFromConfig(config, { example, home, accounts, restarter, claudeUsage, store, held, exec: realExec }); // Δ 2026-12-24 (T-0248): one instance for both listeners
   // Δ 2026-12-22 (T-0208): one Branches reader for both listeners, so one cache; its module loads only when the tab is on.
   const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.list(),
     steps: (await import('./branch-steps.mjs')).openBranchSteps({ db: flowDb, tickets: () => store.list(), repos: (config.branches.repos ?? example.branches?.repos ?? []).map((r) => r?.name) }) }) : null; // the agent steps come from the collector's own table
