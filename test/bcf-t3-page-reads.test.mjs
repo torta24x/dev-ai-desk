@@ -1,0 +1,67 @@
+// BCF-T3 [sev:critical] Dev Desk T-0194: every config key a page reads is in the board answer (public/ against the allow list; no browser).
+// T-0193 check, no owner words: "/api/board still sends access.emails, loginCommand, usage.envFile to every signed-in person".
+// Lead ruling (forks A to E): users stays, one list for owner and guest, repos is not sent, two side finds are own tickets, own branch from main.
+// BCF-T3 s1 the config reads of all files in public/, by name, and the two places that pass the config on whole.
+// BCF-T3 s2 each key a page reads is sent, nested fields too. s3 the Pause sheet shows the config's own words.
+// BCF-T3 s4 the card split, "n of cap" and the owner check get their values.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { makeDocument } from './fake-dom.mjs';
+import { mountDual, splitFor } from '../public/dual.js';
+
+const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const FIX = 'add it to src/board-config.mjs or drop the read';
+// read, never sent: dead branch index.html:342, fork C (it needs an object; the config key is a list)
+const NEVER_SENT = ['repos'];
+const load = async () => (await import('../src/board-config.mjs')).boardConfig; // in each case, so a missing file fails it by name
+const CONFIG = () => ({ title: 'Made-up Desk', maxBuilding: 8, users: ['own1', 'guest1', 'manager'], owners: ['own1'], agents: ['manager'], repos: ['made-up'],
+  dual: { focused: 0.8, refreshMs: 12345, animateMs: 250 },
+  transitions: [{ from: 'inbox', to: 'ready', label: 'Ready', shows: 'The prompt is checked.', prompt: '{prompt}' }, { from: 'building', to: 'paused', label: 'Pause', shows: 'The agent saves {key} and stops.', prompt: 'Pause {key}' }] });
+// The page files, read at run time so a new file is scanned too; whole-line comments and comment blocks are taken out, lines stay lines.
+const pages = () => readdirSync(PUBLIC, { recursive: true }).map(String).filter((f) => /\.(m?js|html)$/.test(f)).sort().map((file) => ({ file,
+  code: readFileSync(join(PUBLIC, file), 'utf8').replace(/^[ \t]*(?:\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->)/gm, (c) => c.replace(/[^\n]/g, '')).split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n') }));
+const reads = (code, re) => [...new Set([...code.matchAll(re)].map((m) => m[1]))].sort();
+const topReads = (all) => reads(all.map((p) => p.code).join('\n'), /\bdata\??\.config\??\.(\w+)/g);
+// the lines of the pages that match, as "file: line", so a failure says where to look
+const lines = (all, re) => all.flatMap(({ file, code }) => code.split('\n').flatMap((l) => [...l.matchAll(re)].map(() => `${file}: ${l.trim().slice(0, 90)}`)));
+
+test('BCF-T3 s1 the pages read these config keys and no other', () => {
+  const all = pages(); assert.ok(all.length > 40 && all.some((p) => p.file === 'index.html'), 'the pages are found');
+  assert.deepEqual(topReads(all), ['maxBuilding', 'owners', 'repos', 'title', 'transitions'], FIX);
+  const whole = lines(all, /\bdata\??\.config\b(?!\??\.\w)/g);
+  assert.ok(whole.length === 1 && whole[0].startsWith('index.html: card: { config: () => data.config, '), `the config leaves the page whole in one place only; ${FIX}:\n${whole.join('\n')}`);
+  const calls = lines(all, /\.config\(\)/g);
+  assert.deepEqual(calls, ['cards.js: const config = board.config() ?? {};'], FIX);
+  assert.deepEqual(lines(all, /\bdata\s*(?:\?\.)?\[\s*['"`]config|\{[^{}]*\bconfig\b[^{}]*\}\s*=\s*(?:data|board)\b|(?<!\bdata\??)\.config\b(?!\(\))/g), [], `the config under another name; ${FIX}`);
+  const own = (file) => reads(all.find((p) => p.file === file).code, /(?<![\w.$])config\??\.(\w+)/g);
+  assert.deepEqual(own('cards.js'), ['dual'], FIX); assert.deepEqual(own('dual.js'), ['animateMs', 'focused', 'refreshMs'], FIX);
+});
+
+test('BCF-T3 s2 every key a page reads is in the answer, the nested ones too', async () => {
+  const boardConfig = await load(); const answer = boardConfig(CONFIG());
+  for (const k of [...topReads(pages()), 'dual']) assert.equal(k in answer, !NEVER_SENT.includes(k), `${k}: ${FIX}`);
+  for (const k of ['focused', 'refreshMs', 'animateMs']) assert.ok(k in answer.dual, `dual.${k}`);
+  for (const r of answer.transitions) for (const k of ['from', 'to', 'shows']) assert.ok(k in r, `a row's ${k}`);
+});
+
+test('BCF-T3 s3 the Pause sheet shows the words of the config', async () => {
+  const boardConfig = await load(); const document = makeDocument(); const box = { document };
+  for (const f of ['overlay.js', 'panel.js']) vm.runInNewContext(readFileSync(join(PUBLIC, f), 'utf8'), box);
+  const row = (boardConfig(CONFIG()).transitions || []).find((r) => r.from === 'building' && r.to === 'paused'); // as index.html finds it
+  const sheet = box.DeskPanel.pauseSheet(document, { key: 'T-0007', name: 'Made-up ask' }, row, { confirm() {}, cancel() {} });
+  assert.match(sheet.textContent, /The agent saves T-0007 and stops\./);
+});
+
+test('BCF-T3 s4 the card split, the cap and the owner check get the values of the config', async () => {
+  const boardConfig = await load(); const answer = boardConfig(CONFIG());
+  assert.deepEqual(splitFor(answer.dual), { focused: 0.8, narrow: 0.2 });
+  const document = makeDocument(); const root = document.createElement('div'); const every = [];
+  const card = (id) => ({ id, title: id, render() {}, mini() {} });
+  mountDual({ root, document, overlay: null, cards: [card('board'), card('activity')], config: answer.dual, schedule: (fn, ms) => { every.push(ms); return () => {}; } });
+  assert.deepEqual([every, root.style.getPropertyValue('--dual-ms'), ...[...root.children].map((c) => c.style.getPropertyValue('--share'))], [[12345], '250ms', '0.8', '0.2']);
+  assert.equal(answer.maxBuilding, 8); assert.ok(answer.owners.includes('own1') && !answer.owners.includes('guest1'));
+});
