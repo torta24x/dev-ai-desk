@@ -3,6 +3,7 @@
 // runtime on Git. Please implement this."
 // §1 the rule itself: which jobs it refuses. §2 the workflows of this repo pass it. §3 the test job starts once for a change.
 // §4 a test file that never ends is stopped and counted as failed (25 Dec: one held the full run for 2 hours).
+// §5 not more files at once than the box has cores (25 Dec: 23 files on 6 cores, throttled 61% of the time; checks on time failed).
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -52,4 +53,8 @@ test('WFR-T1 §4 npm test gives a file at most 20 minutes, less than the job has
   const run = JSON.parse(readFileSync(join(DIR, '..', '..', 'package.json'), 'utf8')).scripts.test; const ms = Number(/ --test-timeout=(\d+) /.exec(run)?.[1]);
   const job = Number(/timeout-minutes: (\d+)/.exec(readFileSync(join(DIR, 'test.yml'), 'utf8'))[1]) * 60000;
   assert.ok(ms >= 60000 && ms <= 1200000 && ms < job, `${ms} ms of ${job} ms`);
+});
+test('WFR-T1 §5 npm test runs not more files at once than the box has cores', () => {
+  const root = join(DIR, '..', '..'); const n = Number(/ --test-concurrency=(\d+) /.exec(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts.test)?.[1]);
+  const cores = Number(/DESK_CI_CPUS:-(\d+)/.exec(readFileSync(join(root, 'scripts', 'ci-test.sh'), 'utf8'))[1]); assert.ok(n >= 1 && n <= cores, `${n} files on ${cores} cores`);
 });
