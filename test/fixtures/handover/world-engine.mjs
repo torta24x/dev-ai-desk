@@ -56,8 +56,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) process.once('message', 
 
   // ---- files: a change counts when a file is put in its place or taken away. Chat locks and half files are no effects.
   const short = (p) => { const x = String(p); if (/chat-locks|log\.txt$|\.tmp-|\.part$|\.lock(?:$|\.)|\.old$/.test(x)) return null; return x.startsWith(s.home) ? x.slice(s.home.length + 1).replace(/H-\d{8}-\d{6}-[0-9a-f]{4}/g, 'RUN').replace(/prev-.*$/, 'prev').replace(/before-desk-[^.]*/, 'before-desk') : null; };
+  // Δ 2026-12-26 (T-0247): what is written gets the time of this clock, as the world does with its own files; a rename keeps it. With the time of the machine a file
+  // could be older than what the engine did before it (HND-T52 s1 on a fast disk: packet_old after a restart).
+  const setTime = fs.utimesSync, dated = (f) => { if (typeof f === 'string' && f.startsWith(`${s.home}/`)) setTime(f, clock / 1000, clock / 1000); };
   for (const [name, which] of [['renameSync', 1], ['linkSync', 1], ['unlinkSync', 0], ['rmSync', 0], ['writeFileSync', 0]]) {
-    const was = fs[name]; fs[name] = (...a) => { const p = short(a[which]); if (p) tick(`before ${name.slice(0, -4)} ${p}`); const v = was(...a); if (p) tick(`after ${name.slice(0, -4)} ${p}`); return v; };
+    const was = fs[name]; fs[name] = (...a) => { const p = short(a[which]); if (p) tick(`before ${name.slice(0, -4)} ${p}`); const v = was(...a); if (name === 'writeFileSync') dated(a[0]); if (p) tick(`after ${name.slice(0, -4)} ${p}`); return v; };
   }
   syncBuiltinESMExports();
   // ---- the store: a tick after the commit of each journal line and each change of state

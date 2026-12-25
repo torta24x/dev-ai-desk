@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { hasTmux, until } from './fixtures/chat/tmux-box.mjs';
 import { tmuxBox } from './fixtures/handover/resume-tmux.mjs';
 import { headerFor, realExecIn } from '../src/chat-pane.mjs';
@@ -22,6 +22,9 @@ const opts = { skip: hasTmux ? false : 'tmux is not on this machine', timeout: 2
 async function rig(t) {
   const r = await tmuxBox(t, 'code/plum press'), here = join(import.meta.dirname, 'fixtures', 'handover'), bin = join(r.box.home, '..', 'bin');
   copyFileSync(join(here, 'tty-claude.cjs'), join(bin, 'claude')); chmodSync(join(bin, 'claude'), 0o755); copyFileSync(join(here, 'spike-exit-menu-helper.txt'), join(bin, 'exit-menu.txt')); mkdirSync(r.config.lockDir, { recursive: true });
+  // Δ 2026-12-26 (T-0247): the window the engine makes has a login shell, and /etc/profile of Debian (the test box) sets PATH anew there: "claude" was not found, s5 red.
+  // The first line does the same on each machine; the second one is what the profile of a person does, who has claude in a folder of his own.
+  writeFileSync(join(r.box.home, '.bash_profile'), `PATH=/usr/local/bin:/usr/bin:/bin\nPATH='${bin}:${dirname(process.execPath)}':"$PATH"\n`);
   const config = { ...r.config, exitWaitSec: 20, inputLine: '^\\s*[\\u2502|]?\\s*[>\\u276f]\\s?(.*?)\\s*[\\u2502|]?\\s*$', inputFrame: '^\\s*[\\u256d\\u2570]?\\u2500{10,}[\\u256e\\u256f]?\\s*$' };
   const sock = (await r.box.exec('tmux', ['display-message', '-p', '#{socket_path}'])).stdout.trim(), box = { ...r.box, execIn: (cmd, a, input) => realExecIn('tmux', ['-S', sock, ...a], input) };
   const keys = openKeys({ box, config, sleep: r.sleep }), park = openPark({ box, keys, config, sleep: r.sleep, parkedLine: NOTE }), resume = openResume({ box, keys, config, sleep: r.sleep, parkedLine: NOTE });
