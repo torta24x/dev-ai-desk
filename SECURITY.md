@@ -26,7 +26,6 @@ What it does not stop:
 - A stolen session cookie. The browser sends a cookie to every port of the same host. A thief still cannot start a handover, send a chat or send a prompt: each of these asks for the passcode again.
 - Reading on the way. If the local address is reached over a network without https, the passcode travels in clear.
 - A flood of sign-in tries. Each try costs the desk a slow hash, so many tries at once slow both addresses.
-- A view user reads ticket text, activity and flow of private projects. Add no view user until that is closed (T-0256).
 
 Good to know:
 
@@ -35,6 +34,24 @@ Good to know:
 - Two desk servers on one data folder: the second learns of a sign-out when it next saves a session, not at once.
 - A change of `owners`, `users` or `agents` needs a new start.
 - A roll back to a build without the sign-in opens the local address again. Switch off first.
+
+## What a guest sees
+
+A guest is a person at the public address who is not an owner, or a view user at either address. One rule decides it: `guestOf` in `src/guest-view.mjs`. Every JSON answer after the sign-in passes that file. A route that has no row there answers a guest 404.
+
+- A project is open only when each row of `branches.repos` with its name says `"private": false`. No row, no `private` key or a ticket without a project means hidden.
+- Folders, tokens, emails, machine addresses, names of hidden projects and keys of hidden tickets are taken out of the text.
+- A hidden ticket, agent or CI run answers as one that is not there, and a change of it does not run.
+
+What it does not stop:
+
+- Ticket keys have gaps, so a guest can count the hidden tickets.
+- A name of a project that is in no row of `branches.repos` is not known to the desk. It stays when somebody writes it in the text of an open ticket.
+- Open goes by name. A folder in no row that has the name of an open project counts as open.
+- The prompt of an open ticket is shown, with the commands in it.
+- With `branches.ownersOnly` false, the Branches page shows a guest what that setting allows, not this rule.
+- The names in `users` and `owners` are in the board answer.
+- At the public address without the sign-in rules, a guest can still change an open ticket.
 
 ## The chat can type into a live Claude session
 

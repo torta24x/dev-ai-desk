@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROUTES } from './sgn-t2-routes.mjs';
 import { readKept, unpack } from './sgn-t9-kept.mjs';
-import { GATE_CODES, PASS, doorsDesk } from './fixtures/signin-doors.mjs';
+import { GATE_CODES, PASS, doorsDesk, signInConfig } from './fixtures/signin-doors.mjs';
 
 const { RULES, ruleFor } = await import('../src/signin-roles.mjs');
 const CHANGES = ROUTES.filter((r) => r.change && !r.own);
@@ -31,7 +31,8 @@ test('SGN-T10 §1 the list of changes is whole: each change rule has a call here
 });
 
 test('SGN-T10 §2 to §9 each change on each door: nobody, a view user, an agent, an admin', { timeout: 240000 }, async (t) => {
-  const desk = await doorsDesk(t); const token = desk.token('agent1'); const kept = unpack(readKept().desk);
+  // Changed 26 Dec (T-0256, lead ruling, shown to the owner with S1): a view user gets tickets of open projects only, and T-1 of this desk had no project: it has an open one now.
+  const desk = await doorsDesk(t, { config: signInConfig({ branches: { repos: [{ name: 'open1', private: false }] } }) }); desk.store.update('T-1', { repo: 'open1' }, 'owner1'); const token = desk.token('agent1'); const kept = unpack(readKept().desk);
   const admin = {}, view = {}; for (const d of DOORS) { admin[d] = await desk.cookieOf(d, 'owner1'); view[d] = await desk.cookieOf(d, 'viewer1'); }
   const before = desk.state(); let calls = 0;
   const ask = (door, r, o, path = r.path) => { calls++; return desk.call(door, r.method, path, o); };
@@ -146,6 +147,8 @@ test('SGN-T10 §2 to §9 each change on each door: nobody, a view user, an agent
     }
     none(wrong, 'tricks');
     assert.equal(desk.state(), was, 'a trick changed something');
+    const bare = desk.store.createTicket({ name: 'no project' }, 'owner1').key; // §7, the same ruling: a ticket with no project is not there for a view user
+    for (const door of DOORS) { const v = await desk.call(door, 'GET', `/api/tickets/${bare}`, { cookie: view[door] }), a = await desk.call(door, 'GET', `/api/tickets/${bare}`, { cookie: admin[door] }); assert.deepEqual([v.status, v.json?.error, a.status], [404, 'not_found', 200], `${door} ticket without a project`); }
     // A change that no rule knows is refused for every kind, the admin too (M4); nobody still gets 401.
     for (const door of DOORS) for (const [who, o, code] of [['admin', { cookie: admin[door] }, 'no_rule'], ['view', { cookie: view[door] }, 'no_rule'], ['nobody', {}, 'not_signed_in']]) for (const [method, path] of [['POST', '/api/zz'], ['PUT', '/api/tickets/T-1'], ['DELETE', '/api/tickets/T-1'], ['POST', '/api/tickets/T-1/delete']]) {
       const g = await desk.call(door, method, path, o); assert.deepEqual([g.status, g.json?.error], [code === 'no_rule' ? 403 : 401, code], `${door} ${who} ${method} ${path}`);

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A guest sees open projects only (T-0256). A guest is a person at the public address who is not an owner, or a view user at either address. The
+  board, tickets, activity, flow and CI runs hold only projects with `"private": false` in `branches.repos`; numbers are sums of what the guest sees,
+  and a dash stands for a number that is not told. Folders, commands, machine names and machine addresses are taken out. A ticket of another project
+  answers as one that is not there. CI logs, Refresh of a machine, Trial usage and the account list are not for a guest. Owners and agents get what they got before.
 - A request with an address that cannot be read gets the answer 400 (T-0275). Before, one such request stopped the whole desk.
 - The log line of a stop of the main thread says what stopped it (T-0245): when it began, the load, how long the desk has run, the
   steps in it with their times, and the rest as "unnamed". Log only; the words "scan running" are gone. See `docs/architecture.md`.

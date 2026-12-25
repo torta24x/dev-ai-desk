@@ -17,6 +17,19 @@ import { CALLERS, callList, readKept, recordDesk, recordStart, unpack } from './
 const kept = readKept();
 const OFF = [['the key is absent', undefined, {}], ['signIn is {}', {}, {}], ['enabled is false', { enabled: false }, {}], ['enabled is the text "true"', { enabled: 'true' }, {}],
   ['enabled is 1', { enabled: 1 }, {}], ['signIn is true, not an object', true, {}], ['enabled is true and DESK_SIGNIN=off', { enabled: true }, { DESK_SIGNIN: 'off' }]];
+// Changed 26 Dec (T-0256, lead ruling, shown to the owner with S1): T-0256 went live with the sign-in off as well: a signed-in person on the public
+// address who is no owner (viewer1) is a guest. These calls of his are meant to differ from the kept file, which is not recorded again. A call that no longer
+// differs is stale and turns red. Nobody else has an entry: not the owner, not the agent, not the local door, not the real start.
+const NO_PROJECT = 'the ticket has no project, so it is hidden: 404 as a key that is not there', LOCAL_ONLY = 'no such route for a guest: it is stopped at the door, before the route says so in more words';
+const GUEST_CHANGED = new Map([
+  ...['GET /api/board', 'GET /api/board?user=owner1'].map((c) => [`public person ${c}`, 'tickets of open projects only, no sums']),
+  ['public owner + forged header GET /api/board', "the cookie is viewer1's and only the header says owner1: he is the guest, as above"],
+  ...['GET /api/tickets/T-1', 'GET /api/tickets/T-1/moves', 'PATCH /api/tickets/T-1', 'POST /api/tickets/T-1/move', 'POST /api/tickets/T-1/claim', 'POST /api/tickets/T-1/autofill'].map((c) => [`public person ${c}`, NO_PROJECT]),
+  ['public person GET /api/tickets/T-999', 'the same words as a hidden ticket, so the key is not told back'], ['public person GET /api/activity', 'no open project has sessions: not known, which is not 0'],
+  ['public person GET /api/flow', 'the sums are of open projects; tokens are not told'], ['public person GET /api/pipeline', 'the graph without commands, folders and links'],
+  ['public person POST /api/system/refresh', 'refresh refused: it writes a stamp and tells a machine name'], ['public person POST /api/usage/refresh', 'refresh refused: it reads the customer database'],
+  ...callList().filter(([method, path]) => method === 'POST' && path.startsWith('/api/handover/')).map(([method, path]) => [`public person ${method} ${path}`, LOCAL_ONLY]),
+]);
 // Each call that differs, the first three in full.
 function same(got, want, what) {
   const keys = [...new Set([...Object.keys(want), ...Object.keys(got)])];
@@ -37,10 +50,19 @@ test('SGN-T9 §1 the kept answers are there, whole, and of the code before the w
   assert.equal(desk['public nobody GET /login'].body, '<file login.html>');
 });
 
+test('SGN-T9 §2 only the guest of the public address has calls that may differ: no owner, no agent, no local door, no real start', () => {
+  assert.equal(GUEST_CHANGED.size, 24); const forged = 'public owner + forged header GET /api/board'; // named so in the kept file; recordDesk sends the cookie of viewer1
+  assert.deepEqual([...GUEST_CHANGED.keys()].filter((k) => k !== forged && !k.startsWith('public person ')), []); for (const [k, why] of GUEST_CHANGED) assert.ok(why.length > 20, k);
+  assert.deepEqual([...GUEST_CHANGED.keys()].filter((k) => k in unpack(kept.start)), [], 'an entry for the real start');
+});
+
 for (const [name, signIn, env] of OFF) test(`SGN-T9 §2 ${name}: no sign-in parts, and every answer is the kept one`, { timeout: 120000 }, async () => {
   const got = await recordDesk({ signIn, env });
+  const now = { ...got.answers }, was = unpack(kept.desk); // the calls of a guest that are meant to differ, taken out of both sides
+  const stale = [...GUEST_CHANGED.keys()].filter((k) => !was[k] || !now[k] || JSON.stringify(now[k]) === JSON.stringify(was[k])); assert.deepEqual(stale, [], `in GUEST_CHANGED, but the answer is the kept one: take it off the list (${name})`);
+  for (const k of GUEST_CHANGED.keys()) { delete now[k]; delete was[k]; }
   assert.equal(got.parts, null, 'signInParts must answer null: the sign-in is on only for enabled exactly true');
-  same(got.answers, unpack(kept.desk), name);
+  same(now, was, name);
   // §3
   assert.deepEqual(got.answers['the files of the data folder'], ['desk.sqlite', 'layout.sqlite', 'passcodes.json'], 'off writes no sessions.json and no agent-tokens.json');
   const cookies = Object.entries(got.answers).filter(([k, a]) => k.startsWith('local ') && a?.headers?.['set-cookie']);

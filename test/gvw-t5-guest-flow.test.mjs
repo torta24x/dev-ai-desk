@@ -183,14 +183,14 @@ test('GVW-T5 s11 no collector: an empty graph, and no figure', () => {
 const doorOf = (tickets = TICKETS, who = 'zz-guest') => fn(DOOR, 'guestSee')(CONFIG, { who, publicMode: true, tickets: () => tickets });
 function through(flow, path, query = '', tickets = TICKETS) {
   const see = doorOf(tickets); let status = 200, body;
-  try { body = freeze(flowRoute(flow, path, new URLSearchParams(query), { see })); } catch (e) { if (e.code !== 'not_found') throw e; status = 404; body = { error: e.code, message: e.message }; }
+  try { body = freeze(flowRoute(flow, path, new URLSearchParams(query), { see })); } catch (e) { if (e.code !== 'not_found') throw e; status = 404; body = { error: e.code, message: e.message, reason: e.reason }; } // as server.mjs sends a refusal
   return see.answer('GET', path, status, body);
 }
 test('GVW-T5 s12 through the door: the raw text of each answer is clean, a hidden agent is an unknown one', (t) => {
   const { flow } = rig(t); const ask = (path, query) => { const r = through(flow, path, query); assert.equal(r.status, 200, path); clean(r.body, path); return r.body; };
   assert.deepEqual(agentIds(ask('/api/flow')), KEPT); assert.equal(ask('/api/flow/agents', 'state=all').length, 5); assert.equal(ask('/api/flow/tasks').length, 2);
   assert.equal(ask('/api/flow/agents/zz-build').id, 'zz-build'); assert.deepEqual(ask('/api/flow/usage'), EMPTY_USAGE);
-  for (const id of ['zz-hid-p1', 'zz-hid-lone', 'zz-nobody']) assert.deepEqual(through(flow, `/api/flow/agents/${id}`), { status: 404, body: { error: 'not_found', message: 'no such agent' } }, id);
+  for (const id of ['zz-hid-p1', 'zz-hid-lone', 'zz-nobody']) assert.deepEqual(through(flow, `/api/flow/agents/${id}`), { status: 404, body: { error: 'not_found', message: 'no such agent', reason: 'No such ticket' } }, id);
 });
 
 const at = (min) => NOW - min * MIN;

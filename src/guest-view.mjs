@@ -115,7 +115,7 @@ function levelsOf(levels, tickets) {
   return levels.filter((l) => keep.has(l));
 }
 // A new key of the board answer is left out until it stands here.
-const BOARD_KEEP = ['config', 'me', 'statuses', 'moves', 'prompt', 'chat'];
+const BOARD_KEEP = ['config', 'me', 'viewer', 'statuses', 'moves', 'prompt', 'chat'];
 const guestBoard = (body, see) => {
   const out = {};
   // tokensSpent is summed by branch name alone, and two projects can share one: not known for a guest
@@ -145,7 +145,7 @@ export const GUEST_ROUTES = Object.freeze([
   row('GET', /^\/api\/flow$/, guestFlow),
   row('GET', /^\/api\/flow\/agents$/, guestFlowAgents),
   row('GET', /^\/api\/flow\/tasks$/, guestFlowTasks),
-  row('GET', /^\/api\/flow\/agents\/[^/]+$/, guestFlowAgent, { gone: Object.freeze({ error: 'not_found', message: 'no such agent' }) }),
+  row('GET', /^\/api\/flow\/agents\/[^/]+$/, guestFlowAgent, { gone: Object.freeze({ error: 'not_found', message: 'no such agent', reason: 'No such ticket' }) }),
   row('GET', /^\/api\/flow\/usage$/, guestFlowUsage),
   row('GET', /^\/api\/system$/, guestSystem),
   row('POST', /^\/api\/system\/refresh$/, 'refuse'), // it writes a stamp file, and its answer tells whether a machine name is right

@@ -74,7 +74,8 @@ test('GVW-T3 s3 a refusal keeps its status, and its words are scrubbed', async (
   try { openStore(':memory:', { users: ['own1'], owners: ['own1'] }).get('T-0999'); } catch (e) { no = { error: e.code, message: e.message, reason: e.reason }; }
   assert.equal(no.error, 'not_found');
   assert.deepEqual(see.answer('GET', '/api/tickets/T-0002', 200, TICKETS[1]), see.answer('GET', '/api/tickets/T-0999', 404, no), 'a hidden ticket');
-  assert.deepEqual(see.answer('GET', '/api/flow/agents/zz-agent-1', 200, { agentId: 'zz-agent-1', repo: 'zzclosed', ticket: null, prompt: 'zzwords' }), { status: 404, body: { error: 'not_found', message: 'no such agent' } }, 'a hidden agent');
+  // reason: an unknown agent id is the same DeskError not_found as a ticket key, so it carries the reason of that code
+  assert.deepEqual(see.answer('GET', '/api/flow/agents/zz-agent-1', 200, { agentId: 'zz-agent-1', repo: 'zzclosed', ticket: null, prompt: 'zzwords' }), { status: 404, body: { error: 'not_found', message: 'no such agent', reason: 'No such ticket' } }, 'a hidden agent');
 });
 
 test('GVW-T3 s4 a route with its own guard is not changed, and its row names a test that is there', async () => {
@@ -125,7 +126,7 @@ test('GVW-T3 s8 the board holds open tickets and the levels they use, and no tok
   const { see, read } = await seeOf({}, list);
   const level = (id, kind, name, parentId) => ({ id, kind, name, parentId });
   const levels = [level(1, 'version', 'v1', null), level(2, 'version', 'zzv2', null), level(3, 'category', 'c1', 1), level(4, 'category', 'c1', 2), level(5, 'feature', 'f1', 3), level(6, 'feature', 'zzf2', 4), level(7, 'feature', 'zzf3', 3), level(8, 'feature', 'zzf4', 3), level(9, 'feature', 'f1', 4)];
-  const rest = { bases: ['dev', 'main'], config: { title: 'Made-up Desk', users: ['own1', 'person1'], owners: ['own1'] }, statuses: ['inbox', 'building'], moves: { inbox: ['ready'] }, me: 'person1', prompt: { on: false }, chat: { on: false, send: false } };
+  const rest = { bases: ['dev', 'main'], config: { title: 'Made-up Desk', users: ['own1', 'person1'], owners: ['own1'] }, statuses: ['inbox', 'building'], moves: { inbox: ['ready'] }, me: 'person1', viewer: { kind: 'view', guest: true }, prompt: { on: false }, chat: { on: false, send: false } };
   const body = frozen({ tickets: list, levels, ...rest, activity: { sessions: 9, total: 1605, byModel: { m1: 1605 }, cacheRead: 77, byRepo: { zzopen: 700, zzclosed: 900 }, reading: false, failed: null, stale: false, at: '2026-12-25T10:00:00.000Z', agentsRunning: 3, figure: { agents: 3, tickets: 2, text: '3 agents on 2 tickets', byTicket: { 'T-0001': 1, 'T-0002': 2 } } }, zzNew: 'a key nobody has looked at' });
   const got = see.answer('GET', '/api/board', 200, body); assert.equal(got.status, 200);
   assert.deepEqual(got.body.tickets.map((t) => [t.key, t.name, t.tokensSpent, t.running]), [['T-0001', 'after T-[hidden] in [project]', null, 1]]);
