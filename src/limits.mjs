@@ -124,15 +124,20 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
   }
 
   // POST /api/limits/save: step 3 for the live hits. Register file first, then tickets, then the message.
-  async function save({ who = null } = {}) {
+  // isOwner false = { saved, id, stopped, step } only: the same figures view() gives a non-owner.
+  async function save({ who = null, isOwner = false } = {}) {
     const l = await live({ fresh: true });
     const stopped = l.hits.filter((h) => h.stopped && POLICY.tellKinds.includes(h.kind));
     if (!stopped.length) return refuse(409, 'no_stop');
     const hits = await Promise.all(stopped.map(facts));
     const key = stopKey(hits);
-    const same = records().find((r) => r.key === key && LIVE_STATES.includes(r.state));
-    if (same) return { status: 200, body: { saved: false, record: recordView(same), message: messageOf(same) } }; // tell once per key
     const rec = buildRecord({ machine, slot: accountNames().current, hits, usage: figures(), now: now(), home });
+    // Two legs: the key holds no date, so a record is stale only when its reset has passed AND this stop names another
+    // reset. A null resetsAt never goes stale; a stop that still names the same reset stays the same record.
+    const stale = (r) => Number.isFinite(r.resetsAt) && r.resetsAt <= now() && rec.resetsAt !== r.resetsAt;
+    const same = records().find((r) => r.key === key && LIVE_STATES.includes(r.state) && !stale(r));
+    const brief = (saved, r) => ({ saved, id: r.id, stopped: l.hits.filter((h) => h.stopped).length, step: nextStep(r, l.hits, now()).step });
+    if (same) return { status: 200, body: isOwner === true ? { saved: false, record: recordView(same), message: messageOf(same) } : brief(false, same) }; // tell once per key
     if (!write(rec)) return refuse(500, 'bad_record');
     let later = false;
     for (const s of rec.sessions) {
@@ -141,7 +146,7 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
       catch (e) { note(rec, 3, `ticket ${s.ticket} not written: ${codeOf(e) ?? 'error'}`); later = true; }
     }
     if (later) write(rec);
-    return { status: 201, body: { saved: true, record: recordView(rec), message: messageOf(rec) } };
+    return { status: 201, body: isOwner === true ? { saved: true, record: recordView(rec), message: messageOf(rec) } : brief(true, rec) };
   }
 
   // POST /api/limits/switch: the route has already checked public listener + signed-in owner + own page.
@@ -155,14 +160,15 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
       let cron = ''; try { const c = await exec('crontab', ['-l']); cron = c?.code === 0 ? String(c.stdout ?? '') : ''; } catch { cron = ''; }
       const g = gateCheck(rec, { door: 'desk', slot: typeof slot === 'string' ? slot : null, now: now(), slots, current, env, crontab: cron });
       if (!g.ok) return { status: 409, body: failBody(g.code, g.fix) };
+      const prior = { gate: rec.gate, sw: rec.switch };
       rec.gate = { ...rec.gate, usedAt: now(), door: 'desk' }; rec.state = 'switch_asked'; note(rec, 4, `switch asked on the desk: ${current ?? '-'} to ${g.slot}`);
       if (!write(rec)) return refuse(500, 'bad_record');
       let r;
       try { r = await switchAccount(accounts, g.slot); }
       catch (e) {
-        // A refused switch changed nothing: the record stays switch_asked (an open state for the gate), usedAt goes back
-        // to null and switch stays null, so the owner can press Switch again. The try is kept in the log as a code only.
-        rec.gate = { ...rec.gate, usedAt: null, door: null }; rec.switch = null;
+        // A refused switch changed nothing: the record stays switch_asked (an open state for the gate), and the gate and
+        // switch go back to what they were before this try, so the owner can press Switch again. The try is kept in the log as a code only.
+        rec.gate = prior.gate; rec.switch = prior.sw;
         note(rec, 4, `switch refused: ${codeOf(e) ?? 'switch_failed'}; retry allowed`); write(rec);
         return { status: 409, body: failBody(codeOf(e) ?? 'switch_failed', FIX.switch_failed) };
       }

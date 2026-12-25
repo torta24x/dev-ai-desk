@@ -25,7 +25,7 @@ export async function limitsRoute(core, { method, path, who = null, isOwner = fa
   if (method !== 'POST') return answer(404, 'not_found');
   if (path === '/api/limits/save') {
     if (publicMode && fromOwnPage !== true) return answer(403, 'bad_origin', ORIGIN_FIX);
-    return core.save({ who });
+    return core.save({ who, isOwner: isOwner === true });
   }
   if (path === '/api/limits/switch' || path === '/api/limits/resume') {
     if (publicMode !== true || isOwner !== true) return answer(403, 'owner_sign_in', OWNER_FIX);
