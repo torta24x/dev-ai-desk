@@ -192,7 +192,7 @@ test('BRN-T55 §4 a refresh on the way takes the carriage over from where it is;
 });
 
 test('BRN-T55 §5 the time of one drawing and of one refresh', () => {
-  const time = (n, kept) => { const rows = crowdOf(n); const document = makeDocument(); const a = performance.now(); drawYard(viewOf(rows), rows, { document, win: clock().win, hue: () => 1, groupBy: 'action', folded: new Set(), kept, ...SIZE }); return performance.now() - a; };
+  const time = (n, kept) => { const rows = crowdOf(n); const document = makeDocument(); const a = process.cpuUsage(); drawYard(viewOf(rows), rows, { document, win: clock().win, hue: () => 1, groupBy: 'action', folded: new Set(), kept, ...SIZE }); const c = process.cpuUsage(a); return (c.user + c.system) / 1000; }; // Delta 2026-12-25 (T-0254): CPU time, not the clock: the full run shares 6 cores among all files
   const median = (list) => list.sort((a, b) => a - b)[Math.floor(list.length / 2)]; const out = {};
   for (const n of [30, 90]) { const kept = new Map(); out[n] = { first: median(Array.from({ length: 5 }, () => time(n, new Map()))), again: 0 }; time(n, kept); out[n].again = median(Array.from({ length: 5 }, () => time(n, kept))); }
   console.log(JSON.stringify(out, (k, v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : v))); assert.ok(out[30].first < 150, `${out[30].first} ms`); assert.ok(out[30].again < 100, `${out[30].again} ms`);

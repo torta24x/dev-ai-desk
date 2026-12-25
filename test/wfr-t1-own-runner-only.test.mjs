@@ -2,6 +2,7 @@
 // Owner words (2026-12-25): "I just got a mail from GitHub saying that I have used 1800 minutes ... we want to optimize the
 // runtime on Git. Please implement this."
 // §1 the rule itself: which jobs it refuses. §2 the workflows of this repo pass it. §3 the test job starts once for a change.
+// §4 a test file that never ends is stopped and counted as failed (25 Dec: one held the full run for 2 hours).
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -46,4 +47,9 @@ test('WFR-T1 §2 there is a workflow, and each job of each one runs on our own s
 test('WFR-T1 §3 a push to a feature branch starts nothing by itself, and a newer push stops the older run', () => {
   const y = readFileSync(join(DIR, 'test.yml'), 'utf8').split('\n').map(bare).join('\n');
   assert.match(y, /\n {2}push:\n {4}branches: \[main\]\n/); assert.match(y, /\n {2}pull_request:/); assert.match(y, /\n {2}cancel-in-progress: true\n/); assert.match(y, /\n {4}timeout-minutes: \d+\n/);
+});
+test('WFR-T1 §4 npm test gives a file at most 20 minutes, less than the job has', () => {
+  const run = JSON.parse(readFileSync(join(DIR, '..', '..', 'package.json'), 'utf8')).scripts.test; const ms = Number(/ --test-timeout=(\d+) /.exec(run)?.[1]);
+  const job = Number(/timeout-minutes: (\d+)/.exec(readFileSync(join(DIR, 'test.yml'), 'utf8'))[1]) * 60000;
+  assert.ok(ms >= 60000 && ms <= 1200000 && ms < job, `${ms} ms of ${job} ms`);
 });

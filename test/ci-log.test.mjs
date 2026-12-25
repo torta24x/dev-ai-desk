@@ -134,11 +134,12 @@ test('DCI-T71 makeH builds elements (text as text, data, attrs, on, kids) and ev
   assert.equal(kids[1].textContent, 'z');
   let calls = 0;
   const cancel = every(() => { calls++; }, 5);
-  await new Promise((r) => setTimeout(r, 40));
+  // Delta 2026-12-25 (T-0254): waits for the second call, not for 40 ms, and cancels before any check. On a busy machine the
+  // check failed first, the timer was never cancelled and this file ran for 2 hours in the full run.
+  try { for (const end = Date.now() + 10000; calls < 2 && Date.now() < end;) await new Promise((r) => setTimeout(r, 5)); } finally { cancel(); }
   assert.ok(calls >= 2, `fired ${calls} times`);
-  cancel();
   const after = calls;
-  await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setTimeout(r, 250));
   assert.equal(calls, after, 'none after cancel');
   const ci = readFileSync(new URL('../public/ci.js', import.meta.url), 'utf8');
   const lg = readFileSync(new URL('../public/ci-log.js', import.meta.url), 'utf8');
