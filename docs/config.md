@@ -565,12 +565,16 @@ forwarded). A proxy that adds none of these is not seen: do not point one at the
 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
+| enabled | boolean | false | Turns on the tab and its routes. The command works without it. Needs a restart. | true |
 | runsDir | string | see example | Folder that gets one folder for each run. Keep it outside git. | "~/desk/handover" |
+| beatSec | integer | 10 | Seconds between two signs of life of a run. | 10 |
+| beatStaleSec | integer | 60 | Seconds without a sign of life after which a run counts as stopped. | 60 |
 | loadMax | number | 18 | 1-minute load of the machine from which a check says "wait". | 18 |
 | parkLast | string[] | [] | Session names that come last in the steps by hand. | ["lead"] |
 | proofLock | string or null | null | Lock file of a long local test run; a run that holds it is named. null = a real run is refused, and a dry run cannot see a local test run. | "~/proof.lock" |
 | typerFiles | string[] | [] | Scripts, beside the crontab, that are searched for commands that type into tmux or start Claude. Empty = only the crontab is searched, so such a script is not seen. | ["~/bin/watchdog"] |
 | sumRoots | string[] | see example | Files and folders whose checksums are kept, to compare after a handover. | ["~/.claude/skills"] |
+| historyMax | integer | 50 | Most runs shown in the history. | 50 |
 | send | boolean | false | A real run may type its messages into the sessions. Only with `park`. | true |
 | park | boolean | false | A real run may end the sessions, switch the account and start them again. Only with `send`. | true |
 | pollSec | number | 5 | Seconds between two looks while a run waits. | 5 |

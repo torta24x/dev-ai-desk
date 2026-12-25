@@ -156,12 +156,16 @@
     "flows": { "skill": null, "guard": null, "rules": null }
   },
   "handover": {
+    "enabled": false,
     "runsDir": "~/code/my-ops/handover",
+    "beatSec": 10,
+    "beatStaleSec": 60,
     "loadMax": 18,
     "parkLast": [],
     "proofLock": null,
     "typerFiles": [],
     "sumRoots": ["~/.claude/skills", "~/.claude/hooks", "~/.claude/CLAUDE.md"],
+    "historyMax": 50,
     "send": false,
     "park": false,
     "pollSec": 5,
