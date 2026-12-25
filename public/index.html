@@ -57,6 +57,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
 <link rel="stylesheet" href="/system.css"><!-- Δ 2026-12-13 (T-0122) -->
 <link rel="stylesheet" href="/sysusage.css"><!-- Δ 2026-12-21 (T-0158): usage and top token use slots -->
+<link rel="stylesheet" href="/limits.css"><!-- Δ 2026-12-24 (T-0248): the Limits card under Claude usage -->
 <link rel="stylesheet" href="/deploy.css"><!-- Δ 2026-12-16 (T-0072) -->
 <link rel="stylesheet" href="/reports.css"><!-- Δ 2026-12-22 (T-0205) -->
 <link rel="stylesheet" href="/docs.css"><!-- Δ 2026-12-24 (T-0241): the Docs tab: page, map, flows -->
@@ -510,6 +511,7 @@ const ci = createCi({ document, api: ciGet, storage, location, user: () => (meSe
 import { mountUsage } from '/usage.js';
 import { mountSystem } from '/system.js';
 import { mountSysUsage } from '/sysusage.js';
+import { mountLimits } from '/limits.js'; // Δ 2026-12-24 (T-0248)
 import { mountPrompt } from '/prompt.js';
 import { mountTabs } from '/tabs.js';
 import { mountBranches } from '/branches.js'; // Δ 2026-12-22 (T-0208)
@@ -534,6 +536,10 @@ const sysPage = mountSystem({ document, root: document.getElementById('systemMai
 for (const s of [sysPage.slots.usage, sysPage.slots.tokens]) s.setAttribute('data-private', ''); // Delta 2026-12-25 (T-0269): account names, not for a view user
 const sysUsage = mountSysUsage({ usageRoot: sysPage.slots.usage, tokensRoot: sysPage.slots.tokens, document, api: deskApi, visible: watching,
   openAgent: (id) => B.openAgent(id), openTicket: (k) => B.openTicket(k) });
+// Δ 2026-12-24 (T-0248, owner 12-24 "As soon as you hit the limit, let me know"): the Limits card, appended into the usage slot
+// after mountSysUsage filled it (check r1 C9); #limN joins the Machines tab after #sysN; one GET at load for that count.
+const limits = mountLimits({ document, root: sysPage.slots.usage, tab: document.getElementById('sysTab'), api: deskApi, visible: watching, win: window, openTicket: (k) => B.openTicket(k) });
+B.ready.then(() => limits.prime());
 // #machines (or #system) names the tab; leaving it for another page drops the hash. replaceState fires no hashchange.
 const SYS_HASH = /^#(machines|system)$/;
 const BR_HASH = /^#branches$/; // Δ 2026-12-22 (T-0208): the Branches page, the same hash rules
@@ -541,6 +547,7 @@ const REP_HASH = /^#reports$/; // Δ 2026-12-22 (T-0205): the Reports tab, the s
 const DOCS_HASH = /^#docs(?:=(.*))?$/; // Δ 2026-12-24 (T-0241): #docs, #docs=<view>/<id>; docs.js reads and writes the rest
 const setHash = (h) => { try { history.replaceState(null, '', h || location.pathname + location.search); } catch {} };
 const system = { show() { sysUsage.show(); return sysPage.show(); }, hide() { sysPage.hide(); sysUsage.hide(); } };
+{ const show0 = system.show, hide0 = system.hide; system.show = () => { limits.show(); return show0(); }; system.hide = () => { hide0(); limits.hide(); }; } // Δ 2026-12-24 (T-0248): the 7.7 wrapper text stays pinned (SYS-T8 s10)
 // Δ 2026-12-15 (r14 integrate T-0112 + T-0122): two tab rows share the page under them. wireTabs (Board, Activity, CI)
 // and mountTabs (Board, Activity, System, Trial usage): CI closes System / Trial usage and the other way round.
 let tabs = null; let pages = null;

@@ -723,6 +723,19 @@ Off by default. On: both addresses ask everybody to sign in, and an agent sends 
 - `node bin/desk-signin.mjs check` says whether the board is ready: names without a passcode, names in two lists. Run it before you switch on.
 - `node bin/desk-signin.mjs token <agent>` makes the token of an agent. The token goes to its own file, only a hash to the board folder.
 
+## limits
+
+The usage-limit process (T-0248, off by default): the Limits card in the Machines tab and the /api/limits routes.
+Keys sit under `limits`. Off = src/limits.mjs is not loaded, GET /api/limits answers { "off": true }, each POST is 404.
+Switch and Resume need the public listener and a signed-in owner. The local listener answers them 403.
+A stop record must exist before limits.on: add the skill watch cron line or run one skill save. With no record the Switch button stays disabled.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| limits.on | boolean | false | Turns on the card and the routes. Only exactly true counts. Needs a restart. | true |
+| limits.dir | string or null | null (= ~/.claude/limit-stops) | Folder of the stop records, one JSON file per stop. ~ allowed. | "~/.claude/limit-stops" |
+| limits.scanMs | integer | 30000 | Least time between two live scans of the panes. Floor 30000. No look at the card = no scan. | 30000 |
+
 ## env
 
 Environment variables override or locate things. Put them in `.env` (see `.env.example`).

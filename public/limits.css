@@ -1,0 +1,67 @@
+/* T-0248 B5 (plan r1 10.3): the Limits card, appended into the usage slot under "Claude usage".
+   Tokens only (.sysmain --sys-*, theme.css --status-*, --surface, --line, --ink, --muted): no colour literal here.
+   Type 11/12/13 on --fs-bump, spacing 4-8-12-16, status with icon and label, reduced motion respected. */
+
+/* The slot holds two cards when Limits shows: usage takes the rest, Limits its own height (max half). */
+.sysslot:has(> .lim-card:not([hidden])){display:flex;flex-direction:column;gap:8px}
+.sysslot:has(> .lim-card:not([hidden])) > .sysu-card{height:auto;flex:1 1 0;min-height:0}
+.lim-card[hidden]{display:none}
+.lim-card{flex:0 0 auto;max-height:50%;min-height:0;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:auto;
+  background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 12px;font-family:var(--sys-f);font-variant-numeric:tabular-nums}
+.lim-head{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.lim-title{font-size:calc(14px + var(--fs-bump));font-weight:600;color:var(--ink);margin-right:auto}
+.lim-body{display:flex;flex-direction:column;gap:8px;min-height:0}
+
+/* State chip: icon + label, never colour alone. */
+.lim-chip{display:inline-flex;align-items:center;gap:4px;padding:0 8px;height:20px;border-radius:10px;border:1px solid currentColor;
+  font-size:calc(11px + var(--fs-bump));font-weight:600}
+.lim-chip.good{color:var(--sys-good)} .lim-chip.crit{color:var(--sys-crit)}
+
+/* Icons: lucide shapes as masks (circle-check, triangle-alert). */
+.lim-ico{display:inline-block;flex:0 0 auto;width:12px;height:12px;background:currentColor}
+.lim-ico-good{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E") center/contain no-repeat}
+.lim-ico-crit{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 21h20L12 3z'/%3E%3Cpath d='M12 10v5M12 18v.01'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 21h20L12 3z'/%3E%3Cpath d='M12 10v5M12 18v.01'/%3E%3C/svg%3E") center/contain no-repeat}
+
+/* Step strip: 5 dots with short labels; done filled, current ringed. */
+.lim-steps{display:flex;gap:4px;margin:0;padding:0;list-style:none}
+.lim-step{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:calc(11px + var(--fs-bump));color:var(--muted)}
+.lim-dot{display:block;width:8px;height:8px;border-radius:50%;background:var(--line)}
+.lim-step.done .lim-dot{background:var(--sys-good)}
+.lim-step.on{color:var(--ink);font-weight:600}
+.lim-step.on .lim-dot{background:var(--sys-brand);box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--sys-brand)}
+.lim-steplabel{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Stopped rows: session, kind, reset; a click opens the detail under the row. */
+.lim-rows{display:flex;flex-direction:column}
+.lim-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;width:100%;height:24px;padding:0 4px;box-sizing:border-box;
+  border:0;border-bottom:1px solid var(--line);background:transparent;cursor:pointer;text-align:left;
+  font:inherit;font-size:calc(12px + var(--fs-bump));color:var(--ink)}
+.lim-row:hover{background:var(--line)}
+.lim-sess{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.lim-kind{color:var(--sys-crit);font-size:calc(11px + var(--fs-bump));font-weight:600}
+.lim-reset{font-family:var(--sys-m);font-size:calc(11px + var(--fs-bump));color:var(--muted);white-space:nowrap}
+.lim-detail{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:4px 4px 8px 16px;border-left:2px solid var(--line);margin-left:4px}
+.lim-line{font-family:var(--sys-m);font-size:calc(12px + var(--fs-bump));color:var(--ink);overflow-wrap:anywhere}
+.lim-ticket{font:inherit;font-size:calc(12px + var(--fs-bump));padding:0;border:0;background:transparent;color:var(--sys-brand);cursor:pointer;text-decoration:underline}
+
+.lim-next{font-size:calc(13px + var(--fs-bump));font-weight:500;color:var(--ink)}
+
+/* Owner controls: slot select + Switch, then Resume <n>. */
+.lim-own{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lim-slot{font:inherit;font-size:calc(12px + var(--fs-bump));height:28px;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink)}
+.lim-btn{font:inherit;font-size:calc(12px + var(--fs-bump));font-weight:600;height:28px;padding:0 12px;border:1px solid var(--sys-brand);border-radius:4px;
+  background:var(--sys-brand);color:var(--surface);cursor:pointer}
+.lim-btn[disabled]{opacity:.5;cursor:default}
+.lim-fix,.lim-done{display:flex;align-items:flex-start;gap:4px;font-size:calc(12px + var(--fs-bump));font-weight:500}
+.lim-fix{color:var(--sys-crit)} .lim-done{color:var(--sys-good)}
+.lim-fix .lim-ico,.lim-done .lim-ico{margin-top:2px}
+.lim-err{font-size:calc(12px + var(--fs-bump));color:var(--sys-warn)}
+.lim-row:focus-visible,.lim-ticket:focus-visible,.lim-btn:focus-visible,.lim-slot:focus-visible{outline:2px solid var(--sys-brand);outline-offset:-2px}
+
+/* The count in the Machines tab: icon + "<n> stopped" in the critical colour; hidden at 0. */
+.tabn.lim-tabn{display:inline-flex;align-items:center;gap:2px;margin-left:4px;color:var(--status-critical);font-weight:600}
+.tabn.lim-tabn[hidden]{display:none}
+
+@media (prefers-reduced-motion:reduce){.lim-card *{transition:none;animation:none}}

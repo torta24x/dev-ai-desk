@@ -192,6 +192,7 @@
     "keeperStart": null,
     "windowOptions": {}
   },
+  "limits": { "on": false, "dir": null, "scanMs": 30000 },
   "access": {
     "enabled": false,
     "teamDomain": null,
