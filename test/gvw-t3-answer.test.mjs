@@ -26,7 +26,7 @@ const NOT_GUESTS = { 'public owner': { who: 'own1' }, 'local owner': { who: 'own
 const FILTERED = [['GET', '/api/board'], ['GET', '/api/tickets/T-0001'], ['PATCH', '/api/tickets/T-0001'], ['GET', '/api/tickets/T-0001/moves'], ['POST', '/api/tickets/T-0001/move'],
   ['POST', '/api/tickets/T-0001/autofill'], ['POST', '/api/tickets'], ['GET', '/api/similar'], ['GET', '/api/activity'],
   ['GET', '/api/flow'], ['GET', '/api/flow/agents'], ['GET', '/api/flow/tasks'], ['GET', '/api/flow/agents/zz-agent-1'], ['GET', '/api/flow/usage'],
-  ['GET', '/api/system'], ['GET', '/api/system/usage'], ['GET', '/api/pipeline'], ['GET', '/api/reports'], ['GET', '/api/chainflow'], ['GET', '/api/usage'], ['GET', '/api/accounts']];
+  ['GET', '/api/system'], ['GET', '/api/system/usage'], ['GET', '/api/pipeline'], ['GET', '/api/reports'], ['GET', '/api/chainflow'], ['GET', '/api/usage'], ['GET', '/api/limits'], ['GET', '/api/accounts']];
 const OWN = [['GET', '/api/branches'], ['GET', '/api/branches/shot'], ['GET', '/api/branches/events'], ['GET', '/api/branches/run'], ['GET', '/api/chat'], ['GET', '/api/chat/sessions'], ['POST', '/api/chat/send'],
   ['GET', '/api/docs'], ['GET', '/api/docs/map'], ['GET', '/api/layout'], ['POST', '/api/layout'], ['GET', '/api/prompts'], ['GET', '/api/prompts/P-0001/messages'], ['POST', '/api/prompts'],
   ['GET', '/api/accounts/live'], ['GET', '/api/accounts/sessions'], ['POST', '/api/chainflow'], ['GET', '/api/auto-move'], ['GET', '/api/people'],
