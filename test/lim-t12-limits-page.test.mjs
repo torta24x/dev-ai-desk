@@ -26,6 +26,10 @@
 // LIM-T12 s16 r4 F2 + C3: step 2, state saved, switch null, record.resetsAt <= view.now: the same three controls.
 // LIM-T12 s17 r4 guard: step 5, switch null, canSwitch false: no Resume, no Switch, no select.
 // LIM-T12 s18 r4 guard: reset not passed (step 4), or view.now not a number (C4): select + Switch, no Resume.
+// LIM-T12 s19 r4 guard (M8): step 3, state told, switch null, record.resetsAt null: select + Switch, no Resume
+//            (null <= now is true in JS; only Number.isFinite(resetsAt) refuses it).
+// LIM-T12 s20 r4 guard (M7): state resumed, switch null, reset passed: select + Switch, no Resume
+//            (only saved, told, switch_asked resume on a passed reset).
 // LIM-T12 s14 wiring: index.html links limits.css and imports limits.js once, mounts after mountSysUsage into
 //            sysPage.slots.usage with tab #sysTab, holds no literal #limN (pinned text);
 //            server.mjs serves /limits.js and /limits.css (ASSETS list; the public listener serves nothing else).
@@ -356,4 +360,25 @@ test('LIM-T12 s18 reset not passed, or view.now not a number (C4): select + Swit
     assert.equal(btn(p.card(), /^Switch$/).length, 1, `${why}: one Switch button`);
     assert.equal(btn(p.card(), /^Resume\b/).length, 0, `${why}: no Resume button in: ${txt(p.card())}`);
   }
+});
+
+const noResume = async (a, why) => {
+  const p = mount([a]);
+  await show(p);
+  assert.equal(tags(p.card(), 'SELECT').length, 1, `${why}: one slot select`);
+  assert.equal(btn(p.card(), /^Switch$/).length, 1, `${why}: one Switch button`);
+  assert.equal(btn(p.card(), /^Resume\b/).length, 0, `${why}: no Resume button in: ${txt(p.card())}`);
+};
+
+test('LIM-T12 s19 step 3, state told, switch null, record.resetsAt null: select + Switch, no Resume', async () => {
+  const a = ANSWER([HIT('desk1224', { resetsAt: null })], { step: 3, next: { step: 4, label: 'Switch' },
+    record: RECORD([HIT('desk1224')], { state: 'told', resetsAt: null }) });
+  assert.equal(a.record.resetsAt, null, 'the record has no reset time');
+  await noResume(a, 's19');
+});
+
+test('LIM-T12 s20 state resumed, switch null, reset passed: select + Switch, no Resume', async () => {
+  const a = DUE({ state: 'resumed', resetsAt: PAST }, { step: 2, next: { step: 1, label: 'Detect' } });
+  assert.ok(a.record.resetsAt <= a.now && a.record.switch === null, 'reset passed, no switch');
+  await noResume(a, 's20');
 });
