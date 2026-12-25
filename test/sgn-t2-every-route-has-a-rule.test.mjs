@@ -28,6 +28,7 @@ const ELSEWHERE = [
   ['server.mjs', 'const r = prompts && await prompts.route({ method: req.method, ', []], // the next three read the body for the sub-router
   ['server.mjs', "if (path === '/api/system' || path === '/api/system/usage' || path === '/api/system/refresh') return send(", []],
   ['server.mjs', "if (path === '/api/chainflow') return send(", []],
+  ['limits-api.mjs', "if (method !== 'POST') return answer(404, 'not_found');", ['/api/limits/save', '/api/limits/switch', '/api/limits/resume']],
   ['ag-reporter.mjs', "await fetchImpl(target, { method: 'POST', ", ['/api/inbox/x']], // a caller on another machine
   ['handover-api.mjs', "const order = method === 'POST' ? ORDER.exec(path) : null;", ROUTES.filter((r) => /handover\/H-.*\//.test(r.path)).map((r) => r.path)],
 ];
@@ -153,7 +154,7 @@ const LOCAL_SET = 'flowapi.mjs sessions.add'; // a Set made in the function, not
 const CHANGES = `prompts.mjs UPDATE.prompt_messages 4 | prompts.mjs UPDATE.prompt_threads 1 | prompts.mjs INSERT.prompt_threads 1 | prompts.mjs DELETE.prompt_threads 1 | prompts.mjs INSERT.prompt_messages 1
   | prompts.mjs INSERT.prompt_audit 1 | prompts.mjs store.createTicket 1 | server.mjs sessions.failed 1 | server.mjs sessions.start 1 | chainflow-api.mjs chainFlow.set 1 | accounts-api.mjs restarter.restart 1
   | layout-api.mjs INSERT.layouts 1 | inbox-api.mjs writeFileSync 1 | inbox-api.mjs renameSync 1 | inbox-api.mjs unlinkSync 1 | system-api.mjs writeFileSync 2 | system-api.mjs renameSync 1 | chat-api.mjs sender.submit 1
-  | chat-api.mjs sender.stop 1 | chat-api.mjs sender.setSwitch 1 | chat-api.mjs sender.cancel 1 | chat-api.mjs sessions.pick 1 | chat-api.mjs log.note 1`; // UPDATE.prompt_messages: 1 is GET /api/prompts/P-n (an agent's read marks delivered), 3 are deliver(), a timer
+  | chat-api.mjs sender.stop 1 | chat-api.mjs sender.setSwitch 1 | chat-api.mjs sender.cancel 1 | chat-api.mjs sessions.pick 1 | chat-api.mjs log.note 1 | limits-api.mjs accounts.useVerified 1`; // UPDATE.prompt_messages: 1 is GET /api/prompts/P-n (an agent's read marks delivered), 3 are deliver(), a timer
 const T0247 = ` | accounts-api.mjs accounts.useVerified 1 | accounts-api.mjs accounts.finishLogin 1 | handover-api.mjs handover.begin 2 | handover-api.mjs handover.launch 2`; // before it, these stand on a line that asks for POST
 const CALL = /\b(store|prompts|accounts|restarter|chat|sender|sessions|log|layouts|usage|system|claudeUsage|handover|chainFlow|autoMove|branches|inbox)\??\.(\w+)\(|\b(INSERT|UPDATE|DELETE)(?: INTO| FROM)? (?!SET\b)(\w+)|\b((?:write|append|copy)File(?:Sync)?|(?:rename|unlink|rm|mkdir)Sync)\(/g;
 function newCalls(files) {

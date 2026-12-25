@@ -45,6 +45,7 @@ export const ROUTES = T(`
   GET   /api/ci/runs/x/log                      both   av
   GET   /api/ci/runs/x/log/download             both   av
   GET   /api/accounts                           both   a
+  GET   /api/limits                             both   a
   GET   /api/accounts/live                      both   ag
   GET   /api/accounts/sessions                  both   a
   GET   /api/docs                               both   a
@@ -81,6 +82,9 @@ export const ROUTES = T(`
   POST  /api/layout                             both   a    change
   POST  /api/system/refresh                     both   a    change
   POST  /api/usage/refresh                      both   a    change
+  POST  /api/limits/save                        both   a    change
+  POST  /api/limits/switch                      public a    change
+  POST  /api/limits/resume                      public a    change
   POST  /api/accounts/login                     both   a    change
   POST  /api/accounts/login/<id>/code           both   a    change
   POST  /api/accounts/a/use                     both   a    change
