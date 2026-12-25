@@ -133,6 +133,25 @@ test('HND-T57 s5 the shell says the same words as the page', async (t) => {
 test('HND-T57 s6 off: a real start is refused before any question, and the open run can still be looked at', async (t) => {
   const w = world(t, { on: false }); const r = await w.terminal(START, null); assert.equal(r.code, 3, r.out); assert.match(r.out, /not switched on yet/); assert.ok(!/Desk passcode/.test(r.out)); w.nothing('off'); assert.equal(w.orders().runs.length, 0); w.open(); assert.equal((await w.pipe(['status'])).code, 4); const c = await w.terminal(['continue'], `${PASS}\r`); assert.equal(c.code, 3, c.out); w.nothing('off, continue');
 });
+// The end as the engine leaves it: both have answered, then the record says who is not open.
+function endOf(w, state, notBack) {
+  const s = w.store(), mine = s.take(RUN, 'made-up-end', '2999'); for (const session of ['one', 'two']) { for (const what of ['intent', 'done']) mine.note({ run: RUN, phase: 6, session, step: 'start', what }); mine.put(session, { marker: true, prefix: true, code: session === 'two' && notBack.length ? 'marker_missing' : null }); }
+  mine.put(null, { waiting: null, notBack, endLive: { slot: state === 'CLOSED' ? 'beta' : 'alpha', verified: true, code: null } }); if (state === 'CLOSED') mine.patch({ result: notBack.length ? 'WARN' : 'PASS' }); mine.close(state); s.end();
+}
+const LINE = 'cd /a && claude --resume made-up', DOWN = [{ name: 'two', lines: [LINE], unsure: false }], MAYBE = [{ name: 'two', lines: ['ps -C claude'], unsure: true }];
+const rowOf = (out, name) => out.split('\n').find((l) => l.startsWith(`${name} `)) ?? '';
+test('HND-T57 s5 the table of an ended run: who is not open is not said to work, in the words of the page', async (t) => {
+  const P = await import('../public/handover.js'), { openFromEnv } = await import('../src/handover-run.mjs');
+  for (const state of ['CLOSED', 'BACKED_OUT', 'ABORTED']) for (const [notBack, word, hint] of [[DOWN, 'not open', '  two: Start by hand, lines above.'], [MAYBE, 'not proven open', '  two: Look first, lines above.'], [[], 'works again', null]]) await t.test(`${state}, ${word}`, async (c) => {
+    const w = world(c); w.open({ state: 'VERIFYING' }); endOf(w, state, notBack); const { out } = await w.pipe(['status']), lines = out.split('\n'); assert.match(rowOf(out, 'one'), /^one +works again /, out); assert.match(rowOf(out, 'two'), new RegExp(`^two +${word} `), out);
+    if (hint) { assert.ok(lines.includes(hint), out); assert.ok(lines.findIndex((l) => l.includes(`1. ${notBack[0].lines[0]}`)) < lines.indexOf(hint), 'the lines really stand above'); assert.equal(lines.slice(lines.indexOf(rowOf(out, 'two'))).filter((l) => /^ +two: /.test(l)).length, 1, 'under the table no older advice beside it'); } else assert.ok(!/lines above/.test(out));
+    const e = await openFromEnv({ env: w.env }), v = e.view(RUN); e.end(); const page = await handoverWorld(c, P, { list: answer([JSON.parse(JSON.stringify(v))], { real: true }) }); await page.open(); assert.deepEqual(page.rows('handover-progress').map((r) => r[1]), ['works again', word], 'the page');
+  });
+});
+test('HND-T57 s5 what is shown while the run goes on: at its end too, and no "lines above" before they stand there', async (t) => {
+  const w = world(t); w.open({ state: 'VERIFYING' }); const shown = w.terminal(['continue'], `${PASS}\r`); for (let i = 0; i < 200 && !w.orders().pending; i++) await new Promise((r) => setTimeout(r, 50)); endOf(w, 'CLOSED', DOWN);
+  const { out } = await shown, lines = out.split('\n'), first = lines.findIndex((l) => l === '  two: not open'); assert.ok(first >= 0, out); assert.ok(!lines.some((l) => /^ +two: works again/.test(l)), out); const hint = lines.findIndex((l) => /lines above/.test(l)); assert.ok(hint > lines.findIndex((l) => l.includes(`1. ${LINE}`)), out);
+});
 test('HND-T57 s5 a run that has ended and left one closed: the shell shows its lines, each by itself', async (t) => {
   const w = world(t), lines = ['tmux attach -t =two', 'cd /a && claude --resume 00000002-0000-4000-8000-000000000000']; w.open({ state: 'VERIFYING' }); const s = w.store(), mine = s.take(RUN, 'made-up-end', '2999'); mine.put(null, { notBack: [{ name: 'two', lines, unsure: false }], endLive: { slot: 'beta', verified: true, code: null } }); mine.close('CLOSED'); s.end();
   const r = await w.pipe(['status']); assert.match(r.out, /1 session is not open: two/); for (const l of lines) assert.ok(r.out.split('\n').some((x) => x.trim().replace(/^\d+\. /, '') === l), `${l} is not a line of its own: ${r.out}`);

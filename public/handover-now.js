@@ -4,6 +4,10 @@
 export const ACT = { continue: 'Continue', continue_as_live: 'Continue with the account that is live', abort: 'Abort', back_out: 'Back out', back: 'Hand back', accept_all: 'All of them are fine', close: 'Close this run' };
 export const SESSION_ACT = { snapshot_only: 'Park with what the desk knows', send_again: 'Send again', accept: 'It is fine' };
 export const SESSION_STATE = { waits: 'not yet', told: 'asked', ready: 'notes written', parked: 'ended', started: 'started', back: 'works again', accepted: 'accepted by you', cancelled: 'told to go on' };
+// The state of one session in a table. At the end of a run the list of who is not open wins over what the session did before.
+export function stateOf(v, p) {
+  const x = v.run.closedAt ? (v.options?.notBack ?? []).find((y) => y.name === p.name) : null; return x ? { word: x.unsure ? 'not proven open' : 'not open', todo: x.unsure ? 'Look first' : 'Start by hand' } : { word: SESSION_STATE[p.state] ?? p.state, todo: null };
+}
 const NOTHING = 'Nothing.', NOTHING_TO_DO = 'Nothing. It goes on by itself, also when you close this.';
 
 export const isOpen = (v) => Boolean(v && v.run.kind === 'real' && !v.run.closedAt);

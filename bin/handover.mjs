@@ -20,7 +20,7 @@ import { localTime } from '../src/handover-card.mjs';
 import { cliOf } from '../src/handover-cli.mjs';
 import { openFromEnv } from '../src/handover-run.mjs';
 import { askSecret, needTerminal } from '../src/handover-ask.mjs';
-import { actionsOf, engineStopped, isOpen, liveLine, markOf, nowOf, ORDER_IN, SESSION_STATE, stepLines } from '../public/handover-now.js';
+import { actionsOf, engineStopped, isOpen, liveLine, markOf, nowOf, ORDER_IN, stateOf, stepLines } from '../public/handover-now.js';
 
 const LOOK = `${cliOf()} start --dry-run --from <account> --to <account> --flow-after <word>`;
 const USAGE = `usage: ${cliOf()} and one of
@@ -41,13 +41,14 @@ const COMMAND = Object.fromEntries(Object.entries(WORD).map(([k, w]) => [k, `${C
 const SESSION_FLAG = { snapshot_only: '--snapshot-only', send_again: '--send-again', accept: '--accept' };
 const saying = (n) => `Now:        ${n.what}\nWaits for:  ${n.waits}\nYou:        ${n.you}`;
 const stepOf = (v) => { const s = stepLines(v); return s ? [s.title, ...s.lines].filter(Boolean).map((l) => `  ${l}`).join('\n') : ''; }; // also at the end: who is not open, with his lines
-const sessionLines = (v) => (v.progress ?? []).flatMap((p) => [...(p.words ? [`  ${p.name}: ${p.words}. ${p.fix ?? ''}`.trimEnd()] : []), ...(p.actions ?? []).map((a) => `    ${CLI} session ${p.name} ${SESSION_FLAG[a] ?? a}`)]);
+// Printed under the step of the owner, so at an end the lines to type do stand above it.
+const sessionLines = (v) => (v.progress ?? []).flatMap((p) => [...(stateOf(v, p).todo ? [`  ${p.name}: ${stateOf(v, p).todo}, lines above.`] : p.words ? [`  ${p.name}: ${p.words}. ${p.fix ?? ''}`.trimEnd()] : []), ...(p.actions ?? []).map((a) => `    ${CLI} session ${p.name} ${SESSION_FLAG[a] ?? a}`)]);
 function showReal(v) {
   const r = v.run; print(`${r.id}  handover  ${localTime(r.createdAt)}  ${r.from} to ${r.to}  ${r.state}`); print(saying(nowOf(v)));
   if (liveLine(v)) print(liveLine(v));
   if (stepOf(v)) print(stepOf(v));
   const time = (at) => (at ? localTime(at).slice(-5) : '-'), yes = (x, a, b) => (x === true ? a : x === false ? b : '-');
-  const list = (v.progress ?? []).map((p) => [p.name, SESSION_STATE[p.state] ?? p.state, { own: 'its own', desk: 'by the desk' }[p.packet] ?? '-', time(p.parkedAt), time(p.startedAt), yes(p.marker, 'yes', 'not yet'), yes(p.prefix, 'whole', 'changed')]);
+  const list = (v.progress ?? []).map((p) => [p.name, stateOf(v, p).word, { own: 'its own', desk: 'by the desk' }[p.packet] ?? '-', time(p.parkedAt), time(p.startedAt), yes(p.marker, 'yes', 'not yet'), yes(p.prefix, 'whole', 'changed')]);
   const head = ['session', 'state', 'notes', 'ended', 'started', 'answered', 'conversation'], wide = head.map((h, i) => Math.max(h.length, ...list.map((l) => l[i].length)));
   if (list.length) { print(row(head, wide)); for (const l of list) print(row(l, wide)); }
   for (const l of sessionLines(v)) print(l);
@@ -63,7 +64,7 @@ async function follow(id, { order, mark }) {
   for (;;) {
     const v = engine.view(id), early = markOf(v) === mark && Date.now() - begun < engine.staleMs, text = saying(early ? ORDER_IN : nowOf(v));
     if (text !== said) { print(`${localTime(Date.now(), true)}\n${text}`); said = text; }
-    if (!early) for (const p of v.progress ?? []) { const now = [SESSION_STATE[p.state] ?? p.state, p.words && `${p.words}. ${p.fix ?? ''}`].filter(Boolean).join(': '); if (told.get(p.name) !== now) { told.set(p.name, now); print(`  ${p.name}: ${now}`); } }
+    if (!early) for (const p of v.progress ?? []) { const { word, todo } = stateOf(v, p), now = [word, !todo && p.words && `${p.words}. ${p.fix ?? ''}`].filter(Boolean).join(': '); if (told.get(p.name) !== now) { told.set(p.name, now); print(`  ${p.name}: ${now}`); } }
     if (!early && (v.run.closedAt || v.waiting?.owner || (engineStopped(v) && Date.now() - begun > engine.staleMs))) { print(''); showReal(v); return exitOf(v, order); }
     await new Promise((r) => setTimeout(r, LOOK_MS));
   }

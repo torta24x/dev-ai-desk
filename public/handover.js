@@ -6,7 +6,7 @@
 // The tab stays hidden until there() says that this desk has it for this person. All text goes in as text. A run that goes on is
 // asked for every 2 s while the page is open and watched; else nothing is polled.
 import { FLOW_LABELS } from './chainflow.js';
-import { ACT, SESSION_ACT, SESSION_STATE, actionsOf, continueWord, engineStopped, isOpen, liveLine, markOf, nowOf, ORDER_IN, stepLines } from './handover-now.js';
+import { ACT, SESSION_ACT, actionsOf, continueWord, engineStopped, isOpen, liveLine, markOf, nowOf, ORDER_IN, stateOf, stepLines } from './handover-now.js';
 
 const LIST = '/api/handover', POLL_MS = 2000, REST_MS = 10_000, SOON = 30; // a run that waits for the owner can be told to go on in a shell too
 const RANK = ['FAIL', 'WAIT', 'WARN', 'SKIP', 'PASS'];
@@ -91,10 +91,11 @@ export function mountHandover({ document, root, tab, api, there = async () => fa
   const say = (text) => el('p', 'hoempty', text);
   const clock = (iso) => (iso ? when(iso).slice(-5) : null), yes = (v, a, b) => (v === true ? a : v === false ? b : null);
   function progress() {
+    const above = !isOpen(view) && !openRun(); // the panel shows the open run first: then the lines of this one stand on its card only
     return table('handover-progress', ['Session', 'State', 'Notes', 'Ended', 'Started', 'Answered', 'Conversation', 'What to do'], view.progress.map((p) => {
-      const cell = el('div', 'hodo'), text = [p.words, p.fix].filter(Boolean).map((x) => `${x}.`).join(' '); if (text) cell.append(el('span', '', text));
+      const cell = el('div', 'hodo'), s = stateOf(view, p), text = s.todo ? `${s.todo}, lines ${above ? 'above' : 'under By hand'}.` : [p.words, p.fix].filter(Boolean).map((x) => `${x}.`).join(' '); if (text) cell.append(el('span', '', text));
       for (const a of p.actions ?? []) { const b = el('button', '', SESSION_ACT[a] ?? a); b.type = 'button'; b.dataset.act = a; b.dataset.name = p.name; b.disabled = acting; b.addEventListener('click', () => order(`${view.run.id}/session`, { name: p.name, action: a })); cell.append(b); }
-      return [el('b', '', p.name), SESSION_STATE[p.state] ?? p.state, { own: 'its own', desk: 'by the desk' }[p.packet] ?? null, clock(p.parkedAt), clock(p.startedAt), yes(p.marker, 'yes', 'not yet'), yes(p.prefix, 'whole', 'changed'), cell]; }));
+      return [el('b', '', p.name), s.word, { own: 'its own', desk: 'by the desk' }[p.packet] ?? null, clock(p.parkedAt), clock(p.startedAt), yes(p.marker, 'yes', 'not yet'), yes(p.prefix, 'whole', 'changed'), cell]; }));
   }
   const resultOf = (r) => { if (r.kind !== 'real') return level(r.failed ? 'FAIL' : r.result); const s = level(r.closedAt ? { CLOSED: r.result === 'PASS' ? 'Done' : 'Ended', BACKED_OUT: 'Backed out' }[r.state] ?? 'Stopped' : 'Open'); s.dataset.level = r.closedAt ? (r.state === 'CLOSED' && r.result === 'PASS' ? 'PASS' : 'WARN') : 'WAIT'; return s; };
   const DRAW = {

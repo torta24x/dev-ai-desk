@@ -140,6 +140,15 @@ test('HND-T58 s10 the end of the run stays on the page, also when a dry run was 
   const dry = PASSED(), w = await world(t, [realOf('RESUMING', { progress: PROGRESS.RESUMING })]); const end = realOf('CLOSED', { run: { result: 'WARN' }, options: { notBack: [{ name: 'quay', lines: ['claude --resume made-up'] }] } });
   w.state.runs[RUN2] = end; w.state.list = listOf([dry, end]); await w.tick(2100); assert.match(w.now('what'), /not open: quay/, 'the newer dry run does not take the end away'); assert.ok(w.one('handover-owner-step').textContent.includes('claude --resume made-up'));
 });
+test('HND-T58 s6 the row of a session that is not open at the end says so, live and under History; the others work', async (t) => {
+  const up = { ...UP, marker: true, prefix: true }, progress = [prog('crane', 'back', up), prog('quay', 'back', up), prog('lamp', 'started', { ...UP, code: 'marker_missing', words: 'old words', fix: 'then continue' })];
+  const end = (state) => realOf(state, { progress, run: { result: 'WARN' }, options: { startedAgain: [], notBack: [{ name: 'quay', lines: ['claude --resume made-up'], unsure: false }, { name: 'lamp', lines: ['ps -C claude'], unsure: true }] } }), rows = (w) => w.rows('handover-progress').map((r) => [r[1], r.at(-1)]);
+  const want = (where) => [['works again', ''], ['not open', `Start by hand, lines ${where}.`], ['not proven open', `Look first, lines ${where}.`]];
+  const w = await world(t, [realOf('VERIFYING', { progress })]); assert.equal(rows(w)[1][0], 'works again', 'while the run goes on nothing is known of an end'); w.state.list = listOf([end('CLOSED')]); await w.tick(2100); assert.deepEqual(rows(w), want('above'), 'the end comes by itself');
+  for (const state of ['BACKED_OUT', 'ABORTED']) { await w.see([end(state)]); assert.deepEqual(rows(w), want('above'), state); }
+  const old = end('CLOSED'), newer = realOf('PAUSING', { progress: PROGRESS.PAUSING, run: { id: RUN3 } }), h = await world({ after: t.after.bind(t), mock: { timers: { enable() {}, tick() {} } } }, [newer, old], { runs: { [RUN2]: old } });
+  await h.go('history'); await h.press(h.runButton(RUN2)); await h.go('sessions'); assert.match(h.now('what'), /notes/, 'the panel keeps to the open run'); assert.deepEqual(rows(h), want('under By hand'), 'so the lines are not above');
+});
 test('HND-T58 s7 what is not open at the end: never Done, and each line stands alone with its own Copy', async (t) => {
   const LINES = ["systemd-run --user --scope tmux new-session -d -s quay -c /made/up 'exec bash -l'", 'tmux attach -t =quay', 'cd /made/up && claude --resume made-up'], copied = []; Object.defineProperty(globalThis.navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { copied.push(x); } } }); t.after(() => { delete globalThis.navigator.clipboard; });
   for (const state of ['CLOSED', 'BACKED_OUT', 'ABORTED']) {
