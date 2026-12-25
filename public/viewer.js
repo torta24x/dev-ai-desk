@@ -12,5 +12,5 @@ export function applyViewer(viewer, doc) {
 }
 
 // Delta 2026-12-25 (T-0269): the private reads. A view user's page does not send them; the server answers 403 view_only to each.
-const PRIVATE = /^\/api\/(?:prompts|docs|chat|accounts|handover|usage|system\/usage|auto-move|people)(?:[/?]|$)/;
+const PRIVATE = /^\/api\/(?:prompts|docs|chat|accounts|handover|usage|limits|system\/usage|auto-move|people)(?:[/?]|$)/;
 export const closedTo = (viewer, path) => viewer?.kind === 'view' && PRIVATE.test(path);

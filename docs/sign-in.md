@@ -99,5 +99,5 @@ Each of these switches the sign-in off. Sessions and tokens stay on the disk and
 
 ## Limits
 
-- A view user reads ticket text, activity and flow of every project, private ones too. Add no view user until that is closed (T-0256).
+- A view user reads only open projects: rows of `branches.repos` with `"private": false` (T-0256). With no such row the board is empty for him.
 - More limits are in [SECURITY.md](../SECURITY.md), "Sign-in at both addresses".

@@ -14,7 +14,8 @@
 - A request with an address that cannot be read gets the answer 400 (T-0275). Before, one such request stopped the whole desk.
 - The log line of a stop of the main thread says what stopped it (T-0245): when it began, the load, how long the desk has run, the
   steps in it with their times, and the rest as "unnamed". Log only; the words "scan running" are gone. See `docs/architecture.md`.
-- Sign-in at both addresses, first phase (T-0269): the rules for admin, view and agent, tokens for agents, and the door. Nothing uses them yet.
+- Usage limits (T-0248): when a session stops at the usage limit, a card on Machines says which one, when the limit resets, and lets an owner
+  switch the account and go on, on the public address. Not while an account handover is open. Off until `limits.on` is true, see `docs/config.md`.
 - Account handover, from start to hand back (T-0247): the Handover tab and `node bin/handover.mjs` move every Claude session of this machine to
   another Claude account and back. Both say at each moment what happens, what it waits for and the one thing you do next. Start, Switch and
   continue, Abort, Back out, Hand back and "Park with what the desk knows" each need your desk passcode; 5 wrong ones close the door for
