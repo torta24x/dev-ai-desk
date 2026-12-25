@@ -15,6 +15,8 @@
   `node bin/handover.mjs start --dry-run --from <account> --to <account> --flow-after <word>`. Keys: `docs/config.md`, `handover`.
 - Handover tab (T-0247): the same dry run on the desk, with its result, its card and the runs before it. Off until `handover.enabled` is true,
   for owners only, at the local address only; see `docs/handover.md`.
+- Sign-in at both addresses, first phase (T-0269): the rules for admin, view and agent, tokens for agents, and the door. Nothing uses them yet.
+  In use at once: passcodes are forced to the disk, and `desk-passcode` sets a broken passcode file aside instead of stopping.
 - The board answer sends only the settings that a page reads (T-0194): title, building cap, names of users and owners, the from, to and
   shows of each move, and the dual view values. Access e-mails, the login command, file paths and every other key stay on the server.
   A new key is private until `src/board-config.mjs` names it; see `docs/config.md`.

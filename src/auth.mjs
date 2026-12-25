@@ -1,18 +1,40 @@
 // Sign-in for the public listener: per-person passcodes (scrypt, salted, never stored in clear),
 // short-lived sessions held in memory, and a lockout after repeated wrong tries from one address.
 import { scryptSync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, openSync, closeSync, fsyncSync, rmSync, copyFileSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
+
+// Delta 2026-12-25 (T-0269): one way to write a secret file, for passcodes, tokens and sessions. A reader sees the old text or
+// the new one, never half; both the text and the new name are on the disk before this returns, so a power cut cannot empty it.
+export function saveWhole(file, text) {
+  const folder = dirname(file); const aside = `${file}.${process.pid}.tmp`;
+  const toDisk = (path, flags, write = () => {}) => { const fd = openSync(path, flags, 0o600); try { write(fd); fsyncSync(fd); } finally { closeSync(fd); } };
+  mkdirSync(folder, { recursive: true, mode: 0o700 }); // a fresh board has no folder yet
+  try { rmSync(aside, { force: true }); toDisk(aside, 'wx', (fd) => writeFileSync(fd, text)); renameSync(aside, file); } catch (e) { rmSync(aside, { force: true }); throw e; }
+  try { toDisk(folder, 'r'); } catch (e) { throw Object.assign(e, { unsure: true }); } // the new file is in place, but a power cut could undo it
+}
+// A copy of a broken file for a person to look at. The file itself stays until the new one takes its place.
+export function setAside(file) { const kept = `${file}.bad-${Date.now()}`; copyFileSync(file, kept); chmodSync(kept, 0o600); return kept; }
 
 export function openPasscodes(file) {
   const read = () => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {});
+  // Delta 2026-12-25 (T-0269): broken text must not keep the owner out: it is set aside and a new file starts. A file that
+  // cannot be read at all (rights, disk) is another matter: that error goes to the caller and nothing is written.
+  const put = (user, entry) => {
+    const text = existsSync(file) ? readFileSync(file, 'utf8') : '{}';
+    let all; try { all = JSON.parse(text); } catch { all = null; }
+    const whole = all !== null && typeof all === 'object' && !Array.isArray(all); if (!whole) all = {};
+    all[user] = entry; const kept = whole ? null : setAside(file); saveWhole(file, JSON.stringify(all, null, 1)); return kept;
+  };
   return {
     set(user, passcode) {
       if (String(passcode ?? '').length < 12) throw new Error('a passcode needs at least 12 characters');
-      mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); // a fresh board has no folder yet
-      const salt = randomBytes(16); const all = read();
-      all[user] = `${salt.toString('hex')}:${scryptSync(passcode, salt, 64).toString('hex')}`;
-      writeFileSync(file + '.tmp', JSON.stringify(all, null, 1), { mode: 0o600 }); renameSync(file + '.tmp', file);
+      // Delta 2026-12-25 (T-0269): the slow hash comes first, so the file is read and written in one short step. Two runs at
+      // once can still cross there: look again after the write, and when the other run took our entry away, write once more.
+      const salt = randomBytes(16); const mine = `${salt.toString('hex')}:${scryptSync(passcode, salt, 64).toString('hex')}`;
+      const kept = put(user, mine); let there; try { there = read()[user] === mine; } catch { there = false; }
+      if (there) return { setAside: kept };
+      try { return { setAside: put(user, mine) ?? kept }; } catch (e) { throw Object.assign(e, { unsure: true }); }
     },
     check(user, passcode) {
       const all = read(); const rec = Object.hasOwn(all, user) ? all[user] : null; const fake = '00'.repeat(16) + ':' + '00'.repeat(64);

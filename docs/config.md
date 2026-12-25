@@ -631,6 +631,18 @@ Cloudflare Access in front of the public listener (off by default). Keys sit und
 | access.aud | string or null | null | Access application audience tag. | "aud-tag" |
 | access.emails | object | {} | Access email to desk user. | {"me@example.test": "owner"} |
 
+## signIn
+
+Not in use yet: the desk does not read this block until the sign-in is connected (T-0269). It will ask everybody to sign in, at the local address too.
+
+| Key | Type | Default | Meaning | Example |
+|---|---|---|---|---|
+| signIn | object | none = off | Sign-in at both addresses, with the kinds admin, view and agent. | {"enabled": false} |
+| signIn.enabled | boolean | false | Exactly true = on. Off: the local address believes the name in the header, as before. | false |
+
+- `node bin/desk-signin.mjs check` says whether the board is ready: names without a passcode, names in two lists. Run it before you switch on.
+- `node bin/desk-signin.mjs token <agent>` makes the token of an agent. The token goes to its own file, only a hash to the board folder.
+
 ## env
 
 Environment variables override or locate things. Put them in `.env` (see `.env.example`).
@@ -643,6 +655,9 @@ Environment variables override or locate things. Put them in `.env` (see `.env.e
 | DESK_PORT | Port of the local listener; overrides port. |
 | DESK_URL | Base URL for the command line and reporter. |
 | DESK_USER | Signed-in name used by the command line. |
+| DESK_TOKEN_FILE | File with the token of one agent, for the command line. Sent only to an address of this machine. |
+| DESK_TOKEN_DIR | Folder with one token file for each agent (default ~/.config/dev-desk/tokens). |
+| DESK_SIGNIN | off = start once without the sign-in although signIn.enabled is true. |
 | DESK_USAGE_ENV | Env file for the usage helper; overrides usage.envFile. |
 | DESK_PIPELINE | State file of the deploy graph (default ~/code/my-ops/scratch/release/pipeline-state.json). |
 | DESK_REPORT_HOST | Host the remote reporter pushes to. |
