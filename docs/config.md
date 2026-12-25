@@ -29,6 +29,21 @@ The server reads `config.json`. Copy `config.example.json` to start. File order:
 | tagline | string | "Tickets, agents and activity." | One line under the title. | "Tickets, agents and activity." |
 | dual | object | see example | Dual view tuning: focused, refreshMs, animateMs. | {"focused": 0.9} |
 
+## What the board answer sends
+
+`GET /api/board` sends six keys of this file, to every signed-in person, on the local and the public listener alike:
+
+| Key | What goes out |
+|---|---|
+| title, maxBuilding | the value |
+| owners, users | the names |
+| transitions | of each row only from, to and shows |
+| dual | only focused, refreshMs and animateMs |
+
+- Every other key stays on the server; to show a new key on a page, add it to `src/board-config.mjs`.
+- A value of the wrong type is left out.
+- title, every row's shows, and the names in users and owners reach every signed-in person, guests on the public listener too: put no private text, path or address in them.
+
 ## flow
 
 | Key | Type | Default | What it does | Example |
