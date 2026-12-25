@@ -4,8 +4,8 @@
 // Rules: PLAN 5.1 with check-r1 C3 (NOT_MODEL, NOT_USAGE, leading digit, rate limit reached, bare number).
 // A weak hit (talk about limits) and a warning are never a stop.
 
-// cc-watchdog STOP_RE, byte for byte (cc-watchdog line 14). It misses "hit your Fable limit" (PLAN FINDING 1).
-export const WATCHDOG_STOP_RE = 'usage limit|limit reached|hit your limit|limit will reset|session expired|run /login|please log in|api error|overloaded|rate.limit|connection error|internal server error';
+// cc-watchdog STOP_RE, byte for byte (cc-watchdog line 14). T-0249: it sees "hit your Fable limit" (was PLAN FINDING 1).
+export const WATCHDOG_STOP_RE = 'usage limit|limit reached|hit your ([a-z0-9.-]+ ){0,2}limit|limit will reset|session expired|run /login|please log in|api error|overloaded|rate.limit|connection error|internal server error';
 // A name in front of "limit" that is one of these words is the whole account, not a model.
 export const NOT_MODEL = ['usage', 'weekly', 'daily', 'monthly', 'session', '5-hour', 'five-hour', 'hourly', 'plan', 'account', 'spending'];
 // A name in front of "limit" that is one of these words is not a usage limit (context, token and so on).
