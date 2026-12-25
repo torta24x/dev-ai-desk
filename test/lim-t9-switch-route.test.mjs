@@ -4,7 +4,7 @@
 // need for us dedicatedly right now changing the account for now."
 // What it proves (check-r1 C1, C8): the switch answers only a signed-in owner on the public listener, from the desk's own page.
 // LIM-T9 s1 the local listener refuses with 403 whatever x-desk-user says (the header hole of the old routes, FINDING 3).
-// LIM-T9 s2 a signed-in person who is not an owner gets 403. s3 an owner from a foreign Origin (or not JSON) is refused.
+// LIM-T9 s2 a signed-in person who is not an owner has no such route. s3 an owner from a foreign Origin (or not JSON) is refused.
 // LIM-T9 s4 the owner: accounts.useVerified once with the slot, record.switch written, state switched. s5 a second press is refused.
 // LIM-T9 s6 no_stop, unknown_slot, same_slot, rotate_on (crontab and env): each refused, useVerified never called, record unchanged.
 // LIM-T9 s7 limits off: GET { off: true }, every POST 404, on both listeners; the module loads only when limits.on is exactly true.
@@ -111,10 +111,10 @@ test('LIM-T9 s1 the local listener refuses switch and resume with 403, whatever 
   assert.deepEqual(g.calls.use, [], 'no switch ran'); assert.deepEqual(g.calls.restart, [], 'no restart ran'); assert.equal(g.bytes(), before, 'the record is unchanged');
 });
 
-test('LIM-T9 s2 a signed-in person who is not an owner gets 403 on the public listener', async (t) => {
+test('LIM-T9 s2 a signed-in person who is not an owner has no such route on the public listener: 404 (T-0256)', async (t) => {
   const g = await rig(t); const before = g.bytes();
   const r = await g.as('public', 'guest1', 'POST', SWITCH, { stop: ID, slot: 'slotB' });
-  assert.equal(r.status, 403, r.text); assert.deepEqual(g.calls.use, []); assert.equal(g.bytes(), before);
+  assert.equal(r.status, 404, r.text); assert.deepEqual(g.calls.use, []); assert.equal(g.bytes(), before);
 });
 
 test('LIM-T9 s3 an owner from a foreign Origin, or with a body that is not JSON, is refused before anything runs', async (t) => {

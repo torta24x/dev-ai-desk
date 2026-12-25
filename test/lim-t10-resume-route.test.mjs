@@ -92,9 +92,9 @@ test('LIM-T10 s1 the local listener refuses resume with 403, whatever x-desk-use
   assert.deepEqual(g.calls.restart, [], 'no restart'); assert.equal(g.bytes(), before);
 });
 
-test('LIM-T10 s2 a signed-in person who is not an owner gets 403', async (t) => {
+test('LIM-T10 s2 a signed-in person who is not an owner has no such route: 404 (T-0256)', async (t) => {
   const g = await rig(t); const before = g.bytes();
-  const r = await g.as('public', 'guest1', { stop: ID }); assert.equal(r.status, 403, r.text);
+  const r = await g.as('public', 'guest1', { stop: ID }); assert.equal(r.status, 404, r.text);
   assert.deepEqual(g.calls.restart, []); assert.equal(g.bytes(), before);
 });
 
