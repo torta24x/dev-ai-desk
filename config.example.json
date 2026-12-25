@@ -155,6 +155,18 @@
     "homes": [],
     "flows": { "skill": null, "guard": null, "rules": null }
   },
+  "handover": {
+    "runsDir": "~/code/my-ops/handover",
+    "parkLast": [],
+    "proofLock": null,
+    "typerFiles": [],
+    "sumRoots": ["~/.claude/skills", "~/.claude/hooks", "~/.claude/CLAUDE.md"],
+    "send": false,
+    "park": false,
+    "tmuxStart": null,
+    "keeperStart": null,
+    "windowOptions": {}
+  },
   "access": {
     "enabled": false,
     "teamDomain": null,

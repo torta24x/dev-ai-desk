@@ -561,6 +561,29 @@ owner in that header can read the masked files. This is why the routes are close
 for a request with a header of a tunnel or proxy (cf-connecting-ip, cf-ray, x-forwarded-for, x-forwarded-host, x-real-ip, via,
 forwarded). A proxy that adds none of these is not seen: do not point one at the local port.
 
+## handover
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| runsDir | string | see example | Folder that gets one folder for each run. Keep it outside git. | "~/desk/handover" |
+| parkLast | string[] | [] | Session names that come last in the steps by hand. | ["lead"] |
+| proofLock | string or null | null | Lock file of a long local test run; a run that holds it is named. null = a real run is refused, and a dry run cannot see a local test run. | "~/proof.lock" |
+| typerFiles | string[] | [] | Scripts, beside the crontab, that are searched for commands that type into tmux or start Claude. Empty = only the crontab is searched, so such a script is not seen. | ["~/bin/watchdog"] |
+| sumRoots | string[] | see example | Files and folders whose checksums are kept, to compare after a handover. | ["~/.claude/skills"] |
+| send | boolean | false | A real run may type its messages into the sessions. Only with `park`. | true |
+| park | boolean | false | A real run may end the sessions, switch the account and start them again. Only with `send`. | true |
+| tmuxStart | string or null | null | The line that starts tmux on this machine as its start at boot does. The run never starts a tmux server itself; it shows you this line. null = a general one. | "~/desk/start.sh" |
+| keeperStart | string or null | null | The line that attaches one client to tmux. Without a client no key is sent. null = a general one. | "~/desk/keep.sh" |
+| windowOptions | object | {} | tmux options for a session that the run had to make again after a stop of the machine. `{cwd}` is the folder of the session. | {"@folder": "{cwd}"} |
+
+The run takes three more values from other blocks. Do not set them under `handover`: the other block always wins.
+
+| Value | Type | Taken from | What it is for | Example |
+|---|---|---|---|---|
+| inputLine | regex string | `prompt.inputLine` | To see whether the input line of a session is empty. | see config.example.json |
+| inputFrame | regex string | `chat.inputFrame` | To find the input line on the screen. | see config.example.json |
+| lockDir | string | `chat.lockDir` | The locks shared with the chat, so that two programs never type into one session at the same time. | see `chat.lockDir` |
+
 ## access
 
 Cloudflare Access in front of the public listener (off by default). Keys sit under `access`.
