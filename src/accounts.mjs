@@ -160,8 +160,8 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   // Where the live sign-in belongs: a slot of the same account (the current one first, then named slots, then kept
   // before-desk ones); else a slot saved without ids (by cc-account) that holds these very tokens. Never a guess:
   // an account with no slot gets a new before-desk slot.
-  function homeOf(who) {
-    const names = slotNames().sort((a, b) => a.startsWith('before-desk-') - b.startsWith('before-desk-') || a.localeCompare(b));
+  function homeOf(who, except = null) {
+    const names = slotNames().filter((n) => n !== except).sort((a, b) => a.startsWith('before-desk-') - b.startsWith('before-desk-') || a.localeCompare(b));
     const cur = current(); const same = (n) => sameAccount(idsOf(n), who.ids);
     if (cur && names.includes(cur) && same(cur)) return cur; // a linked current slot is not among the names
     const byIds = names.find(same); if (byIds) return byIds;
@@ -236,7 +236,8 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
 
     // Step 2: pass the pasted code to the waiting sign-in; on success keep the new sign-in under its name.
     // guard: asked once more under the lock; it throws when the caller may not do this any more.
-    async finishLogin(id, code, { guard = () => {} } = {}) {
+    // replace: the owner's second press, after wrong_account, to put another account's sign-in in this slot.
+    async finishLogin(id, code, { guard = () => {}, replace = false } = {}) {
       const p = pending.get(id) ?? fail('no_login', 'that sign-in is not waiting any more; start again');
       const cred = join(p.dir, '.credentials.json'); let keep = false;
       try {
@@ -245,32 +246,36 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         while (!hasTokens(cred) && p.exited === null && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
         if (!hasTokens(cred)) await new Promise((r) => setTimeout(r, 150)); // let a just-exited command flush its file
         if (!hasTokens(cred)) fail('login_failed', 'sign-in did not complete; check the code and start again');
-        return await inTurn(() => {
+        return await inTurn(async () => {
           if (!pending.has(id) || !hasTokens(cred)) fail('login_failed', 'the sign-in was cancelled or ran out of time while waiting; start again');
           guard();
           if (isLink(slot(p.name)) || isLink(meta(p.name))) fail('bad_slot', `${p.name} is a link, not a saved sign-in; remove it, then sign in again`);
-          // Δ 2026-12-25 (T-0247): the browser may be signed in to the other account; that sign-in never replaces this one.
-          const had = idsOf(p.name); const now = accountIds(join(p.dir, '.claude.json'));
-          if (!existsSync(slot(p.name)) || !sameAccount(had, now)) {
-            const owner = (ids) => slotNames().find((n) => n !== p.name && !n.startsWith('before-desk-') && sameAccount(idsOf(n), ids));
-            const taken = owner(now);
-            if (taken) throw new DeskError('wrong_account', `the browser was signed in to an account that is already saved as ${taken}; nothing was changed`,
-              `Sign in to the account of ${p.name} in the browser first, then try again. To renew ${taken}, use the name ${taken}.`);
-            if (existsSync(slot(p.name)) && had.length) {
-              // Ids that another slot has too: this slot was filed wrongly once, and the right sign-in repairs it.
-              const right = now.length ? owner(had) : null;
-              if (!right) fail('wrong_account', now.length ? `the browser was signed in to another account, not ${p.name}; the saved sign-in is unchanged`
-                : `the sign-in did not say whose it is, so it was not saved as ${p.name}; the saved sign-in is unchanged`, p.name);
-              if (current() === p.name) putText(currentFile, right + '\n'); // what is live is still that account
+          // Δ 2026-12-25 (T-0247): the browser may be signed in to another account; that sign-in replaces this one only when
+          // the owner has seen the refusal and says replace, with the same sign-in.
+          const has = existsSync(slot(p.name)); const had = has ? idsOf(p.name) : []; const now = accountIds(join(p.dir, '.claude.json'));
+          if (had.length && !now.length) fail('login_failed', `the sign-in did not say whose it is, so it was not saved as ${p.name}; the saved sign-in is unchanged`);
+          const taken = slotNames().find((n) => n !== p.name && !n.startsWith('before-desk-') && sameAccount(idsOf(n), now));
+          let live = null;
+          if (had.length ? !sameAccount(had, now) : taken) {
+            if (!(has && replace === true && p.refused)) {
+              p.refused = keep = has;
+              throw new DeskError('wrong_account', `the browser was signed in to another account, not ${p.name}${taken ? `: the one saved as ${taken}` : ''}; nothing was changed`,
+                taken ? `Sign in to the account of ${p.name} in the browser first, then try again. To renew ${taken}, use the name ${taken}.` : FIX.wrong_account());
             }
+            live = await slotOfLive(p.name, now);
+            guard();
+            if (!pending.has(id) || !hasTokens(cred)) fail('login_failed', 'the sign-in was cancelled or ran out of time while waiting; start again');
           }
+          // .current names the slot of the live account at each moment: another slot before this one changes, this one after.
+          if (live && live !== p.name) putText(currentFile, live + '\n');
           if (existsSync(slot(p.name)) && tokenHash(slot(p.name)) !== tokenHash(cred)) keepHistory(p.name); // signing in again keeps the old copy
           putSecret(cred, slot(p.name));
           const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
           setMeta(p.name, { ids: now, token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }, true);
+          if (live === p.name) putText(currentFile, live + '\n');
           return summary(p.name);
         });
-      } catch (e) { keep = ['switch_busy', 'handover_open'].includes(e.code); throw e; // the sign-in is good: a second try saves it
+      } catch (e) { keep ||= ['switch_busy', 'handover_open', 'profile_unavailable', 'bad_live'].includes(e.code); throw e; // the sign-in is good: a second try saves it
       } finally { if (!keep) drop(id); }
     },
 
@@ -354,6 +359,14 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   function otherHolder(name, token) {
     return slotNames().find((n) => n !== name && (readJson(meta(n))?.token === token || tokenHash(slot(n)) === token) && !sameAccount(idsOf(n), idsOf(name)));
   }
+  // For a slot that is about to hold the account `ids`: which slot has the live account then? Only Anthropic's answer counts;
+  // an account that no other slot has gets a slot of its own. null = nobody is signed in.
+  async function slotOfLive(name, ids) {
+    const target = liveTarget(); if (!existsSync(liveFile)) return null;
+    const asked = tokenHash(liveFile); const who = await whoIsLive();
+    if (tokenHash(liveFile) !== asked) unavailable('the live sign-in changed while Anthropic was asked; try again');
+    return sameAccount(ids, who.ids) ? name : homeOf(who, name) ?? fileLive({ target, asked, who, home: `before-desk-${when()}` });
+  }
   // The filing half of a switch: the live bytes go into the slot `home`, or where `who` belongs. Nothing is put live.
   function fileLive({ target, asked, who, home = null, unverified = false }) {
     if (liveTarget() !== target) badLive('changed while Anthropic was asked; switch again'); // a running Claude replaced it meanwhile
@@ -361,7 +374,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     const liveBytes = readFileSync(liveFile); const liveHash = hashOfText(liveBytes);
     if (liveHash !== asked) unavailable('the live sign-in changed while Anthropic was asked; switch again'); // the answer is about other tokens
     home ??= homeOf(who);
-    const fresh = !home; if (fresh) home = `before-desk-${when()}`;
+    home ??= `before-desk-${when()}`; const fresh = !existsSync(slot(home));
     if (unverified) setMeta(home, { unverified: true }); // before the bytes: a crash in between never leaves them without the mark
     if (!fresh && tokenHash(slot(home)) !== liveHash) keepHistory(home);
     putBytes(liveBytes, slot(home)); // the meta is written only once the copy is safe

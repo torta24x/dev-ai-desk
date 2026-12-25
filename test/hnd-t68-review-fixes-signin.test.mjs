@@ -1,4 +1,4 @@
-// HND-T68 [sev:critical] T-0247 part 4, fixes after the review. §1 a slot filed wrongly can be repaired, a new name cannot be filed wrongly;
+// HND-T68 [sev:critical] T-0247 part 4, fixes after the review. §1 other ids are always refused, only an express replace files them, and .current follows the live sign-in;
 // §2 an unconfirmed save never replaces a fresher sign-in, nor one that .current does not name; §3 held is asked again under the lock;
 // §4 a finished sign-in outlives a busy lock; §5 no import circle; §6 old left-over sign-in copies go.
 import { test } from 'node:test';
@@ -17,21 +17,75 @@ const route = (e, path, body, held) => outcome(() => accountsRoute({ method: 'PO
 
 test('HND-T68 §1 a new name, or one without ids, never takes the sign-in of another saved account', async (t) => {
   const e = await box(t); let before = e.everything(); let o = await outcome(() => e.signIn('fresh', 'a/a'));
-  assert.deepEqual([o.code, e.everything() === before], ['wrong_account', true]); assert.match(o.error.message, /already saved as a\b/);
+  assert.deepEqual([o.code, e.everything() === before], ['wrong_account', true]); assert.match(o.error.message, /the one saved as a\b/);
   rmSync(join(e.slots, 'b.meta')); before = e.everything(); o = await outcome(() => e.signIn('b', 'a/a')); assert.deepEqual([o.code, e.everything() === before], ['wrong_account', true]);
 });
 
-test('HND-T68 §1 a slot that holds the account of another slot is repaired by the right sign-in, and only by that', async (t) => {
-  const e = await box(t); fileWrongly(e); await e.signIn('c'); writeFileSync(join(e.slots, '.current'), 'b\n');
-  const before = e.everything(); assert.equal((await outcome(() => e.signIn('b', 'c/c'))).code, 'wrong_account'); assert.equal(e.everything(), before); // c is saved too
-  assert.equal((await outcome(() => e.signIn('b', 'b/none'))).code, 'wrong_account'); assert.equal(e.everything(), before);
-  await e.signIn('b', 'b/b'); assert.deepEqual([tokenIn(e.slot('b')), tokenIn(e.slot('a')), e.current()], ['tok-b-new', 'tok-a-new', 'a']); // live is still a
-  assert.equal(e.history('b').length, 1); assert.equal((await e.acc.useVerified('b')).verified, true);
+// The page: the first press is refused, the second one says replace, with the same sign-in.
+async function start(t, e, name, code) {
+  const { id } = await e.acc.startLogin(name); t.after(() => e.acc.cancelLogin(id));
+  return { id, first: () => outcome(() => e.acc.finishLogin(id, code)), again: () => outcome(() => e.acc.finishLogin(id, '', { replace: true })) };
+}
+const setCurrent = (e, name) => writeFileSync(join(e.slots, '.current'), name + '\n');
+
+test('HND-T68 §1 other ids are refused, also in a slot filed wrongly once, and the answer names the slot that has the account', async (t) => {
+  const e = await box(t); fileWrongly(e); let before = e.everything();
+  for (const [name, code, says] of [['b', 'b/b', /not b\b/], ['a', 'b/b', /not a\b/], ['a', 'c/c', /not a\b/]]) {
+    const o = await outcome(() => e.signIn(name, code)); assert.equal(o.code, 'wrong_account', name + code); assert.match(o.error.message, says);
+    assert.match(o.error.reason, /use a new short name/); assert.equal(e.everything(), before);
+  }
+  await e.signIn('c'); before = e.everything(); const o = await outcome(() => e.signIn('b', 'c/c')); assert.equal(o.code, 'wrong_account'); assert.match(o.error.message, /saved as c\b/);
+  assert.equal(e.everything(), before);
 });
 
-test('HND-T68 §1 every other sign-in with other ids stays refused and names the way out; a kept before-desk slot is no owner', async (t) => {
-  const e = await box(t); const o = await outcome(() => e.signIn('a', 'c/c')); assert.equal(o.code, 'wrong_account'); assert.match(o.error.reason, /use a new short name/);
-  e.putLive(cred('tok-zed-1')); await e.acc.use('a'); assert.equal((await e.signIn('zed')).name, 'zed');
+test('HND-T68 §1 a kept before-desk slot does not stop a new name', async (t) => {
+  const e = await box(t); e.putLive(cred('tok-zed-1')); await e.acc.use('a'); assert.equal((await e.signIn('zed')).name, 'zed');
+});
+
+test('HND-T68 §1 replace files the kept sign-in, the old copy goes to the history; .current follows who is live', async (t) => {
+  for (const [what, live, was, current] of [['the old account', 'tok-a-live', 'b', 'a'], ['the new account', 'tok-b-live', 'c', 'b'], ['a third saved account', 'tok-c-live', 'b', 'c']]) {
+    const e = await box(t); await e.signIn('c'); fileWrongly(e); setCurrent(e, was); e.putLive(cred(live)); const now = bytes(e.live), a = bytes(e.slot('a'));
+    const s = await start(t, e, 'b', 'b/b'); assert.equal((await s.first()).code, 'wrong_account', what); const o = await s.again(); assert.equal(o.error, null, what);
+    assert.deepEqual([tokenIn(e.slot('b')), e.history('b').map((f) => tokenIn(join(e.slots, f))), e.current(), bytes(e.live), bytes(e.slot('a'))], ['tok-b-new', ['tok-a-new'], current, now, a], what);
+    assert.equal((await s.again()).code, 'no_login', what);
+  }
+});
+
+test('HND-T68 §1 live is an account no slot has after the replace: it gets a slot of its own', async (t) => {
+  const e = await box(t); e.putLive(cred('tok-a-live')); const s = await start(t, e, 'a', 'c/c'); await s.first(); assert.equal((await s.again()).error, null);
+  assert.match(e.current(), /^before-desk-/); assert.deepEqual([tokenIn(e.slot(e.current())), tokenIn(e.slot('a'))], ['tok-a-live', 'tok-c-new']);
+});
+
+test('HND-T68 §1 who is live is not known: refused, nothing changed, and the same sign-in works later', async (t) => {
+  const e = await box(t); fileWrongly(e); setCurrent(e, 'b'); const s = await start(t, e, 'b', 'b/b'); await s.first();
+  for (const live of [cred('tok-down-1'), cred('tok-a-x', { expiresAt: 5 }), '{broken']) {
+    e.putLive(live); const before = e.everything(); assert.equal((await s.again()).code, 'profile_unavailable'); assert.equal(e.everything(), before);
+  }
+  e.putLive(cred('tok-a-live')); const before = e.everything(); e.profile.hold(); e.profile.asked.length = 0; const work = s.again();
+  await until('asked', () => e.profile.asked.length === 1);
+  e.putLive(cred('tok-b-live')); const changed = e.everything(); e.profile.letGo(); assert.equal((await work).code, 'profile_unavailable'); assert.notEqual(changed, before);
+  assert.equal(e.everything(), changed); // live changed meanwhile
+  assert.equal((await s.again()).error, null); assert.equal(e.current(), 'b');
+});
+
+test('HND-T68 §1 two swapped slots are put right one after the other', async (t) => {
+  const e = await box(t); const a = ['json', 'meta'].map((x) => bytes(join(e.slots, `a.${x}`))); fileWrongly(e);
+  const s0 = await start(t, e, 'a', 'b/b'); await s0.first(); assert.equal((await s0.again()).error, null);
+  assert.deepEqual([tokenIn(e.slot('a')), tokenIn(e.slot('b')), e.current()], ['tok-b-new', 'tok-a-new', 'b']); assert.ok(a[0]);
+  const s1 = await start(t, e, 'a', 'a/a'); assert.match((await s1.first()).error.message, /saved as b\b/); assert.equal((await s1.again()).error, null);
+  const s2 = await start(t, e, 'b', 'b/b'); assert.equal((await s2.first()).code, 'wrong_account'); assert.equal((await s2.again()).error, null);
+  assert.deepEqual([tokenIn(e.slot('a')), tokenIn(e.slot('b')), e.current()], ['tok-a-new', 'tok-b-new', 'a']); for (const n of ['a', 'b']) assert.equal((await e.acc.probeSlot(n)).verified, true, n);
+});
+
+test('HND-T68 §1 replace counts only after a refusal, only as true, and never for a new name or a sign-in without a name', async (t) => {
+  const e = await box(t); const before = e.everything(); const { id } = await e.acc.startLogin('a'); t.after(() => e.acc.cancelLogin(id));
+  assert.equal((await outcome(() => e.acc.finishLogin(id, 'c/c', { replace: true }))).code, 'wrong_account');
+  assert.equal((await outcome(() => e.acc.finishLogin(id, '', { replace: 'yes' }))).code, 'wrong_account');
+  const s = await start(t, e, 'fresh', 'a/a'); await s.first(); assert.equal((await s.again()).refused, true);
+  const n = await start(t, e, 'a', 'a/none'); assert.equal((await n.first()).code, 'login_failed'); assert.equal((await n.again()).refused, true); assert.equal(e.everything(), before);
+  const path = `/api/accounts/login/${id}/code`; assert.equal((await route(e, path, { code: '' }, () => null)).code, 'wrong_account');
+  assert.equal((await route(e, path, { code: '', replace: true }, () => null)).answer?.status, 200);
+  assert.equal(tokenIn(e.slot('a')), 'tok-c-new');
 });
 
 test('HND-T68 §2 an unconfirmed save does not replace a sign-in that differs and ends later', async (t) => {

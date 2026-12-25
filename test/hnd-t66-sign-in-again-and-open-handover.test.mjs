@@ -11,7 +11,7 @@ test('HND-T66 §1 the browser was signed in to another account: refused, the slo
   for (const [what, code] of [['another account', 'c/c'], ['the other saved account', 'b/b'], ['same address, another id', 'a/other'], ['no account named', 'a/none']]) {
     const e = await box(t); await e.acc.use('b'); const before = e.everything(); // a is only saved, so its slot alone holds it
     const o = await outcome(() => e.signIn('a', code));
-    assert.deepEqual([o.refused, o.code, e.everything() === before], [true, 'wrong_account', true], what); assert.equal(typeof o.error?.reason, 'string', what);
+    assert.deepEqual([o.refused, o.code, e.everything() === before], [true, code === 'a/none' ? 'login_failed' : 'wrong_account', true], what); assert.equal(typeof o.error?.reason, 'string', what);
   }
 });
 

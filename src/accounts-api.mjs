@@ -33,7 +33,7 @@ export async function accountsRoute({ method, path, query, isOwner, accounts, re
   const code = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path);
   if (method === 'POST' && code) {
     const guard = () => { const run = held(); if (run && accounts.loginIsLive(code[1])) refuseHeld(run); }; ownerOnly(isOwner); guard();
-    return { status: 200, body: await accounts.finishLogin(code[1], (await readBody()).code, { guard }) };
+    const b = await readBody(); return { status: 200, body: await accounts.finishLogin(code[1], b.code, { guard, replace: b.replace === true }) };
   }
   if (method === 'GET' && path === '/api/accounts/sessions') {
     ownerOnly(isOwner); if (!restarter) throw noTmux();
