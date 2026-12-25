@@ -37,6 +37,7 @@ import { refName } from './branch-stages.mjs'; // Delta 2026-12-24 (T-0240): wit
 import { isBase } from '../public/branch-about.js';
 import { repoOfCwd } from './repos.mjs';
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
+import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
@@ -319,15 +320,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const live = seen ? seen.active : summary?.agentsRunning ?? null; const figure = seen?.figure ?? null;
         // Δ 2026-12-22 (T-0214): running = the live agents of the ticket, from the same figure object the Activity card shows
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
-        // Δ 2026-12-21 (T-0193): the email map is personal data and no page reads it: a copy without it goes out
-        // (store.config itself keeps it for the next sign-in).
-        // Δ 2026-12-22 (T-0208): the branches block names private projects and folders; no page reads it from here either.
-        // Δ 2026-12-22 (T-0210): nor does the chat block, which names folders.
-        // Δ 2026-12-22 (T-0214): nor the autoMove block; an owner reads it from /api/auto-move.
-        // Δ 2026-12-24 (T-0241): nor the docs block, which names private folders.
-        const { emails: _emails, branches: _branches, chat: _chat, autoMove: _autoMove, docs: _docs, ...shownConfig } = store.config;
+        // Delta 2026-12-25 (T-0194): the config goes out through the allow list of board-config.mjs; store.config keeps every key.
         const bases = basesOf(store.config, publicMode && !store.config.owners?.includes(who)); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
-        return send(res, 200, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
+        return send(res, 200, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity()));
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
