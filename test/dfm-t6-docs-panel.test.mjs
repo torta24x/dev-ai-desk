@@ -4,6 +4,7 @@
 // DFM-T6 p3 Out and In are open; a click on the count folds; a row goes to its file. p4 "under <heading>": each once, in order, of the file that holds the link; times. p5 a map without headings.
 // DFM-T6 p6 a link that did not resolve goes to its line in the text. p7 the heading tree goes to its line, past line 400 too. p8 a heading is text, "[hidden]" too. p9 the bars and the notes stand where they are read.
 // DFM-T6 p10 the panel on a real scan and a real file answer, not on made-up shapes. p11 while data-through is on, the panel takes no click.
+// DFM-T6 p12 the key of the lines shows what the map draws: colour, dash and head of each kind, and the ring of a hit. p13 a long file name in the status line gives way before the chips of the kinds do.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -84,4 +85,23 @@ test('DFM-T6 p10 the answers of the real scan and the real file reader, as the d
 
 test('DFM-T6 p11 the style that lets the second click of a double click through the panel', () => {
   const css = readFileSync(new URL('../public/docs.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); assert.match(css, /\.docs-panel\[data-through\]\s*\{[^}]*pointer-events:\s*none/); assert.doesNotMatch(css, /\.docs-panel\s*\{[^}]*pointer-events/, 'only then');
+});
+
+// What a browser paints: a rule of docs.css beats the attribute of an svg part.
+const rules = (file) => [...readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, sel, body]) => sel.split(',').map((one) => [one.trim(), Object.fromEntries(body.split(';').filter((x) => x.includes(':')).map((x) => [x.slice(0, x.indexOf(':')).trim(), x.slice(x.indexOf(':') + 1).trim()]))]));
+const ruled = (file, ...sels) => Object.assign({}, ...rules(file).filter(([sel]) => sels.includes(sel)).map(([, d]) => d));
+test('DFM-T6 p12 the key shows each kind of line, and a hit, as the map draws it', async (t) => {
+  const { lookOf, LINK_LOOK } = await import('../public/docs-map-place.js'); const { docsWorld } = await import('./fixtures/docs/page.mjs'); const w = await docsWorld(t, await import('../public/docs.js')); await w.open(); const rows = w.all('docs-key-list')[0].children;
+  const paint = (n, k) => ruled('docs.css', ...n.getAttribute('class').split(' ').map((c) => `.${c}`))[k] ?? n.getAttribute(k); const seen = {};
+  for (const r of [...rows].filter((x) => x.dataset.kind)) { const [line, tip] = [...r.children[0].children]; seen[r.dataset.kind] = [paint(line, 'stroke'), paint(line, 'stroke-dasharray'), paint(tip, 'stroke'), paint(tip, 'fill')]; }
+  const map = Object.fromEntries(Object.keys(LINK_LOOK).map((kind) => { const l = lookOf({ kind }), ink = `var(--${l.tone})`; return [kind, [ink, l.dash, ink, l.head === 'filled' ? ink : 'none']]; })); assert.equal(Object.keys(map).length, 5);
+  for (const k of Object.keys(map)) assert.deepEqual(seen[k].map((x) => (x === 'null' ? null : x)), map[k], k);
+  const hit = ruled('docs-box.css', '.uml-drawing[data-search] .uml-boxes .uml-box[data-hop="one"]')['box-shadow'], one = ruled('docs-box.css', '.uml-drawing .uml-boxes .uml-box[data-hop="one"]')['box-shadow']; assert.match(hit, /--brand/);
+  const box = (look) => ruled('docs.css', '.docskey-box', `.docskey-box[data-look="${look}"]`); assert.equal(box('match')['box-shadow'], hit, 'a hit: the ring of the map'); assert.equal(box('one')['box-shadow'], one, 'linked: the ring of the map'); assert.notEqual(box('match').background, 'none', 'a box, not an underline');
+});
+
+test('DFM-T6 p13 in the status line the names give way first, the chips of the kinds keep a third of it', () => {
+  const chips = ruled('docs.css', '.docskinds'), names = ['way', 'lines'].map((x) => ruled('docs.css', `.docsstatus > [data-testid="docs-status-${x}"]`));
+  for (const n of names) { assert.equal(n.overflow, 'hidden'); assert.equal(n['text-overflow'], 'ellipsis'); assert.ok(Number(n.flex?.split(' ')[1]) >= 100 * Number(chips.flex.split(' ')[1]), 'shrinks long before the chips do'); }
+  assert.ok(parseFloat(chips['min-width']) >= 33 && chips['min-width'].endsWith('%'), `min-width ${chips['min-width']}`); assert.equal(chips['overflow-x'], 'auto', 'the rest is one swipe away');
 });

@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- Docs tab, the panel of a file (T-0251): two tabs, Relations and Text. Each relation names the heading that holds the link; a click on a
-  heading of the file goes to its line.
-- Docs tab, headings (T-0251): the answers for the map and for one file hold the H2 and H3 headings, and each link says which heading holds it.
-  Headings are masked as the text is (docs/config.md). A file asked for while a scan runs waits for the scan.
+- Docs tab, a clearer map (T-0251), in the look of a class diagram: it opens on one box for each folder, with its counts, and the strongest
+  links between them. A click opens a folder. A box is one file and its rows are its headings; a line starts at the heading that holds the
+  link. A click on a file lights the files it links with and lists its relations beside the map; when they do not all fit, the file moves
+  to the middle, what links to it at its left and what it links to at its right. A double click opens the text, on a heading row at that
+  heading. A right click offers Open, Copy path and Only this folder. The row at the foot filters by kind of file. Esc goes back one
+  step at a time. Headings are masked as the text is (docs/config.md).
 - Docs tab, Diagrams (T-0252): the way from a prompt to the handoff, the loops that run by themselves, and the harness with its guards, each
   drawn from a small definition in the folder of `docs.graphs.dir`. Each box is checked against its real file at each scan: a file that is
   gone, a proof line that is lost, a guard that is not wired, a loop that is late or a loop whose last log holds an error says so in words and counts as "to check". The chain comes from

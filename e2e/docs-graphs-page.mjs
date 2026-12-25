@@ -5,7 +5,7 @@
 // DGM-T10 s05 each by its address and by keys only. s06 a click: the panel; a page opens in place; Esc stays. s07 a file goes, a proof line changes: marks, the rest as before.
 // DGM-T10 s08 the switch file: a note. s09 the lines move, not under reduced motion. s10 day, night, warm. s11 1366x768: measured, no picture; a picked box beside the panel. s12 the public listener. s13 before and after, with the chain modes (needs DESK_E2E_OLD).
 // Run by hand by the lead or the run agent: node e2e/docs-graphs-page.mjs
-// Env: as e2e/docs-page.mjs: PLAYWRIGHT_DIR, DESK_E2E_SCRATCH, DESK_E2E_PORT (the next port must be free too), DESK_E2E_SHOTS; optional DESK_E2E_OLD (a folder with the desk of 29641aa), DESK_E2E_HEAD, DESK_E2E_BRANCH.
+// Env: as e2e/docs-uml-page.mjs: PLAYWRIGHT_DIR, DESK_E2E_SCRATCH, DESK_E2E_PORT (the next port must be free too), DESK_E2E_SHOTS; optional DESK_E2E_OLD (a folder with the desk of 29641aa), DESK_E2E_HEAD, DESK_E2E_BRANCH.
 // DESK_E2E_BOOT_ONLY=1 starts the stack, checks the page files, the marks and both listeners and stops: no browser.
 // Own HOME, desk folder, git repo and crontab command, removed at the end. The crontab of the machine is never read. Exit 1 on any failed step, 2 when it cannot start.
 import { createRequire } from 'node:module';

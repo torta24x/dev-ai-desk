@@ -1,12 +1,14 @@
 // DOC-T13 [sev:high] Dev Desk T-0241: using the Docs page: pick, neighbours, search, chips, the panel, the keys, and fresh data while it is open.
 // Owner words (2026-12-24, verbatim): "I want you to add doc section in dev desk with UML like diagram for all MD file and links and the strcuture of mdeium , advnce mode as UML diagram"
-// DOC-T13 s1 the homes; a click opens one; the breadcrumb goes back. s2 a click picks at once and moves nothing; the reveal waits 300 ms; a second click drops it.
-// DOC-T13 s3 a double click and N open the neighbours; Backspace goes up. s4 Esc undoes one layer for each press, four in all.
+// DOC-T13 s1 the folders; a click opens one; the breadcrumb goes back. s2 a second click drops the reveal of the first.
+// DOC-T13 s3 N opens the neighbours, with one box for what was not found; Backspace goes up. s4 Esc undoes one layer for each press, four in all.
 // DOC-T13 s5 a click on the empty stage closes the panel, a drag does not. s6 chips: off and on again, "n of all".
 // DOC-T13 s7 search over closed packages; list keys; a pick opens the way. s8 the search text is never in the address, in storage or in a request.
 // DOC-T13 s9 the panel: Out and In, a row picks, four words for what did not resolve; the lists are open at first, a folded one is hidden, a closed panel forgets its file. s10 text is text. s11 400 lines, then all; cut and hidden columns are said.
 // DOC-T13 s12 changed on disk: said, not swapped, Reload. s13 the file is gone. s14 a new stamp keeps the view. s15 it asks only while shown and watched.
 // DOC-T13 s16 a slow answer for a file that is no longer picked is dropped. s17 what was left out is a count that opens its reasons. s18 the page files: text only, no search text kept.
+// Delta 2026-12-25 (T-0251, the map): boxes are uml-box and a folder opens by itself: s1 to s4, s6, s7, s14, s18 follow it. A double click opens the text and no longer the neighbours; it, the marks, the 500 ms and the search marks are held by DFM-T7.
+// The 12 lines at the start and the button for the rest: DFM-T5 s2 and DFM-T7 s15 (point at a folder; no button). A purpose is not on the box any more.
 // Delta 2026-12-25 (T-0251): s9 and s11 follow the new panel: Out and In are open at first (they were folded), and the text with its notes stands on the tab Text.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,46 +21,31 @@ const M = await import('../public/docs.js').catch((e) => ({ missing: e.message }
 const world = async (t, o = {}, tail = '') => { assert.equal(M.missing, undefined, 'public/docs.js exists and loads'); const w = await docsWorld(t, M, o); await w.open(tail); return w; };
 const skills = `map/${PKG.skills}`; const bg = (w) => w.root.querySelector('.brzbox') ?? w.one('docs-stage');
 
-test('DOC-T13 s1 the homes, one open package, and the way back', async (t) => {
-  const w = await world(t); assert.equal(w.view(), 'homes'); assert.deepEqual(w.all('docs-home').map((h) => data(h, 'home')), ['rules', 'skills', 'notes', 'alpha']); assert.equal(w.all('docs-file').length, 0, 'no class box at first');
-  await w.pack('skills'); assert.equal(w.view(), 'package'); assert.equal(w.all('docs-file').length, 20); assert.equal(w.all('docs-home').length, 0); assert.equal(w.panel(), null); assert.match(w.one('docs-live').textContent, /Skills.*20 files/);
+test('DOC-T13 s1 the folders, one open folder, and the way back', async (t) => {
+  const w = await world(t); assert.equal(w.view(), 'homes'); assert.equal(w.boxes('folder').length, 6); assert.equal(w.boxes('file').length, 0, 'no file at first');
+  await w.pack('skills'); assert.equal(w.view(), 'package'); assert.equal(w.boxes('file').length, 20); assert.equal(w.panel(), null); assert.match(w.one('docs-live').textContent, /Skills.*20 files/);
   const back = walk(w.one('docs-crumb')).find((n) => data(n, 'to') === 'homes'); assert.ok(back, 'a step of the breadcrumb'); await w.press(back); assert.equal(w.view(), 'homes');
 });
 
-test('DOC-T13 s1 more than 12 pairs of linked homes: 12 lines and a button for the rest', async (t) => {
-  const map = docsMap(); for (const id of ['beta', 'gamma', 'delta']) { map.homes.push({ ...map.homes[0], id, label: id, files: 1 }); map.packages.push({ ...map.packages[0], id: `p_${String(map.packages.length + 1).padStart(12, '0')}`, home: map.homes.length - 1, label: id, files: 1 }); map.files.push([F(map.files.length + 1), map.packages.length - 1, `${id}.md`, `${id}.md`, id, 3, 9, 'r_00000001', 0, 0, 0, 0, 0, 0, 0]); }
-  const one = map.homes.map((_, h) => map.files.findIndex((f) => map.packages[f[1]].home === h)); map.links = one.flatMap((a, i) => one.slice(i + 1).map((b, k) => [a, b, 2, 1 + i + k, 1])); assert.equal(map.links.length, 21);
-  const w = await world(t, { map }); assert.equal(w.all('docs-arrow').length, 12); const more = w.seen('docs-status-more')[0]; assert.ok(more, 'the button'); assert.match(more.textContent, /9 more home links/); await w.press(more); assert.equal(w.all('docs-arrow').length, 21);
-});
-
-test('DOC-T13 s2 a click picks at once and moves nothing; a box under the panel is revealed after 300 ms', async (t) => {
-  const w = await world(t, {}, skills); const boxes = w.all('docs-file'); const under = boxes.find((b) => w.rect(b).right > 1872 - 560 + 24 && w.rect(b).width > 0); assert.ok(under, 'a box where the panel will stand'); const id = data(under, 'id'); const place = w.place();
-  await w.press(under); assert.deepEqual(w.pressed(), [id]); assert.equal(data(w.panel(), 'id'), id); assert.equal(w.file(id), under, 'the same node: a class change, no new drawing'); assert.equal(w.place(), place, 'nothing moved');
-  await w.tick(200); assert.equal(w.place(), place, 'not before 300 ms'); await w.tick(150); assert.notEqual(w.place(), place, 'then it comes out from under the panel');
-});
-test('DOC-T13 s2 the boxes linked with the picked one are marked once the 300 ms are over, and no longer after it is closed', async (t) => {
-  const w = await world(t, {}, skills); const marks = () => w.all('docs-file').filter((b) => data(b, 'mark')).map((b) => [data(b, 'id'), data(b, 'mark')]).sort(); await w.press(w.file(HUB)); await w.tick(400);
-  assert.deepEqual(marks(), [[F(6), 'out'], [F(7), 'out'], [F(8), 'in']]); await w.press(w.one('docs-panel-close')); assert.deepEqual(marks(), []);
-});
 test('DOC-T13 s2 the reveal of the first click is dropped by a second one', async (t) => {
-  const w = await world(t, {}, skills); const boxes = w.all('docs-file'); const under = boxes.find((b) => w.rect(b).right > 1872 - 560 + 24); const free = boxes.find((b) => w.rect(b).right < 1000); const place = w.place();
-  await w.press(under); await w.tick(150); await w.press(free); await w.tick(800); assert.equal(w.place(), place, 'the box of the second click is in sight, so nothing moves'); assert.deepEqual(w.pressed(), [data(free, 'id')]);
+  const w = await world(t, {}, skills); const lone = w.ids('file').filter((id) => ![HUB, F(6), F(7), F(8)].includes(id)); const under = lone.find((id) => w.rect(w.file(id)).right > 1872 - 560 + 60), free = lone.find((id) => w.rect(w.file(id)).right < 1000); assert.ok(under && free); const place = w.place();
+  await w.press(w.file(under)); await w.tick(150); await w.press(w.file(free)); await w.tick(1000); assert.equal(w.place(), place, 'the box of the second click is in sight, so nothing moves'); assert.deepEqual(w.pressed(), [free]);
 });
 
-test('DOC-T13 s3 a double click and N open the neighbours; Backspace goes up', async (t) => {
-  await t.test('double click', async (s) => { const w = await world(s, {}, skills); await w.double(w.file(HUB)); assert.equal(w.view(), 'near'); const out = w.all('docs-near-row').filter((r) => data(r, 'side') === 'out').map((r) => data(r, 'id') ?? data(r, 'why')); for (const x of [F(6), F(7), F(1)]) assert.ok(out.includes(x) || w.all('docs-near-group').length, `${x} on the right`); await w.tick(1000); assert.equal(w.view(), 'near', 'no late reveal takes it away'); assert.equal(w.location.hash, `#docs=near/${HUB}`); });
-  await t.test('N, Backspace', async (s) => { const w = await world(s, {}, skills); await w.press(w.file(HUB)); w.file(HUB).focus(); await w.key('n'); assert.equal(w.view(), 'near'); await w.key('Backspace'); assert.equal(w.view(), 'package'); await w.key('Backspace'); assert.equal(w.view(), 'homes'); });
+test('DOC-T13 s3 N opens the neighbours; Backspace goes up; the search box types', async (t) => {
+  const on = (w) => w.all('uml-head', w.file(HUB))[0].focus();
+  await t.test('N, Backspace', async (s) => { const w = await world(s, {}, skills); on(w); await w.key('n'); assert.equal(w.view(), 'near'); await w.key('Backspace'); assert.equal(w.view(), 'package'); await w.key('Backspace'); assert.equal(w.view(), 'homes'); });
   await t.test('Backspace in the search box is typing', async (s) => { const w = await world(s, {}, skills); w.one('docs-search').focus(); await w.key('Backspace'); assert.equal(w.view(), 'package'); w.one('docs-search').focus(); await w.key('n'); assert.equal(w.view(), 'package'); });
-  await t.test('/ goes to the search box', async (s) => { const w = await world(s, {}, skills); w.file(HUB).focus(); await w.key('/'); assert.equal(w.document.activeElement, w.one('docs-search')); });
+  await t.test('/ goes to the search box', async (s) => { const w = await world(s, {}, skills); on(w); await w.key('/'); assert.equal(w.document.activeElement, w.one('docs-search')); });
 });
 
-test('DOC-T13 s3 the neighbours show what did not resolve: one missing, one ambiguous, never outside or not found here', async (t) => {
-  const w = await world(t, {}, `near/${HUB}`); const why = w.all('docs-near-row').map((r) => data(r, 'why')).filter(Boolean).sort(); assert.deepEqual(why, ['ambiguous', 'missing']); assert.ok(w.all('docs-near-row').some((r) => r.textContent.includes('gone.md')), 'the missing one has its name');
+test('DOC-T13 s3 the neighbours show what did not resolve in one box: missing and ambiguous, never outside or not found here', async (t) => {
+  const w = await world(t, {}, `near/${HUB}`); await w.settle(); const lost = w.boxes('lost'); assert.equal(lost.length, 1); const words = lost[0].textContent; assert.match(words, /Not found 2/); assert.match(words, /gone\.md/); assert.match(words, /review/); assert.doesNotMatch(words, /run\.sh|docs\/x\/plan/);
 });
 
-test('DOC-T13 s4 Esc undoes one layer for each press: list, panel, neighbours, package', async (t) => {
-  const w = await world(t, {}, skills); await w.double(w.file(HUB)); if (!w.panel()) await w.press(w.file(HUB)); await w.type('skill'); const now = () => [w.seen('docs-search-row').length > 0, w.panel() !== null, w.view()]; assert.deepEqual(now(), [true, true, 'near'], 'all four layers are open');
-  await w.key('Escape'); assert.deepEqual(now(), [false, true, 'near']); await w.key('Escape'); assert.deepEqual(now(), [false, false, 'near']); await w.key('Escape'); assert.deepEqual(now(), [false, false, 'package']); await w.key('Escape'); assert.deepEqual(now(), [false, false, 'homes']); await w.key('Escape'); assert.equal(w.view(), 'homes', 'one more does nothing');
+test('DOC-T13 s4 Esc undoes one layer for each press: list, panel, neighbours, folder', async (t) => {
+  const w = await world(t, {}, `near/${HUB}`); await w.press(w.file(HUB)); await w.type('skill'); const now = () => [w.seen('docs-search-row').length > 0, w.panel() !== null, w.view()]; assert.deepEqual(now(), [true, true, 'near'], 'all four layers are open');
+  for (const want of [[false, true, 'near'], [false, false, 'near'], [false, false, 'package'], [false, false, 'homes'], [false, false, 'homes']]) { await w.key('Escape'); assert.deepEqual(now(), want); }
 });
 
 test('DOC-T13 s5 a click on the empty stage closes the panel, a drag does not', async (t) => {
@@ -69,22 +56,18 @@ test('DOC-T13 s5 a click on the empty stage closes the panel, a drag does not', 
 
 test('DOC-T13 s6 chips: one per home; off and on again; the counts read "n of all"', async (t) => {
   const w = await world(t); assert.deepEqual(w.all('docs-chip').map((c) => [data(c, 'home'), c.getAttribute('aria-pressed')]), [['rules', 'true'], ['skills', 'true'], ['notes', 'true'], ['alpha', 'true']]); assert.match(w.chip('skills').textContent, /Skills\s*20/); assert.ok(!/ of /.test(w.all('docs-chip').map((c) => c.textContent).join('|')));
-  await w.press(w.chip('alpha')); assert.equal(w.chip('alpha').getAttribute('aria-pressed'), 'false'); assert.equal(w.home('alpha'), null); assert.equal(w.all('docs-home').length, 3); assert.match(w.root.textContent, new RegExp(`\\b64 of ${TOTAL}\\b`));
-  await w.press(w.chip('alpha')); assert.equal(w.all('docs-home').length, 4); assert.ok(!w.root.textContent.includes(` of ${TOTAL}`));
+  await w.press(w.chip('alpha')); assert.equal(w.chip('alpha').getAttribute('aria-pressed'), 'false'); assert.equal(w.box(PKG.logs), null); assert.equal(w.boxes('folder').length, 3); assert.match(w.root.textContent, new RegExp(`\\b64 of ${TOTAL}\\b`));
+  await w.press(w.chip('alpha')); assert.equal(w.boxes('folder').length, 6); assert.ok(!w.root.textContent.includes(` of ${TOTAL}`));
 });
 
 test('DOC-T13 s7 search finds a file of a closed package, and a pick opens the way to it', async (t) => {
   const w = await world(t); assert.equal(w.one('docs-search-list')?.getAttribute('role') ?? 'listbox', 'listbox'); await w.type('STONES counting'); const rows = () => w.seen('docs-search-row'); assert.deepEqual(rows().map((r) => data(r, 'id')), [BURIED], 'all words, any case, in the purpose'); assert.match(w.one('docs-match').textContent, new RegExp(`1 of ${TOTAL}`));
-  await w.key('Enter'); assert.equal(w.view(), 'package'); assert.ok(w.file(BURIED), 'its band is open, though it is in the archive'); assert.deepEqual(w.pressed(), [BURIED]); assert.equal(data(w.panel(), 'id'), BURIED); assert.equal(rows().length, 0, 'the list is closed');
+  await w.key('Enter'); assert.equal(w.view(), 'package'); assert.ok(w.file(BURIED), 'its folder is open, though it is in the archive'); assert.deepEqual(w.pressed(), [BURIED]); assert.equal(data(w.panel(), 'id'), BURIED); assert.equal(rows().length, 0, 'the list is closed');
 });
 test('DOC-T13 s7 the list: 8 rows and "n more", arrows, Enter, Tab', async (t) => {
   const w = await world(t); await w.type('skill'); const rows = () => w.seen('docs-search-row'); assert.equal(rows().length, 8); assert.match(w.one('docs-search-list').textContent, /12 more/); await w.key('ArrowDown'); await w.key('ArrowDown'); await w.key('ArrowUp'); const on = rows().filter((r) => r.getAttribute('aria-selected') === 'true'); assert.equal(on.length, 1); const id = data(on[0], 'id');
   await w.key('Enter'); assert.deepEqual(w.pressed(), [id]); await w.type('note'); await w.key('Tab'); assert.equal(rows().length, 0, 'Tab leaves the list'); await w.type('no such words'); assert.equal(rows().length, 0); assert.match(w.one('docs-match').textContent, new RegExp(`0 of ${TOTAL}`));
 });
-test('DOC-T13 s7 in an open package the matches are marked', async (t) => {
-  const w = await world(t, {}, skills); await w.type('task 7'); const hit = w.all('docs-file').filter((b) => data(b, 'match') !== undefined && data(b, 'match') !== 'false' && data(b, 'match') !== '0'); assert.deepEqual(hit.map((b) => data(b, 'id')), [F(12)]); await w.type(''); assert.equal(w.one('docs-match').textContent.trim(), '');
-});
-
 test('DOC-T13 s8 the search text stays in the box: not in the address, storage or a request', async (t) => {
   const w = await world(t); await w.type('stones'); const all = () => JSON.stringify([w.location.hash, [...w.kept], w.calls]); assert.ok(!all().includes('stones')); await w.key('Enter'); assert.ok(!all().includes('stones')); assert.equal(w.location.hash, `#docs=file/${BURIED}`);
 });
@@ -131,7 +114,7 @@ test('DOC-T13 s13 a file that is gone is said', async (t) => {
 });
 test('DOC-T13 s14 a new stamp keeps the package, the pick, the chips and the search', async (t) => {
   const w = await world(t); await w.press(w.chip('notes')); await w.pack('skills'); await w.press(w.file(HUB)); await w.type('task'); await w.key('Escape'); later(w, (m) => { m.files[6][4] = 'A fresh purpose of task 2'; }); await poll(w);
-  assert.equal(w.view(), 'package'); assert.deepEqual(w.pressed(), [HUB]); assert.equal(w.chip('notes').getAttribute('aria-pressed'), 'false'); assert.equal(w.one('docs-search').value, 'task'); assert.match(w.file(F(7)).textContent, /fresh purpose/); assert.equal(data(w.panel(), 'id'), HUB); assert.ok(!/Changed on disk/.test(w.panel().textContent)); assert.ok(w.calls.some((c) => c.includes('have=s_00000001')), 'it names the map it has');
+  assert.equal(w.view(), 'package'); assert.deepEqual(w.pressed(), [HUB]); assert.equal(w.chip('notes').getAttribute('aria-pressed'), 'false'); assert.equal(w.one('docs-search').value, 'task'); assert.equal(data(w.panel(), 'id'), HUB); assert.ok(!/Changed on disk/.test(w.panel().textContent)); assert.ok(w.calls.some((c) => c.includes('have=s_00000001')), 'it names the map it has');
 });
 
 test('DOC-T13 s15 it asks again only while the page is shown and somebody watches', async (t) => {
@@ -152,6 +135,6 @@ test('DOC-T13 s17 the reasons say what was counted', async (t) => {
 });
 
 test('DOC-T13 s18 the page files set text only and keep no search text', () => {
-  const names = readdirSync(join(ROOT, 'public')).filter((n) => /^docs.*\.js$/.test(n)); for (const n of ['docs.js', 'docs-panel.js', 'docs-map.js', 'docs-flow.js']) assert.ok(names.includes(n), n);
+  const names = readdirSync(join(ROOT, 'public')).filter((n) => /^docs.*\.js$/.test(n)); for (const n of ['docs.js', 'docs-panel.js', 'docs-menu.js', 'docs-map-place.js', 'docs-box.js', 'docs-flow.js']) assert.ok(names.includes(n), n);
   for (const n of names) { const s = readFileSync(join(ROOT, 'public', n), 'utf8').replace(/^\s*\/\/.*$/gm, ''); assert.doesNotMatch(s, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|\beval\(/, n); for (const l of s.split('\n')) if (/(?:setItem|storage\??\.set)\s*\??\.?\(/.test(l)) assert.doesNotMatch(l, /\.q\b|\bq\b|search|\.text\b|\.path\b|\.name\b/, `${n}: ${l.trim().slice(0, 160)}`); assert.doesNotMatch(s, /console\.(?:log|info|warn|error)\([^)]*(?:text|path|name)/, n); }
 });

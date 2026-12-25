@@ -5,6 +5,7 @@
 // DGM-T9 s5 the keys of the map do nothing here; Esc never leaves the view. s6 the diagrams are asked for at each poll, also when the map did not change.
 // DGM-T9 s7 on the Map a closed panel, the search and Backspace are as before. s8 index.html and the list of the server hold each new file.
 // DGM-T9 s9 a server of before, or one that fails: Map and Flows work.
+// Delta 2026-12-25 (T-0251, the map): the map is drawn with uml-box too: s1, s4, s5 and s9 tell its boxes from those of a diagram by their ids; s8: docs-map.css is gone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -31,7 +32,7 @@ test('DGM-T9 s1 the segment: third, with its count; not there without diagrams',
   await t.test('three', async (s) => { const w = await world(s); await w.open(); await w.settle(); const seg = w.seg(); assert.ok(seg, 'the button'); assert.equal(seg.textContent.replace(/\s+/g, ' ').trim(), 'Diagrams 3'); assert.deepEqual([...seg.parentNode.children].map((b) => data(b, 'testid')), ['docs-seg-map', 'docs-seg-flows', 'docs-seg-graphs']); assert.equal(w.view(), 'homes'); assert.deepEqual(pressed(w), ['map']); assert.equal(w.n(ONE), 0, 'no diagram is read before it is opened');
     await w.press(seg); assert.equal(w.view(), 'graphs'); assert.deepEqual(pressed(w), ['graphs']); assert.deepEqual(w.boxes(), ['ask', 'build', 'ship']); assert.equal(w.location.hash, '#docs=graphs/process'); });
   await t.test('off', async (s) => { const g = graphs(); g.list = { on: false }; const w = await world(s, { g }); await w.open(); await w.settle(); assert.equal(w.seg(), null); assert.equal(w.seen('docs-seg-flows').length, 1); });
-  await t.test('off, and the address names one', async (s) => { const g = { list: { on: false } }; const w = await world(s, { g }); await w.open('graphs/loops'); await w.settle(); assert.equal(w.seg(), null); assert.equal(w.view(), 'homes', 'not an empty view'); assert.ok(w.seen('docs-home').length > 0); });
+  await t.test('off, and the address names one', async (s) => { const g = { list: { on: false } }; const w = await world(s, { g }); await w.open('graphs/loops'); await w.settle(); assert.equal(w.seg(), null); assert.equal(w.view(), 'homes', 'not an empty view'); assert.ok(w.boxes().includes(PKG.skills)); });
 });
 
 test('DGM-T9 s2 the address opens a diagram, and follows it', async (t) => {
@@ -45,14 +46,14 @@ test('DGM-T9 s3 an unknown id: the first one, and a note', async (t) => {
 });
 
 test('DGM-T9 s4 one view at a time; the Map and the Flows come back as they were', async (t) => {
-  const w = await world(t); await w.open(`map/${PKG.skills}`); await w.settle(); const files = w.all('docs-file').length; assert.equal(files, 20); await w.press(w.seg()); assert.deepEqual([w.seen('docs-chip').length, w.seen('docs-crumb').length, w.seen('docs-search').length, w.seen('docs-file').length, w.seen('docs-step').length], [0, 0, 0, 0, 0], 'nothing of the map is in sight'); assert.equal(w.seen('graphs-stage').length, 1);
-  await w.press(w.one('docs-seg-map')); assert.equal(w.view(), 'package', 'the package that was open'); assert.equal(w.seen('docs-file').length, files); assert.equal(w.seen('graphs-item').length, 0); assert.equal(w.seen('uml-box').length, 0); assert.ok(w.seen('docs-search').length && w.seen('docs-chip').length);
+  const w = await world(t); await w.open(`map/${PKG.skills}`); await w.settle(); const files = () => w.boxes().filter((id) => id.startsWith('f_')).length; assert.equal(files(), 20); await w.press(w.seg()); assert.deepEqual([w.seen('docs-chip').length, w.seen('docs-crumb').length, w.seen('docs-search').length, files(), w.seen('docs-step').length], [0, 0, 0, 0, 0], 'nothing of the map is in sight'); assert.equal(w.seen('graphs-stage').length, 1);
+  await w.press(w.one('docs-seg-map')); assert.equal(w.view(), 'package', 'the package that was open'); assert.equal(files(), 20); assert.equal(w.seen('graphs-item').length, 0); assert.ok(!w.boxes().includes('ask'), 'no box of the diagram'); assert.ok(w.seen('docs-search').length && w.seen('docs-chip').length);
   await w.press(w.one('docs-seg-flows')); assert.equal(w.view(), 'flows'); assert.equal(w.location.hash, '#docs=flows'); assert.ok(w.seen('docs-step').length > 0); assert.equal(w.seen('graphs-item').length, 0); await w.press(w.seg()); assert.equal(w.seen('docs-step').length, 0); assert.deepEqual(w.boxes(), ['ask', 'build', 'ship']); await w.press(w.one('docs-seg-flows')); assert.ok(w.seen('docs-step').length > 0);
 });
 
 test('DGM-T9 s5 the keys of the map do nothing here, and Esc never leaves the view', async (t) => {
   const w = await world(t); await w.open(`map/${PKG.skills}`); await w.open('graphs/loops'); const at = () => [w.view(), w.location.hash, w.boxes().join()]; const was = at(); for (const key of ['/', 'n', 'N', 'Backspace', 'Escape', 'Escape']) { const ev = await w.key(key); assert.deepEqual(at(), was, key); if (key === '/') { assert.ok(!ev.defaultPrevented, 'the key is not taken'); assert.notEqual(data(w.document.activeElement ?? w.root, 'testid'), 'docs-search'); } }
-  const head = walk(w.seen('uml-box')[0]).find((n) => n.classList.contains('uml-head')); await w.press(head); assert.ok(w.panel(), 'the panel'); await w.key('Escape'); assert.equal(w.panel(), null, 'Esc closes the panel first'); assert.ok(walk(w.root).filter((n) => n.classList.contains('uml-head')).every((n) => n.getAttribute('aria-pressed') === 'false'), 'no box is picked any more'); assert.deepEqual(at(), was); assert.equal(w.seen('docs-file').length, 0, 'closing the panel does not draw the map');
+  const head = walk(w.seen('uml-box')[0]).find((n) => n.classList.contains('uml-head')); await w.press(head); assert.ok(w.panel(), 'the panel'); await w.key('Escape'); assert.equal(w.panel(), null, 'Esc closes the panel first'); assert.ok(walk(w.root).filter((n) => n.classList.contains('uml-head')).every((n) => n.getAttribute('aria-pressed') === 'false'), 'no box is picked any more'); assert.deepEqual(at(), was); assert.ok(!w.boxes().some((id) => id.startsWith('f_')), 'closing the panel does not draw the map');
   await w.press(head); assert.ok(w.panel()); await w.press(w.one('docs-seg-map')); assert.equal(w.panel(), null, 'another view closes the panel');
 });
 
@@ -68,10 +69,10 @@ test('DGM-T9 s7 on the Map everything is as before', async (t) => {
 });
 
 test('DGM-T9 s8 index.html and the server hold each file of the view', () => {
-  const html = text('public/index.html'), server = text('src/server.mjs'); const css = ['/docs.css', '/docs-map.css', '/docs-flow.css', '/docs-graphs.css'].map((f) => html.indexOf(`<link rel="stylesheet" href="${f}">`)); assert.ok(css.every((x) => x > 0), `the style lines: ${css}`); assert.ok(css[3] > css[0], 'after docs.css'); assert.match(text('public/docs.js'), /from '\.\/docs-graphs\.js'/);
+  const html = text('public/index.html'), server = text('src/server.mjs'); const css = ['/docs.css', '/docs-box.css', '/docs-flow.css', '/docs-graphs.css'].map((f) => html.indexOf(`<link rel="stylesheet" href="${f}">`)); assert.ok(css.every((x) => x > 0), `the style lines: ${css}`); assert.ok(css[3] > css[0], 'after docs.css'); assert.match(text('public/docs.js'), /from '\.\/docs-graphs\.js'/);
   for (const [f, type] of [['/docs-graphs.js', 'javascript'], ['/docs-graphs-layout.js', 'javascript'], ['/docs-graphs.css', 'css'], ['/docs-box.js', 'javascript'], ['/docs-box.css', 'css']]) { assert.ok(existsSync(join(ROOT, 'public', f)), `public${f}`); assert.ok(server.includes(`'${f}': 'text/${type}'`), `${f} is served`); }
 });
 
 test('DGM-T9 s9 a server without the routes, or one that fails: the Map and the Flows work', async (t) => {
-  for (const bad of [Object.assign(new Error('not_found'), { code: 'not_found', status: 404 }), Object.assign(new Error('secret words of the server'), { code: 'docs_slow', status: 503 })]) await t.test(bad.code, async (s) => { const w = await world(s, { g: { list: bad } }); await w.open(); await w.settle(); assert.equal(w.view(), 'homes'); assert.equal(data(w.root, 'state'), 'ready'); assert.equal(w.seen('docs-home').length, 4); await w.press(w.one('docs-seg-flows')); assert.ok(w.seen('docs-step').length > 0); assert.ok(!w.root.textContent.includes('secret words')); });
+  for (const bad of [Object.assign(new Error('not_found'), { code: 'not_found', status: 404 }), Object.assign(new Error('secret words of the server'), { code: 'docs_slow', status: 503 })]) await t.test(bad.code, async (s) => { const w = await world(s, { g: { list: bad } }); await w.open(); await w.settle(); assert.equal(w.view(), 'homes'); assert.equal(data(w.root, 'state'), 'ready'); assert.equal(w.boxes().length, 6); await w.press(w.one('docs-seg-flows')); assert.ok(w.seen('docs-step').length > 0); assert.ok(!w.root.textContent.includes('secret words')); });
 });
