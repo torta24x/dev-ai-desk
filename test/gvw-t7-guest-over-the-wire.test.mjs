@@ -9,11 +9,12 @@
 // GVW-T7 s7 a new ticket, and one that leaves the open projects. s8 refused changes never run (K3). s9 a hidden agent reads as an unknown id (K1).
 // GVW-T7 s10 a question with a hidden word is answered as one with a word that is nowhere. s11 the board tells a view user who he is.
 // GVW-T7 s13 an agent of a private project that carries the number of an open ticket: not in the board's numbers and not in the Flow answers.
+// GVW-T7 s14 (security review) a hidden ticket or project named in the body; machine names and folders in the text of an open ticket.
 // GVW-T7 s12 a guest gets words, not errors, while the logs are read, when reading failed, and with none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROUTES } from './sgn-t2-routes.mjs';
-import { ADDRESS, ATTIC, HIDDEN_KEYS, HIDDEN_RUNS, HOME, MARKS, OPEN, OPEN_WORDS, SECRET, SHOWN, UNKNOWN_KEY, VAULT, found, guestDesk } from './fixtures/guest-desk.mjs';
+import { ADDRESS, ATTIC, BOX, KEYLESS, HIDDEN_KEYS, HIDDEN_RUNS, HOME, MARKS, OPEN, OPEN_WORDS, SECRET, SHOWN, UNKNOWN_KEY, VAULT, found, guestDesk } from './fixtures/guest-desk.mjs';
 
 const KEYS = ['T-0001', ...HIDDEN_KEYS, 'T-0006', 'T-0007', 'T-0008'], AGENTS = ['zz-open-lead', 'zz-open-build', 'zz-hid-vault', 'zz-hid-kid', 'zz-hid-attic', 'zz-hid-none', 'zz-hid-lone', 'zz-hid-lost', 'zz-hid-guest'];
 // Every GET the code knows (the list that SGN-T2 holds against src), and the same with the words that open more.
@@ -62,9 +63,8 @@ test('GVW-T7 s4 an open ticket: a guest of today reads and changes it, with no a
   const d = await guestDesk(t), guest = d.callers['public guest']; const at = '/api/tickets/T-0001', clean = (r, what) => { none(found(all(r)), what); return r; };
   const moves = await guest('GET', `${at}/moves`); assert.equal(moves.status, 200); assert.equal(moves.json.review.ok, true); assert.deepEqual(moves.json.building, { ok: false, reason: 'Already here', code: 'same' });
   const named = clean(await guest('PATCH', at, { body: { priority: 'high' } }), 'PATCH'); assert.deepEqual([named.status, named.json.priority], [200, 'high']);
-  const held = clean(await guest('POST', `${at}/claim`, { body: { paths: ['src/lamp.mjs'] } }), 'claim'); assert.deepEqual([held.status, held.json.claims], [200, ['src/lamp.mjs']]);
-  const clash = await guest('POST', `${at}/claim`, { body: { paths: ['src/zzmark-vault-claim.mjs'] } });
-  assert.deepEqual([clash.status, clash.json.error], [409, 'claimed']); assert.ok(!clash.text.includes('T-0002') && /T-\[hidden\]/.test(clash.text), said(clash));
+  for (const path of ['src/lamp.mjs', 'src/zzmark-vault-claim.mjs']) { const r = await guest('POST', `${at}/claim`, { body: { paths: [path] } }); assert.deepEqual([r.status, r.json], [404, { error: 'not_found' }], 'claims are made by agents: a clash would tell of a hidden ticket'); }
+  assert.deepEqual(d.store.get('T-0001').claims, []);
   const own = await guest('PATCH', at, { body: { finalBranch: 'feature/x' } }); assert.deepEqual([own.status, own.json.error], [403, 'owner_only'], 'the owner rule holds on a ticket he sees');
   const fill = await guest('POST', `${at}/autofill`, { body: { taskType: 'chore' } }); assert.deepEqual([fill.status, fill.json.error], [403, 'agent_only']);
   const moved = clean(await guest('POST', `${at}/move`, { body: { to: 'review' } }), 'move'); assert.deepEqual([moved.status, moved.json.status], [200, 'review']); assert.ok(!('prompt' in (moved.json.action ?? {})), said(moved));
@@ -77,7 +77,7 @@ test('GVW-T7 s5 the pause move: no prompt and no pause folder for a guest; owner
     const d = await guestDesk(t), call = d.callers[who], guest = who === 'public guest'; const path = `/api/tickets/T-0008`;
     const paused = await call('POST', `${path}/move`, { body: { to: 'paused' } }); assert.deepEqual([paused.status, paused.json.status], [200, 'paused'], `${who}: ${said(paused)}`);
     const back = await call('POST', `${path}/move`, { body: { to: 'building' } }); assert.deepEqual([back.status, back.json.status], [200, 'building'], `${who}: ${said(back)}`);
-    const claim = await call('POST', `${path}/claim`, { body: { paths: ['src/waits.mjs'] } }), read = await call('GET', path); assert.deepEqual([claim.status, read.status], [200, 200], who);
+    const claim = await call('POST', `${path}/claim`, { body: { paths: ['src/waits.mjs'] } }), read = await call('GET', path); assert.deepEqual([claim.status, read.status], [guest ? 404 : 200, 200], who);
     const fields = ['pauseFile', 'lastPauseFile', 'pauseFiles', 'pauseLine'];
     if (guest) for (const [what, r] of Object.entries({ paused, back, claim, read, board: await call('GET', '/api/board') })) { none(found(all(r)), what); assert.ok(!/data\/pause\/T-|T-0008-one/.test(r.text), `${what}: ${r.text.match(/.{60}(?:data\/pause\/T-|T-0008-one).{30}/)?.[0]}`); assert.ok(!('prompt' in (r.json.action ?? {})), what); for (const f of fields) assert.ok(!(f in (r.json.fields ?? {})), `${what}: ${f}`); }
     if (guest) { assert.ok(back.json.action?.label, 'the move still says what it did'); assert.ok(d.store.get('T-0008').history.some((h) => h.detail.prompt?.includes(d.pauseDir)), 'the desk keeps the whole prompt'); }
@@ -96,11 +96,12 @@ both('s6 what an open ticket says of hidden things goes, the rest of its text st
   const owner = await d.callers[d.owners[0]]('GET', '/api/tickets/T-0007'); assert.ok(owner.text.includes(HOME) && owner.text.includes(ADDRESS) && owner.text.includes('T-0002') && owner.text.includes(VAULT), 'the owner reads it whole');
 });
 
-test('GVW-T7 s7 a guest makes a ticket: whole when its project is open, key and status only when not; the same when he moves one away', async (t) => {
+test('GVW-T7 s7 a guest makes a ticket: whole when its project is open, key and status only without one, refused in any other; and he moves none away to a project he cannot see', async (t) => {
   const d = await guestDesk(t), guest = d.callers['public guest']; const make = (body) => guest('POST', '/api/tickets', { body });
   const open = await make({ name: 'zz one', repo: OPEN }); assert.deepEqual([open.status, open.json.name, open.json.repo], [201, 'zz one', OPEN]);
-  for (const repo of [VAULT, ATTIC, undefined]) { const r = await make({ name: 'zz two', repo }); assert.equal(r.status, 201); assert.deepEqual(Object.keys(r.json).sort(), ['key', 'status'], said(r)); assert.match(r.json.key, /^T-\d{4}$/); assert.equal((await guest('GET', `/api/tickets/${r.json.key}`)).status, 404); }
-  const away = await guest('PATCH', '/api/tickets/T-0007', { body: { repo: VAULT } }); assert.deepEqual([away.status, away.json], [200, { key: 'T-0007', status: 'inbox' }]);
+  for (const repo of [VAULT, ATTIC, KEYLESS, `personal-${VAULT}`, 'zz-nowhere']) { const before = d.state(), r = await make({ name: 'zz two', repo }); assert.deepEqual([r.status, r.json], [404, { error: 'not_found', message: 'no such project', reason: 'No such project' }], repo); assert.equal(d.state(), before, 'nothing is made'); }
+  for (const repo of [undefined, null]) { const r = await make({ name: 'zz two', repo }); assert.equal(r.status, 201); assert.deepEqual(Object.keys(r.json).sort(), ['key', 'status'], said(r)); assert.match(r.json.key, /^T-\d{4}$/); assert.equal((await guest('GET', `/api/tickets/${r.json.key}`)).status, 404); }
+  for (const repo of [VAULT, 'zz-nowhere']) { const before = d.state(), away = await guest('PATCH', '/api/tickets/T-0007', { body: { repo } }); assert.deepEqual([away.status, away.json], [404, { error: 'not_found', message: 'no such project', reason: 'No such project' }], repo); assert.equal(d.state(), before, 'nothing is moved'); }
 });
 
 both('s8 a change that is not for a guest is refused before it runs', async (t, d, signIn) => {
@@ -157,4 +158,21 @@ for (const signIn of [false, true]) for (const cache of [false, true]) test(`GVW
       shown: await Promise.all(['/api/flow?window=48h', '/api/flow/agents?state=all&limit=1000', '/api/flow/agents?ticket=T-0001', '/api/flow/tasks?window=48h', '/api/flow/tasks?ticket=T-0001'].map(async (p) => (await get(p)).text.includes('zz-hid-guest'))) }; };
   for (const who of d.guests) assert.deepEqual(await look(who), { onTicket: 2, figure: 2, sum: 2, running: 2, shown: Array(5).fill(false) }, who);
   for (const who of d.others) assert.deepEqual(await look(who), { onTicket: 3, figure: 3, sum: 9, running: 9, shown: Array(5).fill(true) }, `${who} sees it everywhere`);
+});
+
+test('GVW-T7 s14 a hidden ticket named in the body answers as one that is not there, and nothing is changed', async (t) => {
+  const d = await guestDesk(t), guest = d.callers['public guest'], before = d.state();
+  const sent = (key) => [['POST', '/api/tickets/T-0007/move', { to: 'duplicate', duplicateOf: key }], ['POST', '/api/tickets/T-0001/move', { to: 'zz-nowhere', duplicateOf: key }], ['PATCH', '/api/tickets/T-0007', { duplicateOf: key }], ['PATCH', '/api/tickets/T-0007', { name: 'zz new', fields: { related: [key] } }], ['POST', '/api/tickets', { name: 'zz made', repo: OPEN, fields: { blockedBy: key } }]];
+  for (const [i, [method, path, body]] of sent(UNKNOWN_KEY).entries()) { const gone = await guest(method, path, { body }); assert.equal(gone.status, 404, said(gone)); assert.deepEqual(gone.json, { error: 'not_found', message: 'no ticket T-[hidden]', reason: 'No such ticket' });
+    for (const key of [...HIDDEN_KEYS, 'T-2']) { const [m, p, b] = sent(key)[i]; assert.equal(plain(await guest(m, p, { body: b })), plain(gone), `${m} ${p} ${key}`); } }
+  assert.equal(d.state(), before);
+  const dup = await guest('POST', '/api/tickets/T-0007/move', { body: { to: 'duplicate', duplicateOf: 'T-0001' } }); assert.deepEqual([dup.status, dup.json.duplicateOf], [200, 'T-0001'], 'an open one is named as before');
+  const own = await d.callers['public owner']('POST', '/api/tickets/T-0006/move', { body: { to: 'duplicate', duplicateOf: 'T-0002' } }); assert.equal(own.status, 409, 'an owner reaches the rule of the move');
+});
+
+both('s15 machines and folders that only this desk knows leave the text of an open ticket', async (t, d) => {
+  const { hostname } = await import('node:os'); const text = `on ${BOX.toUpperCase()} and ${hostname()}, ${d.pauseDir}/x, ${d.dir}/zz-logs/y, zzname@zzfarbox, https://zzfarbox.lan:4780/z, GET /api/flow`;
+  d.store.update('T-0001', { acceptance: text }, 'owner1');
+  for (const who of d.guests) assert.equal((await d.callers[who]('GET', '/api/tickets/T-0001')).json.acceptance.replace(/,? /g, ' '), 'on [machine] and [machine] [path] [path] [address] [address] GET /api/flow', who);
+  for (const who of d.owners) assert.equal((await d.callers[who]('GET', '/api/tickets/T-0001')).json.acceptance, text, who);
 });

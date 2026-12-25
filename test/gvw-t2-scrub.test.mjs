@@ -2,6 +2,7 @@
 // Lead, no owner words: "a guest gets nothing of private projects and no folder path, command or machine address, in any answer."
 // GVW-T2 s1 folders. s2 tokens and emails. s3 http links and bare addresses. s4 what stays: https links, branch names, version texts.
 // GVW-T2 s5 deep: lists, objects, keys; other values stay; the input is never changed. s6 a caller who is no guest gets his own object back.
+// GVW-T2 s9 (security review) folders the config names, ~name, drive letters, more roots; a route stays. s10 machine names, user@host, host:port, private links.
 // GVW-T2 s7 (K6) the name of a listed project that is not open. s8 (K6) the key of a ticket that is not open.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -98,4 +99,29 @@ test('GVW-T2 s8 the key of a ticket that is not open leaves as T-[hidden]', asyn
   ]);
   assert.deepEqual(see.scrub({ duplicateOf: 'T-0002', like: ['T-0001', 'T-0003'], 'T-0002': 1, 'T-0001': 2 }), { duplicateOf: 'T-[hidden]', like: ['T-0001', 'T-[hidden]'], 'T-[hidden]': 1, 'T-0001': 2 });
   assert.equal((await guest({ tickets: [] })).scrub('T-0001'), 'T-[hidden]', 'a desk with no ticket');
+});
+
+test('GVW-T2 s9 a folder that the config or the desk names, ~name, a drive letter and more roots leave as [path]; a route of the desk stays', async () => {
+  const config = { ...CONFIG, branches: { repos: [...CONFIG.branches.repos, { name: 'zzdeep', dir: '/zzdisk/work/zzdeep/', private: true }] }, pauseDir: '/zzboard/pause', activityDir: '/zzlogs/projects', ci: { replayRoots: ['/zzruns/trees/*/reports'] }, title: '/', prompt: { text: 'see /zznot/a folder' } };
+  const see = await guest({ config, place: () => ({ folders: ['/zzhome/maker', null, undefined, '/', '/zz home/with space'], machines: [] }) });
+  same(see, [['in /zzdisk/work/zzdeep/src/a.mjs now', 'in [path] now'], ['/zzdisk/work/zzdeep-two/x', '[path]'], ['"/zzboard/pause"', '"[path]"'], ['log:/zzlogs/projects/x', 'log:[path]'], ['/zzruns/trees/one/reports/x', '[path]'], ['cd /zzhome/maker && ls', 'cd [path] && ls'], ['/zz home/with space/x', '[path]'],
+    ['~zzuser/code/x', '[path]'], ['C:\\\\Users\\\\zz\\\\x'.replaceAll('\\\\', '\\'), '[path]'], ['on D:/zz/work now', 'on [path] now']]);
+  for (const root of ['code', 'workspace', 'nix', 'Applications', 'lib', 'etc', 'usr', 'data', 'app', 'proc', 'run', 'boot', 'dev', 'snap', 'bin']) assert.equal(see.scrub(`at /${root}/zzhidden/x.`), 'at [path]', root);
+  for (const text of ['GET /api/flow and /api/tickets/T-0001', '/api/board?x=1', '/login', 'and/or', 'data/pause and src/code/x.mjs', '/zznot/a', 'a ~5/min rate', 'https://example.com/data/zz', 'https://example.com/zzdisk/work/zzdeep', 'x: /y', 'D: drive']) assert.equal(see.scrub(text), text.replace(/zzdeep/, '[project]'), text);
+  assert.deepEqual(see.scrub({ branch: 'feature/data/x' }), { branch: 'feature/data/x' });
+});
+
+test('GVW-T2 s10 a machine name leaves as [machine]; user@host, host:port and a private link as [address]; a public link and a file with its line stay', async () => {
+  const config = { ...CONFIG, system: { name: 'zzdeskbox', machines: ['zzmac'] }, inbox: { tokenHashes: { 'zz-token-box': 'x' } }, host: '127.0.0.1', allowedHosts: ['zzalias', 'desk.example.com'] };
+  let asked = 0; const see = await guest({ config, place: () => { asked += 1; return { folders: [], machines: ['zz-host-9', 'zz-long.example.lan', 'zzopen', '', null] }; } });
+  assert.equal(asked, 0, 'nothing is looked up before a text needs it');
+  same(see, [['on zz-host-9 and ZZMAC, ZzDeskBox.', 'on [machine] and [machine], [machine].'], ['zz-token-box', '[machine]'], ['zzalias', '[machine]'], ['zz-long', '[machine]'], ['zzopen stays', 'zzopen stays'], ['zzmacro, xzzmac', 'zzmacro, xzzmac'],
+    [`ssh zzname${at}zzfarbox now`, 'ssh [address] now'], ['on zzfarbox:4780 now', 'on [address] now'], ['zz.example.com:8443', '[address]'], ['https://zzfarbox/x', '[address]'], ['https://zzfarbox:8443/x and more', '[address] and more']]);
+  for (const end of ['lan', 'local', 'internal', 'ts.net', 'arpa', 'corp', 'home']) { assert.equal(see.scrub(`see https://zzfar.${end}:4780/x now`), 'see [address] now', end); assert.equal(see.scrub(`HTTPS://zzfar.zz.${end.toUpperCase()}/`), '[address]', end); }
+  assert.equal(see.scrub('ping zzfar.lan now'), 'ping [address] now');
+  for (const text of ['https://example.com/x', 'https://example.com:8443/x', 'https://github.com/a/b/pull/3', 'https://home.example.com/', 'src/server.mjs:1321', 'server.mjs:1321', 'line:1234', 'T-0001:1234', 'pnpm@9', 'zz@latest', '@types/node', '10:15', 'settings.local.json', '.env.local', 'https://desk.example.com/x'])
+    assert.equal(see.scrub(text), text, text);
+  assert.deepEqual(see.scrub({ branch: 'feature/zzmac-page' }), { branch: 'feature/zzmac-page' }, 'a branch name stays the same word on every page');
+  assert.equal(asked, 1, 'once for a request');
+  let never = 0; const own = await guest({ who: 'own1', config, place: () => { never += 1; return {}; } }); own.scrub('zz-host-9'); own.answer('GET', '/api/board', 200, { a: 'zz-host-9' }); assert.equal(never, 0, 'not for an owner');
 });

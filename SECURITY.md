@@ -37,11 +37,14 @@ Good to know:
 
 ## What a guest sees
 
-A guest is a person at the public address who is not an owner, or a view user at either address. One rule decides it: `guestOf` in `src/guest-view.mjs`. Every JSON answer after the sign-in passes that file. A route that has no row there answers a guest 404.
+A guest is a person at the public address who is not an owner, or a view user at either address. One rule decides it: `guestOf` in `src/guest-view.mjs`. Every JSON answer after the sign-in passes that file. A route that has no row there answers a guest 404. With the sign-in on, the sign-in is asked first, so an address that it does not know answers a view user 403.
 
 - A project is open only when each row of `branches.repos` with its name says `"private": false`. No row, no `private` key or a ticket without a project means hidden.
-- Folders, tokens, emails, machine addresses, names of hidden projects and keys of hidden tickets are taken out of the text.
-- A hidden ticket, agent or CI run answers as one that is not there, and a change of it does not run.
+- Folders, tokens, emails, names of hidden projects and keys of hidden tickets are taken out of the text.
+- Taken out as a folder: all under the home folder, the desk's own folders, each folder that the config names, the usual roots of a machine (such as `/etc` and `/code`), `~name/` and drive letters (`C:\`).
+- Taken out as a machine: the names that the config, the inbox and this machine know, `user@host`, a name with a port, an IP address, and a link to a private name (`.lan`, `.local`, `.internal`, `.ts.net`, `.arpa`, `.corp`, `.home`, or no dot).
+- A hidden ticket, agent or CI run answers as one that is not there, and a change of it does not run. The same holds for a hidden ticket that a guest names in what he sends.
+- A guest cannot claim files, and cannot make a ticket in, or move one to, a project that is not open.
 
 What it does not stop:
 
@@ -51,7 +54,11 @@ What it does not stop:
 - The prompt of an open ticket is shown, with the commands in it.
 - With `branches.ownersOnly` false, the Branches page shows a guest what that setting allows, not this rule.
 - The names in `users` and `owners` are in the board answer.
-- At the public address without the sign-in rules, a guest can still change an open ticket.
+- A folder under a root that is in no list stays (`/zzdata/x`), because tickets also name routes (`/api/flow`). So does the part of a folder name after a space, a relative folder and a Windows share.
+- A machine name that nobody told the desk stays when it stands alone, or with a port of fewer than four digits. A branch name keeps a machine name in it.
+- A known machine name is taken out as a word everywhere. If it is also a common word, that word goes too.
+- A move can still tell a guest that some ticket holds the same file, or that the building places are full. It does not say which ticket.
+- While the sign-in is off, a guest at the public address can still make a ticket in an open project or without one, change the words, the prompt, the priority and the project of an open ticket, and move it, but not to Done. An agent may later run that prompt. A text that he saves again is stored as he read it, with the hidden parts gone. Turn the sign-in on to stop this.
 
 ## The chat can type into a live Claude session
 

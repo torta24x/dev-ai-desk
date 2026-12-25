@@ -5,6 +5,7 @@
 // GVW-T3 s3 a refusal keeps its status and is scrubbed; hidden reads as not there. s4 a route with its own guard is not changed, and names its test.
 // GVW-T3 s5 the ticket list is read once per request. s6 (K3) closed: what never runs for a guest. s7 what `see` says is open.
 // GVW-T3 s8 board: open tickets, their levels, no token sum (K2). s9 one ticket: no action prompt, no pause file, no old history (K6).
+// GVW-T3 s13 (security review) what a guest sends: a key of a ticket that is not open, or a project that is not open, is refused before the verb.
 // GVW-T3 s10 a ticket that is not open: made or changed = key and status only. s11 similar: open tickets only. s12 every row has a case here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,7 +24,7 @@ const frozen = (v) => { if (v && typeof v === 'object') { Object.values(v).forEa
 const NOT_GUESTS = { 'public owner': { who: 'own1' }, 'local owner': { who: 'own1', publicMode: false }, 'local agent': { who: 'manager', publicMode: false }, 'admin on the public door': { kind: 'admin' }, 'agent on the public door': { kind: 'agent' } };
 // The routes of the plan (3.4), written by hand.
 const FILTERED = [['GET', '/api/board'], ['GET', '/api/tickets/T-0001'], ['PATCH', '/api/tickets/T-0001'], ['GET', '/api/tickets/T-0001/moves'], ['POST', '/api/tickets/T-0001/move'],
-  ['POST', '/api/tickets/T-0001/claim'], ['POST', '/api/tickets/T-0001/autofill'], ['POST', '/api/tickets'], ['GET', '/api/similar'], ['GET', '/api/activity'],
+  ['POST', '/api/tickets/T-0001/autofill'], ['POST', '/api/tickets'], ['GET', '/api/similar'], ['GET', '/api/activity'],
   ['GET', '/api/flow'], ['GET', '/api/flow/agents'], ['GET', '/api/flow/tasks'], ['GET', '/api/flow/agents/zz-agent-1'], ['GET', '/api/flow/usage'],
   ['GET', '/api/system'], ['GET', '/api/system/usage'], ['GET', '/api/pipeline'], ['GET', '/api/reports'], ['GET', '/api/chainflow'], ['GET', '/api/usage'], ['GET', '/api/accounts']];
 const OWN = [['GET', '/api/branches'], ['GET', '/api/branches/shot'], ['GET', '/api/branches/events'], ['GET', '/api/branches/run'], ['GET', '/api/chat'], ['GET', '/api/chat/sessions'], ['POST', '/api/chat/send'],
@@ -32,7 +33,7 @@ const OWN = [['GET', '/api/branches'], ['GET', '/api/branches/shot'], ['GET', '/
   ['GET', '/api/chat/rows'], ['GET', '/api/chat/history'], ['GET', '/api/chat/audit'], ['POST', '/api/chat/pick'], ['POST', '/api/chat/stop'], ['POST', '/api/chat/switch'], ['POST', '/api/chat/cancel'],
   ['GET', '/api/docs/file'], ['GET', '/api/docs/flows'], ['GET', '/api/prompts/P-0001'], ['POST', '/api/prompts/P-0001/messages'], ['POST', '/api/prompts/P-0001/reply'],
   ['GET', '/api/ci/runs/zz-1'], ['GET', '/api/ci/runs/zz-1/log'], ['GET', '/api/ci/runs/zz-1/log/download'], ['GET', '/api/ci/runs']]; // CI: filtered inside its own route (K5), proven by GVW-T8
-const REFUSED = [['POST', '/api/usage/refresh'], ['POST', '/api/system/refresh']]; // the second would tell a machine name by its answer
+const REFUSED = [['POST', '/api/usage/refresh'], ['POST', '/api/system/refresh'], ['POST', '/api/tickets/T-0001/claim']]; // the claim: its clash answer reads hidden tickets; the second would tell a machine name by its answer
 const UNKNOWN = [['GET', '/api/zz-new'], ['GET', '/api/boardx'], ['GET', '/zz/api/board'], ['GET', '/api/board/zz'], ['GET', '/api/board\n'], ['POST', '/api/board'], ['GET', '/api/systemx'], ['GET', '/api/system/zz'],
   ['GET', '/api/tickets'], ['GET', '/api/tickets/T-0001/zz'], ['GET', '/api/tickets/T-0001/move'], ['DELETE', '/api/tickets/T-0001'], ['GET', '/api/flow/zz'], ['GET', '/api/system/refresh'], ['POST', '/api/zz-new'], ['POST', '/api/accounts/login'], ['POST', '/api/accounts/zz/use'], ['GET', '/'],
   // a new address under a route that has its own guard is not guarded yet
@@ -103,7 +104,7 @@ test('GVW-T3 s5 the ticket list is read once per request, and anew for the next 
 test('GVW-T3 s6 a change with no row, or with "refuse", is closed for a guest before it runs', async () => {
   const { see } = await seeOf();
   for (const [method, path, want] of [['POST', '/api/zz-new', true], ['PUT', '/api/board', true], ['DELETE', '/api/tickets/T-0001', true], ['POST', '/api/usage/refresh', true], ['POST', '/api/board', true],
-    ['GET', '/api/zz-new', false], ['GET', '/api/board', false], ['POST', '/api/tickets', false], ['POST', '/api/tickets/T-0001/move', false], ['PATCH', '/api/tickets/T-0001', false], ['POST', '/api/system/refresh', true], ['POST', '/api/docs/made-up', true], ['POST', '/api/chat/made-up', true], ['POST', '/api/layout', false], ['POST', '/api/chainflow', false]])
+    ['GET', '/api/zz-new', false], ['GET', '/api/board', false], ['POST', '/api/tickets', false], ['POST', '/api/tickets/T-0001/move', false], ['PATCH', '/api/tickets/T-0001', false], ['POST', '/api/tickets/T-0001/claim', true], ['POST', '/api/tickets/T-0001/autofill', false], ['POST', '/api/system/refresh', true], ['POST', '/api/docs/made-up', true], ['POST', '/api/chat/made-up', true], ['POST', '/api/layout', false], ['POST', '/api/chainflow', false]])
     assert.equal(see.closed(method, path), want, `${method} ${path}`);
   assert.deepEqual(see.answer('POST', '/api/usage/refresh', 200, { orgs: [{ name: 'zz' }] }), NONE, 'and it answers nothing if it did run');
 });
@@ -159,7 +160,7 @@ test('GVW-T3 s9 an open ticket leaves with no action prompt, no pause file and n
   const act = see.answer('POST', '/api/tickets/T-0001/move', 200, frozen({ ...ticket([]), action: { label: 'Pause', shows: 'The agent stops.', prompt: 'zzpaste: run this' } }));
   assert.deepEqual(act.body.action, { label: 'Pause', shows: 'The agent stops.' });
   assert.equal(see.answer('POST', '/api/tickets/T-0001/move', 200, { ...ticket([]), action: null }).body.action, null, 'a move with no rule');
-  for (const [method, path] of [['PATCH', '/api/tickets/T-0001'], ['POST', '/api/tickets/T-0001/claim'], ['POST', '/api/tickets/T-0001/autofill'], ['GET', '/api/board']]) {
+  for (const [method, path] of [['PATCH', '/api/tickets/T-0001'], ['POST', '/api/tickets/T-0001/autofill'], ['GET', '/api/board']]) {
     const t = ticket([moved]); const got = see.answer(method, path, 200, path === '/api/board' ? { tickets: [t], levels: [], activity: {} } : t);
     const text = JSON.stringify(got.body); assert.equal(got.status, 200, path);
     for (const mark of ['zzpaste', 'pauseFile', 'pauseLine', 'data/pause', '/home/zz', 'zzclosed']) assert.ok(!text.includes(mark), `${method} ${path} holds ${mark}`);
@@ -196,4 +197,17 @@ test('GVW-T3 s12 every row is one the plan names, frozen, and read from end to e
   for (const [method, path] of [...FILTERED, ...OWN, ...REFUSED]) assert.ok(routeOf(method, path), `${method} ${path} has a row`);
   for (const [method, path] of UNKNOWN) assert.equal(routeOf(method, path), null, `${method} ${JSON.stringify(path)}`);
   assert.equal(routeOf('POST', '/api/usage/refresh').how, 'refuse');
+});
+
+test('GVW-T3 s13 a body that names a ticket or a project that is not open is refused in one way, whether it is hidden or not there', async () => {
+  const { see } = await seeOf(); const no = (path, body) => see.refusal(path, body);
+  const at = '/api/tickets/T-0001'; const gone = no(at, { duplicateOf: 'T-0999' }); assert.equal(gone.code, 'not_found');
+  const says = (r) => see.answer('POST', at, 404, { error: r.code, message: r.message, reason: r.reason }); const want = says(gone); assert.deepEqual(want.body, { error: 'not_found', message: 'no ticket T-[hidden]', reason: 'No such ticket' });
+  for (const key of ['T-0002', 'T-2', ' T-0002 ', 't0002', 'T-0003', 'T-0004'])
+    for (const body of [{ duplicateOf: key }, { to: 'duplicate', duplicateOf: [key] }, { fields: { related: [{ key }] } }, { fields: { blockedBy: `T-0001, ${key}` } }, { name: 'x', parent: key }]) assert.deepEqual(says(no(at, body)), want, JSON.stringify(body));
+  for (const body of [{ duplicateOf: 'T-0001' }, { fields: { related: ['T-0001', 'T-5'] } }, { ownerWords: 'as T-0002 says' }, { name: 'T13' }, { repo: 'zzclosed' }, {}, null, [], 'T', 5]) assert.equal(no(at, body), null, JSON.stringify(body));
+  const project = no('/api/tickets', { repo: 'zzclosed' }); assert.equal(project.code, 'not_found'); assert.equal(project.message, 'no such project');
+  for (const repo of ['zzunlisted', 'personal-zzclosed', '/zz/zzclosed', 'zz-nowhere']) assert.deepEqual(no('/api/tickets', { name: 'x', repo }), project, repo);
+  for (const repo of ['zzopen', 'personal-zzopen', undefined, null, '', ' ']) assert.equal(no('/api/tickets', { name: 'x', repo }), null, String(repo));
+  for (const [name, ask] of Object.entries(NOT_GUESTS)) { const own = await seeOf(ask); assert.equal(own.see.refusal('/api/tickets', { repo: 'zzclosed', duplicateOf: 'T-0002' }), null, name); assert.equal(own.read.n, 0, name); }
 });

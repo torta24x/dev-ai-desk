@@ -43,13 +43,37 @@ function wordRule(open, hidden) {
     key: (s) => s.replace(find, (m, n) => (hidden.has(n) ? '[project]' : m)) };
 }
 
+// What the config and the desk (place() of server.mjs: { folders, machines }) know of this machine. A folder is any text of the config that is a path
+// from the root or from ~; it goes with all that is under it. Kept for one config while the desk names the same places.
+const textsOf = (v) => (typeof v === 'string' ? [v] : v !== null && typeof v === 'object' ? Object.values(v).flatMap(textsOf) : []);
+const PRIVATE_END = '(?:lan|local|internal|ts\\.net|arpa|corp|home)', PRIVATE_HOST = new RegExp(`^(?:[^.]+|.+\\.${PRIVATE_END})\\.?$`, 'i');
+const placesKept = new WeakMap();
+function placesOf(config, place) {
+  const { folders = [], machines = [] } = place?.() ?? {}, asked = JSON.stringify([folders, machines]); const kept = isObject(config) ? placesKept.get(config) : null; if (kept?.asked === asked) return kept;
+  const dirs = [...textsOf(config), ...list(folders)].filter((s) => typeof s === 'string' && /^(?:\/|~\/)[^\n]*$/.test(s)).map((s) => s.split('*')[0].replace(/\/+$/, '')).filter((s) => /^~?\/[^/]/.test(s));
+  const hosts = [config?.host, config?.public?.host, ...list(config?.allowedHosts)].filter((h) => typeof h === 'string' && /[a-z]/i.test(h) && PRIVATE_HOST.test(h));
+  const names = [config?.system?.name, ...list(config?.system?.machines), ...Object.keys(config?.inbox?.tokenHashes ?? {}), ...hosts, ...list(machines)].filter((n) => typeof n === 'string' && n.trim().length > 1).map((n) => n.trim());
+  const { open } = projectsOf(config); const all = [...new Set(names.flatMap((n) => [n, n.split('.')[0]]))].filter((n) => n.length > 1 && !/^localhost$/i.test(n) && ![...open].some((o) => o.toLowerCase() === n.toLowerCase()));
+  const longest = (l) => [...new Set(l)].sort((a, b) => b.length - a.length).map(plain).join('|');
+  const found = { asked, folder: dirs.length ? new RegExp(`(?<![\\w./-])(?:${longest(dirs)})[^\\s"'\`)]*`, 'g') : null, low: all.map((n) => n.toLowerCase()),
+    machine: all.length ? new RegExp(`(?<!\\w)(?:${longest(all)})(?!\\w)`, 'gi') : null };
+  if (isObject(config)) placesKept.set(config, found); return found;
+}
+
 // Machine addresses: every link that is not https, an IPv4 with or without a port, localhost. A version of four parts
 // reads as an address; three parts, or a letter before it (v1.2.3.4), do not.
 const LINK = /\b([a-z][a-z0-9+.-]*):\/\/[^\s"'`<>)]+/gi;
 const PART = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)';
 const HOST = new RegExp(`(?:[\\w.+-]+@)?(?:(?<![A-Za-z0-9_]|\\d\\.)${PART}(?:\\.${PART}){3}(?!\\.?\\d)|(?<![\\w.-])localhost(?![\\w-]))(?::\\d+)?`, 'gi');
 // Folders that masked() leaves: after a colon (host:/tmp/x), under $HOME, and the folder names of the session logs.
-const FOLDER = /(?<![\w./-])(?:~|\$\{?HOME\}?|\/(?:tmp|var|etc|opt|mnt|srv|usr|private|Volumes|media|run|data))\/[^\s"'`)]*|(?<![\w-])-(?:home|Users|root|tmp)-[\w.-]+/g;
+// Not each text that starts with a slash: tickets name routes (/api/flow) and those must stay readable. Also ~name/ and drive letters.
+const FOLDER = /(?<![\w./-])(?:~(?:[A-Za-z_][\w.-]*)?|\$\{?HOME\}?|\/(?:tmp|var|etc|opt|mnt|srv|usr|private|Volumes|media|run|data|code|workspaces?|nix|Applications|Library|System|lib|lib64|app|proc|sys|dev|boot|snap|bin|sbin))\/[^\s"'`)]*|(?<![\w-])-(?:home|Users|root|tmp)-[\w.-]+/g;
+const DRIVE = /(?<![A-Za-z0-9])[A-Za-z]:(?:\\|\/(?!\/))[^\s"'`)]*/g;
+// Names of machines that no list knows: user@host, a name with a port of four digits or more (a file with its line is none), a name with a private ending.
+const USER_AT = /(?<![\w.@/+-])[A-Za-z_][\w.+-]*@(?!(?:latest|next)\b)[A-Za-z][\w-]*(?![\w@])/g;
+const WITH_PORT = /(?<![\w./@:-])(?!T-\d)([A-Za-z][\w-]*(?:\.[\w-]+)*):\d{4,5}(?!\d)/g, NO_HOST = /^(?:lines?|rows?|pr|issue|count|total|size|pid|port|at)$|\.(?:[cm]?[jt]sx?|json|css|html|md|sql|sh|py|ya?ml|txt|log|toml|lock|svg)$/i;
+const PRIVATE_NAME = /(?<![\w.@/-])(?:[\w-]+\.)+(?:lan|local|internal|ts\.net|arpa|corp)(?![\w-]|\.\w)(?::\d+)?/gi;
+const httpsHost = (link) => /^https:\/\/(?:[^/?#@]*@)?([^/?#:]*)/i.exec(link)[1];
 // A branch name writes T-0072 as t0072. Without the hyphen only four digits or more count: T1 is a test id.
 const TICKET = /(?<![A-Za-z0-9])T(?:-(\d+)|(\d{4,}))(?!\d)/gi;
 // IPv6: in brackets with or without a port, or bare; bare it needs a digit, so a::b in code is none.
@@ -58,14 +82,19 @@ const HOST6 = new RegExp(`(?<![\\w:.])(?:\\[(?:${FULL6}|${SHORT6})(?:%\\w+)?\\](
 const REF_KEYS = new Set(['branch', 'base', 'ref']); // as in masked(): a branch name keeps its slashes
 const isRef = (key, s) => REF_KEYS.has(key) && !/^[~/$-]|[\s:]/.test(s);
 // Each rule runs only on a text that can hold its sign: the Flow answer has thousands of short texts, polled.
-const MAY_HOST = /\d\.\d{1,3}\.\d{1,3}\.\d|localhost/i, MAY_MASK = /[/@]|gh[opsur]_|github_pat_|sk-ant-/, MAY_FOLDER = /\/|-(?:home|Users|root|tmp)-/, MAY_TICKET = /T-?\d/i, MAY_HOST6 = /::|(?:[0-9a-f]{1,4}:){7}/i;
-function cleanText(s, key, { words, open }, isKey = false) {
+const MAY_HOST = /\d\.\d{1,3}\.\d{1,3}\.\d|localhost/i, MAY_MASK = /[/@]|gh[opsur]_|github_pat_|sk-ant-/, MAY_FOLDER = /[/\\]|-(?:home|Users|root|tmp)-/, MAY_TICKET = /T-?\d/i, MAY_HOST6 = /::|(?:[0-9a-f]{1,4}:){7}/i, MAY_PORT = /[\w-]:\d{4}/, MAY_NAME = /\.(?:lan|local|internal|ts\.net|arpa|corp)/i;
+function cleanText(s, key, { words, open, places }, isKey = false) {
   let out = s; const ref = isRef(key, s);
-  if (out.includes('://')) out = out.replace(LINK, (m, scheme) => (scheme.toLowerCase() === 'https' ? m : '[address]'));
+  if (out.includes('://')) out = out.replace(LINK, (m, scheme) => (scheme.toLowerCase() === 'https' && (httpsHost(m).startsWith('[') || !PRIVATE_HOST.test(httpsHost(m))) ? m : '[address]'));
+  if (places.folder && !ref && out.includes('/')) out = out.replace(places.folder, '[path]');
   if (MAY_HOST.test(out)) out = out.replace(HOST, '[address]');
   if (MAY_HOST6.test(out)) out = out.replace(HOST6, '[address]');
   if (MAY_MASK.test(out)) out = masked(out, out.includes('@'), ref ? key : '');
-  if (!ref && MAY_FOLDER.test(out)) out = out.replace(FOLDER, '[path]');
+  if (!ref && MAY_FOLDER.test(out)) out = out.replace(FOLDER, '[path]').replace(DRIVE, '[path]');
+  if (out.includes('@')) out = out.replace(USER_AT, '[address]');
+  if (MAY_PORT.test(out)) out = out.replace(WITH_PORT, (m, name) => (NO_HOST.test(name) ? m : '[address]'));
+  if (MAY_NAME.test(out)) out = out.replace(PRIVATE_NAME, '[address]');
+  if (places.machine && !ref) { const low = out.toLowerCase(); if (places.low.some((n) => low.includes(n))) out = out.replace(places.machine, '[machine]'); } // a branch name keeps its words: the pages join by it
   if (MAY_TICKET.test(out)) out = out.replace(TICKET, (m, n, bare) => (open.has(Number(n ?? bare)) ? m : 'T-[hidden]'));
   return words ? words[isKey ? 'key' : 'text'](out) : out;
 }
@@ -138,7 +167,8 @@ export const GUEST_ROUTES = Object.freeze([
   row('GET', /^\/api\/tickets\/T-\d+$/, readTicket, { gone: NO_KEY }),
   row('PATCH', /^\/api\/tickets\/T-\d+$/, writtenTicket, { keep: ['key'] }),
   row('GET', /^\/api\/tickets\/T-\d+\/moves$/, 'scrub'),
-  row('POST', /^\/api\/tickets\/T-\d+\/(?:move|claim|autofill)$/, writtenTicket, { keep: ['key'] }),
+  row('POST', /^\/api\/tickets\/T-\d+\/(?:move|autofill)$/, writtenTicket, { keep: ['key'] }),
+  row('POST', /^\/api\/tickets\/T-\d+\/claim$/, 'refuse'), // claims are made by agents, and a clash names the files of hidden tickets
   row('POST', /^\/api\/tickets$/, writtenTicket, { keep: ['key'] }),
   row('GET', /^\/api\/similar$/, guestSimilar),
   row('GET', /^\/api\/activity$/, guestActivity),
@@ -173,14 +203,18 @@ export const GUEST_ROUTES = Object.freeze([
 ]);
 export const routeOf = (method, path) => GUEST_ROUTES.find((r) => r.method === method && r.path.test(path)) ?? null;
 
+// What a guest sends: each value, at any depth, that is a ticket key and nothing else (or a row of keys). A key inside a sentence is only text.
+const KEY = /^(?:T-\d+|T\d{4,})$/i;
+const keysIn = (v) => textsOf(v).flatMap((s) => { const parts = s.trim().split(/[\s,;]+/); return parts.every((p) => KEY.test(p)) ? parts : []; });
+
 // ---- one request --------------------------------------------------------------------------------------------------
 const NONE = Object.freeze({ error: 'not_found' });
 const yes = () => true;
-export function guestSee(config, { who, publicMode = false, kind, tickets = () => [] } = {}) {
+export function guestSee(config, { who, publicMode = false, kind, tickets = () => [], place = null } = {}) {
   if (!guestOf(config, { who, publicMode, kind })) {
     const same = (_method, _path, status, body) => ({ status, body });
     return { guest: false, open: yes, ticketOpen: yes, keyOpen: yes, rowOpen: yes, runOpen: yes, openTickets: () => list(tickets()),
-      closed: () => false, pass: same, scrub: (v) => v, answer: same };
+      closed: () => false, refusal: () => null, pass: same, scrub: (v) => v, answer: same };
   }
   const { words } = projectsOf(config); const open = openOf(config).has;
   let rows = null, numbers = null; // the tickets are read once, when a rule first needs them
@@ -191,11 +225,19 @@ export function guestSee(config, { who, publicMode = false, kind, tickets = () =
   const none = (key) => key === undefined || key === null || key === '';
   const rowOpen = (r) => open(r?.repo) && (none(r.ticket) || keyOpen(r.ticket));
   const runOpen = (r) => rowOpen(r) && [r.ticketKey, r.starter?.ticket].every((k) => none(k) || keyOpen(k));
-  const rules = { words, keys: new Map(), texts: new Map(), open: { has: (n) => openNumbers().has(n) } };
+  let places = null;
+  const rules = { words, get places() { return (places ??= placesOf(config, place)); }, keys: new Map(), texts: new Map(), open: { has: (n) => openNumbers().has(n) } };
   const scrub = (v) => clean(v, rules);
 
   const see = { guest: true, open, ticketOpen, keyOpen, rowOpen, runOpen, openTickets, scrub };
   see.closed = (method, path) => { if (method === 'GET') return false; const r = routeOf(method, path); return !r || r.how === 'refuse'; };
+  // Before the verb runs: null, or the refusal { code, message, reason }. Hidden and not there read the same.
+  see.refusal = (path, body) => {
+    const key = keysIn(body).find((k) => !openNumbers().has(Number(k.replace(/\D/g, ''))));
+    if (key) return { code: 'not_found', message: `no ticket ${key}`, reason: 'No such ticket' };
+    const repo = /^\/api\/tickets(?:\/T-\d+)?$/.test(path) && isObject(body) && typeof body.repo === 'string' ? body.repo.trim() : '';
+    return repo && !open(repo) ? { code: 'not_found', message: 'no such project', reason: 'No such project' } : null;
+  };
   const step = (method, path, status, body) => {
     const r = routeOf(method, path);
     if (!(status >= 200 && status < 300)) return { status, body, r: null };

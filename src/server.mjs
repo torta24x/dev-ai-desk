@@ -1,5 +1,6 @@
 // HTTP API and board page. Thin on purpose: every rule lives in store.mjs.
 import { createServer } from 'node:http';
+import { hostname } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,7 @@ import { startLoopLag } from './loop-lag.mjs';
 import { note, step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute, openFlowCache } from './flowapi.mjs';
-import { collect, listAgents } from './collector.mjs';
+import { collect, inboxMachines, listAgents } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_FILE as PIPELINE_FILE, readState, pipelineView } from './pipeline.mjs'; // Δ 2026-12-16 (T-0072): deploy graph state
 import { existsSync } from 'node:fs';
@@ -225,6 +226,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
   // Δ 2026-12-06 (T-0099): gzip when accepted; a polled read carries an ETag and answers 304 with no body when the page's
   // if-none-match still names it. no-store stays: nothing lands in the browser's disk cache.
+  // Delta 2026-12-26 (T-0256): the folders and the machines that this desk knows beside its config; asked for a guest only, when a text needs it.
+  const place = () => ({ folders: [process.env.HOME, ROOT, activityDir, flow?.inboxDir, pipelineFile, reportsFile, store.config.pauseDir ? dirname(store.config.pauseDir) : null],
+    machines: [hostname(), ...(flow?.inboxDir ? inboxMachines(flow.inboxDir).map((m) => m.name) : [])] });
   const pathOf = (req) => new URL(req.url, 'http://desk').pathname;
   const send = (res, status, body) => step('send', () => {
     if (res.deskSee?.guest) ({ status, body } = res.deskSee.answer(res.req.method, pathOf(res.req), status, body)); // Delta 2026-12-25 (T-0256): before the ETag, so it is of the guest's own body
@@ -267,6 +271,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     if (!raw) return {};
     try { return JSON.parse(raw); } catch { throw new DeskError('bad_json', 'body is not JSON'); }
   };
+  // Delta 2026-12-26 (T-0256): the body of a ticket change. A guest who names a hidden ticket or project in it is refused here, before the verb.
+  const sentBody = async (req, res, path) => { const b = await readBody(req), no = res.deskSee.refusal(path, b); if (no) throw new DeskError(no.code, no.message, no.reason); return b; };
 
   return createServer(async (req, res) => {
     // Delta 2026-12-25 (T-0275): `GET //` is no address. Thrown here, outside the try, it ended the whole desk, without a sign-in.
@@ -346,7 +352,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (!signIn && (path === '/api/ci' || path.startsWith('/api/ci/')) && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
       knownUser(who); // every other API call names someone on the user list
       // Delta 2026-12-25 (T-0256): who is a guest is said once, in guestOf (guest-view.mjs); send, sendFlow and the CI route read it from here.
-      const see = res.deskSee = guestSee(store.config, { who, publicMode, kind, tickets: () => store.list() });
+      const see = res.deskSee = guestSee(store.config, { who, publicMode, kind, tickets: () => store.list(), place });
       if (see.closed(req.method, path)) return send(res, 404, { error: 'not_found' }); // no row for this change: it does not run
       const outside = publicMode || see.guest; // not who asks but where the answer goes: Branches and CI keep machine detail, shots and logs from the public address, for an owner there too
       if (path === '/api/prompts' || path.startsWith('/api/prompts/')) { // Δ 2026-12-13 (T-0128)
@@ -414,7 +420,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined));
       if (path === '/api/chainflow') return send(res, 200, chainFlowRoute({ method: req.method, path, who, owners: store.config.owners, body: req.method === 'POST' ? await readBody(req) : null, chainFlow: flow?.chainFlow ?? null })); // Δ 2026-12-12 (T-0119): flow switch
       if (req.method === 'POST' && path === '/api/tickets')
-        return send(res, 201, store.createTicket(await readBody(req), who));
+        return send(res, 201, store.createTicket(await sentBody(req, res, path), who));
 
       // Accounts page: anyone on the user list may see names and plans; only an owner adds or switches.
       if (accounts && path.startsWith('/api/accounts')) {
@@ -434,10 +440,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const [, key, verb] = m;
         if (see.guest && !see.keyOpen(key)) throw new DeskError('not_found', `no ticket ${key}`); // Delta 2026-12-25 (T-0256): a hidden ticket answers as one that is not there, before any verb
         if (req.method === 'GET' && !verb) return send(res, 200, store.get(key));
-        if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await readBody(req), who));
+        if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await sentBody(req, res, path), who));
         if (req.method === 'GET' && verb === 'moves') return send(res, 200, store.movesFor(key, who));
-        if (req.method === 'POST' && verb === 'move') { const b = await readBody(req); return send(res, 200, store.move(key, b.to, who, b)); }
-        if (req.method === 'POST' && verb === 'autofill') return send(res, 200, store.autofill(key, await readBody(req), who));
+        if (req.method === 'POST' && verb === 'move') { const b = await sentBody(req, res, path); return send(res, 200, store.move(key, b.to, who, b)); }
+        if (req.method === 'POST' && verb === 'autofill') return send(res, 200, store.autofill(key, await sentBody(req, res, path), who));
         if (req.method === 'POST' && verb === 'claim') { const b = await readBody(req); return send(res, 200, store.claim(key, b.paths ?? [], who)); }
       }
       return send(res, 404, { error: 'not_found' });
