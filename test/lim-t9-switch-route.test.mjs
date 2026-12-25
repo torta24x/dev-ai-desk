@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { openStore } from '../src/store.mjs';
 import { createDeskServer } from '../src/server.mjs';
 import { openPasscodes } from '../src/auth.mjs';
+import { validateRecord } from '../src/limit-process.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PASS = 'made up words for a limits test';
@@ -54,16 +55,17 @@ async function listen(t, server) {
 
 // A real store, the real server on port 0 (local and public listener), and stubs for accounts, restarter, tmux and crontab.
 // Nothing here can reach a real account, pane or crontab: every outside call is a function of this file.
-async function rig(t, { rec = record(), slots = ['slotA', 'slotB'], current = 'slotA', crontab = '', env = {}, limitsOn = true } = {}) {
+async function rig(t, { rec = record(), slots = ['slotA', 'slotB'], current = 'slotA', crontab = '', env = {}, limitsOn = true, useFails = null } = {}) {
   const top = mkdtempSync(join(tmpdir(), 'lim-t9-')); t.after(() => rmSync(top, { recursive: true, force: true }));
   const dir = join(top, 'limit-stops'); mkdirSync(dir, { mode: 0o700 });
   const file = rec ? join(dir, `${rec.id}.json`) : null; if (rec) writeFileSync(file, JSON.stringify(rec, null, 2), { mode: 0o600 });
   const was = process.env.CC_WATCHDOG_ROTATE; delete process.env.CC_WATCHDOG_ROTATE; t.after(() => { if (was === undefined) delete process.env.CC_WATCHDOG_ROTATE; else process.env.CC_WATCHDOG_ROTATE = was; });
   const calls = { use: [], restart: [], exec: [], setTicket: [] };
+  const opts = { useFails }; // s10b turns the failure off between presses
   const accounts = {
     list: () => slots.map((name) => ({ name, active: name === current, plan: 'max', email: null, addedAt: null, signedIn: true })),
     liveNow: async () => ({ verified: true, email: null, masked: null, plan: 'max', slot: current, checkedAt: new Date(NOW).toISOString(), problem: null, current }),
-    useVerified: async (name) => { calls.use.push(name); return { name, active: true, plan: 'max', email: null, addedAt: null, signedIn: true, verified: true, live: { email: null, masked: null, plan: 'max', slot: name }, problem: null }; },
+    useVerified: async (name) => { calls.use.push(name); if (opts.useFails) throw Object.assign(new Error(`useVerified failed: ${opts.useFails}`), { code: opts.useFails }); return { name, active: true, plan: 'max', email: null, addedAt: null, signedIn: true, verified: true, live: { email: null, masked: null, plan: 'max', slot: name }, problem: null }; },
     use: async (name) => { calls.use.push(`unverified:${name}`); return { name, active: true }; }, // the unchecked switch: never the one to call
   };
   const restarter = {
@@ -91,7 +93,7 @@ async function rig(t, { rec = record(), slots = ['slotA', 'slotB'], current = 's
     if (!jar[user]) { const l = await fetch(`${pub}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user, passcode: PASS }) }); assert.equal(l.status, 200, `sign-in of ${user}`); jar[user] = l.headers.get('set-cookie').split(';')[0]; }
     return call(pub, method, path, { headers: { cookie: jar[user], ...(method === 'POST' ? { origin: pub } : {}), ...headers }, body });
   };
-  return { top, dir, file, calls, store, local, pub, as, bytes: () => (file ? readFileSync(file, 'utf8') : null), rec: () => JSON.parse(readFileSync(file, 'utf8')) };
+  return { top, dir, file, calls, store, local, pub, as, bytes: () => (file ? readFileSync(file, 'utf8') : null), rec: () => JSON.parse(readFileSync(file, 'utf8')), opts };
 }
 
 const SWITCH = '/api/limits/switch';
@@ -199,4 +201,41 @@ test('LIM-T9 s9 the limits module loads only when config.limits.on is exactly tr
   assert.ok(await server.limitsFromConfig({ limits: { on: true } }, { load }), 'on true gives the limits'); assert.equal(loaded, 1, 'loaded once');
   const text = readFileSync(join(ROOT, 'src', 'server.mjs'), 'utf8');
   assert.doesNotMatch(text, /^\s*import\s[^;]*from\s+['"]\.\/limits(?:-api)?\.mjs['"]/m, 'no static import of the limits module');
+});
+
+// LIM-T9 s10 (N1, plan-r4): a failed desk switch must not wipe what an earlier switch left (usedAt, door, switch).
+const PRIOR_SWITCH = { from: 'slotA', to: 'slotB', at: NOW - 1000, door: 'skill', verified: false, problem: 'not_verified' };
+function usedRecord() {
+  const base = record();
+  return record({ gate: { ...base.gate, usedAt: 123, door: 'skill' }, switch: { ...PRIOR_SWITCH } });
+}
+
+test('LIM-T9 s10 a failed desk switch keeps gate.usedAt, gate.door and the earlier switch', async (t) => {
+  const fixture = usedRecord();
+  assert.deepEqual(validateRecord(fixture), [], 'the s10 fixture is a valid record');
+  const g = await rig(t, { rec: fixture, current: 'slotB', useFails: 'profile_mismatch' });
+  const r = await g.as('public', 'owner1', 'POST', SWITCH, { stop: ID, slot: 'slotA' });
+  assert.equal(r.status, 409, r.text);
+  assert.equal(r.json?.error, 'profile_mismatch', r.text);
+  assert.equal(typeof r.json?.fix, 'string', 'a fix line'); assert.ok(r.json.fix.length > 0);
+  assert.deepEqual(g.calls.use, ['slotA'], 'useVerified was called once');
+  const rec = g.rec();
+  assert.equal(rec.gate.usedAt, 123, 'gate.usedAt is kept');
+  assert.equal(rec.gate.door, 'skill', 'gate.door is kept');
+  assert.deepEqual(rec.switch, PRIOR_SWITCH, 'the earlier switch is kept');
+  assert.ok(rec.log.some((l) => /switch refused/.test(l.note)), 'the refusal is in the log');
+});
+
+test('LIM-T9 s10b a failed desk switch on a fresh record leaves usedAt and switch null, then a retry switches', async (t) => {
+  const g = await rig(t, { useFails: 'profile_mismatch' });
+  const r = await g.as('public', 'owner1', 'POST', SWITCH, { stop: ID, slot: 'slotB' });
+  assert.equal(r.status, 409, r.text); assert.equal(r.json?.error, 'profile_mismatch', r.text);
+  let rec = g.rec();
+  assert.equal(rec.gate.usedAt, null); assert.equal(rec.switch, null); assert.equal(rec.state, 'switch_asked');
+  g.opts.useFails = null;
+  const r2 = await g.as('public', 'owner1', 'POST', SWITCH, { stop: ID, slot: 'slotB' });
+  assert.equal(r2.status, 200, r2.text); assert.equal(r2.json?.switched, true, r2.text);
+  rec = g.rec();
+  assert.equal(rec.state, 'switched'); assert.equal(rec.switch.to, 'slotB');
+  assert.deepEqual(g.calls.use, ['slotB', 'slotB'], 'two presses, two calls');
 });
