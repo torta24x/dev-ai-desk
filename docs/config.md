@@ -572,6 +572,9 @@ forwarded). A proxy that adds none of these is not seen: do not point one at the
 | sumRoots | string[] | see example | Files and folders whose checksums are kept, to compare after a handover. | ["~/.claude/skills"] |
 | send | boolean | false | A real run may type its messages into the sessions. Only with `park`. | true |
 | park | boolean | false | A real run may end the sessions, switch the account and start them again. Only with `send`. | true |
+| exitWaitSec | number | 60 | Seconds that Claude has to end after `/exit`. It is never forced. | 60 |
+| exitPollMs | number | 500 | Milliseconds between two looks at a session that ends. | 500 |
+| settleMs | number | 400 | Milliseconds after a key before the screen is read. | 400 |
 | tmuxStart | string or null | null | The line that starts tmux on this machine as its start at boot does. The run never starts a tmux server itself; it shows you this line. null = a general one. | "~/desk/start.sh" |
 | keeperStart | string or null | null | The line that attaches one client to tmux. Without a client no key is sent. null = a general one. | "~/desk/keep.sh" |
 | windowOptions | object | {} | tmux options for a session that the run had to make again after a stop of the machine. `{cwd}` is the folder of the session. | {"@folder": "{cwd}"} |

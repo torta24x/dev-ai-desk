@@ -1,0 +1,18 @@
+
+❯ Use the Agent tool, run_in_background true: helper writes the numbers 1 to 2000 as words, as text only. After launch just say ok.
+
+● Agent(ops: write numbers 1 to 2000 as words)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● ok
+
+✻ Waiting for 1 background agent to finish
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · /tasks to see subagents · ↓ to manage
+
+
+  ● main
+  ◯ general-purpose  ops: write numbers 1 to 2000 as words                                                                                 6s · ↑ 61.2k tokens

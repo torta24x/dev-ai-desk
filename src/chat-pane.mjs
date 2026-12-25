@@ -210,7 +210,7 @@ export function openChatPane({ exec, execIn = realExecIn, inputLine, inputFrame,
 
   // One Escape, and only into a Claude that is working: at a permission menu Escape is an answer.
   // -> { stopped: true, box: true when the box now holds text } or { stopped: false, why }
-  async function stop(s) {
+  async function stop(s, { held = () => null } = {}) { // held: a handover may open while this looks
     if (!PANE.test(s?.pane ?? '')) return { stopped: false, why: 'not_running' };
     await sending.get(s.pane)?.catch(() => {}); // this desk itself looks at the pane for a waiting prompt: a moment, then Stop
     const lock = takeLock(lockDir, s.pane); if (!lock) return { stopped: false, why: 'pane_locked' };
@@ -229,7 +229,7 @@ export function openChatPane({ exec, execIn = realExecIn, inputLine, inputFrame,
         if (i) await sleep(STOP_GAP_MS); const no = await now(); good = no ? 0 : good + 1;
         if (no && (!no.again || i >= STOP_TRIES - 1)) return { stopped: false, why: no.why };
       }
-      if (!lock.held()) return { stopped: false, why: 'pane_locked' };
+      if (!lock.held()) return { stopped: false, why: 'pane_locked' }; if (held()) return { stopped: false, why: 'handover_open' };
       if ((await tmux('send-keys', '-t', s.pane, 'Escape')).code !== 0) return { stopped: false, why: 'not_running' };
       return (await boxFilled(s)) ? { stopped: true, box: true } : { stopped: true };
     } finally { lock.free(); }

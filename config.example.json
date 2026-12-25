@@ -163,6 +163,9 @@
     "sumRoots": ["~/.claude/skills", "~/.claude/hooks", "~/.claude/CLAUDE.md"],
     "send": false,
     "park": false,
+    "exitWaitSec": 60,
+    "exitPollMs": 500,
+    "settleMs": 400,
     "tmuxStart": null,
     "keeperStart": null,
     "windowOptions": {}
