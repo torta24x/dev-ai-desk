@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Passcodes are forced to the disk, and `desk-passcode` sets a broken passcode file aside instead of stopping (T-0269).
 - The board answer sends only the settings that a page reads (T-0194): title, building cap, names of users and owners, the from, to and
   shows of each move, and the dual view values. Access e-mails, the login command, file paths and every other key stay on the server.
   A new key is private until `src/board-config.mjs` names it; see `docs/config.md`.
