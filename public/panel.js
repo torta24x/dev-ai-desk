@@ -107,7 +107,7 @@
     return { ...had, ...saved, fields: keep ? { ...saved.fields, asks: had.fields.asks, asksRev: had.fields.asksRev } : saved.fields };
   };
 
-  function create({ document, api, moves, isOwner, onChange = () => {}, confirm = (q) => root.confirm(q), requestPause = null, showInGraph = null, branchNames = () => [] }) {
+  function create({ document, api, moves, isOwner, readOnly = () => false, onChange = () => {}, confirm = (q) => root.confirm(q), requestPause = null, showInGraph = null, branchNames = () => [] }) {
     const el = (tag, props = {}, ...kids) => {
       const n = document.createElement(tag); const { dataset, ...rest } = props; Object.assign(n, rest);
       if (dataset) Object.assign(n.dataset, dataset); for (const k of kids) if (k !== '' && k != null) n.append(k); return n;
@@ -141,12 +141,12 @@
     }
 
     function editable(f, render_as = 'span') {
-      const allowed = !f.owner || isOwner();
+      const ro = readOnly(); const allowed = !ro && (!f.owner || isOwner()); // Delta 2026-12-25 (T-0269): a view user reads the fields
       const v = f.key in HEAD ? ticket[f.key] : valueOf(ticket, f);
       const shown = v == null || v === '' ? el('span', { className: 'muted', textContent: allowed && !f.required ? 'Add' : 'Not set' })
         : f.link && /^https?:\/\//.test(String(v)) ? el('a', { href: String(v), target: '_blank', rel: 'noopener', textContent: String(v) }) : String(v);
       const pieces = branchPieces(f, v);
-      const value = el(allowed ? 'button' : render_as, { className: 'value' + (allowed ? ' edit' : ''), dataset: { role: 'value' }, title: allowed ? 'Click to edit' : 'Only an owner records this' }, ...(pieces ?? [shown]));
+      const value = el(allowed ? 'button' : render_as, { className: 'value' + (allowed ? ' edit' : ''), dataset: { role: 'value' }, title: allowed ? 'Click to edit' : ro ? '' : 'Only an owner records this' }, ...(pieces ?? [shown]));
       if (pieces) { value.dataset.branchRow = ''; if (!allowed && render_as === 'span') value.setAttribute('tabindex', '0'); }
       const err = el('div', { className: 'err', dataset: { role: 'error' } });
       const box = el('div', { className: 'fv', dataset: { field: f.key, editable: allowed ? 'yes' : 'no' } }, value, autoBadge(document, ticket, f.key), err);
@@ -168,10 +168,10 @@
 
     function statusPill() {
       const err = el('div', { className: 'err', dataset: { role: 'error-status' } });
-      const pill = el('button', { className: `pill s-${ticket.status}`, dataset: { role: 'status' }, textContent: LABEL[ticket.status] ?? ticket.status, title: 'Move this ticket' });
+      const pill = el('button', { className: `pill s-${ticket.status}`, dataset: { role: 'status' }, textContent: LABEL[ticket.status] ?? ticket.status, title: readOnly() ? '' : 'Move this ticket' });
       const wrap = el('div', { className: 'statuswrap' }, pill);
       let menu = null;
-      pill.onclick = () => {
+      if (!readOnly()) pill.onclick = () => {
         if (menu && root.DeskOverlay.isOpen(menu)) { root.DeskOverlay.close(menu); return; }
         // The board's latest copy of the store's moves, less Repeat: that needs the original ticket (desk move T-n duplicate T-original).
         const next = ((typeof moves === 'function' ? moves() : moves)[ticket.status] ?? []).filter((to) => to !== 'duplicate');
@@ -233,9 +233,9 @@
         if (k.key === 'Enter') { k.preventDefault?.(); input.blur?.(); }
       });
       const pick = (n, part, value, options) => { const s = el('select', { ariaLabel: part, dataset: { ask: String(n), part } }, ...options.map((o) => el('option', { value: o, textContent: o })));
-        s.value = value; s.addEventListener('change', change(n, part)); return s; };
+        s.value = value; s.disabled = readOnly(); s.addEventListener('change', change(n, part)); return s; };
       const text = (n, part, value) => { const i = el('input', { value: value ?? '', className: 'inline', ariaLabel: part, dataset: { ask: String(n), part } });
-        i.addEventListener('change', change(n, part)); keys(i, n, part); return i; };
+        i.disabled = readOnly(); i.addEventListener('change', change(n, part)); keys(i, n, part); return i; };
       const add = el('input', { className: 'inline', placeholder: 'A new ask from the same message', dataset: { part: 'new-item' } });
       const addAsk = () => { const d = draft(); d.push({ n: d.reduce((m, a) => Math.max(m, a.n), 0) + 1, item: add.value, who: 'agent', state: 'next', note: '' }); add.value = ''; return saveAsks(t.key, err); };
       return el('section', { className: 'pcard', dataset: { role: 'asks' } }, el('h4', { textContent: 'Asks in this message' }),
@@ -243,7 +243,7 @@
           ...asks.map((a) => el('tr', {}, el('td', { className: 'key', textContent: `${t.key}.${a.n}` }), el('td', {}, text(a.n, 'item', a.item)),
             el('td', {}, pick(a.n, 'who', a.who, ['agent', 'owner'])), el('td', {}, pick(a.n, 'state', a.state, ['next', 'doing', 'stuck', 'done'])), el('td', {}, text(a.n, 'note', a.note)))))
           : el('div', { className: 'muted', textContent: 'One ask: this ticket. Add more when one message holds several.' }),
-        el('div', { className: 'row' }, add, el('button', { textContent: 'Add ask', onclick: addAsk })),
+        el('div', { className: 'row', dataset: { change: '' } }, add, el('button', { textContent: 'Add ask', onclick: addAsk })),
         err);
     }
 

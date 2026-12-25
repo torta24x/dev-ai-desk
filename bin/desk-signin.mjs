@@ -11,6 +11,7 @@ import { openPasscodes } from '../src/auth.mjs';
 import { personKind } from '../src/signin-roles.mjs';
 import { openTokens, tokenNameFault, checkTokenNames } from '../src/signin-tokens.mjs';
 import { readSessions, sameButCase } from '../src/signin-sessions.mjs';
+import { switchWords } from '../src/signin.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'); const H = process.env.DESK_HOME; const DATA = H ?? join(ROOT, 'data');
 const stop = (message, status = 2) => { console.error(message); process.exit(status); };
@@ -45,7 +46,7 @@ if (cmd === 'token') {
   const viewers = list(config.users).filter((u) => personKind(config, u) === 'view');
   const key = config.signIn?.enabled === true; const forcedOff = key && process.env.DESK_SIGNIN === 'off';
   console.log(`sign-in: ${key && !forcedOff ? 'on' : 'off'}`);
-  if (forcedOff) console.log('sign-in is OFF by DESK_SIGNIN');
+  for (const line of switchWords(config).slice(1)) console.log(line); // the warnings of the start, and the loud line of DESK_SIGNIN=off
   console.log(`owners with a passcode: ${ready.owners} of ${owners.length}`);
   console.log(`agents with a token: ${ready.agents} of ${agents.length}`);
   console.log(`token files that match: ${ready.files} of ${agents.length}`);

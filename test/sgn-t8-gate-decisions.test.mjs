@@ -150,7 +150,7 @@ test('p: an agent cannot sign in as a person, and the page learns who looks at i
 // The lead's ruling of 25 Dec: the owner is never locked out by a list he also stands in, and no token gets his rights.
 test('q: an owner whose name also stands in agents signs in as admin; a token with that name is void', async (t) => {
   const d = await signInDesk(t, { config: signInConfig({ agents: ['agent1', 'owner1'] }), people: ['owner1'] });
-  assert.doesNotMatch((await d.enter({ url: '/login' })).answer.html, /desk-passcode/, 'his passcode counts for the note');
+  assert.doesNotMatch((await d.enter({ url: '/login' })).answer.html, /No admin passcode|passcode\.mjs/, 'his passcode counts for the note');
   const headers = page(await d.cookieOf('owner1'));
   for (const r of [{ url: '/api/board' }, NEW_TICKET, { method: 'POST', url: '/api/chainflow' }]) assert.deepEqual(await d.pass({ ...r, headers }), { status: 200, code: null, who: 'owner1', kind: 'admin' }, r.url);
   const raw = d.tokens.make('owner1'); const got = await d.pass({ url: '/api/board', headers: bearer(raw) });
@@ -168,4 +168,11 @@ test('r: the page of a view user hides what changes and what is private; an admi
   const hides = list.split(',').map((x) => x.trim()); for (const x of ['[data-change]', '[data-private]', '#accBtn', '#docsTab', '#promptTab', '#hoTab']) assert.ok(hides.includes(`[data-viewer="view"] ${x}`), x);
   assert.ok(hides.every((x) => x.startsWith('[data-viewer="view"] ')), 'a rule without the mark would hide it from the owner too');
   applyViewer({ name: 'owner1', kind: 'admin', guest: false }, doc); assert.equal(marks.size, 0, 'the owner signs in after a view user in the same page');
+});
+
+test('t: at the public address the refusal of a change that is not from the own page names public.origins (rework 3, 4)', async (t) => {
+  const pub = await signInDesk(t, { publicMode: true }); const local = await signInDesk(t);
+  const ask = (d) => { try { d.signIn.gate({ kind: 'admin', method: 'POST', path: '/api/tickets', req: fakeReq({ method: 'POST', url: '/api/tickets', headers: { ...ownPageHeaders(), host: 'rewritten.example.test' } }) }); return null; } catch (e) { return e; } };
+  const p = ask(pub); assert.equal(p.code, 'bad_origin'); assert.match(p.reason, /public\.origins/);
+  const l = ask(local); assert.equal(l.code, 'bad_origin'); assert.doesNotMatch(`${l.reason} ${l.message}`, /public\.origins/, 'the local address has no such list');
 });

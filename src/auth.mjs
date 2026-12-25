@@ -17,7 +17,16 @@ export function saveWhole(file, text) {
 export function setAside(file) { const kept = `${file}.bad-${Date.now()}`; copyFileSync(file, kept); chmodSync(kept, 0o600); return kept; }
 
 export function openPasscodes(file) {
-  const read = () => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {});
+  // Delta 2026-12-25 (T-0269 r3): a file that is JSON but no object, and an entry that is not salt:hash of the right length, are broken too. They are
+  // said with a code and no text of the file, so no check passes on one, dies on one, or counts it.
+  const ENTRY = /^[0-9a-f]{32}:[0-9a-f]{128}$/; // 16 bytes of salt, 64 of scrypt, as set() writes them
+  const broken = (what) => Object.assign(new Error(`the passcode file is broken: ${what}`), { code: 'passcodes_broken' });
+  const read = () => {
+    const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+    if (all === null || typeof all !== 'object' || Array.isArray(all)) throw broken('it is no list of names');
+    return all;
+  };
+  const entryOf = (user) => { const all = read(); if (!Object.hasOwn(all, user)) return null; if (typeof all[user] !== 'string' || !ENTRY.test(all[user])) throw broken('an entry is no passcode'); return all[user]; };
   // Delta 2026-12-25 (T-0269): broken text must not keep the owner out: it is set aside and a new file starts. A file that
   // cannot be read at all (rights, disk) is another matter: that error goes to the caller and nothing is written.
   const put = (user, entry) => {
@@ -37,14 +46,14 @@ export function openPasscodes(file) {
       try { return { setAside: put(user, mine) ?? kept }; } catch (e) { throw Object.assign(e, { unsure: true }); }
     },
     check(user, passcode) {
-      const all = read(); const rec = Object.hasOwn(all, user) ? all[user] : null; const fake = '00'.repeat(16) + ':' + '00'.repeat(64);
+      const rec = entryOf(user); const fake = '00'.repeat(16) + ':' + '00'.repeat(64);
       const [salt, hash] = (rec ?? fake).split(':'); // same work whether or not the person exists
       const got = scryptSync(String(passcode ?? ''), Buffer.from(salt, 'hex'), 64);
       return Boolean(rec) && timingSafeEqual(got, Buffer.from(hash, 'hex'));
     },
-    has: (user) => Object.hasOwn(read(), user),
+    has: (user) => { const all = read(); return Object.hasOwn(all, user) && typeof all[user] === 'string' && ENTRY.test(all[user]); }, // a broken entry is no passcode
     // Changes whenever the passcode does, so a session can tell it was started under an old one.
-    stamp: (user) => { const all = read(); const rec = Object.hasOwn(all, user) ? all[user] : null; return rec ? createHash('sha256').update(rec).digest('hex') : null; },
+    stamp: (user) => { const rec = entryOf(user); return rec ? createHash('sha256').update(rec).digest('hex') : null; },
   };
 }
 

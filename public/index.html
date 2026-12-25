@@ -100,11 +100,11 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
     <button id="hoTab" data-testid="handover-tab" aria-pressed="false" aria-selected="false" hidden>Handover</button><!-- Δ 2026-12-24 (T-0247): hidden until the board says that it is there for this person --></nav>
   <button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
-  <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
+  <span id="flowSw" hidden data-change></span><!-- Δ 2026-12-12 (T-0119) -->
   <span class="count" id="count"></span>
   <!-- Δ 2026-12-14 (T-0135): one side. Controls left; right = I am, New ticket, Sign out -->
   <span class="spacer"></span>
-  <span class="hright"><label>I am <select id="me"></select></label><button class="go" id="newBtn">New ticket</button><button id="outBtn" hidden>Sign out</button></span>
+  <span class="hright"><label>I am <select id="me"></select></label><button class="go" id="newBtn" data-change>New ticket</button><button id="outBtn" hidden>Sign out</button></span>
 </header>
 <div id="cards"></div>
 <main class="g-page" id="usageMain" hidden data-testid="usage-main"></main>
@@ -128,6 +128,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
 let boardIn = null; const boardReady = new Promise((r) => { boardIn = r; }); // the first board in: cards.js can take the page
 const me = () => $('me').value;
+const viewOnly = () => data.viewer?.kind === 'view'; // Delta 2026-12-25 (T-0269): a view user changes nothing: no drag, no move menu, a drawer to read
 // Δ 2026-12-06 (T-0099): every GET goes through the conditional GET, so an unchanged poll is a bodiless 304 and the kept answer.
 // Δ 2026-12-16 (ship): plain fetch when condget.js is absent (r14 page tests run this script without it; FLW-T52/T53)
 const cond = globalThis.DeskCondGet ? DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) }) : { fetch: (path, opts) => fetch(path, opts) };
@@ -227,10 +228,10 @@ function render() {
       const am = t.fields.autoMove;
       if (am && (am.to === 'review' ? status === 'building' : am.to === 'waiting_owner' ? status === 'review' : t.running > 0 && ['inbox', 'ready'].includes(status))) card.append(el('span', { className: 'cauto' + (am.code === 'person_hold' ? ' hold' : ''), title: `${am.reason}, since ${sinceOf(am.at)}`, textContent: am.reason }));
       card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); }
-        if (e.key === 'm' || e.key === 'M') { e.preventDefault(); return moveMenuFor(t, card); }
+        if ((e.key === 'm' || e.key === 'M') && !viewOnly()) { e.preventDefault(); return moveMenuFor(t, card); }
         if (e.key === 'Enter') { e.preventDefault(); return openTicket(t.key); } };
-      card.draggable = true;
-      card.ondragstart = (e) => { e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move'; return startDrag(t); };
+      card.draggable = !viewOnly();
+      card.ondragstart = (e) => { if (viewOnly()) return e.preventDefault(); e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move'; return startDrag(t); };
       card.ondragend = () => endDrag();
       if (v.pause) card.append(el('span', { className: 'cpause', textContent: v.pause }));
       card.onmouseenter = () => { clearTimeout(hover); hover = setTimeout(() => { if (!drag) quickLook(t.key, card, true); }, 450); };
@@ -250,13 +251,16 @@ async function load() {
     if (me()) return load(); $('count').className = 'count'; $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
   if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').className = 'count'; $('count').textContent = 'The desk refused: ' + (why || res.status); return; } // keep the last board on screen
   try { data = await res.json(); } catch { return; }
+  // Delta 2026-12-25 (T-0269): only a board answer with `viewer` (sign-in on) asks for this file; a view user's buttons and private tabs go away
+  if (data.viewer) { $('me').parentNode.hidden = true; $('outBtn').title = data.viewer.name; } // the sign-in says who: no picker, the name on Sign out
+  if (data.viewer) try { const V = await import('/viewer.js'); V.applyViewer(data.viewer, document); globalThis.DeskBoard.closed = (path) => V.closedTo(data.viewer, path); } catch {}
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
-    $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
+    $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); location.href = '/login'; }; }
   render(); boardDrawn = true; boardIn(); loadAgentRepos(); // the door knows the person only from this answer
 }
 // The side panel on the left; the board stays in view behind it.
-const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),
+const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, readOnly: viewOnly, isOwner: () => (data.config.owners || []).includes(viewer()),
   onChange: () => load(), confirm: (q) => confirm(q), requestPause: (t) => pauseSheetFor(t),
   branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [], // Delta 2026-12-24 (T-0240): asked late, the rule comes with a module that loads after this script
   showInGraph: (key) => globalThis.DeskBoard.deployOpen?.(key) }); // Δ 2026-12-16 (T-0072): "Where in the pipeline"
@@ -478,7 +482,7 @@ globalThis.DeskBoard = { acc: { el, api, $, showDlg, leaveActivity: () => { acti
   card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
     busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')],
     openTicket: openFromActivity, allTickets: () => data.tickets,
-    bases: () => data.bases ?? [], isGuest: () => Boolean(data.me) && !(data.config.owners || []).includes(data.me) } }; // Delta 2026-12-24 (T-0240): me is a name on the public listener only; a guest's card text is masked
+    bases: () => data.bases ?? [], isView: viewOnly, isGuest: () => Boolean(data.me) && !(data.config.owners || []).includes(data.me) } }; // Delta 2026-12-24 (T-0240): me is a name on the public listener only; a guest's card text is masked
 globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
 globalThis.DeskBoard.openTicket = (key) => openTicket(key); // Δ 2026-12-16 (T-0072): a ticket in the deploy panel opens here
 </script>
@@ -515,6 +519,7 @@ import { mountDocs } from '/docs.js'; // Δ 2026-12-24 (T-0241)
 import { mountHandover } from '/handover.js'; // Δ 2026-12-24 (T-0247)
 import { mountChat } from '/chat.js'; // Δ 2026-12-22 (T-0210)
 const deskApi = async (method, path, body) => {
+  if (globalThis.DeskBoard?.closed?.(path)) { const e = new Error('a view user cannot do this'); e.code = 'view_only'; e.status = 403; throw e; } // Delta 2026-12-25 (T-0269): a private read is not sent; the server would say the same
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value }, body: body === undefined ? undefined : JSON.stringify(body) });
   const out = res.status === 401 ? await res.json().catch(() => null) : await res.json();
   if (res.status === 401 && out?.error !== 'bad_passcode') { location.href = '/login'; throw new Error('signed out'); } // Δ 2026-12-22 (T-0210): a wrong passcode on a send is not a lost sign-in
@@ -527,6 +532,7 @@ const watching = () => document.visibilityState !== 'hidden' && (document.hasFoc
 // A named function, so the mountSystem call keeps no ")" between api and win (tbr-t2 and SYS-T8 s10 pin that text).
 const onSysRefresh = () => sysUsage.refresh();
 const sysPage = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi, onRefresh: onSysRefresh, watching, win: window });
+for (const s of [sysPage.slots.usage, sysPage.slots.tokens]) s.setAttribute('data-private', ''); // Delta 2026-12-25 (T-0269): account names, not for a view user
 const sysUsage = mountSysUsage({ usageRoot: sysPage.slots.usage, tokensRoot: sysPage.slots.tokens, document, api: deskApi, visible: watching,
   openAgent: (id) => B.openAgent(id), openTicket: (k) => B.openTicket(k) });
 // #machines (or #system) names the tab; leaving it for another page drops the hash. replaceState fires no hashchange.

@@ -4,6 +4,7 @@
 // Δ 2026-12-13 (T-0128): new.
 import { DatabaseSync } from 'node:sqlite';
 import { DeskError } from './store.mjs';
+import { kindOf as kindToday } from './signin.mjs';
 import { paneState, typeLine } from './sessions.mjs';
 
 const TARGET = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}$/;
@@ -18,7 +19,7 @@ const HELD = 'An account handover is open. It is sent when the handover has ende
 // (tmux 3.0a), so the server always passes it and any answer but true means nothing is typed.
 // Δ 2026-12-25 (T-0247): held() -> the handover run that holds the sessions, or null. While it holds, nothing is typed and no waiting time runs out.
 const NOT_CHAT = "target NOT LIKE 'chat:%'";
-export function openPrompts({ file, config, store, exec, passcodes = null, now = Date.now, takesKeys = null, held = () => null }) {
+export function openPrompts({ file, config, store, exec, passcodes = null, now = Date.now, takesKeys = null, held = () => null, kindOf = kindToday(config) }) { // Δ 2026-12-25 (T-0269): kindOf, as in layout-api.mjs
   const pc = config.prompt ?? {}; const access = config.access ?? { enabled: false };
   const targets = pc.targets && typeof pc.targets === 'object' && !Array.isArray(pc.targets) ? pc.targets : {};
   for (const v of Object.values(targets)) if (typeof v !== 'string' || !TARGET.test(v)) throw new Error('prompt config: targets');
@@ -87,7 +88,7 @@ export function openPrompts({ file, config, store, exec, passcodes = null, now =
       if (!ok) { audit(who, 'refused', { reason: 'bad_origin' }); throw new DeskError('bad_origin', 'refused'); }
     }
     const owner = (config.owners ?? []).includes(who);
-    const agent = !publicMode && (config.agents ?? []).includes(who);
+    const agent = !publicMode && kindOf(who) === 'agent'; // an owner who signed in is no agent, also when the name stands in agents too
     if (!isPost) { if (!owner && !agent) throw new DeskError('owner_only', 'only an owner or the manager reads prompts'); }
     else if (verb === 'reply') { if (!agent) throw new DeskError('agent_only', 'only the manager replies'); }
     else if (!owner) { audit(who, 'refused', { reason: 'owner_only' }); throw new DeskError('owner_only', 'only an owner sends prompts'); }

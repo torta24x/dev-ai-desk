@@ -87,6 +87,7 @@ Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/j
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503 }); // Δ 2026-12-24 (T-0241)
 Object.assign(ASSETS, { '/handover.js': 'text/javascript', '/handover-now.js': 'text/javascript', '/handover.css': 'text/css' }); // Δ 2026-12-24 (T-0247): the Handover tab
 Object.assign(HTTP_FOR, { bad_request: 400, no_run: 404 }); // Δ 2026-12-24 (T-0247)
+Object.assign(ASSETS, { '/viewer.js': 'text/javascript' }); // Δ 2026-12-25 (T-0269): the page file that hides what a view user may not use; no effect while the sign-in is off
 // Δ 2026-12-24 (T-0247): the Handover tab is opt in: only `"handover": { "enabled": true }` opens its engine.
 export const handoverEnabled = (config) => config?.handover?.enabled === true;
 
