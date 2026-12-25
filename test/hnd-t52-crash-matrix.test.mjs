@@ -3,6 +3,7 @@
 // Plan 1: "CRASH MATRIX: kill after every step of a full run, continue, end state equal, zero double starts, zero repeated messages"
 // HND-T52 s1 the way to the owner step · s2 the way from the owner's word to the closed run · s3 a kill at each of many points of one run, one after the other
 // HND-T52 s4 the text of the pause, the resume and the cancel is never sent a second time after a restart, also when the kill fell between the sending and its record
+// HND-T52 s5 a file the engine writes carries the time of the made-up world, however fast the machine is: notes put in place just before a kill are not old after it
 // For each point: the same end, no text typed twice, no conversation opened twice, no sign-in lost. Where only a person can tell
 // (a key was on its way), the engine stops with its code, the person does what the fix says, and the end is the same. HND_ONE=<text> runs only the points that hold it.
 import { test } from 'node:test';
@@ -31,11 +32,11 @@ async function person(w, v) {
   }
   return { v, asked, continued };
 }
-async function world(fn) { const t = holder(); try { return await fn(await makeWorld(t, { sessions: TWO, config: { pollSec: 20, idleQuietSec: 40 } })); } finally { await t.end(); } }
+async function world(fn, more = {}) { const t = holder(); try { return await fn(await makeWorld(t, { sessions: TWO, config: { pollSec: 20, idleQuietSec: 40 }, ...more })); } finally { await t.end(); } }
 // The points of a run where nothing goes wrong.
 const points = (half) => world(async (w) => { await w.start(); const a = w.ticks; if (half === 1) return a; await w.continue(); return w.ticks; });
 
-async function cut(half, at) {
+async function cut(half, at, more) {
   return world(async (w) => {
     let v; if (half === 1) { w.dieAt = at; v = await w.start(); } else { await w.start(); w.dieAt = at; v = await w.continue(); }
     assert.equal(w.crashes, 1, `the engine was killed once, not ${w.crashes ?? 0} times`); const p = await person(w, v); v = p.v; assert.equal(v.run.state, 'CLOSED', `${p.asked} ${told(v)}`);
@@ -43,7 +44,7 @@ async function cut(half, at) {
     for (const s of w.sessions.values()) { const lines = w.ran.filter((r) => r.name === s.name); assert.equal(lines.filter((r) => !r.line.startsWith('#')).length, 1, `${s.name}: one start line`); assert.ok(lines.filter((r) => r.line.startsWith('#')).length <= 1, `${s.name}: one note at most`); }
     assert.equal(w.exits.length, 2, 'each session left once'); if (p.asked.length) assert.match(at, PERSON, `a person was needed (${p.asked}) where the engine can tell by itself`);
     return p.asked;
-  });
+  }, more);
 }
 async function matrix(t, half) {
   let all = await points(half); assert.ok(all.length > 40, `only ${all.length} points were seen`); assert.equal(new Set(all).size, all.length);
@@ -75,3 +76,8 @@ for (const kind of ['pause', 'resume', 'cancel']) test(`HND-T52 s4 ${kind}: kill
   let v; if (kind === 'pause') { arm(); v = await w.start(); } else { if (kind === 'cancel') w.mute.add('elm pause'); await w.start(); arm(); v = await (kind === 'resume' ? w.continue() : w.abort()); }
   assert.equal(w.crashes, 1); const one = v.steps.find((l) => l.step === step && l.what === 'intent').session; assert.equal(w.told.filter((m) => m.kind === kind && m.name === one).length, 1, `sent once: ${told(v)}`); assert.equal(v.run.state, { pause: 'READY', resume: 'CLOSED', cancel: 'ABORTED' }[kind], told(v)); assert.ok(!v.checks.concat(v.waiting ?? []).some((c) => ['not_confirmed', 'cancel_not_delivered', 'pilot_failed'].includes(c.code)), told(v)); assert.deepEqual(w.bad, []); t.diagnostic(`${one}: ${v.waiting?.code ?? v.run.state}`);
 }));
+// Δ 2026-12-26 (T-0247): in the test box s1 was red at these two points. The clock of the world runs ahead of the clock of the machine, and the notes had the time of
+// the machine: on a fast disk that is before the pause. Here the world is an hour ahead, so it does not hang on the speed of the machine.
+for (const name of ['elm', 'oak']) test(`HND-T52 s5 ${name}: notes in place, killed, and the clock of the world is ahead`, { timeout: 600_000 }, async () => {
+  assert.deepEqual(await cut(1, `after rename runs/RUN/packets/${name}.md #1`, { aheadMs: 3_600_000 }), [], 'no person is needed');
+});

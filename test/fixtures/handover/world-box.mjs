@@ -28,8 +28,8 @@ export const THREE = [
   { name: 'elm', args: [], folder: 'code/hive' }];
 export const TWO = [THREE[0], THREE[2]];
 
-export async function makeWorld(t, { sessions = THREE, config = {}, limit = false } = {}) {
-  const b = makeBox({ root: 'hnd-world-' }); let at = Date.now(), seq = 0; const due = [];
+export async function makeWorld(t, { sessions = THREE, config = {}, limit = false, aheadMs = 0 } = {}) {
+  const b = makeBox({ root: 'hnd-world-' }); let at = Date.now() + aheadMs, seq = 0; const due = [];
   const w = { b, home: b.home, runsDir: b.runsDir, file: join(b.top, 'desk.sqlite'), sessions: new Map(), units: [], pressed: [], ran: [], told: [], picks: [], bad: [], buffers: {}, opens: [], exits: [],
     dead: new Set(), down: false, asked: [], limit, dieAt: null, onStart: null, onEngine: null, onTold: null, noStart: new Set(), mute: new Set(), refuseExit: new Set(), log: [], extra: [], stops: 0, clock: () => at };
   const bin = join(b.top, 'bin'), slots = join(b.home, '.claude-accounts'), live = join(b.claudeDir, '.credentials.json'), flowFile = join(b.claudeDir, 'hooks', 'chain-flow');
