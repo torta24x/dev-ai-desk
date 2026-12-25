@@ -85,7 +85,7 @@ fs.renameSync = (from, to) => { n += 1; if (n === at || (before && String(to).en
 const { openAccounts } = await import(${JSON.stringify(MODULE)});
 const acc = openAccounts(${JSON.stringify({ ...e.options, ...options })}); const tell = (x) => process.stdout.write(JSON.stringify(x) + '\\n');
 try { await (async () => { ${body} })(); tell({ done: true, renames: n }); } catch (err) { tell({ failed: err.code ?? String(err), message: err.message, renames: n }); }`;
-  const child = spawn(process.execPath, ['--no-warnings', '--input-type=module', '-e', text], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['--no-warnings', '--input-type=module', '-e', text], { env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DESK_'))), stdio: ['ignore', 'pipe', 'pipe'] }); // never the places of a live desk
   t.after(() => { try { child.kill('SIGKILL'); } catch {} });
   const p = { child, out: '', err: '' }; child.stdout.on('data', (d) => { p.out += d; }); child.stderr.on('data', (d) => { p.err += d; });
   p.end = new Promise((r) => child.on('close', (status, signal) => r({ status, signal, lines: p.out.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), text: p.out + p.err })));

@@ -152,7 +152,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
       res = await fetch(profileUrl, { headers: { Authorization: `Bearer ${o.accessToken}`, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
         redirect: 'error', signal: AbortSignal.timeout(profileTimeoutMs) }); // a redirect is refused, so the token never reaches another host
     } catch (e) { return bad(e?.name === 'TimeoutError' ? 'Anthropic did not answer in time' : `Anthropic could not be reached or redirected (${e?.cause?.code ?? e?.name ?? 'error'})`); }
-    if (!res.ok) return bad(`Anthropic answered ${res.status}`);
+    if (!res.ok) return { ...bad(`Anthropic answered ${res.status}`), refused: res.status === 401 }; // Δ 2026-12-25 (T-0247 rework7): a mark for the words only; it can be a passing trouble, so nothing ever acts on it
     const a = (await res.json().catch(() => null))?.account;
     if (!a || (a.uuid != null && typeof a.uuid !== 'string') || (a.email != null && typeof a.email !== 'string')) return bad('the answer named no account');
     const ids = idsFor(a.uuid, a.email);
@@ -311,6 +311,9 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     // file and .current, liveIs(name) is true: call again with savedFrom = name, which writes .current.
     use: (name, { savedFrom = null, guard = () => {} } = {}) => inTurn(() => { guard(); return switchTo(name, { savedFrom }); }),
 
+    // Δ 2026-12-25 (T-0247): only the mark of the live account (.current); no sign-in is read or written. null = nobody knows which one.
+    markLive: (name = null) => inTurn(() => { if (name !== null && existsSync(slot(check(name)))) putFile(currentFile, `${name}\n`); else rmSync(currentFile, { force: true }); }),
+
     // Like use, then asks Anthropic whose sign-in is live now. The switch stands either way; a doubt is a problem field.
     useVerified: (name, { savedFrom = null, guard = () => {} } = {}) => inTurn(() => { guard(); return verifiedSwitch(name, savedFrom); }),
 
@@ -324,7 +327,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
       else {
         const r = await askProfile(o);
         if (r.ok) { const sl = homeOf({ ids: r.ids }); value = { verified: true, email: r.email, masked: maskEmail(r.email), plan: sl ? summary(sl).plan : (o.subscriptionType ?? null), slot: sl, checkedAt, problem: null }; }
-        else value = { verified: false, email: null, masked: null, plan: null, slot: null, checkedAt, problem: { code: r.code, message: r.why, fix: FIX[r.code]('the live account') } };
+        else value = { verified: false, email: null, masked: null, plan: null, slot: null, checkedAt, problem: { code: r.code, message: r.why, fix: FIX[r.code]('the live account'), refused: r.refused === true } };
       }
       if (key) liveCache = { key, at: Date.now(), value };
       return { ...value, current: current() };
@@ -415,7 +418,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     const o = readJson(slot(name))?.claudeAiOauth; if (!o?.accessToken) fail('no_account', `no saved account ${name}`, name);
     const minutesLeft = Number.isFinite(o.expiresAt) ? Math.max(0, Math.floor((o.expiresAt - Date.now()) / 60_000)) : null;
     const held = tokenHash(slot(name)); const r = await askProfile(o); const no = (code) => ({ verified: false, minutesLeft, code });
-    if (!r.ok) return no(r.code);
+    if (!r.ok) return { ...no(r.code), ...(r.refused === true ? { refused: true } : {}) };
     const m = readJson(meta(name)) ?? {}; const ids = idsOf(name);
     if (ids.length && !sameAccount(ids, r.ids)) return no(m.unverified ? 'from_mismatch' : 'mismatch');
     if (tokenHash(slot(name)) !== held) return no('profile_failed'); // cc-account wrote the slot meanwhile: the answer is about other tokens
