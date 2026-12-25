@@ -1,6 +1,7 @@
-// BRN-T78 [sev:medium] Dev Desk T-0235: what a branch is about, in words, on hover: in the circle, in 3D and in the rows of Stages; and the sign for a branch that has no such words.
+// BRN-T78 [sev:medium] Dev Desk T-0235: what a branch is about, in words, on hover: in the circle and in the rows of Stages; and the sign for a branch that has no such words.
 // Owner words (2026-12-24, verbatim): "every feature branch need to have a slightly long form name where it describes what exactly the feature is. It can be 50 character, it can be 100 character also at max. And every feature branch should have a description ... available even when hover on the feature branch"
-// BRN-T78 s1 the hover card of the circle and of 3D: the description is the first line under the name. s2 the top of the branch window.
+// Changed 12-25 (T-0277, owner: 'Simply delete the 3D version of branches. That doesn't make a lot of sense. What we have in Radial is much more sensible.'): s1 and s6 check the circle and Stages; these words of 25 December replace the earlier ones on the third view.
+// BRN-T78 s1 the hover card of the circle: the description is the first line under the name. s2 the top of the branch window.
 // BRN-T78 s3 a row of Stages: the same card by the pointer on the name and by the keys, never over its row, gone on Esc, scroll and press; the description for a screen reader; no title of the browser.
 // BRN-T78 s4 "name or description missing": in the card and the window, quiet, never beside the names of the circle; the desk decides it, the page does not count letters. s5 the pick under More with its count.
 // BRN-T78 s6 a row with no about (an old server): nothing extra, no error.
@@ -14,7 +15,7 @@ const all = (n) => [n, ...[...(n.children ?? [])].flatMap(all)]; const holds = (
 const hover = async (g, n) => { await g.document.fire(n, 'pointerover', { clientX: 31, clientY: 32 }); await g.document.fire(n, 'pointermove', { clientX: 32, clientY: 32 }); return g.until(() => g.card(), 1200); };
 const lines = (g, card) => [...card.children].map((c) => g.text(c)); const nameOf = (g, id) => g.lane(id).querySelector('.blbranch'); const button = (g, id) => g.lane(id).querySelector('.blname');
 
-for (const view of ['dial', 'yard']) test(`BRN-T78 s1 ${view}: the card starts with the name and then the description, once`, async () => {
+for (const view of ['dial']) test(`BRN-T78 s1 ${view}: the card starts with the name and then the description, once`, async () => {
   const r = row(about(TEXT)); const other = row(about('Another text')); const g = await pageWith([r, other], { stored: { view } }); const card = await hover(g, g.name(r.id)); assert.ok(card, 'the card'); assert.deepEqual(lines(g, card).slice(0, 2), [r.branch, TEXT]); assert.equal(g.text(card).split(TEXT).length, 2, 'once'); assert.ok(!g.text(card).includes('Another text')); assert.ok(g.text(card).includes('library'), 'what the card said before is still there');
 });
 test('BRN-T78 s1 the card on the wedge of a branch says it too', async () => { const r = row(about(TEXT)); const g = await pageWith([r]); const spoke = g.root.querySelectorAll('[data-spoke]').find((x) => x.dataset.spoke === r.id); const card = await hover(g, spoke.querySelectorAll('[data-hit]').find((x) => x.dataset.hit === 'wedge')); assert.equal(lines(g, card)[1], TEXT); });
@@ -69,7 +70,7 @@ test('BRN-T78 s5 nobody owes one: no such pick', async () => { const g = await p
 
 // ---- s6 ----
 test('BRN-T78 s6 an old server: a card, a row and a window as before, with nothing extra and no error', async () => {
-  for (const more of [{}, about(null, null)]) for (const view of ['dial', 'stages', 'yard']) {
+  for (const more of [{}, about(null, null)]) for (const view of ['dial', 'stages']) {
     const r = row(more); const g = await pageWith([r], { stored: { view } }); const card = await hover(g, view === 'stages' ? nameOf(g, r.id) : g.name(r.id)); assert.ok(card, `${view}: the card opens`); assert.equal(lines(g, card)[0], r.branch); assert.match(lines(g, card)[1], /^library, /, `${view}: the next line is the project, no empty line`); assert.doesNotMatch(g.text(card), /undefined|null|name or description/i);
     if (view === 'stages') assert.equal(g.lane(r.id).getAttribute('aria-description'), null); await g.press(view === 'stages' ? `w:${r.id}` : `b:${r.id}`); assert.ok(g.panel()); assert.doesNotMatch(g.text(g.panel()), /undefined|name or description/i);
   }

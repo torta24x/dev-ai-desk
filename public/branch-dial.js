@@ -8,7 +8,7 @@
 
 import { drawPoint, EVENT_KINDS, STEP_ROLES } from './branch-graph.js';
 import { foldTitle, runCount, runTitle } from './branch-legend.js';
-import { clubbed, dialOf, isComplete, markerOf, milestonesOf, sentenceOf, shortOf } from './branch-progress.js';
+import { ciOffWords, clubbed, dialOf, isComplete, markerOf, milestonesOf, sentenceOf, shortOf } from './branch-progress.js';
 import { bandOf, DIAL_RINGS, discOf, endAt, fitAt, gateOf, GUARD, HERE, holdsLines, scaleOf, seatOf, sizeOf, slotOf, ticksOf, waitAt } from './branch-rings.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -218,11 +218,11 @@ function shape(s, { w, h, R, gap, beside }) { // beside: the two lines next to i
   for (const id of ['proof', 'ci']) {
     const q = d.rings[id]; const mine = d.ring === id && !d.done; const newRun = q.ticks.findLast((x) => x.head !== false); const plain = mine && newRun && !['stuck', 'closed'].includes(d.sign); // plain: the newest run is the marker itself; when a person is next, the triangle stands before it
     const cell = row.cells?.[id]; const ci = m.list.find((x) => x.id === 'ci'); const ran = id === 'ci' && d.done ? ci?.ran : null; const told = !newRun && (ran ? { shape: ran === 'passed' ? 'passed' : 'failed', word: ran } : !['na', 'ahead'].includes(q.state) && cell && !['na', 'none', 'unknown'].includes(cell.tone) && cell.s !== 'older' && { shape: cellShape(cell.tone, cell.s), word: null });
-    const lost = !mine && !told && ['norun', 'unread'].includes(q.state);
+    const lost = !mine && !told && ['norun', 'unread', 'off'].includes(q.state); // off (T-0276): CI cannot run for this project
     const lone = mine && !plain ? 'marker' : told || lost || (d.ring === 'merged' && id === 'ci' && end > bandOf('ci', R).in - 4) ? 'mark' : null; const seen = d.sign === 'dot' && told?.shape === 'passed' ? 'good' : tone; const more = { n: row.runs?.more?.[id] ?? 0, bad: row.runs?.moreBad?.[id] ?? 0 }; const all = ticksOf(id, q.ticks, { R, span: a, more, lone, now: Boolean(plain) });
     if (mine && !plain) {
       // No run is known by itself (an older server), or a person is next: the marker stands at the inner edge and the run keeps its own mark behind it.
-      const waits = d.sign === 'stuck' || !told; put(waits || id === 'proof' ? { lane: 'git', kind: 'gate', i: null, stage: m.stage } : { ...(c.ci ?? { lane: 'git', kind: 'gate', i: null }), stage: m.stage }, end, cap(HERE * k, end), { now: true, tone: seen });
+      const waits = d.sign === 'stuck' || !told || Boolean(id === 'ci' && row.ciOff); /* T-0276: CI is off, so nobody is asked: the cancelled run keeps its mark, and its tip says why */ put(waits || id === 'proof' ? { lane: 'git', kind: 'gate', i: null, stage: m.stage } : { ...(c.ci ?? { lane: 'git', kind: 'gate', i: null }), stage: m.stage }, end, cap(HERE * k, end), { now: true, tone: seen });
       if (waits && told && !all.marks.length) { const one = sizeOf(id, R, 1); const r = slotOf(id, R, 1, one, true); const size = cap(one.half, r); if (id === 'ci' && c.ci) put({ ...c.ci, stage: 'ci' }, r, size, { shape: told.shape, band: id, word: told.word }); else put({ lane: 'git', kind: 'run', i: null, stage: id }, r, size, { shape: told.shape, band: id, word: told.word }); }
     } else if (told) { const r = seatOf(id, R); put(id === 'ci' && c.ci ? { ...c.ci, stage: 'ci' } : { lane: 'git', kind: 'run', i: null, stage: id }, r, cap(all.size.half, r), { shape: told.shape, band: id, word: told.word }); }
     else if (lost) { const r = seatOf(id, R); put({ lane: 'git', kind: 'next', i: null, stage: id }, r, cap(all.size.half, r), { shape: q.state, band: id }); }
@@ -306,12 +306,15 @@ export function drawDial(view, given, opts = {}) {
     if (shape === 'passed') g.append(svg('circle', { class: 'brtickfill', r })); else if (shape === 'failed') g.append(svg('rect', { class: 'brtickfill', x: -r, y: -r, width: 2 * r, height: 2 * r }));
     else if (shape === 'running') g.append(svg('circle', { class: 'brtickfill', r }), svg('circle', { class: 'brcore', r: n(r * 0.45) })); else if (shape === 'partial') g.append(svg('path', { class: 'brtickring', d: `M0 ${n(-o)}L${n(o)} 0L0 ${n(o)}L${n(-o)} 0Z`, 'stroke-width': n(w) }));
     else if (shape === 'stopped') g.append(lines(`M${n(-o)} ${n(-o)}L${n(o)} ${n(o)}M${n(o)} ${n(-o)}L${n(-o)} ${n(o)}`)); else if (shape === 'norun') g.append(ring(o * 0.82), lines(`M${n(-o)} ${n(o)}L${n(o)} ${n(-o)}`));
+    else if (shape === 'off') g.append(ring(o * 0.82), lines(`M${n(-o * 0.5)} 0L${n(o * 0.5)} 0`)); // T-0276: a ring with one level bar
     else if (shape === 'fold') g.append(ring(o), bad ? svg('rect', { class: 'brtickbad', x: n(-r * 0.52), y: n(-r * 0.52), width: n(r * 1.04), height: n(r * 1.04) }) : ring(r * 0.3)); else { g.append(ring(o)); if (r >= 5) g.append(words(0, 3, 'brask', '?')); }
     if (q.fold) g.dataset.fold = q.band; else if (q.run) g.dataset.run = q.run.key; if (q.old) g.dataset.old = '1'; if (bad) g.dataset.bad = '1';
     // A tick answers to the pointer and to the keys by itself; its place is larger than the mark, but never reaches into the next line.
     if (q.fold || q.run) { g.append(svg('circle', { class: 'brtickhit', r: n(Math.max(r, Math.min(4.5 * scaleOf(R), q.reach))) })); g.setAttribute('tabindex', '-1'); g.setAttribute('role', 'button'); } return g;
   };
-  const tipOf = (q, r) => (q.fold ? foldTitle(q.band, q.count) : q.run ? runTitle(q.run, view.now) : `${nameOf(q.band)}: ${q.shape === 'norun' ? 'no run found' : q.word ?? { unread: 'not read' }[q.shape] ?? q.shape}${q.shape === 'unread' && r.cells?.[q.band]?.note ? `. ${r.cells[q.band].note}` : ''}`);
+  // Delta (T-0276): the mark of CI that is off says the reason the desk read; a cancelled run of such a project says it after its own word.
+  const offTip = (q, r) => (q.band === 'ci' ? ciOffWords(r) : null);
+  const tipOf = (q, r) => (q.fold ? foldTitle(q.band, q.count) : q.run ? runTitle(q.run, view.now) : q.shape === 'off' ? `${nameOf(q.band)}: ${offTip(q, r) ?? 'CI off'}` : `${nameOf(q.band)}: ${q.shape === 'norun' ? 'no run found' : q.word ?? { unread: 'not read' }[q.shape] ?? q.shape}${q.shape === 'unread' && r.cells?.[q.band]?.note ? `. ${r.cells[q.band].note}` : ''}${q.shape !== 'unread' && offTip(q, r) ? `. ${offTip(q, r)}` : ''}`);
 
   const box = el('div', 'brdial'); for (const [k, v] of [['cx', cx], ['cy', cy], ['r', lay.outer], ['fs', FS], ['fit', lay.fit], ['small', lay.small ? 1 : null]]) if (v != null) box.dataset[k] = String(v); box.style.setProperty('width', `${lay.width}px`); box.style.setProperty('height', `${lay.height}px`);
   const sweep = el('div', 'brsweep'); for (const [k, v] of [['left', cx - R], ['top', cy - R], ['width', 2 * R], ['height', 2 * R]]) sweep.style.setProperty(k, `${v.toFixed(1)}px`);

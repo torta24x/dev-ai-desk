@@ -12,6 +12,7 @@ import { openAccess, httpsJson } from './access.mjs'; // Δ 2026-12-13 (T-0128):
 import { openPrompts } from './prompts.mjs'; // Δ 2026-12-13 (T-0128): prompts from the page
 import { createActivityReader, inlineReader } from './activity-reader.mjs'; // Δ 2026-12-22 (T-0215): the session logs are read in a worker
 import { startLoopLag } from './loop-lag.mjs';
+import { note, step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute, openFlowCache } from './flowapi.mjs';
 import { collect, listAgents } from './collector.mjs';
@@ -36,6 +37,7 @@ import { refName } from './branch-stages.mjs'; // Delta 2026-12-24 (T-0240): wit
 import { isBase } from '../public/branch-about.js';
 import { repoOfCwd } from './repos.mjs';
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
+import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The board page's own files, by name only: nothing else under public/ (or outside it) is ever served.
@@ -70,7 +72,6 @@ Object.assign(ASSETS, { '/branch-legend.js': 'text/javascript' }); // Δ 2026-12
 Object.assign(ASSETS, { '/branch-legend.css': 'text/css' });
 Object.assign(ASSETS, { '/branch-graph.js': 'text/javascript', '/branch-graph.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the branch as a git graph
 Object.assign(ASSETS, { '/branch-progress.js': 'text/javascript', '/branch-lanes.js': 'text/javascript', '/branch-lanes.css': 'text/css' }); // Δ 2026-12-22 (T-0208 round 9): how far a branch is, and the Stages view
-Object.assign(ASSETS, { '/branch-yard.js': 'text/javascript', '/branch-yard-plan.js': 'text/javascript', '/branch-yard-solids.js': 'text/javascript', '/branch-yard.css': 'text/css', '/anatomy-iso-kit.mjs': 'text/javascript', '/anatomy-iso.css': 'text/css', '/ANATOMY-LICENSE.txt': 'text/plain' }); // Δ 2026-12-23 (T-0208): the 3D view and the Anatomy kit it is drawn with
 Object.assign(ASSETS, { '/reports.js': 'text/javascript', '/reports.css': 'text/css' }); // Δ 2026-12-22 (T-0205): the Reports tab files
 Object.assign(ASSETS, { '/branch-about.js': 'text/javascript', '/branch-about.css': 'text/css' }); // Delta 2026-12-24 (T-0240): the card of a branch name
 // Δ 2026-12-22 (T-0208): the Branches tab is opt in per board: only `"branches": { "enabled": true }` turns the reader on.
@@ -79,7 +80,8 @@ export const branchesEnabled = (config) => config?.branches?.enabled === true;
 Object.assign(ASSETS, { '/chat.js': 'text/javascript', '/chat-md.js': 'text/javascript', '/chat.css': 'text/css' });
 Object.assign(HTTP_FOR, { chat_off: 404, person_only: 403, locked: 429, day_limit: 429, queue_full: 429, send_off: 409, not_proven: 409, not_running: 409, not_busy: 409, not_queued: 409, marked_text: 400 });
 Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
-Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-map.js': 'text/javascript', '/docs-map-layout.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-map.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files
+Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-menu.js': 'text/javascript', '/docs-map-place.js': 'text/javascript', '/docs-box.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-box.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files; Delta 2026-12-25 (T-0251): the box drawer, the placement and the menu in place of docs-map*
+Object.assign(ASSETS, { '/docs-graphs.js': 'text/javascript', '/docs-graphs-layout.js': 'text/javascript', '/docs-graphs.css': 'text/css' }); // Δ 2026-12-25 (T-0252): the diagrams of the Docs tab
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503 }); // Δ 2026-12-24 (T-0241)
 // Δ 2026-12-24 (T-0241): the Docs tab is opt in. Any value but false loads the module, whose check then stops the start on a bad one.
 export const docsEnabled = (config) => (config?.docs?.enabled ?? false) !== false;
@@ -97,7 +99,7 @@ export function autoMoveStep({ autoMove, branches = null, tickets, lookMs = 6000
   const say = (e) => { const m = `auto-move: ${e?.message ?? e}`; if (!said.has(m)) { said.add(m); log(m); } };
   const own = (t) => (t.status === 'building' || t.status === 'review') && t.branch && !SHARED_BRANCH.test(t.branch);
   return () => {
-    try { autoMove.round(); } catch (e) { say(e); }
+    try { step('auto-move', () => autoMove.round()); } catch (e) { say(e); }
     try {
       if (!branches?.look || autoMove.status?.().mode === 'off' || now() - lookedAt < lookMs || !tickets().some(own)) return;
       lookedAt = now(); Promise.resolve(branches.look()).catch(say);
@@ -189,11 +191,11 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
   // Δ 2026-12-06 (T-0099): gzip when accepted; a polled read carries an ETag and answers 304 with no body when the page's
   // if-none-match still names it. no-store stays: nothing lands in the browser's disk cache.
-  const send = (res, status, body) => {
+  const send = (res, status, body) => step('send', () => {
     const etag = etagFor(res.req, status, body);
     if (etag && unchanged(res.req, etag)) { res.writeHead(304, { etag, 'cache-control': 'no-store', vary: 'accept-encoding' }); return res.end(); }
     return writeAnswer(res.req, res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(etag ? { etag } : {}) }, JSON.stringify(body));
-  };
+  });
   // Δ 2026-12-24 (T-0237): send() for the long Flow answers: a turn of the loop between build, hash, stringify and gzip. The body is
   // made and frozen before the first turn, so an edit in between is in the next answer; the kept tag of a known answer costs no hash.
   const turn = () => new Promise((r) => setImmediate(r));
@@ -220,7 +222,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   };
 
   return createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://desk'); const path = url.pathname; let who = req.headers['x-desk-user'] ?? '';
+    // Delta 2026-12-25 (T-0275): `GET //` is no address. Thrown here, outside the try, it ended the whole desk, without a sign-in.
+    let url; try { url = new URL(req.url, 'http://desk'); } catch { res.writeHead(400, { 'content-type': 'application/json', connection: 'close' }); return res.end('{"error":"bad_address"}'); }
+    const path = url.pathname; let who = req.headers['x-desk-user'] ?? '';
     try {
       if (!publicMode && INBOX_PATH.test(path)) return send(res, 404, { error: 'not_found' }); // Δ 2026-12-19 (T-0143): public listener only
       if (!publicMode && !addressedHere(req)) throw new DeskError('bad_host', 'this listener answers only requests addressed to this machine');
@@ -299,7 +303,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const bound = req.socket.server?.address()?.address; // where this listener really stands, whatever the config says; not known = closed
         if (docs && LOOPBACK.has(bound) && !RELAYED.some((h) => h in req.headers)) return docs.write(res, await docs.route({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who) }));
         if (req.method === 'GET' && path === '/api/docs') return send(res, 200, { on: false, ...(docsThere ? { why: 'address' } : {}) });
-        throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
+        throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows', '/api/docs/graphs', '/api/docs/graph'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
       }
       if (layouts && path === '/api/layout') { // Δ 2026-12-22 (T-0218): the caller's own window sizes, on both listeners
         const r = await layouts.route({ method: req.method, path, who, headers: req.headers, readBody: (max) => readBody(req, max) });
@@ -316,15 +320,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const live = seen ? seen.active : summary?.agentsRunning ?? null; const figure = seen?.figure ?? null;
         // Δ 2026-12-22 (T-0214): running = the live agents of the ticket, from the same figure object the Activity card shows
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
-        // Δ 2026-12-21 (T-0193): the email map is personal data and no page reads it: a copy without it goes out
-        // (store.config itself keeps it for the next sign-in).
-        // Δ 2026-12-22 (T-0208): the branches block names private projects and folders; no page reads it from here either.
-        // Δ 2026-12-22 (T-0210): nor does the chat block, which names folders.
-        // Δ 2026-12-22 (T-0214): nor the autoMove block; an owner reads it from /api/auto-move.
-        // Δ 2026-12-24 (T-0241): nor the docs block, which names private folders.
-        const { emails: _emails, branches: _branches, chat: _chat, autoMove: _autoMove, docs: _docs, ...shownConfig } = store.config;
+        // Delta 2026-12-25 (T-0194): the config goes out through the allow list of board-config.mjs; store.config keeps every key.
         const bases = basesOf(store.config, publicMode && !store.config.owners?.includes(who)); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
-        return send(res, 200, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: shownConfig, activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
+        return send(res, 200, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity()));
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
@@ -419,7 +417,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-22 (T-0215): one reader for both listeners and the usage view; its first scan starts here, in its own thread.
   const activityReader = createActivityReader({ dir: activityDir, repos: config.repos ?? null, maxMb: config.activity?.workerMaxMb ?? example.activity?.workerMaxMb,
     keptFile: join(H ?? join(ROOT, 'data'), 'activity-last.json'), log: console.error });
-  startLoopLag({ scanRunning: () => activityReader.status().running, log: console.error });
+  startLoopLag({ log: console.error });
   // The Flow collector: one run every config.flow.refreshMs (30 s) for both listeners, into its own tables in the board
   // SQLite, through its own connection. It reads the same folders the activity view may see (config.repos).
   const flowDb = new DatabaseSync(dbFile, { timeout: 5000 });
@@ -434,7 +432,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await flowCache.refresh().catch((e) => console.error(`flow list not read: ${e?.message ?? e}`));
   let afterCollect = () => {}; // Δ 2026-12-22 (T-0214): set below, once the Branches reader is open
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: async () => { try { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: store.list().map(flowTicket), repos: Array.isArray(config.repos) ? config.repos : null }); } finally { await flowCache.refresh(); } chainFlow.current(); afterCollect(); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
+    run: async () => { try { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: step('ticket list', () => store.list().map(flowTicket)), repos: Array.isArray(config.repos) ? config.repos : null, note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
   const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow, cache: flowCache }; // Δ 2026-12-12 (T-0119)
   // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
   // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.

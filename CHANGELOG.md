@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- A request with an address that cannot be read gets the answer 400 (T-0275). Before, one such request stopped the whole desk.
+- The log line of a stop of the main thread says what stopped it (T-0245): when it began, the load, how long the desk has run, the
+  steps in it with their times, and the rest as "unnamed". Log only; the words "scan running" are gone. See `docs/architecture.md`.
+- Sign-in at both addresses, first phase (T-0269): the rules for admin, view and agent, tokens for agents, and the door. Nothing uses them yet.
+  In use at once: passcodes are forced to the disk, and `desk-passcode` sets a broken passcode file aside instead of stopping.
+- The board answer sends only the settings that a page reads (T-0194): title, building cap, names of users and owners, the from, to and
+  shows of each move, and the dual view values. Access e-mails, the login command, file paths and every other key stay on the server.
+  A new key is private until `src/board-config.mjs` names it; see `docs/config.md`.
+- Docs tab, a clearer map (T-0251), in the look of a class diagram: it opens on one box for each folder, with its counts, and the strongest
+  links between them. A click opens a folder. A box is one file and its rows are its headings; a line starts at the heading that holds the
+  link. A click on a file lights the files it links with and lists its relations beside the map; when they do not all fit, the file moves
+  to the middle, what links to it at its left and what it links to at its right. A double click opens the text, on a heading row at that
+  heading. A right click offers Open, Copy path and Only this folder. The row at the foot filters by kind of file. Esc goes back one
+  step at a time. Headings are masked as the text is (docs/config.md).
+- Docs tab, Diagrams (T-0252): the way from a prompt to the handoff, the loops that run by themselves, and the harness with its guards, each
+  drawn from a small definition in the folder of `docs.graphs.dir`. Each box is checked against its real file at each scan: a file that is
+  gone, a proof line that is lost, a guard that is not wired, a loop that is late or a loop whose last log holds an error says so in words and counts as "to check". The chain comes from
+  the skill file and the deploy steps from the Deploy tab, not from a copy. Off until the folder is set (docs/config.md).
+- Docs tab, Flows (T-0251): the chain modes have the look of the System map: one box for each step with its rows, in the colour of its model.
+- Branches page says "CI off" and why (T-0276): when the workflows of a project are disabled on GitHub, or its self-hosted runner is
+  missing or offline, the GitHub CI cell says "CI off" with the reason and the day GitHub gives, in place of "no run"; the next step
+  is "turn CI on", "connect a runner" or "start a runner", and the branch does not count as stuck. A local proof of the same commit
+  is named beside it. New key `branches.repos[].ciOffNote` for a remark in brackets; two more GitHub calls per project in two
+  minutes, only while a pull request is open. See `docs/config.md`.
+- Branches page, the view "3D" is removed (T-0277): two views stay, Stages and Dial. A kept choice of it opens the Dial.
 - A branch name says what the branch is for, on every page (T-0240): rest the pointer on it, or reach it with Tab, and a card shows its description,
   or "name or description missing". Ticket panel, CI list and run, deploy marker and its panel, sessions table, agent panel and chat title.
   Esc closes the card first, then the window under it. The rule is the one of the Branches page; see `docs/config.md`.

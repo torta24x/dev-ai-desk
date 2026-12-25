@@ -26,6 +26,7 @@ function rig(t) {
   const real = makeRun(), run = async (file, args, o) => {
     const kind = /gh$/.test(file) ? 'gh' : file === 'ssh' ? 'ssh' : args[0] === 'ls-remote' ? 'remote' : null; if (!kind) return real(file, args, o);
     if (kind === 'gh' && args[0] === 'run') return '[]'; // the CI runs for the dial's points: another question, not counted here
+    if (kind === 'gh' && /\/actions\/(workflows|runners)\?/.test(args[1] ?? '')) { if (g.down) throw Object.assign(new Error('no network'), { code: 1 }); return '{}'; } // T-0276, is CI on: another question too
     g.n[kind] += 1; if (g.down) throw Object.assign(new Error('no network'), { code: 1 });
     if (kind === 'ssh') return `${base}\n`; if (kind === 'remote') return [['main', base], ['work/red', tip.red], ['work/wait', tip.wait]].map(([b, s]) => `${s}\trefs/heads/${b}\n`).join('');
     return JSON.stringify({ data: { rateLimit: { cost: 1, remaining: g.remaining, resetAt: iso(g.resetAt) }, repository: { open: { totalCount: g.open.length, nodes: g.open }, done: { nodes: [] } } } });

@@ -1,6 +1,6 @@
 // FRZ-T6 [sev:med] Dev Desk T-0215: a blocked main thread leaves one log line with its figure.
 // Owner words: none (a session finding).
-// §1 a block over the 100 ms limit = one line with the figure and "scan running"; a quiet window = no line.
+// §1 a block over the 100 ms limit = one line with the figure, and its tail (T-0245: the steps, no "scan running"); a quiet window = no line.
 // §2 a block made by another timer of the same length (the flow collector's) is not lost at the window's end.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,10 +10,10 @@ const block = (ms) => { const end = performance.now() + ms; while (performance.n
 const load = async () => { try { return (await import('../src/loop-lag.mjs')).startLoopLag; } catch (e) { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; assert.fail('src/loop-lag.mjs is there'); } };
 const run = async (t, options) => { const lines = []; const lag = (await load())({ log: (...a) => lines.push(a.join(' ')), ...options }); t.after(lag.stop); await nap(50); lag.reset(); await nap(30); return { lines, lag }; };
 
-for (const on of [true, false]) test(`FRZ-T6 §1 a block of 300 ms: one line with the figure, scan running ${on ? 'yes' : 'no'}`, async (t) => {
-  const { lines, lag } = await run(t, { windowMs: 800, scanRunning: () => on });
+test('FRZ-T6 §1 a block of 300 ms: one line with the figure, no step named', async (t) => {
+  const { lines, lag } = await run(t, { windowMs: 800 });
   block(300); await nap(30); assert.ok(lag.max() >= 295, `max() says ${lag.max()}`); await nap(700);
-  assert.equal(lines.length, 1); const ms = Number(/blocked for (\d+) ms/.exec(lines[0])?.[1]); assert.ok(ms >= 295 && ms < 2000, lines[0]); assert.match(lines[0], on ? /scan running: yes$/ : /scan running: no$/);
+  assert.equal(lines.length, 1); const ms = Number(/blocked for (\d+) ms/.exec(lines[0])?.[1]); assert.ok(ms >= 295 && ms < 2000, lines[0]); assert.match(lines[0], /; steps none; unnamed \d+; gc \d+$/);
 });
 test('FRZ-T6 §1 the limit without an option is 100 ms: a block of 150 ms is told', async (t) => {
   const { lines } = await run(t, { windowMs: 500 }); block(150); await nap(600); assert.ok(lines.length >= 1);

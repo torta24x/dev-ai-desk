@@ -6,7 +6,7 @@
 // Changed 12-22 (clarity round 2, plan section 7): a base branch names its project when the row has it (BRN-T45); "Differs from GitHub"; the short word says the step that is needed; the fourth sign "waits for a person".
 // Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev , barnches that are merged to dev adn deokoyed on aws should show all green and should disapper in next 24 hrs": a merged branch names the branch it went into;
 //   one that waits for the deploy has a group of its own and no next step; the sentences that asked for a merge of dev into main, or for a deploy, are gone; in a project with dev, dev is the end.
-// Changed 12-23 (3D view, check r2 rule 2): "changes asked for" waits for a person, nothing failed: its tone is stuck, like its marker.
+// Changed 12-23 (check r2 rule 2): "changes asked for" waits for a person, nothing failed: its tone is stuck, like its marker. (That round was of the third view, which the owner deleted on 12-25, T-0277: 'Simply delete the 3D version of branches'; the rule stays.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rowOf } from '../src/branch-stages.mjs';

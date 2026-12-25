@@ -3,7 +3,8 @@
 // BRN-T73 s1 off by default: the pending ones only; a branch that is merged and not deployed is pending and stays.
 // BRN-T73 s2 on adds each one of the last 48 h, off takes them away and closes the window of one; the count is what the press adds; an hour that passes takes a line away.
 // BRN-T73 s3 it is kept apart from "Finished n"; an old store has none = off.
-// BRN-T73 s4 "Finished n" is hidden on the circle only; Stages and 3D draw the same, switch on or off, and have no switch.
+// BRN-T73 s4 "Finished n" is hidden on the circle only; Stages draws the same, switch on or off, and has no switch.
+// Changed 12-25 (T-0277, owner: 'Simply delete the 3D version of branches. That doesn't make a lot of sense. What we have in Radial is much more sensible.'): s4 checks Stages only; these words of 25 December replace the earlier ones on the third view.
 // BRN-T73 s5 closed without a merge, and done more than 48 h ago: never on the circle. s6 an answer with no doneHours counts as 48; another number is taken from the answer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,14 +57,14 @@ test('BRN-T73 s3 a new visit finds the switch as it was left; a store of before,
   for (const stored of [{}, { done: true }, { done48: 'yes' }, { done48: 1 }]) { const g = await pageWith(w.rows, { stored }); assert.equal(on(g), 'false', JSON.stringify(stored)); assert.deepEqual(g.dial(), w.pending, JSON.stringify(stored)); }
   const read = (s) => readStore({ getItem: () => JSON.stringify({ v: 1, ...s }) }); assert.equal(read({ done: true }).done48, false); assert.equal(read({ done: true }).done, true); assert.equal(read({ done48: true }).done48, true); assert.equal(read({ done48: true }).done, false);
 });
-test('BRN-T73 s4 the circle has the switch and no "Finished n"; Stages and 3D the other way round', async () => {
+test('BRN-T73 s4 the circle has the switch and no "Finished n"; Stages the other way round', async () => {
   const w = world(); const g = await pageWith(w.rows); assert.equal(g.key('x:done'), null, 'no Finished on the circle');
-  for (const v of ['stages', 'yard']) { await g.press(`v:${v}`); assert.ok(g.key('x:done'), `Finished in ${v}`); assert.equal(g.key(CHIP), null, `no switch in ${v}`); } await g.press('v:dial'); assert.ok(g.key(CHIP)); assert.equal(g.key('x:done'), null);
+  for (const v of ['stages']) { await g.press(`v:${v}`); assert.ok(g.key('x:done'), `Finished in ${v}`); assert.equal(g.key(CHIP), null, `no switch in ${v}`); } await g.press('v:dial'); assert.ok(g.key(CHIP)); assert.equal(g.key('x:done'), null);
 });
-for (const v of ['stages', 'yard']) test(`BRN-T73 s4 ${v}: the same rows and the same drawing, switch on or off: the pending ones and those of the last 24 h; Finished adds the older ones`, async () => {
-  const w = world(); const shown = (g) => (v === 'stages' ? g.lanes() : [...new Set(g.root.querySelectorAll('[data-row]').map((x) => x.dataset.row))].sort()); const pics = [];
+for (const v of ['stages']) test(`BRN-T73 s4 ${v}: the same rows and the same drawing, switch on or off: the pending ones and those of the last 24 h; Finished adds the older ones`, async () => {
+  const w = world(); const shown = (g) => g.lanes(); const pics = [];
   for (const done48 of [false, true]) {
-    const g = await pageWith(w.rows, { stored: { view: v, done48, folds: { finished: false } } }); assert.deepEqual(shown(g), [...w.pending, ...ids(w.d1, w.d23)].sort(), `switch ${done48}`); pics.push(dump(v === 'stages' ? g.root.querySelector('.brrows') : g.root.querySelector('.byard')).replace(/translate\(-?[\d.]+ 0\)/g, 'rolls').replace(/"drawMs":"[^"]*"/, '')); // a carriage rolls by the clock of the browser, and how long the drawing took is no part of it
+    const g = await pageWith(w.rows, { stored: { view: v, done48, folds: { finished: false } } }); assert.deepEqual(shown(g), [...w.pending, ...ids(w.d1, w.d23)].sort(), `switch ${done48}`); pics.push(dump(g.root.querySelector('.brrows')).replace(/"drawMs":"[^"]*"/, '')); // how long the drawing took is no part of it
     assert.equal(g.text(g.key('x:done')), 'Finished 8'); await g.press('x:done'); assert.deepEqual(shown(g), ids(...w.rows), `Finished on, switch ${done48}`);
   }
   const i = [...pics[0]].findIndex((c, n) => c !== pics[1][n]); assert.ok(pics[0] === pics[1], `one drawing; they part at: ${pics[0].slice(Math.max(0, i - 120), i + 60)} | ${pics[1].slice(Math.max(0, i - 20), i + 60)}`);

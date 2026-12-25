@@ -5,6 +5,7 @@
 // DOC-T5 s7 a desk whose host is not this machine alone: the Docs are closed with the words of the public listener.
 // DOC-T5 s8 the peek tells the page how often to ask. s9 a home as one group: under "" with depth 0. s10 the worker opens no file itself.
 // DOC-T5 s11 a request that came through a tunnel or proxy is closed. s12 a flow file over the limit is not read. s13 one read of a file at a time.
+// Delta 2026-12-25 (T-0252): s1 reads one key more, docs.graphs (off: no folder): the diagrams have a block of their own in the config.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ const make = async () => { const { docsConfig } = await load('docs-api.mjs', 'do
 const H = (o = {}) => ({ id: 'notes', label: 'Notes', kind: 'memory', root: '~/notes', include: ['*.md'], ...o });
 
 test('DOC-T5 s1 the defaults', async () => {
-  const cfg = await make(); const { homes, flows, ...rest } = cfg({}); assert.deepEqual(rest, { enabled: false, refreshMs: 60000, maxFileBytes: 262144, maxFiles: 3000, skipFolders: ['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced'], skipFiles: ['*.bak*'] }); assert.deepEqual(homes, []); assert.deepEqual(flows, { skill: null, guard: null, rules: null });
+  const cfg = await make(); const { homes, flows, graphs, ...rest } = cfg({}); assert.deepEqual(rest, { enabled: false, refreshMs: 60000, maxFileBytes: 262144, maxFiles: 3000, skipFolders: ['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced'], skipFiles: ['*.bak*'] }); assert.deepEqual(homes, []); assert.deepEqual(flows, { skill: null, guard: null, rules: null }); assert.deepEqual(graphs, { dir: null, crontab: 'crontab' });
   assert.equal(cfg(undefined).enabled, false); assert.equal(cfg({ enabled: true }).homes.length, 0, 'on with no homes starts');
 });
 test('DOC-T5 s2 the numbers', async () => {

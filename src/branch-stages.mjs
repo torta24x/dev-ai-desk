@@ -46,7 +46,8 @@ const short = (sha) => String(sha ?? '').slice(0, 8);
 const pad = (n) => String(n).padStart(2, '0');
 const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const dayHm = (t) => { const d = new Date(t); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${hm(t)}`; };
+export const dayMon = (t) => { const d = new Date(t); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; }; // Delta (T-0276): the day alone, for "since 3 Jan"
+export const dayHm = (t) => `${dayMon(t)} ${hm(t)}`;
 
 export const baseCol = (repo) => (repo.dev ? 'dev' : repo.main ? 'main' : null);
 // Delta 2026-12-23 (T-0223): the branch all work ends in is dev when the project has one, else main; concludeAt is no longer read.
@@ -65,7 +66,15 @@ const RED = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED
 const WAITS = new Set(['QUEUED', 'REQUESTED', 'WAITING', 'PENDING']);
 // One word for the GitHub CI of a sha. Only suites of a workflow named in `names` count; the newest suite per workflow
 // decides for it. The clock is updatedAt also while it runs: a re-run keeps the suite and its createdAt.
-export function ciOf(suites, names) {
+// Delta (T-0276): off = what src/branch-ci-state.mjs offOf says when the CI of the project cannot run, else null. It speaks only
+// where no run can say more: no suite at all, or a suite that was cancelled or skipped. Grey like "no run": not reached, not red.
+export function ciOf(suites, names, off = null) {
+  const c = ciNow(suites, names);
+  if (!off) return c;
+  if (c.s === 'none') return { s: 'off', word: 'CI off', tone: 'none', at: ms(off.since) ?? null, url: null, note: off.note };
+  return c.s === 'cancelled' || c.s === 'skipped' ? { ...c, note: `${c.note}; ${off.note}` } : c;
+}
+function ciNow(suites, names) {
   const last = new Map();
   for (const x of suites ?? []) {
     const name = x?.workflowRun?.workflow?.name;
@@ -173,8 +182,8 @@ function prCells(f, repo, ctx) {
   else if (over) ci = cell('past', '-', 'na', null, `CI is not read after a ${p.state === 'merged' ? 'merge' : 'close'}`);
   else if (p && p.suiteTotal > MAX_SUITES) ci = cell('unread', 'unread', 'unknown', null, `over ${MAX_SUITES} check suites`);
   else {
-    const c = ciOf(p?.suites, repo.ci);
-    const forSha = p && c.s !== 'none' && p.head !== f.tip ? `, for ${short(p.head)} (not the local tip)` : '';
+    const c = ciOf(p?.suites, repo.ci, ctx.ci); // Delta (T-0276)
+    const forSha = p && c.s !== 'none' && c.s !== 'off' && p.head !== f.tip ? `, for ${short(p.head)} (not the local tip)` : '';
     ci = cell(c.s, c.word, c.tone, c.at, c.note + forSha, c.url);
   }
   const upd = ms(p?.updatedAt);
@@ -248,7 +257,7 @@ function stuckOf(c, f, repo, ctx, kind) {
     : c.proof.s === 'failed' ? ['proof', 'local proof failed']
       : c.dev.s === 'merged' ? null
         : open && ['queued', 'running'].includes(c.ci.s) ? ['ci', c.ci.s === 'queued' ? 'CI queued' : 'CI running']
-          : open && ['cancelled', 'skipped'].includes(c.ci.s) ? ['ci', `CI ${c.ci.s}`]
+          : open && ['cancelled', 'skipped'].includes(c.ci.s) ? (ctx.ci ? null : ['ci', `CI ${c.ci.s}`]) // Delta (T-0276): CI is off, a new run cannot start: not stuck
             : open && c.ci.s === 'green' ? ['ci', 'green, not merged']
               : open && c.ci.s === 'none' ? ['pr', 'no CI']
                 : onHub && c.pr.s === 'none' ? ['pushed', 'no PR']
@@ -324,11 +333,18 @@ export function kindOf(branch, ticket = null, trunk = false) {
 
 export function rowOf(facts, repo, ctx) {
   const f = facts, m = mergeOf(f, repo), cells = cellsFor(f, repo, ctx), stuck = stuckOf(cells, f, repo, ctx, m.kind);
+  // Delta (T-0276): CI is off for this row. The local check of this very commit stands in for it, and the note of the CI cell ends with it.
+  let ciOff = null;
+  if (ctx.ci && ['off', 'cancelled', 'skipped'].includes(cells.ci.s)) {
+    const { why, reason, fix, note } = ctx.ci, local = ['passed', 'green', 'tried'].includes(cells.proof.s) ? 'passed' : cells.proof.s === 'failed' ? 'failed' : null;
+    ciOff = { why, reason, fix, note, local };
+    if (local) { const end = `; local check ${local}`; cells.ci = { ...cells.ci, note: `${cleanText(cells.ci.note, NOTE_MAX - end.length)}${end}` }; }
+  }
   const state = m.kind === 'nocommits' ? 'nocommits' : m.kind === 'merged' ? 'merged'
     : cells.pr.s === 'closed' && f.pr?.head === f.tip && !f.trunk ? 'closed'
       : cells.ci.s === 'red' ? 'red' : stuck ? 'stuck' : cells.local.s === 'quiet' ? 'quiet' : 'open';
   // The deploy time is when the live copy moved, not this branch; the time of an unread cell is a read time.
-  const cellTimes = STAGES.filter((s) => s.id !== 'deployed' && cells[s.id].tone !== 'unknown').map((s) => cells[s.id].at);
+  const cellTimes = STAGES.filter((s) => s.id !== 'deployed' && cells[s.id].tone !== 'unknown' && cells[s.id].s !== 'off').map((s) => cells[s.id].at); // Delta (T-0276): nor the day CI was switched off
   const p = f.pr, t = f.trunk ? null : ticketOf(f.branch, ctx.tickets);
   const movedAt = newest([f.tipAt, state === 'merged' ? null : ms(p?.updatedAt), ...cellTimes]);
   const subject = cleanText(f.subject, 100), kind = kindOf(f.branch, t, f.trunk), features = featuresOf(f, ctx.tickets);
@@ -341,6 +357,7 @@ export function rowOf(facts, repo, ctx) {
     pr: p ? { number: p.number, ...(URL_OK.test(p.url ?? '') ? { url: p.url } : {}), state: p.state, draft: Boolean(p.draft), title: cleanText(p.title, 120),
       base: cleanText(p.base, 200), head: p.head, createdAt: ms(p.createdAt), ...(p.state === 'merged' ? { mergedAt: ms(p.mergedAt) } : {}) } : null,
     state, at: STAGES.findLast((s) => REACHED.has(cells[s.id].tone))?.id ?? (f.local === false ? 'pushed' : 'local'), movedAt, stuck, cells,
+    ...(ciOff ? { ciOff } : {}),
   };
 }
 
