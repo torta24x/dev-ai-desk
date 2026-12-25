@@ -1,7 +1,9 @@
 // The accounts routes that check who is live and restart sessions. Returns {status, body}, or null when the
 // route is not one of these (server.mjs then carries on with its older accounts block).
+import { cliOf } from './handover-cli.mjs';
 import { DeskError } from './store.mjs';
 import { FIX } from './accounts.mjs';
+import { RUN_ID } from './handover-contract.mjs';
 
 const ownerOnly = (isOwner) => { if (!isOwner) throw new DeskError('owner_only', 'only an owner manages accounts'); };
 const noTmux = () => new DeskError('no_tmux', 'restarting sessions is off on this desk', FIX.no_tmux());
@@ -15,19 +17,33 @@ function restartOptions(b) {
   return { force, dryRun, panes: o.panes ?? null };
 }
 
-export async function accountsRoute({ method, path, query, isOwner, accounts, restarter, readBody }) {
+// Δ 2026-12-25 (T-0247): while a handover run is open, only that run may change who is live or restart sessions.
+const refuseHeld = (run) => { if (run) throw new DeskError('handover_open', `an account handover is open${RUN_ID.test(run) ? ` (${run})` : ', but its run could not be read'}; nothing was changed`,
+  `Look at the Handover tab at the local address of the desk, or type ${cliOf()} status in a shell. Finish or stop that run first.`); };
+
+// held() -> the id of the open handover run, or null.
+export async function accountsRoute({ method, path, query, isOwner, accounts, restarter, readBody, held = () => null }) {
   if (method === 'GET' && path === '/api/accounts/live') {
     const live = await accounts.liveNow({ fresh: isOwner && query?.get('fresh') === '1' });
     return { status: 200, body: isOwner ? live : { ...live, email: null } };
   }
   const us = /^\/api\/accounts\/([A-Za-z0-9_-]+)\/use$/.exec(path);
-  if (method === 'POST' && us) { ownerOnly(isOwner); return { status: 200, body: await accounts.useVerified(us[1]) }; }
+  if (method === 'POST' && us) {
+    const guard = () => refuseHeld(held()); ownerOnly(isOwner); guard(); // asked again under the lock: a run may open while this waits
+    return { status: 200, body: await accounts.useVerified(us[1], { guard }) };
+  }
+  // A sign-in again to the live account waits; one to the other account is what the run may be asking for.
+  const code = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path);
+  if (method === 'POST' && code) {
+    const guard = () => { const run = held(); if (run && accounts.loginIsLive(code[1])) refuseHeld(run); }; ownerOnly(isOwner); guard();
+    const b = await readBody(); return { status: 200, body: await accounts.finishLogin(code[1], b.code, { guard, replace: b.replace === true }) };
+  }
   if (method === 'GET' && path === '/api/accounts/sessions') {
     ownerOnly(isOwner); if (!restarter) throw noTmux();
     return { status: 200, body: await restarter.scan() };
   }
   if (method === 'POST' && path === '/api/accounts/restart-sessions') {
-    ownerOnly(isOwner); if (!restarter) throw noTmux();
+    ownerOnly(isOwner); refuseHeld(held()); if (!restarter) throw noTmux();
     return { status: 200, body: await restarter.restart(restartOptions(await readBody())) };
   }
   return null;

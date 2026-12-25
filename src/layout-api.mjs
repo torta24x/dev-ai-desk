@@ -4,7 +4,8 @@
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { closeToOthers } from './chat-api.mjs';
-import { DeskError, isPerson } from './store.mjs';
+import { DeskError } from './store.mjs';
+import { kindOf as kindToday } from './signin.mjs';
 
 const NAME = /^[A-Za-z0-9 :._-]{1,64}$/;
 const MAX_TABS = 24, MAX_IDS = 64, MAX_CELL = 500, MAX_STORED = 32_768, MAX_BODY = 65_536, PER_MINUTE = 60;
@@ -49,7 +50,8 @@ export function originCheck(config) {
 }
 
 // -> the layouts, or null when the file cannot be opened or closed to others: the desk runs on without them.
-export function openLayouts({ file, config, now = Date.now }) {
+// Δ 2026-12-25 (T-0269): kindOf(who) -> admin, view, agent or null, handed in by the start; not given = the rule of before the sign-in.
+export function openLayouts({ file, config, now = Date.now, kindOf = kindToday(config) }) {
   let db;
   try {
     db = new DatabaseSync(file, { timeout: 5000 });
@@ -79,7 +81,7 @@ export function openLayouts({ file, config, now = Date.now }) {
 
   // who = the name the server checked. readBody(max) is called only after every gate. -> { status, body }
   async function route({ method, path, who, headers = {}, readBody }) {
-    if (!isPerson(config, who)) throw new DeskError('person_only', 'only a person keeps window sizes');
+    if (!['admin', 'view'].includes(kindOf(who))) throw new DeskError('person_only', 'only a person keeps window sizes');
     if (path !== '/api/layout' || !['GET', 'POST'].includes(method)) throw new DeskError('not_found', 'no such route');
     if (method === 'GET') return { status: 200, body: read(who) };
     if (!sameOrigin(headers)) throw new DeskError('bad_origin', 'refused');

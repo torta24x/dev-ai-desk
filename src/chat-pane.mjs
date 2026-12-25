@@ -11,6 +11,7 @@ import { linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, wr
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { ASKING, BUSY } from './sessions.mjs';
+import { procStat } from './proc-stat.mjs';
 
 const PANE = /^%\d+$/, TMUX_KEY = /^[\w.-]{1,64}:@\d+\.(%\d+)$/, PROMPT_ID = /^P-\d{4,}$/;
 const HEADER = /^From the desk, [A-Za-z0-9_.-]{1,40}, P-\d{4,}:$/;
@@ -67,13 +68,6 @@ export function realExecIn(cmd, args, input) {
   });
 }
 
-// /proc/<pid>/stat: the fields behind the name, which may itself hold spaces and brackets.
-export function procStat(pid) {
-  try {
-    const raw = readFileSync(`/proc/${pid}/stat`, 'utf8'); const f = raw.slice(raw.lastIndexOf(')') + 2).split(' ');
-    return { state: f[0], ppid: Number(f[1]), pgrp: Number(f[2]), tpgid: Number(f[5]), start: f[19] };
-  } catch { return null; }
-}
 // A tmux prompt asks this before typing (src/prompts.mjs): true only when the pane is alive and takes keys.
 export async function paneTakesKeys(exec, target) {
   const r = await exec('tmux', ['display-message', '-p', '-t', target, '#{pane_dead}|#{pane_in_mode}|#{pane_input_off}']);
@@ -216,7 +210,7 @@ export function openChatPane({ exec, execIn = realExecIn, inputLine, inputFrame,
 
   // One Escape, and only into a Claude that is working: at a permission menu Escape is an answer.
   // -> { stopped: true, box: true when the box now holds text } or { stopped: false, why }
-  async function stop(s) {
+  async function stop(s, { held = () => null } = {}) { // held: a handover may open while this looks
     if (!PANE.test(s?.pane ?? '')) return { stopped: false, why: 'not_running' };
     await sending.get(s.pane)?.catch(() => {}); // this desk itself looks at the pane for a waiting prompt: a moment, then Stop
     const lock = takeLock(lockDir, s.pane); if (!lock) return { stopped: false, why: 'pane_locked' };
@@ -235,7 +229,7 @@ export function openChatPane({ exec, execIn = realExecIn, inputLine, inputFrame,
         if (i) await sleep(STOP_GAP_MS); const no = await now(); good = no ? 0 : good + 1;
         if (no && (!no.again || i >= STOP_TRIES - 1)) return { stopped: false, why: no.why };
       }
-      if (!lock.held()) return { stopped: false, why: 'pane_locked' };
+      if (!lock.held()) return { stopped: false, why: 'pane_locked' }; if (held()) return { stopped: false, why: 'handover_open' };
       if ((await tmux('send-keys', '-t', s.pane, 'Escape')).code !== 0) return { stopped: false, why: 'not_running' };
       return (await boxFilled(s)) ? { stopped: true, box: true } : { stopped: true };
     } finally { lock.free(); }

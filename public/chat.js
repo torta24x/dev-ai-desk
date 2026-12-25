@@ -22,11 +22,11 @@ const SEND = {
 };
 const LIVE = new Set(['queued', 'sending', 'sent']);
 const CLEAR_BOX = 'Clear the box in the terminal';
-const WHY = { busy: 'The session is working', draft: 'Someone is typing there', blocked: 'Waiting for a permission answer', waiting: 'Waiting for a permission answer', not_running: 'The session is not running', send_off: 'Sending is off', not_proven: 'Sending is not proven yet' };
+const WHY = { busy: 'The session is working', draft: 'Someone is typing there', blocked: 'Waiting for a permission answer', waiting: 'Waiting for a permission answer', not_running: 'The session is not running', handover_open: 'An account handover is open. It is sent when the handover has ended', send_off: 'Sending is off', not_proven: 'Sending is not proven yet' };
 const ERRORS = {
   marked_text: 'This text holds a mark that only Claude or the desk may use. Take it out and send again.',
   too_long: 'Too long', rate_limited: 'Wait a minute', day_limit: 'Daily limit', bad_passcode: 'Wrong passcode', locked: 'Locked 15 min', queue_full: 'Queue full', not_busy: 'Not busy',
-  send_off: 'Sending is off', not_proven: 'Sending is not proven on this machine yet', not_running: 'Not running', not_found: 'Not running', not_queued: 'Too late, it is being sent', person_only: 'Refused', owner_only: 'Owner only', bad_origin: 'Refused',
+  send_off: 'Sending is off', not_proven: 'Sending is not proven on this machine yet', not_running: 'Not running', handover_open: 'An account handover is open', not_found: 'Not running', not_queued: 'Too late, it is being sent', person_only: 'Refused', owner_only: 'Owner only', bad_origin: 'Refused',
 };
 const READ_ERROR = 'The chat could not be read';
 // The Log of the owners: the switch, Stop, and passcodes that were wrong. Prompts are in the list above it.

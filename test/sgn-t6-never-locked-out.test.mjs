@@ -10,6 +10,7 @@
 // §7 a clock that goes back shuts nobody out and holds no place
 // §8 a broken passcode file: desk-passcode sets it aside and saves the new passcode
 // §9 a typed name finds its person without regard to case, when just one fits
+// §11 a passcode file that is no object, or an entry that is no salt:hash, is broken: no check passes or dies on it, has() does not count it (rework 3, 6)
 // §10 two desk-passcode runs at once keep both passcodes; a save that is not sure says so (rework 2)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -225,4 +226,32 @@ test('SGN-T6 §10: a folder that cannot be forced to disk = "not sure"; a file t
     const r = deskPasscode(dir, 'owner1', RIGHT, node); const said = r.stdout + r.stderr;
     assert.equal(r.status, 1, said); assert.match(said, says); assert.doesNotMatch(said, not); assert.match(said, /EIO/); assert.equal(existsSync(file), folder);
   }
+});
+
+// §11
+test('SGN-T6 §11: a passcode file that is JSON but no object is broken for every reader, and the command repairs it', (t) => {
+  for (const text of ['[]', 'null', '"words"', '7', '[{"owner1":"x"}]']) {
+    const { dir, file } = madeUpHome(t); writeFileSync(file, text); const codes = openPasscodes(file);
+    for (const ask of [() => codes.check('owner1', RIGHT), () => codes.has('owner1'), () => codes.stamp('owner1')]) assert.throws(ask, (e) => e.code === 'passcodes_broken' && !e.message.includes('words'), text);
+    assert.equal(deskPasscode(dir, 'owner1').status, 0); assert.equal(codes.check('owner1', RIGHT), true);
+  }
+});
+test('SGN-T6 §11: an entry that is not salt:hash of the right length is broken, is not counted, and stops nobody else', (t) => {
+  const { dir, file } = madeUpHome(t); const codes = openPasscodes(file); codes.set('viewer1', NEW); const good = JSON.parse(readFileSync(file, 'utf8')).viewer1; const [salt, hash] = good.split(':');
+  for (const bad of ['abc', '', 7, null, ['x'], { a: 1 }, salt, `${salt}:`, `${salt}:${hash.slice(2)}`, `${salt.slice(2)}:${hash}`, `${salt}:${hash}00`, `${salt}:${hash}:${hash}`, good.toUpperCase().replace(/.$/, 'g'), ` ${good}`]) {
+    writeFileSync(file, JSON.stringify({ owner1: bad, viewer1: good })); const what = JSON.stringify(bad).slice(0, 40);
+    assert.throws(() => codes.check('owner1', RIGHT), (e) => e.code === 'passcodes_broken' && !e.message.includes(hash), what); assert.throws(() => codes.stamp('owner1'), (e) => e.code === 'passcodes_broken', what);
+    assert.equal(codes.has('owner1'), false, `${what} is no passcode`); assert.equal(codes.has('viewer1'), true); assert.equal(codes.check('viewer1', NEW), true, 'the other person signs in');
+    assert.equal(codes.check('nobody', RIGHT), false);
+  }
+  assert.equal(deskPasscode(dir, 'owner1').status, 0); assert.deepEqual([codes.check('owner1', RIGHT), codes.check('viewer1', NEW), readdirSync(dir).filter((f) => f.includes('.bad-'))], [true, true, []], 'his new passcode replaces the entry; the file is not set aside');
+});
+test('SGN-T6 §11: desk-signin check does not count a broken entry', (t) => {
+  const { dir, file } = madeUpHome(t); writeFileSync(file, JSON.stringify({ owner1: 'abc' }));
+  const r = spawnSync(process.execPath, ['--no-warnings', join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'desk-signin.mjs'), 'check'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, DESK_HOME: dir, DESK_CONFIG: join(dir, 'config.json') } });
+  assert.match(r.stdout, /owners with a passcode: 0 of 1/); assert.equal(r.status, 1);
+});
+test('SGN-T6 §12: the command says which file it wrote, the home as ~ (rework 3, 3)', (t) => {
+  const { dir } = madeUpHome(t); const r = deskPasscode(dir, 'owner1'); assert.equal(r.status, 0);
+  assert.deepEqual(r.stdout.split('\n').filter((l) => /^(saved|written)/.test(l)), ['saved for owner1', 'written: ~/passcodes.json']); assert.ok(!r.stdout.includes(dir));
 });
