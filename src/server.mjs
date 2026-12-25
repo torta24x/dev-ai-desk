@@ -35,6 +35,9 @@ import { EVENTS_PATH, RUN_PATH, branchEventsRoute, branchRunRoute, openBranchEve
 import { refName } from './branch-stages.mjs'; // Delta 2026-12-24 (T-0240): with isBase, the base names of the config
 import { isBase } from '../public/branch-about.js';
 import { repoOfCwd } from './repos.mjs';
+import { handoverRoute } from './handover-api.mjs'; // Δ 2026-12-24 (T-0247)
+import { openDoor } from './handover-door.mjs'; // Δ 2026-12-25 (T-0247)
+import { openHolds } from './handover-holds.mjs';
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
 import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
 
@@ -82,6 +85,21 @@ Object.assign(HTTP_FOR, { chat_off: 404, person_only: 403, locked: 429, day_limi
 Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
 Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-map.js': 'text/javascript', '/docs-map-layout.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-map.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503 }); // Δ 2026-12-24 (T-0241)
+Object.assign(ASSETS, { '/handover.js': 'text/javascript', '/handover-now.js': 'text/javascript', '/handover.css': 'text/css' }); // Δ 2026-12-24 (T-0247): the Handover tab
+Object.assign(HTTP_FOR, { bad_request: 400, no_run: 404 }); // Δ 2026-12-24 (T-0247)
+// Δ 2026-12-24 (T-0247): the Handover tab is opt in: only `"handover": { "enabled": true }` opens its engine.
+export const handoverEnabled = (config) => config?.handover?.enabled === true;
+
+// Δ 2026-12-25 (T-0247): the accounts, or, when their folder cannot be read, a stand-in: the desk starts all the same, each call says what is
+// wrong and looks again, so no restart is needed once the folder is right.
+export function accountsOrWords(open, { dir, log = console.error }) {
+  let real = null; const words = (e) => `the accounts folder cannot be read (${e.code}): ${dir}`;
+  try { return open(); } catch (e) { if (typeof e?.code !== 'string' || !e.syscall) throw e; log(`Dev Desk runs without the accounts: ${words(e)}`); }
+  return new Proxy({}, { get: (_, key) => (typeof key !== 'string' || key === 'then' ? undefined : (...args) => {
+    try { real ??= open(); } catch (e) { throw new DeskError('accounts_unreadable', words(e), 'Make it a folder that this user can read and write (mode 700), then open this page again.'); }
+    return real[key](...args);
+  }) });
+}
 // Δ 2026-12-24 (T-0241): the Docs tab is opt in. Any value but false loads the module, whose check then stops the start on a bad one.
 export const docsEnabled = (config) => (config?.docs?.enabled ?? false) !== false;
 // Δ 2026-12-24 (T-0241): the local listener trusts x-desk-user, so the docs are open only where no other machine can connect.
@@ -145,6 +163,12 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const chat = arguments[1]?.chat ?? null; // Δ 2026-12-22 (T-0210): openChat(...) or null (chat off)
   // Δ 2026-12-24 (T-0241): openDocs(...) or null (off). The public listener, and a local one whose host is not loopback, never hold it, whatever they are given: they only know that it is there.
   const docs = publicMode || !LOOPBACK.has(store.config.host ?? '127.0.0.1') ? null : arguments[1]?.docs ?? null;
+  // Δ 2026-12-24 (T-0247): openHandover(...) or null. Never held by the public listener or on a host that is not loopback; those, and a relayed request, get 404.
+  const handover = publicMode || !LOOPBACK.has(store.config.host ?? '127.0.0.1') ? null : arguments[1]?.handover ?? null;
+  const handoverHere = (req) => Boolean(handover) && LOOPBACK.has(req.socket.server?.address()?.address) && !RELAYED.some((h) => h in req.headers);
+  // Δ 2026-12-25 (T-0247): the passcode gate of a real run; the shell counts its wrong tries in the same file.
+  const handoverDoor = handover ? arguments[1]?.door ?? openDoor({ passcodes, owners: store.config.owners, file: arguments[1]?.triesFile ?? null }) : null;
+  const held = arguments[1]?.held ?? null; // Δ 2026-12-25 (T-0247): held() -> the id of the handover run that holds the accounts, or null; on both listeners, for both change the same sign-in
   const docsThere = arguments[1]?.docsThere === true || Boolean(arguments[1]?.docs);
   const layouts = arguments[1]?.layouts ?? null; // Δ 2026-12-22 (T-0218): openLayouts(...) or null (sizes are not kept)
   const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
@@ -302,6 +326,11 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         if (req.method === 'GET' && path === '/api/docs') return send(res, 200, { on: false, ...(docsThere ? { why: 'address' } : {}) });
         throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
       }
+      if (path === '/api/handover' || path.startsWith('/api/handover/')) { // Δ 2026-12-24 (T-0247)
+        if (!handoverHere(req)) throw new DeskError('not_found', 'no such route');
+        const r = await handoverRoute({ method: req.method, path, who, isOwner: store.config.owners.includes(who), headers: req.headers, sameOrigin: fromOwnPage, handover, door: handoverDoor, readBody: () => readBody(req) });
+        return send(res, r.status, r.body);
+      }
       if (layouts && path === '/api/layout') { // Δ 2026-12-22 (T-0218): the caller's own window sizes, on both listeners
         const r = await layouts.route({ method: req.method, path, who, headers: req.headers, readBody: (max) => readBody(req, max) });
         return send(res, r.status, r.body);
@@ -319,7 +348,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
         // Delta 2026-12-25 (T-0194): the config goes out through the allow list of board-config.mjs; store.config keeps every key.
         const bases = basesOf(store.config, publicMode && !store.config.owners?.includes(who)); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
-        return send(res, 200, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
+        return send(res, 200, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req) && store.config.owners.includes(who) ? { handover: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity()));
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
@@ -350,7 +379,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
 
       // Accounts page: anyone on the user list may see names and plans; only an owner adds or switches.
       if (accounts && path.startsWith('/api/accounts')) {
-        const r = await accountsRoute({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who), accounts, restarter, readBody: () => readBody(req) }); if (r) return send(res, r.status, r.body);
+        const r = await accountsRoute({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who), accounts, restarter, readBody: () => readBody(req), ...(held ? { held } : {}) }); if (r) return send(res, r.status, r.body);
         if (req.method === 'GET' && path === '/api/accounts') return send(res, 200, accounts.list());
         ownerOnly(who);
         if (req.method === 'POST' && path === '/api/accounts/login') return send(res, 200, await accounts.startLogin((await readBody(req)).name));
@@ -407,9 +436,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.warn(`Dev Desk listens on ${host}, but the local listener trusts x-desk-user and is not for the network: set host to 127.0.0.1 and use the SSH tunnel or the public listener`);
   // Sign-in files live in the Claude folder of the user running this server; the command comes from config.
   const home = process.env.HOME;
-  const accounts = config.loginCommand && openAccounts({ slotsDir: join(home, '.claude-accounts'),
-    liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' });
-  const restarter = openRestarter({ exec: realExec, projectsDir: join(home, '.claude', 'projects'), sessionsDir: join(home, '.claude', 'sessions') });
+  const slotsDir = join(home, '.claude-accounts');
+  const accounts = config.loginCommand && accountsOrWords(() => openAccounts({ slotsDir,
+    liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' }), { dir: slotsDir });
+  // Δ 2026-12-25 (T-0247): asked at each account door and before each prompt, whatever handover.enabled says: the shell can start a run without the tab.
+  const runsDir = [config.handover?.runsDir, example.handover.runsDir].find((d) => typeof d === 'string' && d), held = openHolds({ runsDir: runsDir.startsWith('~/') ? join(home, runsDir.slice(2)) : runsDir }).heldBy;
+  const restarter = openRestarter({ exec: realExec, projectsDir: join(home, '.claude', 'projects'), sessionsDir: join(home, '.claude', 'sessions'), held });
   const activityDir = config.activityDir ?? join(home, '.claude', 'projects');
   // Δ 2026-12-22 (T-0215): one reader for both listeners and the usage view; its first scan starts here, in its own thread.
   const activityReader = createActivityReader({ dir: activityDir, repos: config.repos ?? null, maxMb: config.activity?.workerMaxMb ?? example.activity?.workerMaxMb,
@@ -459,18 +491,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const access = fullConfig.access.enabled ? openAccess({ ...fullConfig.access, fetchJson: httpsJson }) : null; // bad config throws: never silently open
   // Δ 2026-12-16 (T-0128, owner Q4 b): one passcode file for the public sign-in and every prompt send on either listener.
   const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
-  const prompts = openPrompts({ file: dbFile, config: fullConfig, store, exec: realExec, passcodes, takesKeys: (target) => paneTakesKeys(realExec, target) }); // Δ 2026-12-22 (T-0210): takesKeys
+  const prompts = openPrompts({ file: dbFile, config: fullConfig, store, exec: realExec, passcodes, takesKeys: (target) => paneTakesKeys(realExec, target), held }); // Δ 2026-12-22 (T-0210): takesKeys
   setInterval(() => prompts.deliver(), Number(fullConfig.prompt.deliverMs) > 0 ? Number(fullConfig.prompt.deliverMs) : 5000);
   // Δ 2026-12-22 (T-0210): one chat for both listeners: one reader, one sender, one switch. Loaded only when it is on; a bad key stops the start.
-  const chat = chatEnabled(config) ? (await import('./chat-api.mjs')).openChat({ config: fullConfig, example, file: dbFile, dataDir: H ?? join(ROOT, 'data'), home, projectsDir: claudeProjectsDir, sessionsDir: join(home, '.claude', 'sessions'), flowDb, branches, passcodes, exec: realExec }) : null;
+  const chat = chatEnabled(config) ? (await import('./chat-api.mjs')).openChat({ config: fullConfig, example, file: dbFile, dataDir: H ?? join(ROOT, 'data'), home, projectsDir: claudeProjectsDir, sessionsDir: join(home, '.claude', 'sessions'), flowDb, branches, passcodes, exec: realExec, held }) : null;
   const docs = docsEnabled(config) ? (await import('./docs-api.mjs')).openDocs({ config, example, home, chainFlow }) : null; // Δ 2026-12-24 (T-0241): loaded only when on; a bad key stops the start; its thread starts with the first look
+  // Δ 2026-12-24 (T-0247): the engine that the CLI opens too, from the same files; opened only when on, given to the local listener only.
+  const handover = handoverEnabled(config) ? await (await import('./handover-run.mjs')).openFromEnv() : null;
   const layouts = openLayouts({ file: join(H ?? join(ROOT, 'data'), 'layout.sqlite'), config }); // Δ 2026-12-22 (T-0218): one store for both listeners
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs) })
+    createDeskServer(store, { inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs), held })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs, handover, held, passcodes, triesFile: handover?.triesFile ?? null }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

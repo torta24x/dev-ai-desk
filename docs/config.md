@@ -563,6 +563,10 @@ forwarded). A proxy that adds none of these is not seen: do not point one at the
 
 ## handover
 
+The Handover tab and the `handover` command (off by default): they move every Claude session of this machine to another Claude account and
+back. How it goes, step by step, is in `docs/handover.md`. The keys below sit under `handover`; a `~` at the start of a path is the home
+folder. Until `send` and `park` are both true only the dry run works.
+
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
 | enabled | boolean | false | Turns on the tab and its routes. The command works without it. Needs a restart. | true |
@@ -606,6 +610,15 @@ The run takes three more values from other blocks. Do not set them under `handov
 | inputLine | regex string | `prompt.inputLine` | To see whether the input line of a session is empty. | see config.example.json |
 | inputFrame | regex string | `chat.inputFrame` | To find the input line on the screen. | see config.example.json |
 | lockDir | string | `chat.lockDir` | The locks shared with the chat, so that two programs never type into one session at the same time. | see `chat.lockDir` |
+
+The routes answer an owner, on a loopback address, for a request without a header of a tunnel or proxy (the list is under `docs`).
+Another person gets 403; the public listener, another address and a relayed request get 404. The limit named under `docs` holds here too: any program on this server that
+names an owner in the `x-desk-user` header can read a run and start a dry run. It cannot start or steer a real run: each order needs that
+owner's desk passcode in the body (`node src/passcode.mjs <name>`, in the folder of the running desk, sets one). 5 wrong ones close the door for 15 minutes, for the page and the shell
+together; their times are kept in `handover-tries.log` in the data folder of the desk, never the passcode.
+
+While a run is open, the Accounts routes that switch the account, sign in again to the live one or restart the sessions answer 409
+`handover_open`, on the local and on the public listener. This holds with `enabled` false too: a shell can start a run. While it is there, queued prompts wait as well.
 
 ## access
 

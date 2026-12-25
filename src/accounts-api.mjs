@@ -1,7 +1,9 @@
 // The accounts routes that check who is live and restart sessions. Returns {status, body}, or null when the
 // route is not one of these (server.mjs then carries on with its older accounts block).
+import { cliOf } from './handover-cli.mjs';
 import { DeskError } from './store.mjs';
 import { FIX } from './accounts.mjs';
+import { RUN_ID } from './handover-contract.mjs';
 
 const ownerOnly = (isOwner) => { if (!isOwner) throw new DeskError('owner_only', 'only an owner manages accounts'); };
 const noTmux = () => new DeskError('no_tmux', 'restarting sessions is off on this desk', FIX.no_tmux());
@@ -16,7 +18,8 @@ function restartOptions(b) {
 }
 
 // Δ 2026-12-25 (T-0247): while a handover run is open, only that run may change who is live or restart sessions.
-const refuseHeld = (run) => { if (run) throw new DeskError('handover_open', `an account handover is open (${run}); nothing was changed`, 'Finish or stop the handover run first.'); };
+const refuseHeld = (run) => { if (run) throw new DeskError('handover_open', `an account handover is open${RUN_ID.test(run) ? ` (${run})` : ', but its run could not be read'}; nothing was changed`,
+  `Look at the Handover tab at the local address of the desk, or type ${cliOf()} status in a shell. Finish or stop that run first.`); };
 
 // held() -> the id of the open handover run, or null.
 export async function accountsRoute({ method, path, query, isOwner, accounts, restarter, readBody, held = () => null }) {

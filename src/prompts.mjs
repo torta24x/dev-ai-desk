@@ -9,14 +9,16 @@ import { paneState, typeLine } from './sessions.mjs';
 const TARGET = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}$/;
 const ID = /^P-\d{4,}$/;
 const len = (s) => [...s].length;
+const HELD = 'An account handover is open. It is sent when the handover has ended.';
 
 // passcodes: openPasscodes(...) from src/auth.mjs; every owner send must carry the sender's own passcode (owner 12-16 Q4 b).
 // Delta 2026-12-22 (T-0210): the desk chat keeps its prompts in these two tables too (target "chat:<session>", state "chat"). They
 // are no thread of this page: not listed, not found by id, never nudged, never failed here.
 // takesKeys(pane): asked right before typing. A key into a pane in copy mode ends the whole tmux server when no client is attached
 // (tmux 3.0a), so the server always passes it and any answer but true means nothing is typed.
+// Δ 2026-12-25 (T-0247): held() -> the handover run that holds the sessions, or null. While it holds, nothing is typed and no waiting time runs out.
 const NOT_CHAT = "target NOT LIKE 'chat:%'";
-export function openPrompts({ file, config, store, exec, passcodes = null, now = Date.now, takesKeys = null }) {
+export function openPrompts({ file, config, store, exec, passcodes = null, now = Date.now, takesKeys = null, held = () => null }) {
   const pc = config.prompt ?? {}; const access = config.access ?? { enabled: false };
   const targets = pc.targets && typeof pc.targets === 'object' && !Array.isArray(pc.targets) ? pc.targets : {};
   for (const v of Object.values(targets)) if (typeof v !== 'string' || !TARGET.test(v)) throw new Error('prompt config: targets');
@@ -48,7 +50,7 @@ export function openPrompts({ file, config, store, exec, passcodes = null, now =
   const recent = (who) => { const t = now(); const l = (sent.get(who) ?? []).filter((x) => t - x < 60000); sent.set(who, l); return l; };
 
   const threadRow = (id) => db.prepare(`SELECT * FROM prompt_threads WHERE id=? AND ${NOT_CHAT}`).get(id);
-  const messages = (id) => db.prepare('SELECT n, at, who, role, text, state FROM prompt_messages WHERE thread=? ORDER BY n').all(id).map((m) => ({ ...m }));
+  const messages = (id) => db.prepare('SELECT n, at, who, role, text, state FROM prompt_messages WHERE thread=? ORDER BY n').all(id).map((m) => ({ ...m, ...(m.state === 'queued' && held() ? { why: HELD } : {}) }));
   const summary = (t) => {
     const ms = db.prepare('SELECT at, role FROM prompt_messages WHERE thread=? ORDER BY n').all(t.id);
     const last = ms[ms.length - 1];
@@ -136,13 +138,14 @@ export function openPrompts({ file, config, store, exec, passcodes = null, now =
     return { status: 201, body: { thread: id, ...msg } };
   }
 
-  let busy = false;
+  let busy = false, heldAt = -Infinity;
   async function deliver() {
     if (busy) return; busy = true;
     try {
+      if (held()) { heldAt = now(); return; }
       const cutoff = now() - queueMs;
       for (const r of db.prepare(`SELECT thread, n, at FROM prompt_messages WHERE state='queued' AND thread IN (SELECT id FROM prompt_threads WHERE ${NOT_CHAT})`).all()) {
-        if (Date.parse(r.at) < cutoff) {
+        if (Math.max(Date.parse(r.at), heldAt) < cutoff) {
           db.prepare("UPDATE prompt_messages SET state='failed' WHERE thread=? AND n=?").run(r.thread, r.n);
           audit(null, 'failed', { thread: r.thread, reason: 'pane_not_ready' });
         }
@@ -159,6 +162,7 @@ export function openPrompts({ file, config, store, exec, passcodes = null, now =
       // second capture right before typing, on purpose (draft race, check-r1 #1)
       if ((await paneState(exec, pane, pc.inputLine)) !== 'idle') return;
       if (takesKeys && (await takesKeys(pane)) !== true) return;
+      if (held()) return;
       await typeLine(exec, pane, `Desk prompt ${t.id}: run "desk prompt ${t.id}", answer with "desk reply ${t.id}"`);
       db.prepare("UPDATE prompt_messages SET state='delivered' WHERE thread=? AND state='queued'").run(t.id);
       audit(null, 'delivered', { thread: t.id, target: t.target, delivered: true });

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Account handover, from start to hand back (T-0247): the Handover tab and `node bin/handover.mjs` move every Claude session of this machine to
+  another Claude account and back. Both say at each moment what happens, what it waits for and the one thing you do next. Start, Switch and
+  continue, Abort, Back out, Hand back and "Park with what the desk knows" each need your desk passcode; 5 wrong ones close the door for
+  15 minutes. Off until `handover.send` and `handover.park` are true; the first real run is described step by step in `docs/handover.md`.
+- While a handover is open the Accounts page does not switch the account, sign in again to the live one or restart the sessions, at the
+  local and at the public address; it names the run and says where to look (T-0247).
+  The desk also types no queued prompt of the Prompts tab or the chat then: it stays Queued, says why, and is sent when the run has ended.
+- Account handover, look only (T-0247, 1 of 4): a dry run in a shell shows what a change of the Claude account would meet. It lists each session
+  with its conversation, branch and agents, says what is to fix first and how, and writes the steps to do by hand with your own session names.
+  It sends nothing to a session and stops, starts and switches nothing. In the folder of the desk:
+  `node bin/handover.mjs start --dry-run --from <account> --to <account> --flow-after <word>`. Keys: `docs/config.md`, `handover`.
+- Handover tab (T-0247): the same dry run on the desk, with its result, its card and the runs before it. Off until `handover.enabled` is true,
+  for owners only, at the local address only; see `docs/handover.md`.
 - The board answer sends only the settings that a page reads (T-0194): title, building cap, names of users and owners, the from, to and
   shows of each move, and the dual view values. Access e-mails, the login command, file paths and every other key stay on the server.
   A new key is private until `src/board-config.mjs` names it; see `docs/config.md`.

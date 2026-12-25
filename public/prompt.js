@@ -35,6 +35,7 @@ export function mountPrompt({ document, root, tab, count, api, schedule = (fn, m
     const head = el('div', 'pmsghead'); head.append(el('b', '', m.who));
     if (m.at) head.append(el('span', 'pmsgat', String(m.at).replace('T', ' ').slice(0, 16)));
     if (m.role === 'owner' && STATE[m.state]) head.append(el('span', `pchip ${m.state}`, STATE[m.state]));
+    if (m.why) head.append(el('span', 'pmsgat', m.why)); // Δ 2026-12-25 (T-0247): why it still waits
     d.append(head, el('div', 'pmsgtext', m.text));
     return d;
   };
