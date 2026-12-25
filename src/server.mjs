@@ -365,13 +365,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       const see = res.deskSee = guestSee(store.config, { who, publicMode, kind, tickets: () => store.list(), place });
       if (see.closed(req.method, path)) return send(res, 404, { error: 'not_found' }); // no row for this change: it does not run
       const outside = publicMode || see.guest; // not who asks but where the answer goes: Branches and CI keep machine detail, shots and logs from the public address, for an owner there too
-      if (path === '/api/limits' || path.startsWith('/api/limits/')) { // Δ 2026-12-24 (T-0248): switch and resume need the public listener and a signed-in owner (src/limits-api.mjs)
-        const r = limits ? await limits.route({ method: req.method, path, who, isOwner: store.config.owners.includes(who), publicMode, fromOwnPage: fromOwnPage(req.headers), readBody: () => readBody(req) }) : null;
-        return r ? send(res, r.status, r.body) : send(res, ...(req.method === 'GET' && path === '/api/limits' && !limits ? [200, { off: true }] : [404, { error: 'not_found' }]));
-      }
       if (path === '/api/prompts' || path.startsWith('/api/prompts/')) { // Δ 2026-12-13 (T-0128)
         const r = prompts && await prompts.route({ method: req.method, path, who, publicMode, headers: req.headers, body: req.method === 'POST' ? await readBody(req) : null });
         return r ? send(res, r.status, r.body) : send(res, 404, { error: 'not_found' });
+      }
+      if (path === '/api/limits' || path.startsWith('/api/limits/')) { // Δ 2026-12-24 (T-0248): switch and resume need the public listener and a signed-in owner (src/limits-api.mjs)
+        const r = limits ? await limits.route({ method: req.method, path, who, isOwner: store.config.owners.includes(who), publicMode, fromOwnPage: fromOwnPage(req.headers), readBody: () => readBody(req) }) : null;
+        return r ? send(res, r.status, r.body) : send(res, ...(req.method === 'GET' && path === '/api/limits' && !limits ? [200, { off: true }] : [404, { error: 'not_found' }]));
       }
       if (path === '/api/chat' || path.startsWith('/api/chat/')) { // Δ 2026-12-22 (T-0210)
         if (!chat) throw new DeskError('chat_off', 'the chat is off here');

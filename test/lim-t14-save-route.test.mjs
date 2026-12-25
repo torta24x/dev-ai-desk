@@ -194,3 +194,12 @@ test('LIM-T14 s9 F2 undated line, clock just past the reset: a second save is th
   assert.equal(b.status, 200, `next reset is about 24 h away: not a new stop: ${JSON.stringify(b.body).slice(0, 200)}`);
   assert.equal(b.body.id ?? b.body.record?.id, ra.id); assert.equal(g.files().length, 1);
 });
+for (const line of ["You've hit your limit · resets 3:30am (Asia/Kolkata)", "You've hit your limit · resets 11:05pm"]) test(`LIM-T14 s10 the same with minutes in the hour, the usual form: ${line.slice(24)}`, async (t) => {
+  const g = rig4(t, { line });
+  const a = await ownerSave(g); assert.equal(a.status, 201, JSON.stringify(a.body));
+  const [ra] = g.recs();
+  g.at(ra.resetsAt + 60_000);
+  const b = await ownerSave(g);
+  assert.equal(b.status, 200, `next reset is about 24 h away: not a new stop: ${JSON.stringify(b.body).slice(0, 200)}`);
+  assert.equal(b.body.id ?? b.body.record?.id, ra.id); assert.equal(g.files().length, 1);
+});

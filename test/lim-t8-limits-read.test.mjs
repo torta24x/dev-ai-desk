@@ -95,7 +95,7 @@ test('LIM-T8 s1 two GETs from each viewer write nothing: register folder, ticket
   const g = await rig(t);
   const folder = g.folder(); const tickets = JSON.stringify(g.store.list());
   for (const [where, user] of [['local', 'owner1'], ['local', 'manager'], ['public', 'owner1'], ['public', 'guest1']]) {
-    for (let i = 0; i < 2; i++) { const r = await g.get(where, user); assert.equal(r.status, 200, `${where} ${user}: ${r.text}`); }
+    for (let i = 0; i < 2; i++) { const r = await g.get(where, user); assert.equal(r.status, where === 'public' && user === 'guest1' ? 404 : 200, `${where} ${user}: ${r.text}`); } // a guest has no such route (T-0256)
     g.tick(31_000); // the next viewer gets a fresh scan, so a scan that writes would show here
   }
   assert.deepEqual(g.folder(), folder, 'same names, bytes, mode and mtime in the register folder');
@@ -125,9 +125,11 @@ test('LIM-T8 s2 the owner on the public listener sees the stop; canSwitch only t
   for (const bad of [/@/, /\/home\//, /\/Users\//]) assert.doesNotMatch(r.text, bad, `no ${bad} in the answer`);
 });
 
-test('LIM-T8 s3 a non-owner on the public listener sees counts and the step only', async (t) => {
+// Changed 26 Dec (T-0256, lead ruling): a guest of the public address gets nothing of the accounts, so no count either; the page then hides the card.
+test('LIM-T8 s3 a non-owner on the public listener gets no such route; at the local address counts and the step only', async (t) => {
   const g = await rig(t);
-  const r = await g.get('public', 'guest1'); assert.equal(r.status, 200, r.text);
+  const no = await g.get('public', 'guest1'); assert.deepEqual([no.status, no.json], [404, { error: 'not_found' }]);
+  const r = await g.get('local', 'guest1'); assert.equal(r.status, 200, r.text);
   assert.equal(typeof r.json.stopped, 'number', 'the count is there'); assert.ok(Number.isInteger(r.json.step), 'the step is there');
   for (const secret of ['desk1224', '%12', 'T-0241', g.key, 'Fable limit', 'feature/t-0241-docs', 'slotA', 'slotB', 'a1b2', 'desk1224-docs'])
     assert.ok(!r.text.includes(secret), `no ${secret} for a non-owner`);

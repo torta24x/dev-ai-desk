@@ -143,7 +143,7 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
     // Two legs: the key holds no date, so a record is stale only when its reset has passed AND this stop names another
     // reset. A null resetsAt never goes stale; a stop that still names the same reset stays the same record.
     // An undated text ("resets 5am") always parses to the next such time: it names a new stop only when that time is within 12 h.
-    const dated = /[A-Za-z]{3,9}\.?\s+\d{1,2}\b|\d{1,2}[/-]\d{1,2}/.test(rec.resetText ?? '');
+    const dated = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}[/-]\d{1,2}\b/i.test(rec.resetText ?? ''); // a month name: \"resets 5:30am\" names no day
     const stale = (r) => Number.isFinite(r.resetsAt) && r.resetsAt <= now() && rec.resetsAt !== r.resetsAt && (dated || !(rec.resetsAt - now() > 12 * 3600_000));
     const same = records().find((r) => r.key === key && LIVE_STATES.includes(r.state) && !stale(r));
     const brief = (saved, r) => ({ saved, id: r.id, stopped: l.hits.filter((h) => h.stopped).length, step: nextStep(r, l.hits, now()).step });
