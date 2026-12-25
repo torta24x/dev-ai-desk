@@ -81,7 +81,8 @@ export const branchesEnabled = (config) => config?.branches?.enabled === true;
 Object.assign(ASSETS, { '/chat.js': 'text/javascript', '/chat-md.js': 'text/javascript', '/chat.css': 'text/css' });
 Object.assign(HTTP_FOR, { chat_off: 404, person_only: 403, locked: 429, day_limit: 429, queue_full: 429, send_off: 409, not_proven: 409, not_running: 409, not_busy: 409, not_queued: 409, marked_text: 400 });
 Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
-Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-map.js': 'text/javascript', '/docs-map-layout.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-map.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files
+Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-menu.js': 'text/javascript', '/docs-map-place.js': 'text/javascript', '/docs-box.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-box.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files; Delta 2026-12-25 (T-0251): the box drawer, the placement and the menu in place of docs-map*
+Object.assign(ASSETS, { '/docs-graphs.js': 'text/javascript', '/docs-graphs-layout.js': 'text/javascript', '/docs-graphs.css': 'text/css' }); // Δ 2026-12-25 (T-0252): the diagrams of the Docs tab
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503 }); // Δ 2026-12-24 (T-0241)
 // Δ 2026-12-24 (T-0241): the Docs tab is opt in. Any value but false loads the module, whose check then stops the start on a bad one.
 export const docsEnabled = (config) => (config?.docs?.enabled ?? false) !== false;
@@ -303,7 +304,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const bound = req.socket.server?.address()?.address; // where this listener really stands, whatever the config says; not known = closed
         if (docs && LOOPBACK.has(bound) && !RELAYED.some((h) => h in req.headers)) return docs.write(res, await docs.route({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who) }));
         if (req.method === 'GET' && path === '/api/docs') return send(res, 200, { on: false, ...(docsThere ? { why: 'address' } : {}) });
-        throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
+        throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows', '/api/docs/graphs', '/api/docs/graph'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
       }
       if (layouts && path === '/api/layout') { // Δ 2026-12-22 (T-0218): the caller's own window sizes, on both listeners
         const r = await layouts.route({ method: req.method, path, who, headers: req.headers, readBody: (max) => readBody(req, max) });

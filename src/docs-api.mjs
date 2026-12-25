@@ -1,4 +1,4 @@
-// The Docs tab on the server (T-0241): the config block, the four GET routes and how their answers are written.
+// The Docs tab on the server (T-0241): the config block, the GET routes and how their answers are written.
 // Δ 2026-12-24 (T-0241): new file, loaded only when docs.enabled is true. It serves the LOCAL listener only: server.mjs
 // never hands it to the public one, and route() refuses publicMode once more. Owners only. The browser asks by id, never by path.
 import { basename, isAbsolute, join, normalize } from 'node:path';
@@ -7,9 +7,9 @@ import { createDocsReader } from './docs-reader.mjs';
 import { DeskError } from './store.mjs';
 
 export const DOCS_DEFAULTS = { enabled: false, refreshMs: 60_000, maxFileBytes: 262_144, maxFiles: 3000,
-  skipFolders: ['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced'], skipFiles: ['*.bak*'], homes: [], flows: { skill: null, guard: null, rules: null } };
+  skipFolders: ['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced'], skipFiles: ['*.bak*'], homes: [], flows: { skill: null, guard: null, rules: null }, graphs: { dir: null, crontab: 'crontab' } };
 const WHOLE = { refreshMs: [10_000, 3_600_000], maxFileBytes: [4096, 4_194_304], maxFiles: [100, 20_000] };
-const KINDS = ['rule', 'memory', 'skill', 'kit', 'repo'], HOME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/, FILE_ID = /^f_[0-9a-f]{12}$/;
+const KINDS = ['rule', 'memory', 'skill', 'kit', 'repo'], HOME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/, FILE_ID = /^f_[0-9a-f]{12}$/, GRAPH_ID = /^[a-z][a-z0-9-]{0,30}$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/, REPO_NAME = /^[A-Za-z0-9._ -]{1,40}$/; // the project names src/branches.mjs takes
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v, max = 400) => typeof v === 'string' && v.trim() !== '' && v.length <= max && !CONTROL.test(v);
@@ -30,6 +30,10 @@ export function docsConfig(config = {}, example = {}, home = process.env.HOME) {
   const flows = {};
   for (const k of ['skill', 'guard', 'rules']) { const v = c.flows[k] ?? null; flows[k] = v === null ? null : full(v); if (v !== null && !flows[k]) bad(`flows.${k}`, 'be a full path, a ~ path or null'); }
 
+  // Δ 2026-12-25 (T-0252): the folder of the diagrams, and the one command that lists the timed jobs (never with arguments)
+  if (!isObj(c.graphs)) bad('graphs', 'be an object');
+  const graphs = { dir: null, crontab: c.graphs.crontab === undefined ? DOCS_DEFAULTS.graphs.crontab : c.graphs.crontab }; if ((c.graphs.dir ?? null) !== null && !(graphs.dir = full(c.graphs.dir))) bad('graphs.dir', 'be a full path, a ~ path or null');
+  if (graphs.crontab !== 'crontab' && !(isText(graphs.crontab, 4096) && isAbsolute(graphs.crontab) && !/\s/.test(graphs.crontab))) bad('graphs.crontab', 'be the word crontab or a full path, without arguments');
   if (!Array.isArray(c.homes)) bad('homes', 'be a list');
   const homes = [], ids = new Set(), seen = new Set();
   const add = (at, h) => {
@@ -64,7 +68,7 @@ export function docsConfig(config = {}, example = {}, home = process.env.HOME) {
     const root = full(h.root); if (!root) bad(`${at}.root`, 'be a full path or a ~ path');
     add(at, { id: h.id, label: h.label, root, ...rest });
   });
-  return { enabled: c.enabled, refreshMs: c.refreshMs, maxFileBytes: c.maxFileBytes, maxFiles: c.maxFiles, skipFolders: [...c.skipFolders], skipFiles: [...c.skipFiles], homes, flows };
+  return { enabled: c.enabled, refreshMs: c.refreshMs, maxFileBytes: c.maxFileBytes, maxFiles: c.maxFiles, skipFolders: [...c.skipFolders], skipFiles: [...c.skipFiles], homes, flows, graphs };
 }
 
 // The word file as the page needs it. "default" = the desk fell back, so the word was not read.
@@ -92,6 +96,11 @@ export function openDocs({ config, example = {}, home = process.env.HOME, chainF
     if (path === '/api/docs/flows') {
       const r = reader.flows(); if (r.text === undefined) return { status: 200, text: JSON.stringify(r) };
       return { status: 200, text: `{"inForce":${JSON.stringify(inForceOf(chainFlow))},${r.text.slice(1)}` };
+    }
+    if (path === '/api/docs/graphs') return { status: 200, text: textOf(reader.graphs()) }; // Δ 2026-12-25 (T-0252)
+    if (path === '/api/docs/graph') {
+      const id = query.getAll('id'); if (id.length !== 1 || !GRAPH_ID.test(id[0])) throw new DeskError('bad_query', 'unknown value in the address');
+      return { status: 200, text: textOf(reader.graph(id[0])) };
     }
     if (path === '/api/docs/file') {
       const id = query.getAll('id'); if (id.length !== 1 || !FILE_ID.test(id[0])) throw new DeskError('bad_query', 'unknown value in the address');

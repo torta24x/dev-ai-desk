@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "sample",
+  "order": 1,
+  "title": "Sample loops",
+  "kind": "loops",
+  "files": {
+    "rules": "~/notes/rules.md",
+    "backup": "~/jobs/backup/backup.sh",
+    "backupLogs": "~/jobs/backup/logs",
+    "guard": "~/hooks/my-guard.py",
+    "settings": { "path": "~/hooks/settings.json", "label": "this account" },
+    "check": { "repo": "~/code/my-app", "ref": "origin/main", "path": "ci/check.yml", "label": "my-app main" },
+    "pause": "~/jobs/paused"
+  },
+  "notes": [{ "file": "pause", "text": "The jobs are paused: {word}" }],
+  "heads": ["Each day", "On an event", "Later"],
+  "boxes": [
+    { "id": "backup", "title": "Backup", "file": "backup", "again": true, "rows": [
+      { "id": "when", "read": { "cron": "backup/backup.sh", "flag": "--dry-run", "say": "dry run" } },
+      { "id": "last", "read": { "last": "backupLogs", "starts": "backup-", "ends": ".log", "within": 26, "trouble": ["command not found", "No such file or directory"] } },
+      { "id": "bad", "text": "no space: stops and tells" }
+    ] },
+    { "id": "commit", "title": "Commit guard", "file": "guard", "read": { "line": "def main" }, "rows": [
+      { "id": "hook", "text": "my-guard", "read": { "hook": "my-guard.py", "in": ["settings"] } }
+    ] },
+    { "id": "check", "title": "Check on main", "file": "check", "rows": [
+      { "id": "when", "text": "each push" }
+    ] },
+    { "id": "review", "title": "Weekly review", "file": "rules", "read": { "line": "## Review" }, "state": "session", "rows": [] },
+    { "id": "report", "title": "Weekly report", "state": "planned", "rows": [] }
+  ],
+  "edges": [
+    { "from": "commit", "to": "check", "label": "push" },
+    { "from": "check", "to": "commit", "label": "red", "back": true },
+    { "from": "review", "to": "report" }
+  ],
+  "place": [[["backup"], ["commit", "check"], ["review", "report"]]]
+}

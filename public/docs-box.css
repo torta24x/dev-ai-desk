@@ -1,0 +1,63 @@
+/* Delta 2026-12-25 (T-0251, T-0252): the box drawer of the Docs tab in the look of the AC ERP System Map. docs-box.js counts head 32, row 19, foot 1 or 19 px of
+   scale 1 with the borders inside, so sizes and letters are px here too. Classes only, never tags: the chain steps wear the same classes on a button.
+   Colours are tokens of theme.css, and one hue (--uh) for each box. The tokens made of --uh stand on the box: at :root there is no --uh. */
+.uml-drawing{position:relative;user-select:none;-webkit-user-select:none}
+.uml-frames,.uml-boxes,.uml-lines{position:absolute;left:0;top:0}
+.uml-lines{overflow:visible;pointer-events:none}
+
+.uml-box{--u-edge:hsl(var(--uh,212) 60% 64%);--u-tint:hsl(var(--uh,212) 32% 20%)}
+:root[data-theme="light"] .uml-box{--u-edge:hsl(var(--uh,212) 55% 36%);--u-tint:hsl(var(--uh,212) 62% 90%)}
+:root[data-theme="warm"] .uml-box{--u-edge:hsl(var(--uh,212) 55% 33%);--u-tint:hsl(var(--uh,212) 45% 84%)}
+
+.uml-box{position:absolute;box-sizing:border-box;min-width:0;border:1px solid var(--border-strong);border-left:4px solid var(--u-edge);border-radius:var(--radius);background:var(--surface);box-shadow:var(--elev-1);color:var(--text);font:400 11px/16px var(--font-sans);text-align:left;white-space:nowrap;cursor:pointer;transition:opacity var(--t-base) var(--ease)}
+.uml-box .uml-head{display:flex;align-items:center;justify-content:flex-start;gap:6px;box-sizing:border-box;width:100%;min-width:0;height:31px;margin:0;padding:0 8px 0 6px;border:0;border-bottom:1px solid var(--border);border-radius:1px 5px 0 0;background:var(--u-tint);box-shadow:none;color:var(--text);font:600 12px/16px var(--font-sans);text-align:left;white-space:nowrap;cursor:pointer}
+.uml-box .uml-head:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.uml-sigil{flex:none;padding:0 4px;border:1px solid var(--u-edge);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font-size:10px;line-height:14px;font-weight:600}
+.uml-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+
+.uml-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:6px;box-sizing:border-box;height:19px;padding:0 8px 0 0;color:var(--text-muted);font-size:11px;line-height:16px}
+.uml-row[data-level="3"]{padding-left:12px}
+.uml-row[data-on]{color:var(--text);font-weight:500}
+.uml-row[data-row]:hover{background:var(--hover-tint)}
+.uml-text,.uml-foot{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* the first column is free for a sign that a page may add */
+.uml-row .uml-text{grid-column:2}
+.uml-tail{grid-column:3;display:flex;align-items:center;gap:6px;min-width:0}
+.uml-end{max-width:92px;overflow:hidden;text-overflow:ellipsis;color:var(--text-muted);font-weight:400}
+.uml-mark{flex:none;color:var(--text-muted);font-size:11px;font-weight:600}
+.uml-footline{display:flex;align-items:center;gap:6px;box-sizing:border-box;height:18px;padding:0 8px 0 6px;border-top:1px solid var(--border);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.uml-box[data-type="more"],.uml-box[data-type="lost"]{border-style:dashed;border-left-style:solid}
+.uml-badge{position:absolute;z-index:1;right:-6px;top:-9px;padding:0 5px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface-raised);color:var(--text);font-size:11px;line-height:15px;font-weight:600;font-variant-numeric:tabular-nums;pointer-events:none}
+
+/* states: a dimmed box, the rings of a pick, the hits of a search, the boxes linked with the one under the pointer, the picked box */
+.uml-drawing .uml-boxes .uml-box[data-dim]{opacity:.2}
+.uml-drawing .uml-boxes .uml-box[data-hop="one"]{opacity:1;box-shadow:0 0 0 2px var(--status-good)}
+.uml-drawing .uml-boxes .uml-box[data-hop="two"]{opacity:.2}
+.uml-drawing .uml-boxes .uml-box[data-hop="rest"]{opacity:.1}
+.uml-drawing[data-search] .uml-boxes .uml-box[data-hop]{opacity:.4}
+.uml-drawing[data-search] .uml-boxes .uml-box[data-hop="one"]{opacity:1;box-shadow:0 0 0 2px var(--brand)}
+.uml-drawing .uml-boxes .uml-box[data-near]{box-shadow:0 0 0 2px var(--status-good)}
+.uml-drawing .uml-boxes .uml-box[data-picked]{opacity:1;box-shadow:0 0 0 2px var(--brand)}
+
+.uml-frame{position:absolute;box-sizing:border-box;border:1px solid var(--border);border-radius:var(--radius-lg)}
+.uml-frame[data-bare]{border-color:transparent}
+.uml-frametop{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px;font:600 12px/16px var(--font-sans);color:var(--text);white-space:nowrap}
+.uml-frametitle{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.uml-framecount{flex:none;color:var(--text-muted);font-weight:400;font-variant-numeric:tabular-nums}
+
+/* lines: the tone of the kind; the head stands apart from the line, so a dash never runs over it */
+.uml-edge{--ul:var(--text-muted)}
+.uml-edge[data-tone="violet"]{--ul:var(--violet)}
+.uml-edge[data-tone="brand"]{--ul:var(--brand)}
+.uml-edge[data-tone="status-good"]{--ul:var(--status-good)}
+.uml-edge[data-tone="status-warn"]{--ul:var(--status-warn)}
+.uml-edge[data-tone="status-critical"]{--ul:var(--status-critical)}
+.uml-line,.uml-tip{fill:none;stroke:var(--ul);stroke-linejoin:round;opacity:.55;transition:opacity var(--t-base) var(--ease)}
+.uml-tip{stroke-width:1.15px}
+.uml-tip[data-head="filled"]{fill:var(--ul)}
+.uml-label{fill:var(--text);font:500 11px var(--font-sans);stroke:var(--bg);stroke-width:4px;paint-order:stroke;stroke-linejoin:round;transition:opacity var(--t-base) var(--ease)}
+.uml-edge[data-lit="own"]:not([data-keep]),.uml-edge[data-lit="hot"]:not([data-keep]){--ul:var(--status-good)}
+.uml-edge[data-lit="own"] .uml-line,.uml-edge[data-lit="own"] .uml-tip,.uml-edge[data-lit="hot"] .uml-line,.uml-edge[data-lit="hot"] .uml-tip{opacity:.95}
+.uml-edge[data-lit="dim"] .uml-line,.uml-edge[data-lit="dim"] .uml-tip,.uml-edge[data-lit="dim"] .uml-label{opacity:.2}
+.uml-edge[data-lit="rest"] .uml-line,.uml-edge[data-lit="rest"] .uml-tip,.uml-edge[data-lit="rest"] .uml-label{opacity:.06}
+@media (prefers-reduced-motion:reduce){.uml-box,.uml-line,.uml-tip,.uml-label{transition:none}}

@@ -1,5 +1,6 @@
 // Δ 2026-12-24 (T-0241): draws one chain level (public/docs-flow-layout.js) as a UML activity diagram, with the level chips above and the
 // sources below. Every word comes from the flow model; text goes in by textContent only.
+// Delta 2026-12-25 (T-0251): a step wears the classes of docs-box.css (uml-box, uml-head, uml-row), so the chain modes look like the file boxes.
 import { COLOUR_CLASS, DEFAULT_LEGEND } from './chainflow.js';
 import { diffOf, inForceOf, levelOf, stepsOf, wasWord } from './docs-flow-layout.js';
 const NS = 'http://www.w3.org/2000/svg';
@@ -57,8 +58,8 @@ export function drawFlow(host, layout, { document, model, flow, inForce = model?
     for (const a of layout.arrows) {
       const g = svg('g', {}, `dfw-arrow${a.loop ? ' loop' : ''}`, 'docs-flow-arrow', { from: a.edge.from, to: a.edge.to, kind: a.kind, loop: a.loop, after: a.edge.after }); g.setAttribute('aria-hidden', 'true');
       g.append(svg('path', { d: a.points.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(''), fill: 'none' }, 'dfw-line'));
-      const [[px, py], [x, y]] = a.points.slice(-2), dx = Math.sign(x - px), dy = Math.sign(y - py); // open head: two strokes back from the tip
-      g.append(svg('path', { d: `M${x - 7 * dx - 4 * dy} ${y - 7 * dy - 4 * dx}L${x} ${y}L${x - 7 * dx + 4 * dy} ${y - 7 * dy + 4 * dx}`, fill: 'none' }, 'dfw-tip'));
+      const [[px, py], [x, y]] = a.points.slice(-2), dx = Math.sign(x - px), dy = Math.sign(y - py); // the head: 9 px back from its tip, closed; css fills it
+      g.append(svg('path', { d: `M${x - 9 * dx - 4 * dy} ${y - 9 * dy - 4 * dx}L${x} ${y}L${x - 9 * dx + 4 * dy} ${y - 9 * dy + 4 * dx}Z` }, 'dfw-tip'));
       tip(g, [`${a.edge.from} to ${a.edge.to}${a.label ? ` ${a.label}` : ''}`, saidAt(a.said) ? `said at ${saidAt(a.said)}` : a.guard ? 'line not found' : null].filter(Boolean).join(', '));
       art.append(g);
     }
@@ -81,9 +82,10 @@ export function drawFlow(host, layout, { document, model, flow, inForce = model?
     }
     stage.append(art);
     for (const b of of('step')) {
-      const s = box(el('button', `dfw-step ${colourOf(b.model)}`, 'docs-step', { role: b.role, variant: b.variant, model: b.model, effort: b.effort, differ: Boolean(b.differ), unread: b.unread }), b); s.type = 'button';
+      const s = box(el('button', `dfw-step uml-box ${colourOf(b.model)}`, 'docs-step', { role: b.role, variant: b.variant, model: b.model, effort: b.effort, differ: Boolean(b.differ), unread: b.unread }), b); s.type = 'button';
       const what = b.model == null ? 'could not be read' : [b.model, b.effort].filter(Boolean).join(', '); const was = b.differ && `${b.differ.model}${b.differ.model === b.model ? `, ${b.differ.effort ?? 'no effort'}` : ''}`;
-      s.append(el('span', 'dfw-role', null, {}, b.id), el('span', 'dfw-by', null, {}, what)); if (b.differ) s.append(el('span', 'dfw-was', null, {}, `in force: ${wasWord(b, b.differ)}`));
+      const line = (cls, inner, words) => { const n = el('span', cls); n.append(el('span', inner, null, {}, words)); return n; };
+      s.append(line('uml-head', 'uml-title', b.id), line('uml-row dfw-by', 'uml-text', what)); if (b.differ) s.append(line('uml-row dfw-was', 'uml-text', `in force: ${wasWord(b, b.differ)}`));
       s.setAttribute('aria-label', b.model == null ? `${b.id}, could not be read: ${b.unread}` : `${b.id}, model ${b.model}, ${b.effort ? `effort ${b.effort}` : 'no effort'}${b.differ ? `, differs from the level in force: ${was}` : ''}`);
       s.title = [b.unread, saidAt(b.src)].filter(Boolean).join(', ');
       const open = go(b.src); if (open) s.addEventListener('click', open); else s.setAttribute('aria-disabled', 'true'); stage.append(s);

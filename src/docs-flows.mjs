@@ -54,10 +54,14 @@ const stepOf = (row, col) => {
 
 // First the word in backticks beside an arrow or "back to", else the plain word in front of an arrow, in the same sentence: "Any red -> ...".
 // A word behind the arrow ("`rework` -> ... without clear") says something of another step.
-function saidAt(body, word) {
+// Δ 2026-12-25 (T-0252): then "Loop until `ready`", and for one step only a line that names it: "Final ..., after every module is green".
+function saidAt(body, word, to) {
   const plain = new RegExp(`(?<![\\w-])${word}(?![\\w-])[^.\\n]*?->`, 'i');
   let i = body.findIndex((l) => l.includes(`\`${word}\``) && /->|back to/i.test(l));
   if (i < 0) i = body.findIndex((l) => plain.test(l));
+  if (i < 0) i = body.findIndex((l) => l.toLowerCase().includes(`loop until \`${word}\``));
+  const after = new RegExp(`(?<![\\w-])${to}(?![\\w-]).*\\bafter\\b[^.\\n]*\\bis ${word}(?![\\w-])`, 'i');
+  if (i < 0) i = body.findIndex((l) => after.test(l));
   return i < 0 ? null : { key: 'skill', line: i + 1 };
 }
 
@@ -149,9 +153,9 @@ export function readFlows({ skill = null, guard = null, rules = null, flows, set
   const last = levels.at(-1); // the highest level has the map of the retired one (the desk's own rule, public/chainflow.js)
   for (const flow of flows.filter((f) => !setFlows.includes(f))) levels.push({ flow, label: labelOf(flow), retired: true, sameAs: last.flow, steps: structuredClone(last.steps) });
 
-  const said = new Map();
-  for (const g of new Set(edges.map((e) => e.guard).filter(Boolean))) { said.set(g, body ? saidAt(body, g) : null); if (body && !said.get(g)) unread.push({ what: 'said', guard: g, key: 'skill', why: 'line not found' }); }
-  const drawn = edges.map((e) => ({ from: e.from, to: e.to, kind: kindOf(e.from, e.to), guard: e.guard ?? null, ...(e.after ? { after: e.after } : {}), src: { key: 'desk' }, said: said.get(e.guard) ?? null }));
+  const said = new Map(edges.map((e) => [e, body && e.guard ? saidAt(body, e.guard, e.to) : null]));
+  for (const g of new Set(edges.map((e) => e.guard).filter(Boolean))) if (body && edges.some((e) => e.guard === g && !said.get(e))) unread.push({ what: 'said', guard: g, key: 'skill', why: 'line not found' });
+  const drawn = edges.map((e) => ({ from: e.from, to: e.to, kind: kindOf(e.from, e.to), guard: e.guard ?? null, ...(e.after ? { after: e.after } : {}), src: { key: 'desk' }, said: said.get(e) }));
 
   const order = lines.guard ? readOrder(lines.guard.join('\n')) : null;
   if (order) findings.push(...orderFindings(order, edges));
