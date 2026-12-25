@@ -2,7 +2,9 @@
 // It draws what it is given: no layout, no fetch, no motion, no word of a ticket. The contract is frozen; the files map and the diagrams both use it.
 // drawBoxes(host, placed, { document, maxRows, toneOf, hueOf, sigilOf, lookOf, picked, dim, hops, onPick, onOpen, onMenu })
 //   -> { box(id), update(placed, opts), destroy() }
-// placed = { w, h, boxes: [{ id, title, kind, mark, rows, x, y, w, h }], edges: [{ from, fromRow, to, toRow, label, back, mark, points, labelAt }], frames }
+// placed = { w, h, boxes: [{ id, title, kind, mark, rows, x, y, w, h }], edges: [{ from, fromRow, to, toRow, label, back, mark, points, via, labelAt, keep }], frames }
+// via = [in, out, in, out, ...]: straight runs that the own curve goes through (between two boxes of a column); keep = the line has the colour of its kind when lifted too.
+// A frame with bare is only its words.
 const NS = 'http://www.w3.org/2000/svg';
 export const BOX = Object.freeze({ head: 32, row: 19, foot: 1 }); // px of scale 1, borders counted inside
 const HUES = [212, 262, 150, 32, 330, 188, 90, 8]; // toneOf 0..7
@@ -53,9 +55,15 @@ function curve(a, b, edge, floor, maxRows) {
   }
   const ay = a.y + rowY(a, edge.fromRow, maxRows), by = b.y + (none(edge.toRow) ? b.h / 2 : rowY(b, edge.toRow, maxRows));
   if (a.x < b.x + b.w && b.x < a.x + a.w) return loop(a.x + a.w, ay, b.x + b.w, by);
-  const right = a.x < b.x, sx = right ? a.x + a.w : a.x, tx = right ? b.x : b.x + b.w;
-  const run = Math.abs(tx - sx), bow = Math.min(Math.max(MIN_BOW, run * BOW), Math.max(14, run / 2)) * (right ? 1 : -1); // a narrow gap gets a plain S
-  return cubic([sx, ay], [sx + bow, ay], [tx - bow, by], [tx, by]);
+  const right = a.x < b.x, stops = [[right ? a.x + a.w : a.x, ay], ...(edge.via ?? []), [right ? b.x : b.x + b.w, by]]; const parts = [];
+  for (let i = 0; i < stops.length; i += 2) parts.push(sway(stops[i], stops[i + 1]));
+  if (parts.length === 1) return parts[0]; const first = parts[0], last = parts.at(-1);
+  return { ...last, d: parts.map((p, i) => (i ? p.d.replace('M', 'L') : p.d)).join(' '), start: first.start, next: first.next };
+}
+// From side to side with flat ends; a narrow gap gets a plain S.
+function sway([sx, sy], [tx, ty]) {
+  const run = Math.abs(tx - sx), bow = Math.min(Math.max(MIN_BOW, run * BOW), Math.max(14, run / 2)) * (tx >= sx ? 1 : -1);
+  return cubic([sx, sy], [sx + bow, sy], [tx - bow, ty], [tx, ty]);
 }
 function tipAt([x, y], [px, py], filled) {
   const len = Math.hypot(x - px, y - py) || 1, ux = (x - px) / len, uy = (y - py) / len; const at = (side) => pt([x - ux * TIP - uy * side, y - uy * TIP + ux * side]);
@@ -136,7 +144,7 @@ export function drawBoxes(host, placed, opts = {}) {
   }
   function drawFrames() {
     frames.replaceChildren(...(now.frames ?? []).map((f) => {
-      const n = el('div', 'uml-frame'); n.dataset.id = f.id; place(n, f); const top = div('uml-frametop'); top.append(el('span', 'uml-frametitle', f.title));
+      const n = el('div', 'uml-frame'); n.dataset.id = f.id; flag(n, 'bare', Boolean(f.bare)); place(n, f); const top = div('uml-frametop'); top.append(el('span', 'uml-frametitle', f.title));
       if (!none(f.count)) top.append(el('span', 'uml-framecount', String(f.count))); n.append(top); return n;
     }));
   }
@@ -156,7 +164,7 @@ export function drawBoxes(host, placed, opts = {}) {
       out.push({
         from: e.from, to: e.to, d: line.d, tips, filled, width: r2(widthOf(e)), dash: look.dash, label: e.label || null, labelAt: e.labelAt ?? line.mid ?? null,
         title: `${name(e.from, e.fromRow)} ${e.both ? 'and' : 'to'} ${name(e.to, e.toRow)}${says ? `\n${says}` : ''}`,
-        attrs: { 'data-from': e.from, 'data-to': e.to, 'data-back': Boolean(e.back), 'data-mark': e.mark?.code, 'data-kind': e.kind, 'data-n': e.n, 'data-both': e.both ? 1 : null, 'data-from-row': e.fromRow, 'data-to-row': e.toRow, 'data-tone': look.tone },
+        attrs: { 'data-from': e.from, 'data-to': e.to, 'data-back': Boolean(e.back), 'data-mark': e.mark?.code, 'data-kind': e.kind, 'data-n': e.n, 'data-both': e.both ? 1 : null, 'data-from-row': e.fromRow, 'data-to-row': e.toRow, 'data-tone': look.tone, 'data-keep': e.keep ? 1 : null },
       });
     }
     return out;

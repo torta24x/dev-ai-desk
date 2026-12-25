@@ -5,6 +5,7 @@
 // Delta 2026-12-25 (T-0251): s4 takes runs of 95 px or more, s5 the small bow between columns 28 px apart (check of the plan, section 3).
 // DFM-T3 s4 own curves, five pairs with the numbers of fieldPath, loopPath and underLanePath of the AC ERP System Map. s5 columns 28 px apart, same column, two widths, self.
 // DFM-T3 s6 back lines pass 44 under the lowest box. s7 rows on either end, unknown row, row behind the rest. s8 given points are drawn exactly, self too.
+// DFM-T3 s10 a line that goes through given gaps (via).
 // DFM-T3 s9 the head lies at the end of the line, about 9 px, on the side the line comes from.
 // The numbers of s4 to s6 are worked out by hand from the formulas in the System Map, typed here; nothing of the drawer is asked for them.
 import { test } from 'node:test';
@@ -82,4 +83,10 @@ test('DFM-T3 s9 the head lies at the end of the line, on the side it comes from'
   const left = tip(p, 'c', 'a'); assert.ok(has(left.pts, 230, 61.5)); assert.ok(Math.min(...left.xs) >= 229.4, 'to the left: not inside the box');
   const nth = (i) => { const g = p.group('a', 'c', i); return p.paths(g, 'uml-tip').flatMap((n) => pathPoints(n.getAttribute('d'))); };
   const down = nth(1); assert.ok(has(down, 510, 200)); assert.ok(Math.max(...down.map(([, y]) => y)) <= 200.6, 'from above'); const up = nth(2); assert.ok(has(up, 510, 252)); assert.ok(Math.min(...up.map(([, y]) => y)) >= 251.4, 'from below');
+});
+
+test('DFM-T3 s10 via: a straight run between each two points, a curve with flat ends before, between and after them', () => {
+  const via = [[300, 150], [340, 150], [360, 160], [380, 160]]; const p = draw(placed([a(), c()], [edge('a', 'c', { fromRow: 'r1', via }), edge('c', 'a', { toRow: 'r0', via: [...via].reverse() })]));
+  const d = p.d('a', 'c'); assert.equal(d.replace(/[^A-Za-z]/g, ''), 'MCLCLC'); near(nums(d), [230, 80.5, 265, 80.5, 265, 150, 300, 150, 340, 150, 354, 150, 346, 160, 360, 160, 380, 160, 394, 160, 386, 226, 400, 226], 'there'); near(ends(d), [230, 80.5, 400, 226], 'there');
+  near(ends(p.d('c', 'a')), [400, 216, 230, 61.5], 'and back'); const pts = pathPoints(d); assert.ok(pts.every(([x, y], i) => !i || (x >= pts[i - 1][0] - 0.01 && y >= pts[i - 1][1] - 0.01)), 'never back'); const tip = p.paths(p.group('a', 'c'), 'uml-tip').flatMap((n) => pathPoints(n.getAttribute('d'))); assert.ok(tip.every(([x]) => x >= 389 && x <= 400.6), 'the head lies at the box');
 });
