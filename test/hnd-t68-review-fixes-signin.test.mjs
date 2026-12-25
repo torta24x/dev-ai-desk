@@ -3,7 +3,7 @@
 // §4 a finished sign-in outlives a busy lock; §5 no import circle; §6 old left-over sign-in copies go.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lutimesSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { accountsRoute } from '../src/accounts-api.mjs';
@@ -79,6 +79,6 @@ test('HND-T68 §6 sign-in copies older than an hour that a killed switch left ar
   const e = await box(t); const old = new Date(Date.now() - HOUR - 60_000); const at = (d, n) => join(d, n); const left = `.tmp-${randomUUID()}`, young = `.tmp-${randomUUID()}`, link = `.tmp-${randomUUID()}`;
   const keep = [at(e.slots, '.tmp-notes'), at(e.slots, '.tmp.AbC123'), at(e.slots, `x${left}`), at(e.slots, `${left}.json`), at(e.dir, left)];
   for (const f of [at(e.slots, left), ...keep]) { writeFileSync(f, cred('tok-a')); utimesSync(f, old, old); }
-  writeFileSync(at(e.slots, young), 'x'); symlinkSync(keep[0], at(e.slots, link)); e.open();
+  writeFileSync(at(e.slots, young), 'x'); symlinkSync(keep[0], at(e.slots, link)); lutimesSync(at(e.slots, link), old, old); e.open();
   assert.equal(existsSync(at(e.slots, left)), false); for (const f of [...keep, at(e.slots, young), at(e.slots, link)]) assert.equal(existsSync(f), true, f);
 });
