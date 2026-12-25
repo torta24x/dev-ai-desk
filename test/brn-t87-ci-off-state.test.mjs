@@ -1,7 +1,7 @@
 // BRN-T87 [sev:high] Dev Desk T-0276: the Branches page says "CI off" and why, not "no run", when the CI of a project cannot run (src/branch-ci-state.mjs, branch-stages.mjs, branches.mjs, branch-kept.mjs).
 // Owner words (2026-12-25, verbatim): "pull request issue ... multiple feature branches ... PR has no CI run"
 // BRN-T87 s1 A1 a workflow disabled by hand or for inactivity, no suite: word "CI off", the reason and the day of GitHub's updated_at; never "no run".
-// BRN-T87 s2 A2 self-hosted with no runner: "CI off: no runner", with the remark of the config the exact string; offline says the runner; an online idle runner = the old "no run".
+// BRN-T87 s2 A2 self-hosted with no runner: "CI off: no runner", with the remark of the config the exact string; offline says so, with no name of a runner; an online idle runner = the old "no run".
 // BRN-T87 s3 A3 CI that is off is nothing a branch is stuck on: no stuck line, state not "stuck", not in counts.stuck.
 // BRN-T87 s4 A4 an earlier cancelled run and CI off: the run stays, the reason follows it; red, running and queued say nothing of it (C6).
 // BRN-T87 s5 A5 not read (gh fails, runners 403, workflows 404, name not listed): the old words, one line per reason, the last good answer for a day, then never "off".
@@ -79,8 +79,11 @@ test('BRN-T87 s2 C2 the ruling: a disabled workflow, the runners read and none t
   assert.equal(C.offOf(DISABLED(), ['test'], REMARK).note, `CI off: test disabled by hand since ${dayOf(SINCE)} (hosted disabled 12-25)`, 'runners not read: nothing is said of them');
   assert.equal(C.offOf(stateOf({ flows: [flow('test', 'disabled_manually')], yml: { test: YML.hosted }, runners: [runner('box-1', 'offline')] }), ['test'], REMARK).why, 'workflow', 'a runner is registered');
 });
-test('BRN-T87 s2 A2 a registered runner that is offline is named; an online idle one = the old "no run"', () => {
-  ready(); const off = C.offOf(stateOf({ runners: [runner('box-1', 'offline')] }), ['test'], null); assert.deepEqual(off, { why: 'runner-offline', reason: 'runner box-1 offline', fix: 'start a runner', since: null, note: 'CI off: runner box-1 offline' });
+test('BRN-T87 s2 A2 a registered runner that is offline: "runner offline", never its name (rework r1); an online idle one = the old "no run"', () => {
+  ready(); const off = C.offOf(stateOf({ runners: [runner('box-1', 'offline')] }), ['test'], null); assert.deepEqual(off, { why: 'runner-offline', reason: 'runner offline', fix: 'start a runner', since: null, note: 'CI off: runner offline' });
+  const some = C.offOf(stateOf({ runners: [runner('box-1', 'offline'), runner('mac-1', 'online', ['self-hosted', 'macos']), runner('mac-2', 'online', ['self-hosted', 'macos']), runner('mac-3', 'offline', ['self-hosted', 'macos'])] }), ['test'], null);
+  assert.deepEqual([some.why, some.reason, some.note], ['runner-offline', '1 of 4 runners offline', 'CI off: 1 of 4 runners offline'], 'the one with the labels is off, others of the repository are on');
+  assert.equal(C.offOf(stateOf({ runners: [runner('box-1', 'offline'), runner('box-2', 'offline'), runner('mac-3', 'offline', ['self-hosted', 'macos'])] }), ['test'], null).reason, 'runner offline', 'all of them are off');
   assert.equal(C.offOf(stateOf({ runners: [runner('box-1', 'offline'), runner('box-2', 'online')] }), ['test'], null), null, 'one of them is online');
   assert.equal(C.offOf(stateOf({ runners: [runner('box-1', 'online')] }), ['test'], REMARK), null); assert.deepEqual(S.ciOf([], ['test'], null), OLD);
   assert.equal(C.offOf(stateOf({ runners: [runner('gpu-1', 'online', ['self-hosted', 'gpu'])] }), ['test'], null).why, 'no-runner', 'online, but without the label the workflow asks for');
@@ -161,6 +164,8 @@ test('BRN-T87 s10 F3 runs-on: a list, one word, an expression, hosted names, no 
 
 test('BRN-T87 s11 C3 a run that went on in the last day proves a runner the repository does not list', () => {
   ready(); assert.equal(C.offOf(stateOf({ runners: [], alive: true }), ['test'], REMARK), null, 'self-hosted, none listed, but a run went on');
+  assert.equal(C.offOf(stateOf({ runners: [runner('box-1', 'offline')], alive: true }), ['test'], null)?.why, 'runner-offline', 'rework r1: a listed runner that is offline is said also after a run of the last day');
+  assert.equal(C.offOf(stateOf({ runners: [runner('box-1', 'offline', ['self-hosted', 'macos'])], alive: true }), ['test'], null), null, 'none with the labels listed, a run went on: nothing is claimed');
   assert.equal(C.offOf(stateOf({ runners: [], alive: false }), ['test'], REMARK).why, 'no-runner');
   const both = stateOf({ flows: [flow('test', 'disabled_manually')], yml: { test: YML.hosted }, runners: [], alive: true }); assert.equal(C.offOf(both, ['test'], REMARK).why, 'workflow', 'a disabled workflow is still off, but not for a missing runner');
 });
@@ -260,6 +265,12 @@ test('BRN-T87 s7 F9 a project without GitHub or without a named workflow is neve
   ready(); for (const repo of [{ ci: [] }, { github: null }]) { const g = desk(t, { repo }); await g.read(); await g.read(ROUND); assert.deepEqual(g.asked(), [], JSON.stringify(repo)); }
 });
 
+test('BRN-T87 s2 rework r1 through the desk: the name of a runner is in no field of what a viewer gets, owner or guest', async (t) => {
+  ready(); const { forViewer } = await import('../src/branches-api.mjs'); const NAME = 'zz-made-up-box-77';
+  const g = desk(t, { repo: { private: false }, workflows: [flow()], yml: YML.own, runners: [runner(NAME, 'offline')] }); await g.read(); const r = g.ci();
+  assert.deepEqual([r.cells.ci.word, r.cells.ci.note, r.ciOff.reason, r.ciOff.fix], ['CI off', 'CI off: runner offline', 'runner offline', 'start a runner']);
+  for (const viewer of [{ isOwner: true }, { publicMode: true, isOwner: false, ownersOnly: false }, { publicMode: true, isOwner: false, ownersOnly: true }]) assert.doesNotMatch(JSON.stringify(forViewer(g.b.view(), viewer)), new RegExp(NAME), JSON.stringify(viewer));
+});
 test('BRN-T87 s11 C3 through the desk: a run of the workflow ended an hour ago, the repository lists no runner: the old words, not "no runner"', async (t) => {
   ready(); const set = { workflows: [flow()], yml: YML.own, runners: [] }; const lone = desk(t, set); await lone.read(); await lone.read(ROUND); await lone.read(ROUND); assert.equal(lone.ci().cells.ci.note, 'CI off: no runner', 'the case: no run went on');
   const g = desk(t, set); g.hub.runs = [{ databaseId: 7001, workflowName: 'test', conclusion: 'success', status: 'completed', url: 'https://github.com/acme/loans/actions/runs/7001', createdAt: iso(g.T0 - 2 * H), startedAt: iso(g.T0 - 2 * H), updatedAt: iso(g.T0 - H), headSha: 'c'.repeat(40), event: 'push', attempt: 1, headBranch: 'work/other' }];

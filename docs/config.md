@@ -263,7 +263,7 @@ cell then says "CI off" in place of "no run" when no run can start:
 |---|---|---|
 | every named workflow is disabled | CI off: test disabled by hand since 3 Jan (or: disabled for inactivity) | turn CI on |
 | the workflow runs on a self-hosted runner and the repository has none | CI off: no runner | connect a runner |
-| it has runners with the labels, none online | CI off: runner box-1 offline | start a runner |
+| it has runners with the labels, none online | CI off: runner offline (or: 1 of 4 runners offline; a runner is never named) | start a runner |
 | every named workflow is disabled, the repository has no runner, and `ciOffNote` is set | CI off: no runner (the remark) | connect a runner |
 
 The day is the one GitHub gives for the workflow; `ciOffNote` follows in brackets. A local proof of the same commit is named too

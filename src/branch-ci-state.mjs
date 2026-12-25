@@ -63,12 +63,14 @@ export function offOf(state, names, note = null, readAt = null) {
     const x = flows[0], t = x.since === null ? NaN : Date.parse(x.since);
     return say('workflow', `${x.name} ${OFF[x.state]}${Number.isFinite(t) ? ` since ${dayMon(t)}` : ''}`, 'turn CI on', Number.isFinite(t) ? x.since : null);
   }
-  // Runners of an organisation are not in the list of the repository: a run that went on lately proves there is one.
-  if (!runners || alive || !live.every((x) => state.runsOn?.[x.name]?.selfHosted === true)) return null;
-  const fits = live.flatMap((x) => { const want = state.runsOn[x.name].labels?.map((l) => l.toLowerCase()) ?? [];
-    return runners.filter((r) => want.every((l) => r.labels.some((have) => have.toLowerCase() === l))); });
-  if (fits.some((r) => r.online)) return null;
-  return fits.length ? say('runner-offline', `runner ${fits[0].name} offline`, 'start a runner') : none();
+  if (!runners || !live.every((x) => state.runsOn?.[x.name]?.selfHosted === true)) return null;
+  const fits = new Set(live.flatMap((x) => { const want = state.runsOn[x.name].labels?.map((l) => l.toLowerCase()) ?? [];
+    return runners.filter((r) => want.every((l) => r.labels.some((have) => have.toLowerCase() === l))); }));
+  if ([...fits].some((r) => r.online)) return null;
+  // Runners of an organisation are not in the list of the repository: a run that went on lately proves there is one. It proves
+  // nothing about a listed runner that is offline. No name of a runner is said: a guest reads the row too.
+  if (!fits.size) return alive ? null : none();
+  return say('runner-offline', runners.every((r) => !r.online) ? 'runner offline' : `${fits.size} of ${runners.length} runners offline`, 'start a runner');
 }
 
 const httpOf = (e) => /\bHTTP (\d{3})\b/.exec(e?.stderr ?? '')?.[0] ?? null;

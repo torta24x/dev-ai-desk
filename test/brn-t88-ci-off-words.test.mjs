@@ -21,7 +21,7 @@ const plain = (n) => n.textContent.replace(/[\s​]+/g, ' ').trim(); const RUN =
 // row.ciOff as the desk sends it (BRN-T87): why, reason, fix, note, local.
 const WORKFLOW = { why: 'workflow', reason: 'test disabled by hand since 25 Dec', fix: 'turn CI on', note: 'CI off: test disabled by hand since 25 Dec', local: null };
 const NO_RUNNER = { why: 'no-runner', reason: 'no runner', fix: 'connect a runner', note: 'CI off: no runner (hosted disabled 12-25)', local: null };
-const OFFLINE = { why: 'runner-offline', reason: 'runner box-1 offline', fix: 'start a runner', note: 'CI off: runner box-1 offline', local: null };
+const OFFLINE = { why: 'runner-offline', reason: 'runner offline', fix: 'start a runner', note: 'CI off: runner offline', local: null };
 const cell = (s, tone, word = s, more = {}) => ({ s, tone, word, at: NOW - 3 * H, note: '', ...more });
 const proofOf = { passed: cell('passed', 'good'), failed: cell('failed', 'bad', 'failed A7a'), null: undefined };
 // An open pull request #320 of the made-up project "library", pushed, no run. ci: the cell of GitHub CI; local: the result of the local check.
@@ -53,9 +53,10 @@ test('BRN-T88 s1 a row without ciOff says what it said: "start one" where a run 
   for (const [name, r] of Object.entries(SHAPES())) { const s = P.sentenceOf(r, NOW); assert.doesNotMatch(s.id, /^ci-off/, name); assert.doesNotMatch(s.text, /CI is off/, name); }
   const noPr = { ...SHAPES().pushedOnly, ciOff: { ...WORKFLOW } }; assert.equal(P.sentenceOf(noPr, NOW).id, P.sentenceOf(SHAPES().pushedOnly, NOW).id, 'no pull request: its own sentence');
 });
-test('BRN-T88 s1 C7 a complete branch that jumped over CI says "CI off" in place of "no run" when its row says so', () => {
-  const item = { stage: 'ci', real: 'skipped' }; assert.equal(P.missedOf(item), 'no run'); assert.equal(P.missedOf(item, offRow(WORKFLOW)), 'CI off'); assert.equal(P.missedOf(item, offRow(null)), 'no run');
-  assert.equal(P.missedOf({ stage: 'pr', real: 'skipped' }, offRow(WORKFLOW)), 'no pull request'); assert.equal(P.missedOf({ stage: 'ci', real: 'unread' }, offRow(WORKFLOW)), 'not read'); assert.equal(P.missedOf({ stage: 'ci', real: 'reached' }, offRow(WORKFLOW)), null);
+test('BRN-T88 s1 C7 a complete branch that jumped over CI says "no run" as before: missedOf takes no row (rework r1)', () => {
+  // Rework r1: no view hands the row to missedOf, so it takes none: a complete branch says "no run" as before.
+  const item = { stage: 'ci', real: 'skipped' }; assert.equal(P.missedOf(item), 'no run'); assert.equal(P.missedOf.length, 1); assert.equal(P.missedOf(item, offRow(WORKFLOW)), 'no run');
+  assert.equal(P.missedOf({ stage: 'pr', real: 'skipped' }), 'no pull request'); assert.equal(P.missedOf({ stage: 'ci', real: 'unread' }), 'not read'); assert.equal(P.missedOf({ stage: 'ci', real: 'reached' }), null);
 });
 
 test('BRN-T88 s2 the local check of this commit passed: green, and the sentence says it', () => {

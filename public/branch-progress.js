@@ -74,7 +74,7 @@ function doneOn(at, now) { // " 22 Dec 09:59", or nothing when the desk has no d
 const MISSED = { local: 'no commits', proof: 'no local check', pushed: 'not pushed', pr: 'no pull request', ci: 'no run', review: 'no review', dev: 'not in dev', deployed: 'not in use', main: 'not in main' };
 // ran: of the CI item of a complete branch, what its last run in the trail said; the desk reads no CI after a merge, but it may have seen that run.
 // Delta (T-0276): a project whose CI cannot run says "CI off", not "no run". Owner: "PR has no CI run". row (or off: true): the row of the item, for its ciOff.
-export const missedOf = ({ stage, real, ran, off }, row = null) => (real === 'skipped' ? (stage === 'ci' && (off || row?.ciOff) ? 'CI off' : MISSED[stage] ?? 'not done') : real === 'unread' ? ran ?? 'not read' : null);
+export const missedOf = ({ stage, real, ran }) => (real === 'skipped' ? MISSED[stage] ?? 'not done' : real === 'unread' ? ran ?? 'not read' : null);
 // What the desk read about CI that is off, with the result of the local check of this commit: one text for the tip, the window and the list (T-0276).
 export const ciOffWords = (row) => (row?.ciOff ? `${row.ciOff.note}${LOCAL_SAYS[row.ciOff.local] ? `; local check ${row.ciOff.local}` : ''}` : null);
 const LOCAL_SAYS = { passed: 'good', failed: 'bad' }; // T-0276: the tone of a sentence about CI that is off, by the local check
