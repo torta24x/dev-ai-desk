@@ -9,6 +9,7 @@
 // DOC-T12 s12 the address holds ids only; shown() sets and drops it. s13 the segment reads the level in force.
 // Delta 2026-12-25 (T-0251): s2 and s6 count one style more, docs-box.css between docs.css and docs-map.css, and the server gives docs-box.js: the box drawer ships before the page uses it.
 // DOC-T12 s14 the tab row opens and closes the page. s15 no homes, a failed scan and a scan under way are told apart. s16 docs.css: tokens only.
+// Delta 2026-12-25 (T-0252): s6 counts one style more, docs-graphs.css: the third view, Diagrams, has a style file of its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -51,7 +52,7 @@ test('DOC-T12 s5 index.html: the shared onShow line stays as it is and the wrap 
 });
 
 test('DOC-T12 s6 every file that the tab loads exists and is on the list of the server; a missing one leaves the whole desk empty', () => {
-  const server = text('src/server.mjs'); const todo = ['/docs.js', ...[...HTML.matchAll(/href="(\/docs[^"]*\.css)"/g)].map((m) => m[1])]; const seen = new Set(); assert.equal(todo.length, 5); todo.push('/docs-box.js');
+  const server = text('src/server.mjs'); const todo = ['/docs.js', ...[...HTML.matchAll(/href="(\/docs[^"]*\.css)"/g)].map((m) => m[1])]; const seen = new Set(); assert.equal(todo.length, 6); todo.push('/docs-box.js');
   while (todo.length) { const f = todo.pop(); if (seen.has(f)) continue; seen.add(f); assert.ok(existsSync(join(ROOT, 'public', f)), `public${f} exists`); assert.ok(server.includes(`'${f}': 'text/${f.endsWith('.css') ? 'css' : 'javascript'}'`), `${f} is served`);
     if (f.endsWith('js')) for (const [, to] of text(`public${f}`).matchAll(/(?:from|import)\s*\(?\s*'(?:\.)?\/([\w.-]+)'/g)) todo.push(`/${to}`); }
   for (const f of ['/docs-panel.js', '/docs-map.js', '/docs-map-layout.js', '/docs-flow.js', '/docs-flow-layout.js']) assert.ok(seen.has(f), `the page reaches ${f}`);

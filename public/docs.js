@@ -1,4 +1,4 @@
-// The Docs tab (T-0241): the page round the map of the md files and round the chain flows. It joins the parts; it draws neither.
+// The Docs tab (T-0241): the page round the map of the md files, round the chain flows and round the diagrams (Δ 2026-12-25, T-0252). It joins the parts; it draws neither.
 // Δ 2026-12-24 (T-0241): new file. Owner 12-24 "I want you to add doc section in dev desk with UML like diagram for all MD file and links".
 //   mountDocs({ document, root, tab, count, api, watching, storage, win }) -> { prime, show, hide, open(tail), shown(view) }
 // The peek says if the tab is there; the map and the flows are asked for only while the page is shown. The state object is owned here,
@@ -6,8 +6,10 @@
 // in a request. All text goes in as text.
 import { attachZoom } from './branch-zoom.js';
 import { FLOW_LABELS, isFlow } from './chainflow.js';
+import * as docsBox from './docs-box.js';
 import { drawFlow } from './docs-flow.js';
 import { layoutFlow } from './docs-flow-layout.js';
+import { mountGraphs } from './docs-graphs.js';
 import { drawMap } from './docs-map.js';
 import { CAP, layoutHomes, layoutNear, layoutPackage, wayTo } from './docs-map-layout.js';
 import { mountPanel } from './docs-panel.js';
@@ -19,18 +21,20 @@ const ROWS = 8; // of the search list
 const CLOSED = { address: 'Docs is at the local address of this desk.', owner: 'Docs is open to an owner of this desk only.' };
 const LEFT = { notIncluded: 'not in the patterns of the home', tooBig: 'too big, not all links read', unreadable: 'could not be read', symlinkOut: 'link that leaves its home, or a hard link', backup: 'backup copy', limit: 'over the file limit',
   skippedFolders: 'folder that is never entered', notFile: 'not a plain file', rootMissing: 'home folder not found', examples: 'path with an example mark', memoryMarkOutside: 'memory mark in a home that is not memory' };
-const TAIL = /^(?:(map)\/(p_[0-9a-f]{12})|(file|near)\/(f_[0-9a-f]{12})|flows(?:\/([a-z0-9]{1,20}))?)$/;
+const TAIL = /^(?:(map)\/(p_[0-9a-f]{12})|(file|near)\/(f_[0-9a-f]{12})|flows(?:\/([a-z0-9]{1,20}))?|graphs(?:\/([a-z][a-z0-9-]{0,30}))?)$/;
 const number = (n) => Number(n ?? 0).toLocaleString('en-US');
 const flowName = (f) => (isFlow(f) ? FLOW_LABELS[f].button ?? FLOW_LABELS[f].word : '');
 
-export function mountDocs({ document, root, tab, count, api, watching = () => true, storage = null, win = globalThis }) {
+export function mountDocs({ document, root, tab, count, api, watching = () => true, storage = null, win = globalThis, box = docsBox }) {
   // storage: only the key of the map is kept there (docs-map.js), open or folded
   const later = (f, ms) => { const t = (win?.setTimeout ?? globalThis.setTimeout)(f, ms); t?.unref?.(); return t; };
   const cancel = (t) => { if (t != null) (win?.clearTimeout ?? globalThis.clearTimeout)(t); };
   const el = (tag, cls, id, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (id) n.dataset.testid = id; if (text !== undefined) n.textContent = text; return n; };
   const button = (cls, id, text, act) => { const b = el('button', cls, id, text); b.setAttribute('type', 'button'); if (act) b.addEventListener('click', act); return b; };
 
-  const state = { view: 'homes', pkg: null, file: null, bands: {}, shown: {}, groups: {}, off: [], q: '', flow: null };
+  const state = { view: 'homes', pkg: null, file: null, bands: {}, shown: {}, groups: {}, off: [], q: '', flow: null, graph: null };
+  const onMap = () => state.view !== 'flows' && state.view !== 'graphs'; // homes, package, near
+  let graphs = null, showing = false; // Δ 2026-12-25 (T-0252): the diagrams; showing = they were asked to show, so a new draw only fits them
   let centre = null; // the file in the middle of the neighbours view; state.file is the picked one
   let mapView = 'homes'; // the view that the Map segment goes back to
   let peek = null, map = null, flows = null, err = null, at = null; // at = Map: file id -> index
@@ -53,24 +57,27 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   function frame() {
     if (ui) return ui;
     const bar = el('div', 'docsbar'); const seg = el('div', 'docsseg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'View');
-    const toMap = button('', 'docs-seg-map', 'Map', () => { if (state.view === 'flows') go(mapView); });
-    const toFlows = button('', 'docs-seg-flows', 'Flows', () => { if (state.view !== 'flows') go('flows'); }); seg.append(toMap, toFlows);
+    const toMap = button('', 'docs-seg-map', 'Map', () => { if (!onMap()) go(mapView); });
+    const toFlows = button('', 'docs-seg-flows', 'Flows', () => { if (state.view !== 'flows') go('flows'); });
+    const toGraphs = button('', 'docs-seg-graphs', 'Diagrams', () => { if (state.view !== 'graphs') go('graphs'); }); toGraphs.hidden = true; seg.append(toMap, toFlows, toGraphs);
     const crumb = el('nav', 'docscrumb', 'docs-crumb'); crumb.setAttribute('aria-label', 'Where you are');
     const chips = el('div', 'docschips'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Homes');
     const find = el('div', 'docsfind'); const search = el('input', 'docssearch', 'docs-search'); search.setAttribute('type', 'search'); search.setAttribute('placeholder', 'Search files');
     for (const [k, v] of [['aria-label', 'Search files'], ['role', 'combobox'], ['aria-expanded', 'false'], ['aria-controls', 'docsList'], ['aria-autocomplete', 'list'], ['autocomplete', 'off'], ['spellcheck', 'false']]) search.setAttribute(k, v);
     const match = el('span', 'docsmatch', 'docs-match'); const list = el('ul', 'docslist', 'docs-search-list'); list.setAttribute('id', 'docsList'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Files found'); list.hidden = true;
     find.append(match, search, list); bar.append(seg, crumb, chips, find);
-    const body = el('div', 'docsbody'); const stage = el('div', 'docsstage', 'docs-stage'); const says = el('p', 'docssays'); says.hidden = true; const flow = el('div', 'docsflow'); flow.hidden = true; body.append(stage, flow, says);
+    const body = el('div', 'docsbody'); const stage = el('div', 'docsstage', 'docs-stage'); const says = el('p', 'docssays'); says.hidden = true; const flow = el('div', 'docsflow'); flow.hidden = true; const diagrams = el('div', 'docsdiagrams'); diagrams.hidden = true; body.append(stage, flow, diagrams, says);
     const status = el('div', 'docsstatus', 'docs-status'); const key = el('span', 'docskey'); const files = el('span', '', 'docs-status-count'); const left = button('docslink', 'docs-status-left', '', showLeft); const more = button('docslink', 'docs-status-more', '', () => { if (state.shown.links) delete state.shown.links; else state.shown.links = Infinity; draw(); });
     const extra = el('span', 'docsnote'); status.append(key, ' ', files, ' ', left, ' ', more, ' ', extra); // the spaces are for a reader of the plain text
     const live = el('div', 'docslive', 'docs-live'); live.setAttribute('aria-live', 'polite');
     root.replaceChildren(bar, body, status, live);
-    ui = { bar, toMap, toFlows, crumb, chips, find, search, match, list, body, stage, flow, says, status, key, files, left, more, extra, live };
+    ui = { bar, toMap, toFlows, toGraphs, crumb, chips, find, search, match, list, body, stage, flow, diagrams, says, status, key, files, left, more, extra, live };
     ui.panel = mountPanel({ document, host: body, overlay: overlay(), onPick: goTo, onNear: near, onReload: reload, onClose: closed });
     ui.zoom = attachZoom(stage, { document, win, covered, takes: (ev) => ['Escape', 'n', 'N', '/', 'Backspace'].includes(ev.key) });
+    graphs = mountGraphs({ document, win, host: diagrams, api, box, covered, onList: listing, onFile: (id) => source({ id }), onAway: () => shut(), onAddress: (id) => { state.graph = id; if (state.view === 'graphs') address(); },
+      onNote: (text) => { note = text; bars(); tell(text); }, onChange: ({ on, count: n }) => { if (state.view === 'graphs' && !on && n === 0) go(mapView); else if (ui) bars(); } });
     // After the listeners of the zoom: the click that ends a drag never comes here.
-    for (const n of [stage, flow]) n.addEventListener('click', (ev) => { if (!ev.defaultPrevented && panelOpen() && !ev.target.closest?.('button') && !ev.target.closest?.('input') && !ev.target.closest?.('details')) ui.panel.close(); });
+    for (const n of [stage, flow, diagrams]) n.addEventListener('click', (ev) => { if (!ev.defaultPrevented && panelOpen() && !ev.target.closest?.('button') && !ev.target.closest?.('input') && !ev.target.closest?.('details') && !ev.target.closest?.('[data-testid="uml-box"]')) ui.panel.close(); });
     search.addEventListener('input', () => { seek(search.value); }); search.addEventListener('focus', () => { if (hits?.length && !listOpen && state.q) list_(true); });
     search.addEventListener('keydown', typed); find.addEventListener('focusout', (ev) => { if (!find.contains(ev.relatedTarget)) list_(false); });
     return ui;
@@ -78,9 +85,9 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   // The rule of the desk for windows, with this page as the place that does not close the panel: a drag of the map or a chip keeps it.
   const overlay = () => { const D = win?.DeskOverlay ?? globalThis.DeskOverlay; return D ? { ...D, open: (n, o) => D.open(n, { ...o, anchor: root }) } : null; };
   const panelOpen = () => Boolean(ui && opened);
-  const covered = () => { if (!panelOpen()) return 0; const p = ui.panel.el.getBoundingClientRect?.(); const s = ui.stage.getBoundingClientRect?.(); return p?.width > 0 && s ? Math.max(0, Math.round(s.right - p.left)) : 0; };
+  const covered = () => { if (!panelOpen()) return 0; const p = ui.panel.el.getBoundingClientRect?.(); const s = (state.view === 'graphs' ? ui.diagrams : ui.stage).getBoundingClientRect?.(); return p?.width > 0 && s ? Math.max(0, Math.round(s.right - p.left)) : 0; };
 
-  const closedPage = (text) => { if (ui) { putAway(); clear(); ui.zoom.destroy(); } ui = null; root.dataset.state = 'off'; delete root.dataset.view; const p = el('p', 'docsclosed', 'docs-closed', text); root.replaceChildren(p); };
+  const closedPage = (text) => { if (ui) { putAway(); clear(); ui.zoom.destroy(); graphs.destroy(); } ui = graphs = null; showing = false; root.dataset.state = 'off'; delete root.dataset.view; const p = el('p', 'docsclosed', 'docs-closed', text); root.replaceChildren(p); };
   const say = (word, text) => { root.dataset.state = word; ui.says.hidden = !text; ui.says.textContent = text ?? ''; if (text) { clear(); ui.zoom.place(null); } };
   const clear = () => { drawn?.destroy?.(); drawn = null; drawnAs = null; };
 
@@ -90,7 +97,8 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   const nameOf = (n) => (n?.dataset && ui.body.contains(n) ? ['testid', 'id', 'key', 'pkg', 'side', 'flow', 'role', 'variant'].map((k) => n.dataset[k] ?? '').join('|') : null);
   function draw() {
     if (!visible || !ui) return;
-    cancel(wait); wait = null; bars(); ui.stage.hidden = state.view === 'flows'; ui.flow.hidden = !ui.stage.hidden;
+    cancel(wait); wait = null; bars(); ui.stage.hidden = !onMap(); ui.flow.hidden = state.view !== 'flows'; ui.diagrams.hidden = state.view !== 'graphs';
+    if (state.view === 'graphs') { say('ready'); ui.more.hidden = true; if (showing) graphs.resized(); else { showing = true; graphs.show(state.graph); } return; }
     if (state.view === 'flows') return drawFlows();
     const why = err ?? peek?.failed; if (why && !map) return say('failed', `The files could not be read (${why}).`); // failed: the code of a scan that broke
     if (!map) return say('reading', 'Reading the files');
@@ -120,9 +128,10 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   function mark() { for (const b of ui.stage.querySelectorAll('[data-testid="docs-file"],[data-testid="docs-near-row"]')) if (b.dataset.id) b.setAttribute('aria-pressed', String(b.dataset.id === state.file)); }
 
   function bars() {
-    root.dataset.view = state.view; const onFlows = state.view === 'flows'; ui.toMap.setAttribute('aria-pressed', String(!onFlows)); ui.toFlows.setAttribute('aria-pressed', String(onFlows));
+    root.dataset.view = state.view; for (const [b, on] of [[ui.toMap, onMap()], [ui.toFlows, state.view === 'flows'], [ui.toGraphs, state.view === 'graphs']]) b.setAttribute('aria-pressed', String(on));
+    const g = graphs.state(); ui.toGraphs.hidden = !g.on && state.view !== 'graphs'; ui.toGraphs.textContent = g.count ? `Diagrams ${number(g.count)}` : 'Diagrams';
     const word = flowName(flows?.inForce?.found ? flows.inForce.flow : null); ui.toFlows.textContent = word ? `Flows ${word}` : 'Flows';
-    for (const n of [ui.crumb, ui.chips, ui.find]) n.hidden = onFlows || !map;
+    for (const n of [ui.crumb, ui.chips, ui.find]) n.hidden = !onMap() || !map;
     if (!map) { ui.files.textContent = ''; ui.left.hidden = ui.more.hidden = true; ui.extra.textContent = note; return; }
     const step = (text, to, now) => { const b = button('docsstep', null, text, () => (to === 'homes' ? go('homes') : go('package'))); if (to) b.dataset.to = to; if (now) b.setAttribute('aria-current', 'page'); return b; };
     const home = map.homes[homeOf(state.pkg)]; const steps = [step('Docs', 'homes', state.view === 'homes')];
@@ -142,12 +151,13 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   /* ---- moving about ---- */
   function go(view, { pkg = state.pkg, redraw = true } = {}) {
     if (view === 'package' && homeOf(pkg) < 0) view = 'homes';
-    const was = state.view; state.view = view; if (view !== 'flows') mapView = view; note = ''; list_(false);
-    if (view === 'homes') state.pkg = null; else if (view !== 'flows') state.pkg = pkg;
-    if (view === 'flows' || was === 'flows' || view === 'homes') shut();
+    const was = state.view; if (was === 'graphs' && view !== was) away(); state.view = view; if (onMap()) mapView = view; note = ''; list_(false);
+    if (view === 'homes') state.pkg = null; else if (onMap()) state.pkg = pkg;
+    if (!onMap() || was === 'flows' || was === 'graphs' || view === 'homes') shut();
     address(); if (redraw) draw();
-    if (view === 'package' && map) { const h = map.homes[homeOf(state.pkg)]; tell(`${h.label}, ${number(h.files)} files`); } else tell(view === 'homes' ? 'All homes' : view === 'flows' ? 'Flows' : `Neighbours of ${fileAt(centre)?.name ?? ''}`);
+    if (view === 'package' && map) { const h = map.homes[homeOf(state.pkg)]; tell(`${h.label}, ${number(h.files)} files`); } else tell(view === 'homes' ? 'All homes' : view === 'flows' ? 'Flows' : view === 'graphs' ? 'Diagrams' : `Neighbours of ${fileAt(centre)?.name ?? ''}`);
   }
+  const away = () => { showing = false; graphs?.hide(); graphs?.closed(); };
   function open_(pkg) { const home = homeOf(pkg); if (home < 0) return; shut(); show_(home); go('package', { pkg: rootPkg(home) }); }
   const show_ = (home) => { const id = map.homes[home].id; state.off = state.off.filter((x) => x !== id); };
   function toggle(home) {
@@ -168,6 +178,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   const reveal = (id) => { const b = drawn?.box?.(id); if (b) ui.zoom.reveal(b); return Boolean(b); };
   // From the panel, the search list, the address: the way to a file, wherever it is.
   function goTo(id) {
+    if (state.view === 'graphs') return source({ id }); // read beside the diagram
     if (!fileAt(id)) return; if (state.view === 'near') { pick(id); return; }
     const same = state.view === 'package' && homeOf(state.pkg) === homeOfFile(id); Object.assign(state, wayTo(map, state, id)); if (same) address(); else go('package', { redraw: false });
     read(id); draw(); reveal(id);
@@ -182,7 +193,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   }
   const reload = (id) => read(id);
   // By Esc, the button or the background: nothing is picked any more. The page itself closes it through shut(), which says so before.
-  function closed() { if (!opened) return; turn++; const was = opened; opened = null; if (was.id) { state.file = null; address(); } if (state.view === 'flows') return; draw();
+  function closed() { if (!opened) return; turn++; const was = opened; opened = null; if (was.id) { state.file = null; address(); } if (state.view === 'graphs') return graphs.closed(); if (state.view === 'flows') return; draw();
     const on = document.activeElement; if (was.id && (!on || on === document.body)) drawn?.box?.(was.id)?.focus?.({ preventScroll: true }); }
   function putAway() { const was = opened; opened = null; turn++; if (was) ui.panel.close(); }
   function shut() { state.file = null; if (ui) putAway(); }
@@ -198,16 +209,16 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   function hurry(left_ = READING_MAX) { cancel(quick); quick = left_ > 0 ? later(async () => { quick = null; await look(); if (waits()) hurry(left_ - 1); }, READING_MS) : null; }
   const waits = () => peek?.on === true && (peek.reading === true && peek.count == null || (visible && !err && !map));
   async function look() {
-    let p = null; askedAt = Date.now(); try { p = await api('GET', '/api/docs?peek=1'); } catch { if (visible) return; /* else no tab */ }
+    let p = null; askedAt = Date.now(); try { p = await api('GET', '/api/docs?peek=1'); } catch { if (visible) { await graphs?.poll(); return; } /* the open diagram says that it is old; not visible = no tab */ }
     const was = peek?.on; if (!taking(p)) { if (visible) wipe(); return; } if (!visible) return; if (!was) frame();
-    if (peek.stamp !== map?.stamp || !map) await load(); else await flowsIn();
+    if (peek.stamp !== map?.stamp || !map) await load(); else await Promise.all([flowsIn(), graphs.poll()]);
   }
-  function wipe() { map = flows = at = about = centre = null; hits = null; state.file = state.pkg = null; state.view = mapView = 'homes'; closedPage(CLOSED[peek?.why] ?? 'Docs is off on this desk.'); }
+  function wipe() { map = flows = at = about = centre = state.graph = null; hits = null; state.file = state.pkg = null; state.view = mapView = 'homes'; closedPage(CLOSED[peek?.why] ?? 'Docs is off on this desk.'); }
   async function flowsIn() { try { const f = await api('GET', '/api/docs/flows'); if (f?.failed) throw { code: f.failed }; flowsErr = null; const same = JSON.stringify({ ...f, at: 0 }) === JSON.stringify({ ...flows, at: 0 }); if (f?.levels && !same) { flows = f; if (visible && ui) { if (state.view === 'flows') draw(); else bars(); } } } catch (e) { flowsErr = String(e?.code ?? 'failed'); if (!flows && visible && ui && state.view === 'flows') draw(); } }
   function load() {
     busy ??= (async () => {
       try {
-        const [m] = await Promise.all([api('GET', `/api/docs/map${map ? `?have=${map.stamp}` : ''}`), flowsIn()]);
+        const [m] = await Promise.all([api('GET', `/api/docs/map${map ? `?have=${map.stamp}` : ''}`), flowsIn(), graphs.poll()]);
         if (!visible || !ui) return; err = null; if (m?.reading) { if (!map) draw(); return; } if (!m?.same) accept(m); else bars();
       } catch (e) { err = String(e?.code ?? 'failed'); if (visible && ui) { if (map) bars(); else draw(); } }
       finally { busy = null; }
@@ -252,10 +263,10 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   document.addEventListener?.('keydown', (ev) => {
     if (!visible || !ui || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return; const t = ev.target; const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(String(t?.tagName).toUpperCase());
     if (t && t !== document && t !== document.body && !root.contains(t)) return;
-    if (ev.key === 'Escape') { if (panelOpen()) { ev.preventDefault?.(); ui.panel.close(); } else if (state.view !== 'flows' && back()) ev.preventDefault?.(); return; } if (typing) return;
-    if (ev.key === '/' && map && state.view !== 'flows') { ev.preventDefault?.(); ui.search.focus(); ui.search.select?.(); }
-    else if (ev.key === 'Backspace' && state.view !== 'flows') { if (back()) ev.preventDefault?.(); }
-    else if ((ev.key === 'n' || ev.key === 'N') && map && state.view !== 'flows') { const id = (ui.stage.contains(t) && t.closest?.('[data-id]')?.dataset.id) || state.file; if (fileAt(id)) { ev.preventDefault?.(); near(id); } }
+    if (ev.key === 'Escape') { if (panelOpen()) { ev.preventDefault?.(); ui.panel.close(); } else if (onMap() && back()) ev.preventDefault?.(); return; } if (typing) return;
+    if (ev.key === '/' && map && onMap()) { ev.preventDefault?.(); ui.search.focus(); ui.search.select?.(); }
+    else if (ev.key === 'Backspace' && onMap()) { if (back()) ev.preventDefault?.(); }
+    else if ((ev.key === 'n' || ev.key === 'N') && map && onMap()) { const id = (ui.stage.contains(t) && t.closest?.('[data-id]')?.dataset.id) || state.file; if (fileAt(id)) { ev.preventDefault?.(); near(id); } }
   });
   const regain = () => { if (visible && watching() && Date.now() - askedAt >= POLL_MS) look().then(arm); };
   document.addEventListener?.('visibilitychange', regain); win?.addEventListener?.('focus', regain);
@@ -273,13 +284,14 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   function lists(what) { if (what === 'findings') listing('Differences', flows.findings.map((f) => FINDING[f.kind]?.(f) ?? f.kind)); else if (what === 'notDrawn') listing('Not drawn', flows.notDrawn); else if (what === 'notCompared') listing('Not compared', flows.notCompared); }
 
   /* ---- the address: ids only ---- */
-  const tailOf = () => (state.view === 'flows' ? `flows${state.flow ? `/${state.flow}` : ''}` : state.view === 'near' ? `near/${centre}` : state.view === 'package' ? (state.file ? `file/${state.file}` : `map/${state.pkg}`) : '');
+  const tailOf = () => (state.view === 'flows' ? `flows${state.flow ? `/${state.flow}` : ''}` : state.view === 'graphs' ? `graphs${state.graph ? `/${state.graph}` : ''}` : state.view === 'near' ? `near/${centre}` : state.view === 'package' ? (state.file ? `file/${state.file}` : `map/${state.pkg}`) : '');
   const setHash = (h) => { const L = win?.location; if (!L || (L.hash ?? '') === h) return; try { win.history.replaceState(null, '', h || L.pathname + L.search); } catch { /* the address is no part of the page */ } };
   function address() { if (visible) { const t = tailOf(); setHash(t ? `#docs=${t}` : '#docs'); } }
   function apply(tail) {
     const m = TAIL.exec(tail); shut(); note = '';
     if (!m && !tail) return go('homes');
     if (m && tail.startsWith('flows')) { state.flow = isFlow(m[5]) ? m[5] : null; return go('flows'); }
+    const g = graphs.state(); if (m && tail.startsWith('graphs') && (g.on || g.count === null)) { state.graph = m[6] ?? null; if (state.view === 'graphs') away(); return go('graphs'); } // null: not known yet, the view says what it finds
     if (m?.[1] && homeOf(m[2]) >= 0) return open_(m[2]);
     if (m?.[3] === 'file' && fileAt(m[4])) return goTo(m[4]); if (m?.[3] === 'near' && fileAt(m[4])) return near(m[4]);
     go('homes'); note = 'What the address names is no longer there'; bars(); tell(note);
@@ -288,7 +300,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   return {
     async prime() { let p = null; try { p = await api('GET', '/api/docs?peek=1'); } catch { /* hidden */ } const on = taking(p); if (!on && visible) wipe(); else if (on && visible && !ui) await enter(); if (waits()) hurry(); },
     show() { if (visible) return busy ?? Promise.resolve(); visible = true; return enter(); },
-    hide() { visible = false; stop(); if (ui) { list_(false); putAway(); } },
+    hide() { visible = false; stop(); if (ui) { list_(false); putAway(); away(); } },
     // true = there is something to show: the page, or the one line of the public address
     open(tail = '') { if (peek?.on !== true) return peek?.why === 'address'; if (visible && map) apply(tail); else pending = tail; return true; },
     shown(view) { const mine = /^#docs(?:=|$)/.test(win?.location?.hash ?? ''); if (view === 'docs') { if (!mine) setHash('#docs'); } else if (mine) setHash(''); },

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Docs tab, Diagrams (T-0252): the way from a prompt to the handoff, the loops that run by themselves, and the harness with its guards, each
+  drawn from a small definition in the folder of `docs.graphs.dir`. Each box is checked against its real file at each scan: a file that is
+  gone, a proof line that is lost, a guard that is not wired, a loop that is late or a loop whose last log holds an error says so in words and counts as "to check". The chain comes from
+  the skill file and the deploy steps from the Deploy tab, not from a copy. Off until the folder is set (docs/config.md).
 - Docs tab, Flows (T-0251): the chain modes have the look of the System map: one box for each step with its rows, in the colour of its model.
 - A branch name says what the branch is for, on every page (T-0240): rest the pointer on it, or reach it with Tab, and a card shows its description,
   or "name or description missing". Ticket panel, CI list and run, deploy marker and its panel, sessions table, agent panel and chat title.

@@ -4,7 +4,7 @@
 // DGM-T13 s1 a scan that fails: its code beside the last good list, with the time of that list. s2 a level that is not readable: each step says so, counted.
 // DGM-T13 s3 "ran with errors" and "late" win over a declared state. s4 a guard whose script is gone. s5 what counts: late, no log with `within`, a lost step, nocron, notwired; partly does not.
 // DGM-T13 s6 while the switch file is there the steps name the model that really runs. s7 all commands of a scan share 2 s. s8 a break leaves its code; no log option. s9 `within` in a definition. s10 a file whose name is no id.
-// Rework 2: s11 a chain line whose word the skill does not say; which sentences say it. s13 marks behind the cut at 20 rows.
+// Rework 2: s11 a chain line whose word the skill does not say; which sentences say it. s12 the desk is away: the open diagram says so (mountDocs). s13 marks behind the cut at 20 rows.
 // No old pin changed. The title of DGM-T6 s10 still names four codes only: late, nocron and notwired count too now (s5).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +12,7 @@ import { readFileSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { GRAPHS } from '../src/pipeline.mjs';
 import { flowModel, lineOf, skillText } from './fixtures/docs/chain.mjs';
+import { docsWorld } from './fixtures/docs/page.mjs';
 import { homeOf, load, write } from './fixtures/docs/homes.mjs';
 import { boxOf, codeOf, graphsHome, plain, rowOf, SHA } from './fixtures/docsgraphs/graphs-home.mjs';
 
@@ -120,6 +121,16 @@ test('DGM-T13 s11 "Loop until `ready`" and "final ..., after each run is green" 
   const nothing = skillText({ replace: [...bare, ['Loop until `ready` with', 'Loop with']] }); assert.equal(at(nothing, 'check', 'build'), null, 'the bare word is not enough');
   const final = skillText({ replace: [...bare, ['## Final\n', '## Final step, one for each task, after every module is green\n']] }); assert.equal(at(final, 'run', 'final'), lineOf(final, '## Final step')); assert.equal(at(final, 'run', 'review'), null, 'it does not name the review');
   assert.deepEqual(flowModel({ skill: final }).unread.filter((u) => u.what === 'said').map((u) => u.guard), ['green'], 'said once');
+});
+
+test('DGM-T13 s12 the desk is away for 3 polls: the open diagram stands and says that it is old; back again, it does not', async (t) => {
+  const D = await import('../public/docs.js'), S = await import('./fixtures/docsgraphs/box-stand-in.mjs'); let away = false;
+  const g = { on: true, id: 'loops', title: 'Loops', kind: 'loops', at: 1000, notes: [], heads: [], place: [[['one']]], boxes: [{ id: 'one', title: 'One', kind: 'step', mark: null, rows: [], file: null }], edges: [] }, list = { on: true, at: 1000, list: [{ id: 'loops', title: 'Loops', kind: 'loops', boxes: 1, marks: 0 }] };
+  const down = () => { throw Object.assign(new Error('no answer'), { code: 'offline' }); }, peek = { on: true, count: 264, stamp: 's_00000001', reading: false, partial: false, refreshMs: 60000 };
+  const w = await docsWorld(t, { mountDocs: (o) => D.mountDocs({ ...o, box: S, api: async (m, p) => { if (away) down(); const path = new URL(p, 'http://desk').pathname; return path === '/api/docs/graphs' ? structuredClone(list) : path === '/api/docs/graph' ? structuredClone(g) : o.api(m, p); } }) }, { peek });
+  await w.open('graphs/loops'); await w.settle(); assert.equal(w.seen('uml-box').length, 1); const words = () => w.root.textContent; assert.doesNotMatch(words(), /not read again/);
+  away = true; for (let i = 0; i < 3; i++) { await w.tick(60_000); await w.settle(); assert.match(words(), /not read again \(offline\)/, `poll ${i + 1}`); assert.match(words(), /1 to check/); assert.equal(w.seen('uml-box').length, 1, 'the old picture stays'); }
+  away = false; await w.tick(60_000); await w.settle(); assert.doesNotMatch(words(), /not read again|to check/);
 });
 
 test('DGM-T13 s13 a mark behind the cut at 20 rows counts, and the last row shows it', async (t) => {
