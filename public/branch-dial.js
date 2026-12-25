@@ -9,6 +9,7 @@
 import { drawPoint, EVENT_KINDS, STEP_ROLES } from './branch-graph.js';
 import { foldTitle, runCount, runTitle } from './branch-legend.js';
 import { ciOffWords, clubbed, dialOf, isComplete, markerOf, milestonesOf, sentenceOf, shortOf } from './branch-progress.js';
+import { drawOrigins, originPlan, wordsFor } from './branch-origin.js'; // Delta 2026-12-26 (T-0297): the outer ring of where each branch was pulled from
 import { bandOf, DIAL_RINGS, discOf, endAt, fitAt, gateOf, GUARD, HERE, holdsLines, scaleOf, seatOf, sizeOf, slotOf, ticksOf, waitAt } from './branch-rings.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -316,7 +317,7 @@ export function drawDial(view, given, opts = {}) {
   const offTip = (q, r) => (q.band === 'ci' ? ciOffWords(r) : null);
   const tipOf = (q, r) => (q.fold ? foldTitle(q.band, q.count) : q.run ? runTitle(q.run, view.now) : q.shape === 'off' ? `${nameOf(q.band)}: ${offTip(q, r) ?? 'CI off'}` : `${nameOf(q.band)}: ${q.shape === 'norun' ? 'no run found' : q.word ?? { unread: 'not read' }[q.shape] ?? q.shape}${q.shape === 'unread' && r.cells?.[q.band]?.note ? `. ${r.cells[q.band].note}` : ''}${q.shape !== 'unread' && offTip(q, r) ? `. ${offTip(q, r)}` : ''}`);
 
-  const box = el('div', 'brdial'); for (const [k, v] of [['cx', cx], ['cy', cy], ['r', lay.outer], ['fs', FS], ['fit', lay.fit], ['small', lay.small ? 1 : null]]) if (v != null) box.dataset[k] = String(v); box.style.setProperty('width', `${lay.width}px`); box.style.setProperty('height', `${lay.height}px`);
+  const box = el('div', 'brdial'); for (const [k, v] of [['cx', cx], ['cy', cy], ['r', lay.outer], ['fs', FS], ['fit', lay.fit], ['small', lay.small ? 1 : null]]) if (v != null) box.dataset[k] = String(v); const origins = originPlan(lay, rows, { zoom: Boolean(zoom) }); if (origins.any) box.dataset.origins = '1'; box.style.setProperty('width', `${lay.width}px`); box.style.setProperty('height', `${lay.height}px`);
   const sweep = el('div', 'brsweep'); for (const [k, v] of [['left', cx - R], ['top', cy - R], ['width', 2 * R], ['height', 2 * R]]) sweep.style.setProperty(k, `${v.toFixed(1)}px`);
   sweep.style.setProperty('--ph', `${-(Date.now() % 8000)}ms`);
   const n = (k) => rows.filter((r) => r.state === k).length; const art = svg('svg', { class: 'brdialsvg', width: lay.width, height: lay.height, role: 'img',
@@ -369,7 +370,7 @@ export function drawDial(view, given, opts = {}) {
     const left = p.side < 0; const b = el('button', 'brbranch'); b.setAttribute('type', 'button'); b.dataset.row = p.id; b.dataset.key = `b:${p.id}`; b.dataset.state = r.state; if (left) b.dataset.left = '1'; if (r.pale) b.dataset.pale = '1'; if (opts.open === p.id) b.dataset.open = '1';
     // left and top: the point where its line ends; the css puts the name beside it, on the left half with its end there.
     for (const [k, v] of [['left', `${p.name.x}px`], ['top', `${p.name.y}px`], ['max-width', `${Math.floor(p.name.room)}px`]]) b.style.setProperty(k, v);
-    b.title = r.branch; b.setAttribute('aria-expanded', String(opts.open === p.id)); b.setAttribute('aria-label', [r.branch, p.repo, p.kind, r.doneAt != null && isComplete(r) ? doneInto(r, view.now) : sentenceOf(r, view.now).text, r.runs && p.says.map((q) => q.text).join(''), lacksShots(r) ? shotWords(r.shots) : null].filter(Boolean).join(', '));
+    b.title = r.branch; b.setAttribute('aria-expanded', String(opts.open === p.id)); b.setAttribute('aria-label', [r.branch, p.repo, p.kind, r.doneAt != null && isComplete(r) ? doneInto(r, view.now) : sentenceOf(r, view.now).text, r.runs && p.says.map((q) => q.text).join(''), lacksShots(r) ? shotWords(r.shots) : null, wordsFor(r, { any: origins.any, trunk: Boolean(p.m?.trunk) })].filter(Boolean).join(', '));
     // The whole name in its lines; the camera, the alarm word or the date beside the last one, on the left half before the first one.
     const name = el('span', 'brname'); p.name.lines.forEach(([pale, strong], i) => { if (i) name.append(el('br')); const l = el('span', 'brline'); if (pale) l.append(el('span', 'brpre', pale)); if (strong) l.append(el('span', '', strong)); name.append(l); });
     const more = []; let cam = null; if (lacksShots(r)) { const c = el('span', 'brcam'); c.title = shotWords(r.shots); c.append(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z' }), svg('circle', { cx: 12, cy: 13, r: 3 }))); cam = c; }
@@ -377,6 +378,7 @@ export function drawDial(view, given, opts = {}) {
     const text = el('span', 'brtext'); const own = p.name.own ? [el('br')] : []; text.append(...(left ? [...(cam ? [cam] : []), ...more, ...own, name] : [name, ...own, ...(cam ? [cam] : []), ...more])); b.dataset.lines = String(p.name.lines.length + p.name.own); b.style.setProperty('height', `${p.name.height}px`);
     b.append(kindMark(document, p.kind, catColour(p.kind)), text); names.append(b);
   }
+  { const ring = drawOrigins(document, lay, rows, origins); if (ring) art.append(ring); } // the outer ring: nothing inside the rim moves
   // The rings: a number and a name at 12 o'clock, with an arrow from each to the next one inward.
   const said = [];
   const put = (x, y, lines, ring) => {
