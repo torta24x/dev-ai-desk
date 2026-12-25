@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs tab, the panel of a file (T-0251): two tabs, Relations and Text. Each relation names the heading that holds the link; a click on a
+  heading of the file goes to its line.
 - Docs tab, headings (T-0251): the answers for the map and for one file hold the H2 and H3 headings, and each link says which heading holds it.
   Headings are masked as the text is (docs/config.md). A file asked for while a scan runs waits for the scan.
 - Docs tab, Diagrams (T-0252): the way from a prompt to the handoff, the loops that run by themselves, and the harness with its guards, each

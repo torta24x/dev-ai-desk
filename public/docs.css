@@ -1,5 +1,6 @@
 /* Delta 2026-12-24 (T-0241): the frame of the Docs tab: bar, stage, search list, status line. Desk tokens only; px only for hairlines and the
-   fixed heights of the bar and the status line. The map is in docs-map.css, the flows in docs-flow.css. */
+   fixed heights of the bar and the status line. The map is in docs-map.css, the flows in docs-flow.css.
+   Delta 2026-12-25 (T-0251): the two tabs of the panel. */
 #docsMain{display:flex;flex-direction:column;height:calc(100vh - var(--docs-top, 44px));padding:0;overflow:clip;font-family:var(--font-sans);font-size:var(--fs-sm);color:var(--text)}
 #docsMain[hidden],#docsMain [hidden]{display:none}
 .docsbar{flex:none;display:flex;align-items:center;gap:var(--sp-3);height:40px;padding:0 var(--sp-6);white-space:nowrap}
@@ -46,16 +47,23 @@ button.docslink:hover{text-decoration:underline}
 /* The side panel (docs-panel.js): over the stage, at its right edge. */
 .docsbody{--docs-panel-w:clamp(360px, 30vw, 560px)}
 .docs-panel{position:absolute;z-index:5;top:0;right:0;bottom:0;width:var(--docs-panel-w);display:flex;flex-direction:column;background:var(--surface-raised);border:1px solid var(--border-strong);border-bottom:0;border-radius:var(--radius) var(--radius) 0 0;box-shadow:var(--elev-2)}
+.docs-panel[data-through]{pointer-events:none} /* 500 ms after a click: the second click of a double click reaches the box under it */
 .docsbody:has(> .docs-panel:not([hidden])) .brzoom{right:calc(var(--docs-panel-w) + var(--sp-3))}
 .docsbody:has(> .docs-panel:not([hidden])) .docsflow{padding-right:var(--docs-panel-w)}
 .docs-panel button{font-size:var(--fs-sm)}
+.docs-panel-tabs{flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);padding:var(--sp-1) var(--sp-4) 0;border-bottom:1px solid var(--border)}
+.docs-panel-tablist{display:flex;gap:var(--sp-1)}
+.docs-panel button.docs-panel-tab{height:var(--ctl);padding:0 var(--sp-3);border:0;border-bottom:2px solid transparent;border-radius:0;background:none;font-size:var(--fs-row);font-weight:500;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.docs-panel button.docs-panel-tab:hover{color:var(--text)}
+.docs-panel button.docs-panel-tab[aria-selected="true"]{border-bottom-color:var(--brand);color:var(--text);font-weight:600}
 .docs-panel-head{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:var(--sp-1) var(--sp-2);padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--border)}
 .docs-panel-title{margin:0;font-size:var(--fs-lg);font-weight:600;overflow-wrap:anywhere;outline-offset:2px}
 .docs-panel-stereo{font-size:var(--fs-sm);font-weight:400;color:var(--text-muted)}
-.docs-panel-close{grid-column:3;grid-row:1} .docs-panel-near{grid-column:2;grid-row:1}
+.docs-panel-head .docs-panel-close,.docs-panel-near{grid-column:3;grid-row:1}
 .docs-panel-facts{grid-column:1/-1;margin:0;font-size:var(--fs-sm);color:var(--text-muted);overflow-wrap:anywhere}
 .docs-panel-bar{flex:none;display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--border);background:var(--surface-2);font-weight:600;color:var(--status-warn)}
-.docs-panel-body{flex:1 1 auto;min-height:0;overflow:auto;padding:var(--sp-3) var(--sp-4) var(--sp-4);scrollbar-width:thin}
+.docs-panel-pane{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.docs-panel-body,.docs-panel-pane[data-pane="links"],.docs-panel-read{display:block;flex:1 1 auto;min-height:0;overflow:auto;padding:var(--sp-3) var(--sp-4) var(--sp-4);scrollbar-width:thin}
 .docs-panel button.docs-panel-out,.docs-panel button.docs-panel-in{display:flex;align-items:center;justify-content:flex-start;gap:var(--sp-2);width:100%;height:var(--ctl-sm);padding:0 var(--sp-1);border:0;background:none;text-align:left;font-weight:600;color:var(--text)}
 .docs-panel [aria-expanded]::before{content:"";flex:none;width:6px;height:6px;border:solid var(--text-muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
 .docs-panel [aria-expanded="true"]::before{transform:rotate(45deg)}
@@ -65,11 +73,20 @@ button.docslink:hover{text-decoration:underline}
 .docs-panel button.docs-panel-row.docs-panel-could{padding-left:var(--sp-4)}
 .docs-panel-kind,.docs-panel-note{color:var(--text-muted)}
 .docs-panel-name{overflow-wrap:anywhere}
+.docs-panel-times{grid-column:1;grid-row:2;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.docs-panel-under{grid-column:2/-1;grid-row:2;color:var(--text-muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .docs-panel-row[data-why] .docs-panel-name{text-decoration:underline dashed var(--text-muted);text-underline-offset:3px}
 .docs-panel-row[data-why="missing"] .docs-panel-note,.docs-panel-row[data-why="ambiguous"] .docs-panel-note{color:var(--status-warn);font-weight:600}
 .docs-panel-cut,.docs-panel-links,.docs-panel-secret{margin:var(--sp-2) 0 0;color:var(--status-warn)}
-.docs-panel-text{margin:var(--sp-3) 0 0;font-family:var(--font-mono);font-size:var(--fs-row);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text)}
-.docs-panel-text mark{background:var(--sel-tint);color:inherit;outline:1px solid var(--brand)}
+/* The headings stand still over the text: the way to the next one is always in view. */
+.docs-panel-tree{flex:none;max-height:35%;overflow:auto;padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--border);scrollbar-width:thin}
+.docs-panel button.docs-panel-heading{display:block;width:100%;height:auto;min-height:var(--sp-6);padding:2px var(--sp-1);border:0;border-radius:var(--radius-sm);background:none;text-align:left;font-weight:500;color:var(--text);overflow-wrap:anywhere;white-space:normal}
+.docs-panel button.docs-panel-heading[data-level="3"]{padding-left:var(--sp-5);font-weight:400}
+.docs-panel button.docs-panel-heading:hover{background:var(--hover-tint)}
+.docs-panel button.docs-panel-heading[aria-current]{background:var(--sel-tint)}
+.docs-panel button.docs-panel-heading:disabled{background:none;color:var(--text-muted);cursor:default}
+.docs-panel-text{margin:var(--sp-2) 0 0;font-family:var(--font-mono);font-size:var(--fs-row);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text)}
+.docs-panel-text mark{scroll-margin-top:var(--sp-2);background:var(--sel-tint);color:inherit;outline:1px solid var(--brand)}
 .docs-panel-more{margin-top:var(--sp-2)}
 .docs-panel-list{margin:0;padding:0;list-style:none}
 .docs-panel-item{padding:var(--sp-2) 0;border-bottom:1px solid var(--border);font-size:var(--fs-row);overflow-wrap:anywhere}

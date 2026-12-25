@@ -4,9 +4,10 @@
 // DOC-T13 s3 a double click and N open the neighbours; Backspace goes up. s4 Esc undoes one layer for each press, four in all.
 // DOC-T13 s5 a click on the empty stage closes the panel, a drag does not. s6 chips: off and on again, "n of all".
 // DOC-T13 s7 search over closed packages; list keys; a pick opens the way. s8 the search text is never in the address, in storage or in a request.
-// DOC-T13 s9 the panel: Out and In, a row picks, four words for what did not resolve; folded lists are hidden, a closed panel forgets its file. s10 text is text. s11 400 lines, then all; cut and hidden columns are said.
+// DOC-T13 s9 the panel: Out and In, a row picks, four words for what did not resolve; the lists are open at first, a folded one is hidden, a closed panel forgets its file. s10 text is text. s11 400 lines, then all; cut and hidden columns are said.
 // DOC-T13 s12 changed on disk: said, not swapped, Reload. s13 the file is gone. s14 a new stamp keeps the view. s15 it asks only while shown and watched.
 // DOC-T13 s16 a slow answer for a file that is no longer picked is dropped. s17 what was left out is a count that opens its reasons. s18 the page files: text only, no search text kept.
+// Delta 2026-12-25 (T-0251): s9 and s11 follow the new panel: Out and In are open at first (they were folded), and the text with its notes stands on the tab Text.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -63,7 +64,7 @@ test('DOC-T13 s4 Esc undoes one layer for each press: list, panel, neighbours, p
 test('DOC-T13 s5 a click on the empty stage closes the panel, a drag does not', async (t) => {
   const w = await world(t, {}, skills); await w.press(w.file(HUB)); assert.ok(w.panel()); await w.press(bg(w), { to: [160, 340] }); assert.ok(w.panel(), 'a drag moves the picture and closes nothing'); assert.equal(w.view(), 'package'); await w.tick(400);
   await w.press(bg(w)); assert.equal(w.panel(), null); assert.deepEqual(w.pressed(), [], 'nothing is picked any more'); assert.equal(w.view(), 'package', 'the package stays open');
-  await w.press(w.file(HUB)); await w.press(w.one('docs-panel-text')); assert.ok(w.panel(), 'a click in the panel'); await w.press(w.one('docs-panel-close')); assert.equal(w.panel(), null);
+  await w.press(w.file(HUB)); await w.press(w.one('docs-panel-out')); assert.ok(w.panel(), 'a click in the panel'); await w.press(w.one('docs-panel-close')); assert.equal(w.panel(), null);
 });
 
 test('DOC-T13 s6 chips: one per home; off and on again; the counts read "n of all"', async (t) => {
@@ -88,9 +89,10 @@ test('DOC-T13 s8 the search text stays in the box: not in the address, storage o
   const w = await world(t); await w.type('stones'); const all = () => JSON.stringify([w.location.hash, [...w.kept], w.calls]); assert.ok(!all().includes('stones')); await w.key('Enter'); assert.ok(!all().includes('stones')); assert.equal(w.location.hash, `#docs=file/${BURIED}`);
 });
 
+const textTab = async (w) => { const b = w.all('docs-panel-tab').find((n) => data(n, 'tab') === 'text'); assert.ok(b, 'the tab Text'); await w.press(b); };
 test('DOC-T13 s9 the panel: Out and In, a row picks its file, four words for what did not resolve', async (t) => {
   const w = await world(t, {}, skills); await w.press(w.file(HUB)); const p = w.panel(); assert.match(w.one('docs-panel-head').textContent, /skill-00\.md/); const [out, into] = ['docs-panel-out', 'docs-panel-in'].map((x) => w.one(x)); assert.match(out.textContent, /Out\s*3/); assert.match(into.textContent, /In\s*2/);
-  assert.equal(out.getAttribute('aria-expanded'), 'false'); assert.equal(w.seen('docs-panel-row').length, 0, 'folded at first'); await w.press(out); assert.equal(w.one('docs-panel-out').getAttribute('aria-expanded'), 'true'); const rows = w.seen('docs-panel-row').filter((r) => data(r, 'side') === 'out');
+  assert.equal(out.getAttribute('aria-expanded'), 'true', 'open at first'); const rows = w.seen('docs-panel-row').filter((r) => data(r, 'side') === 'out');
   for (const [why, word] of [['missing', /missing/], ['ambiguous', /ambiguous/], ['outside', /outside/], ['notHere', /not found here/]]) { const r = rows.find((x) => data(x, 'why') === why); assert.ok(r, why); assert.match(r.textContent, word); for (const other of [/missing/, /ambiguous/, /outside/, /not found here/]) if (String(other) !== String(word)) assert.ok(!other.test(r.textContent), `${why} says one word only`); }
   const to = rows.find((r) => data(r, 'id') === F(6)); assert.ok(to, 'a link that resolves'); assert.match(to.textContent, /skill-01\.md/); await w.press(to); assert.equal(data(w.panel(), 'id'), F(6)); assert.deepEqual(w.pressed(), [F(6)]); assert.ok(p);
   await w.press(w.one('docs-panel-near')); assert.equal(w.view(), 'near');
@@ -98,9 +100,9 @@ test('DOC-T13 s9 the panel: Out and In, a row picks its file, four words for wha
 
 test('DOC-T13 s9 a folded list is not on the page, and a closed panel keeps nothing of its file', async (t) => {
   const lines = Array.from({ length: 900 }, (_, i) => `row ${i + 1};`).join('\n'); const w = await world(t, { files: { [HUB]: fileOf(HUB, { text: lines, lines: 900 }) } }, skills); await w.press(w.file(HUB)); const el = w.panel(); const lists = () => walk(el).filter((n) => n.classList.contains('docs-panel-rows')).map((n) => n.hidden);
-  assert.deepEqual(lists(), [true, true], 'Out and In are folded: no empty box'); await w.press(w.one('docs-panel-out')); assert.deepEqual(lists(), [false, true]); await w.press(w.one('docs-panel-out')); assert.deepEqual(lists(), [true, true], 'folded again'); assert.equal(w.all('docs-panel-row').length, 0);
-  await w.press(w.one('docs-panel-out')); await w.press(w.one('docs-panel-all')); await w.press(w.one('docs-panel-close')); assert.equal(w.panel(), null); assert.equal(data(el, 'id'), undefined, 'no id on a closed panel'); assert.equal(el.children.length, 0);
-  await w.press(w.file(HUB)); assert.deepEqual(lists(), [true, true], 'opened again it starts folded'); assert.equal(w.seen('docs-panel-all').length, 1, 'and at the first 400 lines');
+  assert.deepEqual(lists(), [false, false], 'Out and In are open'); await w.press(w.one('docs-panel-out')); assert.deepEqual(lists(), [true, false]); await w.press(w.one('docs-panel-in')); assert.deepEqual(lists(), [true, true], 'both folded: no empty box'); assert.equal(w.all('docs-panel-row').length, 0);
+  await textTab(w); await w.press(w.one('docs-panel-all')); await w.press(w.one('docs-panel-close')); assert.equal(w.panel(), null); assert.equal(data(el, 'id'), undefined, 'no id on a closed panel'); assert.equal(el.children.length, 0);
+  await w.press(w.file(HUB)); assert.deepEqual(lists(), [false, false], 'opened again both are open'); await textTab(w); assert.equal(w.seen('docs-panel-all').length, 1, 'and at the first 400 lines');
 });
 
 test('DOC-T13 s10 markup in a name, a purpose or a file stays text', async (t) => {
@@ -109,9 +111,9 @@ test('DOC-T13 s10 markup in a name, a purpose or a file stays text', async (t) =
 });
 
 test('DOC-T13 s11 the first 400 lines, then all; cut and hidden columns are said', async (t) => {
-  const lines = Array.from({ length: 900 }, (_, i) => `row ${i + 1};`).join('\n'); const w = await world(t, { files: { [HUB]: fileOf(HUB, { text: lines, lines: 2140, bytes: 301220, shownBytes: 262144, cut: true, secretColumns: true }) } }, skills); await w.press(w.file(HUB));
+  const lines = Array.from({ length: 900 }, (_, i) => `row ${i + 1};`).join('\n'); const w = await world(t, { files: { [HUB]: fileOf(HUB, { text: lines, lines: 2140, bytes: 301220, shownBytes: 262144, cut: true, secretColumns: true }) } }, skills); await w.press(w.file(HUB)); await textTab(w);
   const body = () => w.one('docs-panel-text').textContent; assert.ok(body().includes('row 400;') && !body().includes('row 401;')); assert.match(w.seen('docs-panel-all')[0].textContent, /Show all/); assert.match(w.seen('docs-panel-cut')[0].textContent, /Cut at 256 KB/); assert.match(w.seen('docs-panel-secret')[0].textContent, /secret columns are hidden/i); await w.press(w.one('docs-panel-all')); assert.ok(body().includes('row 900;')); assert.equal(w.seen('docs-panel-all').length, 0);
-  await w.press(w.file(F(6))); assert.equal(w.seen('docs-panel-all').length + w.seen('docs-panel-cut').length + w.seen('docs-panel-secret').length, 0, 'a short whole file says nothing');
+  await w.press(w.file(F(6))); await textTab(w); assert.equal(w.seen('docs-panel-all').length + w.seen('docs-panel-cut').length + w.seen('docs-panel-secret').length, 0, 'a short whole file says nothing');
 });
 
 const later = (w, change) => { const map = docsMap({ stamp: 's_00000002' }); change(map); w.state.map = map; w.state.peek = { on: true, count: map.files.length, stamp: 's_00000002', reading: false, partial: false }; };
