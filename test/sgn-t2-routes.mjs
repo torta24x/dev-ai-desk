@@ -83,8 +83,8 @@ export const ROUTES = T(`
   POST  /api/system/refresh                     both   a    change
   POST  /api/usage/refresh                      both   a    change
   POST  /api/limits/save                        both   a    change
-  POST  /api/limits/switch                      public a    change
-  POST  /api/limits/resume                      public a    change
+  POST  /api/limits/switch                      both   a    change
+  POST  /api/limits/resume                      both   a    change
   POST  /api/accounts/login                     both   a    change
   POST  /api/accounts/login/<id>/code           both   a    change
   POST  /api/accounts/a/use                     both   a    change
