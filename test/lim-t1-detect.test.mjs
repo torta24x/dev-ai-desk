@@ -41,8 +41,8 @@ test('LIM-T1 the 12 phrase cases cover every alternative of WATCHDOG_STOP_RE', (
   assert.deepEqual(FIX.phrases.map((s) => s.phrase).sort(), [...alts].sort());
 });
 
-test('LIM-T1 FINDING 1 pinned: the watchdog STOP_RE misses the real line, classify does not', () => {
-  assert.equal(new RegExp(WATCHDOG_STOP_RE, 'i').test(P.P01.text), false);
+test('LIM-T1 FINDING 1 fixed (T-0249): the watchdog STOP_RE now sees the real line, classify too', () => {
+  assert.equal(new RegExp(WATCHDOG_STOP_RE, 'i').test(P.P01.text), true);
   assert.equal(run(P.P01).stopped, true);
 });
 
