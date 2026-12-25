@@ -65,7 +65,7 @@ Object.assign(ASSETS, { '/grid.css': 'text/css' }); // Δ 2026-12-16 (T-0140): t
 Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript', '/panes.js': 'text/javascript', '/tables.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
 Object.assign(ASSETS, { '/branches.js': 'text/javascript', '/branches.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the Branches page files
 Object.assign(ASSETS, { '/branch-dial.js': 'text/javascript', '/branch-dial.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the Branches dial
-Object.assign(ASSETS, { '/branch-rings.js': 'text/javascript' }); // Δ 2026-12-24 (T-0235): the rings of the turned dial
+Object.assign(ASSETS, { '/branch-rings.js': 'text/javascript', '/branch-origin.js': 'text/javascript' }); // Δ 2026-12-24 (T-0235): the rings of the turned dial
 Object.assign(ASSETS, { '/branch-tags.js': 'text/javascript', '/branch-tags.css': 'text/css', '/branch-detail.js': 'text/javascript', '/branch-detail.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the project tags and the branch details
 Object.assign(ASSETS, { '/branch-zoom.js': 'text/javascript', '/branch-zoom.css': 'text/css', '/branch-cats.js': 'text/javascript', '/branch-cats.css': 'text/css' }); // Δ 2026-12-22 (T-0208): zoom and pan, and the category chips
 Object.assign(ASSETS, { '/branch-legend.js': 'text/javascript' }); // Δ 2026-12-22 (T-0208): the legend inside the dial

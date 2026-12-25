@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Branches dial, outer ring (T-0297): one ring outside the rim says from where each branch was pulled: a dot for dev or main, a triangle with an arc for a feature,
+  "?" when it is not known, hollow and dashed for a guess. The card and the name say it in words. The answer has a new key `origin` on each row.
+- Branches, small points (T-0246): a window opened by its name shows its local proof and GitHub CI runs as lines that keys can open. A proof
+  with no news for 20 minutes says so on its mark too, and Stages names the missing picture. A ticket number of another project no longer
+  links. A branch cut from an open one owes only its own pictures while the other still owes the rest. Throwaway branches (`ci-try/`,
+  `e2e-try/`) make no row; the key is `branches.hidePrefixes`, see `docs/config.md`.
+- Docs: a home without files has no chip, and the four scan limits stand in one place (T-0246).
 - A request with an address that cannot be read gets the answer 400 (T-0275). Before, one such request stopped the whole desk.
 - The log line of a stop of the main thread says what stopped it (T-0245): when it began, the load, how long the desk has run, the
   steps in it with their times, and the rest as "unnamed". Log only; the words "scan running" are gone. See `docs/architecture.md`.

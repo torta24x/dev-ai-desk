@@ -108,14 +108,15 @@
 [data-near] .brdialsvg [data-step] .bgletter{display:block}
 .brpulse{fill:var(--brand);opacity:.25;pointer-events:none;transform-box:fill-box;transform-origin:center;animation:brbeat 2s ease-out infinite}
 .brmove{fill:var(--bc-line);stroke:var(--g-pg);stroke-width:1.5;opacity:0;pointer-events:none;animation:brtravel 1.4s var(--ease) 1}
-.hv .brspoke:not(.hot):not([data-open]){opacity:.4}
+.hv .brspoke:not(.hot):not(.kin):not([data-open]){opacity:.4}
 .hot .brlead,.brspoke[data-open] .brlead{stroke:var(--bc-line);stroke-width:2}
+.kin .brlead{stroke:var(--bc-line);stroke-width:1.5}
 
 /* Names: whole and level beside the circle, one line of 18px and 12px for each line more (ROW, LINE); on the left half the mark stands at the end, next to the circle */
 .brnames{position:absolute;inset:0;pointer-events:none}
 button.brbranch{position:absolute;display:flex;align-items:center;justify-content:flex-start;gap:4px;height:18px;min-height:0;padding:0 3px;border:0;border-radius:3px;background:none;font-size:12px;line-height:13px;white-space:nowrap;text-align:left;pointer-events:auto;transform:translateY(-50%);transition:opacity var(--t-fast) var(--ease)}
 button.brbranch[data-left]{flex-direction:row-reverse;text-align:right;transform:translate(-100%,-50%)}
-button.brbranch:hover,button.brbranch.hot,button.brbranch[data-open]{background:color-mix(in srgb,var(--t,var(--brand)) 16%,var(--surface))}
+button.brbranch:hover,button.brbranch.hot,button.brbranch.kin,button.brbranch[data-open]{background:color-mix(in srgb,var(--t,var(--brand)) 16%,var(--surface))}
 button.brbranch:focus-visible{outline-offset:0}
 .brname{font-family:var(--font-mono);font-weight:600}
 .brdial[data-small] :is(.brpre,.brbandname,.brringname,.brcatword,.brask){font-size:12px}
@@ -127,7 +128,7 @@ button.brbranch:focus-visible{outline-offset:0}
 .bralarm{font-weight:600;color:var(--status-warn)}
 .bralarm[data-tone="bad"]{color:var(--status-critical)}
 .brbranch[data-pale] .brname,.brbranch[data-state="merged"] .brname{font-weight:400;color:var(--text-muted)}
-.hv .brbranch:not(.hot):not([data-open]){opacity:.45}
+.hv .brbranch:not(.hot):not(.kin):not([data-open]){opacity:.45}
 .brkindmark{flex:none;width:12px;height:12px;overflow:visible;fill:none;stroke:var(--t);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .brkindmark[data-kind="docs"]{stroke-width:1.7}
 .brkindmark .brkindedge{stroke:var(--bc-docs-ink);stroke-width:3.3}
@@ -143,7 +144,20 @@ button.brbranch:focus-visible{outline-offset:0}
 @keyframes brbeat{from{transform:scale(.7);opacity:.5}to{transform:scale(1.5);opacity:0}}
 @keyframes brtravel{from{transform:translate(var(--dx),var(--dy));opacity:1}85%{transform:none;opacity:1}to{transform:none;opacity:0}}
 .branches[data-still] *{animation-play-state:paused!important}
-@media (prefers-reduced-motion:reduce){.brsweep,.brmove{display:none}.brway,.brpulse{animation:none!important}.brspoke{transition:none}}
+@media (prefers-reduced-motion:reduce){.brorigins *{transition:none}.brsweep,.brmove{display:none}.brway,.brpulse{animation:none!important}.brspoke{transition:none}}
 
 /* T-0208 clarity 1: a ring name answers the pointer, its title says what the step means */
 .brdialsvg .brringword > .brringname{pointer-events:auto}
+
+/* T-0297: the outer ring of where each branch was pulled from. No animation. */
+.brorigins{pointer-events:none}
+.brorgring{fill:none;stroke:var(--bc-line);stroke-width:1.5}
+.brorgarc{fill:none;stroke:var(--bc-line);stroke-width:1.25}
+.brorg{fill:var(--bc-line);stroke:none}
+.brorg[data-sure="guessed"]{fill:var(--g-pg,var(--surface));stroke:var(--bc-line);stroke-width:1.2}
+.brorigins text.brorgask,.brorgkey .brorgask{font-size:9px;font-weight:600;fill:var(--text);stroke:none}
+.brorigins .brorgword{font-size:10px;font-weight:500;fill:var(--text-muted)}
+.brorgkey{width:14px;height:14px;overflow:visible}
+.brorigins [data-rest="0"]{display:none}
+.brorigins .hot[data-rest="0"]{display:inline}
+.hv .brorigins [data-origin]:not(.hot){opacity:.2}

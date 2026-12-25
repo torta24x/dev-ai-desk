@@ -3,8 +3,9 @@
 // BRN-T82 s1 shotWords: the gap has a name; an answer of an older server reads as before.
 // BRN-T82 s2 the Dial: camera, tooltip and the text for a reader. s3 the card and the left window.
 // BRN-T82 s4 the filter counts both sorts and its tooltip does not speak of features.
-// BRN-T82 s5 Stages has true counts for a branch that owes a flowchart (it names the gap in a later change, lead ruling 12-24).
+// BRN-T82 s5 Stages names the gap of a branch that owes a flowchart, in the same words.
 // Changed 12-25 (T-0277, owner: 'Simply delete the 3D version of branches. That doesn't make a lot of sense. What we have in Radial is much more sensible.'): s5 keeps its Stages half; these words of 25 December replace the earlier ones on the third view.
+// Changed 12-25 (T-0246 point 4, lead ruling 12-24 named this later change): s5 held a count ("1 of 2 screenshots") until Stages could name the gap; now it does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';
@@ -44,7 +45,7 @@ test('BRN-T82 s3 the left window says it, and the line "none needed" stays for a
   }
 });
 test('BRN-T82 s4 the filter counts and shows both sorts of gap; its tooltip says "the pictures they owe"', async (t) => { const g = await mounted(t); const f = g.filter(); assert.equal(f.textContent.trim(), 'Screenshots missing 3'); assert.equal(f.getAttribute('title') ?? f.title, 'Branches without the pictures they owe'); await f.click(); await settle(); assert.deepEqual(g.ids(), [1, 2, 4]); });
-test('BRN-T82 s5 Stages: a true count for a branch that owes a flowchart, nothing when it has all or it is not known', async () => {
+test('BRN-T82 s5 Stages: the gap by its name for a branch that owes a flowchart, nothing when it has all or it is not known', async () => {
   const plain = (n) => n?.textContent.replace(/[\s​]+/g, ' ').trim(); const at = (shots) => ({ ...SHAPES().local, shots }); const lane = async (s) => { const r = at(s); const box = await lanesOf([r], { groupBy: 'action', folded: new Set() }); return plain(box.querySelector('.blshots')) ?? null; };
-  assert.deepEqual([await lane(logic('result')), await lane(logic('flowchart', 'result')), await lane(logic()), await lane(UNKNOWN)], ['1 of 2 screenshots', 'no screenshot yet', null, null]);
+  assert.deepEqual([await lane(logic('result')), await lane(logic('flowchart', 'result')), await lane(logic()), await lane(UNKNOWN)], [RESULT, BOTH, null, null]);
 });
