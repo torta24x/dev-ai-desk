@@ -129,6 +129,7 @@ let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
 let boardIn = null; const boardReady = new Promise((r) => { boardIn = r; }); // the first board in: cards.js can take the page
 const me = () => $('me').value;
 const viewOnly = () => data.viewer?.kind === 'view'; // Delta 2026-12-25 (T-0269): a view user changes nothing: no drag, no move menu, a drawer to read
+const isGuest = () => Boolean(data.me) && !(data.config.owners || []).includes(data.me); // Delta 2026-12-24 (T-0240): me is a name on the public listener, or with the sign-in on
 // Δ 2026-12-06 (T-0099): every GET goes through the conditional GET, so an unchanged poll is a bodiless 304 and the kept answer.
 // Δ 2026-12-16 (ship): plain fetch when condget.js is absent (r14 page tests run this script without it; FLW-T52/T53)
 const cond = globalThis.DeskCondGet ? DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) }) : { fetch: (path, opts) => fetch(path, opts) };
@@ -190,7 +191,7 @@ function render() {
   renderFilters();
   const shown = DeskFilters.visible(data.tickets, off);
   const done = shown.filter((t) => t.status === 'done').length; const a = data.activity || {};
-  const running = a.agentsRunning ?? (a.failed ? 'not read' : a.reading ? 'reading' : 0); const tokens = [readNote(a, 'Tokens'), bigNote(a)].filter(Boolean).join(' | '); // Δ 2026-12-22 (T-0215)
+  const running = a.agentsRunning ?? (a.failed ? 'not read' : a.reading ? 'reading' : a.agentsRunning === null ? '-' : 0); const tokens = [readNote(a, 'Tokens'), bigNote(a)].filter(Boolean).join(' | '); // Δ 2026-12-22 (T-0215)
   $('boardN').textContent = String(shown.length); $('flowN').textContent = String(running); $('count').className = 'count quiet'; // Δ 2026-12-13 (T-0122): counts in the tab labels
   $('count').textContent = `Agents running: ${running} | Tasks done: ${done} of ${shown.length}${tokens ? ` | ${tokens}` : ''}`;
   $('figure').textContent = a.figure?.text ?? ''; // Δ 2026-12-22 (T-0214): the server's figure, the same words as on the Activity card
@@ -425,8 +426,10 @@ function threadsView(redraw) {
 async function openFromActivity(key) { DeskOverlay.close($('dlgBody')); await openTicket(key); }
 // The sessions part of the activity view, redrawn on its own by the live update.
 function sortCell(text, iso) { const td = el('td', { textContent: text }); const ms = iso ? Date.parse(iso) : NaN; if (Number.isFinite(ms)) td.dataset.sort = String(ms); return td; }
+const NO_OPEN_SESSION = 'No open project has sessions'; // Delta 2026-12-25 (T-0256): a guest reads this line, not sums of nothing
 function sessionsView(a) {
-  if (!a.summary) return [el('div', { className: 'empty', textContent: a.failed ? 'Session logs not read' : 'Reading the session logs' })]; // Δ 2026-12-22 (T-0215)
+  if (!a.summary) return [el('div', { className: 'empty', textContent: a.failed ? 'Session logs not read' : isGuest() && !a.reading ? NO_OPEN_SESSION : 'Reading the session logs' })]; // Δ 2026-12-22 (T-0215)
+  if (isGuest() && !a.sessions.length) return [el('div', { className: 'empty', textContent: NO_OPEN_SESSION })];
   const bars = (title, obj) => { const rows = Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, 8); const max = Math.max(1, ...rows.map((r) => r[1]));
     return el('div', { className: 'grp' }, el('b', { textContent: title }), el('div', { className: 'bars', style: 'margin-top:8px' },
       ...rows.map(([k, v]) => el('div', { className: 'bar' }, el('span', { textContent: k }), el('i', { style: `width:${Math.max(2, (v / max) * 100)}%` }), el('span', { textContent: fmt(v) }))))); };
@@ -482,7 +485,7 @@ globalThis.DeskBoard = { acc: { el, api, $, showDlg, leaveActivity: () => { acti
   card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
     busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')],
     openTicket: openFromActivity, allTickets: () => data.tickets,
-    bases: () => data.bases ?? [], isView: viewOnly, isGuest: () => Boolean(data.me) && !(data.config.owners || []).includes(data.me) } }; // Delta 2026-12-24 (T-0240): me is a name on the public listener only; a guest's card text is masked
+    bases: () => data.bases ?? [], isView: viewOnly, isGuest } }; // Delta 2026-12-24 (T-0240): me is a name on the public listener only; a guest's card text is masked
 globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
 globalThis.DeskBoard.openTicket = (key) => openTicket(key); // Δ 2026-12-16 (T-0072): a ticket in the deploy panel opens here
 </script>
@@ -532,7 +535,8 @@ const watching = () => document.visibilityState !== 'hidden' && (document.hasFoc
 // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): a Refresh on this desk's pane asks the usage card again too.
 // A named function, so the mountSystem call keeps no ")" between api and win (tbr-t2 and SYS-T8 s10 pin that text).
 const onSysRefresh = () => sysUsage.refresh();
-const sysPage = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi, onRefresh: onSysRefresh, watching, win: window });
+const canRefresh = () => !globalThis.DeskBoard.card.isGuest(); // Delta 2026-12-25 (T-0256): no Refresh button for a guest
+const sysPage = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi, onRefresh: onSysRefresh, canRefresh, watching, win: window });
 for (const s of [sysPage.slots.usage, sysPage.slots.tokens]) s.setAttribute('data-private', ''); // Delta 2026-12-25 (T-0269): account names, not for a view user
 const sysUsage = mountSysUsage({ usageRoot: sysPage.slots.usage, tokensRoot: sysPage.slots.tokens, document, api: deskApi, visible: watching,
   openAgent: (id) => B.openAgent(id), openTicket: (k) => B.openTicket(k) });

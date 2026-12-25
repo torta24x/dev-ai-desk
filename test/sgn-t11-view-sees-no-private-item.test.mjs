@@ -21,7 +21,8 @@ const VIEW = () => ({ enabled: true, shots: true, repos: [{ name: 'open1', priva
 const branches = { enabled: true, view: () => VIEW(), watch: async () => VIEW(), eventSource: (id) => (id === SECRET ? { name: 'secret1' } : id === OPEN ? { name: 'open1' } : null), shotSource: () => null };
 const run = () => ({ id: 'run1', source: 'local', kind: 'replay', name: 'made up run', repo: 'secret1', branch: 'feature/omega-secret', sha: 'abc1234', starter: { session: 'session-of-the-owner', ticket: 'T-0001' }, state: 'passed',
   startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), seconds: 1, jobs: [], command: 'make the-secret-thing', cwd: '/made/up/secret', host: 'made-up-host', pid: 77 });
-const ci = { config: { publicLogs: false, days: 14, limit: 200, listMs: 1000, runMs: 1000, tailMs: 1000 }, now: () => Date.now(), list: async () => ({ runs: [run()], skipped: 0 }), get: async () => run(), load: () => ({ load: [0, 0, 0], threads: 1, loadLimit: 1 }), openLog: async () => null };
+const openRun = () => ({ ...run(), id: 'run2', repo: 'open1', branch: 'feature/open-lamps', starter: { session: 'session-of-the-owner', ticket: null } });
+const ci = { config: { publicLogs: false, days: 14, limit: 200, listMs: 1000, runMs: 1000, tailMs: 1000 }, now: () => Date.now(), list: async () => ({ runs: [run(), openRun()], skipped: 0 }), get: async (id) => ({ run1: run(), run2: openRun() })[id] ?? null, load: () => ({ load: [0, 0, 0], threads: 1, loadLimit: 1 }), openLog: async () => null };
 const CONFIG = () => signInConfig({ branches: { enabled: true, repos: [{ name: 'open1', private: false, dev: 'origin/alpha-open', main: 'origin/main', remote: 'origin' }, { name: 'secret1', private: true, dev: 'origin/omega-secret-base', main: 'origin/main', remote: 'origin' }] } });
 const said = (r) => `${r.status} ${r.json?.error ?? r.text.slice(0, 60)}`;
 
@@ -59,17 +60,19 @@ test('SGN-T11 what each kind reads on each door', { timeout: 120000 }, async (t)
   });
 
   await t.test('§3 branches and CI: a view user on the local door reads as a guest of the public door', async () => {
-    const paths = ['/api/branches', '/api/branches?peek=1', `/api/branches?repo=secret1`, `/api/branches/shot?id=${SECRET}&n=0`, `/api/branches/events?id=${SECRET}`, `/api/branches/run?id=${SECRET}&key=ci-1`, '/api/ci/runs/run1', '/api/ci/runs/run1/log?job=a', '/api/ci/runs/run1/log/download'];
+    const paths = ['/api/branches', '/api/branches?peek=1', `/api/branches?repo=secret1`, `/api/branches/shot?id=${SECRET}&n=0`, `/api/branches/events?id=${SECRET}`, `/api/branches/run?id=${SECRET}&key=ci-1`, '/api/ci/runs/run1', '/api/ci/runs/run2', '/api/ci/runs/run1/log?job=a', '/api/ci/runs/run1/log/download'];
     const still = (r) => JSON.stringify([r.status, r.json && { ...r.json, at: 0, startedAt: 0, endedAt: 0 }]);
     for (const p of paths) {
       const l = await get('local', p, { cookie: view.local }), pub = await get('public', p, { cookie: view.public });
       assert.equal(still(l), still(pub), `${p}: local ${said(l)}, public ${said(pub)}`);
-      // A CI run names its project and branch to a guest of the public door today (T-0256 holds that); here: the same as that guest, and no machine detail.
-      for (const secret of [...(p.startsWith('/api/ci') ? [] : ['secret1', 'omega-secret']), 'the-secret-thing', '/made/up/secret', 'made-up-host', 'session-of-the-owner', 'maker@example.test', '"steps":[{']) assert.ok(!l.text.includes(secret), `local view ${p} holds ${secret}: ${l.text.slice(0, 300)}`);
+      // Changed 26 Dec (T-0256, lead ruling, shown to the owner with S1): a CI run of a private project is hidden from him now, so its project and branch are looked for on the CI paths too.
+      for (const secret of ['secret1', 'omega-secret', 'the-secret-thing', '/made/up/secret', 'made-up-host', 'session-of-the-owner', 'maker@example.test', '"steps":[{']) assert.ok(!l.text.includes(secret), `local view ${p} holds ${secret}: ${l.text.slice(0, 300)}`);
     }
     const b = await get('local', '/api/branches', { cookie: view.local }); assert.deepEqual([b.status, b.json.repos.map((r) => r.name), b.json.shots, b.json.repos[0].rows[0].shots], [200, ['open1'], false, null]);
     assert.deepEqual([(await get('local', `/api/branches/shot?id=${OPEN}&n=0`, { cookie: view.local })).json.error, (await get('local', `/api/branches/events?id=${SECRET}`, { cookie: view.local })).status], ['owner_only', 404]);
-    const r = await get('local', '/api/ci/runs/run1', { cookie: view.local }); assert.deepEqual([r.status, r.json.logs, r.json.command, r.json.cwd, r.json.starter.session], [200, false, undefined, undefined, undefined]);
+    // Changed 26 Dec (T-0256, lead ruling, shown to the owner with S1): run1 is of a private project: the 404 of a run that is not there; run2 is of an open one and opens.
+    for (const d of DOORS) { const [hidden, nowhere] = [await get(d, '/api/ci/runs/run1', { cookie: view[d] }), await get(d, '/api/ci/runs/run9', { cookie: view[d] })]; assert.deepEqual([hidden.status, hidden.text], [404, nowhere.text], d); assert.equal(nowhere.status, 404, d); assert.deepEqual((await get(d, '/api/ci/runs', { cookie: view[d] })).json.runs.map((x) => x.id), ['run2'], d); }
+    const r = await get('local', '/api/ci/runs/run2', { cookie: view.local }); assert.deepEqual([r.status, r.json.logs, r.json.command, r.json.cwd, r.json.starter.session], [200, false, undefined, undefined, undefined]);
     assert.deepEqual([(await get('local', '/api/ci/runs/run1/log?job=a', { cookie: view.local })).json.error], ['local_only']);
     assert.equal((await get('local', '/api/ci/runs?user=owner1', { cookie: view.local })).status, 200, 'the old ?user= is not read: no refusal, no other name');
     // The admin on the local door reads all of it, as before.

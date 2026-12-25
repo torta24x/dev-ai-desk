@@ -8,6 +8,8 @@ import * as CF from './chainflow.js'; // Δ 2026-12-12 (T-0119): four-model lege
 import { legendItems } from './flowshapes.js'; // Δ 2026-12-13 (T-0121): step shapes key
 
 const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); };
+// Delta 2026-12-25 (T-0256): a guest's answers leave out the machine, the folder, the files and the sums; the page then says nothing of them. An owner's page stays as it was.
+const guestHere = (browser) => browser.DeskBoard?.card?.isGuest?.() === true;
 const CLICK_MS = 240; // a second click within this is a double click: zoom, not a panel
 
 // Δ 2026-12-14 (T-0065): owner "keep the active task chain on top and dont shuffel untill reload, other wise it wiuld become jittery".
@@ -305,7 +307,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     const row = (a) => h('button', { className: 'frow' + (a.state === 'active' ? '' : ' ended') + (a.blocked ? ' blocked' : ''), attrs: { type: 'button' }, data: { agentRow: a.id },
       on: { click: () => openAgent(a.id) } },
       dot(a.colour, a.state === 'active' ? 'live' : ''),
-      h('span', { className: 'fname' }, h('b', { text: a.name ?? a.id }, h('span', { className: 'fmach' + (a.machine && a.machine !== 'qserver' ? ' other' : ''), text: F.machineLabel(a.machine) })), h('span', { className: 'fsub', text: a.blocked ? `Blocked: ${a.blocked}` : a.doing || (a.ticket ? a.ticket : '') })),
+      h('span', { className: 'fname' }, h('b', { text: a.name ?? a.id }, a.machine === undefined && guestHere(browser) ? '' : h('span', { className: 'fmach' + (a.machine && a.machine !== 'qserver' ? ' other' : ''), text: F.machineLabel(a.machine) })), h('span', { className: 'fsub', text: a.blocked ? `Blocked: ${a.blocked}` : a.doing || (a.ticket ? a.ticket : '') })),
       badge(a.model, a.colour),
       h('span', { className: 'fstate' + (a.blocked ? ' warn' : ''), text: a.blocked ? 'Blocked' : a.state === 'active' ? 'Active' : 'Ended' }),
       h('span', { className: 'fmono', text: a.kind === 'helper' ? 'in session' : F.fmtMem(a.memKb) }));
@@ -355,7 +357,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       kv('Plan limits and reset', u.limits ? '' : u.limitsNote ?? 'not readable on this machine'),
       kv('Started since', u.since ? new Date(u.since).toLocaleString() : ''),
       kv('Last activity', u.lastActivity ? F.ago(u.lastActivity, now()) : ''),
-      kv('Tokens', `${F.fmtTokens(u.total)} fresh, ${F.fmtTokens(u.cacheRead)} cache reads, ${u.agents} agents in ${u.sessions} sessions`),
+      kv('Tokens', !u.agents && guestHere(browser) ? '-' : `${F.fmtTokens(u.total)} fresh, ${F.fmtTokens(u.cacheRead)} cache reads, ${u.agents} agents in ${u.sessions} sessions`),
       h('div', { className: 'usec', text: 'Per model' }),
       ...models.map(([m, t]) => barRow(F.modelLabel(m), t.total, max, colourOf(m), `in ${F.fmtTokens(t.input)}, out ${F.fmtTokens(t.output)}, cache ${F.fmtTokens(t.cacheRead + t.cacheWrite)}`)),
       h('div', { className: 'usec', text: 'Per source' }),
@@ -451,9 +453,9 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
         sec('Memory', h('div', { text: `${F.fmtMem(a.memKb)} now, peak ${F.fmtMem(a.peakMemKb)}` }), memNote ? h('div', { className: 'fsub', text: memNote }) : ''),
         sec('Context', h('div', { text: ctx.tokens > ctx.window ? `${F.fmtTokens(ctx.tokens)}, more than the ${F.fmtTokens(ctx.window)} window set in config.flow` : `${F.fmtTokens(ctx.tokens)} of ${F.fmtTokens(ctx.window)} (${pct}%)` }), h('div', { className: 'utrack' }, h('i', { className: F.colourClass(a.colour), style: `width:${Math.max(2, pct)}%` }))),
         sec('Tokens', h('div', { className: 'fmono', text: `in ${F.fmtTokens(t.input)}, out ${F.fmtTokens(t.output)}, cache read ${F.fmtTokens(t.cacheRead)}, cache write ${F.fmtTokens(t.cacheWrite)}` })),
-        h('div', { className: 'agrid' }, kv('Model', a.model ?? 'unknown'), kv('Branch', a.branch ?? '', a.branch, a.repo), kv('Ticket', a.ticket ?? ''), kv('Folder', a.cwd ?? ''),
+        h('div', { className: 'agrid' }, kv('Model', a.model ?? 'unknown'), kv('Branch', a.branch ?? '', a.branch, a.repo), kv('Ticket', a.ticket ?? ''), a.cwd === undefined && guestHere(browser) ? '' : kv('Folder', a.cwd ?? ''),
           kv('Started', a.started ? new Date(a.started).toLocaleString() : ''), kv('Last record', a.last ? F.ago(a.last, now()) : '')),
-        sec(`Files (${(a.files ?? []).length})`, (a.files ?? []).length ? h('ul', { className: 'afiles' }, ...a.files.slice(0, 200).map((f) => h('li', { text: f }))) : h('div', { className: 'fnone', text: 'No files touched.' })),
+        a.files === undefined && guestHere(browser) ? '' : sec(`Files (${(a.files ?? []).length})`, (a.files ?? []).length ? h('ul', { className: 'afiles' }, ...a.files.slice(0, 200).map((f) => h('li', { text: f }))) : h('div', { className: 'fnone', text: 'No files touched.' })),
         a.result ? sec('Result', h('pre', { className: 'fprompt', text: a.result })) : ''));
     S.panel = panel;
     const opened = await openPanel(panel, { close: () => { panel.remove(); if (S.panel === panel) S.panel = null; } });

@@ -14,7 +14,9 @@ const load = () => import('../src/signin-roles.mjs'); // in each case, so a miss
 const KINDS = ['admin', 'view', 'agent'];
 const HOW = 'Add a row to RULES in src/signin-roles.mjs and the route to ROUTES in test/sgn-t2-routes.mjs.';
 // The rules themselves are no route; the reader would find each address in them.
-const code = () => { const { 'signin-roles.mjs': _rules, ...rest } = readCode(); return rest; };
+// Changed 26 Dec (T-0256, lead ruling, shown to the owner with S1): guest-view.mjs is left out too, by name: GUEST_ROUTES opens no route, it filters the answers
+// of routes that are here already, and GVW-T9 holds that list against the code.
+const code = () => { const { 'signin-roles.mjs': _rules, 'guest-view.mjs': _guest, ...rest } = readCode(); return rest; };
 // "is it this family?" tests of server.mjs, no routes of their own: the sub-router says which addresses are there.
 const FAMILY = ['/api/ci', '/api/chat'];
 // Lines with a method that is not GET whose address stands elsewhere. A new such line is refused: say here which routes it opens, and
@@ -70,6 +72,7 @@ test('SGN-T2 s2 the reader finds a route that nobody listed', async () => {
   assert.match(with1("if (req.method === 'POST' && other(path)) return other.run();"), /not known which route this opens: server/, 'an address the reader cannot tell');
   assert.match(with1("if (path.startsWith('/api/made-up/')) return made.route(req);"), /no known route starts with \/api\/made-up\//);
   assert.match(with1("export const PATHS = ['/api/made-up'];", 'made-up-api.mjs'), /made-up-api\.mjs:\d+: \/api\/made-up has no rule/, 'a new file');
+  assert.match(with1("export const PATHS = ['/api/made-up'];", 'guest-made-up.mjs'), /guest-made-up\.mjs:\d+: \/api\/made-up has no rule/, 'only guest-view.mjs is left out, no other guest file');
   assert.equal(with1("// if (req.method === 'POST' && path === '/api/made-up') a comment opens nothing"), '');
   assert.deepEqual(samples('^\\/a\\/([0-9a-f-]{3})(?:\\/(b|c))?$'), ['/a/000', '/a/000/b', '/a/000/c']);
 });
