@@ -8,6 +8,7 @@
 // GVW-T4 s1 sums of /api/activity. s2 its rows: project for folder name, no id, no folder, no branch sums. s3 rows past the newest 40.
 // GVW-T4 s4 reading, failed, no log folder: null, never 0; nothing open; stale and partial kept. s5 the board part: six keys, open tickets.
 // GVW-T4 s6 no collector or no numbers: null, never 0. s7 through the door: no token sum on a ticket, running adds up, raw text clean.
+// GVW-T4 s8 guard: an owner gets the very same board and activity.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -146,4 +147,9 @@ test('GVW-T4 s7 through the door: tickets of open projects, no token sum, runnin
   const activity = see.answer('GET', '/api/activity', 200, await d.get('/api/activity'));
   assert.deepEqual([activity.status, activity.body.summary.total], [200, 1837]);
   for (const [name, body] of [['board', board.body], ['activity', activity.body]]) for (const w of [...PRIVATE, d.root, '101294', '124844']) assert.equal(JSON.stringify(body).includes(w), false, `${name} holds ${w}`);
+});
+
+test('GVW-T4 s8 guard: the board and the activity of an owner are the same object, byte for byte', async (t) => {
+  const d = await desk(t); const see = fn(DOOR, 'guestSee')(d.config, { who: 'zz-owner', publicMode: true, tickets: () => assert.fail('an owner costs no reading of the tickets') });
+  for (const path of ['/api/board', '/api/activity']) { const body = await d.get(path), before = JSON.stringify(body); const r = see.answer('GET', path, 200, body); assert.equal(r.body, body, path); assert.equal(JSON.stringify(r.body), before, path); }
 });
