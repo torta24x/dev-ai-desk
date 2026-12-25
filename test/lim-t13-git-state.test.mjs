@@ -21,6 +21,7 @@ const ALLOWED = [
   'src/limit-detect.mjs', 'src/limit-process.mjs', 'src/limits.mjs', 'src/limits-api.mjs', 'src/server.mjs', 'config.example.json',
   'public/limits.js', 'public/limits.css', 'public/index.html', 'e2e/limits-page.mjs',
   'test/fixtures/limit-panes.json', 'test/fixtures/watchdog-stop-re.txt',
+  'docs/config.md', // r2: OSS-T04d needs the limits rows; PLAN 10 missed this file
 ];
 const ALLOWED_RE = /^test\/lim-t\d+-[a-z0-9-]+\.test\.mjs$/;
 // PLAN 10 read-only list (desk files only).
