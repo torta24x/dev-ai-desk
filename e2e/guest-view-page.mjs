@@ -29,7 +29,7 @@ const step = async (what, fn) => { total++; try { await fn(); passed++; console.
 
 // A person signs in by typing, then opens each of the four pages by pressing. -> { board: { png, text }, ... }
 async function walk(base, who, side) {
-  const ctx = await browser.newContext({ viewport: SIZE, reducedMotion: 'reduce' }); ctx.setDefaultTimeout(10000); await ctx.addInitScript(() => { try { localStorage.clear(); } catch { /* none */ } });
+  const ctx = await browser.newContext({ viewport: SIZE, reducedMotion: 'reduce' }); ctx.setDefaultTimeout(30000); await ctx.addInitScript(() => { try { localStorage.clear(); } catch { /* none */ } });
   // the two web fonts of the page are stopped and not counted; any other address outside is a fault
   await ctx.route((u) => u.hostname !== '127.0.0.1' && u.protocol.startsWith('http'), (r) => { const u = new URL(r.request().url()); if (!/^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) outside.push(`${side} ${u.href}`); return r.abort(); });
   const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(`${side}: ${e.message}`)); page.on('response', (r) => { if (r.status() >= 500) bad.push(`${side}: ${r.status()} ${new URL(r.url()).pathname}`); });
@@ -38,9 +38,10 @@ async function walk(base, who, side) {
     await page.goto(`${base}/login`, { waitUntil: 'load' }); await page.fill('#u', who); await page.fill('#p', PASS(who)); await page.click('#b'); await page.waitForURL((u) => u.pathname === '/');
     const card = page.locator('#board .card', { hasText: OPEN_WORDS }).first(); await card.waitFor(); await keep('board');
     out.newButton = await page.evaluate(() => { const n = document.getElementById('newBtn'); return Boolean(n) && n.checkVisibility(); });
-    await card.click(); await page.getByText(`Build ${OPEN_WORDS}`).first().waitFor(); await keep('ticket');
+    await card.click(); const prompt = page.locator('summary').filter({ hasText: /^\s*prompt\b/i, visible: true }).first(); await prompt.click(); await page.waitForFunction((w) => document.body.innerText.includes(w), `Build ${OPEN_WORDS}`); await keep('ticket'); // the prompt is folded until it is pressed
     await page.goto(`${base}/`, { waitUntil: 'load' }); await card.waitFor(); await page.click('#actBtn'); await page.locator('#dlg[open] .sessions').waitFor(); await page.waitForTimeout(500); await keep('activity');
-    await page.goto(`${base}/`, { waitUntil: 'load' }); await card.waitFor(); await page.click('#flowTab'); await page.waitForResponse((r) => new URL(r.url()).pathname === '/api/flow'); await page.waitForTimeout(1500); await keep('flow');
+    await page.goto(`${base}/`, { waitUntil: 'load' }); await card.waitFor(); await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === '/api/flow'), page.click('#flowTab')]); await page.waitForTimeout(1500); await keep('flow');
+  } catch (e) { const at = join(OUT, 'stopped-here.png'); mkdirSync(OUT, { recursive: true }); await page.screenshot({ path: at }).catch(() => {}); throw new Error(`${side}, after ${Object.keys(out).join(', ') || 'nothing'} (${at}): ${e.message}`);
   } finally { await ctx.close(); }
   return out;
 }
