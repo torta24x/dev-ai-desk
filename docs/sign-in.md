@@ -1,0 +1,103 @@
+# Sign-in
+
+One switch makes both addresses ask who you are. Off is the default: the desk then works as before.
+
+- Key: `signIn.enabled` in `config.json`. Only the value `true` switches it on.
+- On: a person signs in with a name and a passcode. An agent sends a token.
+- On: the header `x-desk-user` and `?user=` are not read any more.
+
+## Who may do what
+
+| Kind | Who | Sees | Changes |
+|---|---|---|---|
+| admin | a name in `owners` | everything | everything, as before |
+| view | a name in `users` that is no owner and no agent | board, activity, flow, machines, branches and CI as a guest | nothing |
+| agent | a name in `agents`, with a token | board, tickets, flow, its prompts | tickets, prompt replies |
+
+- A view user gets no Accounts, Docs, Prompts, Chat, Handover or usage page.
+- The page hides what a view user cannot use. The server refuses it in any case.
+- A view user's window sizes stay in that browser.
+- A token never counts as a person. A token under an owner's name is void.
+- A route without a rule is refused. A new route needs a row in `src/signin-roles.mjs`.
+
+## Before you switch on
+
+Do these while the switch is off. Nothing changes for anybody yet.
+
+Run each command in the folder of the running desk. Give it the `DESK_HOME` and `DESK_CONFIG` of the desk's start line, when that line has them.
+Without them the command reads and writes another board. Example: `DESK_HOME=~/desk DESK_CONFIG=~/desk/config.json node src/passcode.mjs <name>`.
+
+1. Give each owner a passcode: `node src/passcode.mjs <name>`. 12 characters or more. It prints the file it wrote: look that it is the desk's own.
+2. Make a token for each agent name that a job or the `desk` command uses: `node bin/desk-signin.mjs token <agent>`.
+3. Run `node bin/desk-signin.mjs check`. It prints counts and names only, never a passcode or a token.
+4. Fix what it names until it ends with exit code 0.
+5. Deploy the build once with the switch off. A roll back then still knows the switch.
+6. A deploy check must accept: the board with a name = 200 while off, `/api/health` = 200 while on.
+7. Find each job that calls the desk with a name of its own (the header `x-desk-user`). Once on, it gets 401.
+   Give it an agent name and a token, and let it send `authorization: Bearer <token>` as `src/cli.mjs` does. A job cannot use a person's name.
+
+What `check` must say:
+
+| Line | Good |
+|---|---|
+| owners with a passcode | all of them |
+| agents with a token, token files that match | all of them |
+| names in both agents and owners | none |
+| void names in agent-tokens.json, names that share a token | none |
+| people who differ by case only | none |
+| session file readable | yes |
+| view users | 0, see the limit below |
+
+The two view-user lines only tell. They do not change the exit code.
+
+## Switch on
+
+1. Set `"signIn": { "enabled": true }` in `config.json`.
+2. Start the desk again. Its log says `sign-in: on`. A `WARNING:` line there names a key or a `DESK_SIGNIN` that switches nothing.
+3. Open the local address. The sign-in page comes up. Sign in over the same path that you use each day.
+4. Run `desk board` as an agent. It must answer.
+5. `GET /api/health` on the local address answers `{ "ok": true }` with no sign-in. Use it in a deploy check.
+6. Make one change at the public address, for example move a ticket. If the answer is `bad_origin`, the tunnel rewrites the Host:
+   put the address that the browser shows in `public.origins`, and start again. Reads work without it, so only a change shows this.
+
+A change of `owners`, `users` or `agents` in `config.json` needs a new start of the desk.
+
+## The two addresses
+
+| | Local | Public |
+|---|---|---|
+| Cookie | `desk_local_<port>` | `desk_session` |
+| Session | 7 days | `public.sessionHours` |
+| Wrong passcode | the answer waits 1 second, no lock | 5 wrong tries lock that visitor for 15 minutes |
+| Token of an agent | yes, from this machine only | no |
+
+- A session of one address is not good at the other.
+- The local address never refuses a right passcode. So a helper program cannot lock you out.
+- A new passcode ends the sessions of that person.
+- A browser keeps one cookie box for a host name, whatever the port. The local cookie carries the port of its desk, so two desks on one machine each keep their own sign-in.
+  Two public addresses under one host name share `desk_session`: a sign-in at one signs you out at the other. Give each its own host name.
+
+## If you cannot get in
+
+| What you see | Do this |
+|---|---|
+| "No admin passcode is set" on the sign-in page | `node src/passcode.mjs <name>` in the server shell, in the folder of the running desk, with its `DESK_HOME` and `DESK_CONFIG`. No new start is needed. |
+| Passcode lost | The same command. It sets a new one. |
+| "the passcode file cannot be read" (503) | The same command. It sets a broken file aside and writes a new one; an entry that is no passcode it writes new. |
+| You set a passcode and it does not work | Read the `written:` line of the command. Another file than the desk's = `DESK_HOME` was missing. |
+| A change at the public address says `bad_origin` | Name the address in `public.origins`, see "Switch on", step 6. |
+| `desk` says "no valid token" | `node bin/desk-signin.mjs token <agent>` |
+| Anything else | Go back, see below. |
+
+## Go back
+
+Each of these switches the sign-in off. Sessions and tokens stay on the disk and are not used while it is off.
+
+- Set `signIn.enabled` to `false`, or take the key out. Start again.
+- Start once with `DESK_SIGNIN=off`. The log says "sign-in is OFF by DESK_SIGNIN". Never put this in a service file. Only the word `off` counts.
+- Before you roll back to a build that is older than the sign-in: switch off first. Old code does not know the key and opens the local address.
+
+## Limits
+
+- A view user reads ticket text, activity and flow of every project, private ones too. Add no view user until that is closed (T-0256).
+- More limits are in [SECURITY.md](../SECURITY.md), "Sign-in at both addresses".

@@ -1,7 +1,7 @@
 // ACS-P01..P08 [sev:high] Dev Desk T-0118: the accounts page (public/accounts.js) on the fake DOM.
 // Owner words (2026-12-12, verbatim): "fix dev desk account switch"
 // P01 live chip and header, P02 Use then note, P03 refusal box, P04 not-confirmed box, P05 Add account + Use now,
-// P06 Restart sessions, P07 failures and no secrets, P08 wiring in index.html.
+// P09 a kept sign-in stays on the page, P10 Replace what is saved (T-0247). P06 Restart sessions, P07 failures and no secrets, P08 wiring in index.html.
 // All data is fake. The page is imported inside each test so a missing file is a red test, not a crashed run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -237,4 +237,33 @@ test('ACS-P08 index.html loads the page module and the page wires the Accounts b
   assert.equal(has(h, 'accLive'), true);
   assert.equal(h.$('dlgBody').querySelector('#accLive') !== undefined, true);
   assert.equal(h.leaveActivity.count, 1); assert.ok(h.showDlg.count >= 1);
+});
+
+const ID = '00000000-0000-0000-0000-000000000000'; const CODE = `/api/accounts/login/${ID}/code`;
+const button = (h, label) => h.doc.querySelectorAll('button').find((b) => b.textContent === label);
+async function upToCode(answer, name) {
+  const { accountsPage } = await page(); const h = harness(std({ 'POST /api/accounts/login': { id: ID, url: 'https://claude.example/x' }, [`POST ${CODE}`]: answer }));
+  await accountsPage(h); h.$('accName').value = name; h.$('accUseNow').checked = false; await click(button(h, 'Add account')); h.$('accCode').value = 'abc';
+  await click(button(h, 'Save account')); return h;
+}
+const codes = (h) => h.log.filter(([m, p]) => m === 'POST' && p === CODE).map(([, , b]) => b);
+
+test('ACS-P09 a sign-in that is kept keeps its code field and can be saved again; a lost one does not', async () => {
+  for (const kept of ['switch_busy', 'handover_open', 'profile_unavailable']) {
+    const h = await upToCode(new Seq(refuse('wait', kept, 'Try again.'), { name: 'newone' }), 'newone');
+    assert.equal(h.$('accCode')?.value, 'abc', kept); assert.equal(h.$('accKept')?.hidden, false); assert.match(text(h, 'accKept'), /15 minutes from the link/); assert.equal(h.$('accUseNow').checked, false); assert.equal(text(h, 'accErr').includes('Fix: Try again.'), true);
+    assert.equal(has(h, 'accReplace'), false);
+    await click(button(h, 'Save account')); assert.equal(text(h, 'accNote'), 'Saved newone.'); assert.equal(has(h, 'accCode'), false); assert.equal(has(h, 'accErr'), false);
+  }
+  const h = await upToCode(refuse('sign-in did not complete', 'login_failed', 'x'), 'newone'); assert.equal(has(h, 'accCode'), false); assert.equal(has(h, 'accErr'), true);
+  const after = await upToCode({ name: 'newone' }, 'newone'); assert.equal(has(after, 'accCode'), false);
+});
+
+test('ACS-P10 another account than the saved one: only a press on Replace sends replace', async () => {
+  const no = refuse('the browser was signed in to another account, not a', 'wrong_account', 'F');
+  const h = await upToCode(new Seq(no, refuse('busy', 'switch_busy', 'Wait.'), { name: 'a' }), 'a');
+  assert.deepEqual(codes(h), [{ code: 'abc' }]); assert.equal(h.$('accReplace').textContent, 'Replace what is saved as a'); assert.equal(h.$('accKept')?.hidden, false);
+  await click(h.$('accReplace')); assert.equal(codes(h)[1].replace, true); assert.equal(has(h, 'accReplace'), true, 'busy: the step stays');
+  await click(h.$('accReplace')); assert.equal(text(h, 'accNote'), 'Saved a.'); assert.equal(has(h, 'accReplace'), false);
+  const fresh = await upToCode(no, 'newone'); assert.equal(has(fresh, 'accReplace'), false, 'nothing is saved under a new name'); assert.equal(has(fresh, 'accCode'), false);
 });

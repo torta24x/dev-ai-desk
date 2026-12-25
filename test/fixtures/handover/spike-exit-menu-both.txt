@@ -1,0 +1,33 @@
+
+● Background agent "ops: write numbers 1 to 2000 as words" didn't finish before the previous session ended
+
+❯ /exit
+  ⎿  Bye!
+
+❯ Run sleep 1235 as a background shell, and use the Agent tool with run_in_background true: helper writes the numbers 1 to 1500 as words, as text only. Then
+  just say ok.
+
+● Bash(sleep 1235)
+  ⎿  Running in the background (↓ to manage)
+
+● Agent(ops: write numbers 1 to 1500 as words)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● ok
+
+✻ Waiting for 1 background agent to finish
+
+❯ /exit
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Background work is running
+  The following will stop when you exit:
+
+  shell · Sleep 1235 seconds in background
+  subagent · ops: write numbers 1 to 1500 as words
+
+  ❯ 1. Exit and stop tasks
+    2. Move to background and exit
+    3. Stay
+
+  Enter to confirm · Esc to cancel

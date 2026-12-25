@@ -7,6 +7,34 @@ The main listener reads the signed-in person from the `x-desk-user` request head
 - Bind it to `127.0.0.1` only (`host` in `config.json`, the default).
 - Never expose it with a port forward, a reverse proxy or a tunnel.
 - For access from outside, use the public listener (`public` in `config.json`). It ignores the header and requires sign-in. See [docs/public-access.md](docs/public-access.md).
+- To make this listener ask for a sign-in too, set `signIn.enabled` to true. See the next part.
+
+## Sign-in at both addresses
+
+With `signIn.enabled` true, a person signs in with a passcode and an agent sends a token, at the local address too. The header is not read. Steps: [docs/sign-in.md](docs/sign-in.md).
+
+What it stops:
+
+- A program or a web page that calls the desk under a name it made up.
+- A page on another port of this machine that makes your browser change something. A change must come from the desk's own page, as JSON.
+- A view user who changes a record or reads a private page.
+
+What it does not stop:
+
+- Two public addresses under one host name share the cookie `desk_session`. The local cookie carries its port, so two local desks do not.
+- A program that runs as the same user of this machine. It can read a token file, write a passcode or open the database.
+- A stolen session cookie. The browser sends a cookie to every port of the same host. A thief still cannot start a handover, send a chat or send a prompt: each of these asks for the passcode again.
+- Reading on the way. If the local address is reached over a network without https, the passcode travels in clear.
+- A flood of sign-in tries. Each try costs the desk a slow hash, so many tries at once slow both addresses.
+- A view user reads ticket text, activity and flow of private projects. Add no view user until that is closed (T-0256).
+
+Good to know:
+
+- Token hashes and sessions are files in the data folder, mode 0600. No passcode, token or cookie is written to a log.
+- If the session file cannot be written, a sign-out can come back after a new start.
+- Two desk servers on one data folder: the second learns of a sign-out when it next saves a session, not at once.
+- A change of `owners`, `users` or `agents` needs a new start.
+- A roll back to a build without the sign-in opens the local address again. Switch off first.
 
 ## The chat can type into a live Claude session
 

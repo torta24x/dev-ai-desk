@@ -274,6 +274,8 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
     pending = { ...pending, [tab]: { ...pending[tab], ...set } }; writeCopy(); readSaved(); later();
   };
   const call = async (method, data, keepalive = false) => {
+    // Delta 2026-12-25 (T-0269): a view user saves nothing on the desk; the sizes stay in this browser as changes not sent
+    if (document.documentElement?.getAttribute?.('data-viewer') === 'view') throw new Error('layout: kept in this browser');
     const mine = { n: ++sent, turn };
     const r = await fetch('/api/layout', { method, headers: { 'content-type': 'application/json', 'x-desk-user': user() }, ...(data ? { body: JSON.stringify(data) } : {}), ...(keepalive ? { keepalive: true } : {}) });
     if (!r.ok) { const e = new Error(`layout ${r.status}`); e.status = r.status; throw e; }

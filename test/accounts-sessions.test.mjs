@@ -370,3 +370,12 @@ test('ACS-T44 the respawn starts in the pane working folder', async () => {
   const c = w.calls.find((x) => x[1] === 'respawn-pane'); const i = c.indexOf('-c');
   assert.equal(i > 0 && c[i + 1] === '/home/x/code/other' && i < c.length - 1, true);
 });
+
+// Delta 2026-12-25 (T-0247): a handover that opens while a restart is under way. The door asks before; this is the look right before the first key.
+test('ACS-T45 no key into a pane once a handover holds the sessions; a session that was told to exit is still brought back', async () => {
+  const mk = (o = {}) => { const w = world(); w.transcript('/home/x/code/AC_ERP', U(1), 5); w.addPane('%1', { claude: ['--resume', U(1), ...ARGS], ...o }); return w; };
+  for (const o of [{}, { root: true }]) { const w = mk(o); const r = await w.restarter({ held: () => 'H-20261224-230000-abcd' }).restart(); assert.deepEqual([row(r, '%1').result, row(r, '%1').why], ['failed', 'handover_open']); assert.deepEqual(w.anySend(), []); }
+  let w = mk({ text: 'esc to interrupt\n' }); let r = await w.restarter({ held: () => (w.sendKeys('%1').length ? 'H-20261224-230000-abcd' : null) }).restart({ force: true });
+  assert.deepEqual([row(r, '%1').why, w.sendKeys('%1')], ['handover_open', [['Escape']]], 'it opened while the turn was ending');
+  w = mk(); r = await w.restarter({ held: () => (w.sendKeys('%1').some((k) => k[1] === '/exit') ? 'H-20261224-230000-abcd' : null) }).restart(); assert.equal(row(r, '%1').result, 'restarted', 'never left without its Claude');
+});

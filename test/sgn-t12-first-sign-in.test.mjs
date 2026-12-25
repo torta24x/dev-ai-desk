@@ -14,7 +14,7 @@ import { signInDesk, signInConfig, quickPasscodes, load, fakeReq, cookiePair, ow
 const loginPage = async (d) => { const { answer } = await d.enter({ url: '/login' }); assert.equal(answer.status, 200); assert.match(answer.html, /<form/); return answer.html; };
 const shell = (d) => openPasscodes(d.files.passcodes); // desk-passcode in the server shell: another reader of the same file
 const seen = async (d, cookie) => d.pass({ url: '/api/board', headers: { cookie } });
-const NOTE = /desk-passcode/;
+const NOTE = /in the folder of the running desk[^<]*node src\/passcode\.mjs/i; // words that work when typed (rework 3, 7)
 // Nobody is let in, and what needs no passcode goes on.
 async function shutButAlive(d) {
   for (const r of [{ url: '/api/board' }, { url: '/api/people' }, { method: 'POST', url: '/api/tickets', headers: ownPageHeaders() }])
@@ -98,7 +98,7 @@ test('j: a deploy signs nobody out', async (t) => {
   const next = await signInDesk(t, { dir: d.dir, people: [] }); assert.deepEqual(await seen(next, cookie), { status: 200, code: null, who: 'owner1', kind: 'admin' });
 });
 
-for (const [how, text] of [['half', '{ "owner1": "cut words'], ['empty', '']]) test(`k: a passcode file that is ${how}: the page comes with the note, nobody gets in, no file text gets out; what the note says repairs it`, async (t) => {
+for (const [how, text] of [['half', '{ "owner1": "cut words'], ['empty', ''], ['a list', '["cut words"]']]) test(`k: a passcode file that is ${how}: the page comes with the note, nobody gets in, no file text gets out; what the note says repairs it`, async (t) => {
   const d = await signInDesk(t); const cookie = await d.cookieOf('owner1'); const whole = readFileSync(d.files.passcodes, 'utf8'); writeFileSync(d.files.passcodes, text);
   assert.match(await loginPage(d), NOTE); await shutButAlive(d);
   for (const url of ['/', '/index.html']) assert.equal((await d.enter({ url, headers: { cookie } })).answer?.redirect, '/login', `${url} with a session`);
@@ -157,4 +157,25 @@ test('q: the sign-in page sends small letters: a name with capitals still gets i
   const two = await signInDesk(t, { config: signInConfig({ users: ['Owner3', 'owner3'], owners: ['Owner3'], agents: [] }), people: ['Owner3', 'owner3'] });
   assert.equal((await two.login('OWNER3', PASS('Owner3'))).answer.status, 401);
   for (const [name, kind] of [['Owner3', 'admin'], ['owner3', 'view']]) assert.equal((await seen(two, await two.cookieOf(name))).kind, kind, name);
+});
+
+test('s: the cookie of the local door carries the port that the start names, so two desks under one host name keep their own (rework 3, 8)', async (t) => {
+  const { signInParts } = await load('signin.mjs', 'signInParts'); const dir = mkdtempSync(join(tmpdir(), 'sgn-t12s-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const codes = quickPasscodes({ owner1: PASS('owner1') }); const open = (port) => signInParts(signInConfig(), { dataDir: dir, passcodes: codes, env: {}, log() {}, port });
+  const a = open(4780), b = open(4790), plain = open(undefined);
+  const ta = a.sessions.local.start('owner1', '127.0.0.1'); const [, set] = a.sessions.local.cookies(ta);
+  assert.match(set, /^desk_local_4780=[0-9a-f]{64}; /); assert.match(a.sessions.public.cookies(ta)[1], /^desk_session=/); assert.match(plain.sessions.local.cookies(ta)[1], /^desk_local=/);
+  assert.equal(a.sessions.local.user(`desk_local_4780=${ta}`), 'owner1'); assert.equal(a.sessions.local.user(`desk_local=${ta}`), null); assert.equal(a.sessions.local.user(`desk_local_4790=${ta}`), null);
+  const tb = b.sessions.local.start('owner1', '127.0.0.1'); const jar = `desk_local_4790=${tb}; desk_local_4780=${ta}`; // one browser, both desks
+  assert.equal(a.sessions.local.user(jar), 'owner1'); assert.equal(b.sessions.local.user(jar), 'owner1'); b.sessions.local.end(jar); assert.equal(a.sessions.local.user(jar), 'owner1', 'a sign-out of one desk leaves the other');
+});
+
+test('k2: a whole passcode file whose entry of the owner is no hash: the fix words, not a wrong-passcode answer; the others sign in; a new passcode repairs it (rework 3, 6)', async (t) => {
+  const d = await signInDesk(t); const cookie = await d.cookieOf('owner1'); const all = JSON.parse(readFileSync(d.files.passcodes, 'utf8'));
+  writeFileSync(d.files.passcodes, JSON.stringify({ ...all, owner1: 'cut words' }));
+  assert.match(await loginPage(d), NOTE, 'no owner has a passcode that counts'); assert.deepEqual(await seen(d, cookie), { status: 401, code: 'not_signed_in' });
+  const r = await d.login('owner1', PASS('owner1')); assert.deepEqual([r.answer.status, r.answer.body.error, r.cookie], [503, 'passcodes_unreadable', undefined]);
+  assert.match(r.answer.body.message, NOTE); assert.ok(!(JSON.stringify(r) + d.lines.join('\n')).includes('cut words'));
+  assert.equal((await seen(d, await d.cookieOf('viewer1'))).kind, 'view', 'another person is not stopped by it');
+  shell(d).set('owner1', 'new made up words'); assert.equal((await seen(d, await d.cookieOf('owner1', 'new made up words'))).kind, 'admin');
 });

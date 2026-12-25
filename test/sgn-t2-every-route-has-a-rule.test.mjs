@@ -146,8 +146,9 @@ test('SGN-T2 s8 every call of the desk command is open to an agent on the local 
 // one read that writes. Not seen: a write inside a function of another file that stands here as a read, and a write whose object has a new name.
 const READS = new Set(`store.get store.levels store.list store.movesFor store.similar accounts.list accounts.liveNow accounts.loginIsLive restarter.scan autoMove.report autoMove.status
   branches.eventSource branches.runSource branches.shotSource branches.view branches.watch chainFlow.current chainFlow.flowAt chainFlow.log chainFlow.mac chat.board chat.route inbox.handle layouts.route
-  prompts.on prompts.route log.audit log.search log.sends log.close sender.close sender.proof sender.sendOn sender.whyOf sessions.byRef sessions.forRow sessions.user sessions.locked system.view system.watch
+  prompts.on prompts.route log.audit log.search log.sends log.close sender.close sender.proof sender.sendOn sender.whyOf sessions.byRef sessions.forRow sessions.user sessions.locked sessions.cookies system.view system.watch
   claudeUsage.watch usage.view usage.map handover.card handover.choices handover.history handover.view`.split(/\s+/));
+// sessions.cookies (T-0269, phase 2): the Set-Cookie texts of the public sign-in and sign-out, made from a token it is given; it writes nothing.
 const LOCAL_SET = 'flowapi.mjs sessions.add'; // a Set made in the function, not the sign-in sessions
 const CHANGES = `prompts.mjs UPDATE.prompt_messages 4 | prompts.mjs UPDATE.prompt_threads 1 | prompts.mjs INSERT.prompt_threads 1 | prompts.mjs DELETE.prompt_threads 1 | prompts.mjs INSERT.prompt_messages 1
   | prompts.mjs INSERT.prompt_audit 1 | prompts.mjs store.createTicket 1 | server.mjs sessions.failed 1 | server.mjs sessions.start 1 | chainflow-api.mjs chainFlow.set 1 | accounts-api.mjs restarter.restart 1

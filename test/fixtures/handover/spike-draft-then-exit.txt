@@ -1,0 +1,22 @@
+
+❯ Use the Agent tool, run_in_background true: helper writes the numbers 1 to 2000 as words, as text only. After launch just say ok.
+
+● Agent(ops: write numbers 1 to 2000 as words)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● ok
+
+✻ Crunched for 3s · done 11:32 PM
+
+❯ /exit
+  ⎿  Catch you later!
+
+● Background agent "ops: write numbers 1 to 2000 as words" didn't finish before the previous session ended
+
+❯ /exit
+  ⎿  Bye!
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ my draft/exit
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

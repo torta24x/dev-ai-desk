@@ -173,7 +173,7 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
       card.sec.dataset.machine = m.name; card.sec.dataset.card = `m:${m.name}`; card.sec.append(card.head, card.body); cards.set(m.name, card);
       // Δ 2026-12-22 (T-0171 join): the Refresh button is made once with its card and never leaves the head: a draw between
       // the press and the release of the mouse, or while it has the focus, takes nothing away.
-      const b = el('button', 'sysrefresh', 'Refresh'); b.type = 'button'; b.dataset.refresh = String(m.name); b.setAttribute('aria-label', `Refresh ${label}`);
+      const b = el('button', 'sysrefresh', 'Refresh'); b.type = 'button'; b.dataset.change = ''; b.dataset.refresh = String(m.name); b.setAttribute('aria-label', `Refresh ${label}`);
       b.addEventListener('click', () => { if (b.getAttribute('aria-disabled') !== 'true') refreshMachine(m.name); }); card.rb = b; card.head.append(b);
     }
     const { sec, head, rb } = card; const kids = []; const put = (n) => head.insertBefore(n, rb);

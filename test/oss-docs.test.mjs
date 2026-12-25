@@ -63,7 +63,7 @@ test('OSS-T04d docs/config.md names every config key', () => {
   const example = Object.keys(JSON.parse(rd('config.example.json')));
   const fromSrc = new Set();
   for (const f of readdirSync(join(ROOT, 'src')).filter((n) => n.endsWith('.mjs')))
-    for (const m of rd(`src/${f}`).matchAll(/\bconfig\.([A-Za-z]\w*)/g)) if (!['example', 'json', 'mjs'].includes(m[1])) fromSrc.add(m[1]);
+    for (const m of rd(`src/${f}`).matchAll(/\bconfig\.([A-Za-z]\w*)/g)) if (!['example', 'json', 'mjs', 'md'].includes(m[1])) fromSrc.add(m[1]);
   const esc = (k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   for (const k of new Set([...example, ...C1_KEYS, ...fromSrc])) assert.ok(new RegExp(`(\\| ${esc(k)} \\||^## ${esc(k)}$)`, 'm').test(doc), `docs/config.md misses key ${k} as a table cell or heading`);
 });

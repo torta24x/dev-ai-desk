@@ -8,7 +8,8 @@ import { cleanText, openChatPane } from './chat-pane.mjs';
 import { maskText, openChatReader } from './chat-read.mjs';
 import { openChatSend } from './chat-send.mjs';
 import { openChatSessions, refOf } from './chat-sessions.mjs';
-import { DeskError, isPerson } from './store.mjs';
+import { DeskError } from './store.mjs';
+import { kindOf as kindToday } from './signin.mjs';
 
 const WHOLE = { pollMs: [500, 60_000], firstBytes: [65_536, 16_777_216], maxBytes: [65_536, 67_108_864], maxRows: [30, 2000], keepDays: [1, 3650], maxChars: [1, 20_000], maxCharsOthers: [1, 20_000],
   perMinute: [1, 60], perDayOthers: [0, 10_000], passcodeTries: [1, 20], lockMinutes: [1, 1440], maxQueued: [1, 50], queueMinutes: [1, 60], confirmSeconds: [5, 600], deliverMs: [500, 60_000], settleMs: [200, 5000] };
@@ -53,7 +54,7 @@ export function closeToOthers(dataDir, file) {
 
 // -> the chat, or null when its files cannot be closed to others: the desk runs on without it.
 // parts: replacements for tests ({ pane, reader, sessions, log, tmuxVersion, readStat, readSession, sleep, now }).
-export function openChat({ config, example = {}, file, dataDir, home, projectsDir, sessionsDir, flowDb, branches, passcodes, exec, execIn, ...parts }) {
+export function openChat({ config, example = {}, file, dataDir, home, projectsDir, sessionsDir, flowDb, branches, passcodes, exec, execIn, held = () => null, kindOf = kindToday(config), ...parts }) { // Δ 2026-12-25 (T-0269): kindOf, as in layout-api.mjs
   const c = chatConfig(config, example, home); const now = parts.now ?? Date.now;
   const owners = config.owners ?? [], isOwner = (who) => owners.includes(who), ownersOnly = config.branches?.ownersOnly !== false;
   const origins = Array.isArray(config.public?.origins) ? config.public.origins.map((o) => String(o).toLowerCase()) : [];
@@ -68,7 +69,7 @@ export function openChat({ config, example = {}, file, dataDir, home, projectsDi
   // Asked again right before typing: the sender must still see that session. A side nobody remembers counts as public.
   const sentFrom = new Map(); // P-n -> true when it came in on the public listener
   const findSession = (p) => sessions.byRef(refOf(p.session), { isOwner: isOwner(p.who), publicMode: sentFrom.get(p.id) ?? true, ownersOnly }, p.row);
-  const sender = openChatSend({ c, owners, pane, reader, log, passcodes, proofFile: join(dataDir, 'chat-paste-proof.json'), findSession, now,
+  const sender = openChatSend({ c, owners, pane, reader, log, passcodes, proofFile: join(dataDir, 'chat-paste-proof.json'), findSession, now, held,
     tmuxVersion: parts.tmuxVersion ?? (async () => { const r = await exec('tmux', ['-V']); return r.code === 0 ? r.stdout : ''; }) });
 
   const publicOpen = c.publicOn === true && (c.publicAccess === 'not_required' || config.access?.enabled === true);
@@ -89,7 +90,7 @@ export function openChat({ config, example = {}, file, dataDir, home, projectsDi
   // readBody is called only after the origin gate. -> { status, body }
   async function route({ method, path, query, who, publicMode = false, headers = {}, readBody = async () => ({}) }) {
     if (!on(publicMode)) throw off();
-    if (!isPerson(config, who)) throw new DeskError('person_only', 'only a person uses the chat');
+    if (!['admin', 'view'].includes(kindOf(who))) throw new DeskError('person_only', 'only a person uses the chat');
     if (!ROUTES.has(`${method} ${path}`)) throw notFound();
     let b = {};
     if (method === 'POST') {
