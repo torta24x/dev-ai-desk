@@ -3,7 +3,7 @@
 // Same folder layout as the `cc-account` shell command, so either can be used.
 // Tokens are written to files readable by this user only and are never returned by any function here.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, rmSync, chmodSync, copyFileSync, lstatSync, realpathSync, linkSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, rmSync, lstatSync, realpathSync, linkSync, statSync, openSync, fchmodSync, fsyncSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -46,6 +46,21 @@ function sameAccount(a, b) {
 }
 const hasTokens = (file) => Boolean(readJson(file)?.claudeAiOauth?.accessToken);
 
+// Δ 2026-12-25 (T-0247): saved means on the disk, not only in memory: a server that lost power left files with empty bytes.
+// Every slot, meta, .current and live file goes through here: a new owner-only file beside it, forced to disk, renamed over
+// (never in place, never through a link), then its folder forced to disk. If the file cannot be forced to disk, nothing is changed.
+const NO_FOLDER_SYNC = ['EINVAL', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM', 'EACCES', 'EISDIR', 'EBADF']; // the file system has no such thing; a broken disk (EIO) is an error
+function putFile(to, data) {
+  const tmp = join(dirname(to), `.tmp-${randomUUID()}`);
+  try {
+    const fd = openSync(tmp, 'wx', 0o600);
+    try { fchmodSync(fd, 0o600); writeFileSync(fd, data); fsyncSync(fd); } finally { closeSync(fd); }
+    renameSync(tmp, to);
+  } catch (e) { try { rmSync(tmp, { force: true }); } catch { /* the first error is the one to tell */ } throw e; }
+  try { const fd = openSync(dirname(to), 'r'); try { fsyncSync(fd); } finally { closeSync(fd); } }
+  catch (e) { if (!NO_FOLDER_SYNC.includes(e.code)) throw e; }
+}
+
 // Δ 2026-12-25 (T-0247): the desk and the handover engine are two processes over one accounts folder, so a file lock
 // goes round each change. The file holds the pid and its start time: a holder that died is known at once, and its lock is taken.
 const LOCK_OLD_MS = 120_000; // only where there is no /proc to give a start time: far longer than any holder needs
@@ -83,7 +98,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   profileUrl, profileTimeoutMs = 10_000, liveTtlMs = 60_000, lockWaitMs = 25_000 }) {
   if (!profileUrl) throw new Error('openAccounts needs profileUrl: the server passes Anthropic\'s; tests pass a stub on 127.0.0.1');
   mkdirSync(slotsDir, { recursive: true, mode: 0o700 });
-  // A switch that was killed leaves a copy of a sign-in under the name putSecret and its like give it: gone after an hour.
+  // A switch that was killed leaves a copy of a sign-in under the name putFile gives it: gone after an hour.
   for (const f of readdirSync(slotsDir)) if (/^\.tmp-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(f)) try {
     const st = lstatSync(join(slotsDir, f)); if (st.isFile() && Date.now() - st.mtimeMs > 3_600_000) rmSync(join(slotsDir, f), { force: true });
   } catch { /* another program was faster */ }
@@ -93,9 +108,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   const currentFile = join(slotsDir, '.current');
   const current = () => (existsSync(currentFile) ? readFileSync(currentFile, 'utf8').trim() : '');
   const check = (name) => { if (!NAME.test(String(name ?? ''))) fail('bad_name', 'account name: letters, digits, - and _ only'); return name; };
-  const putSecret = (from, to) => { // atomic, owner-only
-    const tmp = join(dirname(to), `.tmp-${randomUUID()}`); copyFileSync(from, tmp); chmodSync(tmp, 0o600); renameSync(tmp, to);
-  };
+  const putSecret = (from, to) => putFile(to, readFileSync(from));
   const summary = (name) => {
     const m = readJson(meta(name)) ?? {}; const c = readJson(slot(name))?.claudeAiOauth ?? {};
     return { name, active: current() === name, plan: m.plan ?? c.subscriptionType ?? null, email: m.email ?? null,
@@ -120,12 +133,8 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   };
   const hashOfText = (text) => { let t; try { t = JSON.parse(String(text))?.claudeAiOauth?.accessToken; } catch {} return t ? hash('token:' + t) : null; };
   const tokenHash = (file) => { try { return hashOfText(readFileSync(file)); } catch { return null; } };
-  const putBytes = (bytes, to) => { const tmp = join(dirname(to), `.tmp-${randomUUID()}`); writeFileSync(tmp, bytes, { mode: 0o600 }); chmodSync(tmp, 0o600); renameSync(tmp, to); };
   const idsOf = (name) => readJson(meta(name))?.ids ?? [];
-  // Small owner-only files (metas, .current) are written to a 0600 temp file and renamed over: never in place,
-  // never through a link, never readable by others for a moment.
-  const putText = (to, text) => { const tmp = join(dirname(to), `.tmp-${randomUUID()}`); writeFileSync(tmp, text, { mode: 0o600 }); chmodSync(tmp, 0o600); renameSync(tmp, to); };
-  const setMeta = (name, more, replace = false) => putText(meta(name), JSON.stringify({ ...(replace ? {} : readJson(meta(name)) ?? {}), ...more }));
+  const setMeta = (name, more, replace = false) => putFile(meta(name), JSON.stringify({ ...(replace ? {} : readJson(meta(name)) ?? {}), ...more }));
   const isLink = (file) => { try { return lstatSync(file).isSymbolicLink(); } catch { return false; } };
   // A slot or its meta that is a link is never read or written: it could point at another account's file.
   const slotNames = () => readdirSync(slotsDir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).filter((n) => !isLink(slot(n)) && !isLink(meta(n)));
@@ -268,10 +277,10 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
           }
           // .current names the slot of the live account at each moment: another slot before this one changes, this one
           // after, but before its meta: with the old ids a stopped replace is refused and asked for again, never half done.
-          if (live && live !== p.name) putText(currentFile, live + '\n');
+          if (live && live !== p.name) putFile(currentFile, live + '\n');
           if (existsSync(slot(p.name)) && tokenHash(slot(p.name)) !== tokenHash(cred)) keepHistory(p.name); // signing in again keeps the old copy
           putSecret(cred, slot(p.name));
-          if (live === p.name) putText(currentFile, live + '\n');
+          if (live === p.name) putFile(currentFile, live + '\n');
           const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
           setMeta(p.name, { ids: now, token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }, true);
           return summary(p.name);
@@ -378,7 +387,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     home ??= `before-desk-${when()}`; const fresh = !existsSync(slot(home));
     if (unverified) setMeta(home, { unverified: true }); // before the bytes: a crash in between never leaves them without the mark
     if (!fresh && tokenHash(slot(home)) !== liveHash) keepHistory(home);
-    putBytes(liveBytes, slot(home)); // the meta is written only once the copy is safe
+    putFile(slot(home), liveBytes); // the meta is written only once the copy is safe
     setMeta(home, { ...(fresh ? { email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() } : {}),
       ids: [...new Set([...idsOf(home), ...who.ids])], token: liveHash, unverified: unverified || undefined });
     return home;
@@ -426,7 +435,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
         }
       }
       mkdirSync(dirname(target), { recursive: true }); putSecret(slot(name), target);
-      putText(currentFile, name + '\n');
+      putFile(currentFile, name + '\n');
       return summary(name);
   }
 }
