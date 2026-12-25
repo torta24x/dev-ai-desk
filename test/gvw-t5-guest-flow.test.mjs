@@ -7,13 +7,17 @@
 // GVW-T5 s1 the boxes kept. s2 no arrow to or from a dropped box, all others there; a dropped blocked helper marks no box.
 // GVW-T5 s3 counts and the ids behind them. s4 repos, window summary, details, search. s5 machines, collector, folders: gone.
 // GVW-T5 s6 a quiet window: no time of a hidden agent. s7 the agents list. s8 done tasks. s9 one agent. s10 usage. s11 no collector.
+// GVW-T5 s13 the own home of an agent counts, not its ticket alone. s14 search and machine tell nothing hidden. s15 a hidden lead outside
+// the window is not named. s16 the cut at 300 and 500 comes after the pick. s17 all projects open: the owner's numbers.
+// GVW-T5 s18 guard: an owner gets the bytes of before, also after a guest asked with the same cache.
 // GVW-T5 s12 through the door: raw text of all five answers, the 404 of a hidden agent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { flowRoute } from '../src/flowapi.mjs';
+import { flowRoute, openFlowCache } from '../src/flowapi.mjs';
+import { flowRoute as oldRoute } from './fixtures/pse/flowapi-cbcd13b.mjs';
 import { FLOW_CONFIG, H, MIN, openDb, putAgent, putTask } from './fixtures/pse/flow-rows.mjs';
 
 const load = (file) => import(file).catch((e) => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return {}; });
@@ -31,7 +35,7 @@ const TICKETS = freeze([ticket('T-0301', 'zz-open', 'building'), ticket('T-0302'
 const CONFIG = { users: ['zz-owner', 'zz-guest'], owners: ['zz-owner'], branches: { repos: [{ name: 'zz-open', dir: '/work/zz-open', private: false }, { name: 'zz-secret', dir: '/work/zz-secret', private: true }] } };
 // the see of SEAMS.md, by hand, so these cases do not hang on the door
 const open = (n) => n === 'zz-open'; const keyOpen = (k) => ['T-0301', 'T-0305', 'T-0306', 'T-0307'].includes(k);
-const SEE = { guest: true, open, ticketOpen: (t) => open(t?.repo), keyOpen, rowOpen: ({ repo, ticket: k }) => open(repo) && (!k || keyOpen(k)), openTickets: () => TICKETS.filter((t) => open(t.repo)) };
+const SEE = { guest: true, open, ticketOpen: (t) => open(t?.repo), keyOpen, rowOpen: ({ repo, ticket: k }) => open(repo) && (!k || keyOpen(k)), openTickets: () => TICKETS.filter((t) => open(t.repo)), scrub: (v) => v };
 
 function rows(db) {
   const live = (id, o) => putAgent(db, { id, state: 'active', repo: 'zz-open', started: NOW - 50 * MIN, last: NOW - 5000, ...o });
@@ -54,14 +58,21 @@ function rows(db) {
   for (const [id, key] of [['zz-hid-p1', 'T-0302'], ['zz-hid-x1', 'T-0303'], ['zz-hid-n1', 'T-0304'], ['zz-hid-lone', null], ['zz-hid-late', 'T-0302'], ['zz-hid-lost', null]]) putTask(db, { id, finished: NOW - 10 * MIN, ticket: key });
 }
 const KEPT = ['zz-build', 'zz-free', 'zz-lead', 'zz-plan', 'zz-wide'];
-function rig(t, { fill = rows } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'desk-gvw5-')); const db = openDb(); fill(db); t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+function rig(t, { fill = rows, tickets = TICKETS } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'desk-gvw5-')); const db = openDb(); fill(db, dir); t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
   writeFileSync(join(dir, 'zz-box.json'), '{"agents":[]}');
   const config = FLOW_CONFIG(); config.flow.look = 'r14';
-  const flow = { db, config, inboxDir: dir, now: () => NOW, tickets: () => TICKETS, status: () => ({ runs: 7, skipped: 2, lastError: 'cannot open /work/zz-secret/x', lastMs: 31, lastAt: NOW - 9000, running: false }) };
-  return (path, query = '') => freeze(JSON.parse(JSON.stringify(flowRoute(flow, path, new URLSearchParams(query)))));
+  const flow = { db, config, inboxDir: dir, now: () => NOW, tickets: () => tickets, status: () => ({ runs: 7, skipped: 2, lastError: 'cannot open /work/zz-secret/x', lastMs: 31, lastAt: NOW - 9000, running: false }) };
+  const get = (path, query = '') => freeze(JSON.parse(JSON.stringify(flowRoute(flow, path, new URLSearchParams(query)))));
+  get.flow = flow; get.guest = (path, query = '', see = SEE) => asGuest(flow, path, query, see); // the very object of the route, not a copy
+  return get;
 }
-const flowOf = (t, query, more) => { const owner = rig(t, more)('/api/flow', query); return { owner, guest: fn(FLOW, 'guestFlow')(owner, SEE) }; };
+const FILTER = { '/api/flow': 'guestFlow', '/api/flow/agents': 'guestFlowAgents', '/api/flow/tasks': 'guestFlowTasks', '/api/flow/usage': 'guestFlowUsage' };
+function asGuest(flow, path, query, see) {
+  let body; try { body = freeze(flowRoute(flow, path, new URLSearchParams(query), { see })); } catch (e) { if (e.code !== 'not_found') throw e; return null; } // an unknown id
+  return fn(FLOW, FILTER[path] ?? 'guestFlowAgent')(body, see);
+}
+const flowOf = (t, query = '', more) => { const get = rig(t, more); return { owner: get('/api/flow', query), guest: get.guest('/api/flow', query) }; };
 const agentIds = (body) => body.nodes.filter((n) => n.agentId).map((n) => n.agentId).sort();
 const clean = (body, name) => { const text = JSON.stringify(body); for (const w of PRIVATE) assert.equal(text.includes(w), false, `${name} holds ${w}`); };
 
@@ -132,7 +143,7 @@ test('GVW-T5 s6 a quiet window tells no time of a hidden agent', (t) => {
 const HIDDEN_KEYS = ['cwd', 'files', 'machine', 'session'];
 test('GVW-T5 s7 the agents list: rows of open projects and tickets, in the same order, without place and session', (t) => {
   const get = rig(t); const owner = get('/api/flow/agents', 'state=all'); assert.equal(owner.length, 13);
-  const guest = fn(FLOW, 'guestFlowAgents')(owner, SEE);
+  const guest = get.guest('/api/flow/agents', 'state=all');
   assert.deepEqual(guest.map((a) => a.id), ['zz-lead', 'zz-build', 'zz-free', 'zz-wide', 'zz-plan']);
   for (const a of guest) for (const k of HIDDEN_KEYS) assert.equal(k in a, false, `${a.id} has ${k}`);
   assert.deepEqual([guest[1].repo, guest[1].ticket, guest[1].model, guest[1].state, guest[1].name], ['zz-open', 'T-0301', SONNET, 'active', 'build T-0301: W1 cards']);
@@ -140,15 +151,15 @@ test('GVW-T5 s7 the agents list: rows of open projects and tickets, in the same 
 });
 
 test('GVW-T5 s8 done tasks: those of open projects', (t) => {
-  const owner = rig(t)('/api/flow/tasks'); assert.equal(owner.length, 9);
-  const guest = fn(FLOW, 'guestFlowTasks')(owner, SEE);
-  assert.deepEqual(guest.map((x) => [x.id, x.ticket, x.repo]), [['zz-plan', 'T-0301', 'zz-open'], ['zz-free', null, 'zz-open'], ['zz-left', 'T-0305', 'zz-open']]);
+  const get = rig(t); const owner = get('/api/flow/tasks'); assert.equal(owner.length, 9);
+  const guest = get.guest('/api/flow/tasks'); // zz-left has no agent row, so its home is not known
+  assert.deepEqual(guest.map((x) => [x.id, x.ticket, x.repo]), [['zz-plan', 'T-0301', 'zz-open'], ['zz-free', null, 'zz-open']]);
   for (const x of guest) for (const k of HIDDEN_KEYS) assert.equal(k in x, false, `${x.id} has ${k}`);
   clean(guest, '/api/flow/tasks');
 });
 
 test('GVW-T5 s9 one agent: with prompt and result when open, nothing when hidden', (t) => {
-  const get = rig(t); const one = (id) => fn(FLOW, 'guestFlowAgent')(get(`/api/flow/agents/${id}`), SEE);
+  const get = rig(t); const one = (id) => get.guest(`/api/flow/agents/${id}`);
   const a = one('zz-build'); assert.deepEqual([a.id, a.repo, a.prompt.length, a.result.length], ['zz-build', 'zz-open', 1012, 407]);
   for (const k of HIDDEN_KEYS) assert.equal(k in a, false, `it has ${k}`); clean(a, 'one agent'); 
   const wide = one('zz-wide'); assert.equal(get('/api/flow/agents/zz-wide').memKb, 777123, 'a helper is answered with the memory of its lead'); clean(wide, 'a helper of a hidden lead');
@@ -158,20 +169,118 @@ test('GVW-T5 s9 one agent: with prompt and result when open, nothing when hidden
 
 const EMPTY_USAGE = { plan: null, limits: null, limitsNote: 'not readable on this machine', byModel: {}, bySource: {}, total: 0, cacheRead: 0, agents: 0, sessions: 0, since: null, lastActivity: null };
 test('GVW-T5 s10 usage: the empty shape, no plan', (t) => {
-  const owner = rig(t)('/api/flow/usage'); assert.ok(owner.total > 9000000 && Object.keys(owner.bySource).length > 1);
+  const get = rig(t); const owner = get('/api/flow/usage'); assert.ok(owner.total > 9000000 && Object.keys(owner.bySource).length > 1);
+  assert.deepEqual(get.guest('/api/flow/usage'), EMPTY_USAGE);
   assert.deepEqual(fn(FLOW, 'guestFlowUsage')({ ...owner, plan: { type: 'max', tier: 'zz_20x' } }, SEE), EMPTY_USAGE);
 });
 
 test('GVW-T5 s11 no collector: an empty graph, and no figure', () => {
-  const body = (path) => freeze(JSON.parse(JSON.stringify(flowRoute(null, path, new URLSearchParams()))));
-  const guest = fn(FLOW, 'guestFlow')(body('/api/flow'), SEE); assert.deepEqual([guest.nodes, guest.edges, guest.summary.figure, guest.summary.tokens], [[], [], null, null]);
-  assert.deepEqual(fn(FLOW, 'guestFlowAgents')(body('/api/flow/agents'), SEE), []); assert.deepEqual(fn(FLOW, 'guestFlowTasks')(body('/api/flow/tasks'), SEE), []);
+  const guest = asGuest(null, '/api/flow', '', SEE); assert.deepEqual([guest.nodes, guest.edges, guest.summary.figure, guest.summary.tokens], [[], [], null, null]);
+  assert.deepEqual(asGuest(null, '/api/flow/agents', '', SEE), []); assert.deepEqual(asGuest(null, '/api/flow/tasks', '', SEE), []);
 });
 
+// The real door: what flowRoute gives a guest, then see.answer. tickets: the board.
+const doorOf = (tickets = TICKETS, who = 'zz-guest') => fn(DOOR, 'guestSee')(CONFIG, { who, publicMode: true, tickets: () => tickets });
+function through(flow, path, query = '', tickets = TICKETS) {
+  const see = doorOf(tickets); let status = 200, body;
+  try { body = freeze(flowRoute(flow, path, new URLSearchParams(query), { see })); } catch (e) { if (e.code !== 'not_found') throw e; status = 404; body = { error: e.code, message: e.message }; }
+  return see.answer('GET', path, status, body);
+}
 test('GVW-T5 s12 through the door: the raw text of each answer is clean, a hidden agent is an unknown one', (t) => {
-  const get = rig(t), guestSee = fn(DOOR, 'guestSee'); const see = () => guestSee(CONFIG, { who: 'zz-guest', publicMode: true, tickets: () => TICKETS });
-  const ask = (path, query) => { const r = see().answer('GET', path, 200, get(path, query)); assert.equal(r.status, 200, path); clean(r.body, path); return r.body; };
-  assert.deepEqual(agentIds(ask('/api/flow')), KEPT); assert.equal(ask('/api/flow/agents', 'state=all').length, 5); assert.equal(ask('/api/flow/tasks').length, 3);
+  const { flow } = rig(t); const ask = (path, query) => { const r = through(flow, path, query); assert.equal(r.status, 200, path); clean(r.body, path); return r.body; };
+  assert.deepEqual(agentIds(ask('/api/flow')), KEPT); assert.equal(ask('/api/flow/agents', 'state=all').length, 5); assert.equal(ask('/api/flow/tasks').length, 2);
   assert.equal(ask('/api/flow/agents/zz-build').id, 'zz-build'); assert.deepEqual(ask('/api/flow/usage'), EMPTY_USAGE);
-  assert.deepEqual(see().answer('GET', '/api/flow/agents/zz-hid-p1', 200, get('/api/flow/agents/zz-hid-p1')), { status: 404, body: { error: 'not_found', message: 'no such agent' } });
+  for (const id of ['zz-hid-p1', 'zz-hid-lone', 'zz-nobody']) assert.deepEqual(through(flow, `/api/flow/agents/${id}`), { status: 404, body: { error: 'not_found', message: 'no such agent' } }, id);
+});
+
+const at = (min) => NOW - min * MIN;
+const agent = (db, id, o) => putAgent(db, { id, state: 'active', repo: 'zz-open', started: at(50), last: at(1), ...o });
+// On the open ticket T-0301: agents of its own project, of a private one, and of no known home.
+function homes(db, dir) {
+  mkdirSync(join(dir, 'zz-open', '.git'), { recursive: true });
+  agent(db, 'zz-lead', { ticket: 'T-0301' }); agent(db, 'zz-folder', { ticket: 'T-0301', repo: null, cwd: join(dir, 'zz-open') }); // its project is read from its folder
+  const guest = (id, o) => agent(db, id, { session: 'zz-lead', parent: 'zz-lead', kind: 'helper', ticket: 'T-0301', blocked: 'made up', last: at(2), ...o });
+  guest('zz-hid-w', { repo: 'zz-secret', cwd: '/work/zz-secret' }); guest('zz-hid-u', { repo: null, cwd: null }); guest('zz-hid-g', { repo: null, cwd: '/zz-not-there/zz-open' });
+  for (const [i, id] of ['zz-lead', 'zz-hid-w', 'zz-hid-u', 'zz-hid-g'].entries()) putTask(db, { id, finished: at(3 + i), ticket: 'T-0301' });
+}
+test('GVW-T5 s13a an agent of a private project on an open ticket: not in the graph and not in its numbers', (t) => {
+  const { owner, guest } = flowOf(t, '', { fill: homes }); assert.equal(agentIds(owner).length, 5);
+  assert.deepEqual(agentIds(guest), ['zz-folder', 'zz-lead']); assert.deepEqual([guest.summary.active, guest.summary.blocked, guest.summary.counts.all], [2, 0, 2]);
+  assert.deepEqual(guest.summary.figure.byTicket, { 'T-0301': 2 }); assert.deepEqual(guest.windowSummary.failures, []); clean(guest, 'flow');
+});
+test('GVW-T5 s13b nor in the agents list', (t) => assert.deepEqual(rig(t, { fill: homes }).guest('/api/flow/agents', 'state=all').map((a) => a.id).sort(), ['zz-folder', 'zz-lead']));
+test('GVW-T5 s13c nor in the done tasks', (t) => assert.deepEqual(rig(t, { fill: homes }).guest('/api/flow/tasks').map((a) => a.id), ['zz-lead']));
+test('GVW-T5 s13d and its own address answers as an unknown id', (t) => {
+  const { flow } = rig(t, { fill: homes }); assert.equal(through(flow, '/api/flow/agents/zz-folder').status, 200);
+  const unknown = through(flow, '/api/flow/agents/zz-nobody'); for (const id of ['zz-hid-w', 'zz-hid-u', 'zz-hid-g']) assert.deepEqual(through(flow, `/api/flow/agents/${id}`), unknown, id);
+});
+
+// Open agents whose own words name hidden things: the scrub takes them out of the answer, and the search must not give them back.
+const talk = (db) => {
+  agent(db, 'zz-lead', { ticket: 'T-0301', machine: 'zz-box', description: 'pelican work after T-0302 for zz-secret', prompt: 'Read /srv/zz-vault/plan.txt at 10.9.8.7 first' });
+  agent(db, 'zz-free', { branch: 'feature/zz-secret-pelican', prompt: 'Ask on 10.9.8.7' }); agent(db, 'zz-hid-p1', { ticket: 'T-0302', repo: 'zz-secret', description: 'heron work' });
+};
+test('GVW-T5 s14a a search for a hidden folder, address, ticket, project, machine or agent answers as a word that is nowhere', (t) => {
+  t.mock.method(Date, 'now', () => NOW); const get = rig(t, { fill: talk }); const nowhere = JSON.stringify(through(get.flow, '/api/flow', 'q=zznowhere'));
+  assert.deepEqual(JSON.parse(nowhere).body.matches, []);
+  for (const q of ['zz-vault', '/srv/', '10.9.8.7', '10.9', 'T-0302', 'zz-secret', 'zz-sec', 'zz-box', 'heron', 'zz-hid']) {
+    assert.ok(get('/api/flow', new URLSearchParams({ q })).matches.length > 0, `the owner finds ${q}`);
+    assert.equal(JSON.stringify(through(get.flow, '/api/flow', new URLSearchParams({ q }))), nowhere, `a guest who asks ${q} learns that it is there`);
+  }
+});
+test('GVW-T5 s14b ?machine= changes nothing for a guest', (t) => {
+  const get = rig(t); const plain = get.guest('/api/flow/agents', 'state=all'); assert.equal(plain.length, 5);
+  assert.deepEqual(get('/api/flow/agents', 'state=all&machine=zz-box').map((a) => a.id), ['zz-build'], 'the owner picks by machine');
+  for (const m of ['zz-box', 'qserver', 'zz-nowhere']) assert.deepEqual(get.guest('/api/flow/agents', `state=all&machine=${m}`), plain, m);
+});
+test('GVW-T5 s14c a hidden project, ticket or none at all as the pick: an empty list', (t) => {
+  const get = rig(t); for (const path of ['/api/flow/agents', '/api/flow/tasks']) for (const q of ['repo=zz-secret', 'repo=zz-stray', 'repo=', 'ticket=T-0302', 'ticket=T-0304']) assert.deepEqual(get.guest(path, q), [], `${path}?${q}`);
+  assert.deepEqual(get.guest('/api/flow/agents', 'state=all&repo=zz-open').map((a) => a.id), ['zz-lead', 'zz-build', 'zz-free', 'zz-wide', 'zz-plan']);
+});
+
+test('GVW-T5 s15 a hidden lead that ended before the window is named nowhere, and the arrows still join', (t) => {
+  const { owner, guest } = flowOf(t, '', { fill: (db) => { agent(db, 'zz-hid-old', { state: 'ended', repo: 'zz-secret', cwd: '/work/zz-secret', started: NOW - 9 * H, last: NOW - 5 * H });
+    agent(db, 'zz-live', { session: 'zz-hid-old', parent: 'zz-hid-old', kind: 'helper' }); } });
+  assert.deepEqual(agentIds(owner), ['zz-live']); assert.ok(JSON.stringify(owner).includes('zz-hid-old'));
+  assert.deepEqual(agentIds(guest), ['zz-live']); clean(guest, 'the raw answer');
+  assert.equal(guest.nodes.length, owner.nodes.length); assert.equal(guest.edges.length, owner.edges.length); const ids = guest.nodes.map((n) => n.id);
+  assert.equal(new Set(ids).size, ids.length); for (const e of guest.edges) assert.ok(ids.includes(e.from) && ids.includes(e.to), `${e.from} to ${e.to}`);
+  assert.deepEqual(guest.summary.ids.chains, guest.nodes.filter((n) => n.kind === 'ask').map((n) => n.id)); assert.equal(guest.summary.chains, 1);
+});
+
+test('GVW-T5 s16a 300 newer private agents do not push the open one out of the list', (t) => {
+  const get = rig(t, { fill: (db) => { for (let i = 0; i < 300; i++) agent(db, `zz-hid-${i}`, { repo: 'zz-secret', last: NOW - i }); agent(db, 'zz-last', { last: at(9) }); } });
+  assert.equal(get('/api/flow/agents').some((a) => a.id === 'zz-last'), false, 'the owner reads the newest 300');
+  for (const q of ['', 'state=all', 'limit=1']) assert.deepEqual(get.guest('/api/flow/agents', q).map((a) => a.id), ['zz-last'], q);
+});
+test('GVW-T5 s16b 500 newer private tasks do not push the open one out of the list', (t) => {
+  const get = rig(t, { fill: (db) => { agent(db, 'zz-hid-1', { repo: 'zz-secret' }); agent(db, 'zz-last', {});
+    for (let i = 0; i < 500; i++) { agent(db, `zz-hid-t${i}`, { repo: 'zz-secret', state: 'ended' }); putTask(db, { id: `zz-hid-t${i}`, finished: at(1) - i, ticket: 'T-0302' }); } putTask(db, { id: 'zz-last', finished: at(30) }); } });
+  assert.equal(get('/api/flow/tasks').some((x) => x.id === 'zz-last'), false, 'the owner reads the newest 500');
+  for (const q of ['', 'window=2h', 'repo=zz-open']) assert.deepEqual(get.guest('/api/flow/tasks', q).map((x) => x.id), ['zz-last'], q);
+});
+
+test('GVW-T5 s17 all projects open: an agent that only its chain pulls in is not counted, the numbers are the owner\'s', (t) => {
+  const tickets = TICKETS.filter((x) => x.repo === 'zz-open'); const { owner, guest } = flowOf(t, '', { tickets, fill: (db) => { agent(db, 'zz-lead', { ticket: 'T-0301' });
+    agent(db, 'zz-old', { session: 'zz-lead', parent: 'zz-lead', kind: 'helper', ticket: 'T-0301', name: 'plan T-0301 r1: old', state: 'ended', blocked: 'made up', model: FABLE, started: NOW - 7 * H, last: NOW - 6 * H });
+    agent(db, 'zz-new', { session: 'zz-lead', parent: 'zz-lead', kind: 'helper', ticket: 'T-0301', name: 'build T-0301: W1', model: SONNET, blocked: 'made up' }); } });
+  assert.ok(agentIds(owner).includes('zz-old')); assert.deepEqual(agentIds(guest), agentIds(owner), 'its box is there for both');
+  assert.deepEqual([owner.summary.counts, owner.repos[0].agents, owner.windowSummary.failures.map((f) => f.id)], [{ active: 2, ended: 0, all: 2 }, 2, ['zz-new']]);
+  for (const k of ['active', 'blocked', 'chains', 'needYou', 'ids', 'counts', 'models']) assert.deepEqual(guest.summary[k], owner.summary[k], k);
+  assert.deepEqual(guest.summary.figure.byTicket, owner.summary.figure.byTicket); assert.deepEqual(guest.repos, owner.repos);
+  assert.deepEqual(guest.windowSummary.models, owner.windowSummary.models); assert.deepEqual(guest.windowSummary.failures.map((f) => f.id), ['zz-new']); assert.equal(guest.windowSummary.chains.total, owner.windowSummary.chains.total);
+});
+
+test('GVW-T5 s18 guard: an owner gets the bytes of before, with and without a cache, also after a guest', async (t) => {
+  t.mock.method(Date, 'now', () => NOW); const { flow } = rig(t), owner = doorOf(TICKETS, 'zz-owner'), text = JSON.stringify; assert.equal(owner.guest, false);
+  const cache = openFlowCache({ db: flow.db, config: flow.config, now: () => NOW }); await cache.refresh(); const kept = { ...flow, cache }, turn = () => new Promise((r) => setImmediate(r));
+  const asks = [['/api/flow', ''], ['/api/flow', 'q=needle'], ['/api/flow', 'q=zz-secret&window=24h&machine=zz-box'], ['/api/flow/agents', 'state=all'], ['/api/flow/agents', 'state=all&machine=zz-box'], ['/api/flow/agents', 'limit=3'],
+    ['/api/flow/agents', 'state=all&repo='], ['/api/flow/tasks', ''], ['/api/flow/tasks', 'repo=zz-secret'], ['/api/flow/agents/zz-hid-p1', ''], ['/api/flow/usage', '']];
+  for (const [path, q] of asks) {
+    const p = () => new URLSearchParams(q); const before = text(oldRoute(flow, path, p())), name = `${path}?${q}`; assert.ok(before.length > 2, name);
+    assert.equal(text(flowRoute(flow, path, p())), before, name); assert.equal(text(flowRoute(flow, path, p(), { see: owner })), before, `${name} with the see of an owner`);
+    const guest = doorOf(); await flowRoute(kept, path, p(), { see: guest, turn }).catch?.(() => {}); // the guest asks first
+    const body = await flowRoute(kept, path, p(), { see: owner, turn }); assert.equal(text(body), before, `${name} from the cache after a guest`);
+    assert.equal(owner.answer('GET', path, 200, body).body, body, `${name}: the same object`);
+  }
 });
