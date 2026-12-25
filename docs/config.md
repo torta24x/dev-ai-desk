@@ -139,7 +139,7 @@ A leading ~ in a folder expands to the home folder.
 | stuckMs | integer | 7200000 | A branch that waits longer than this at one stage is stuck. | 7200000 |
 | windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. | 7 |
 | mergedHours | number | 24 | A complete branch stays in sight this many hours after it turned complete. | 24 |
-| doneHours | number | 48 | The page gets every branch that turned complete in this many hours, at most 200 for each project, for the Done switch on the dial. Stages and 3D still use mergedHours. | 48 |
+| doneHours | number | 48 | The page gets every branch that turned complete in this many hours, at most 200 for each project, for the Done switch on the dial. Stages still uses mergedHours. | 48 |
 | helperPrefixes | string[] | ["backup/", "ci-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none. | ["backup/"] |
 | gh | string | "gh" | GitHub command: a name on PATH or a full path. | "gh" |
 | replayHome | string | ~/.cache/ag-ci-replay | Folder with the green/ and tried/ replay stamps (Local CI column). | "/path/to/ci-replay" |
@@ -285,7 +285,7 @@ The graph of one branch (`GET /api/branches/events?id=<row id>`) is read when th
 git, pushes and rebases from the reflogs of this machine, pull request and CI runs from GitHub. `whole` false = the list was cut
 or a source was not read. The time of a deploy is when the desk first saw the commit live.
 
-Where a branch is, on the dial, in the Stages view and in the 3D view, comes from its nine stages by one set of rules (`public/branch-progress.js`):
+Where a branch is, on the dial and in the Stages view, comes from its nine stages by one set of rules (`public/branch-progress.js`):
 
 - Five steps: Build (Local, Local CI), Pull request (Pushed, PR), CI tests (GitHub CI, Review), Merged (dev, or main in a project without dev), In use (Deployed).
 - A branch stands at the last milestone it reached without a gap. A stage the project does not have is not counted.
@@ -293,9 +293,6 @@ Where a branch is, on the dial, in the Stages view and in the 3D view, comes fro
 - Only a merged branch is done. A branch that is live before its merge says "in use, not merged" and keeps its place; In use shows a point on the dashed part.
 - A stage that could not be read counts as not reached and shows "?". A closed pull request ends the line there.
 - One point stands for a run of commits (with the pulls before them), for an agent round (until work follows a run, review or final step) and for all CI runs. At most 5 points of each kind stand in Build; the oldest fold into the first.
-
-The 3D view has no setting of its own. It draws the same rows: one track for each branch, the carriage at its step, a shut gate where it
-waits. The key line above it says how to read it; the lamp at a gate has the colour and the shape of the signs there.
 
 The points on the dial (`trail` of a row) follow the same rules as the graph. They come from the commits, refs and reflog files the
 desk reads anyway, and one `gh run list` for each workflow name every 2 minutes while the page is watched or the auto-move looks. That call

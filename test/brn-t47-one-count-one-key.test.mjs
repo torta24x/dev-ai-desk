@@ -7,7 +7,8 @@
 // BRN-T47 s3 the key line stands in both views, signs first, then the sentence of the view; the categories only when their tags are in More. s4 "Needs action" is a filter with a funnel, no triangle.
 // Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev , barnches that are merged to dev adn deokoyed on aws should show all green and should disapper in next 24 hrs": a branch that waits for the deploy is not finished and counts in the tags; the complete ones of the last day are always in sight, so "Finished n" shows and hides the older ones, in Stages as on the Dial.
 // Changed 12-24 (T-0235), owner: "the representation seems the other way around ... As of now, it is not clear" and "whatever has been done branches, right, for the past 48 hours or 28 hours, I should be able to toggle see and unsee them":
-//   the key line of the Dial says the new direction (s3); its switch is the chip "Done (48 h) n" with a choice of its own, "Finished n" stays in Stages and 3D (s1, s2). The rule of the counts is the same.
+//   the key line of the Dial says the new direction (s3); its switch is the chip "Done (48 h) n" with a choice of its own, "Finished n" stays in Stages (s1, s2). The rule of the counts is the same.
+// Changed 12-25 (T-0277, owner: 'Simply delete the 3D version of branches. That doesn't make a lot of sense. What we have in Radial is much more sensible.'): s2 presses Stages and the Dial only, s3 has two key lines; these words of 25 December replace the earlier ones on the third view.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -50,8 +51,8 @@ test('BRN-T47 s1 a project and a category with only finished branches keep their
 });
 
 // T-0235 (12-24), owner: "whatever has been done branches, right, for the past 48 hours or 28 hours, I should be able to toggle see and unsee them. Right now there's no option to unsee them, so I'm not able to see exactly which branches are actually pending."
-test('BRN-T47 s2 "Finished n" in Stages and 3D, "Done (48 h) n" on the Dial, in the scope of All', async () => {
-  const rows = all(); const done = Math.min(10, rows.filter(over).length); const lately = (r) => over(r) && r.state !== 'closed'; const g = await page(rows); assert.equal(clean(g.key('x:done')), `Finished ${done}`); assert.ok(!g.key('x:done48') || !g.seen(g.key('x:done48'))); await g.press('v:yard'); assert.equal(clean(g.key('x:done')), `Finished ${done}`); await g.press('v:dial'); assert.equal(clean(g.key('x:done48')), `Done (48 h) ${rows.filter(lately).length}`); assert.equal(g.key('x:done'), null, 'one switch in a view');
+test('BRN-T47 s2 "Finished n" in Stages, "Done (48 h) n" on the Dial, in the scope of All', async () => {
+  const rows = all(); const done = Math.min(10, rows.filter(over).length); const lately = (r) => over(r) && r.state !== 'closed'; const g = await page(rows); assert.equal(clean(g.key('x:done')), `Finished ${done}`); assert.ok(!g.key('x:done48') || !g.seen(g.key('x:done48'))); await g.press('v:dial'); assert.equal(clean(g.key('x:done48')), `Done (48 h) ${rows.filter(lately).length}`); assert.equal(g.key('x:done'), null, 'one switch in a view');
   const own = {}; for (const v of ['v:dial', 'v:stages']) { await g.press(v); await g.press('t:library'); own[v] = clean(g.key(v === 'v:dial' ? 'x:done48' : 'x:done')); assert.equal(own[v], v === 'v:dial' ? `Done (48 h) ${rows.filter((r) => lately(r) && r.repo === 'library').length}` : `Finished ${rows.filter((r) => over(r) && r.repo === 'library').length}`, v); await g.press('t'); } await g.press('t:attic'); assert.equal(clean(g.key('x:done')), 'Finished 1');
 });
 test('BRN-T47 s2 Stages by action: a press opens the group, a fold of the person stays kept', async () => {
@@ -68,8 +69,8 @@ test('BRN-T47 s2 with the filter on it is off, in both views, and says why', asy
 });
 
 // T-0235 (12-24), owner: "the representation seems the other way around ... we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying to AWS ... As of now, it is not clear."
-test('BRN-T47 s3 the key line of the Dial says that a branch starts at the rim and moves in; the others are as they were', async () => {
-  assert.deepEqual(KEY_LINES, { dial: 'One line = one branch. It starts at the rim and moves in. The centre = deployed.', stages: 'One row = one branch. Further right = further along.', yard: 'One track = one branch. Further right = further along. A shut gate = it waits.' }); const g = await page(all()); await g.press('v:dial'); assert.equal(clean(g.how().querySelector('.brhowline')), KEY_LINES.dial); assert.doesNotMatch(clean(g.how()), /further out|outer ring/i);
+test('BRN-T47 s3 the key line of the Dial says that a branch starts at the rim and moves in; that of Stages is as it was', async () => {
+  assert.deepEqual(KEY_LINES, { dial: 'One line = one branch. It starts at the rim and moves in. The centre = deployed.', stages: 'One row = one branch. Further right = further along.' }); const g = await page(all()); await g.press('v:dial'); assert.equal(clean(g.how().querySelector('.brhowline')), KEY_LINES.dial); assert.doesNotMatch(clean(g.how()), /further out|outer ring/i);
 });
 test('BRN-T47 s3 the key line stands in both views and its sentence follows the view', async () => {
   const g = await page(all()); for (const [v, id] of [['v:stages', 'stages'], ['v:dial', 'dial'], ['v:stages', 'stages']]) {

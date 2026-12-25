@@ -4,7 +4,8 @@
 // BRN-T70 s1 every shape of the real rows: its ring, its sign, done or not. s2 the ring agrees with milestonesOf for every branch the desk can make.
 // BRN-T70 s3 the place follows the current commit: red CI = the CI band; a push after a green run falls back and says from where; the words beside a name say what is true now, "n failed" only while the newest finished run failed.
 // BRN-T70 s4 a band with no run, one that was not read, one that the project has not; a row without runs (an old server) never throws.
-// BRN-T70 s5 what the other two views read did not change by one character. No git here: the prints are literals, taken from cbcd13b.
+// BRN-T70 s5 what the Stages view reads did not change by one character. No git here: the prints are literals, taken from cbcd13b.
+// Changed 12-25 (T-0277, owner: 'Simply delete the 3D version of branches. That doesn't make a lot of sense. What we have in Radial is much more sensible.'): s5 no longer prints the shape words of the third view and has two key lines; these words of 25 December replace the earlier ones on the third view (the owner's line above on it is of 12-24).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -91,10 +92,10 @@ test('BRN-T70 s4 no runs, half of the runs, runs of nothing: rings with no ticks
   assert.doesNotThrow(() => at(SHAPES().local, undefined)); const row = withRuns('red', { ci: attempts(['failed', 'passed']) }); const before = JSON.stringify(row); at(row); assert.equal(JSON.stringify(row), before, 'the row is only read');
 });
 
-// ---- what Stages and 3D read ----
+// ---- what Stages reads ----
 const print = (x) => createHash('sha256').update(x).digest('hex').slice(0, 16);
 const CODE = { milestonesOf: '7f69d8ecf04ac6f6', clubbed: 'dbdb9052808c8f3b', sentenceOf: '002d038ca58f4dc5', shortOf: 'db2f39d494381d11', markerOf: '7fcd116a7621427b', pointsOf: 'f90ebb18bf07581a', missedOf: '4cfa5205981db0c6', isComplete: '2fb769727a9285b3', stagesOf: '0cb0740b54aa2d0e', signOf: '01df1a09047a0c35' };
-const LISTS = { STEPS: '03aca7beb9fd2c3a', STAGE_NAMES: 'cf0e0a7004988abf', KEY_SHAPES: '003c875a69ba7aa0', KEY_SIGNS: 'b07c80bdb076a61e', GROUPS: 'bc8b58d98e8960e8', MILESTONES: 'cce8933315a70517' };
+const LISTS = { STEPS: '03aca7beb9fd2c3a', STAGE_NAMES: 'cf0e0a7004988abf', KEY_SIGNS: 'b07c80bdb076a61e', GROUPS: 'bc8b58d98e8960e8', MILESTONES: 'cce8933315a70517' };
 test('BRN-T70 s5 the sentence, the milestones, the marker and the names of the steps are the same text as before', () => { for (const [k, v] of Object.entries(CODE)) assert.equal(print(P[k].toString()), v, k); for (const [k, v] of Object.entries(LISTS)) assert.equal(print(JSON.stringify(P[k])), v, k); });
-test('BRN-T70 s5 the key lines: only that of the dial is new', () => assert.deepEqual({ ...P.KEY_LINES }, { dial: 'One line = one branch. It starts at the rim and moves in. The centre = deployed.', stages: 'One row = one branch. Further right = further along.', yard: 'One track = one branch. Further right = further along. A shut gate = it waits.' }));
-test('BRN-T70 s5 runs in a row change no word, no step and no marker of the other two views', () => { for (const [name, r] of Object.entries(SHAPES())) { const q = { ...r, runs: withRuns('local', { proof: [proof(1, 'failed')], ci: attempts(['failed', 'passed']) }).runs }; for (const f of ['milestonesOf', 'sentenceOf', 'markerOf', 'shortOf']) assert.deepEqual(P[f](q, NOW), P[f](r, NOW), `${name} ${f}`); } });
+test('BRN-T70 s5 the key lines: only that of the dial is new', () => assert.deepEqual({ ...P.KEY_LINES }, { dial: 'One line = one branch. It starts at the rim and moves in. The centre = deployed.', stages: 'One row = one branch. Further right = further along.' }));
+test('BRN-T70 s5 runs in a row change no word, no step and no marker of the Stages view', () => { for (const [name, r] of Object.entries(SHAPES())) { const q = { ...r, runs: withRuns('local', { proof: [proof(1, 'failed')], ci: attempts(['failed', 'passed']) }).runs }; for (const f of ['milestonesOf', 'sentenceOf', 'markerOf', 'shortOf']) assert.deepEqual(P[f](q, NOW), P[f](r, NOW), `${name} ${f}`); } });

@@ -164,9 +164,7 @@ export const STEPS = {
   ci: { name: 'CI tests', tip: 'Automatic tests on GitHub, and the review' }, merged: { name: 'Merged', tip: 'In the branch all work is merged into' }, live: { name: 'In use', tip: 'On the copy that people use' },
 };
 export const STAGE_NAMES = { local: 'Commits', proof: 'Local checks', pushed: 'Pushed', pr: 'Pull request', ci: 'CI tests', review: 'Review', dev: 'In dev', deployed: 'In use', main: 'In main' };
-export const KEY_LINES = { dial: 'One line = one branch. It starts at the rim and moves in. The centre = deployed.', stages: 'One row = one branch. Further right = further along.', yard: 'One track = one branch. Further right = further along. A shut gate = it waits.' }; // the line above each view
-// The states of a step that the 3D view draws as a shape of their own (milestonesOf, list[].state), in simple words: its key and the card say them.
-export const KEY_SHAPES = { early: 'already there, branch not finished', unread: 'could not be read', skipped: 'step skipped' };
+export const KEY_LINES = { dial: 'One line = one branch. It starts at the rim and moves in. The centre = deployed.', stages: 'One row = one branch. Further right = further along.' }; // the line above each view
 export const KEY_SIGNS = [['here', 'here now'], ['check', 'passed or finished'], ['bad', 'failed'], ['stuck', 'waits for a person']];
 
 const CANNOT = {

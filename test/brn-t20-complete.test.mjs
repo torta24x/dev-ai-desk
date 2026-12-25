@@ -14,7 +14,7 @@
 // Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev , barnches that are merged to dev adn deokoyed on aws should show all green and should disapper in next 24 hrs":
 //   a project with dev ends at dev, whatever concludeAt says (s1); the Finished group of Stages has the older ones only after the press, like the Dial (s7).
 // Changed 12-24 (T-0235), owner: "whatever has been done branches, right, for the past 48 hours or 28 hours, I should be able to toggle see and unsee them. Right now there's no option to unsee them": on the Dial the toggle is
-//   the chip "Done (48 h) n": it holds every branch completed in the last 48 h, not the last ten, and is a choice of its own. "The last ten" and "Finished n" stay in Stages and 3D and are checked there (s4, s7).
+//   the chip "Done (48 h) n": it holds every branch completed in the last 48 h, not the last ten, and is a choice of its own. "The last ten" and "Finished n" stay in Stages and are checked there (s4, s7). (12-25, T-0277, owner: 'Simply delete the 3D version of branches': the third view is gone.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

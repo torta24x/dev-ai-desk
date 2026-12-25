@@ -1,8 +1,9 @@
 // Delta 2026-12-22 (T-0208 round 3): zoom and pan for the dial of the Branches page. Owner 12-22: "make graph zoom ina dn out and pan".
 // It moves one drawn box inside a view that does not scroll; it knows the box only by its size and by data-cx, data-cy (main)
 // and data-r (the circle). branches.js draws the box and says when; the wheel, the pointer, the keys and the buttons end here.
-// Delta 2026-12-23 (T-0208, 3D view): a box with data-top is read like a page: it starts at 100% at its top left corner, ends at its edges and keeps its
+// Delta 2026-12-23 (T-0208): a box with data-top is read like a page: it starts at 100% at its top left corner, ends at its edges and keeps its
 // place from there. With data-wheel="pan" the wheel scrolls it (Shift: across), Ctrl and the wheel zoom, and PageUp, PageDown, Home and End work. The dial has neither.
+// Delta 2026-12-25 (T-0277): the third view of the Branches page is removed; the page mode and the wheel that pans stay for the other pages that set them.
 
 const MIN = 0.3; const MAX = 4; const STEP = 1.25; // one press of a button or a key
 const PRESS = 4; // px a press may move and still be a click
@@ -64,7 +65,7 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
     if (box && box !== next) box.remove(); box = next ?? null; controls.hidden = !box; if (!box) { key = null; return; }
     if (box.parentNode !== view) view.insertBefore(box, controls); box.classList.add('brzbox'); ease(false); key = called; look();
     const px = (p) => parseFloat(box.style.getPropertyValue(p)) || 1; w = px('width'); h = px('height'); const num = (v, or) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : or); cx = num(box.dataset.cx, w / 2); cy = num(box.dataset.cy, h / 2); r = num(box.dataset.r, 0);
-    name(fit, page() ? 'Show the whole yard' : 'Show the whole circle'); name(into, pans() ? 'Zoom in, or Ctrl and the wheel' : 'Zoom in'); name(out, pans() ? 'Zoom out, or Ctrl and the wheel' : 'Zoom out');
+    name(fit, page() ? 'Show the whole page' : 'Show the whole circle'); name(into, pans() ? 'Zoom in, or Ctrl and the wheel' : 'Zoom in'); name(out, pans() ? 'Zoom out, or Ctrl and the wheel' : 'Zoom out');
     if (corner) k = Math.max(least(), k); // x and y stay: what is at the top stays at the top
     else if (mid) { const grown = mid[2] > 0 && r > 0 ? r / mid[2] : 1; k = Math.max(least(), k); centre(cx + mid[0] * grown, cy + mid[1] * grown); }
     else if (same && mode === 'fit') all(); else { mode = 'first'; first(); }
@@ -80,12 +81,6 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return false;
     x += dx; y += dy; moved('reveal', eased); return true; // the page moved it, not the reader: a first view or a fit is found again
   };
-
-  // A part to the top of the view, without a movement on the way: the page went there for the reader.
-  const top = (part) => { if (!box || !part || !box.contains(part)) return; ease(false); const [, from] = look(); y += EDGE - (part.getBoundingClientRect().top - from); mode = 'own'; paint(); };
-
-  // Is all of a part in view, once an eased step has ended? Measured from the drawing, which may still be on its way.
-  const sees = (part) => { if (!box || !part || !box.contains(part)) return false; look(); const p = part.getBoundingClientRect(); const b = box.getBoundingClientRect(); const at = p.top - b.top + y; return at >= 0 && at + p.height <= vh; };
 
   // Pointer. A press becomes a drag after 4 px; only then the view takes the pointer, so a click still reaches its branch.
   const inside = (ev) => controls.contains(ev.target);
@@ -120,7 +115,7 @@ export function attachZoom(view, { document = globalThis.document, win = globalT
   for (const [type, f, how] of heard) view.addEventListener(type, f, how);
 
   return {
-    controls, place, reveal, top, sees, reset: () => reset(), by: (factor, px, py) => by(factor, px, py), scale: () => k, first: () => mode !== 'own', // first: the reader has not moved it
+    controls, place, reveal, reset: () => reset(), by: (factor, px, py) => by(factor, px, py), scale: () => k, first: () => mode !== 'own', // first: the reader has not moved it
     destroy() { for (const [type, f, how] of heard) view.removeEventListener(type, f, how); cancel(timer); cancel(lost); timer = null; lost = null; held.clear(); controls.remove(); view.classList.remove('brzview'); for (const d of ['ease', 'moving', 'drag']) delete view.dataset[d]; },
   };
 }

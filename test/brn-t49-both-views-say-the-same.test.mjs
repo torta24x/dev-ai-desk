@@ -2,7 +2,7 @@
 // Owner words (2026-12-22 15:05, verbatim): "the completed branch and incompleted branch seems to be same ... it just is not comprehensible in terms of where we are for that particular branch ... still the clarity is missing"
 // Owner words (2026-12-22 16:20, verbatim): "the curretn dev desk barch UI is more confusion , use playwrite to agive acces sto a agent haiku withjout any context ... then you improvide on it 2 tmes"
 // BRN-T49 s1 every branch the desk can make: the marker follows its sentence; amber or red never stands at CI tests that passed, but for commits that CI never saw, a review that asks for changes and a local check that failed.
-// Changed 12-23 (3D view, lead): in "Needs action" the marker has the sign of its sentence, red or amber, in every row; what runs has the ring in every row.
+// Changed 12-23 (lead; that round was of the third view, deleted by the owner on 12-25, T-0277: 'Simply delete the 3D version of branches'; the rule stays): in "Needs action" the marker has the sign of its sentence, red or amber, in every row; what runs has the ring in every row.
 // BRN-T49 s2 one of each kind of them, and the shapes of the real rows, drawn three times: the same place, sign, words and numbers in Stages, on the Dial and in the window.
 // BRN-T49 s3 nothing that is not merged looks finished, in any of the three. s4 in the drawings: no triangle and no square over the word "passed", and none at a CI point that passed.
 // BRN-T49 s5 the project tags and the category tags each add up to All, and All is what is drawn: both views, with and without Finished, "Needs action" and the quiet rows. s6 the same inside one project and one category.

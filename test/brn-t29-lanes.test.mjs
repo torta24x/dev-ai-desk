@@ -6,7 +6,7 @@
 // Changed 12-22 (clarity 1, plan section 3): the closed row has five steps and one sentence in the place of nine stages and the short state line; the nine stages stand in the opened row. What each check holds is the same.
 // Changed too: s6 presses "Needs action", which took the place of "red", and groups by project, where both views show the same rows.
 // Changed 12-22 (clarity 2, BRN-T48): after a passed run that waits for a person the marker stands on the border to the next step, the line is solid up to it; a round of agent steps is words.
-// Changed 12-23 (3D view): 3D stands after the Dial in the switch (BRN-T56), so from Stages the right arrow, not the left one, goes to the Dial.
+// Changed 12-23: from Stages the right arrow goes to the Dial. (The third view that stood after the Dial then is deleted, owner 12-25, T-0277: 'Simply delete the 3D version of branches'; the switch has two views, BRN-T90, and this assertion stays.)
 // BRN-T29 s4 which event under which stage; a run of commits and a round are one line that opens; more than 10 wait behind "n more".
 // BRN-T29 s5 the full events take the place of the git lines, the agent steps stay. s8 (review) a redraw while an answer is on its way, answers out of order, the place of a long list, odd names, one tab stop. s6 the switch: kept, arrows, the same branches. s7 hostile text, strange rows.
 // Changed 12-23 (T-0223, owner 09:25): "no need for main , as most will be merged to dev , barnches that are merged to dev adn deokoyed on aws should show all green and should disapper in next 24 hrs": only a complete branch is done; one that waits for the deploy stands at Merged. The complete ones of the last day are drawn with no press, so Complete adds the others.
