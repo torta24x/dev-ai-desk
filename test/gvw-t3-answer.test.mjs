@@ -205,9 +205,10 @@ test('GVW-T3 s13 a body that names a ticket or a project that is not open is ref
   const says = (r) => see.answer('POST', at, 404, { error: r.code, message: r.message, reason: r.reason }); const want = says(gone); assert.deepEqual(want.body, { error: 'not_found', message: 'no ticket T-[hidden]', reason: 'No such ticket' });
   for (const key of ['T-0002', 'T-2', ' T-0002 ', 't0002', 'T-0003', 'T-0004'])
     for (const body of [{ duplicateOf: key }, { to: 'duplicate', duplicateOf: [key] }, { fields: { related: [{ key }] } }, { fields: { blockedBy: `T-0001, ${key}` } }, { name: 'x', parent: key }]) assert.deepEqual(says(no(at, body)), want, JSON.stringify(body));
-  for (const body of [{ duplicateOf: 'T-0001' }, { fields: { related: ['T-0001', 'T-5'] } }, { ownerWords: 'as T-0002 says' }, { name: 'T13' }, { repo: 'zzclosed' }, {}, null, [], 'T', 5]) assert.equal(no(at, body), null, JSON.stringify(body));
+  for (const body of [{ duplicateOf: 'T-0001' }, { fields: { related: ['T-0001', 'T-5'] } }, { ownerWords: 'as T-0002 says' }, { name: 'T13' }, { repo: 'zzopen' }, {}, null, [], 'T', 5]) assert.equal(no(at, body), null, JSON.stringify(body));
   const project = no('/api/tickets', { repo: 'zzclosed' }); assert.equal(project.code, 'not_found'); assert.equal(project.message, 'no such project');
   for (const repo of ['zzunlisted', 'personal-zzclosed', '/zz/zzclosed', 'zz-nowhere']) assert.deepEqual(no('/api/tickets', { name: 'x', repo }), project, repo);
+  for (const repo of ['zzclosed', 'zz-nowhere']) assert.deepEqual(no(at, { repo }), project, `a ticket moved to ${repo}`); // lead ruling 26 Dec: as for a new ticket
   for (const repo of ['zzopen', 'personal-zzopen', undefined, null, '', ' ']) assert.equal(no('/api/tickets', { name: 'x', repo }), null, String(repo));
   for (const [name, ask] of Object.entries(NOT_GUESTS)) { const own = await seeOf(ask); assert.equal(own.see.refusal('/api/tickets', { repo: 'zzclosed', duplicateOf: 'T-0002' }), null, name); assert.equal(own.read.n, 0, name); }
 });
