@@ -32,6 +32,7 @@
   sends a token. An owner is an admin. Any other person is a view user: no change, no Accounts, Docs, Prompts, Chat or Handover.
   Off by default, and off is the desk as before. Steps, the check before you switch on and the way back: `docs/sign-in.md`.
   In use at once: passcodes are forced to the disk, and `desk-passcode` sets a broken passcode file aside instead of stopping.
+- A Claude sign-in that waits when the desk ends no longer leaves its temporary folder behind: a stop removes it, and after a kill the next start does (T-0258).
 - The board answer sends only the settings that a page reads (T-0194): title, building cap, names of users and owners, the from, to and
   shows of each move, and the dual view values. Access e-mails, the login command, file paths and every other key stay on the server.
   A new key is private until `src/board-config.mjs` names it; see `docs/config.md`.

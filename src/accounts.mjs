@@ -3,12 +3,12 @@
 // Same folder layout as the `cc-account` shell command, so either can be used.
 // Tokens are written to files readable by this user only and are never returned by any function here.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, rmSync, lstatSync, realpathSync, linkSync, statSync, openSync, fchmodSync, fsyncSync, closeSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, rmSync, lstatSync, realpathSync, linkSync, statSync, openSync, fchmodSync, fsyncSync, closeSync, readlinkSync, readSync, fstatSync, unlinkSync, rmdirSync, constants as FS } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { DeskError } from './store.mjs';
-import { procStat } from './proc-stat.mjs';
+import { parseStat, procStat } from './proc-stat.mjs';
 
 // What to do next, per refusal code: the page and the API show it as the reason line.
 export const FIX = {
@@ -92,10 +92,53 @@ function tryLock(file) {
   return () => { try { if (textOf(file) === mine) rmSync(file, { force: true }); } catch { /* the folder is gone */ } };
 }
 
+// Δ 2026-12-25 (T-0258): the folder of a sign-in must not outlive its desk: real sign-in data can be in it. The desk puts a mark in
+// each folder it makes; a stop removes the folders at once, and the next start removes those of a desk that was killed.
+const LOGIN_DIR = /^desk-login-[A-Za-z0-9]{6}$/;
+const MARK = '.desk-mark';
+const STOP_MS = 500; // a stop: all sign-ins together, whatever hangs
+const KILL_MS = 300; // of it for the commands, so that time is left for the folders
+const MAX_LOGINS = 5; // waiting at the same time
+const uid = () => process.getuid();
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); // a stop by signal cannot await
+const missing = (e) => e.code === 'ENOENT';
+const isThere = (file) => { try { lstatSync(file); return true; } catch (e) { return !missing(e); } };
+
+// Removes what is in a real folder, but not the entry `but`. A link goes, its target stays. True when nothing refused.
+// until: a stop has a deadline; what is left then keeps its mark, and the next start goes on.
+function emptyDir(dir, but, until) {
+  let names; try { names = readdirSync(dir); } catch (e) { return missing(e); }
+  let all = true;
+  for (const n of names) if (n !== but) try {
+    if (Date.now() > until) return false;
+    const f = join(dir, n);
+    if (!lstatSync(f).isDirectory()) unlinkSync(f); else if (emptyDir(f, null, until)) rmdirSync(f); else all = false;
+  } catch (e) { if (!missing(e)) all = false; } // missing = another remover was faster
+  return all;
+}
+// Removes a sign-in folder and never throws. true = this call removed it; false = it is still there; null = no such folder of ours.
+// The mark goes last, when nothing else is left, so what a kill or a refused entry leaves behind is still known to the next start.
+// A command that still writes can put a file in between: five tries.
+function removeLoginDir(dir, until = Infinity) {
+  const mark = join(dir, MARK); let unmarked = false;
+  try {
+    const st = lstatSync(dir); if (!st.isDirectory() || st.uid !== uid()) return null;
+    for (let i = 0; i < 5; i += 1) {
+      if (unmarked && isThere(mark)) return null; // not the folder we emptied: a new sign-in got its name
+      if (!emptyDir(dir, MARK, until) || readdirSync(dir).some((n) => n !== MARK)) continue;
+      try { unlinkSync(mark); } catch (e) { if (!missing(e)) return false; }
+      unmarked = true;
+      try { rmdirSync(dir); return true; } catch (e) { if (!['ENOTEMPTY', 'EEXIST'].includes(e.code)) throw e; }
+    }
+    return false;
+  } catch (e) { return missing(e) ? null : false; }
+}
+
 // profileUrl: Anthropic's profile endpoint, the one Claude Code itself asks. It says which account an access
 // token belongs to, so the desk never has to guess whose sign-in is live.
 export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs = 20_000, finishTimeoutMs = 90_000, pendingTtlMs = 15 * 60_000,
-  profileUrl, profileTimeoutMs = 10_000, liveTtlMs = 60_000, lockWaitMs = 25_000 }) {
+  profileUrl, profileTimeoutMs = 10_000, liveTtlMs = 60_000, lockWaitMs = 25_000,
+  loginRoot = tmpdir(), killWaitMs = 2000, procRoot = '/proc' }) {
   if (!profileUrl) throw new Error('openAccounts needs profileUrl: the server passes Anthropic\'s; tests pass a stub on 127.0.0.1');
   mkdirSync(slotsDir, { recursive: true, mode: 0o700 });
   // A switch that was killed leaves a copy of a sign-in under the name putFile gives it: gone after an hour.
@@ -218,7 +261,95 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     return real;
   };
   let liveCache = null; // {key, at, value}: no token in it
-  const drop = (id) => { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); try { p.child.kill(); } catch {} rmSync(p.dir, { recursive: true, force: true }); };
+
+  // Δ 2026-12-25 (T-0258): what the mark says: this process (pid and start time), its pid namespace (containers can share /tmp),
+  // and a short hash of the accounts folder, so a desk clears only after a desk with the same accounts, a test desk never after the live one.
+  // A process as /proc shows it; null = it is gone; undefined = cannot tell.
+  const statOf = (pid) => { try { return parseStat(readFileSync(join(procRoot, String(pid), 'stat'), 'utf8')) ?? undefined; } catch (e) { return ['ENOENT', 'ESRCH'].includes(e.code) ? null : undefined; } };
+  const ended = (st) => st === null || ['Z', 'X'].includes(st?.state);
+  const ns = (() => { try { return readlinkSync(join(procRoot, 'self/ns/pid')); } catch { return null; } })();
+  const procThere = () => existsSync(join(procRoot, 'self/stat'));
+  const homeId = hash(realpathSync(slotsDir)).slice(0, 16);
+  const markText = () => JSON.stringify({ pid: process.pid, start: statOf(process.pid)?.start ?? null, ns, home: homeId });
+
+  // The process and all below it, each with its start time. The real claude sits behind `script` in a session of its own, so no group
+  // signal reaches it. Not found: a process whose parent ended before. No /proc = an empty list, so nothing is killed.
+  function family(roots) {
+    const list = roots.filter(({ pid, start }) => start && statOf(pid)?.start === start).map(({ pid, start }) => ({ pid, start })); if (!list.length) return list;
+    let all; try { all = readdirSync(procRoot).filter((n) => /^\d+$/.test(n)).map((n) => ({ pid: Number(n), st: statOf(n) })).filter((x) => x.st); } catch { return list; }
+    const known = new Set(list.map((x) => x.pid));
+    for (const parent of list) for (const { pid, st } of all) if (st.ppid === parent.pid && !known.has(pid)) { known.add(pid); list.push({ pid, start: st.start }); } // the list grows as it is walked
+    return list;
+  }
+  const alive = ({ pid, start }) => { const st = statOf(pid); return Boolean(st) && !ended(st) && st.start === start; };
+  const send = (list, signal) => { for (const x of list) if (alive(x)) try { process.kill(x.pid, signal); } catch { /* it has just ended */ } };
+  // Kills the family. All are stopped first, until a look finds nobody new: a child started between the look and the kill would
+  // be missed and could make the folder again.
+  // Ends at `until` in any case, and never leaves one stopped: the kill comes after the last look.
+  function killFamily(list, until = Date.now() + KILL_MS) {
+    const held = new Set(); let all = list;
+    for (let i = 0; i < 20 && (i === 0 || Date.now() < until); i += 1) {
+      all = family(all); const fresh = all.filter((x) => !held.has(x.pid));
+      if (!fresh.length && all.every((x) => !alive(x) || ['T', 't'].includes(statOf(x.pid)?.state))) break;
+      for (const x of fresh) held.add(x.pid); send(fresh, 'SIGSTOP');
+    }
+    send(all, 'SIGKILL'); return all;
+  }
+  // The first removal; `whole` = the folder was gone after it.
+  const remove = (x, until) => { x.whole = removeLoginDir(x.dir, until) !== false; };
+  // Once more, when the command made the folder again or the first removal could not finish. After a whole removal a mark says
+  // that it is another sign-in that got the name: it stays.
+  const removeAgain = (x, until) => { if ((x.whole && isThere(join(x.dir, MARK))) || [...pending.values()].some((p) => p.dir === x.dir)) return; removeLoginDir(x.dir, until); };
+  const late = new Set(); // dropped sign-ins whose command may still write
+
+  // Forgets a sign-in, ends its command and removes its folder; never throws. claude ends later than `script` and can write in
+  // between, or make the folder again: what still lives after killWaitMs is killed and the folder is removed once more.
+  function drop(id) {
+    const p = pending.get(id); if (!p) return;
+    pending.delete(id); clearTimeout(p.timer);
+    const x = { dir: p.dir, list: family([p]) }; // before the signal: later the parents are gone
+    try { p.child.kill(); } catch { /* it has ended */ }
+    remove(x); late.add(x);
+    const later = (fn, ms) => { x.timer = setTimeout(fn, ms); x.timer.unref(); };
+    const look = (until) => { if (x.list.some(alive) && Date.now() < until) return later(() => look(until), 20); late.delete(x); removeAgain(x); };
+    later(() => { x.list = killFamily(x.list); look(Date.now() + STOP_MS); }, killWaitMs);
+  }
+  // The desk ends now: every sign-in at once, without waiting for a timer. One deadline and one family for all: a second signal waits
+  // until this is over, so nothing in here may go on for ever.
+  function stopLogins() {
+    const from = Date.now();
+    try {
+      const waiting = [...pending.values()], all = [...late, ...waiting.map((p) => ({ dir: p.dir, list: [p] }))]; pending.clear(); late.clear();
+      if (!all.length) return;
+      for (const x of [...waiting, ...all]) clearTimeout(x.timer);
+      const list = killFamily(all.flatMap((x) => x.list), from + KILL_MS);
+      for (const p of waiting) try { p.child.kill(); } catch { /* it has ended */ } // for a machine with no /proc, where the family is empty
+      while (list.some(alive) && Date.now() < from + KILL_MS) nap(5);
+      for (const x of all) { if (x.whole === undefined) remove(x, from + STOP_MS); removeAgain(x, from + STOP_MS); } // now that nothing writes any more
+    } catch { /* a stop goes on; the next start clears what is left */ }
+  }
+
+  // Is this the folder of a desk that has ended? Any doubt = no. Of the folder it reads the mark only, and never through a link.
+  function isLeftover(dir) {
+    let fd = null;
+    try {
+      const st = lstatSync(dir); if (!st.isDirectory() || st.uid !== uid() || (st.mode & 0o077)) return false;
+      fd = openSync(join(dir, MARK), FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
+      const f = fstatSync(fd); if (!f.isFile() || f.uid !== uid() || f.nlink !== 1 || f.size >= 200) return false;
+      const buf = Buffer.alloc(200); const m = JSON.parse(buf.toString('utf8', 0, readSync(fd, buf, 0, 200, 0)));
+      if (!Number.isInteger(m?.pid) || m.pid < 1 || typeof m.start !== 'string' || !/^\d+$/.test(m.start) || m.ns !== ns || m.home !== homeId) return false;
+      const now = statOf(m.pid); return now !== undefined && (ended(now) || now.start !== m.start); // the same number with another start is another process
+    } catch { return false; } finally { if (fd !== null) closeSync(fd); }
+  }
+  // Only the start of the desk calls this, never openAccounts: tests open accounts with the real /tmp as their root.
+  function sweepLogins() {
+    const n = { removed: 0, failed: 0 }; if (!ns || !procThere()) return n; // cannot tell who lives: leave all
+    let names; try { names = readdirSync(loginRoot); } catch { return n; }
+    for (const name of names) if (LOGIN_DIR.test(name) && isLeftover(join(loginRoot, name))) {
+      const gone = removeLoginDir(join(loginRoot, name)); if (gone === true) n.removed += 1; else if (gone === false) n.failed += 1;
+    }
+    return n;
+  }
 
   return {
     list: () => slotNames().sort().map(summary), // a slot that is a link is not an account
@@ -227,10 +358,16 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     startLogin(name) {
       return new Promise((resolve, reject) => {
         try { check(name); } catch (e) { return reject(e); }
-        const dir = mkdtempSync(join(tmpdir(), 'desk-login-')); const id = randomUUID();
-        const [cmd, ...args] = loginCommand;
-        const child = spawn(cmd, args, { env: { ...process.env, CLAUDE_CONFIG_DIR: dir }, stdio: ['pipe', 'pipe', 'pipe'] });
-        const p = { child, dir, name, out: '', exited: null }; pending.set(id, p);
+        if (pending.size >= MAX_LOGINS) return reject(new DeskError('too_many_logins', `${MAX_LOGINS} sign-ins are waiting already; this one was not started`,
+          `Finish one of them, or try again later: an unused sign-in ends by itself after ${Math.ceil(pendingTtlMs / 60_000)} minutes.`));
+        const id = randomUUID(); let dir = null; let child;
+        try {
+          dir = mkdtempSync(join(loginRoot, 'desk-login-'));
+          writeFileSync(join(dir, MARK), markText(), { mode: 0o600, flag: 'wx' }); // before the command, so no sign-in data is ever in a folder with no mark
+          const [cmd, ...args] = loginCommand;
+          child = spawn(cmd, args, { env: { ...process.env, CLAUDE_CONFIG_DIR: dir }, stdio: ['pipe', 'pipe', 'pipe'] });
+        } catch { if (dir) removeLoginDir(dir); return reject(new DeskError('no_link', 'cannot start the sign-in command')); }
+        const p = { child, dir, name, out: '', exited: null, pid: child.pid, start: child.pid ? statOf(child.pid)?.start ?? null : null }; pending.set(id, p);
         let told = false;
         const giveUp = (why) => { if (told) return; told = true; drop(id); reject(new DeskError('no_link', why)); };
         p.timer = setTimeout(() => giveUp('the sign-in command gave no link in time'), linkTimeoutMs);
@@ -290,6 +427,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     },
 
     cancelLogin: drop,
+    sweepLogins, stopLogins, // Δ 2026-12-25 (T-0258): for the start and the stop of the desk
     // Would finishing this sign-in write the slot of the account that is live?
     loginIsLive: (id) => { const p = pending.get(id); return Boolean(p) && (p.name === current() || liveIs(p.name)); },
     liveIs,
