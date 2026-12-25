@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { accountsRoute } from '../src/accounts-api.mjs';
 import { procStat } from '../src/proc-stat.mjs';
-import { HOUR, box, bytes, cred, outcome, tokenIn, until } from './hnd-t60-signin-box.mjs';
+import { HOUR, box, bytes, cred, other, outcome, tokenIn, until } from './hnd-t60-signin-box.mjs';
 
 // b holds the sign-in and the ids of a, as an old sign-in with the wrong browser left it.
 function fileWrongly(e) { for (const x of ['json', 'meta']) writeFileSync(join(e.slots, `b.${x}`), readFileSync(join(e.slots, `a.${x}`))); }
@@ -66,6 +66,21 @@ test('HND-T68 §1 who is live is not known: refused, nothing changed, and the sa
   e.putLive(cred('tok-b-live')); const changed = e.everything(); e.profile.letGo(); assert.equal((await work).code, 'profile_unavailable'); assert.notEqual(changed, before);
   assert.equal(e.everything(), changed); // live changed meanwhile
   assert.equal((await s.again()).error, null); assert.equal(e.current(), 'b');
+});
+
+test('HND-T68 §1 killed while a replace ends: the owner does it again, and .current is right', async (t) => {
+  for (const dieBefore of ['.current', 'b.meta']) {
+    const e = await box(t); fileWrongly(e); setCurrent(e, 'a'); e.putLive(cred('tok-b-live')); // .current is wrong already: b is live
+    const press = `const { id } = await acc.startLogin('b'); await acc.finishLogin(id, 'b/b').catch(() => {}); await acc.finishLogin(id, '', { replace: true });`;
+    assert.equal((await other(t, e, press, { dieBefore }).end).signal, 'SIGKILL', dieBefore);
+    const s = await start(t, e, 'b', 'b/b'); const first = await s.first(); if (first.refused) assert.equal((await s.again()).error, null, dieBefore);
+    assert.deepEqual([e.current(), tokenIn(e.slot('b')), (await e.acc.probeSlot('b')).verified], ['b', 'tok-b-new', true], dieBefore);
+  }
+});
+
+test('HND-T68 §1 a refused replace says to press the same button again, not to switch', async (t) => {
+  const e = await box(t); const s = await start(t, e, 'a', 'c/c'); await s.first(); e.putLive(cred('tok-a-x', { expiresAt: 5 }));
+  const o = await s.again(); assert.match(o.error.reason, /then press the same button again\.$/); assert.doesNotMatch(o.error.message + o.error.reason, /switch/);
 });
 
 test('HND-T68 §1 two swapped slots are put right one after the other', async (t) => {

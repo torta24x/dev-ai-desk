@@ -15,8 +15,8 @@ export const FIX = {
   mismatch: (n) => `Sign in to ${n} again with Add account, then switch.`,
   profile_failed: (n) => `Press Check again in a minute. If it still fails, sign in to ${n} again.`,
   token_expired: () => 'Restart one Claude session so it signs in again, then press Check.',
-  profile_unavailable: () => 'Open Claude once so the live sign-in refreshes, then switch again.',
-  bad_live: () => 'Make ~/.claude/.credentials.json a plain file outside the accounts folder, then switch.',
+  profile_unavailable: () => 'Open Claude once so the live sign-in refreshes, then press the same button again.',
+  bad_live: () => 'Make ~/.claude/.credentials.json a plain file outside the accounts folder, then press the same button again.',
   bad_slot: () => 'Remove the linked file in the accounts folder, then sign in to that account again.',
   wrong_account: () => 'Sign in to that account again with Add account, or use a new short name.',
   no_account: () => 'Add the account first with Add account.',
@@ -154,7 +154,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   // expired one is refused, so its tokens never rotate behind anyone's back.
   async function whoIsLive() {
     const r = await askProfile(readJson(liveFile)?.claudeAiOauth);
-    if (!r.ok) unavailable(r.code === 'token_expired' ? 'the live sign-in has expired or has no expiry; open Claude once so it signs in again, then switch' : r.why);
+    if (!r.ok) unavailable(r.code === 'token_expired' ? 'the live sign-in has expired or has no expiry; open Claude once so it signs in again' : r.why);
     return { ids: r.ids, email: r.email };
   }
   // Where the live sign-in belongs: a slot of the same account (the current one first, then named slots, then kept
@@ -190,7 +190,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   } catch { return false; } };
   // Where the live sign-in really is: through any link, in the file or in its folders. It must be a plain file
   // outside the accounts folder, or a switch could write one account's tokens over another's slot.
-  const badLive = (why) => fail('bad_live', `the live sign-in file ${why}; fix it, then switch`);
+  const badLive = (why) => fail('bad_live', `the live sign-in file ${why}; nothing was changed`);
   const realOrFail = (path, what) => { try { return realpathSync(path); } catch (e) {
     if (e.code === 'ENOENT') return null;
     badLive(`${what} cannot be followed (${e.code === 'ELOOP' ? 'a loop of links' : e.code === 'EACCES' ? 'no permission' : e.code})`);
@@ -266,13 +266,14 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
             guard();
             if (!pending.has(id) || !hasTokens(cred)) fail('login_failed', 'the sign-in was cancelled or ran out of time while waiting; start again');
           }
-          // .current names the slot of the live account at each moment: another slot before this one changes, this one after.
+          // .current names the slot of the live account at each moment: another slot before this one changes, this one
+          // after, but before its meta: with the old ids a stopped replace is refused and asked for again, never half done.
           if (live && live !== p.name) putText(currentFile, live + '\n');
           if (existsSync(slot(p.name)) && tokenHash(slot(p.name)) !== tokenHash(cred)) keepHistory(p.name); // signing in again keeps the old copy
           putSecret(cred, slot(p.name));
+          if (live === p.name) putText(currentFile, live + '\n');
           const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
           setMeta(p.name, { ids: now, token: tokenHash(cred), email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() }, true);
-          if (live === p.name) putText(currentFile, live + '\n');
           return summary(p.name);
         });
       } catch (e) { keep ||= ['switch_busy', 'handover_open', 'profile_unavailable', 'bad_live'].includes(e.code); throw e; // the sign-in is good: a second try saves it

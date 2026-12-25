@@ -62,6 +62,7 @@ export async function accountsPage(h, note, keep = {}) {
         const { id, url } = await api('POST', '/api/accounts/login', { name: nm });
         const code = el('input', { id: 'accCode', placeholder: 'Paste the code shown after signing in' });
         const other = el('div', { className: 'accstep' });
+        const kept = el('div', { id: 'accKept', hidden: true, textContent: 'The desk keeps this sign-in for 15 minutes from the link.' });
         const save = async (more) => {
           s.err = null;
           try {
@@ -69,7 +70,7 @@ export async function accountsPage(h, note, keep = {}) {
             if (useNow.checked) return useAccount(a.name);
             return accountsPage(h, `Saved ${a.name}.`, { result: s.result });
           } catch (e) {
-            s.err = e;
+            s.err = e; kept.hidden = false;
             if (e.code === 'wrong_account' && s.list.some((a) => a.name === nm)) other.replaceChildren(
               el('div', { textContent: `3. If this is the right account for ${nm}, replace it. The desk keeps a copy of the old sign-in.` }),
               el('div', { className: 'row' }, el('button', { id: 'accReplace', textContent: `Replace what is saved as ${nm}`, onclick: () => save({ replace: true }) })));
@@ -80,7 +81,7 @@ export async function accountsPage(h, note, keep = {}) {
         step.replaceChildren(el('div', { textContent: '1. Open this link on any device and sign in to the Claude account:' }),
           el('a', { href: url, textContent: 'Sign in to Claude', target: '_blank', rel: 'noopener' }),
           el('div', { textContent: '2. Paste the code it gives you:' }),
-          el('div', { className: 'row' }, code, el('button', { className: 'go', textContent: 'Save account', onclick: () => save() })), other);
+          el('div', { className: 'row' }, code, el('button', { className: 'go', textContent: 'Save account', onclick: () => save() })), other, kept);
       } catch (e) { s.err = e; draw(); }
     } });
     const parts = [top];

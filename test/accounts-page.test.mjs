@@ -251,7 +251,7 @@ const codes = (h) => h.log.filter(([m, p]) => m === 'POST' && p === CODE).map(([
 test('ACS-P09 a sign-in that is kept keeps its code field and can be saved again; a lost one does not', async () => {
   for (const kept of ['switch_busy', 'handover_open', 'profile_unavailable']) {
     const h = await upToCode(new Seq(refuse('wait', kept, 'Try again.'), { name: 'newone' }), 'newone');
-    assert.equal(h.$('accCode')?.value, 'abc', kept); assert.equal(h.$('accUseNow').checked, false); assert.equal(text(h, 'accErr').includes('Fix: Try again.'), true);
+    assert.equal(h.$('accCode')?.value, 'abc', kept); assert.equal(h.$('accKept')?.hidden, false); assert.match(text(h, 'accKept'), /15 minutes from the link/); assert.equal(h.$('accUseNow').checked, false); assert.equal(text(h, 'accErr').includes('Fix: Try again.'), true);
     assert.equal(has(h, 'accReplace'), false);
     await click(button(h, 'Save account')); assert.equal(text(h, 'accNote'), 'Saved newone.'); assert.equal(has(h, 'accCode'), false); assert.equal(has(h, 'accErr'), false);
   }
@@ -262,7 +262,7 @@ test('ACS-P09 a sign-in that is kept keeps its code field and can be saved again
 test('ACS-P10 another account than the saved one: only a press on Replace sends replace', async () => {
   const no = refuse('the browser was signed in to another account, not a', 'wrong_account', 'F');
   const h = await upToCode(new Seq(no, refuse('busy', 'switch_busy', 'Wait.'), { name: 'a' }), 'a');
-  assert.deepEqual(codes(h), [{ code: 'abc' }]); assert.equal(h.$('accReplace').textContent, 'Replace what is saved as a');
+  assert.deepEqual(codes(h), [{ code: 'abc' }]); assert.equal(h.$('accReplace').textContent, 'Replace what is saved as a'); assert.equal(h.$('accKept')?.hidden, false);
   await click(h.$('accReplace')); assert.equal(codes(h)[1].replace, true); assert.equal(has(h, 'accReplace'), true, 'busy: the step stays');
   await click(h.$('accReplace')); assert.equal(text(h, 'accNote'), 'Saved a.'); assert.equal(has(h, 'accReplace'), false);
   const fresh = await upToCode(no, 'newone'); assert.equal(has(fresh, 'accReplace'), false, 'nothing is saved under a new name'); assert.equal(has(fresh, 'accCode'), false);
