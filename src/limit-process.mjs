@@ -19,7 +19,7 @@ export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const WORD_RE = /^\s*switch account ([A-Za-z0-9_-]{1,40}) ([A-HJ-NP-Z2-9]{6})\s*$/i;
 export const STEPS = ['Detect', 'Tell', 'Save', 'Switch', 'Resume'];
 export const STATES = ['open', 'saved', 'told', 'switch_asked', 'switched', 'resumed', 'closed'];
-export const DESK_ONLY_FIX = 'Owner: open Dev Desk, Machines, Limits, Switch';
+export const OWNER_SWITCH_FIX = 'Owner: open Dev Desk, Machines, Limits, Switch';
 export const FIXES = {
   owner_word_missing: 'The owner types: switch account <slot> <code shown in chat> (run tell first for a code)',
   bad_word: 'Use the exact form: switch account <slot> <6-character code>',
@@ -31,7 +31,7 @@ export const FIXES = {
   same_slot: 'That slot is the current account: pick another slot, or wait for the reset',
   slot_mismatch: 'The --to slot and the slot in the owner word differ: use the slot of the word',
   rotate_on: 'Watchdog rotate is on: unset CC_WATCHDOG_ROTATE and remove it from the crontab line',
-  desk_only: DESK_ONLY_FIX,
+  desk_only: OWNER_SWITCH_FIX,
 };
 export const REFUSALS = Object.keys(FIXES);
 
@@ -199,7 +199,7 @@ export function ownerMessage(rec, code = null, { policy = POLICY } = {}) {
   const names = sessions.map((s) => s.session).filter(Boolean).join(', ') || '-';
   const time = resetWord(rec);
   const skill = policy?.skillSwitch === true;
-  const word = skill ? `switch account <slot> ${code ?? '<code shown in chat>'}` : DESK_ONLY_FIX;
+  const word = skill ? `switch account <slot> ${code ?? '<code shown in chat>'}` : OWNER_SWITCH_FIX;
   const lead = `${LEADS[rec?.kind] ?? 'Usage limit hit'}: ${n} session${n === 1 ? '' : 's'} stopped on ${rec?.machine ?? '-'}. Same account kept.`;
   const row = {
     '#': 1, item: cut(`Usage limit: ${names}`, 60), branch: sessions[0]?.branch ?? '-', who: OWNER, state: STUCK,
@@ -227,7 +227,7 @@ export function ticketBlocker(rec, hit, { policy = POLICY } = {}) {
     what: cut(`Claude usage limit: ${h.session ?? '-'} stopped`, BLOCK_MAX),
     evidence: cut(`${h.line ?? '-'}; 5 h ${pctWord(u.fiveHourPct)}, 7 d ${pctWord(u.weekPct)}`, BLOCK_MAX),
     solution: cut(`Wait for reset ${resetWord(rec)}, or the owner ${skill ? 'says the word' : 'switches on Dev Desk'}`, BLOCK_MAX),
-    word: cut(skill ? 'switch account <slot> <code shown in chat>' : DESK_ONLY_FIX, BLOCK_MAX),
+    word: cut(skill ? 'switch account <slot> <code shown in chat>' : OWNER_SWITCH_FIX, BLOCK_MAX),
   };
 }
 
