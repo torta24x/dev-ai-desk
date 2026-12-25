@@ -9,6 +9,7 @@
 // BRN-T100 s6 60 branches, 20 from branches: no two resting arcs of a lane overlap, no stub angle repeats, all inside the room (outer + 1 to nameR - 3), over no name; data-crossings is the count worked out here, 20 or less; rest + folded = 20.
 // BRN-T100 s7 nothing inside changes (the numbers of 7dc702f are a pin): with and without origins at 1888 x 960, 1334 x 620 and 550 x 654, the drawing outside the ring is the same; no origins in the answer: no .brorigins.
 // BRN-T100 s8 a quiet dial draws marks only; two projects never join; one project chosen joins a parent in another category. s9 only path, g, text; three shapes; the css.
+process.env.TZ = 'Asia/Kolkata'; // the drawing holds clock times and s7 pins its text: the test box runs on UTC
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';

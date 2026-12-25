@@ -139,3 +139,31 @@ test('BRN-T99 s8 cut from a local dev that is ahead of its GitHub copy: dev, bas
   const { x, open, git } = stack(t, { remote: true }); x.git('alpha', ['checkout', '-q', 'dev']); x.commit('alpha', 'dev ahead of gh', 'ahead.txt', 20 * H); work(x, 'work/c', 'dev', 'c.txt'); x.leave('alpha'); assert.notEqual(git('rev-parse', 'dev'), git('rev-parse', 'gh/dev'));
   const o = await originOf(open(), 'work/c'); assert.equal(o.base, true); assert.equal(o.branch, 'dev'); assert.equal(o.sure, 'exact');
 });
+
+// BRN-T99 s9 (review) a birth from dev is cancelled when the branch was moved onto another branch's commits later: reset, "Reset to", a rebase onto it. Never dev; P, guessed, or not known.
+// BRN-T99 s10 (review) a guest reads no hidden name: a parent with no row for him is "not known" without a name; the owner's view keeps it.
+// BRN-T99 s11 (review) two branches that guess each other name no one. s12 (lead ruling) born from P, P fast-forwarded into dev: dev, guessed.
+const P2 = (x, git) => { x.cut('alpha', 'work/p', 'dev'); x.commit('alpha', 'p1', 'p1.txt'); x.commit('alpha', 'p2', 'p2.txt'); return git('rev-parse', 'HEAD'); };
+const notDev = (o, why) => { assert.equal(o.base, false, `${why}: never dev`); assert.ok(o.branch === null || o.branch === 'work/p', why); if (o.branch === null) assert.equal(o.sure, 'unknown', why); };
+for (const [name, move] of [
+  ['reset --hard to P', (x, git) => { git('reset', '-q', '--hard', 'work/p'); x.commit('alpha', 'c1', 'c1.txt'); }],
+  ['checkout -B onto P', (x, git) => { git('checkout', '-q', '-B', 'work/c', 'work/p'); x.commit('alpha', 'c1', 'c1.txt'); }],
+  ['rebase onto P (older git line)', (x, git) => { x.commit('alpha', 'c1', 'c1.txt'); git('rebase', '-q', 'work/p'); }],
+  ['rebase onto P (modern line)', (x, git, p) => { x.commit('alpha', 'c1', 'c1.txt'); git('rebase', '-q', 'work/p'); modernRebase(x, 'work/c', p); }],
+]) test(`BRN-T99 s9 born from dev, then ${name}: never dev`, async (t) => {
+  const { x, open, git } = stack(t); const p = P2(x, git); x.cut('alpha', 'work/c', 'dev'); move(x, git, p); x.leave('alpha');
+  notDev(await originOf(open(), 'work/c'), name);
+});
+test('BRN-T99 s10 a guest gets no hidden name; the owner keeps it', async (t) => {
+  const { x, open } = stack(t); work(x, 'ci-try/secret', 'dev', 'h.txt'); work(x, 'work/c', 'ci-try/secret', 'c.txt'); x.leave('alpha');
+  const r = open(); await r.read(); const all = r.b.view(); assert.equal(r.row('work/c').origin.branch, 'ci-try/secret', 'unfiltered view');
+  for (const ownersOnly of [true, false]) { const v = forViewer(all, { publicMode: true, isOwner: false, ownersOnly }); const rows = v.repos.flatMap((q) => [...q.rows, ...(q.done ?? [])]); assert.ok(!JSON.stringify(v).includes('ci-try/secret'), 'no hidden name'); for (const q of rows.filter((y) => y.branch === 'work/c')) assert.deepEqual(q.origin, { branch: null, sure: 'unknown', base: false, row: null }); }
+});
+test('BRN-T99 s11 two branches with no proof that guess each other: no one is named', async (t) => {
+  const { x, open, git } = stack(t); x.cut('alpha', 'work/a', 'dev'); x.commit('alpha', 'a1', 'a1.txt'); git('branch', 'work/kid'); x.commit('alpha', 'a2', 'a2.txt'); rmSync(x.log('alpha', 'work/a')); x.leave('alpha');
+  const o = await originOf(open(), 'work/a'); assert.equal(o.branch, null, 'a is not said to come from its own child'); assert.equal(o.sure, 'unknown');
+});
+test('BRN-T99 s12 born from P, then P was fast-forwarded into dev: dev, guessed (not exact)', async (t) => {
+  const { x, open, git } = stack(t); P2(x, git); x.cut('alpha', 'work/c', 'work/p'); x.commit('alpha', 'c1', 'c1.txt'); git('checkout', '-q', 'dev'); git('merge', '-q', '--ff-only', 'work/p'); x.leave('alpha');
+  assert.deepEqual(await originOf(open(), 'work/c'), { branch: 'dev', sure: 'guessed', base: true, row: null });
+});
