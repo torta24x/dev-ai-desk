@@ -173,7 +173,7 @@ export function mountHandover({ document, root, tab, api, there = async () => fa
     const got = await ask(`${LIST}/${going}`); if (!got) return; if (view?.run.id === going) take(got);
     if (sent && (sent.mark !== markOf(got) || --sent.left <= 0)) sent = null;
     if (data?.last?.run.id === going) data.last = got;
-    if (goes(got) || isOpen(got)) { draw(); arm(); } else { going = null; await load(); }
+    if (goes(got) || isOpen(got)) { draw(); arm(); } else { going = null; const mine = view?.run.id === got.run.id && real(got); if (mine) older = true; await load(); if (mine) older = data?.runs?.[0]?.id !== got.run.id; } // a newer dry run does not take the end of the run away
   }
   async function dryRun() {
     if (busy() || !wants()) return; sending = true; error = refusal = null; draw();

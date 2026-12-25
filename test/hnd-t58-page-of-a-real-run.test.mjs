@@ -136,6 +136,10 @@ test('HND-T58 s10 it follows an open run by itself, also when a shell went on, a
   const w = await world(t, [realOf('READY', { alive: false, waiting: stopOf('owner_continue'), actions: ['continue'] })]); w.type('half a pass'); w.one('handover-passcode').focus(); w.state.list = listOf([realOf('RESUMING', { progress: PROGRESS.RESUMING, actions: ['back_out'] })]); await w.tick(12_000); assert.match(w.now('what'), /starting the sessions/i); assert.equal(w.one('handover-passcode').value, 'half a pass'); assert.equal(w.document.activeElement, w.one('handover-passcode'));
   w.state.list = listOf([realOf('CLOSED', { actions: ['back'] })]); await w.tick(2100); assert.match(w.now('what'), /^Done/); assert.ok(w.act('back')); const n = w.calls.length; await w.tick(60_000); assert.equal(w.calls.length, n, 'a closed run is not asked for again'); w.page.hide(); assert.equal(w.one('handover-passcode').value, '', 'leaving the page empties the field');
 });
+test('HND-T58 s10 the end of the run stays on the page, also when a dry run was made while it was open', async (t) => {
+  const dry = PASSED(), w = await world(t, [realOf('RESUMING', { progress: PROGRESS.RESUMING })]); const end = realOf('CLOSED', { run: { result: 'WARN' }, options: { notBack: [{ name: 'quay', lines: ['claude --resume made-up'] }] } });
+  w.state.runs[RUN2] = end; w.state.list = listOf([dry, end]); await w.tick(2100); assert.match(w.now('what'), /not open: quay/, 'the newer dry run does not take the end away'); assert.ok(w.one('handover-owner-step').textContent.includes('claude --resume made-up'));
+});
 test('HND-T58 s7 what is not open at the end: never Done, and each line stands alone with its own Copy', async (t) => {
   const LINES = ["systemd-run --user --scope tmux new-session -d -s quay -c /made/up 'exec bash -l'", 'tmux attach -t =quay', 'cd /made/up && claude --resume made-up'], copied = []; Object.defineProperty(globalThis.navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { copied.push(x); } } }); t.after(() => { delete globalThis.navigator.clipboard; });
   for (const state of ['CLOSED', 'BACKED_OUT', 'ABORTED']) {

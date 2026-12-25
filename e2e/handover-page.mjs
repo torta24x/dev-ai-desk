@@ -1,11 +1,11 @@
-// HND-T70 [sev:high] Dev Desk T-0247: the Handover tab in a real browser at 1920x1080 and 1366x768, on a scratch desk with a made-up box. Nothing is sent, stopped or switched: 01 to 13 only look, and the runs of 15 to 19 are records.
+// HND-T70 [sev:high] Dev Desk T-0247: the Handover tab in a real browser at 1920x1080 and 1366x768, on a scratch desk with a made-up box. Nothing is sent, stopped or switched: 01 to 13 only look, and the runs of 15 to 20 are records.
 // Owner words (2026-12-24, verbatim): "I want it to be a better process where we can initiate it either via dev desk or otherwise. Think about it very carefully and structure it well."
 // 01 who is no owner has no button. 02 no run yet. 03 a real press on Dry run: one service, the engine really looks, the end comes by itself; a second press starts nothing.
 // 04 the checks. 05 the card, word for word the file. 06 a failed look, with its fix. 07 the engine stopped. 08 sixty sessions, to the last row. 09 the history opens an older run.
 // 10 keys only. 11 1366x768: no sideways scroll, the table starts in the top 15 percent. 12 day and night, text that can be read. 13 the public listener: 404, no button.
 // 14 a real run is on: the start form waits for the accounts and the passcode; a wrong one starts nothing. 15 a stop with its fix, and the button to go on. 16 ready to switch, at 1920 and 1366.
-// 17 a double press on Switch and continue is one order; the passcode is nowhere on the page. 18 the sessions start again. 19 closed, with Hand back, and the history there and back.
-// 20 nothing typed into tmux, no secret, no error, nothing leaves 127.0.0.1. 21 (with DESK_E2E_OLD) one picture 1920 wide: before left, after right (ready to switch), each with its commit.
+// 17 a double press on Switch and continue is one order; the passcode is nowhere on the page. 18 the sessions start again. 19 closed, with Hand back, and the history there and back; a newer dry run does not take the end away.
+// 20 closed with one session that is not open: never Done, its numbered lines, each with its own Copy, at 1366 and 1920. 21 nothing typed into tmux, no secret, no error, nothing leaves 127.0.0.1. 22 (with DESK_E2E_OLD) one picture 1920 wide: before left, after right (ready to switch), each with its commit.
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder, default the temp folder), DESK_E2E_PORT (default 5150, the next one must be free too; never 4780 or 4800),
 //   DESK_E2E_SHOTS (default <worktree>/.playwright-mcp), DESK_E2E_OLD (folder with the older version, unpacked) and DESK_E2E_OLD_SHA (its commit), DESK_E2E_HEAD and DESK_E2E_BRANCH (labels, read from git when not set).
 //   Result: hnd-<step>.png and account-handover.png, the one for docs/before-after/<branch>/.
@@ -14,8 +14,10 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, r
 import { execFileSync } from 'node:child_process';
 import { delimiter, dirname, join } from 'node:path';
 import { openBench, must, until, WT } from '../test/fixtures/desk-bench.mjs';
-import { cliBox, PLANTED } from '../test/hnd-engine-box.mjs';
+import { cliBox, PLANTED, uuid } from '../test/hnd-engine-box.mjs';
 import { LONG, runRow, session } from '../test/fixtures/handover-desk.mjs';
+import { endRun, openClaudes } from '../test/fixtures/handover-end.mjs';
+import { cliOf } from '../src/handover-cli.mjs';
 import { CONTRACT, say } from '../src/handover-contract.mjs';
 import { openHandoverStore } from '../src/handover-store.mjs';
 import { openPasscodes } from '../src/auth.mjs';
@@ -25,7 +27,7 @@ const OLD_DIR = E.DESK_E2E_OLD ? realpathSync(E.DESK_E2E_OLD) : null, OLD_SHA = 
 if (OLD_DIR && (!existsSync(join(OLD_DIR, 'src/server.mjs')) || OLD_DIR === realpathSync(WT) || !OLD_SHA || !HEAD)) stop('DESK_E2E_OLD must be another version of the desk, with DESK_E2E_OLD_SHA; DESK_E2E_HEAD when git does not tell it');
 if (E.DESK_E2E_SCRATCH) { mkdirSync(E.DESK_E2E_SCRATCH, { recursive: true }); process.env.TMPDIR = E.DESK_E2E_SCRATCH; } // both made-up places go there
 const PORT = Number(E.DESK_E2E_PORT ?? 5150), OPEN = PORT + 1, PUB = `http://127.0.0.1:${OPEN}`, PASS = 'a made-up passcode 1234', PAIR = 'account-handover.png'; if ([4780, 4800].includes(OPEN)) stop('the next port is live');
-const b = await openBench({ name: 'hnd', port: 5150, want: OLD_DIR ? 21 : 20 }); const ends = []; const eq = (a, c, w) => must(JSON.stringify(a) === JSON.stringify(c), `${w}: got ${JSON.stringify(a)}, want ${JSON.stringify(c)}`);
+const b = await openBench({ name: 'hnd', port: 5150, want: OLD_DIR ? 22 : 21 }); const ends = []; const eq = (a, c, w) => must(JSON.stringify(a) === JSON.stringify(c), `${w}: got ${JSON.stringify(a)}, want ${JSON.stringify(c)}`);
 const outside = [], bodies = []; let box = null, record = null; const WRONG = 'some made-up wrong words';
 b.done = () => ends.forEach((f) => { try { f(); } catch { /* gone */ } });
 try {
@@ -87,17 +89,17 @@ setTimeout(() => { spawn(a[at], a.slice(at + 1), { env, detached: true, stdio: '
   // The desk again, with a real run switched on. No engine works here: each run below is a record, written as the engine leaves it, and systemd-run is told to start nothing.
   writeFileSync(join(box.top, 'no-engine'), ''); await P().goto('about:blank'); await b.stop(); b.config((c) => { const x = conf(c); return { ...x, handover: { ...x.handover, send: true, park: true, beatStaleSec: 60 } }; }); await b.serve(WT);
   const NAMES = ['one', 'plum-press', 'hive-long-name-of-a-session'], AT = () => new Date().toISOString(), ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
-  const REAL = 'H-20261225-100000-aaaa', BACK = 'H-20261225-110000-bbbb';
-  /** One open real run. keep(session or null, facts), exit(names), wait(code, names, owner), state(word), engine(on) = it works or has gone home, end(word). */
+  const REAL = 'H-20261225-100000-aaaa', BACK = 'H-20261225-110000-bbbb', SHORT = 'H-20261225-120000-cccc'; const idOf = (n) => uuid(101 + NAMES.indexOf(n)), CWD = '/made/up/alpha', claudes = openClaudes(box, ends);
+  /** One open real run. keep(session or null, facts), exit(names), wait(code, names, owner), state(word), engine(on) = it works or has gone home, end(word) = the engine's own end (test/fixtures/handover-end.mjs). */
   function seed(id, { from = 'alpha', to = 'beta', before = 'advanced2', backOf = null, createdAt = ago(20) } = {}) {
     const st = openHandoverStore({ file: join(b.DESK, 'desk.sqlite') }), dir = join(box.runsDir, id); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'CARD.txt'), 'the card of this run\n');
     st.createRun({ id, kind: 'real', from, to, flowBefore: before, flowAfter: 'advanced3', startedBy: 'owner1', door: 'page', dir, backOf, contract: CONTRACT, engineSha: null, createdAt }, { data: { fromAtLimit: false, parkLast: [NAMES[2]] } });
-    let mine = st.take(id, `e2e-${id}`, AT()); mine.putLook({ snapshot: { ...LONG(1).snapshot, sessions: NAMES.map((n, i) => session(n, { pane: `%${i + 1}` })) }, checks: [] }); mine.patch({ counts: { sessions: 3, agents: 2, others: 1, strays: 0, typers: 0 } });
+    let mine = st.take(id, `e2e-${id}`, AT()); mine.putLook({ snapshot: { ...LONG(1).snapshot, sessions: NAMES.map((n, i) => session(n, { pane: `%${i + 1}`, sessionId: idOf(n), cwd: CWD })) }, checks: [] }); mine.patch({ counts: { sessions: 3, agents: 2, others: 1, strays: 0, typers: 0 } });
     for (const n of NAMES) mine.put(n, { packet: 'own' }); let pulse = null; const did = (phase, step, names) => { for (const n of names) for (const what of ['intent', 'done']) mine.note({ run: id, phase, session: n, step, what }); };
     return { id, state: (x) => mine.patch({ state: x }), keep: (n, more) => mine.put(n, more), exit: (names) => did(4, 'exit', names), start: (names) => did(6, 'start', names),
-      wait: (code, names = [], owner = true) => { mine.put(null, { waiting: { ...say(code, { from, to, n: 3, names, run: id, dir }), names, owner, at: AT() }, stopped: owner }); mine.patch({ wait: code }); },
+      wait: (code, names = [], owner = true) => { mine.put(null, { waiting: { ...say(code, { from, to, n: 3, names, run: id, dir, cli: cliOf({ DESK_HOME: b.DESK }) }), names, owner, at: AT() }, stopped: owner }); mine.patch({ wait: code }); },
       clear: () => { mine.put(null, { waiting: null, stopped: false }); mine.patch({ wait: null }); }, orders: () => { const all = []; mine.orders((o) => all.push([o.what, o.by, o.door])); return all; },
-      engine: (on) => { clearInterval(pulse); if (on) { mine = st.take(id, `e2e-${id}`, AT()); pulse = setInterval(() => mine.beat(), 1000); } else mine.leave(); }, end: (x) => { mine.close(x); clearInterval(pulse); st.end(); }, drop: () => { clearInterval(pulse); try { st.end(); } catch { /* it is closed */ } } };
+      engine: (on) => { clearInterval(pulse); if (on) { mine = st.take(id, `e2e-${id}`, AT()); pulse = setInterval(() => mine.beat(), 1000); } else mine.leave(); }, end: async (x) => { await endRun({ box, store: st, mine, id, state: x, live: to }); clearInterval(pulse); st.end(); }, drop: () => { clearInterval(pulse); try { st.end(); } catch { /* it is closed */ } } };
   }
   ends.push(() => record?.drop());
   const now = (id) => T(id).innerText(); const act = (a) => T(`act-${a}`); const buttons = () => T('now').locator('button').allInnerTexts(); const typed = () => T('passcode').inputValue();
@@ -114,7 +116,7 @@ setTimeout(() => { spawn(a[at], a.slice(at + 1), { env, detached: true, stdio: '
   });
   await b.step('16 ready to switch', async () => {
     record.engine(true); record.exit(NAMES.slice(1)); record.keep(NAMES[1], { code: null }); record.state('READY'); record.wait('owner_continue'); record.engine(false);
-    for (const [width, height] of [[1366, 768], [1920, 1080]]) { await P().setViewportSize({ width, height }); await go(); const step = await now('owner-step'); must(/Ready to switch/.test(step) && /Press Switch and continue/.test(step) && /alpha is saved/.test(step), `the step: ${step}`); eq(await buttons(), ['Switch and continue', 'Back out'], 'the buttons'); await b.fits(`ready at ${width}`); for (const loc of [act('continue'), T('passcode')]) { const r = await loc.boundingBox(); must(r && r.x >= 0 && r.x + r.width <= width && r.y + r.height <= height, `on the screen at ${width}`); } const list = await T('progress').boundingBox(); must(list.y < height * 0.6, `the sessions start at ${Math.round(list.y)} of ${height}`); await shoot(`16-ready-${width}`); }
+    for (const [width, height] of [[1366, 768], [1920, 1080]]) { await P().setViewportSize({ width, height }); await go(); const step = await now('owner-step'); must(/Ready to switch/.test(step) && /Press Switch and continue/.test(step) && /alpha is saved/.test(step), `the step: ${step}`); eq(await buttons(), ['Switch and continue', 'Continue with the account that is live', 'Back out'], 'the buttons'); await b.fits(`ready at ${width}`); for (const loc of [act('continue'), T('passcode')]) { const r = await loc.boundingBox(); must(r && r.x >= 0 && r.x + r.width <= width && r.y + r.height <= height, `on the screen at ${width}`); } const list = await T('progress').boundingBox(); must(list.y < height * 0.6, `the sessions start at ${Math.round(list.y)} of ${height}`); await shoot(`16-ready-${width}`); }
     await P().screenshot({ path: join(b.SHOTS, 'hnd-after.png') });
   });
   await b.step('17 one order for a double press, and no passcode on the page', async () => {
@@ -125,15 +127,26 @@ setTimeout(() => { spawn(a[at], a.slice(at + 1), { env, detached: true, stdio: '
     record.clear(); record.keep(null, { liveAt: Date.now() }); record.state('RESUMING'); record.start(NAMES.slice(0, 2)); record.keep(NAMES[0], { marker: true, prefix: true }); await go(); await until('the page sees it', async () => /under beta: 2 of 3 started/.test(await now('what')), 15_000); must(/Live account: beta, asked Anthropic at \d\d:\d\d/.test(await now('now')), 'the proof of the switch'); must(/goes on by itself/.test(await now('you')), 'nothing to do'); const rows = await table('progress'); must(rows[0].includes('works again') && rows[1].includes('started') && rows[2].includes('ended'), JSON.stringify(rows)); await shoot('18-resuming');
   });
   await b.step('19 closed, Hand back, and the history there and back', async () => {
-    record.start([NAMES[2]]); for (const n of NAMES) record.keep(n, { marker: true, prefix: true }); record.state('VERIFYING'); record.end('CLOSED'); await until('the end comes by itself', async () => /^Done/.test(await now('what')), 15_000); must(/3 sessions work under beta/.test(await now('what')), 'what is so now'); must(/Live account: beta/.test(await now('now')), 'the proof stays'); must(await act('back').isVisible(), 'Hand back'); eq(await act('continue').count(), 0, 'nothing to continue'); await shoot('19-closed-hand-back');
-    record = seed(BACK, { from: 'beta', to: 'alpha', before: 'advanced3', backOf: REAL, createdAt: ago(5) }); record.exit(NAMES); record.start(NAMES); for (const n of NAMES) record.keep(n, { marker: true, prefix: true }); record.state('VERIFYING'); record.end('CLOSED'); await go(); await tab('history').click(); const rows = await table('history'); const at = (id) => rows.find((r) => r[0] === id); eq([at(BACK).slice(3, 5), at(REAL).slice(3, 5)], [['beta', 'alpha'], ['alpha', 'beta']], 'there and back'); must(rows.findIndex((r) => r[0] === BACK) < rows.findIndex((r) => r[0] === REAL), 'the newest first'); must(/Done/.test(at(REAL).at(-1)), 'its end'); await shoot('19-history');
+    for (const n of NAMES) claudes.open(n, idOf(n), CWD); record.start([NAMES[2]]); for (const n of NAMES) record.keep(n, { marker: true, prefix: true }); record.state('VERIFYING'); await record.end('CLOSED'); await until('the end comes by itself', async () => /^Done/.test(await now('what')), 15_000); must(/^Done\. All 3 sessions work under beta\.$/.test(await now('what')), `what is so now: ${await now('what')}`); eq(await T('owner-step').isVisible(), false, 'no line to type'); must(/Live account: beta/.test(await now('now')), 'the proof stays'); must(await act('back').isVisible(), 'Hand back'); eq(await act('continue').count(), 0, 'nothing to continue'); await shoot('19-closed-hand-back');
+    record = seed(BACK, { from: 'beta', to: 'alpha', before: 'advanced3', backOf: REAL, createdAt: ago(5) }); record.exit(NAMES); record.start(NAMES); for (const n of NAMES) record.keep(n, { marker: true, prefix: true }); record.state('VERIFYING'); await record.end('CLOSED'); await go(); await tab('history').click(); const rows = await table('history'); const at = (id) => rows.find((r) => r[0] === id); eq([at(BACK).slice(3, 5), at(REAL).slice(3, 5)], [['beta', 'alpha'], ['alpha', 'beta']], 'there and back'); must(rows.findIndex((r) => r[0] === BACK) < rows.findIndex((r) => r[0] === REAL), 'the newest first'); must(/Done/.test(at(REAL).at(-1)), 'its end'); await shoot('19-history');
     await T('history').locator(`button[data-run="${REAL}"]`).click(); await pause(600); eq(await act('back').count(), 0, 'an older run is not handed back again');
   });
-  await b.step('20 nothing typed, no secret, no error, nothing leaves the machine', async () => {
+  await b.step('20 closed, and one session is not open', async () => {
+    const GONE = NAMES[1]; claudes.close(GONE); record = seed(SHORT, { createdAt: ago(-1) }); record.exit(NAMES); record.start(NAMES); for (const n of NAMES) record.keep(n, { marker: true, prefix: true }); record.state('VERIFYING'); await record.end('CLOSED'); await P().context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: b.BASE });
+    const want = [`systemd-run --user --scope tmux new-session -d -s ${GONE} -c ${CWD} 'exec bash -l'`, `tmux attach -t =${GONE}`, `cd ${CWD} && claude --resume ${idOf(GONE)} --model opus`], line = T('line');
+    for (const [width, height] of [[1366, 768], [1920, 1080]]) {
+      await P().setViewportSize({ width, height }); await go(); eq(await now('what'), `Ended, 1 session is not open: ${GONE}. The other 2 work under beta.`, 'what is so now'); must(/lines below/.test(await now('you')), 'what to do'); must(!/\bdone\b/i.test(`${await now('now')} ${await T('result').innerText()}`), 'it does not say Done'); eq(await level(), 'FAIL', 'the colour');
+      eq(await line.locator('code').allInnerTexts(), want, 'the commands, one for each line'); eq(await line.locator('.holinen').allInnerTexts(), ['1', '2', '3'], 'their numbers'); eq(await line.locator('button').allInnerTexts(), ['Copy', 'Copy', 'Copy'], 'their buttons'); await b.fits(`not open at ${width}`);
+      for (let i = 0; i < 3; i++) { const c = line.nth(i).locator('button'); await c.scrollIntoViewIfNeeded(); const r = await c.boundingBox(); must(r && r.x >= 0 && r.x + r.width <= width && r.y >= 0 && r.y + r.height <= height, `Copy ${i + 1} is on the screen at ${width}`); await c.click(); await until('it is copied', async () => (await c.innerText()) === 'Copied', 5000); eq(await P().evaluate(() => navigator.clipboard.readText()), want[i], `line ${i + 1} and nothing else`); }
+      await shoot(`20-not-open-${width}`);
+    }
+    await tab('history').click(); const mine = (await table('history')).find((r) => r[0] === SHORT); eq(mine.at(-1), 'Ended', 'its end in the history'); await shoot('20-history');
+  });
+  await b.step('21 nothing typed, no secret, no error, nothing leaves the machine', async () => {
     const READS = ['-V', 'list-panes', 'list-sessions', 'list-clients', 'list-windows', 'capture-pane', 'display-message', 'has-session', 'show-options']; const calls = box.calls(); must(calls.some((c) => c.cmd === 'tmux'), 'the look asked tmux'); eq(calls.filter((c) => c.cmd === 'tmux' && !READS.includes(c.args[0])).map((c) => c.args[0]), [], 'tmux calls that change something'); must(bodies.length > 5, `${bodies.length} answers`); const all = `${bodies.join('\n')}\n${await P().content()}`; for (const [name, x] of Object.entries({ ...PLANTED, passcode: PASS, wrong: WRONG })) must(!all.includes(x), `${name} is in an answer or on the page`);
     eq(b.errors.slice(0, 3), [], 'errors'); eq(outside.slice(0, 3), [], 'other hosts');
   });
-  if (OLD_DIR) await b.step('21 one picture: before left, after right', async () => {
+  if (OLD_DIR) await b.step('22 one picture: before left, after right', async () => {
     must(existsSync(join(b.SHOTS, 'hnd-after.png')), 'step 16 took no picture');
     const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); const img = (which) => `<img src="data:image/png;base64,${readFileSync(join(b.SHOTS, `hnd-${which}.png`)).toString('base64')}">`; const half = (which, label) => `<section><h2 class="${which}">${esc(label)}</h2>${img(which)}</section>`; const p = await P().context().newPage(); await p.setViewportSize({ width: 1920, height: 600 });
     await p.setContent(`<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;width:1920px;background:#fff;color:#16202c;font-family:"IBM Plex Sans","Segoe UI",Arial,sans-serif}h1{margin:0;padding:12px 16px;font-size:20px;font-weight:600}main{display:flex;gap:20px}section{width:950px}h2{margin:0;padding:10px 16px;font-size:18px;font-weight:600}.before{background:#eceff3;color:#3d4856}.after{background:#e3effd;color:#0a4fa8}img{display:block;width:950px;height:auto}</style><h1>Change of the Claude account (T-0247), ${esc(BRANCH)}</h1><main>${half('before', `Before ${OLD_SHA}`)}${half('after', `After ${HEAD}`)}</main>`);
