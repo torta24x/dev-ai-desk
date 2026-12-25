@@ -26,19 +26,24 @@ const pages = () => readdirSync(PUBLIC, { recursive: true }).map(String).filter(
   code: readFileSync(join(PUBLIC, file), 'utf8').replace(/^[ \t]*(?:\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->)/gm, (c) => c.replace(/[^\n]/g, '')).split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n') }));
 const reads = (code, re) => [...new Set([...code.matchAll(re)].map((m) => m[1]))].sort();
 const topReads = (all) => reads(all.map((p) => p.code).join('\n'), /\bdata\??\.config\??\.(\w+)/g);
-// the lines of the pages that match, as "file: line", so a failure says where to look
-const lines = (all, re) => all.flatMap(({ file, code }) => code.split('\n').flatMap((l) => [...l.matchAll(re)].map(() => `${file}: ${l.trim().slice(0, 90)}`)));
+// Every use of the word config in the pages today that is no plain read of a key. Each is taken out once; what is left over is a new way to the
+// config (a destructure, config['x'], another name, a second place that passes it on whole) and is refused, in every file.
+const USES = ['let data = { tickets: [], config: { users: [], maxBuilding: 0 } };', 'card: { config: () => data.config, ', 'const config = board.config() ?? {};', 'config: dualConfig, ',
+  'function splitFor(config = {})', 'mountDual({ root, cards, config = {}, ', 'const split = splitFor(config);', "(inForce.source === 'config' ? 'config' : 'word file')"];
+// the word in a text for people; a new such text goes here
+const TEXTS = ['set usage.envFile in config.json.', 'Set docs.homes in the config of this desk.', "'Set in config'", 'window set in config.flow`'];
 
 test('BCF-T3 s1 the pages read these config keys and no other', () => {
   const all = pages(); assert.ok(all.length > 40 && all.some((p) => p.file === 'index.html'), 'the pages are found');
   assert.deepEqual(topReads(all), ['maxBuilding', 'owners', 'repos', 'title', 'transitions'], FIX);
-  const whole = lines(all, /\bdata\??\.config\b(?!\??\.\w)/g);
-  assert.ok(whole.length === 1 && whole[0].startsWith('index.html: card: { config: () => data.config, '), `the config leaves the page whole in one place only; ${FIX}:\n${whole.join('\n')}`);
-  const calls = lines(all, /\.config\(\)/g);
-  assert.deepEqual(calls, ['cards.js: const config = board.config() ?? {};'], FIX);
-  assert.deepEqual(lines(all, /\bdata\s*(?:\?\.)?\[\s*['"`]config|\{[^{}]*\bconfig\b[^{}]*\}\s*=\s*(?:data|board)\b|(?<!\bdata\??)\.config\b(?!\(\))/g), [], `the config under another name; ${FIX}`);
-  const own = (file) => reads(all.find((p) => p.file === file).code, /(?<![\w.$])config\??\.(\w+)/g);
-  assert.deepEqual(own('cards.js'), ['dual'], FIX); assert.deepEqual(own('dual.js'), ['animateMs', 'focused', 'refreshMs'], FIX);
+  // a comment behind code goes too, but only when no quote follows, so a text with // in it hides nothing
+  const left = all.map(({ file, code }) => ({ file, code: code.replace(/\s\/\/\s[^'"`\n]*$/gm, '') }));
+  const takeOut = (use) => { const p = left.find(({ code }) => code.includes(use)); if (p) p.code = p.code.replace(use, () => ''); return Boolean(p); };
+  TEXTS.forEach(takeOut); for (const use of USES) assert.ok(takeOut(use), `gone from the pages, take it off the list of this test: ${use}`);
+  const plain = /(?<![\w.$])config\??\.(\w+)/g;
+  assert.deepEqual(left.flatMap(({ file, code }) => reads(code, plain).map((k) => `${file}: config.${k}`)), ['cards.js: config.dual', 'dual.js: config.animateMs', 'dual.js: config.focused', 'dual.js: config.refreshMs'], FIX);
+  const more = left.flatMap(({ file, code }) => code.replace(/\bdata\??\.config\??\.\w+/g, '').replace(plain, '').split('\n').filter((l) => /\bconfig\b/.test(l)).map((l) => `${file}: ${l.trim().slice(0, 120)}`));
+  assert.deepEqual(more, [], `a new way to the config; read data.config.<key>, and ${FIX}`);
 });
 
 test('BCF-T3 s2 every key a page reads is in the answer, the nested ones too', async () => {
