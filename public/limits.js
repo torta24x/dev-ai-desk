@@ -104,8 +104,16 @@ export function mountLimits({ document, root, tab = null, api, openTicket = () =
     return wrap;
   };
 
-  // Owner controls (only when the server says canSwitch): slot select + Switch; after a switch, Resume <n>.
+  // Owner controls (only when the server says canSwitch): slot select + Switch while no switch exists; Resume <n>
+  // when resumeReady() (r4 I3, C3, C4): after a switch, at step 5, or when a saved/told/switch_asked record's
+  // reset has passed (the same rule as resume() in src/limits.mjs). So both can show at once with no switch.
   const switched = () => view?.record?.switch != null && typeof view.record.switch === 'object';
+  const RESET_STATES = ['saved', 'told', 'switch_asked'];
+  const resumeReady = () => {
+    if (switched() || stepNo(view) === 5) return true;
+    const r = view?.record;
+    return RESET_STATES.includes(r?.state) && Number.isFinite(r?.resetsAt) && Number.isFinite(view?.now) && r.resetsAt <= view.now;
+  };
   const controls = () => {
     const box = el('div', 'lim-own'); box.dataset.testid = 'limits-owner';
     const stop = recordId(view);
@@ -120,7 +128,8 @@ export function mountLimits({ document, root, tab = null, api, openTicket = () =
       if (!stop || !slots.length || busy) go.setAttribute('disabled', '');
       go.addEventListener('click', () => post('switch', { stop, slot: sel.value || pick }));
       box.append(sel, go);
-    } else {
+    }
+    if (resumeReady()) {
       const n = recordSessions(view).length;
       const go = button('lim-btn lim-resume', busy === 'resume' ? 'Resuming' : `Resume ${n}`); go.dataset.testid = 'limits-resume';
       if (!stop || busy) go.setAttribute('disabled', '');
