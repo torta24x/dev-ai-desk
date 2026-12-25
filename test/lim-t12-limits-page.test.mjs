@@ -21,6 +21,11 @@
 // LIM-T12 s11 values by textContent only; no innerHTML in limits.js.
 // LIM-T12 s12 poll: GET /api/limits only while visible(); one timer of 30 s; hide() stops it.
 // LIM-T12 s13 limits.css: no hex colour; font sizes 11 to 14 px on --fs-bump (AC ERP 11 badge, 12 meta, 13 body, 14 card head = system.css .syshead), or a token.
+// LIM-T12 s15 r4 I3 + C3 + C4: reset passed, switch null, step 5 (number or { step: 5 }): select + Switch AND "Resume 1";
+//            Resume POSTs /api/limits/resume { stop }. Mirrors resume() (src/limits.mjs:181): switched or reset passed.
+// LIM-T12 s16 r4 F2 + C3: step 2, state saved, switch null, record.resetsAt <= view.now: the same three controls.
+// LIM-T12 s17 r4 guard: step 5, switch null, canSwitch false: no Resume, no Switch, no select.
+// LIM-T12 s18 r4 guard: reset not passed (step 4), or view.now not a number (C4): select + Switch, no Resume.
 // LIM-T12 s14 wiring: index.html links limits.css and imports limits.js once, mounts after mountSysUsage into
 //            sysPage.slots.usage with tab #sysTab, holds no literal #limN (pinned text);
 //            server.mjs serves /limits.js and /limits.css (ASSETS list; the public listener serves nothing else).
@@ -290,4 +295,65 @@ test('LIM-T12 s14 server.mjs serves /limits.js and /limits.css', () => {
   const src = readFileSync(join(ROOT, 'src', 'server.mjs'), 'utf8');
   assert.match(src, /'\/limits\.js'\s*:\s*'text\/javascript'/);
   assert.match(src, /'\/limits\.css'\s*:\s*'text\/css'/);
+});
+
+// ---- s15-s18 Resume on the default path (r4 I3, C3, C4) ----
+const PAST = NOW - 3600_000; // the reset time is 1 h before view.now
+const DUE = (rec, extra = {}) => ANSWER([HIT('desk1224', { resetsAt: PAST })], { record: RECORD([HIT('desk1224')], rec), ...extra });
+const threeControls = (p, why) => {
+  assert.equal(tags(p.card(), 'SELECT').length, 1, `${why}: one slot select in: ${txt(p.card())}`);
+  assert.equal(btn(p.card(), /^Switch$/).length, 1, `${why}: one Switch button (C3: Switch stays while switch is null)`);
+  assert.equal(btn(p.card(), /^Resume 1$/).length, 1, `${why}: one "Resume 1" button in: ${txt(p.card())}`);
+};
+const resumePost = async (p, why) => {
+  await p.document.fire(btn(p.card(), /^Resume 1$/)[0], 'click'); await settle();
+  const posts = p.calls.filter((c) => c.method === 'POST');
+  assert.equal(posts.length, 1, `${why}: one POST`);
+  assert.equal(posts[0].path, '/api/limits/resume', `${why}: the POST goes to resume`);
+  assert.equal(posts[0].body?.stop, STOP_ID, `${why}: the POST names the stop record`);
+};
+
+test('LIM-T12 s15 step 5, state told, switch null, reset passed: select + Switch + "Resume 1"; Resume POSTs the stop id', async () => {
+  const a = DUE({ state: 'told', resetsAt: PAST }, { step: 5, next: { step: 5, label: 'Resume' } });
+  const p = mount([a]);
+  await show(p);
+  threeControls(p, 's15a');
+  await resumePost(p, 's15a');
+  // C4: the page reads the step through stepNo (limits.js:25), so { step: 5 } counts as step 5 too.
+  const b = ANSWER([HIT('desk1224', { resetsAt: null })], { step: { step: 5 }, next: { step: 5, label: 'Resume' },
+    record: RECORD([HIT('desk1224')], { state: 'told', resetsAt: null }) });
+  const q = mount([b]);
+  await show(q);
+  threeControls(q, 's15b step { step: 5 }');
+  await resumePost(q, 's15b');
+});
+
+test('LIM-T12 s16 step 2, state saved, switch null, record.resetsAt <= view.now: select + Switch + "Resume 1"', async () => {
+  for (const at of [PAST, NOW]) {
+    const p = mount([DUE({ state: 'saved', resetsAt: at }, { step: 2, next: { step: 3, label: 'Save' } })]);
+    await show(p);
+    threeControls(p, `s16 resetsAt ${at === NOW ? '= now' : '< now'}`);
+    await resumePost(p, 's16');
+  }
+});
+
+test('LIM-T12 s17 step 5, switch null, canSwitch false: no Resume, no Switch, no select', async () => {
+  const p = mount([DUE({ state: 'told', resetsAt: PAST }, { step: 5, next: { step: 5, label: 'Resume' }, canSwitch: false })]);
+  await show(p);
+  assert.equal(btn(p.card(), /^Resume\b/).length, 0, 'no Resume button');
+  assert.equal(btn(p.card(), /^Switch$/).length, 0, 'no Switch button');
+  assert.equal(tags(p.card(), 'SELECT').length, 0, 'no slot select');
+});
+
+test('LIM-T12 s18 reset not passed, or view.now not a number (C4): select + Switch, no Resume', async () => {
+  const future = ANSWER([HIT('desk1224')], { step: 4, next: { step: 4, label: 'Switch' }, record: RECORD([HIT('desk1224')], { state: 'told' }) });
+  const noNow = { ...DUE({ state: 'saved', resetsAt: PAST }, { step: 2, next: { step: 3, label: 'Save' } }) }; delete noNow.now;
+  for (const [why, a] of [['step 4, resetsAt above now', future], ['view.now missing', noNow], ['view.now text', { ...noNow, now: 'soon' }],
+    ['view.now a number in a string (only Number.isFinite refuses it)', { ...noNow, now: String(NOW) }]]) {
+    const p = mount([a]);
+    await show(p);
+    assert.equal(tags(p.card(), 'SELECT').length, 1, `${why}: one slot select`);
+    assert.equal(btn(p.card(), /^Switch$/).length, 1, `${why}: one Switch button`);
+    assert.equal(btn(p.card(), /^Resume\b/).length, 0, `${why}: no Resume button in: ${txt(p.card())}`);
+  }
 });
