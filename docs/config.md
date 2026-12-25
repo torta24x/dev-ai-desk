@@ -573,12 +573,24 @@ forwarded). A proxy that adds none of these is not seen: do not point one at the
 | sumRoots | string[] | see example | Files and folders whose checksums are kept, to compare after a handover. | ["~/.claude/skills"] |
 | send | boolean | false | A real run may type its messages into the sessions. Only with `park`. | true |
 | park | boolean | false | A real run may end the sessions, switch the account and start them again. Only with `send`. | true |
+| pollSec | number | 5 | Seconds between two looks while a run waits. | 5 |
+| pauseDeliverMin | number | 60 | Minutes to wait until the pause message can go into a session that is at work. | 60 |
+| packetMin | number | 20 | Minutes that a session has to write its notes. | 20 |
 | idleQuietSec | number | 120 | Seconds between the two looks that show whether a session is at rest. | 120 |
 | idleCpuTicks | number | 200 | Work of the programs of a session between those looks, in clock ticks, above which it is busy. | 200 |
+| idleWaitMin | number | 60 | Minutes to wait until a session is at rest. A running local proof or push is waited for without a limit. | 60 |
 | busyCommands | string[] | see example | Programs that always count as work, whatever they use. | ["vitest", "git push"] |
 | exitWaitSec | number | 60 | Seconds that Claude has to end after `/exit`. It is never forced. | 60 |
 | exitPollMs | number | 500 | Milliseconds between two looks at a session that ends. | 500 |
 | settleMs | number | 400 | Milliseconds after a key before the screen is read. | 400 |
+| zeroGapSec | number | 10 | Seconds between the two looks that show that no Claude is left. | 10 |
+| strayWaitMin | number | 3 | Minutes to wait for a Claude that is none of the sessions to end by itself. | 3 |
+| liveMinLeftMin | number | 30 | Minutes that the live sign-in must still be good for at the start. | 30 |
+| startWaitSec | number | 60 | Seconds that Claude has to come up again. | 60 |
+| markerMin | number | 10 | Minutes that a session has to answer the resume message. | 10 |
+| batchSize | integer | 3 | Sessions that are started at once after the trial one. | 3 |
+| loadWaitMin | number | 30 | Minutes to wait for the load to fall under `loadMax` before it asks you. | 30 |
+| pilot | string or null | null | Name of the session that is started first, as the trial. null = the one with the fewest helpers. | "docs" |
 | tmuxStart | string or null | null | The line that starts tmux on this machine as its start at boot does. The run never starts a tmux server itself; it shows you this line. null = a general one. | "~/desk/start.sh" |
 | keeperStart | string or null | null | The line that attaches one client to tmux. Without a client no key is sent. null = a general one. | "~/desk/keep.sh" |
 | windowOptions | object | {} | tmux options for a session that the run had to make again after a stop of the machine. `{cwd}` is the folder of the session. | {"@folder": "{cwd}"} |
