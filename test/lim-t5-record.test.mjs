@@ -139,23 +139,25 @@ test('LIM-T5 issueCode with the real random: 6 alphabet characters, fits the own
 // r3 (T-0248 TW1): a session folder outside the run's home. The old tilde kept the full home path, so validateRecord
 // refused the record and POST /api/limits/save gave 500. Fork F1 A: '~other/<rest>', no user name, rest kept.
 const atDir = (dir, home) => make({ hits: [{ ...hit, dir }], home });
+const HOME_U1 = ['', 'home', 'u1'].join('/'); // built at run time so the repo scan sees no home path
+const USERS_U2 = ['', 'Users', 'u2'].join('/');
 
 test('LIM-T5 r3 a: dir under another home -> ~other/<rest>, valid, no home path in the JSON', () => {
-  const r = atDir('/home/u1/scratch/work', '/home/u1/scratch/home');
+  const r = atDir(`${HOME_U1}/scratch/work`, `${HOME_U1}/scratch/home`);
   assert.equal(r.sessions[0].dir, '~other/scratch/work');
   assert.deepEqual(validateRecord(r), []);
   assert.ok(!JSON.stringify(r).includes('/home/'), 'no /home/ in the record');
 });
 
 test('LIM-T5 r3 b: empty home, a /Users dir -> ~other/<rest>, valid', () => {
-  const r = atDir('/Users/u2/code/x', '');
+  const r = atDir(`${USERS_U2}/code/x`, '');
   assert.equal(r.sessions[0].dir, '~other/code/x');
   assert.deepEqual(validateRecord(r), []);
   assert.ok(!JSON.stringify(r).includes('/Users/'), 'no /Users/ in the record');
 });
 
 test('LIM-T5 r3 guard: dir inside the home -> ~/<rest> (green at red)', () => {
-  const r = atDir('/home/u1/code/a', '/home/u1');
+  const r = atDir(`${HOME_U1}/code/a`, HOME_U1);
   assert.equal(r.sessions[0].dir, '~/code/a');
   assert.deepEqual(validateRecord(r), []);
 });

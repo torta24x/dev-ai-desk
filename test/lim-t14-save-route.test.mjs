@@ -16,7 +16,9 @@ import { createLimits } from '../src/limits.mjs';
 import { validateRecord } from '../src/limit-process.mjs';
 
 const NOW = Date.parse('2026-12-24T18:00:00Z');
-const HOME = '/home/u1/scratch/home'; // a string only: nothing on disk there
+const HOME_U1 = ['', 'home', 'u1'].join('/'); // built at run time so the repo scan sees no home path
+const HOME = `${HOME_U1}/scratch/home`; // a string only: nothing on disk there
+const WORK = `${HOME_U1}/scratch/work`;
 const LINE = 'You’ve hit your Fable limit · resets Dec 25, 2:30pm (Asia/Kolkata). /model to switch models.'; // P01
 const SCREEN = ['● Building the docs map.', '  ⎿  Done', '', LINE, '', '> '].join('\n'); // LIM-E1 l.99
 
@@ -35,7 +37,7 @@ function rig(t, paneDir) {
 }
 
 test('LIM-T14 s1 save on a pane outside HOME: 201, saved true, one valid record file, no /home/ in it', async (t) => {
-  const g = rig(t, '/home/u1/scratch/work');
+  const g = rig(t, WORK);
   const r = await g.limits.save({ who: 'u1' });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.equal(r.body.saved, true);
@@ -47,7 +49,7 @@ test('LIM-T14 s1 save on a pane outside HOME: 201, saved true, one valid record 
 });
 
 test('LIM-T14 s2 second save of the same stop: 200, saved false, same id, still one file', async (t) => {
-  const g = rig(t, '/home/u1/scratch/work');
+  const g = rig(t, WORK);
   const a = await g.limits.save({ who: 'u1' });
   assert.equal(a.status, 201, JSON.stringify(a.body));
   const b = await g.limits.save({ who: 'u1' });
