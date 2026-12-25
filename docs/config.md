@@ -633,12 +633,12 @@ Cloudflare Access in front of the public listener (off by default). Keys sit und
 
 ## signIn
 
-Not in use yet: the desk does not read this block until the sign-in is connected (T-0269). It will ask everybody to sign in, at the local address too.
+Off by default. On: both addresses ask everybody to sign in, and an agent sends a token. Steps, kinds and the way back: [sign-in.md](sign-in.md).
 
 | Key | Type | Default | Meaning | Example |
 |---|---|---|---|---|
 | signIn | object | none = off | Sign-in at both addresses, with the kinds admin, view and agent. | {"enabled": false} |
-| signIn.enabled | boolean | false | Exactly true = on. Off: the local address believes the name in the header, as before. | false |
+| signIn.enabled | boolean | false | Exactly true = on. Off: the local address believes the name in the header, as before. A change needs a new start. The start says `sign-in: on` or `sign-in: off`, and warns of a key in other letters (`signin`) or a value that is no plain true or false. | false |
 
 - `node bin/desk-signin.mjs check` says whether the board is ready: names without a passcode, names in two lists. Run it before you switch on.
 - `node bin/desk-signin.mjs token <agent>` makes the token of an agent. The token goes to its own file, only a hash to the board folder.
@@ -657,7 +657,7 @@ Environment variables override or locate things. Put them in `.env` (see `.env.e
 | DESK_USER | Signed-in name used by the command line. |
 | DESK_TOKEN_FILE | File with the token of one agent, for the command line. Sent only to an address of this machine. |
 | DESK_TOKEN_DIR | Folder with one token file for each agent (default ~/.config/dev-desk/tokens). |
-| DESK_SIGNIN | off = start once without the sign-in although signIn.enabled is true. |
+| DESK_SIGNIN | off = start once without the sign-in although signIn.enabled is true. Any other word changes nothing; the start warns of it. |
 | DESK_USAGE_ENV | Env file for the usage helper; overrides usage.envFile. |
 | DESK_PIPELINE | State file of the deploy graph (default ~/code/my-ops/scratch/release/pipeline-state.json). |
 | DESK_REPORT_HOST | Host the remote reporter pushes to. |

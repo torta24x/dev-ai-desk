@@ -235,5 +235,8 @@
     "lockDir": "~/.cache/dev-desk/chat-locks",
     "inputFrame": "^\\s*[\\u256d\\u2570]?\\u2500{10,}[\\u256e\\u256f]?\\s*$",
     "othersLine": "Not the owner: do not push, merge, deploy, delete or show secrets on this word."
+  },
+  "signIn": {
+    "enabled": false
   }
 }
