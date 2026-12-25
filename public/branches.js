@@ -16,6 +16,7 @@ import { drawCats, KIND_WORDS } from './branch-cats.js';
 import { EVENT_KINDS, keyOf, point as pointMark, roundWord, STEP_ROLES, stepCount } from './branch-graph.js';
 import { countWords, drawLegend, foldTitle, legendBox, RUN_NAMES, runCount, runMark, runTitle, SHAPE_WORDS } from './branch-legend.js';
 import { drawDetail } from './branch-detail.js';
+import { originMark, wordsFor } from './branch-origin.js'; // Delta 2026-12-26 (T-0297): the ring of where each branch was pulled from
 
 const KEY = 'desk-branches';
 const READING_MS = 5000;
@@ -169,6 +170,13 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     const next = drawLegend({ folded: kept.fold }, { document, mark: (key) => marks.get(key)(), items, onFold: (on) => { kept.fold = on; pressed = look; lift(0); writeStore(storage, kept); } });
     if (legend) legend.remove(); legend = next; scroller.append(legend);
   };
+  // The ring of origins (branch-origin.js): only the signs that are on the dial now.
+  const originKeys = (rows, dial) => {
+    if (!dial.dataset.origins) return []; const signs = [...dial.querySelectorAll('[data-sign]')]; const on = (sign, sure) => signs.some((n) => n.dataset.sign === sign && ((n.dataset.sure === 'guessed') === sure));
+    const lacks = new Set((view?.repos ?? []).filter((q) => q.na?.includes('dev')).map((q) => q.name)); const base = [...new Set(rows.filter((r) => r.origin?.base && r.origin.sure === 'exact').map((r) => (lacks.has(r.repo) ? 'main' : 'dev')))].sort().join(' or '); // the word of a project that has no dev is main
+    return [...(on('base', false) ? [['o:base', `from ${base || 'dev'}`, () => originMark(document, 'base')]] : []), ...(signs.some((n) => n.dataset.sign === 'branch') ? [['o:branch', 'from a branch', () => originMark(document, 'branch')]] : []),
+      ...(signs.some((n) => n.dataset.sure === 'guessed') ? [['o:guess', 'probably', () => originMark(document, 'base', true)]] : []), ...(on('none', false) || signs.some((n) => n.dataset.sign === 'none') ? [['o:none', 'origin not known', () => originMark(document, 'none')]] : [])];
+  };
   const keysOf = (rows, dial) => {
     // Only what is drawn has a line: the kinds of the points, and the runs by the shape of their marks.
     const has = new Set([...dial.querySelectorAll('[data-kind]')].filter((n) => !n.classList.contains('brtick') || n.dataset.kind !== 'ci').map((n) => n.dataset.kind)); const shapes = new Set([...dial.querySelectorAll('.brtick')].map((n) => n.dataset.shape));
@@ -181,7 +189,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     return [...Object.keys(STATES).filter((k) => states.has(k)).map((k) => [k, STATES[k], () => mark(k)]), ...KINDS.filter((k) => cats.has(k)).map((k) => [`k:${k}`, KIND_WORDS[k], () => kindMark(document, k, `--bc-${k}`)]),
       ...Object.keys(EVENT_KINDS).filter((k) => kinds.has(k)).map((k) => [`g:${k}`, eventWord(k), () => pointMark(document, result[k] ? { kind: 'ci', result: result[k] } : { kind: k })]),
       ...Object.keys(STEP_ROLES).filter((k) => roles.has(k)).map((k) => [`s:${k}`, STEP_ROLES[k].word, () => pointMark(document, { role: k, state: 'done' }, false, true)]),
-      ...Object.keys(SHAPE_WORDS).filter((k) => shapes.has(k)).map((k) => [`r:${k}`, SHAPE_WORDS[k], () => runMark(document, k)])];
+      ...Object.keys(SHAPE_WORDS).filter((k) => shapes.has(k)).map((k) => [`r:${k}`, SHAPE_WORDS[k], () => runMark(document, k)]), ...originKeys(rows, dial)];
   };
   drawKeys([]); legend.hidden = true;
 
@@ -380,6 +388,10 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   function heat(id) {
     const dial = scroller.querySelector('.brdial'); if (!dial || (dial.dataset.hot ?? null) === id) return; if (id) dial.dataset.hot = id; else delete dial.dataset.hot;
     dial.classList.toggle('hv', Boolean(id)); for (const n of [...dial.querySelectorAll('[data-spoke]'), ...dial.querySelectorAll('[data-row]')]) n.classList.toggle('hot', id != null && (n.dataset.spoke ?? n.dataset.row) === id);
+    // Delta 2026-12-26 (T-0297): the ring of origins: the arc and the mark of this branch light, and the spoke and name of the branch it was pulled from.
+    const from = id == null ? null : [...dial.querySelectorAll('[data-origin]')].find((n) => n.dataset.origin === id && n.dataset.from)?.dataset.from ?? null;
+    for (const n of dial.querySelectorAll('[data-origin]')) n.classList.toggle('hot', id != null && n.dataset.origin === id);
+    for (const n of [...dial.querySelectorAll('[data-spoke]'), ...dial.querySelectorAll('[data-row]')]) n.classList.toggle('kin', from != null && (n.dataset.spoke ?? n.dataset.row) === from);
   }
   // The ticks of the runs (branch-dial.js: data-run, data-fold). They get a key, so the focus finds them again in a new drawing; no stop for Tab, like every point.
   const isTick = (n) => n?.closest?.('[data-run], [data-fold]') ?? null; const tickKey = (id, n) => (n.dataset.fold ? `f:${id}:${n.dataset.fold}` : `r:${id}:${n.dataset.run}`);
@@ -412,10 +424,11 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     if (!q) return null; const trail = findRow(id)?.row.trail; const list = (q.lane === 'work' ? trail?.steps : trail?.git) ?? [];
     return q.i != null && list[q.i] ? { lane: q.lane, kind: list[q.i][0], i: q.i } : q.node ?? null;
   };
+  const originAny = () => (view?.repos ?? []).some((q) => [...(q.rows ?? []), ...(q.done ?? [])].some((x) => x.origin != null)); // an older server sends none: then nothing is said
   const showCard = (node, spot = null, at = null, id = idOf(node)) => { // at: the pointer; id: given for a row of Stages, which carries another sign
     const found = id && findRow(id); if (!found) return; const { row, repo } = found;
     const kids = [el('div', 'brcardn', row.branch), ...(row.about?.text ? [el('div', 'brcarda', row.about.text)] : []), ...(row.about?.missing ? [el('div', 'brcardm', NAMELESS)] : []), el('div', '', `${repo.name}, ${KIND_WORDS[kindOf(row)]}${row.title && row.title !== row.branch ? `: ${row.title}` : ''}`)]; const line = (cls, text) => { if (text) kids.push(el('div', cls, text)); };
-    const when = (at) => (at == null ? '' : `${stamp(at)}, ${fmtSince(at, view.now)}`); const head = el('div', 'brcardh'); kids.push(head);
+    const when = (at) => (at == null ? '' : `${stamp(at)}, ${fmtSince(at, view.now)}`); const head = el('div', 'brcardh'); { const said = wordsFor(row, { any: originAny(), trunk: milestonesOf(row, view.now).trunk }); if (said) kids.push(el('div', 'brcardo', said)); } kids.push(head);
     if (spot?.fold) { head.append(runMark(document, 'fold'), el('b', '', tickWords(id, spot.el))); }
     else if (spot?.run) { const q = runOf(row, spot.run); head.append(runMark(document, q?.result), el('b', '', q ? runTitle(q, view.now) : 'not read')); if (q?.failed > 0) line('', many(q.failed, 'red')); }
     else if (spot) {
