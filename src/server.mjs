@@ -299,7 +299,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const bound = req.socket.server?.address()?.address; // where this listener really stands, whatever the config says; not known = closed
         if (docs && LOOPBACK.has(bound) && !RELAYED.some((h) => h in req.headers)) return docs.write(res, await docs.route({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who) }));
         if (req.method === 'GET' && path === '/api/docs') return send(res, 200, { on: false, ...(docsThere ? { why: 'address' } : {}) });
-        throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
+        throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows', '/api/docs/graphs', '/api/docs/graph'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
       }
       if (layouts && path === '/api/layout') { // Δ 2026-12-22 (T-0218): the caller's own window sizes, on both listeners
         const r = await layouts.route({ method: req.method, path, who, headers: req.headers, readBody: (max) => readBody(req, max) });

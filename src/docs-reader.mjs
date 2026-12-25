@@ -2,7 +2,7 @@
 // Δ 2026-12-24 (T-0241): new file. A request never waits for a scan and never reads a file here: the thread does all of it.
 //   createDocsReader({ docs, home, inForce, workerFile, backoffMs, fileMs, scanMs, maxFiles, log, now })
 //     docs = the checked block of docsConfig; inForce() = the flow word of now; now = a clock that never steps back
-// Interface: peek(), map(have), flows() answer at once from the last finished scan; file(id) is a promise.
+// Interface: peek(), map(have), flows(), graphs(), graph(id) answer at once from the last finished scan; file(id) is a promise.
 //   A map or flows answer is { text } (the thread's own string, handed on as it is) or a small object.
 //   Refusals are DeskErrors: not_found, docs_busy, docs_slow. No answer, error or log line holds a path or file text.
 // A peek, map or flows call starts a scan when the last one ENDED refreshMs or more ago. No request = no scan, no timer.
@@ -13,11 +13,13 @@ const WORKER = new URL('./docs-worker.mjs', import.meta.url), HEAP_MB = 256, BAC
 // A code, never a message: the message of a file error holds the path.
 export const codeOf = (e) => { const c = String(e?.code ?? e?.name ?? e ?? ''); return /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(c) ? c : 'error'; };
 const slow = () => new DeskError('docs_slow', 'the file could not be read in time, try again');
+const noGraph = () => new DeskError('not_found', 'no such diagram');
 export const notThere = () => new DeskError('not_found', 'no such file'); // one wording: never there, gone, or no longer allowed
 
 export function createDocsReader({ docs, home, inForce = () => null, workerFile = WORKER, backoffMs = 1000, fileMs = 5000, scanMs = 120_000, maxFiles = 4,
   log = console.error, now = () => performance.now() } = {}) {
   let last = null, worker = null, flight = null, backoff = null, endedAt = null, seq = 0, stopped = false;
+  const stale = (text) => (failed ? `{"stale":${JSON.stringify(failed)},${text.slice(1)}` : text); // Δ 2026-12-25 (T-0252): the last scan failed; `at` in the text stays that of the good one
   let failures = 0, failed = null, told = null, scans = 0, restarts = 0;
   let known = false; // this thread has been asked for a scan, so it holds (or will hold) the ids
   const files = new Map(); // one entry for each click that waits: seq -> { id, resolve, reject, timer }
@@ -58,7 +60,7 @@ export function createDocsReader({ docs, home, inForce = () => null, workerFile 
     if (!flight || m?.seq !== flight.seq) return;
     land();
     if (m.type === 'result') {
-      last = { stamp: m.stamp, count: m.count, partial: m.partial === true, ms: m.ms, mapText: m.mapText, flowsText: m.flowsText };
+      last = { stamp: m.stamp, count: m.count, partial: m.partial === true, ms: m.ms, mapText: m.mapText, flowsText: m.flowsText, graphsText: m.graphsText ?? null, graphs: new Map(Object.entries(m.graphs ?? {})) };
       scans++; failures = 0; failed = null; told = null;
       const done = waiters; waiters = []; hold(); for (const r of done) r(last);
     } else { failures++; failed = codeOf(m.message); say('scan failed', failed); }
@@ -81,6 +83,9 @@ export function createDocsReader({ docs, home, inForce = () => null, workerFile 
     peek: () => { ask(); return { on: true, count: last?.count ?? null, stamp: last?.stamp ?? null, reading: last === null, partial: last?.partial ?? false, ...(last ? { refreshMs: docs.refreshMs } : {}), ...(failed && !last ? { failed } : {}) }; },
     map: (have = null) => { ask(); return !last ? waiting() : have === last.stamp ? { on: true, same: true, stamp: last.stamp } : { text: last.mapText }; },
     flows: () => { ask(); return last ? { text: last.flowsText } : waiting(); },
+    // Δ 2026-12-25 (T-0252): no folder of diagrams = { on: false }, and then no diagram is there
+    graphs: () => { if (!docs.graphs?.dir) return { on: false }; ask(); return !last ? waiting() : last.graphsText === null ? { on: false } : { text: stale(last.graphsText) }; },
+    graph: (id) => { if (!docs.graphs?.dir) throw noGraph(); ask(); if (!last) return waiting(); const text = last.graphs.get(id); if (text === undefined) throw noGraph(); return { text }; },
     file: (id) => new Promise((resolve, reject) => {
       if (files.size >= maxFiles || (!out.has(id) && out.size >= maxFiles)) return reject(new DeskError('docs_busy', 'too many files are being read, try again'));
       if (!worker || !known) scan(); // a new thread holds no ids yet: it scans first, then reads (messages keep their order)

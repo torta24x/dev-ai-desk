@@ -504,7 +504,7 @@ what the session gets. Answers are stored masked, and everything shown in the pa
 
 ## docs
 
-The Docs tab (off by default): a map of the MD files of the folders named here, and the chain flows. Keys sit under `docs`.
+The Docs tab (off by default): a map of the MD files of the folders named here, the chain flows, and diagrams that are checked against real files. Keys sit under `docs`.
 It is for owners, at the local address only. The public address never shows it, whatever this block says.
 The local address counts only when `host` is a loopback address: 127.0.0.1, ::1 or localhost. With any other `host` the tab and its routes are closed there too.
 
@@ -520,6 +520,8 @@ The local address counts only when `host` is a loopback address: 127.0.0.1, ::1 
 | docs.flows.skill | string or null | null | The skill file with the table of roles and models. null = "no source configured". | "~/skills/chain/SKILL.md" |
 | docs.flows.guard | string or null | null | The guard script with the order rules. | "~/hooks/guard.py" |
 | docs.flows.rules | string or null | null | The rules file that names the level in force. | "~/rules/main.md" |
+| docs.graphs.dir | string or null | null | The folder of the diagram definitions, one JSON file for each diagram; see below. null = no diagrams. | "~/desk/docs-graphs" |
+| docs.graphs.crontab | string | "crontab" | The command that lists the timed jobs, run as `<command> -l`: the word crontab or a full path, without arguments. Used only when a diagram has a `cron` proof. | "/usr/bin/crontab" |
 
 Each entry of `docs.homes`:
 
@@ -534,6 +536,46 @@ Each entry of `docs.homes`:
 | groups | object[] | [] | How many folder levels make one group below a folder: under, depth (0 to 8). One level when no entry fits. Under "" with depth 0 = the whole home is one group. | [{"under": "docs", "depth": 2}] |
 | archive | string[] | [] | Folders whose groups start folded. | ["docs/old"] |
 | copies | boolean | false | true = files here are copies: a skill name in another home never points to them. | true |
+
+### Diagrams: docs.graphs
+
+The desk draws the diagrams that stand in this folder and checks each box against the file it names, at each scan of the docs.
+A made-up example that you can copy: `examples/docs-graphs/sample.json`. The file name without `.json` is the `id`
+(a-z, 0-9 and dash, first a letter). At most 12 files of 64 KB. A definition that is wrong fails alone and shows its code; a file name that is no id shows `bad_name`.
+
+| Key | What it does |
+|---|---|
+| version, id, order, title | 1, the file name, the place in the list, the name (40 characters) |
+| kind | process, loops or harness. In a process a line to an earlier box is a line back. |
+| files | name -> a full or ~ path, `{ path, label }`, or `{ repo, ref, path, label }` = the file on a branch, read with git |
+| boxes | id, title, kind, file, read, state, rows, `again: true` for a loop that starts itself again (60 boxes, 20 rows each) |
+| rows | id, text (60 characters), file, read, state. Without `file` a row uses the file of its box. |
+| edges | from, fromRow, to, toRow, label (14 characters), back, file, read (120 lines) |
+| place | bands, in each the columns, in each the boxes from top to bottom; each box stands there once |
+| heads | the names above the columns |
+| notes | `{ file, text, model, empty }`: the text shows while the file exists; `{word}` = the one word in it, or `empty` when the file is empty |
+| use, over, drop | `chain` and `deployment` take steps and lines from the chain flows and the Deploy tab; over changes a taken box, drop leaves one out |
+
+| read | It proves | It shows |
+|---|---|---|
+| none | the file exists | nothing |
+| line | a line holds this text | the number of the line |
+| list, under | the lines `A0.`, `A1.` ... below this heading of an .md file | one row for each |
+| cron, flag, say | an active line of the timed jobs holds this mark | the schedule only |
+| last, starts, ends, trouble, within | the newest log, a file or in a folder; trouble = words that mean errors; within = hours | its time, "ran with errors", "late" when it is older than `within` |
+| hook, in, off | these settings files run this hook | wired, "only <label>", off or not wired |
+| env, in, holds, say | these env files hold this key with this value | how many of them |
+
+- state: planned, session, elsewhere or off, for what this machine cannot prove. A planned box is not checked.
+- These count as "to check": "file is gone", "proof line not found", "could not be read", "ran with errors", "late", "not in the cron table", "not wired", "no log" with `within`, and each step that is not found in its source. "only <label>" does not count.
+- A state does not hide "ran with errors" or "late".
+- A note with `model`: while its file exists, the steps on that model show "fable, now <word>".
+- `within`: give a loop its period and some spare time: 26 for each day, 1 for each minute.
+- The time of a last run is the time of its log; it is no proof of success. "ran with errors" finds only the listed words.
+- Use `trouble` only for logs with one file for each run, never for a log that grows.
+- Commands: `crontab -l` and git reads, never through a shell, 2 seconds together in one scan. What is left is "could not be read".
+- A file on a branch is as fresh as the last fetch on this machine.
+- No path, job command, setting or value leaves the desk: a file shows as its last two path parts. Texts are masked as below.
 
 A bad value stops the start; the message names the key, never the value.
 The text of a file is shown with tokens, secret columns, email addresses and the name of the home folder masked. Nothing is kept on disk.

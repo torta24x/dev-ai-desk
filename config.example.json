@@ -153,7 +153,8 @@
     "skipFolders": ["node_modules", ".git", "worktrees", "scratch", "plugins", ".trash", "synced"],
     "skipFiles": ["*.bak*"],
     "homes": [],
-    "flows": { "skill": null, "guard": null, "rules": null }
+    "flows": { "skill": null, "guard": null, "rules": null },
+    "graphs": { "dir": null, "crontab": "crontab" }
   },
   "access": {
     "enabled": false,
