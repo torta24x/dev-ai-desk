@@ -1,6 +1,7 @@
 // Preload (`node --test --import ./test/helpers/own-tmp.mjs`): one temp folder per test process.
 // TMPDIR points into it, it goes at exit, and folders of killed runs go at the next start.
 // A child process that inherits DESK_TEST_TMP makes no folder and follows the TMPDIR it was given.
+// A full run nested in another run has its folder inside the outer `t`, and goes with it when the outer run dies.
 // No signal handler: it would change how a test process dies. Any failure: the run goes on without.
 import { mkdirSync, mkdtempSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

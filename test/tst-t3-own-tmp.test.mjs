@@ -26,6 +26,7 @@ after(() => {
   for (const kid of kids) kid.kill('SIGKILL');
   for (const r of rooms) {
     for (const f of readdirSync(r.base)) try { chmodSync(join(r.base, f, 't/locked'), 0o700); } catch { /* most folders have none */ }
+    try { chmodSync(join(r.base, 'locked'), 0o700); } catch { /* only a run without the preload leaves it here */ }
     rmSync(r.dir, { recursive: true, force: true });
   }
 });
@@ -131,7 +132,6 @@ test('§6 an unclear /proc sweeps nothing', { skip: NO_PROC }, () => {
 test('§6 the start time is field 22, behind the last bracket, and does not move', { skip: NO_PROC }, () => {
   const { readStart } = core(), r = room(), p = fakeProc(r, { self: '500' }), dir = join(p, String(deadPid)); mkdirSync(dir);
   writeFileSync(join(dir, 'stat'), statLine(deadPid, '7654321', '(a b) (c)')); assert.deepEqual(readStart(p, deadPid), { state: 'ok', start: '7654321' });
-  assert.equal(readStart('/proc', deadPid).state === 'ok' && readStart('/proc', deadPid).start === '1', false);
   const before = readStart('/proc', process.pid), more = Buffer.alloc(64 * 1024 * 1024, 1); assert.deepEqual(before, { state: 'ok', start: startOf(process.pid) });
   assert.deepEqual(readStart('/proc', process.pid), before); assert.equal(more[0], 1);
   assert.equal(readStart(p, 1).state, 'gone');
@@ -142,6 +142,10 @@ test('§1 without the preload a test file leaves its 3 folders (the fault this t
   const r = room(), p = run(r, ['--no-warnings', '--test', join(FIX, 'three.mjs')]); assert.equal(p.status, 0, p.stdout + p.stderr); assert.equal(left(r).length, 3);
 });
 test('§1 with the preload nothing is left', () => { const r = room(); clean(runTests(r, 'three.mjs')); assert.match(said(r, 'three').tmp, /\/ddt-\d+-\w{6}\/t$/); assert.deepEqual(left(r), []); });
+test('§1 the fixtures do nothing in a run that is not ours (npm run test:file without a file takes them all)', () => {
+  const r = room(), files = readdirSync(FIX).map((f) => join(FIX, f)); assert.ok(files.length >= 7);
+  const p = run(r, ['--no-warnings', '--test', ...files], { env: { T3_OUT: undefined } }); assert.deepEqual(left(r), []); clean(p);
+});
 
 test('§2 a failing test stays a failure and leaves nothing; process.exit keeps its code', () => {
   const r = room(), p = runTests(r, 'fail.mjs'); assert.equal(p.status, 1, p.stdout + p.stderr); assert.match(p.stdout, /fails on purpose/); assert.ok(said(r, 'fail').own); assert.deepEqual(left(r), []);

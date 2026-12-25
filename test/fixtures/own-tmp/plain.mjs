@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import { make, note } from './note.mjs';
+import { make, note, ours } from './note.mjs';
 
 const { T3_PRE: pre, T3_BASE: base, T3_OUT: out } = process.env, say = "console.log(require('node:os').tmpdir())";
 const node = (args, env) => execFileSync(process.execPath, args, { env: { ...process.env, ...env }, encoding: 'utf8', timeout: 20_000 }).trim();
@@ -31,4 +31,4 @@ const modes = {
     note('threads', { seen, code, err, execArgv: process.execArgv, listeners: ['SIGINT', 'SIGTERM', 'SIGHUP'].map((s) => process.listenerCount(s)), after: ddt(base) });
   },
 };
-await modes[process.argv[2]]();
+if (ours) await modes[process.argv[2]]();

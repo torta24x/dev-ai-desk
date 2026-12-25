@@ -15,8 +15,9 @@ Thanks for helping. Dev Desk is a small Node project with no runtime dependencie
 - Test IDs look like `AREA-T01`. Search the repo for the id before you use a new one.
 - Write the test first, see it fail, then write the code. Check each new assertion by breaking the code once and seeing it fail.
 - `npm test` runs `test/**/*.test.mjs` only. A helper under `test/` never ends in `.test.mjs`.
-- One file: `npm run test:file -- test/<slug>.test.mjs`. A bare `node --test <file>` works too, but leaves its temp folders behind.
-- The preload (`test/helpers/own-tmp.mjs`) removes the temp folder at exit. On Linux the next run also removes folders of killed runs; on macOS (no `/proc`) those stay.
+- One file: `npm run test:file -- test/<slug>.test.mjs`. Always name a file: without one, node also runs the helpers and fixtures. A bare `node --test <file>` works too, but leaves its temp folders behind.
+- The preload (`test/helpers/own-tmp.mjs`) removes the temp folder at exit. On Linux the next run with the same `TMPDIR`, in the same boot, also removes folders of killed runs; on macOS (no `/proc`) those stay.
+- A test's own `process.on('exit')` hook runs after the temp folder is gone. Clean up in `t.after` or `after` when it needs the folder.
 
 ## Style
 

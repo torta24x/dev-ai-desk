@@ -2,4 +2,4 @@
 import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { parentPort } from 'node:worker_threads';
-parentPort.postMessage({ tmp: tmpdir(), folders: readdirSync(process.env.T3_BASE).filter((f) => f.startsWith('ddt-')) });
+parentPort?.postMessage({ tmp: tmpdir(), folders: readdirSync(process.env.T3_BASE).filter((f) => f.startsWith('ddt-')) });
