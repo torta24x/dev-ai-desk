@@ -14,7 +14,7 @@ const badQuery = () => refuse(400, 'bad_query', 'unknown value in the address');
 const TOKEN_TEXT = /(?<![A-Za-z0-9])(?:gh[opsur]_|github_pat_|sk-ant-)[\w-]{4,}/g, EMAIL_TEXT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const PATH_TEXT = /https:\/\/[^\s"'`<>)]+|\/(?:home|Users|root)\/[^\s"'`)]*|(?<![\w./:-])(?:~|\/(?:tmp|var|etc|opt|mnt|srv))\/[^\s"'`)]*/g;
 const REF_KEYS = new Set(['branch', 'base', 'ref']);
-function masked(v, guest, key = '') {
+export function masked(v, guest, key = '') {
   if (typeof v === 'string') {
     let out = v.replace(TOKEN_TEXT, '[token]');
     if (!REF_KEYS.has(key)) out = out.replace(PATH_TEXT, (m) => (m.startsWith('https://') ? m : '[path]'));
