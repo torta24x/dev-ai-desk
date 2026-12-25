@@ -215,16 +215,25 @@ export async function history(src, { ask, runs, ci, helpers, unread }) {
   // Delta 2026-12-26 (T-0297): where the branch was pulled from, for the ring on the dial. No git call is made here.
   const names = tips.get(cutSha) ?? [], told = bornFrom ? plain(bornFrom) : null, stands = (n) => Boolean(n) && refs.has(`refs/heads/${n}`);
   const pick = names.includes(told) ? told : names[0], ontoSha = / onto ([0-9a-f]{40})/.exec(log.lines.findLast((y) => REBASED.test(y.msg))?.msg ?? '')?.[1] ?? null;
-  const proven = cutSha !== null && (cutSha === start || cutSha === ontoSha);
+  // The birth proves the cut only while the branch was not moved elsewhere since: a reset, a "Reset to", a fast-forward of another branch or a rebase that lands outside the base line cancels it.
+  const ontoOf = (msg) => / onto ([0-9a-f]{40})/.exec(msg)?.[1] ?? null;
+  const moved = log.lines.slice(1).some((x) => (FF.test(x.msg) ? Boolean(FF.exec(x.msg)[1]) && plain(FF.exec(x.msg)[1]) !== branch && !baseLine.has(x.to) : /^reset\b|^branch: Reset to/.test(x.msg) ? !baseLine.has(x.to) : REBASED.test(x.msg) && x.from !== x.to && !baseLine.has(ontoOf(x.msg))));
+  const viaBirth = cutSha !== null && cutSha === start && !moved, proven = cutSha !== null && (viaBirth || cutSha === ontoSha);
+  // Two branches that guess each other (neither reflog proves the cut) name no one: a candidate that was born at this cut and names this branch, or names no branch, is skipped.
+  const mutual = (n) => { if (proven && n === told) return false; const b = birthOf(ask.log(common, `refs/heads/${n}`), [], n, remote); if (!b.born || b.born.to !== cutSha) return false; const t = b.bornFrom ? plain(b.bornFrom) : null; return t === branch || (!proven && !stands(t)); };
+  const cands = names.filter((n) => !mutual(n)), pick2 = cands.includes(told) ? told : cands[0];
   const nameOf = (ref) => (ref.startsWith('refs/heads/') ? ref.slice(11) : ref.slice(`refs/remotes/${remote}/`.length));
   const taken = () => Boolean(own[0] && ask.above) && [...refs.values()].some((r) => { const n = nameOf(r.ref); if (n === branch || n === endName || helpers.some((h) => n.startsWith(h))) return false; const s = ask.above(r.sha, baseLine); return s.has(own[0].sha) && (r.sha === tip || !s.has(tip)); });
   const from1 = (name, sure) => (name === endName ? { branch: base, sure, base: true } : { branch: cleanText(name, 200), sure, base: false }), dark = { branch: null, sure: 'unknown', base: false };
   const originOf = () => {
     if (trunk || cutSha === null) return trunk ? null : dark;
     if (start === tip && !baseLine.has(tip)) { const at = tips.get(tip) ?? []; return at.includes(told) || stands(told) ? from1(told, 'exact') : at[0] ? from1(at[0], 'guessed') : dark; }
-    if (baseLine.has(cutSha)) return proven ? { branch: base, sure: 'exact', base: true } : taken() ? dark : { branch: base, sure: 'guessed', base: true };
-    if (names.length) return from1(pick, proven && pick === told ? 'exact' : 'guessed');
-    if (cutSha === start && stands(told)) return from1(told, 'exact');
+    if (baseLine.has(cutSha)) { // exact when the birth or the rebase names the base; a birth that names a live branch that stands on the base line now (it was merged in) is a guess
+      if (cutSha === ontoSha || (viaBirth && (!stands(told) || told === endName || told === mainName))) return { branch: base, sure: 'exact', base: true };
+      return viaBirth || !taken() ? { branch: base, sure: 'guessed', base: true } : dark;
+    }
+    if (cands.length) return from1(pick2, proven && pick2 === told ? 'exact' : 'guessed');
+    if (viaBirth && stands(told)) return from1(told, 'exact');
     return dark;
   };
   const origin = originOf();
