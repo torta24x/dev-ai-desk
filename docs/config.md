@@ -584,6 +584,8 @@ Environment variables override or locate things. Put them in `.env` (see `.env.e
 | DESK_PORT | Port of the local listener; overrides port. |
 | DESK_URL | Base URL for the command line and reporter. |
 | DESK_USER | Signed-in name used by the command line. |
+| DESK_TOKEN_FILE | File with the token of one agent, for the command line. Sent only to an address of this machine. |
+| DESK_TOKEN_DIR | Folder with one token file for each agent (default ~/.config/dev-desk/tokens). |
 | DESK_USAGE_ENV | Env file for the usage helper; overrides usage.envFile. |
 | DESK_PIPELINE | State file of the deploy graph (default ~/code/my-ops/scratch/release/pipeline-state.json). |
 | DESK_REPORT_HOST | Host the remote reporter pushes to. |

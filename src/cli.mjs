@@ -13,16 +13,44 @@
 //   desk prompt P-0001                      one thread with every message (marks queued ones as read)
 //   desk reply P-0001 <text ...>            answer in the thread; `desk reply P-0001 -` reads the text from stdin
 // DESK_USER says who you are (must be on the user list). DESK_URL defaults to http://127.0.0.1:4780.
+// A desk with sign-in on wants a token as well: DESK_TOKEN_FILE, or <DESK_USER> in DESK_TOKEN_DIR
+// (~/.config/dev-desk/tokens). `desk-signin token <name>` makes it. No token file = the call goes out without one.
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 const BASE = process.env.DESK_URL ?? 'http://127.0.0.1:4780';
 const USER = process.env.DESK_USER ?? '';
 const [cmd, ...a] = process.argv.slice(2);
 
+// Delta 2026-12-25 (T-0269): the token goes to a desk on this machine only, never to another address.
+const LOCAL = (() => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(BASE).hostname); } catch { return false; } })();
+const tokenIn = (file) => { try { return /^dsk_[A-Za-z0-9_-]{43}$/.exec(readFileSync(file(), 'utf8').trim())?.[0]; } catch { return undefined; } };
+function bearer() {
+  if (!LOCAL) return {};
+  const { DESK_TOKEN_FILE, DESK_TOKEN_DIR } = process.env;
+  const token = (DESK_TOKEN_FILE && tokenIn(() => DESK_TOKEN_FILE))
+    || (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(USER) && tokenIn(() => join(DESK_TOKEN_DIR || join(homedir(), '.config', 'dev-desk', 'tokens'), USER)));
+  return token ? { authorization: `Bearer ${token}` } : {};
+}
+// A token is for an agent only, so the way in depends on the name. The board config is looked for after a refusal, not before.
+function advice() {
+  if (!USER) return 'no valid token: DESK_USER is not set';
+  const { DESK_CONFIG, DESK_HOME } = process.env; let c = {};
+  try { c = JSON.parse(readFileSync(DESK_CONFIG ?? join(DESK_HOME ?? join(dirname(fileURLToPath(import.meta.url)), '..'), 'config.json'), 'utf8')) ?? {}; } catch { /* not here: the token is the usual case */ }
+  const on = (list) => Array.isArray(list) && list.includes(USER);
+  if (on(c.owners) || (on(c.users) && !on(c.agents))) return `no valid token for ${USER}: ${USER} is a person: sign in at ${BASE}/login`;
+  return `no valid token for ${USER}: run desk-signin token ${USER}`;
+}
+
 // Every reply is JSON. A refusal, a desk that is down or an odd reply is printed as {error, message} and exits 1.
 const refuse = (out) => { console.log(JSON.stringify(out, null, 1)); process.exit(1); };
 async function ask(method, path, body) {
-  let res; try { res = await fetch(BASE + path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': USER }, body: body && JSON.stringify(body) }); }
-  catch (e) { refuse({ error: 'desk_down', message: `cannot reach ${BASE}: ${e.cause?.code ?? e.message}` }); }
+  let res; try { res = await fetch(BASE + path, { method, redirect: 'error', headers: { 'content-type': 'application/json', 'x-desk-user': USER, ...bearer() }, body: body && JSON.stringify(body) }); }
+  catch (e) { if (/redirect/.test(e.cause?.message ?? '')) refuse({ error: 'bad_reply', message: `${BASE} answered with a redirect` });
+    refuse({ error: 'desk_down', message: `cannot reach ${BASE}: ${e.cause?.code ?? e.message}` }); }
   let out; try { out = await res.json(); } catch { refuse({ error: 'bad_reply', message: `${BASE} answered ${res.status} with something that is not JSON` }); }
+  if (LOCAL && res.status === 401 && ['not_signed_in', 'bad_token'].includes(out?.error)) refuse({ error: out.error, message: advice() });
   if (!res.ok) refuse(out);
   return out;
 }
