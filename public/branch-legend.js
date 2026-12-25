@@ -5,7 +5,7 @@
 // A run: a Run of GET /api/branches (row.runs) or of the events answer. Its result is never told by colour alone.
 export const RUN_WORDS = Object.freeze({ passed: 'passed', failed: 'failed', running: 'running', partial: 'partial', stopped: 'stopped', unread: 'not read' });
 export const RUN_NAMES = Object.freeze({ proof: 'Local proof', ci: 'GitHub CI' });
-export const SHAPE_WORDS = Object.freeze({ passed: 'run passed', failed: 'run failed', running: 'run goes on', partial: 'run incomplete', stopped: 'run stopped', unread: 'run not read', norun: 'no run found', fold: 'older runs' }); // what the legend says of a data-shape
+export const SHAPE_WORDS = Object.freeze({ passed: 'run passed', failed: 'run failed', running: 'run goes on', partial: 'run incomplete', stopped: 'run stopped', unread: 'run not read', norun: 'no run found', off: 'CI off', fold: 'older runs' }); // what the legend says of a data-shape
 const SILENT = 15 * 60_000; const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; const two = (n) => String(n).padStart(2, '0');
 export const runTime = (at) => { if (!Number.isFinite(at)) return ''; const d = new Date(at); return `${d.getDate()} ${MONTH[d.getMonth()]} ${two(d.getHours())}:${two(d.getMinutes())}`; };
 // A proof that runs carries the last change of its files: after 15 min of silence the word says so. A stop that was only guessed says that too.
@@ -30,7 +30,7 @@ export const foldTitle = (kind, count) => `${RUN_NAMES[kind]}: ${countWords(coun
 export function runMark(document, shape) {
   const make = (tag, attrs) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; }; const ring = (r, cls = 'brro') => make('circle', { class: cls, r });
   const parts = { passed: () => [ring(5, 'brrf')], failed: () => [make('rect', { class: 'brrf', x: -4.5, y: -4.5, width: 9, height: 9, rx: 1 })], running: () => [ring(5, 'brrf'), ring(2, 'brrc')], partial: () => [make('path', { class: 'brro', d: 'M0 -5.5L5.5 0L0 5.5L-5.5 0Z' })],
-    stopped: () => [make('path', { class: 'brro', d: 'M-4 -4L4 4M4 -4L-4 4' })], norun: () => [ring(5), make('path', { class: 'brro', d: 'M-3.5 3.5L3.5 -3.5' })], fold: () => [ring(5.5), ring(2.5)], unread: () => { const q = make('text', { class: 'brrq', y: 3, 'text-anchor': 'middle' }); q.textContent = '?'; return [ring(5.5), q]; } };
+    stopped: () => [make('path', { class: 'brro', d: 'M-4 -4L4 4M4 -4L-4 4' })], norun: () => [ring(5), make('path', { class: 'brro', d: 'M-3.5 3.5L3.5 -3.5' })], off: () => [ring(5), make('path', { class: 'brro', d: 'M-3 0L3 0' })], /* T-0276: CI cannot run: a level bar, not the diagonal of "none found" */ fold: () => [ring(5.5), ring(2.5)], unread: () => { const q = make('text', { class: 'brrq', y: 3, 'text-anchor': 'middle' }); q.textContent = '?'; return [ring(5.5), q]; } };
   const own = Object.hasOwn(parts, shape ?? '') ? shape : 'unread'; const s = make('svg', { class: 'brrun', viewBox: '-7 -7 14 14', 'aria-hidden': 'true' }); s.dataset.mark = own; s.append(...parts[own]()); return s;
 }
 

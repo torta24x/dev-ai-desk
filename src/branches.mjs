@@ -11,6 +11,7 @@ import * as rn from './branch-runs.mjs';
 import { KEPT_MS, cleanAnswers, cleanComplete, cleanLooks, cleanMerged, cleanRunlog, fromKept, toKeep } from './branch-kept.mjs';
 import { countShots, shotSettings } from './branch-shots.mjs';
 import { step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
+import { cleanNote, offOf, readCiState } from './branch-ci-state.mjs'; // Delta (T-0276): is the CI of a project off, and why
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
 const READ_MAX_MS = 150_000, MIN_GAP_MS = 15_000, FIRST_WAIT_MS = 8000, KEEP_MERGED = 3000, HUES = 8, DONE_MAX = 10;
@@ -48,7 +49,7 @@ function checkRepo(r, home) {
   const dir = tilde(r.dir, home), ref = (v) => v == null || (REF.test(v) && !v.includes('..'));
   const bad = typeof dir !== 'string' || !isAbsolute(dir) || (r.remote != null && !REMOTE.test(r.remote)) || (r.github != null && !SLUG.test(r.github)) || !ref(r.dev) || !ref(r.main);
   return { name: r.name, bad, dir, remote: r.remote ?? null, github: r.github ?? null, dev: r.dev ?? null, main: r.main ?? null,
-    ci: Array.isArray(r.ci) ? r.ci.filter((x) => typeof x === 'string') : [], proof: r.proof === true,
+    ci: Array.isArray(r.ci) ? r.ci.filter((x) => typeof x === 'string') : [], ciOffNote: cleanNote(r.ciOffNote), proof: r.proof === true,
     screens: Array.isArray(r.screens) ? r.screens.filter((x) => typeof x === 'string' && x && x.length <= 100 && !isAbsolute(x) && !x.split('/').includes('..')).slice(0, 20) : [], // only compared, never an argument
     deploy: checkDeploy(r.deploy, home), private: r.private !== false };
 }
@@ -79,7 +80,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const repo = checkRepo(r, home);
     if (repo.bad) complain(repo.name, 'a config value is not allowed');
     projects.push({ repo, hue: place % HUES, at: { run: counted, dir: repo.dir, env: kidEnv }, keep: new Map(), headOf: new Map(), proofOf: new Map(), late: false, hubAt: 0, rows: [], finished: [], gone: new Set(), lastLook: null, fresh: false, heardRemote: false, fallback: false, asked: new Set(), shallow: null, notIn: new Set(), facts: new Map(), trails: new Map(), lives: new Map(), runs: { at: null, list: null, askedAt: null }, listed: new Set(), turn: 0, skipped: 0, dirs: new Map(),
-      git: null, heads: null, prs: null, live: null, hold: {}, got: new Set(), said: {}, ssh: { askedAt: null, good: null, why: null, fails: 0 }, logs: new Map(),
+      git: null, heads: null, prs: null, live: null, hold: {}, got: new Set(), said: {}, ssh: { askedAt: null, good: null, why: null, fails: 0 }, logs: new Map(), ci: { askedAt: null, at: null, state: null },
       read: { git: { ok: false, at: null, why: 'not read yet' }, remote: unread(repo.remote), gh: unread(repo.github),
         base: { ref: repo[baseCol(repo)] ?? null, sha: null, fetchedAt: null, behindRemote: null }, deploy: { ...unread(repo.deploy.kind !== 'none'), sha: null, source: null }, proof: { ok: true, at: null } } });
   }
@@ -102,10 +103,11 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   state.complete = plain(Object.fromEntries(Object.entries(state.complete).map(([name, x]) => [name, plain(x)])));
   for (const p of projects) {
     p.lastLook = [state.looks[p.repo.name], state.answers[p.repo.name]?.deploy?.at].find(Number.isFinite) ?? null; // before this process looked
-    const { gh: hub, remote, runs, deploy } = p.repo.bad ? {} : fromKept(state.answers[p.repo.name], p.repo, now());
+    const { gh: hub, remote, runs, deploy, ci } = p.repo.bad ? {} : fromKept(state.answers[p.repo.name], p.repo, now());
     if (hub) { p.prs = hub.v; p.read.gh.at = hub.at; }
     if (remote) { p.heads = remote.v; p.read.remote.at = remote.at; }
     if (runs) p.runs = { at: runs.at, list: runs.v, askedAt: null };
+    if (ci) p.ci = { askedAt: null, at: ci.at, state: ci.v };
     if (deploy) { p.ssh.good = { sha: deploy.v, at: deploy.at }; p.ssh.why = 'not read yet'; p.read.deploy.at = deploy.at; }
   }
   // A good answer is kept for the next start; the file is written at the end of the round.
@@ -330,7 +332,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const devs = ['dev', 'main'].filter((k) => repo[k]), trunks = new Set(devs.map((k) => refName(repo[k], repo.remote)));
     p.read.base.behindRemote = p.read.remote.ok && p.heads && git.base ? (p.heads.get(refName(p.read.base.ref, repo.remote)) ?? git.base) !== git.base : null;
     const stamps = repo.proof ? rd.readStamps({ replayHome, preflightDir, now: now(), cache: p.logs }) : null;
-    const ctx = { now: now(), stuckMs, windowDays, mergedHours, tickets: board, machine: machine.id, read: { ...p.read, gh: { ...p.read.gh, ok: answered(p, 'gh') }, remote: { ...p.read.remote, ok: answered(p, 'remote') } }, seen: seenIn(repo.name) };
+    const ctx = { now: now(), stuckMs, windowDays, mergedHours, tickets: board, machine: machine.id, read: { ...p.read, gh: { ...p.read.gh, ok: answered(p, 'gh') }, remote: { ...p.read.remote, ok: answered(p, 'remote') } }, seen: seenIn(repo.name), ci: ciOffOf(p) };
     p.headOf = new Map(); p.notIn = new Set(); for (const [k, x] of p.keep) if (k.startsWith('merge ') && x.key !== p.liveSha) p.keep.delete(k); // an answer of an older version
     const list = [], dirs = new Map(), common = repo.bad ? null : rd.commonDir(repo.dir); p.skipped = 0;
     for (const x of git.refs.values()) if (x.ref.startsWith('refs/heads/')) list.push({ branch: x.ref.slice(11), ref: x.ref, tip: x.sha, info: x, local: true });
@@ -438,6 +440,27 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   // Rows of deleted branches that stand among the others: they wait for the deploy, or are complete and still in sight.
   const goneRows = (p, at = now()) => p.finished.filter((r) => p.gone.has(r.id) && (!r.complete || isRecent(r, at, mergedHours)));
   const everyRow = (p) => [...new Map([...doneOf(p).filter((r) => !r.machines.length), ...goneRows(p), ...p.rows].map((r) => [r.id, r])).values()]; // each once
+
+  // Delta (T-0276): can the CI of the project run at all: the state of its named workflows and its runners, at most two calls in two minutes
+  // and only while a pull request is open. A failed read says so once and keeps the last answer, which holds for a day.
+  async function readCi(p) {
+    const { repo } = p;
+    if (!repo.github || !repo.ci.length || !p.read.gh.ok || !(p.prs?.open?.length > 0) || (p.ci.askedAt !== null && now() - p.ci.askedAt < RUNS_EVERY_MS - slackOf(RUNS_EVERY_MS))) return;
+    p.ci.askedAt = now();
+    try {
+      const { miss, ...state } = await readCiState({ run: counted, gh, github: repo.github, dir: p.at.dir, env: p.at.env, names: repo.ci });
+      p.ci = { askedAt: p.ci.askedAt, at: now(), state }; keep(p, 'ci', state);
+      const why = miss && `runners: ${miss}`; if (!why) delete p.said.ci; else if (p.said.ci !== why) complain(`${repo.name} CI state`, p.said.ci = why);
+    } catch (e) { const why = rd.whyOf(e, 'gh'); if (p.said.ci !== why) complain(`${repo.name} CI state`, p.said.ci = why, e); }
+  }
+  // What the rows are told. A run of a named workflow that goes on, or ended green or red in the last day, proves a runner the
+  // list of the repository does not have (one of an organisation): then nothing is called off. An answer older than two rounds says its time.
+  function ciOffOf(p) {
+    const t = now(); if (p.ci.at === null || t - p.ci.at > KEPT_MS) return null;
+    const lower = (v) => String(v ?? '').toLowerCase(), runs = p.runs.at !== null && t - p.runs.at <= KEPT_MS ? p.runs.list ?? [] : [];
+    const alive = runs.some((x) => p.repo.ci.includes(x.workflowName) && (lower(x.status) === 'in_progress' || (['success', 'failure'].includes(lower(x.conclusion)) && t - Date.parse(x.updatedAt) <= KEPT_MS)));
+    return offOf({ ...p.ci.state, alive }, p.repo.ci, p.repo.ciOffNote, t - p.ci.at > 2 * RUNS_EVERY_MS ? p.ci.at : null);
+  }
 
   // The CI runs of the whole project, for the points of the dial. A failed read keeps the last list.
   async function readRuns(p) {
@@ -570,7 +593,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     for (const p of order) {
       if (!p.gitNow || (!p.repo.remote && !p.repo.github)) continue;
       if (late()) { skip(p, [...(p.repo.remote ? ['remote'] : []), ...(p.repo.github ? ['gh'] : [])]); continue; }
-      await readHub(p); await buildAll(p); await readRuns(p); await readTrails(p);
+      await readHub(p); await readCi(p); await buildAll(p); await readRuns(p); await readTrails(p);
     }
     if (!late()) { await readKeptRuns(); await readAttempts(); } // before the dev server answers: it may take its time
     await asked;

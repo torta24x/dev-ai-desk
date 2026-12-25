@@ -265,9 +265,30 @@ Keys of one project in `repos`:
 | ci | string[] | [] | Workflow names that count for GitHub CI. Other checks are ignored. | ["test"] |
 | screens | string[] | [] | Path starts inside the project that also count as a screen change, up to 20 of 100 characters; relative, no "..". | ["src/terminal/"] |
 | proof | boolean | false | Reads replayHome and preflightDir for this project (Local CI stage). | true |
+| ciOffNote | string or null | null | A remark of up to 80 characters that the page adds in brackets when the CI of this project is off, for what GitHub cannot say (why it is off). See "CI off" below. | "hosted runners disabled" |
 | deploy | object | {"kind": "none"} | Where the deployed commit is read; see the kinds below. | {"kind": "head", "dir": "/path/to/live", "from": "main"} |
 | concludeAt | - | - | No longer read (T-0223): a project ends at dev when it has one, else main. | - |
 | private | boolean | true | false = people who are not owners also see this project on the public address. No effect when ownersOnly is false. | false |
+
+CI off (T-0276). While a project has an open pull request, the desk asks GitHub every two minutes for the state of the workflows
+named in `ci`, and for the runners of the repository when their number can change the answer (two calls at most). The GitHub CI
+cell then says "CI off" in place of "no run" when no run can start:
+
+| GitHub says | The note of the cell | Next step |
+|---|---|---|
+| every named workflow is disabled | CI off: test disabled by hand since 3 Jan (or: disabled for inactivity) | turn CI on |
+| the workflow runs on a self-hosted runner and the repository has none | CI off: no runner | connect a runner |
+| it has runners with the labels, none online | CI off: runner offline (or: 1 of 4 runners offline; a runner is never named) | start a runner |
+| every named workflow is disabled, the repository has no runner, and `ciOffNote` is set | CI off: no runner (the remark) | connect a runner |
+
+The day is the one GitHub gives for the workflow; `ciOffNote` follows in brackets. A local proof of the same commit is named too
+("local check passed" or "failed"). A run that failed, runs or waits is shown as before; a cancelled or skipped one keeps its words
+and the reason follows. Such a branch does not count as stuck. Nothing is called off when the answer cannot be read, when one of
+the named workflows is not in GitHub's list, or when a run of a named workflow went on or ended in the last 24 hours (a runner of
+an organisation is not in the list of the repository). The last answer is kept for 24 hours, also over a restart; an answer older
+than four minutes says when it was read. The labels come from the `runs-on` lines of the workflow file in the project folder; an
+expression there means any runner will do. The runners can be listed only by a login that may administer the repository; without
+that, only a disabled workflow is told.
 
 Kinds of `deploy`. `from` is the branch that is deployed, "dev" or "main".
 
