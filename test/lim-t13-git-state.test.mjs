@@ -22,6 +22,7 @@ const ALLOWED = [
   'public/limits.js', 'public/limits.css', 'public/index.html', 'e2e/limits-page.mjs',
   'test/fixtures/limit-panes.json', 'test/fixtures/watchdog-stop-re.txt',
   'docs/config.md', // r2: OSS-T04d needs the limits rows; PLAN 10 missed this file
+  'e2e/usage-page.mjs', // T-0248 r4 TW7: usage e2e step 07 skips an outside font miss (lead word R4DONE-1226)
 ];
 const ALLOWED_RE = /^test\/lim-t\d+-[a-z0-9-]+\.test\.mjs$/;
 // r4 TW6: the before/after image of each push (owner 12-24): docs/before-after/ prefix, PNG only.
