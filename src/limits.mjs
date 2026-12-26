@@ -73,9 +73,17 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
     for (const n of names) { try { const r = JSON.parse(readFileSync(join(folder, n), 'utf8')); if (r && ID.test(r.id ?? '')) out.push(r); } catch { /* a half file: skipped */ } }
     return out.sort((a, b) => (b.detectedAt ?? 0) - (a.detectedAt ?? 0));
   }
-  // The record Resume acts on: the newest live record whose reset has passed (same test as resume()), else the newest live one.
+  // The record Resume acts on. The newest live record N, unless N is not resume-ready and an older live resume-ready record
+  // shares a pane with it: then N is a re-save of the same stop (an undated line seen again) and the older one stays the target.
+  // A newer stop on other panes is its own stop: N. Same test as resume() for "resume-ready".
   const resumable = (r, at) => r.state === 'switched' || (RESET_STATES.includes(r.state) && Number.isFinite(r.resetsAt) && at >= r.resetsAt);
-  const viewRecord = (at) => { const live = records().filter((r) => LIVE_STATES.includes(r.state)); return live.find((r) => resumable(r, at)) ?? live[0] ?? null; };
+  const panesOf = (r) => new Set((r.sessions ?? []).map((s) => s.pane).filter((p) => PANE.test(p ?? '')));
+  const viewRecord = (at) => {
+    const live = records().filter((r) => LIVE_STATES.includes(r.state)); const n = live[0] ?? null;
+    if (!n || resumable(n, at)) return n;
+    const mine = panesOf(n);
+    return live.slice(1).find((r) => resumable(r, at) && [...panesOf(r)].some((p) => mine.has(p))) ?? n;
+  };
   const readRecord = (id) => (typeof id === 'string' && ID.test(id) ? records().find((r) => r.id === id) ?? null : null);
   function write(rec) {
     if (validateRecord(rec).length) return false;
