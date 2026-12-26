@@ -127,6 +127,34 @@ test('LIM-T14 s9 undated stale pane 1 min after the reset: both records exist, t
   assert.equal(v.body.record.state, 'saved'); // the page's resumeReady() takes saved + a passed reset
 });
 
+test('LIM-T14 s10 A stays saved after a failed resume of %1; pane %2 stops later, B is saved: the view targets B and Resume does not restart %1 again', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lim-t14-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clock = NOW; let panes = [['%1', 'lim-t14-a', UNDATED]]; const restarts = [];
+  const exec = async (cmd, args = []) => {
+    if (cmd !== 'tmux') return { code: 127, stdout: '', stderr: 'not here' };
+    if (args[0] === 'list-panes') return { code: 0, stdout: panes.map(([p, s]) => `${p}\t${s}\t${WORK}\tclaude\n`).join(''), stderr: '' };
+    if (args[0] === 'capture-pane') { const hit = panes.find(([p]) => p === args[args.indexOf('-t') + 1]); return { code: 0, stdout: `${screenOf(hit[2])}\n`, stderr: '' }; }
+    return { code: 127, stdout: '', stderr: 'not here' };
+  };
+  const restarter = { restart: async ({ panes: ps }) => { restarts.push([...ps]); return { sessions: ps.map((p) => ({ pane: p, session: 'x', result: p === '%1' ? 'failed' : 'running', why: 'closed pane' })) }; } };
+  const limits = createLimits({ dir, exec, restarter, accounts: null, setTicket: null, home: HOME, now: () => clock, env: {}, tz: 'Asia/Kolkata' });
+  const recs = () => readdirSync(dir).filter((n) => /^LS-.*\.json$/.test(n)).map((n) => JSON.parse(readFileSync(join(dir, n), 'utf8')));
+  const a = await limits.save({ who: 'u1', isOwner: true }); const idA = a.body.record.id;
+  clock = a.body.record.resetsAt + 60_000;
+  const r1 = await limits.resume({ stop: idA }); // %1 answers failed: A stays saved
+  assert.equal(r1.body.results[0].result, 'failed');
+  assert.equal(recs().find((r) => r.id === idA).state, 'saved');
+  panes = [['%2', 'lim-t14-b', LINE]];
+  const b = await limits.save({ who: 'u1', isOwner: true });
+  assert.equal(b.status, 201, JSON.stringify(b.body).slice(0, 200)); const idB = b.body.record.id; assert.notEqual(idB, idA);
+  const v = await limits.view({ isOwner: true, canSwitch: true });
+  assert.equal(v.body.record.id, idB, 'the view targets B: %2 is a new stop, %1 shares nothing with it');
+  const n = restarts.length;
+  const r2 = await limits.resume({ stop: v.body.record.id });
+  assert.equal(r2.status, 409, 'B reset is tomorrow: Resume on the viewed record is not ready, it never restarts %1 again');
+  assert.equal(restarts.length, n, 'no second restart of %1');
+});
+
 test('LIM-T14 s5 guard: dated line, clock to resetsAt + 1 h: 200, saved false, same id, 1 file (green at red)', async (t) => {
   const g = rig4(t);
   const a = await ownerSave(g);
