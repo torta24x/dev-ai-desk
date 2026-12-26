@@ -114,6 +114,19 @@ test('LIM-T14 s4 undated line, clock + 26 h: the stale same-key record gives way
   assert.ok(nb && nb.resetsAt > g.now(), `new record resetsAt ${nb?.resetsAt} above the clock ${g.now()}`);
 });
 
+test('LIM-T14 s9 undated stale pane 1 min after the reset: both records exist, the view targets the reset-passed record A', async (t) => {
+  const g = rig4(t, { line: UNDATED });
+  const a = await ownerSave(g); const idA = a.body.record.id; const resetA = a.body.record.resetsAt;
+  g.at(resetA + 60_000);
+  const b = await ownerSave(g);
+  assert.equal(b.status, 201); const idB = b.body.record.id; assert.notEqual(idB, idA);
+  assert.equal(g.files().length, 2, 'B still exists and still shows in the list');
+  const v = await g.limits.view({ isOwner: true, canSwitch: true });
+  assert.equal(v.body.record.id, idA, 'Resume must target A, whose reset has passed, not the newer B');
+  assert.ok(v.body.record.resetsAt <= v.body.now);
+  assert.equal(v.body.step, 5, 'the step is Resume');
+});
+
 test('LIM-T14 s5 guard: dated line, clock to resetsAt + 1 h: 200, saved false, same id, 1 file (green at red)', async (t) => {
   const g = rig4(t);
   const a = await ownerSave(g);
