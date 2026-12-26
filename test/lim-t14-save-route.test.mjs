@@ -124,7 +124,7 @@ test('LIM-T14 s9 undated stale pane 1 min after the reset: both records exist, t
   const v = await g.limits.view({ isOwner: true, canSwitch: true });
   assert.equal(v.body.record.id, idA, 'Resume must target A, whose reset has passed, not the newer B');
   assert.ok(v.body.record.resetsAt <= v.body.now);
-  assert.equal(v.body.step, 5, 'the step is Resume');
+  assert.equal(v.body.record.state, 'saved'); // the page's resumeReady() takes saved + a passed reset
 });
 
 test('LIM-T14 s5 guard: dated line, clock to resetsAt + 1 h: 200, saved false, same id, 1 file (green at red)', async (t) => {

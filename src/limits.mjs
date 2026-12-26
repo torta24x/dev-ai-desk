@@ -73,7 +73,9 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
     for (const n of names) { try { const r = JSON.parse(readFileSync(join(folder, n), 'utf8')); if (r && ID.test(r.id ?? '')) out.push(r); } catch { /* a half file: skipped */ } }
     return out.sort((a, b) => (b.detectedAt ?? 0) - (a.detectedAt ?? 0));
   }
-  const openRecord = () => records().find((r) => LIVE_STATES.includes(r.state)) ?? null;
+  // The record Resume acts on: the newest live record whose reset has passed (same test as resume()), else the newest live one.
+  const resumable = (r, at) => r.state === 'switched' || (RESET_STATES.includes(r.state) && Number.isFinite(r.resetsAt) && at >= r.resetsAt);
+  const viewRecord = (at) => { const live = records().filter((r) => LIVE_STATES.includes(r.state)); return live.find((r) => resumable(r, at)) ?? live[0] ?? null; };
   const readRecord = (id) => (typeof id === 'string' && ID.test(id) ? records().find((r) => r.id === id) ?? null : null);
   function write(rec) {
     if (validateRecord(rec).length) return false;
@@ -102,7 +104,7 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
 
   // GET /api/limits. isOwner false = counts and step only.
   async function view({ isOwner = false, canSwitch = false } = {}) {
-    const l = await live(); const rec = openRecord();
+    const l = await live(); const rec = viewRecord(now());
     const stopped = l.hits.filter((h) => h.stopped).length;
     const { step, label } = nextStep(rec, l.hits, now());
     if (!isOwner) return { status: 200, body: { now: now(), stopped, step, next: label, canSwitch: false } };
