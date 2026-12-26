@@ -1,0 +1,53 @@
+// Account handover (T-0247): opens the engine from the environment, for the CLI and for the service that launch() starts.
+//   node src/handover-run.mjs <run-id>    does that run and ends. Exit 0 = the outcome is in the record, good or bad.
+// It reads the same config and board file as the desk (DESK_HOME, DESK_CONFIG, DESK_DB) and does not need the desk.
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openAccounts } from './accounts.mjs';
+import { openPasscodes } from './auth.mjs';
+import { readFlowWord } from './chain-flow.mjs';
+import { openDeskChainFlow } from './chainflow-api.mjs';
+import { realBox, openHandover } from './handover.mjs';
+import { RUN_ID } from './handover-contract.mjs';
+import { openDoor } from './handover-door.mjs';
+import { openHolds } from './handover-holds.mjs';
+import { openRestarter, realExec } from './sessions.mjs';
+import { DeskError } from './store.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+// The text of a parse error quotes the file, so only the name of the file is said.
+const read = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { throw new DeskError('bad_config', `cannot read ${file}`, 'make it readable, valid JSON'); } };
+const clearEnv = (env) => Object.fromEntries(Object.entries(env).filter(([, v]) => v)); // set but empty = not set
+
+export async function openFromEnv({ env: raw = process.env, exec = realExec, onLine } = {}) {
+  const env = clearEnv(raw); const data = env.DESK_HOME ?? join(ROOT, 'data');
+  const file = env.DESK_DB ?? join(data, 'desk.sqlite'), configFile = env.DESK_CONFIG ?? join(env.DESK_HOME ?? ROOT, 'config.json');
+  if (!existsSync(configFile) || !existsSync(dirname(file))) throw new DeskError('no_desk', 'the data of the desk was not found', 'set DESK_HOME (the folder of desk.sqlite) and DESK_CONFIG (config.json) and try again');
+  const desk = read(configFile), example = read(join(ROOT, 'config.example.json'));
+  // What the engine needs to read and type into a pane is set once, in the blocks of the desk that own it.
+  const part = (block, key) => desk[block]?.[key] ?? example[block]?.[key];
+  const config = { ...example.handover, ...desk.handover, inputLine: part('prompt', 'inputLine'), inputFrame: part('chat', 'inputFrame'), lockDir: part('chat', 'lockDir') };
+  const home = env.HOME ?? homedir(), box = realBox({ home, config, exec }), slotsDir = join(home, '.claude-accounts');
+  // A folder that cannot be read is no reason to break: the checks then say that there is no account, and a real run does not begin.
+  let accounts = null; if (existsSync(slotsDir)) try { accounts = openAccounts({ slotsDir, liveFile: join(box.claudeDir, '.credentials.json'), profileUrl: 'https://api.anthropic.com/api/oauth/profile' }); } catch { /* said by the checks */ }
+  const { scan } = openRestarter({ exec, projectsDir: join(box.claudeDir, 'projects'), sessionsDir: join(box.claudeDir, 'sessions') });
+  const flowFile = desk.chainFlowFile ?? desk.paths?.chainFlowFile ?? join(box.claudeDir, 'hooks', 'chain-flow');
+  const sha = async () => (await exec('git', ['-C', ROOT, 'rev-parse', 'HEAD'])).stdout.trim() || null; // asked by a run only
+  const setFlow = (word) => openDeskChainFlow({ config: desk, home, dataDir: data, inboxDir: desk.flow?.inboxDir ?? join(data, 'inbox') }).set(word, 'handover'); // the same file, log and outbox as the switch of the desk
+  const engine = openHandover({ file, config, box, accounts, scan, env, sha, onLine, setFlow, flowWord: () => { const w = readFlowWord(flowFile); return w.found ? w.flow : null; },
+    page: config.enabled === true ? `http://${desk.host ?? '127.0.0.1'}:${desk.port ?? 4780}/ (tab Handover)` : null }); // no tab, no address on the card
+  const owners = Array.isArray(desk.owners) ? desk.owners : [], triesFile = join(data, 'handover-tries.log'); // one count of wrong passcodes for the page and the shell
+  return Object.assign(engine, { real: config.send === true && config.park === true, owners, triesFile,
+    door: openDoor({ passcodes: openPasscodes(join(data, 'passcodes.json')), owners, file: triesFile }),
+    held: engine.held ?? openHolds({ runsDir: box.runsDir }).heldBy });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const id = process.argv[2]; if (!RUN_ID.test(id ?? '')) { console.error('usage: handover-run.mjs <run-id>'); process.exit(2); }
+  const engine = await openFromEnv({ onLine: (l) => console.log(l) }); const end = Date.now() + 1.5 * engine.staleMs;
+  // Started again after a crash: the beat of the dead engine must get stale first. A live one keeps the run.
+  for (;;) try { await engine.run(id); break; } catch (e) { if (e.code !== 'run_taken') throw e; if (Date.now() > end) { console.log(e.message); break; } await new Promise((r) => setTimeout(r, engine.staleMs / 12)); }
+  engine.end();
+}

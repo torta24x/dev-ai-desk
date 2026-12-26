@@ -7,6 +7,58 @@ The main listener reads the signed-in person from the `x-desk-user` request head
 - Bind it to `127.0.0.1` only (`host` in `config.json`, the default).
 - Never expose it with a port forward, a reverse proxy or a tunnel.
 - For access from outside, use the public listener (`public` in `config.json`). It ignores the header and requires sign-in. See [docs/public-access.md](docs/public-access.md).
+- To make this listener ask for a sign-in too, set `signIn.enabled` to true. See the next part.
+
+## Sign-in at both addresses
+
+With `signIn.enabled` true, a person signs in with a passcode and an agent sends a token, at the local address too. The header is not read. Steps: [docs/sign-in.md](docs/sign-in.md).
+
+What it stops:
+
+- A program or a web page that calls the desk under a name it made up.
+- A page on another port of this machine that makes your browser change something. A change must come from the desk's own page, as JSON.
+- A view user who changes a record or reads a private page.
+
+What it does not stop:
+
+- Two public addresses under one host name share the cookie `desk_session`. The local cookie carries its port, so two local desks do not.
+- A program that runs as the same user of this machine. It can read a token file, write a passcode or open the database.
+- A stolen session cookie. The browser sends a cookie to every port of the same host. A thief still cannot start a handover, send a chat or send a prompt: each of these asks for the passcode again.
+- Reading on the way. If the local address is reached over a network without https, the passcode travels in clear.
+- A flood of sign-in tries. Each try costs the desk a slow hash, so many tries at once slow both addresses.
+
+Good to know:
+
+- Token hashes and sessions are files in the data folder, mode 0600. No passcode, token or cookie is written to a log.
+- If the session file cannot be written, a sign-out can come back after a new start.
+- Two desk servers on one data folder: the second learns of a sign-out when it next saves a session, not at once.
+- A change of `owners`, `users` or `agents` needs a new start.
+- A roll back to a build without the sign-in opens the local address again. Switch off first.
+
+## What a guest sees
+
+A guest is a person at the public address who is not an owner, or a view user at either address. One rule decides it: `guestOf` in `src/guest-view.mjs`. Every JSON answer after the sign-in passes that file. A route that has no row there answers a guest 404. With the sign-in on, the sign-in is asked first, so an address that it does not know answers a view user 403.
+
+- A project is open only when each row of `branches.repos` with its name says `"private": false`. No row, no `private` key or a ticket without a project means hidden.
+- Folders, tokens, emails, names of hidden projects and keys of hidden tickets are taken out of the text.
+- Taken out as a folder: all under the home folder, the desk's own folders, each folder that the config names, the usual roots of a machine (such as `/etc` and `/code`), `~name/` and drive letters (`C:\`).
+- Taken out as a machine: the names that the config, the inbox and this machine know, `user@host`, a name with a port, an IP address, and a link to a private name (`.lan`, `.local`, `.internal`, `.ts.net`, `.arpa`, `.corp`, `.home`, or no dot).
+- A hidden ticket, agent or CI run answers as one that is not there, and a change of it does not run. The same holds for a hidden ticket that a guest names in what he sends.
+- A guest cannot claim files, and cannot make a ticket in, or move one to, a project that is not open.
+
+What it does not stop:
+
+- Ticket keys have gaps, so a guest can count the hidden tickets.
+- A name of a project that is in no row of `branches.repos` is not known to the desk. It stays when somebody writes it in the text of an open ticket.
+- Open goes by name. A folder in no row that has the name of an open project counts as open.
+- The prompt of an open ticket is shown, with the commands in it.
+- With `branches.ownersOnly` false, the Branches page shows a guest what that setting allows, not this rule.
+- The names in `users` and `owners` are in the board answer.
+- A folder under a root that is in no list stays (`/zzdata/x`), because tickets also name routes (`/api/flow`). So does the part of a folder name after a space, a relative folder and a Windows share.
+- A machine name that nobody told the desk stays when it stands alone, or with a port of fewer than four digits. A branch name keeps a machine name in it.
+- A known machine name is taken out as a word everywhere. If it is also a common word, that word goes too.
+- A move can still tell a guest that some ticket holds the same file, or that the building places are full. It does not say which ticket.
+- While the sign-in is off, a guest at the public address can still make a ticket in an open project or without one, change the words, the prompt, the priority and the project of an open ticket, and move it, but not to Done. An agent may later run that prompt. A text that he saves again is stored as he read it, with the hidden parts gone. Turn the sign-in on to stop this.
 
 ## The chat can type into a live Claude session
 

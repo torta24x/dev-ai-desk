@@ -14,7 +14,9 @@ const load = () => import('../src/signin-roles.mjs'); // in each case, so a miss
 const KINDS = ['admin', 'view', 'agent'];
 const HOW = 'Add a row to RULES in src/signin-roles.mjs and the route to ROUTES in test/sgn-t2-routes.mjs.';
 // The rules themselves are no route; the reader would find each address in them.
-const code = () => { const { 'signin-roles.mjs': _rules, ...rest } = readCode(); return rest; };
+// Changed 26 Dec (T-0256, lead ruling, shown to the owner with S1): guest-view.mjs is left out too, by name: GUEST_ROUTES opens no route, it filters the answers
+// of routes that are here already, and GVW-T9 holds that list against the code.
+const code = () => { const { 'signin-roles.mjs': _rules, 'guest-view.mjs': _guest, ...rest } = readCode(); return rest; };
 // "is it this family?" tests of server.mjs, no routes of their own: the sub-router says which addresses are there.
 const FAMILY = ['/api/ci', '/api/chat'];
 // Lines with a method that is not GET whose address stands elsewhere. A new such line is refused: say here which routes it opens, and
@@ -28,6 +30,7 @@ const ELSEWHERE = [
   ['server.mjs', 'const r = prompts && await prompts.route({ method: req.method, ', []], // the next three read the body for the sub-router
   ['server.mjs', "if (path === '/api/system' || path === '/api/system/usage' || path === '/api/system/refresh') return send(", []],
   ['server.mjs', "if (path === '/api/chainflow') return send(", []],
+  ['limits-api.mjs', "if (method !== 'POST') return answer(404, 'not_found');", ['/api/limits/save', '/api/limits/switch', '/api/limits/resume']],
   ['ag-reporter.mjs', "await fetchImpl(target, { method: 'POST', ", ['/api/inbox/x']], // a caller on another machine
   ['handover-api.mjs', "const order = method === 'POST' ? ORDER.exec(path) : null;", ROUTES.filter((r) => /handover\/H-.*\//.test(r.path)).map((r) => r.path)],
 ];
@@ -69,6 +72,7 @@ test('SGN-T2 s2 the reader finds a route that nobody listed', async () => {
   assert.match(with1("if (req.method === 'POST' && other(path)) return other.run();"), /not known which route this opens: server/, 'an address the reader cannot tell');
   assert.match(with1("if (path.startsWith('/api/made-up/')) return made.route(req);"), /no known route starts with \/api\/made-up\//);
   assert.match(with1("export const PATHS = ['/api/made-up'];", 'made-up-api.mjs'), /made-up-api\.mjs:\d+: \/api\/made-up has no rule/, 'a new file');
+  assert.match(with1("export const PATHS = ['/api/made-up'];", 'guest-made-up.mjs'), /guest-made-up\.mjs:\d+: \/api\/made-up has no rule/, 'only guest-view.mjs is left out, no other guest file');
   assert.equal(with1("// if (req.method === 'POST' && path === '/api/made-up') a comment opens nothing"), '');
   assert.deepEqual(samples('^\\/a\\/([0-9a-f-]{3})(?:\\/(b|c))?$'), ['/a/000', '/a/000/b', '/a/000/c']);
 });
@@ -146,13 +150,14 @@ test('SGN-T2 s8 every call of the desk command is open to an agent on the local 
 // one read that writes. Not seen: a write inside a function of another file that stands here as a read, and a write whose object has a new name.
 const READS = new Set(`store.get store.levels store.list store.movesFor store.similar accounts.list accounts.liveNow accounts.loginIsLive restarter.scan autoMove.report autoMove.status
   branches.eventSource branches.runSource branches.shotSource branches.view branches.watch chainFlow.current chainFlow.flowAt chainFlow.log chainFlow.mac chat.board chat.route inbox.handle layouts.route
-  prompts.on prompts.route log.audit log.search log.sends log.close sender.close sender.proof sender.sendOn sender.whyOf sessions.byRef sessions.forRow sessions.user sessions.locked system.view system.watch
+  prompts.on prompts.route log.audit log.search log.sends log.close sender.close sender.proof sender.sendOn sender.whyOf sessions.byRef sessions.forRow sessions.user sessions.locked sessions.cookies system.view system.watch
   claudeUsage.watch usage.view usage.map handover.card handover.choices handover.history handover.view`.split(/\s+/));
+// sessions.cookies (T-0269, phase 2): the Set-Cookie texts of the public sign-in and sign-out, made from a token it is given; it writes nothing.
 const LOCAL_SET = 'flowapi.mjs sessions.add'; // a Set made in the function, not the sign-in sessions
 const CHANGES = `prompts.mjs UPDATE.prompt_messages 4 | prompts.mjs UPDATE.prompt_threads 1 | prompts.mjs INSERT.prompt_threads 1 | prompts.mjs DELETE.prompt_threads 1 | prompts.mjs INSERT.prompt_messages 1
   | prompts.mjs INSERT.prompt_audit 1 | prompts.mjs store.createTicket 1 | server.mjs sessions.failed 1 | server.mjs sessions.start 1 | chainflow-api.mjs chainFlow.set 1 | accounts-api.mjs restarter.restart 1
   | layout-api.mjs INSERT.layouts 1 | inbox-api.mjs writeFileSync 1 | inbox-api.mjs renameSync 1 | inbox-api.mjs unlinkSync 1 | system-api.mjs writeFileSync 2 | system-api.mjs renameSync 1 | chat-api.mjs sender.submit 1
-  | chat-api.mjs sender.stop 1 | chat-api.mjs sender.setSwitch 1 | chat-api.mjs sender.cancel 1 | chat-api.mjs sessions.pick 1 | chat-api.mjs log.note 1`; // UPDATE.prompt_messages: 1 is GET /api/prompts/P-n (an agent's read marks delivered), 3 are deliver(), a timer
+  | chat-api.mjs sender.stop 1 | chat-api.mjs sender.setSwitch 1 | chat-api.mjs sender.cancel 1 | chat-api.mjs sessions.pick 1 | chat-api.mjs log.note 1 | limits-api.mjs accounts.useVerified 1`; // UPDATE.prompt_messages: 1 is GET /api/prompts/P-n (an agent's read marks delivered), 3 are deliver(), a timer
 const T0247 = ` | accounts-api.mjs accounts.useVerified 1 | accounts-api.mjs accounts.finishLogin 1 | handover-api.mjs handover.begin 2 | handover-api.mjs handover.launch 2`; // before it, these stand on a line that asks for POST
 const CALL = /\b(store|prompts|accounts|restarter|chat|sender|sessions|log|layouts|usage|system|claudeUsage|handover|chainFlow|autoMove|branches|inbox)\??\.(\w+)\(|\b(INSERT|UPDATE|DELETE)(?: INTO| FROM)? (?!SET\b)(\w+)|\b((?:write|append|copy)File(?:Sync)?|(?:rename|unlink|rm|mkdir)Sync)\(/g;
 function newCalls(files) {

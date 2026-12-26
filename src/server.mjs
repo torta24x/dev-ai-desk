@@ -1,5 +1,6 @@
 // HTTP API and board page. Thin on purpose: every rule lives in store.mjs.
 import { createServer } from 'node:http';
+import { hostname } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,7 @@ import { startLoopLag } from './loop-lag.mjs';
 import { note, step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute, openFlowCache } from './flowapi.mjs';
-import { collect, listAgents } from './collector.mjs';
+import { collect, inboxMachines, listAgents } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_FILE as PIPELINE_FILE, readState, pipelineView } from './pipeline.mjs'; // Δ 2026-12-16 (T-0072): deploy graph state
 import { existsSync } from 'node:fs';
@@ -36,7 +37,12 @@ import { EVENTS_PATH, RUN_PATH, branchEventsRoute, branchRunRoute, openBranchEve
 import { refName } from './branch-stages.mjs'; // Delta 2026-12-24 (T-0240): with isBase, the base names of the config
 import { isBase } from '../public/branch-about.js';
 import { repoOfCwd } from './repos.mjs';
+import { handoverRoute } from './handover-api.mjs'; // Δ 2026-12-24 (T-0247)
+import { openDoor } from './handover-door.mjs'; // Δ 2026-12-25 (T-0247)
+import { openHolds } from './handover-holds.mjs';
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
+import { signInParts } from './signin.mjs'; // Δ 2026-12-25 (T-0269): sign-in on both addresses; off unless config.signIn.enabled is true
+import { guestSee } from './guest-view.mjs'; // Delta 2026-12-25 (T-0256): the one door for what a guest gets
 import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,6 +67,7 @@ Object.assign(ASSETS, { '/deploy.js': 'text/javascript', '/deploy.css': 'text/cs
 
 Object.assign(ASSETS, { '/system.js': 'text/javascript', '/system.css': 'text/css', '/tabs.js': 'text/javascript' }); // Δ 2026-12-13 (T-0122): System tab and tab strip files
 Object.assign(ASSETS, { '/sysusage.js': 'text/javascript', '/sysusage.css': 'text/css' }); // Δ 2026-12-21 (T-0158): Claude usage and top token panel (slice S3)
+Object.assign(ASSETS, { '/limits.js': 'text/javascript', '/limits.css': 'text/css' }); // Δ 2026-12-24 (T-0248): the Limits card
 Object.assign(ASSETS, { '/grid.css': 'text/css' }); // Δ 2026-12-16 (T-0140): the shared background grid
 Object.assign(ASSETS, { '/theme.css': 'text/css', '/ui.css': 'text/css', '/ui-views.css': 'text/css', '/shell.js': 'text/javascript', '/panes.js': 'text/javascript', '/tables.js': 'text/javascript' }); // Δ 2026-12-13 (T-0120): redesign files
 Object.assign(ASSETS, { '/branches.js': 'text/javascript', '/branches.css': 'text/css' }); // Δ 2026-12-22 (T-0208): the Branches page files
@@ -83,6 +90,34 @@ Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
 Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-menu.js': 'text/javascript', '/docs-map-place.js': 'text/javascript', '/docs-box.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-box.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files; Delta 2026-12-25 (T-0251): the box drawer, the placement and the menu in place of docs-map*
 Object.assign(ASSETS, { '/docs-graphs.js': 'text/javascript', '/docs-graphs-layout.js': 'text/javascript', '/docs-graphs.css': 'text/css' }); // Δ 2026-12-25 (T-0252): the diagrams of the Docs tab
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503 }); // Δ 2026-12-24 (T-0241)
+Object.assign(ASSETS, { '/handover.js': 'text/javascript', '/handover-now.js': 'text/javascript', '/handover.css': 'text/css' }); // Δ 2026-12-24 (T-0247): the Handover tab
+Object.assign(HTTP_FOR, { bad_request: 400, no_run: 404 }); // Δ 2026-12-24 (T-0247)
+// Δ 2026-12-25 (T-0269): the refusals of the sign-in (its rules are in signin.mjs and signin-roles.mjs) and the page file that hides what a view user may not use.
+Object.assign(HTTP_FOR, { not_signed_in: 401, bad_token: 401, view_only: 403, agent_scope: 403, no_rule: 403, passcodes_unreadable: 503 });
+Object.assign(ASSETS, { '/viewer.js': 'text/javascript' });
+// Δ 2026-12-24 (T-0247): the Handover tab is opt in: only `"handover": { "enabled": true }` opens its engine.
+export const handoverEnabled = (config) => config?.handover?.enabled === true;
+
+// Δ 2026-12-25 (T-0247): the accounts, or, when their folder cannot be read, a stand-in: the desk starts all the same, each call says what is
+// wrong and looks again, so no restart is needed once the folder is right.
+export function accountsOrWords(open, { dir, log = console.error }) {
+  let real = null; const words = (e) => `the accounts folder cannot be read (${e.code}): ${dir}`;
+  try { return open(); } catch (e) { if (typeof e?.code !== 'string' || !e.syscall) throw e; log(`Dev Desk runs without the accounts: ${words(e)}`); }
+  return new Proxy({}, { get: (_, key) => (typeof key !== 'string' || key === 'then' ? undefined : (...args) => {
+    try { real ??= open(); } catch (e) { throw new DeskError('accounts_unreadable', words(e), 'Make it a folder that this user can read and write (mode 700), then open this page again.'); }
+    return real[key](...args);
+  }) });
+}
+// Δ 2026-12-25 (T-0258): a stop removes the folders of waiting sign-ins, then the desk ends by the same signal, as before.
+// opened() is asked at that moment: the accounts can be opened later than this, or never (null). A signal that was ignored at the
+// start gets no handler, which would end the desk; Node itself sets SIGHUP, SIGINT and SIGTERM back to default when it starts.
+const ignoredAtStart = (n) => { try { return Boolean((BigInt(`0x${/^SigIgn:\s*([0-9a-f]+)/m.exec(readFileSync('/proc/self/status', 'utf8'))[1]}`) >> BigInt(n - 1)) & 1n); } catch { return false; } };
+export function stopBySignal(opened, { proc = process, log = console.log, ignored = ignoredAtStart } = {}) {
+  for (const [signal, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) if (!ignored(n)) proc.on(signal, function onSignal() {
+    // The handler stays on until the clean-up is over (it has a deadline): a second signal must not end the desk half-way.
+    try { opened()?.stopLogins(); } catch { log('Dev Desk could not remove the sign-in folders at its stop'); } finally { proc.off(signal, onSignal); proc.kill(proc.pid, signal); }
+  });
+}
 // Δ 2026-12-24 (T-0241): the Docs tab is opt in. Any value but false loads the module, whose check then stops the start on a bad one.
 export const docsEnabled = (config) => (config?.docs?.enabled ?? false) !== false;
 // Δ 2026-12-24 (T-0241): the local listener trusts x-desk-user, so the docs are open only where no other machine can connect.
@@ -90,6 +125,14 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 // A tunnel or proxy on this machine connects from 127.0.0.1 and may rewrite Host; these headers say that the request came from elsewhere.
 const RELAYED = ['cf-connecting-ip', 'cf-ray', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'via', 'forwarded'];
 export const chatEnabled = (config) => config?.chat?.enabled === true && branchesEnabled(config);
+// Δ 2026-12-24 (T-0248): the usage-limit process. Off unless config.limits.on is exactly true; off = src/limits.mjs is never loaded.
+export async function limitsFromConfig(config, { example = {}, home = process.env.HOME ?? '', accounts = null, restarter = null, claudeUsage = null, store = null, held = null, exec = realExec, load = () => import('./limits.mjs') } = {}) {
+  if (config?.limits?.on !== true) return null;
+  const c = { ...(example?.limits ?? {}), ...config.limits }; const n = config.system?.name;
+  return (await load()).createLimits({ dir: typeof c.dir === 'string' && c.dir ? c.dir : '~/.claude/limit-stops', exec, restarter, accounts, home, scanMs: c.scanMs, ...(held ? { held } : {}),
+    machine: (typeof n === 'string' && /^[A-Za-z0-9 -]{1,30}$/.test(n) ? n : 'Desk').replaceAll(' ', '-'), usageView: () => claudeUsage?.view?.() ?? null, // the usage row's machine name
+    tickets: () => store?.list() ?? [], setTicket: store ? (key, patch, who) => store.update(key, patch, who) : null });
+}
 
 // Δ 2026-12-22 (T-0214): what runs after each collection: the auto-move round, then, while a ticket in building or review has
 // a branch of its own, one Branches read at most every lookMs (its merges count on the next round). Nothing here throws.
@@ -146,6 +189,12 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const chat = arguments[1]?.chat ?? null; // Δ 2026-12-22 (T-0210): openChat(...) or null (chat off)
   // Δ 2026-12-24 (T-0241): openDocs(...) or null (off). The public listener, and a local one whose host is not loopback, never hold it, whatever they are given: they only know that it is there.
   const docs = publicMode || !LOOPBACK.has(store.config.host ?? '127.0.0.1') ? null : arguments[1]?.docs ?? null;
+  // Δ 2026-12-24 (T-0247): openHandover(...) or null. Never held by the public listener or on a host that is not loopback; those, and a relayed request, get 404.
+  const handover = publicMode || !LOOPBACK.has(store.config.host ?? '127.0.0.1') ? null : arguments[1]?.handover ?? null;
+  const handoverHere = (req) => Boolean(handover) && LOOPBACK.has(req.socket.server?.address()?.address) && !RELAYED.some((h) => h in req.headers);
+  // Δ 2026-12-25 (T-0247): the passcode gate of a real run; the shell counts its wrong tries in the same file.
+  const handoverDoor = handover ? arguments[1]?.door ?? openDoor({ passcodes, owners: store.config.owners, file: arguments[1]?.triesFile ?? null }) : null;
+  const held = arguments[1]?.held ?? null; // Δ 2026-12-25 (T-0247): held() -> the id of the handover run that holds the accounts, or null; on both listeners, for both change the same sign-in
   const docsThere = arguments[1]?.docsThere === true || Boolean(arguments[1]?.docs);
   const layouts = arguments[1]?.layouts ?? null; // Δ 2026-12-22 (T-0218): openLayouts(...) or null (sizes are not kept)
   const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
@@ -153,8 +202,14 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const branchEvents = branches ? openBranchEvents({ branches, config: store.config }) : null; // Δ 2026-12-22 (T-0208)
   const reportsFile = arguments[1]?.reportsFile ?? (flow?.inboxDir ? join(flow.inboxDir, REPORTS_FILE) : null); // Δ 2026-12-22 (T-0205): read only, never written here
   const fromOwnPage = originCheck(store.config); // Δ 2026-12-22 (T-0171 review r2)
+  const limits = arguments[1]?.limits ?? null; // Δ 2026-12-24 (T-0248): createLimits(...) or null (off: GET { off: true }, POST 404)
   const pipelineFile = arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? PIPELINE_FILE; // Δ 2026-12-16 (T-0072): the loop's state file
-  const sessions = openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
+  // Δ 2026-12-25 (T-0269): signIn = the sign-in of this listener, or null: off, and every line below runs as before. On, the sessions are its own, kept on disk.
+  const signIn = arguments[1]?.signIn ?? null;
+  const sessions = signIn ? signIn.sessions : openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
+  // The Set-Cookie of the public sign-in (a token) and sign-out (null): the sign-in's own lines when it is on, else the one line of before.
+  const publicCookie = (token) => (signIn ? sessions.cookies(token, { secure: secureCookie })
+    : token ? `desk_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.round(hours * 3600)}${secureCookie ? '; Secure' : ''}` : 'desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
   // The local listener believes x-desk-user, so it answers only requests addressed to this machine by name.
   // A page elsewhere that rebinds its own name to 127.0.0.1 still sends its own Host and Origin, and is refused.
   const extra = store.config.allowedHosts ?? [];
@@ -191,7 +246,12 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const knownUser = (who) => { if (!store.config.users.includes(who)) throw new DeskError('unknown_user', `unknown user: ${who}`); };
   // Δ 2026-12-06 (T-0099): gzip when accepted; a polled read carries an ETag and answers 304 with no body when the page's
   // if-none-match still names it. no-store stays: nothing lands in the browser's disk cache.
+  // Delta 2026-12-26 (T-0256): the folders and the machines that this desk knows beside its config; asked for a guest only, when a text needs it.
+  const place = () => ({ folders: [process.env.HOME, ROOT, activityDir, flow?.inboxDir, pipelineFile, reportsFile, store.config.pauseDir ? dirname(store.config.pauseDir) : null],
+    machines: [hostname(), ...(flow?.inboxDir ? inboxMachines(flow.inboxDir).map((m) => m.name) : [])] });
+  const pathOf = (req) => new URL(req.url, 'http://desk').pathname;
   const send = (res, status, body) => step('send', () => {
+    if (res.deskSee?.guest) ({ status, body } = res.deskSee.answer(res.req.method, pathOf(res.req), status, body)); // Delta 2026-12-25 (T-0256): before the ETag, so it is of the guest's own body
     const etag = etagFor(res.req, status, body);
     if (etag && unchanged(res.req, etag)) { res.writeHead(304, { etag, 'cache-control': 'no-store', vary: 'accept-encoding' }); return res.end(); }
     return writeAnswer(res.req, res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(etag ? { etag } : {}) }, JSON.stringify(body));
@@ -200,10 +260,21 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   // made and frozen before the first turn, so an edit in between is in the next answer; the kept tag of a known answer costs no hash.
   const turn = () => new Promise((r) => setImmediate(r));
   const sendFlow = async (res, cache, body) => {
+    if (res.deskSee?.guest) { // Delta 2026-12-25 (T-0256): filtered, scrubbed and hashed at each poll (the kept tag is of the owner's body), with a turn between the steps
+      const see = res.deskSee; await turn(); /* body is the very object of flowRoute: what the filter needs hangs on it */ const g = step('guest flow', () => see.pass(res.req.method, pathOf(res.req), 200, body)); if (g.status !== 200) return send(res, g.status, g.body);
+      await turn(); body = step('guest scrub', () => see.scrub(g.body));
+    }
     await turn(); const etag = cache.tag(res.req, body), head = { 'cache-control': 'no-store', ...(etag ? { etag } : {}) };
     if (etag && unchanged(res.req, etag)) { res.writeHead(304, { ...head, vary: 'accept-encoding' }); return res.end(); }
     await turn(); const text = JSON.stringify(body); await turn();
     return writeAnswerLater(res.req, res, 200, { 'content-type': 'application/json; charset=utf-8', ...head }, text);
+  };
+  // Δ 2026-12-25 (T-0269): what the sign-in answered by itself: its page, a way to it, or JSON; with the cookies of a sign-in or sign-out.
+  const sendSignIn = (res, { answer, cookie }) => {
+    if (cookie) res.setHeader('set-cookie', cookie);
+    if (answer.redirect) { res.writeHead(302, { location: answer.redirect }); return res.end(); }
+    if (answer.html) return writeAnswer(res.req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, answer.html);
+    return send(res, answer.status, answer.body);
   };
   // Δ 2026-12-22 (T-0208): a Branches answer is JSON, or image bytes that a browser may only show, never run or keep.
   const writeBranches = (res, { status, body, image }) => {
@@ -220,14 +291,22 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     if (!raw) return {};
     try { return JSON.parse(raw); } catch { throw new DeskError('bad_json', 'body is not JSON'); }
   };
+  // Delta 2026-12-26 (T-0256): the body of a ticket change. A guest who names a hidden ticket or project in it is refused here, before the verb.
+  const sentBody = async (req, res, path) => { const b = await readBody(req), no = res.deskSee.refusal(path, b); if (no) throw new DeskError(no.code, no.message, no.reason); return b; };
 
   return createServer(async (req, res) => {
     // Delta 2026-12-25 (T-0275): `GET //` is no address. Thrown here, outside the try, it ended the whole desk, without a sign-in.
     let url; try { url = new URL(req.url, 'http://desk'); } catch { res.writeHead(400, { 'content-type': 'application/json', connection: 'close' }); return res.end('{"error":"bad_address"}'); }
-    const path = url.pathname; let who = req.headers['x-desk-user'] ?? '';
+    // Δ 2026-12-25 (T-0269): with the sign-in on, the header names nobody: who and kind (admin, view, agent) come from the session or the token.
+    const path = url.pathname; let who = signIn ? '' : req.headers['x-desk-user'] ?? '', kind = null;
     try {
       if (!publicMode && INBOX_PATH.test(path)) return send(res, 404, { error: 'not_found' }); // Δ 2026-12-19 (T-0143): public listener only
       if (!publicMode && !addressedHere(req)) throw new DeskError('bad_host', 'this listener answers only requests addressed to this machine');
+      if (signIn && !publicMode) { // Δ 2026-12-25 (T-0269): the local door: health, the sign-in page, sign-in, sign-out, a token, a session
+        const r = await signIn.enter(req, { path, method: req.method, readBody: () => readBody(req) });
+        if (r.answer) return sendSignIn(res, r);
+        who = r.who; kind = r.kind;
+      }
       if (publicMode) {
         // Δ 2026-12-19 (T-0143): the inbox door answers before Access and sign-in: its bearer token is its own gate,
         // and it is checked nowhere else. Off (404) when no token hash is set.
@@ -250,7 +329,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
           if (!v.ok) return deny(v.reason);
           jwtUser = v.user;
         }
-        if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', 'desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); return send(res, 200, { ok: true }); }
+        if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', publicCookie(null)); return send(res, 200, { ok: true }); }
         if (path === '/login' && req.method === 'GET') return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, named(await readFile(join(publicDir, 'login.html'), 'utf8')));
         if (path === '/login' && req.method === 'POST') {
           const got = await readBody(req); const b = got !== null && typeof got === 'object' ? got : {};
@@ -262,18 +341,21 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
           // No hit (a plain name, an unknown email) = what was typed, untouched, as before. One check either way.
           const emails = store.config.emails; const key = (typeof b.user === 'string' ? b.user : '').trim().toLowerCase();
           const mapped = emails !== null && typeof emails === 'object' && !Array.isArray(emails) && Object.hasOwn(emails, key) && typeof emails[key] === 'string' ? emails[key] : null;
-          const name = mapped ?? b.user;
-          const right = Boolean(passcodes) && passcodes.check(String(name ?? ''), b.passcode); // same work for any name
-          if (!right || !isPerson(store.config, name) || (access && name !== jwtUser))
+          // Δ 2026-12-25 (T-0269): on, signIn.login is the one rule of both doors (e-mail, letter case, passcode, person): the name, or null.
+          const name = signIn ? signIn.login(b.user, b.passcode) : mapped ?? b.user;
+          const right = signIn ? name !== null : Boolean(passcodes) && passcodes.check(String(name ?? ''), b.passcode) && isPerson(store.config, name); // same work for any name
+          if (!right || (access && name !== jwtUser))
             return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' });
           const token = sessions.start(name, ip);
-          res.setHeader('set-cookie', `desk_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.round(hours * 3600)}${secureCookie ? '; Secure' : ''}`);
+          res.setHeader('set-cookie', publicCookie(token));
           return send(res, 200, { user: name });
         }
-        who = sessions.user(req.headers.cookie) ?? '';
+        who = (signIn ? signIn.whoOf(req.headers.cookie) : sessions.user(req.headers.cookie)) ?? ''; // whoOf: a passcode file that cannot be read = nobody, not a 500
         if (access && who && who !== jwtUser) who = ''; // a session of another person than the Access identity is signed out
         if (!who) { if (path.startsWith('/api/')) return send(res, 401, { error: 'not_signed_in', message: 'sign in first' }); res.writeHead(302, { location: '/login' }); return res.end(); }
       }
+      // Δ 2026-12-25 (T-0269): on, both doors: the rule of this route for this kind of caller, before any page file or route. It only adds a refusal.
+      if (signIn) { kind ??= signIn.kind(who); signIn.gate({ kind, method: req.method, path, req }); }
       if (req.method === 'GET' && (path === '/' || path === '/index.html')) {
         return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, await readFile(join(publicDir, 'index.html')));
       }
@@ -287,11 +369,19 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, { users: store.config.users.filter((u) => isPerson(store.config, u)) });
       // T-0112: a download link cannot carry x-desk-user, so the CI download route alone may name the caller in ?user=
       // (local listener only, same-origin requests only; plan section 7). The name still has to pass knownUser below.
-      if ((path === '/api/ci' || path.startsWith('/api/ci/')) && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
+      if (!signIn && (path === '/api/ci' || path.startsWith('/api/ci/')) && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
       knownUser(who); // every other API call names someone on the user list
+      // Delta 2026-12-25 (T-0256): who is a guest is said once, in guestOf (guest-view.mjs); send, sendFlow and the CI route read it from here.
+      const see = res.deskSee = guestSee(store.config, { who, publicMode, kind, tickets: () => store.list(), place });
+      if (see.closed(req.method, path)) return send(res, 404, { error: 'not_found' }); // no row for this change: it does not run
+      const outside = publicMode || see.guest; // not who asks but where the answer goes: Branches and CI keep machine detail, shots and logs from the public address, for an owner there too
       if (path === '/api/prompts' || path.startsWith('/api/prompts/')) { // Δ 2026-12-13 (T-0128)
         const r = prompts && await prompts.route({ method: req.method, path, who, publicMode, headers: req.headers, body: req.method === 'POST' ? await readBody(req) : null });
         return r ? send(res, r.status, r.body) : send(res, 404, { error: 'not_found' });
+      }
+      if (path === '/api/limits' || path.startsWith('/api/limits/')) { // Δ 2026-12-24 (T-0248): switch and resume need the public listener and a signed-in owner (src/limits-api.mjs)
+        const r = limits ? await limits.route({ method: req.method, path, who, isOwner: store.config.owners.includes(who), publicMode, fromOwnPage: fromOwnPage(req.headers), readBody: () => readBody(req) }) : null;
+        return r ? send(res, r.status, r.body) : send(res, ...(req.method === 'GET' && path === '/api/limits' && !limits ? [200, { off: true }] : [404, { error: 'not_found' }]));
       }
       if (path === '/api/chat' || path.startsWith('/api/chat/')) { // Δ 2026-12-22 (T-0210)
         if (!chat) throw new DeskError('chat_off', 'the chat is off here');
@@ -305,24 +395,29 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         if (req.method === 'GET' && path === '/api/docs') return send(res, 200, { on: false, ...(docsThere ? { why: 'address' } : {}) });
         throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows', '/api/docs/graphs', '/api/docs/graph'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
       }
+      if (path === '/api/handover' || path.startsWith('/api/handover/')) { // Δ 2026-12-24 (T-0247)
+        if (!handoverHere(req)) throw new DeskError('not_found', 'no such route');
+        const r = await handoverRoute({ method: req.method, path, who, isOwner: store.config.owners.includes(who), headers: req.headers, sameOrigin: fromOwnPage, handover, door: handoverDoor, readBody: () => readBody(req) });
+        return send(res, r.status, r.body);
+      }
       if (layouts && path === '/api/layout') { // Δ 2026-12-22 (T-0218): the caller's own window sizes, on both listeners
         const r = await layouts.route({ method: req.method, path, who, headers: req.headers, readBody: (max) => readBody(req, max) });
         return send(res, r.status, r.body);
       }
       // Δ 2026-12-16 (ship, lead "ci probe A"): CI off answers the tab probe 200 { enabled: false, runs: [] }, not a 404 the console logs
       if (!ci && path === '/api/ci/runs' && req.method === 'GET') return await writeCi(req, res, { status: 200, body: { enabled: false, runs: [] } });
-      if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode }) : null);
+      if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode: outside, see }) : null);
       if (req.method === 'GET' && path === '/api/board') {
         const { summary, byBranch, sessions: _sessions, ...read } = activity(); // Δ 2026-12-22 (T-0215): read = reading, failed, stale, at
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
         // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
-        const seen = flow ? (await flowRoute(withTickets(flow), '/api/flow', new URLSearchParams(), flow.cache ? { turn } : {})).summary : null; if (flow?.cache) await turn(); // Δ 2026-12-24 (T-0237): the build may be the round's first
+        const seen = flow ? (await flowRoute(withTickets(flow), '/api/flow', new URLSearchParams(), { see, ...(flow.cache ? { turn } : {}) })).summary : null; if (flow?.cache) await turn(); // Δ 2026-12-24 (T-0237): the build may be the round's first
         const live = seen ? seen.active : summary?.agentsRunning ?? null; const figure = seen?.figure ?? null;
         // Δ 2026-12-22 (T-0214): running = the live agents of the ticket, from the same figure object the Activity card shows
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
         // Delta 2026-12-25 (T-0194): the config goes out through the allow list of board-config.mjs; store.config keeps every key.
-        const bases = basesOf(store.config, publicMode && !store.config.owners?.includes(who)); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
-        return send(res, 200, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode ? who : null, prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false } });
+        const bases = basesOf(store.config, see.guest); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
+        return send(res, 200, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req) && store.config.owners.includes(who) ? { handover: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity()));
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
@@ -330,18 +425,18 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, { mode: 'off', onAt: null, last: null, ...autoMove?.status(), report: autoMove?.report() ?? [], collectorMs: flow?.status?.().lastMs ?? null });
       }
       // Deployment architecture (T-0072): the two graphs and where each item is now, read fresh from the loop's state file
-      if (req.method === 'GET' && path === '/api/reports') return send(res, 200, readReports(reportsFile)); // Δ 2026-12-22 (T-0205): every signed-in person sees all rows
+      if (req.method === 'GET' && path === '/api/reports') return send(res, 200, readReports(reportsFile)); // Δ 2026-12-22 (T-0205): an owner sees all rows, a guest the public ones (T-0256)
       if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipelineView(readState(pipelineFile)));
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
-        { const body = await flowRoute(flow && withTickets(flow), path, url.searchParams, flow?.cache ? { turn } : {}); return flow?.cache ? await sendFlow(res, flow.cache, body) : send(res, 200, body); }
+        { const body = await flowRoute(flow && withTickets(flow), path, url.searchParams, { see, ...(flow?.cache ? { turn } : {}) }); return flow?.cache ? await sendFlow(res, flow.cache, body) : send(res, 200, body); }
       // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): POST /api/system/refresh. The sign-in check above covers it;
       // Δ 2026-12-22 (T-0171 review r2): the Origin check is here, on both listeners, the same as POST /api/layout and before the body is read.
       if (path === '/api/system/refresh' && req.method === 'POST' && !fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused');
       if (path === '/api/system' || path === '/api/system/usage' || path === '/api/system/refresh') return send(res, 200, await systemRoute({ method: req.method, path, query: url.searchParams, body: req.method === 'POST' ? await readBody(req) : null, system, claudeUsage })); // Δ 2026-12-13 (T-0122); Δ 2026-12-21 (T-0158): watch, peek, usage
-      if (path === EVENTS_PATH) return writeBranches(res, await branchEventsRoute({ method: req.method, query: url.searchParams, branches, events: branchEvents, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false })); // Δ 2026-12-22 (T-0208)
-      if (path === RUN_PATH) return writeBranches(res, await branchRunRoute({ method: req.method, query: url.searchParams, branches, events: branchEvents, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false })); // Δ 2026-12-24 (T-0235): one run with its reds
-      if (BRANCH_PATHS.has(path)) return writeBranches(res, await branchesRoute({ method: req.method, path, query: url.searchParams, branches, publicMode, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false, shots: branchShots })); // Δ 2026-12-22 (T-0208)
+      if (path === EVENTS_PATH) return writeBranches(res, await branchEventsRoute({ method: req.method, query: url.searchParams, branches, events: branchEvents, publicMode: outside, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false })); // Δ 2026-12-22 (T-0208)
+      if (path === RUN_PATH) return writeBranches(res, await branchRunRoute({ method: req.method, query: url.searchParams, branches, events: branchEvents, publicMode: outside, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false })); // Δ 2026-12-24 (T-0235): one run with its reds
+      if (BRANCH_PATHS.has(path)) return writeBranches(res, await branchesRoute({ method: req.method, path, query: url.searchParams, branches, publicMode: outside, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false, shots: branchShots })); // Δ 2026-12-22 (T-0208)
       // Δ 2026-12-10 (T-0117): Trial usage, read-only counts from the ERP dev database, cached; Refresh reads it now.
       if (path === '/api/usage' && req.method === 'GET') return send(res, 200, usage ? usage.view() : { off: true, orgs: [] });
       if (path === '/api/usage/refresh' && req.method === 'POST') return send(res, 200, usage ? await usage.refresh() : { off: true, orgs: [] });
@@ -349,11 +444,11 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined));
       if (path === '/api/chainflow') return send(res, 200, chainFlowRoute({ method: req.method, path, who, owners: store.config.owners, body: req.method === 'POST' ? await readBody(req) : null, chainFlow: flow?.chainFlow ?? null })); // Δ 2026-12-12 (T-0119): flow switch
       if (req.method === 'POST' && path === '/api/tickets')
-        return send(res, 201, store.createTicket(await readBody(req), who));
+        return send(res, 201, store.createTicket(await sentBody(req, res, path), who));
 
       // Accounts page: anyone on the user list may see names and plans; only an owner adds or switches.
       if (accounts && path.startsWith('/api/accounts')) {
-        const r = await accountsRoute({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who), accounts, restarter, readBody: () => readBody(req) }); if (r) return send(res, r.status, r.body);
+        const r = await accountsRoute({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who), accounts, restarter, readBody: () => readBody(req), ...(held ? { held } : {}) }); if (r) return send(res, r.status, r.body);
         if (req.method === 'GET' && path === '/api/accounts') return send(res, 200, accounts.list());
         ownerOnly(who);
         if (req.method === 'POST' && path === '/api/accounts/login') return send(res, 200, await accounts.startLogin((await readBody(req)).name));
@@ -367,11 +462,12 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|moves|claim|autofill))?$/.exec(path);
       if (m) {
         const [, key, verb] = m;
+        if (see.guest && !see.keyOpen(key)) throw new DeskError('not_found', `no ticket ${key}`); // Delta 2026-12-25 (T-0256): a hidden ticket answers as one that is not there, before any verb
         if (req.method === 'GET' && !verb) return send(res, 200, store.get(key));
-        if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await readBody(req), who));
+        if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await sentBody(req, res, path), who));
         if (req.method === 'GET' && verb === 'moves') return send(res, 200, store.movesFor(key, who));
-        if (req.method === 'POST' && verb === 'move') { const b = await readBody(req); return send(res, 200, store.move(key, b.to, who, b)); }
-        if (req.method === 'POST' && verb === 'autofill') return send(res, 200, store.autofill(key, await readBody(req), who));
+        if (req.method === 'POST' && verb === 'move') { const b = await sentBody(req, res, path); return send(res, 200, store.move(key, b.to, who, b)); }
+        if (req.method === 'POST' && verb === 'autofill') return send(res, 200, store.autofill(key, await sentBody(req, res, path), who));
         if (req.method === 'POST' && verb === 'claim') { const b = await readBody(req); return send(res, 200, store.claim(key, b.paths ?? [], who)); }
       }
       return send(res, 404, { error: 'not_found' });
@@ -410,9 +506,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.warn(`Dev Desk listens on ${host}, but the local listener trusts x-desk-user and is not for the network: set host to 127.0.0.1 and use the SSH tunnel or the public listener`);
   // Sign-in files live in the Claude folder of the user running this server; the command comes from config.
   const home = process.env.HOME;
-  const accounts = config.loginCommand && openAccounts({ slotsDir: join(home, '.claude-accounts'),
-    liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' });
-  const restarter = openRestarter({ exec: realExec, projectsDir: join(home, '.claude', 'projects'), sessionsDir: join(home, '.claude', 'sessions') });
+  const slotsDir = join(home, '.claude-accounts');
+  let opened = null; // Δ 2026-12-25 (T-0258): the accounts themselves, not the stand-in: the stop and the sweep do nothing when there are none
+  const accounts = config.loginCommand && accountsOrWords(() => opened = openAccounts({ slotsDir,
+    liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' }), { dir: slotsDir });
+  stopBySignal(() => opened);
+  try { const n = opened?.sweepLogins(); if (n?.removed + n?.failed > 0) console.log(`Dev Desk removed ${n.removed} sign-in folders of an ended desk (${n.failed} could not be removed)`); } catch { /* the desk starts all the same */ }
+  // Δ 2026-12-25 (T-0247): asked at each account door and before each prompt, whatever handover.enabled says: the shell can start a run without the tab.
+  const runsDir = [config.handover?.runsDir, example.handover.runsDir].find((d) => typeof d === 'string' && d), held = openHolds({ runsDir: runsDir.startsWith('~/') ? join(home, runsDir.slice(2)) : runsDir }).heldBy;
+  const restarter = openRestarter({ exec: realExec, projectsDir: join(home, '.claude', 'projects'), sessionsDir: join(home, '.claude', 'sessions'), held });
   const activityDir = config.activityDir ?? join(home, '.claude', 'projects');
   // Δ 2026-12-22 (T-0215): one reader for both listeners and the usage view; its first scan starts here, in its own thread.
   const activityReader = createActivityReader({ dir: activityDir, repos: config.repos ?? null, maxMb: config.activity?.workerMaxMb ?? example.activity?.workerMaxMb,
@@ -447,6 +549,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-21 (T-0158): owner "disaply current accpunt usage (claude)and details what has consume max token": opt in by
   // config.system.claudeUsage true; the module loads only then. Label = system.name, else the word Desk (never a host name).
   const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system, topSource: activityReader.top, topStatus: activityReader.status }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
+  const limits = await limitsFromConfig(config, { example, home, accounts, restarter, claudeUsage, store, held, exec: realExec }); // Δ 2026-12-24 (T-0248): one instance for both listeners
   // Δ 2026-12-22 (T-0208): one Branches reader for both listeners, so one cache; its module loads only when the tab is on.
   const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.list(),
     steps: (await import('./branch-steps.mjs')).openBranchSteps({ db: flowDb, tickets: () => store.list(), repos: (config.branches.repos ?? example.branches?.repos ?? []).map((r) => r?.name) }) }) : null; // the agent steps come from the collector's own table
@@ -462,18 +565,22 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const access = fullConfig.access.enabled ? openAccess({ ...fullConfig.access, fetchJson: httpsJson }) : null; // bad config throws: never silently open
   // Δ 2026-12-16 (T-0128, owner Q4 b): one passcode file for the public sign-in and every prompt send on either listener.
   const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
-  const prompts = openPrompts({ file: dbFile, config: fullConfig, store, exec: realExec, passcodes, takesKeys: (target) => paneTakesKeys(realExec, target) }); // Δ 2026-12-22 (T-0210): takesKeys
+  // Δ 2026-12-25 (T-0269): null unless config.signIn.enabled is true (DESK_SIGNIN=off switches it off for one start). kindOf says what a name is, for the three below.
+  const signIn = signInParts(config, { dataDir: H ?? join(ROOT, 'data'), passcodes, alive: () => store.list(), port }), kindOf = signIn?.kindOf;
+  const prompts = openPrompts({ kindOf, file: dbFile, config: fullConfig, store, exec: realExec, passcodes, takesKeys: (target) => paneTakesKeys(realExec, target), held }); // Δ 2026-12-22 (T-0210): takesKeys
   setInterval(() => prompts.deliver(), Number(fullConfig.prompt.deliverMs) > 0 ? Number(fullConfig.prompt.deliverMs) : 5000);
   // Δ 2026-12-22 (T-0210): one chat for both listeners: one reader, one sender, one switch. Loaded only when it is on; a bad key stops the start.
-  const chat = chatEnabled(config) ? (await import('./chat-api.mjs')).openChat({ config: fullConfig, example, file: dbFile, dataDir: H ?? join(ROOT, 'data'), home, projectsDir: claudeProjectsDir, sessionsDir: join(home, '.claude', 'sessions'), flowDb, branches, passcodes, exec: realExec }) : null;
+  const chat = chatEnabled(config) ? (await import('./chat-api.mjs')).openChat({ kindOf, config: fullConfig, example, file: dbFile, dataDir: H ?? join(ROOT, 'data'), home, projectsDir: claudeProjectsDir, sessionsDir: join(home, '.claude', 'sessions'), flowDb, branches, passcodes, exec: realExec, held }) : null;
   const docs = docsEnabled(config) ? (await import('./docs-api.mjs')).openDocs({ config, example, home, chainFlow }) : null; // Δ 2026-12-24 (T-0241): loaded only when on; a bad key stops the start; its thread starts with the first look
-  const layouts = openLayouts({ file: join(H ?? join(ROOT, 'data'), 'layout.sqlite'), config }); // Δ 2026-12-22 (T-0218): one store for both listeners
+  // Δ 2026-12-24 (T-0247): the engine that the CLI opens too, from the same files; opened only when on, given to the local listener only.
+  const handover = handoverEnabled(config) ? await (await import('./handover-run.mjs')).openFromEnv() : null;
+  const layouts = openLayouts({ file: join(H ?? join(ROOT, 'data'), 'layout.sqlite'), config, kindOf }); // Δ 2026-12-22 (T-0218): one store for both listeners
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs) })
+    createDeskServer(store, { signIn: signIn?.signIn(true), inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs), held, limits })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { signIn: signIn?.signIn(false), accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs, handover, held, passcodes, triesFile: handover?.triesFile ?? null, limits }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

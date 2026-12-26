@@ -9,11 +9,33 @@
   links. A branch cut from an open one owes only its own pictures while the other still owes the rest. Throwaway branches (`ci-try/`,
   `e2e-try/`) make no row; the key is `branches.hidePrefixes`, see `docs/config.md`.
 - Docs: a home without files has no chip, and the four scan limits stand in one place (T-0246).
+- A guest sees open projects only (T-0256). A guest is a person at the public address who is not an owner, or a view user at either address. The
+  board, tickets, activity, flow and CI runs hold only projects with `"private": false` in `branches.repos`; numbers are sums of what the guest sees,
+  and a dash stands for a number that is not told. Folders, commands, machine names and machine addresses are taken out. A ticket of another project
+  answers as one that is not there. CI logs, Refresh of a machine, a claim of files, Trial usage and the account list are not for a guest. He cannot make a ticket in a project that is not open. Owners and agents get what they got before.
 - A request with an address that cannot be read gets the answer 400 (T-0275). Before, one such request stopped the whole desk.
 - The log line of a stop of the main thread says what stopped it (T-0245): when it began, the load, how long the desk has run, the
   steps in it with their times, and the rest as "unnamed". Log only; the words "scan running" are gone. See `docs/architecture.md`.
-- Sign-in at both addresses, first phase (T-0269): the rules for admin, view and agent, tokens for agents, and the door. Nothing uses them yet.
+- Usage limits (T-0248): when a session stops at the usage limit, a card on Machines says which one, when the limit resets, and lets an owner
+  switch the account and go on, on the public address. Not while an account handover is open. Off until `limits.on` is true, see `docs/config.md`.
+- Account handover, from start to hand back (T-0247): the Handover tab and `node bin/handover.mjs` move every Claude session of this machine to
+  another Claude account and back. Both say at each moment what happens, what it waits for and the one thing you do next. Start, Switch and
+  continue, Abort, Back out, Hand back and "Park with what the desk knows" each need your desk passcode; 5 wrong ones close the door for
+  15 minutes. Off until `handover.send` and `handover.park` are true; the first real run is described step by step in `docs/handover.md`.
+- While a handover is open the Accounts page does not switch the account, sign in again to the live one or restart the sessions, at the
+  local and at the public address; it names the run and says where to look (T-0247).
+  The desk also types no queued prompt of the Prompts tab or the chat then: it stays Queued, says why, and is sent when the run has ended.
+- Account handover, look only (T-0247, 1 of 4): a dry run in a shell shows what a change of the Claude account would meet. It lists each session
+  with its conversation, branch and agents, says what is to fix first and how, and writes the steps to do by hand with your own session names.
+  It sends nothing to a session and stops, starts and switches nothing. In the folder of the desk:
+  `node bin/handover.mjs start --dry-run --from <account> --to <account> --flow-after <word>`. Keys: `docs/config.md`, `handover`.
+- Handover tab (T-0247): the same dry run on the desk, with its result, its card and the runs before it. Off until `handover.enabled` is true,
+  for owners only, at the local address only; see `docs/handover.md`.
+- Sign-in at both addresses (T-0269): with `signIn.enabled` true the local and the public address ask for a name and a passcode, and an agent
+  sends a token. An owner is an admin. Any other person is a view user: no change, no Accounts, Docs, Prompts, Chat or Handover.
+  Off by default, and off is the desk as before. Steps, the check before you switch on and the way back: `docs/sign-in.md`.
   In use at once: passcodes are forced to the disk, and `desk-passcode` sets a broken passcode file aside instead of stopping.
+- A Claude sign-in that waits when the desk ends no longer leaves its temporary folder behind: a stop removes it, and after a kill the next start does (T-0258).
 - The board answer sends only the settings that a page reads (T-0194): title, building cap, names of users and owners, the from, to and
   shows of each move, and the dual view values. Access e-mails, the login command, file paths and every other key stay on the server.
   A new key is private until `src/board-config.mjs` names it; see `docs/config.md`.

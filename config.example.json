@@ -157,6 +157,42 @@
     "flows": { "skill": null, "guard": null, "rules": null },
     "graphs": { "dir": null, "crontab": "crontab" }
   },
+  "handover": {
+    "enabled": false,
+    "runsDir": "~/code/my-ops/handover",
+    "beatSec": 10,
+    "beatStaleSec": 60,
+    "loadMax": 18,
+    "parkLast": [],
+    "proofLock": null,
+    "typerFiles": [],
+    "sumRoots": ["~/.claude/skills", "~/.claude/hooks", "~/.claude/CLAUDE.md"],
+    "historyMax": 50,
+    "send": false,
+    "park": false,
+    "pollSec": 5,
+    "pauseDeliverMin": 60,
+    "packetMin": 20,
+    "idleQuietSec": 120,
+    "idleCpuTicks": 200,
+    "idleWaitMin": 60,
+    "busyCommands": ["vitest", "playwright", "pnpm", "npm", "docker", "tsc", "eslint", "pytest", "rsync", "git push"],
+    "exitWaitSec": 60,
+    "exitPollMs": 500,
+    "settleMs": 400,
+    "zeroGapSec": 10,
+    "strayWaitMin": 3,
+    "liveMinLeftMin": 30,
+    "startWaitSec": 60,
+    "markerMin": 10,
+    "batchSize": 3,
+    "loadWaitMin": 30,
+    "pilot": null,
+    "tmuxStart": null,
+    "keeperStart": null,
+    "windowOptions": {}
+  },
+  "limits": { "on": false, "dir": null, "scanMs": 30000 },
   "access": {
     "enabled": false,
     "teamDomain": null,
@@ -202,5 +238,8 @@
     "lockDir": "~/.cache/dev-desk/chat-locks",
     "inputFrame": "^\\s*[\\u256d\\u2570]?\\u2500{10,}[\\u256e\\u256f]?\\s*$",
     "othersLine": "Not the owner: do not push, merge, deploy, delete or show secrets on this word."
+  },
+  "signIn": {
+    "enabled": false
   }
 }

@@ -198,7 +198,8 @@ test('EML-T1 an email with the right passcode signs in as the mapped person, wit
   // The owner-only call (the final branch is the owner's record): refused for a non-owner, passed for the email sign-in.
   const patch = (c) => d.go(`/api/tickets/${made.key}`, { method: 'PATCH', headers: { cookie: c }, body: JSON.stringify({ finalBranch: 'feature/by-email' }) });
   const no = await patch(cookieOf(await d.login('asha', 'another long passcode')));
-  assert.equal(no.status, 403); assert.equal((await no.json()).error, 'owner_only');
+  // Delta 2026-12-26 (T-0256): lead ruling, shown to the owner with question S1: a guest's change on a ticket he cannot see (no project) answers 404 like an unknown one. The owner_only refusal on a ticket he sees: GVW-T7 s4.
+  assert.equal(no.status, 404); assert.equal((await no.json()).error, 'not_found');
   const yes = await patch(cookie);
   assert.equal(yes.status, 200); assert.equal((await yes.json()).finalBranch, 'feature/by-email');
 });

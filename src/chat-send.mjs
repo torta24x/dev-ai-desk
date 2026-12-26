@@ -10,7 +10,7 @@ const NONCE = /^[A-Za-z0-9_-]{16,64}$/, NAME = /^[A-Za-z0-9_.-]{1,40}$/;
 const SAY = {
   owner_only: 'only an owner does this', bad_query: 'unknown value', bad_text: 'text is empty', too_long: 'text is too long', locked: 'too many wrong passcodes; wait 15 minutes',
   rate_limited: 'wait a minute', day_limit: 'daily limit reached', bad_passcode: 'wrong passcode', send_off: 'sending is switched off', not_proven: 'sending is not proven on this machine yet',
-  not_running: 'the session is not running', not_busy: 'the session is not busy', queue_full: 'too many prompts wait for this session', not_queued: 'it is not waiting any more', marked_text: 'the text holds a mark that Claude Code or the desk uses itself', not_found: 'no such prompt',
+  handover_open: 'an account handover is open; the desk presses nothing until it has ended', not_running: 'the session is not running', not_busy: 'the session is not busy', queue_full: 'too many prompts wait for this session', not_queued: 'it is not waiting any more', marked_text: 'the text holds a mark that Claude Code or the desk uses itself', not_found: 'no such prompt',
 };
 // Marks that Claude Code puts into a message itself, and the desk's own first line: in a prompt they could pass for the
 // word of the system or of another person. Looked for in the text as a reader sees it, without invisible characters.
@@ -20,7 +20,8 @@ const refuse = (code) => new DeskError(code, SAY[code]);
 
 // c = the checked chat config. findSession(waiting row) = the session as the sender of that prompt may see it now, or null.
 // tmuxVersion() = what "tmux -V" says on this machine.
-export function openChatSend({ c, owners, pane, reader, log, passcodes, proofFile, tmuxVersion, findSession, now = Date.now }) {
+// Δ 2026-12-25 (T-0247): held() -> the handover run that holds the sessions, or null. While it holds, nothing is typed and no waiting time runs out.
+export function openChatSend({ c, owners, pane, reader, log, passcodes, proofFile, tmuxVersion, findSession, now = Date.now, held = () => null }) {
   const isOwner = (who) => owners.includes(who);
   const recent = new Map(), wrong = new Map(), stops = new Map(); // who -> times; session -> time of its last Stop
   const known = new Map(); // who + nonce -> P-n: a repeated request is not a new prompt
@@ -82,11 +83,12 @@ export function openChatSend({ c, owners, pane, reader, log, passcodes, proofFil
     if (!log.sendOn()) no('send_off');
     if (!proof().ok) no('not_proven');
     if (!session?.pane) no('not_running');
+    if (held()) no('handover_open');
     if (now() - (stops.get(session.sessionId) ?? -Infinity) < STOP_EVERY_MS) no('rate_limited');
     stops.set(session.sessionId, now());
-    let r; try { r = await pane.stop(session); } catch { r = { stopped: false, why: 'not_running' }; }
+    let r; try { r = await pane.stop(session, { held }); } catch { r = { stopped: false, why: 'not_running' }; }
     if (r.stopped !== true) stops.delete(session.sessionId); // nothing was pressed: it may be tried again at once
-    if (r.stopped !== true) no(r.why === 'not_running' ? 'not_running' : 'not_busy');
+    if (r.stopped !== true) no(['not_running', 'handover_open'].includes(r.why) ? r.why : 'not_busy');
     log.note(who, 'chat_stop', { session: session.sessionId }); return r.box === true ? { stopped: true, box: true } : { stopped: true }; // box: the next prompt waits until somebody clears it
   }
 
@@ -118,24 +120,26 @@ export function openChatSend({ c, owners, pane, reader, log, passcodes, proofFil
     const body = `\n${isOwner(p.who) ? '' : `${c.othersLine}\n`}${p.text}`;
     let mark = null; try { mark = (await reader.first(p.session)).after; } catch { /* no transcript yet: then the time decides */ }
     // The last word before the first byte: still switched on, still queued (not cancelled), and now on record.
-    let out; try { out = await pane.deliver(session, { id: p.id, header: headerFor(p.who, p.id), body, onSending: () => { if (!mayType() || !log.state(p.id, 'sending', null, mark)) throw new Error('not queued any more'); } }); }
+    let out; try { out = await pane.deliver(session, { id: p.id, header: headerFor(p.who, p.id), body, onSending: () => { if (!mayType() || held() || !log.state(p.id, 'sending', null, mark)) throw new Error('not queued any more'); } }); }
     catch { log.state(p.id, 'not_confirmed', 'the desk had an error'); return; } // refused by the store while it is still queued
     if (out.state === 'queued') why.set(p.id, out.why); else { why.delete(p.id); log.state(p.id, out.state, out.why); }
   }
   const open = () => log.waiting().filter((p) => !givenUp.has(p.id));
   const attempt = (fn) => { try { fn(); } catch { /* the store was busy: the next round does it */ } };
   let going = null; const tick = () => (going ??= round().finally(() => { going = null; })); // never two rounds at once
+  let heldAt = -Infinity;
   async function round() {
+    const wait = Boolean(held()); if (wait) heldAt = now();
     for (const p of open()) {
       // Rounds never overlap, so a prompt that is "sending" here was left by an error after its first byte: never again.
       if (p.state === 'sending') attempt(() => log.state(p.id, 'not_confirmed', 'the desk had an error'));
-      if (p.state === 'queued' && now() - p.at > c.queueMinutes * MIN) attempt(() => { log.state(p.id, 'failed', 'waited too long'); why.delete(p.id); });
+      if (p.state === 'queued' && now() - Math.max(p.at, heldAt) > c.queueMinutes * MIN) attempt(() => { log.state(p.id, 'failed', 'waited too long'); why.delete(p.id); });
     }
     const bySession = new Map(); for (const p of open()) bySession.set(p.session, [...(bySession.get(p.session) ?? []), p]);
     await Promise.allSettled([...bySession.values()].map(async (list) => {
       for (const p of list) { if (p.state === 'sent') await confirm(p); else if (p.state === 'confirmed') await answer(p); }
       if (list.some((p) => p.state === 'sent' || p.state === 'sending')) return;
-      const first = list.find((p) => p.state === 'queued'); if (first) await type(first);
+      const first = list.find((p) => p.state === 'queued'); if (first && !wait) await type(first);
     }));
   }
   // The timer is there only while a prompt or its answer is open. The first try comes one step after the send: time to cancel.
@@ -149,5 +153,5 @@ export function openChatSend({ c, owners, pane, reader, log, passcodes, proofFil
 
   log.recover(); const ready = askVersion().then(() => { if (open().length) wake(); });
   return { submit, cancel, stop, setSwitch, proof, sendOn: () => log.sendOn(), ready, tick,
-    whyOf: (id) => why.get(id) ?? null, active: () => timer !== null || running, close: () => { closed = true; clearTimeout(timer); timer = null; } };
+    whyOf: (id) => (held() ? 'handover_open' : why.get(id) ?? null), active: () => timer !== null || running, close: () => { closed = true; clearTimeout(timer); timer = null; } };
 }

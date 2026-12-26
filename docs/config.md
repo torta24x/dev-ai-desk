@@ -649,6 +649,65 @@ owner in that header can read the masked files. This is why the routes are close
 for a request with a header of a tunnel or proxy (cf-connecting-ip, cf-ray, x-forwarded-for, x-forwarded-host, x-real-ip, via,
 forwarded). A proxy that adds none of these is not seen: do not point one at the local port.
 
+## handover
+
+The Handover tab and the `handover` command (off by default): they move every Claude session of this machine to another Claude account and
+back. How it goes, step by step, is in `docs/handover.md`. The keys below sit under `handover`; a `~` at the start of a path is the home
+folder. Until `send` and `park` are both true only the dry run works.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| enabled | boolean | false | Turns on the tab and its routes. The command works without it. Needs a restart. | true |
+| runsDir | string | see example | Folder that gets one folder for each run. Keep it outside git. | "~/desk/handover" |
+| beatSec | integer | 10 | Seconds between two signs of life of a run. | 10 |
+| beatStaleSec | integer | 60 | Seconds without a sign of life after which a run counts as stopped. | 60 |
+| loadMax | number | 18 | 1-minute load of the machine from which a check says "wait". | 18 |
+| parkLast | string[] | [] | Session names that come last in the steps by hand. | ["lead"] |
+| proofLock | string or null | null | Lock file of a long local test run; a run that holds it is named. null = a real run is refused, and a dry run cannot see a local test run. | "~/proof.lock" |
+| typerFiles | string[] | [] | Scripts, beside the crontab, that are searched for commands that type into tmux or start Claude. Empty = only the crontab is searched, so such a script is not seen. | ["~/bin/watchdog"] |
+| sumRoots | string[] | see example | Files and folders whose checksums are kept, to compare after a handover. | ["~/.claude/skills"] |
+| historyMax | integer | 50 | Most runs shown in the history. | 50 |
+| send | boolean | false | A real run may type its messages into the sessions. Only with `park`. | true |
+| park | boolean | false | A real run may end the sessions, switch the account and start them again. Only with `send`. | true |
+| pollSec | number | 5 | Seconds between two looks while a run waits. | 5 |
+| pauseDeliverMin | number | 60 | Minutes to wait until the pause message can go into a session that is at work. | 60 |
+| packetMin | number | 20 | Minutes that a session has to write its notes. | 20 |
+| idleQuietSec | number | 120 | Seconds between the two looks that show whether a session is at rest. | 120 |
+| idleCpuTicks | number | 200 | Work of the programs of a session between those looks, in clock ticks, above which it is busy. | 200 |
+| idleWaitMin | number | 60 | Minutes to wait until a session is at rest. A running local proof or push is waited for without a limit. | 60 |
+| busyCommands | string[] | see example | Programs that always count as work, whatever they use. | ["vitest", "git push"] |
+| exitWaitSec | number | 60 | Seconds that Claude has to end after `/exit`. It is never forced. | 60 |
+| exitPollMs | number | 500 | Milliseconds between two looks at a session that ends. | 500 |
+| settleMs | number | 400 | Milliseconds after a key before the screen is read. | 400 |
+| zeroGapSec | number | 10 | Seconds between the two looks that show that no Claude is left. | 10 |
+| strayWaitMin | number | 3 | Minutes to wait for a Claude that is none of the sessions to end by itself. | 3 |
+| liveMinLeftMin | number | 30 | Minutes that the live sign-in must still be good for at the start. | 30 |
+| startWaitSec | number | 60 | Seconds that Claude has to come up again. | 60 |
+| markerMin | number | 10 | Minutes that a session has to answer the resume message. | 10 |
+| batchSize | integer | 3 | Sessions that are started at once after the trial one. | 3 |
+| loadWaitMin | number | 30 | Minutes to wait for the load to fall under `loadMax` before it asks you. | 30 |
+| pilot | string or null | null | Name of the session that is started first, as the trial. null = the one with the fewest helpers. | "docs" |
+| tmuxStart | string or null | null | The line that starts tmux on this machine as its start at boot does. The run never starts a tmux server itself; it shows you this line. null = a general one. | "~/desk/start.sh" |
+| keeperStart | string or null | null | The line that attaches one client to tmux. Without a client no key is sent. null = a general one. | "~/desk/keep.sh" |
+| windowOptions | object | {} | tmux options for a session that the run had to make again after a stop of the machine. `{cwd}` is the folder of the session. | {"@folder": "{cwd}"} |
+
+The run takes three more values from other blocks. Do not set them under `handover`: the other block always wins.
+
+| Value | Type | Taken from | What it is for | Example |
+|---|---|---|---|---|
+| inputLine | regex string | `prompt.inputLine` | To see whether the input line of a session is empty. | see config.example.json |
+| inputFrame | regex string | `chat.inputFrame` | To find the input line on the screen. | see config.example.json |
+| lockDir | string | `chat.lockDir` | The locks shared with the chat, so that two programs never type into one session at the same time. | see `chat.lockDir` |
+
+The routes answer an owner, on a loopback address, for a request without a header of a tunnel or proxy (the list is under `docs`).
+Another person gets 403; the public listener, another address and a relayed request get 404. The limit named under `docs` holds here too: any program on this server that
+names an owner in the `x-desk-user` header can read a run and start a dry run. It cannot start or steer a real run: each order needs that
+owner's desk passcode in the body (`node src/passcode.mjs <name>`, in the folder of the running desk, sets one). 5 wrong ones close the door for 15 minutes, for the page and the shell
+together; their times are kept in `handover-tries.log` in the data folder of the desk, never the passcode.
+
+While a run is open, the Accounts routes that switch the account, sign in again to the live one or restart the sessions answer 409
+`handover_open`, on the local and on the public listener. This holds with `enabled` false too: a shell can start a run. While it is there, queued prompts wait as well.
+
 ## access
 
 Cloudflare Access in front of the public listener (off by default). Keys sit under `access`.
@@ -662,15 +721,29 @@ Cloudflare Access in front of the public listener (off by default). Keys sit und
 
 ## signIn
 
-Not in use yet: the desk does not read this block until the sign-in is connected (T-0269). It will ask everybody to sign in, at the local address too.
+Off by default. On: both addresses ask everybody to sign in, and an agent sends a token. Steps, kinds and the way back: [sign-in.md](sign-in.md).
 
 | Key | Type | Default | Meaning | Example |
 |---|---|---|---|---|
 | signIn | object | none = off | Sign-in at both addresses, with the kinds admin, view and agent. | {"enabled": false} |
-| signIn.enabled | boolean | false | Exactly true = on. Off: the local address believes the name in the header, as before. | false |
+| signIn.enabled | boolean | false | Exactly true = on. Off: the local address believes the name in the header, as before. A change needs a new start. The start says `sign-in: on` or `sign-in: off`, and warns of a key in other letters (`signin`) or a value that is no plain true or false. | false |
 
 - `node bin/desk-signin.mjs check` says whether the board is ready: names without a passcode, names in two lists. Run it before you switch on.
 - `node bin/desk-signin.mjs token <agent>` makes the token of an agent. The token goes to its own file, only a hash to the board folder.
+
+## limits
+
+The usage-limit process (T-0248, off by default): the Limits card in the Machines tab and the /api/limits routes.
+Keys sit under `limits`. Off = src/limits.mjs is not loaded, GET /api/limits answers { "off": true }, each POST is 404.
+Switch and Resume need the public listener and a signed-in owner. The local listener answers them 403.
+While an account handover is open, Switch and Resume (also a dry run) answer 409 handover_open and change nothing. A refused Switch shows its own code, message and reason.
+A stop record must exist before limits.on: add the skill watch cron line or run one skill save. With no record the Switch button stays disabled.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| limits.on | boolean | false | Turns on the card and the routes. Only exactly true counts. Needs a restart. | true |
+| limits.dir | string or null | null (= ~/.claude/limit-stops) | Folder of the stop records, one JSON file per stop. ~ allowed. | "~/.claude/limit-stops" |
+| limits.scanMs | integer | 30000 | Least time between two live scans of the panes. Floor 30000. No look at the card = no scan. | 30000 |
 
 ## env
 
@@ -686,7 +759,7 @@ Environment variables override or locate things. Put them in `.env` (see `.env.e
 | DESK_USER | Signed-in name used by the command line. |
 | DESK_TOKEN_FILE | File with the token of one agent, for the command line. Sent only to an address of this machine. |
 | DESK_TOKEN_DIR | Folder with one token file for each agent (default ~/.config/dev-desk/tokens). |
-| DESK_SIGNIN | off = start once without the sign-in although signIn.enabled is true. |
+| DESK_SIGNIN | off = start once without the sign-in although signIn.enabled is true. Any other word changes nothing; the start warns of it. |
 | DESK_USAGE_ENV | Env file for the usage helper; overrides usage.envFile. |
 | DESK_PIPELINE | State file of the deploy graph (default ~/code/my-ops/scratch/release/pipeline-state.json). |
 | DESK_REPORT_HOST | Host the remote reporter pushes to. |

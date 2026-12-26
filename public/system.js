@@ -57,7 +57,7 @@ const fmtRate = (b) => (Number.isFinite(Number(b)) && Number(b) >= 0 ? `${fmtSiz
 export function mountSystem({ document, root, api, schedule = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); }, clock = (ms) => new Date(ms).toTimeString().slice(0, 5),
   watching = defaultWatching(document), win = globalThis.window ?? null, openTicket = (key) => globalThis.DeskBoard?.openTicket?.(key),
   // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): clock for the age text, the hook after a local refresh, the age timer.
-  nowMs = () => Date.now(), onRefresh = () => {}, ageSchedule = (fn, ms) => { const id = setInterval(fn, ms); id?.unref?.(); return () => clearInterval(id); } }) {
+  nowMs = () => Date.now(), onRefresh = () => {}, ageSchedule = (fn, ms) => { const id = setInterval(fn, ms); id?.unref?.(); return () => clearInterval(id); }, canRefresh = () => true }) { // canRefresh: Delta 2026-12-25 (T-0256), false for a guest
   // Δ 2026-12-22 (T-0171 B3 follow-up): unref (Node only; a browser id is a number) so a test that keeps the default age timer can exit.
   let view = null; let err = ''; let shown = false; let cancel = null; let curMs = null; const open = new Set(); let sortKey = 'cpu'; const scrolls = new Map();
   let paused = false; let inflight = null; let knownMs = null; const filters = new Map(); // machine name -> group key
@@ -76,6 +76,7 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
   const countEl = () => document.getElementById?.('sysN') ?? null;
   const writeCount = () => { const c = countEl(); if (!c || !view) return; c.textContent = view.off || !Array.isArray(view.machines) ? '' : String(view.machines.length); };
   const num = (v) => (Number.isFinite(Number(v)) ? String(Math.max(0, Math.round(Number(v)))) : '0');
+  const orDash = (v) => (v === null ? '-' : num(v)); // Delta 2026-12-25 (T-0256): null = not told to a guest, which is not 0
   const fmtNum = (v) => { const n = Number(v); return Number.isInteger(n) ? String(n) : n.toFixed(1); };
   const STATE_ICON = { live: 'live', waiting: 'wait', offline: 'alert', noSystem: 'none' };
 
@@ -173,9 +174,10 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
       card.sec.dataset.machine = m.name; card.sec.dataset.card = `m:${m.name}`; card.sec.append(card.head, card.body); cards.set(m.name, card);
       // Δ 2026-12-22 (T-0171 join): the Refresh button is made once with its card and never leaves the head: a draw between
       // the press and the release of the mouse, or while it has the focus, takes nothing away.
-      const b = el('button', 'sysrefresh', 'Refresh'); b.type = 'button'; b.dataset.refresh = String(m.name); b.setAttribute('aria-label', `Refresh ${label}`);
+      const b = el('button', 'sysrefresh', 'Refresh'); b.type = 'button'; b.dataset.change = ''; b.dataset.refresh = String(m.name); b.setAttribute('aria-label', `Refresh ${label}`);
       b.addEventListener('click', () => { if (b.getAttribute('aria-disabled') !== 'true') refreshMachine(m.name); }); card.rb = b; card.head.append(b);
     }
+    card.rb.hidden = !canRefresh();
     const { sec, head, rb } = card; const kids = []; const put = (n) => head.insertBefore(n, rb);
     sec.classList.toggle('stale', stale); sec.dataset.state = state;
     const done = () => { card.body.replaceChildren(...kids); return sec; };
@@ -220,10 +222,10 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
     const s = el('div', 'sysstrip');
     const p = view?.pending;
     if (p && typeof p === 'object') {
-      const tot = el('span', 'syspend'); tot.append(el('span', 'sysk', 'Pending '), el('b', 'sysn', num(p.total))); s.append(tot);
+      const tot = el('span', 'syspend'); tot.append(el('span', 'sysk', 'Pending '), el('b', 'sysn', orDash(p.total))); s.append(tot);
       if (p.ci && typeof p.ci === 'object') { const a = el('a', 'syslink', `CI queued ${num(p.ci.queued)}`); a.setAttribute('href', '#ci'); s.append(a); }
       const list = Array.isArray(p.tickets) ? p.tickets.slice(0, 20) : [];
-      const held = el('span', 'sysheld'); held.append(el('span', '', `Held by load ${num(p.ticketN ?? list.length)}`));
+      const held = el('span', 'sysheld'); held.append(el('span', '', `Held by load ${orDash(p.ticketN === undefined ? list.length : p.ticketN)}`));
       for (const t of list) {
         const b = el('button', 'systicket', t.key); b.type = 'button'; b.dataset.ticket = String(t.key); if (t.name) b.title = String(t.name);
         b.addEventListener('click', () => openTicket(t.key)); held.append(b);

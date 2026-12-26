@@ -57,12 +57,14 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
 <link rel="stylesheet" href="/system.css"><!-- Δ 2026-12-13 (T-0122) -->
 <link rel="stylesheet" href="/sysusage.css"><!-- Δ 2026-12-21 (T-0158): usage and top token use slots -->
+<link rel="stylesheet" href="/limits.css"><!-- Δ 2026-12-24 (T-0248): the Limits card under Claude usage -->
 <link rel="stylesheet" href="/deploy.css"><!-- Δ 2026-12-16 (T-0072) -->
 <link rel="stylesheet" href="/reports.css"><!-- Δ 2026-12-22 (T-0205) -->
 <link rel="stylesheet" href="/docs.css"><!-- Δ 2026-12-24 (T-0241): the Docs tab: page, map, flows -->
 <link rel="stylesheet" href="/docs-box.css"><!-- Delta 2026-12-25 (T-0251): the box drawer -->
 <link rel="stylesheet" href="/docs-flow.css">
 <link rel="stylesheet" href="/docs-graphs.css"><!-- Δ 2026-12-25 (T-0252): the diagrams -->
+<link rel="stylesheet" href="/handover.css"><!-- Δ 2026-12-24 (T-0247): the Handover tab -->
 <link rel="stylesheet" href="/branches.css"><!-- Δ 2026-12-22 (T-0208) -->
 <link rel="stylesheet" href="/branch-dial.css"><!-- Δ 2026-12-22 (T-0208 round 2): the dial, its tags, the detail window -->
 <link rel="stylesheet" href="/branch-zoom.css"><!-- Δ 2026-12-22 (T-0208 round 3): zoom and pan, the category chips -->
@@ -94,14 +96,15 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
   <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">Machines <span class="tabn" id="sysN"></span></button><button id="brTab" aria-pressed="false" aria-selected="false" data-testid="branches-tab" hidden>Branches <span class="tabn" id="brN"></span></button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="repTab" data-testid="reports-tab" aria-pressed="false" aria-selected="false">Reports <span class="tabn" id="repN"></span></button><!-- Δ 2026-12-24 (T-0241): hidden until the peek says on -->
     <button id="docsTab" data-testid="docs-tab" aria-pressed="false" aria-selected="false" hidden>Docs <span class="tabn" id="docsN"></span></button>
-    <button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button></nav>
+    <button id="actBtn" title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button>
+    <button id="hoTab" data-testid="handover-tab" aria-pressed="false" aria-selected="false" hidden>Handover</button><!-- Δ 2026-12-24 (T-0247): hidden until the board says that it is there for this person --></nav>
   <button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab">Trial usage</button></nav>
-  <span id="flowSw" hidden></span><!-- Δ 2026-12-12 (T-0119) -->
+  <span id="flowSw" hidden data-change></span><!-- Δ 2026-12-12 (T-0119) -->
   <span class="count" id="count"></span>
   <!-- Δ 2026-12-14 (T-0135): one side. Controls left; right = I am, New ticket, Sign out -->
   <span class="spacer"></span>
-  <span class="hright"><label>I am <select id="me"></select></label><button class="go" id="newBtn">New ticket</button><button id="outBtn" hidden>Sign out</button></span>
+  <span class="hright"><label>I am <select id="me"></select></label><button class="go" id="newBtn" data-change>New ticket</button><button id="outBtn" hidden>Sign out</button></span>
 </header>
 <div id="cards"></div>
 <main class="g-page" id="usageMain" hidden data-testid="usage-main"></main>
@@ -112,6 +115,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <main class="g-page" id="promptMain" hidden data-testid="prompt-main"></main><!-- Δ 2026-12-13 (T-0128) -->
 <main class="g-page" id="reportsMain" hidden data-testid="reports-main"></main><!-- Δ 2026-12-22 (T-0205) -->
 <main class="g-page" id="docsMain" hidden data-testid="docs-main"></main><!-- Δ 2026-12-24 (T-0241) -->
+<main class="g-page" id="handoverMain" hidden data-testid="handover-main"></main><!-- Δ 2026-12-24 (T-0247) -->
 <section class="filters" id="filters" aria-label="Filters" hidden></section><!-- Δ 2026-12-16 (ship T-0120): filters open as a sheet from #filtBtn -->
 <main class="g-page" id="boardMain"><div class="figure" id="figure"></div><!-- Δ 2026-12-22 (T-0214) --><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
@@ -124,6 +128,8 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 let data = { tickets: [], config: { users: [], maxBuilding: 0 } };
 let boardIn = null; const boardReady = new Promise((r) => { boardIn = r; }); // the first board in: cards.js can take the page
 const me = () => $('me').value;
+const viewOnly = () => data.viewer?.kind === 'view'; // Delta 2026-12-25 (T-0269): a view user changes nothing: no drag, no move menu, a drawer to read
+const isGuest = () => Boolean(data.me) && !(data.config.owners || []).includes(data.me); // Delta 2026-12-24 (T-0240): me is a name on the public listener, or with the sign-in on
 // Δ 2026-12-06 (T-0099): every GET goes through the conditional GET, so an unchanged poll is a bodiless 304 and the kept answer.
 // Δ 2026-12-16 (ship): plain fetch when condget.js is absent (r14 page tests run this script without it; FLW-T52/T53)
 const cond = globalThis.DeskCondGet ? DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) }) : { fetch: (path, opts) => fetch(path, opts) };
@@ -185,7 +191,7 @@ function render() {
   renderFilters();
   const shown = DeskFilters.visible(data.tickets, off);
   const done = shown.filter((t) => t.status === 'done').length; const a = data.activity || {};
-  const running = a.agentsRunning ?? (a.failed ? 'not read' : a.reading ? 'reading' : 0); const tokens = [readNote(a, 'Tokens'), bigNote(a)].filter(Boolean).join(' | '); // Δ 2026-12-22 (T-0215)
+  const running = a.agentsRunning ?? (a.failed ? 'not read' : a.reading ? 'reading' : a.agentsRunning === null ? '-' : 0); const tokens = [readNote(a, 'Tokens'), bigNote(a)].filter(Boolean).join(' | '); // Δ 2026-12-22 (T-0215)
   $('boardN').textContent = String(shown.length); $('flowN').textContent = String(running); $('count').className = 'count quiet'; // Δ 2026-12-13 (T-0122): counts in the tab labels
   $('count').textContent = `Agents running: ${running} | Tasks done: ${done} of ${shown.length}${tokens ? ` | ${tokens}` : ''}`;
   $('figure').textContent = a.figure?.text ?? ''; // Δ 2026-12-22 (T-0214): the server's figure, the same words as on the Activity card
@@ -223,10 +229,10 @@ function render() {
       const am = t.fields.autoMove;
       if (am && (am.to === 'review' ? status === 'building' : am.to === 'waiting_owner' ? status === 'review' : t.running > 0 && ['inbox', 'ready'].includes(status))) card.append(el('span', { className: 'cauto' + (am.code === 'person_hold' ? ' hold' : ''), title: `${am.reason}, since ${sinceOf(am.at)}`, textContent: am.reason }));
       card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); }
-        if (e.key === 'm' || e.key === 'M') { e.preventDefault(); return moveMenuFor(t, card); }
+        if ((e.key === 'm' || e.key === 'M') && !viewOnly()) { e.preventDefault(); return moveMenuFor(t, card); }
         if (e.key === 'Enter') { e.preventDefault(); return openTicket(t.key); } };
-      card.draggable = true;
-      card.ondragstart = (e) => { e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move'; return startDrag(t); };
+      card.draggable = !viewOnly();
+      card.ondragstart = (e) => { if (viewOnly()) return e.preventDefault(); e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move'; return startDrag(t); };
       card.ondragend = () => endDrag();
       if (v.pause) card.append(el('span', { className: 'cpause', textContent: v.pause }));
       card.onmouseenter = () => { clearTimeout(hover); hover = setTimeout(() => { if (!drag) quickLook(t.key, card, true); }, 450); };
@@ -246,13 +252,16 @@ async function load() {
     if (me()) return load(); $('count').className = 'count'; $('count').textContent = 'No person on this desk\'s user list to pick.'; return; }
   if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').className = 'count'; $('count').textContent = 'The desk refused: ' + (why || res.status); return; } // keep the last board on screen
   try { data = await res.json(); } catch { return; }
+  // Delta 2026-12-25 (T-0269): only a board answer with `viewer` (sign-in on) asks for this file; a view user's buttons and private tabs go away
+  if (data.viewer) { $('me').parentNode.hidden = true; $('outBtn').title = data.viewer.name; } // the sign-in says who: no picker, the name on Sign out
+  if (data.viewer) try { const V = await import('/viewer.js'); V.applyViewer(data.viewer, document); globalThis.DeskBoard.closed = (path) => V.closedTo(data.viewer, path); } catch {}
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
-    $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST' }); location.href = '/login'; }; }
+    $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); location.href = '/login'; }; }
   render(); boardDrawn = true; boardIn(); loadAgentRepos(); // the door knows the person only from this answer
 }
 // The side panel on the left; the board stays in view behind it.
-const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, isOwner: () => (data.config.owners || []).includes(viewer()),
+const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, readOnly: viewOnly, isOwner: () => (data.config.owners || []).includes(viewer()),
   onChange: () => load(), confirm: (q) => confirm(q), requestPause: (t) => pauseSheetFor(t),
   branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [], // Delta 2026-12-24 (T-0240): asked late, the rule comes with a module that loads after this script
   showInGraph: (key) => globalThis.DeskBoard.deployOpen?.(key) }); // Δ 2026-12-16 (T-0072): "Where in the pipeline"
@@ -417,8 +426,10 @@ function threadsView(redraw) {
 async function openFromActivity(key) { DeskOverlay.close($('dlgBody')); await openTicket(key); }
 // The sessions part of the activity view, redrawn on its own by the live update.
 function sortCell(text, iso) { const td = el('td', { textContent: text }); const ms = iso ? Date.parse(iso) : NaN; if (Number.isFinite(ms)) td.dataset.sort = String(ms); return td; }
+const NO_OPEN_SESSION = 'No open project has sessions'; // Delta 2026-12-25 (T-0256): a guest reads this line, not sums of nothing
 function sessionsView(a) {
-  if (!a.summary) return [el('div', { className: 'empty', textContent: a.failed ? 'Session logs not read' : 'Reading the session logs' })]; // Δ 2026-12-22 (T-0215)
+  if (!a.summary) return [el('div', { className: 'empty', textContent: a.failed ? 'Session logs not read' : isGuest() && !a.reading ? NO_OPEN_SESSION : 'Reading the session logs' })]; // Δ 2026-12-22 (T-0215)
+  if (isGuest() && !a.sessions.length) return [el('div', { className: 'empty', textContent: NO_OPEN_SESSION })];
   const bars = (title, obj) => { const rows = Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, 8); const max = Math.max(1, ...rows.map((r) => r[1]));
     return el('div', { className: 'grp' }, el('b', { textContent: title }), el('div', { className: 'bars', style: 'margin-top:8px' },
       ...rows.map(([k, v]) => el('div', { className: 'bar' }, el('span', { textContent: k }), el('i', { style: `width:${Math.max(2, (v / max) * 100)}%` }), el('span', { textContent: fmt(v) }))))); };
@@ -474,7 +485,7 @@ globalThis.DeskBoard = { acc: { el, api, $, showDlg, leaveActivity: () => { acti
   card: { config: () => data.config, tickets: () => DeskFilters.visible(data.tickets, off), cols: COLS, viewer, render: () => render(),
     busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')],
     openTicket: openFromActivity, allTickets: () => data.tickets,
-    bases: () => data.bases ?? [], isGuest: () => Boolean(data.me) && !(data.config.owners || []).includes(data.me) } }; // Delta 2026-12-24 (T-0240): me is a name on the public listener only; a guest's card text is masked
+    bases: () => data.bases ?? [], isView: viewOnly, isGuest } }; // Delta 2026-12-24 (T-0240): me is a name on the public listener only; a guest's card text is masked
 globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
 globalThis.DeskBoard.openTicket = (key) => openTicket(key); // Δ 2026-12-16 (T-0072): a ticket in the deploy panel opens here
 </script>
@@ -503,17 +514,20 @@ const ci = createCi({ document, api: ciGet, storage, location, user: () => (meSe
 import { mountUsage } from '/usage.js';
 import { mountSystem } from '/system.js';
 import { mountSysUsage } from '/sysusage.js';
+import { mountLimits } from '/limits.js'; // Δ 2026-12-24 (T-0248)
 import { mountPrompt } from '/prompt.js';
 import { mountTabs } from '/tabs.js';
 import { mountBranches } from '/branches.js'; // Δ 2026-12-22 (T-0208)
 import { mountReports } from '/reports.js'; // Δ 2026-12-22 (T-0205)
 import { mountDocs } from '/docs.js'; // Δ 2026-12-24 (T-0241)
+import { mountHandover } from '/handover.js'; // Δ 2026-12-24 (T-0247)
 import { mountChat } from '/chat.js'; // Δ 2026-12-22 (T-0210)
 const deskApi = async (method, path, body) => {
+  if (globalThis.DeskBoard?.closed?.(path)) { const e = new Error('a view user cannot do this'); e.code = 'view_only'; e.status = 403; throw e; } // Delta 2026-12-25 (T-0269): a private read is not sent; the server would say the same
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value }, body: body === undefined ? undefined : JSON.stringify(body) });
   const out = res.status === 401 ? await res.json().catch(() => null) : await res.json();
   if (res.status === 401 && out?.error !== 'bad_passcode') { location.href = '/login'; throw new Error('signed out'); } // Δ 2026-12-22 (T-0210): a wrong passcode on a send is not a lost sign-in
-  if (!res.ok) { const e = new Error(out.message || out.error); e.code = out.error; e.status = res.status; throw e; } return out; };
+  if (!res.ok) { const e = new Error(out.message || out.error); e.code = out.error; e.status = res.status; e.reason = out.reason; throw e; } return out; };
 const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: deskApi });
 // Δ 2026-12-21 (T-0158): owner 12-21 "refresh rate should be 10s only when someone is watching the page": ONE watching
 // function (visible and focused; a missing focus API counts as watching) for the Machines panes and the usage slots.
@@ -521,9 +535,15 @@ const watching = () => document.visibilityState !== 'hidden' && (document.hasFoc
 // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): a Refresh on this desk's pane asks the usage card again too.
 // A named function, so the mountSystem call keeps no ")" between api and win (tbr-t2 and SYS-T8 s10 pin that text).
 const onSysRefresh = () => sysUsage.refresh();
-const sysPage = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi, onRefresh: onSysRefresh, watching, win: window });
+const canRefresh = () => !globalThis.DeskBoard.card.isGuest(); // Delta 2026-12-25 (T-0256): no Refresh button for a guest
+const sysPage = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi, onRefresh: onSysRefresh, canRefresh, watching, win: window });
+for (const s of [sysPage.slots.usage, sysPage.slots.tokens]) s.setAttribute('data-private', ''); // Delta 2026-12-25 (T-0269): account names, not for a view user
 const sysUsage = mountSysUsage({ usageRoot: sysPage.slots.usage, tokensRoot: sysPage.slots.tokens, document, api: deskApi, visible: watching,
   openAgent: (id) => B.openAgent(id), openTicket: (k) => B.openTicket(k) });
+// Δ 2026-12-24 (T-0248, owner 12-24 "As soon as you hit the limit, let me know"): the Limits card, appended into the usage slot
+// after mountSysUsage filled it (check r1 C9); #limN joins the Machines tab after #sysN; one GET at load for that count.
+const limits = mountLimits({ document, root: sysPage.slots.usage, tab: document.getElementById('sysTab'), api: deskApi, visible: watching, win: window, openTicket: (k) => B.openTicket(k) });
+B.ready.then(() => limits.prime());
 // #machines (or #system) names the tab; leaving it for another page drops the hash. replaceState fires no hashchange.
 const SYS_HASH = /^#(machines|system)$/;
 const BR_HASH = /^#branches$/; // Δ 2026-12-22 (T-0208): the Branches page, the same hash rules
@@ -531,12 +551,13 @@ const REP_HASH = /^#reports$/; // Δ 2026-12-22 (T-0205): the Reports tab, the s
 const DOCS_HASH = /^#docs(?:=(.*))?$/; // Δ 2026-12-24 (T-0241): #docs, #docs=<view>/<id>; docs.js reads and writes the rest
 const setHash = (h) => { try { history.replaceState(null, '', h || location.pathname + location.search); } catch {} };
 const system = { show() { sysUsage.show(); return sysPage.show(); }, hide() { sysPage.hide(); sysUsage.hide(); } };
+{ const show0 = system.show, hide0 = system.hide; system.show = () => { limits.show(); return show0(); }; system.hide = () => { hide0(); limits.hide(); }; } // Δ 2026-12-24 (T-0248): the 7.7 wrapper text stays pinned (SYS-T8 s10)
 // Δ 2026-12-15 (r14 integrate T-0112 + T-0122): two tab rows share the page under them. wireTabs (Board, Activity, CI)
 // and mountTabs (Board, Activity, System, Trial usage): CI closes System / Trial usage and the other way round.
 let tabs = null; let pages = null;
 const prompt = mountPrompt({ document, root: document.getElementById('promptMain'), tab: document.getElementById('promptTab'), count: document.getElementById('promptN'), api: deskApi, openTicket: (k) => B.openTicket(k) }); // Δ 2026-12-13 (T-0128)
 document.getElementById('me').addEventListener('change', () => prompt.recheck()); // Δ T-0128 rework r1
-const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy' || pages?.current() === 'prompt' || pages?.current() === 'branches' || pages?.current() === 'reports' || pages?.current() === 'docs';
+const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy' || pages?.current() === 'prompt' || pages?.current() === 'branches' || pages?.current() === 'reports' || pages?.current() === 'docs' || pages?.current() === 'handover';
 // Δ 2026-12-22 (T-0208): the tab stays hidden until the server says the page is on
 // Δ 2026-12-22 (T-0210): the chat of a branch's session, in the right-hand slot of the open row; off until the board says chat.on
 const chat = mountChat({ document, api: deskApi, board: () => B.get('/api/board'), startFolded: true });
@@ -547,10 +568,14 @@ document.getElementById('me').addEventListener('change', () => brPage.prime());
 const reports = mountReports({ document, root: document.getElementById('reportsMain'), count: document.getElementById('repN'), api: deskApi }); // Δ 2026-12-22 (T-0205)
 const docs = mountDocs({ document, root: document.getElementById('docsMain'), tab: document.getElementById('docsTab'), count: document.getElementById('docsN'), api: deskApi, watching, storage, win: window }); // Δ 2026-12-24 (T-0241)
 document.getElementById('me').addEventListener('change', () => docs.prime()); // Δ 2026-12-24 (T-0241): another person may not be an owner
+// Δ 2026-12-24 (T-0247): the board says if the tab is there, so no other address or person asks for a route that is closed to them
+const handover = mountHandover({ document, root: document.getElementById('handoverMain'), tab: document.getElementById('hoTab'), api: deskApi, watching, win: window, there: async () => (await B.get('/api/board')).handover?.on === true });
+document.getElementById('me').addEventListener('change', () => handover.prime());
 B.ready.then(async () => { await prompt.recheck();
   await brPage.prime(); const brHash = BR_HASH.test(location.hash); // before the first add: a hidden tab is not restored, and a restored page drops the hash
   const docsHash = DOCS_HASH.exec(location.hash); // Δ 2026-12-24 (T-0241): before the first add, as for Branches
   await docs.prime();
+  const hoHash = location.hash === '#handover'; await handover.prime(); // Δ 2026-12-24 (T-0247): before the first add
   const repHash = REP_HASH.test(location.hash), sysHash = SYS_HASH.test(location.hash); // T-0205: also before the first add
   sysPage.prime(); // Δ 2026-12-21 (T-0158): one peek at load for the "Machines <n>" count
   reports.prime(); // Δ 2026-12-22 (T-0205): the count in the tab
@@ -566,6 +591,7 @@ B.ready.then(async () => { await prompt.recheck();
   pages.onShow = (view) => { tabs.leave(view);
     if (view === 'system') { if (!SYS_HASH.test(location.hash)) setHash('#machines'); } else if (view === 'branches') { if (!BR_HASH.test(location.hash)) setHash('#branches'); } else if (view === 'reports') { if (!REP_HASH.test(location.hash)) setHash('#reports'); } else if (SYS_HASH.test(location.hash) || BR_HASH.test(location.hash) || REP_HASH.test(location.hash)) setHash(''); }; // Δ 2026-12-21 (T-0158)
   const shown0 = pages.onShow; pages.onShow = (view) => { shown0(view); docs.shown(view); }; // Δ 2026-12-24 (T-0241): docs.js sets and drops its own hash
+  const shown1 = pages.onShow; pages.onShow = (view) => { shown1(view); handover.shown(view); }; // Δ 2026-12-24 (T-0247)
   // Δ 2026-12-16 (T-0072): Deployment architecture, a page under the tabs like System. #deploy opens it,
   // #deploy=T-0072 opens it on that item; the ticket panel's "Where in the pipeline" calls deployOpen(key).
   let deploySeg = null;
@@ -583,6 +609,9 @@ B.ready.then(async () => { await prompt.recheck();
   pages.add('branches', { tab: 'brTab', main: 'branchesMain', page: brPage }); // Δ 2026-12-22 (T-0208)
   pages.add('reports', { tab: 'repTab', main: 'reportsMain', page: reports }); // Δ 2026-12-22 (T-0205)
   pages.add('docs', { tab: 'docsTab', main: 'docsMain', page: docs }); // Δ 2026-12-24 (T-0241)
+  pages.add('handover', { tab: 'hoTab', main: 'handoverMain', page: handover }); // Δ 2026-12-24 (T-0247)
+  const openHandover = () => { if (handover.there() && pages.current() !== 'handover') pages.show('handover'); };
+  if (hoHash) openHandover(); window.addEventListener('hashchange', () => { if (location.hash === '#handover') openHandover(); });
   const openDocs = (m) => { if (m && docs.open(m[1] ?? '') && pages.current() !== 'docs') pages.show('docs'); }; // Δ 2026-12-24 (T-0241)
   openDocs(docsHash); window.addEventListener('hashchange', () => openDocs(DOCS_HASH.exec(location.hash))); // Δ 2026-12-24 (T-0241)
   const openReports = () => { if (pages.current() !== 'reports') pages.show('reports'); };

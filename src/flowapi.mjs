@@ -1,13 +1,14 @@
 // The Flow card's data on the server: the 30 s collector run, the /api/flow/* answers, and the plan label.
 // Prompts and results go only to people the board already trusts (server.mjs checks who asks before any route here).
 import { readFileSync } from 'node:fs';
-import { agentRepoRows, buildFlow, getAgent, inWindow, listAgents, listAgentsPage, listTasks, newestSession, inboxMachines, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
+import { agentRepoRows, buildFlow, getAgent, inWindow, listAgents, listAgentsPage, listTasks, newestSession, inboxMachines, searchNodes, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
 import { allStageModels } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): stage models per flow. Δ 2026-12-21 (T-0172): all flows in one call
 import { DeskError } from './store.mjs';
 import { isLook } from '../public/chainflow.js'; // Δ 2026-12-15 (T-0139): the look switch
 import { repoName, repoOfCwd } from './repos.mjs';
 import { etagFor } from './compress.mjs';
 import { step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
+import { agentOpen, flowFacts } from './guest-flow.mjs'; // Delta 2026-12-25 (T-0256)
 import { figureOf } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the one agents and tickets figure
 
 // Runs `run` every everyMs, first soon after start, never two at once. A failure is logged once per distinct
@@ -179,7 +180,10 @@ function detailOf(nodes, inWin, all, runCounts = (a) => runCountsOf(a.result)) {
 
 // The routes under /api/flow. flow: { db, config, credentialsFile, status, tickets() } or null when no collector runs.
 // Δ 2026-12-24 (T-0237): turn (a function that waits for a turn of the loop) makes a kept /api/flow answer in parts; the answer is then a promise.
-export function flowRoute(flow, path, params, { turn = null } = {}) {
+// Delta 2026-12-25 (T-0256): see (src/guest-view.mjs) of a guest: hidden agents go before a list is cut, words and machines a guest does not read are no
+// filter, and the body has its facts beside it (flowFacts). It is not yet a guest's answer: see.answer makes that. For everybody else nothing changes.
+export function flowRoute(flow, path, params, { turn = null, see = null } = {}) {
+  const guest = see?.guest ? see : null;
   const db = flow?.db ?? null; const config = flow?.config ?? {};
   let ticketList = null; // read once per request (flow-route-rereads-tickets-and-agents)
   const tickets = () => (ticketList ??= flow?.tickets ? flow.tickets() : []);
@@ -191,10 +195,13 @@ export function flowRoute(flow, path, params, { turn = null } = {}) {
   const picked = params.has('repo') ? params.get('repo') : null;
   const inPick = (x) => picked == null || (picked === '' ? x.repo == null : x.repo === picked);
   const now = flow?.now ? flow.now() : Date.now();
+  const homeOf = (a) => a.repo ?? repoOfCwd(a.cwd) ?? null; // the agent's own project, whatever its ticket says
+  const everyAgent = () => (db ? flow.cache?.rows() ?? listAgents(db, { config }) : []);
+  const withFacts = (body, homes, more = {}) => { flowFacts.set(body, { homes, from: null, search: null, ...more }); return body; };
   if (path === '/api/flow') {
     const win = windowOf(params, DEFAULT_WINDOW); const from = now - windowMs(win);
     // Δ 2026-12-24 (T-0237): the parts that come from the agents, the tickets and the chain flow; the rest below is of this very request.
-    const q = params.get('q') ?? ''; const cache = db ? flow.cache ?? null : null; const rows = cache?.rows() ?? null;
+    const q = guest ? '' : params.get('q') ?? ''; const cache = db ? flow.cache ?? null : null; const rows = cache?.rows() ?? null;
     const table = rows && flow.chainFlow ? cache.flowTable(flow.chainFlow) : null;
     const build = function* () {
       const tasksDone = db ? listTasks(db, { since: from, config }).length : 0; // before the first yield, as all that is read
@@ -231,7 +238,16 @@ export function flowRoute(flow, path, params, { turn = null } = {}) {
     const finish = (kept) => { const { graph, summary, parts, detail } = kept;
       const body = { ...graph, summary: { ...summary, figure: summary.figure && { ...summary.figure, at: light.figureAt } }, ...parts, collector, at: Date.now(),
         machines: light.machines, ...light.look, ...(detail ? { detail } : {}), ...light.chainFlow };
+      if (guest) return guestBody(body);
       return rows ? cache.mark(body, kept, light) : body; };
+    const guestBody = (body) => { // no mark: a guest's tag is worked out from his own answer
+      const every = rows ?? everyAgent(), homes = new Map(every.map((a) => [a.id, homeOf(a)])), ask = params.get('q') ?? '';
+      if (body.summary.figure) body.summary.figure = { ...figureOf(every.filter((a) => a.state === 'active' && a.ticket && agentOpen(withRepo(a), homes, guest))), at: light.figureAt };
+      const search = (boxes, scrub) => { const byId = new Map(every.map((a) => [a.id, a]));
+        const words = new Map(boxes.filter((n) => n.agentId).map((n) => { const a = byId.get(n.agentId); return [n.agentId, scrub({ name: n.label, description: a?.description, prompt: n.ask, branch: a?.branch, ticket: n.ticket, model: n.model })]; }));
+        return searchNodes(boxes.map((n) => ({ ...n, label: scrub(n.label) })), words, ask); };
+      return withFacts(body, homes, { from, search: ask.trim() ? search : null });
+    };
     if (!rows) return finish(wholeOf(build()));
     const key = JSON.stringify([win, q, tickets(), table?.word ?? null, table?.log ?? null]);
     return turn ? cache.answerInTurns(key, now, q, rows, build, turn).then(finish) : finish(cache.answer(key, now, q, build));
@@ -242,12 +258,14 @@ export function flowRoute(flow, path, params, { turn = null } = {}) {
     const limit = Math.min(LIMIT_MAX, Math.max(1, Number(params.get('limit')) || LIMIT));
     const win = windowOf(params, null);
     if (!db) return [];
-    const rows = listAgents(db, { state, ticket: params.get('ticket') || null, model: params.get('model') || null, machine: params.get('machine') || null,
+    const rows = listAgents(db, { state, ticket: params.get('ticket') || null, model: params.get('model') || null, machine: (!guest && params.get('machine')) || null,
       since: win ? now - windowMs(win) : null, config });
     // a quiet window lists the newest session, as the graph shows it (only when no other filter is set)
-    const quiet = win && !rows.length && state === 'all' && !params.get('ticket') && !params.get('model') && !params.get('machine');
+    const quiet = win && !rows.length && state === 'all' && !params.get('ticket') && !params.get('model') && (guest || !params.get('machine'));
     // the repo is picked before the cap, so an older repo still lists its agents
-    return (quiet ? newestSession(db, config)?.agents ?? [] : rows).map(withRepo).filter(inPick).slice(0, limit).map(listRow);
+    const all = quiet ? newestSession(db, config)?.agents ?? [] : rows, found = all.map(withRepo).filter(inPick);
+    if (guest) { const homes = new Map(all.map((a) => [a.id, homeOf(a)])); return withFacts(found.filter((a) => agentOpen(a, homes, guest)).slice(0, limit).map(listRow), homes); }
+    return found.slice(0, limit).map(listRow);
   }
   if (path === '/api/flow/tasks') {
     if (!db) return [];
@@ -256,6 +274,14 @@ export function flowRoute(flow, path, params, { turn = null } = {}) {
     // task ticket's. A picked repo is chosen in SQL before the newest 500 are kept, so an older repo still has its done
     // tasks, and only the agents that can be in it are read.
     const base = { ticket: params.get('ticket') || null, model: params.get('model') || null, since: win ? now - windowMs(win) : null, config, limit: TASKS_MAX };
+    if (guest) { // by the agents he may see; a task can name another ticket than its agent does now, so more are read until the page is full
+      const every = everyAgent(), homes = new Map(every.map((a) => [a.id, homeOf(a)])), mine = new Map(every.map(withRepo).filter((a) => inPick(a) && agentOpen(a, homes, guest)).map((a) => [a.id, a.repo]));
+      for (let limit = TASKS_MAX; ; limit *= 4) {
+        const got = listTasks(db, { ...base, limit, pick: { ids: [...mine.keys()], nullIds: [], keys: [], none: false } });
+        const kept = got.map((t) => listRow({ ...t, repo: mine.get(t.id) })).filter((t) => guest.rowOpen(t)).slice(0, TASKS_MAX);
+        if (kept.length === TASKS_MAX || got.length < limit) return withFacts(kept, homes);
+      }
+    }
     if (picked == null) {
       const rows = listTasks(db, base);
       const byAgent = new Map(agentRepoRows(db, { ids: rows.map((t) => t.id) }).map((a) => [a.id, a]));
@@ -276,7 +302,7 @@ export function flowRoute(flow, path, params, { turn = null } = {}) {
   if (one) {
     const id = one[1]; const a = db && ID.test(id) ? getAgent(db, id, { config }) : null;
     if (!a) throw new DeskError('not_found', 'no such agent');
-    return withRepo(a);
+    return guest ? withFacts(withRepo(a), new Map([[a.id, homeOf(a)]])) : withRepo(a);
   }
   throw new DeskError('not_found', 'no such flow route');
 }
