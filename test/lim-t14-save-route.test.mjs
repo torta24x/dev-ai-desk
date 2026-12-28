@@ -159,6 +159,24 @@ test('LIM-T14 s12 A stays saved after a failed resume of %1; pane %2 stops later
   assert.equal(restarts.length, n, 'no second restart of %1');
 });
 
+test('LIM-T14 s13 A is partly resumed (%1 runs, %3 failed); a day later %1 stops again: the view shows the new stop, not A', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lim-t14-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clock = NOW; let panes = [['%1', 'lim-t14-a', UNDATED], ['%3', 'lim-t14-c', UNDATED]];
+  const exec = async (cmd, args = []) => {
+    if (cmd !== 'tmux') return { code: 127, stdout: '', stderr: 'not here' };
+    if (args[0] === 'list-panes') return { code: 0, stdout: panes.map(([p, s]) => `${p}\t${s}\t${WORK}\tclaude\n`).join(''), stderr: '' };
+    if (args[0] === 'capture-pane') { const hit = panes.find(([p]) => p === args[args.indexOf('-t') + 1]); return { code: 0, stdout: `${screenOf(hit[2])}\n`, stderr: '' }; }
+    return { code: 127, stdout: '', stderr: 'not here' };
+  };
+  const restarter = { restart: async ({ panes: ps }) => ({ sessions: ps.map((p) => ({ pane: p, session: 'x', result: p === '%3' ? 'failed' : 'restarted', why: 'closed pane' })) }) };
+  const limits = createLimits({ dir, exec, restarter, accounts: null, setTicket: null, home: HOME, now: () => clock, env: {}, tz: 'Asia/Kolkata' });
+  const a = await limits.save({ who: 'u1', isOwner: true }); const idA = a.body.record.id; clock = a.body.record.resetsAt + 60_000;
+  await limits.resume({ stop: idA }); panes = [['%1', 'lim-t14-a', UNDATED]]; clock += 60_000;
+  const b = await limits.save({ who: 'u1', isOwner: true }); assert.equal(b.status, 201, 'other panes: another stop'); assert.notEqual(b.body.record.id, idA);
+  const v = await limits.view({ isOwner: true, canSwitch: true });
+  assert.equal(v.body.record.id, b.body.record.id, 'A can restart only %3: it does not stand in front of the new stop of %1');
+});
+
 test('LIM-T14 s5 guard: dated line, clock to resetsAt + 1 h: 200, saved false, same id, 1 file (green at red)', async (t) => {
   const g = rig4(t);
   const a = await ownerSave(g);

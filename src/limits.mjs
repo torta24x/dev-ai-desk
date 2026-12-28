@@ -83,9 +83,10 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
   }
   // The record Resume acts on. The newest live record N, unless N is not resume-ready and an older live resume-ready record
   // shares a pane with it: then N holds that pane again (another session stopped too, or the same line was seen again) and the older one stays the target.
-  // A newer stop on other panes is its own stop: N. Same test as resume() for "resume-ready".
+  // Shares = a pane the older one can still restart: one that runs already is not held by it. A newer stop on other panes is its own stop: N. Same test as resume() for "resume-ready".
   const resumable = (r, at) => r.state === 'switched' || (RESET_STATES.includes(r.state) && Number.isFinite(r.resetsAt) && at >= r.resetsAt);
-  const panesOf = (r) => new Set((r.sessions ?? []).map((s) => s.pane).filter((p) => PANE.test(p ?? '')));
+  const runs = (r) => new Set((r.resume?.results ?? []).filter((x) => x?.result === 'running').map((x) => x.pane)); // resume() leaves these alone
+  const panesOf = (r) => { const done = runs(r); return new Set((r.sessions ?? []).map((s) => s.pane).filter((p) => PANE.test(p ?? '') && !done.has(p))); };
   const viewRecord = (at) => {
     const live = records().filter((r) => LIVE_STATES.includes(r.state)); const n = live[0] ?? null;
     if (!n || resumable(n, at)) return n;
@@ -210,8 +211,7 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
     const resetPassed = RESET_STATES.includes(rec.state) && Number.isFinite(rec.resetsAt) && now() >= rec.resetsAt;
     if (rec.state !== 'switched' && !resetPassed) return refuse(409, 'not_ready');
     if (!restarter) return refuse(409, 'no_tmux');
-    const done = new Set((rec.resume?.results ?? []).filter((x) => x?.result === 'running').map((x) => x.pane)); // a second Resume leaves the panes that run
-    const panes = [...new Set((rec.sessions ?? []).map((s) => s.pane).filter((p) => PANE.test(p ?? '') && !done.has(p)))];
+    const panes = [...panesOf(rec)]; // a second Resume leaves the panes that run
     if (!panes.length) return refuse(409, 'no_panes');
     if (busy) return refuse(409, 'busy');
     busy = true;
