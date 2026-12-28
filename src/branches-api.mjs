@@ -14,7 +14,7 @@ const badQuery = () => refuse(400, 'bad_query', 'unknown value in the address');
 const TOKEN_TEXT = /(?<![A-Za-z0-9])(?:gh[opsur]_|github_pat_|sk-ant-)[\w-]{4,}/g, EMAIL_TEXT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const PATH_TEXT = /https:\/\/[^\s"'`<>)]+|\/(?:home|Users|root)\/[^\s"'`)]*|(?<![\w./:-])(?:~|\/(?:tmp|var|etc|opt|mnt|srv))\/[^\s"'`)]*/g;
 const REF_KEYS = new Set(['branch', 'base', 'ref']);
-function masked(v, guest, key = '') {
+export function masked(v, guest, key = '') {
   if (typeof v === 'string') {
     let out = v.replace(TOKEN_TEXT, '[token]');
     if (!REF_KEYS.has(key)) out = out.replace(PATH_TEXT, (m) => (m.startsWith('https://') ? m : '[path]'));
@@ -28,12 +28,15 @@ function masked(v, guest, key = '') {
 // decides what that person gets: on = projects marked private false and no screenshots, off = the same as an owner but for the agent steps.
 const isGuest = ({ publicMode, isOwner }) => publicMode && !isOwner;
 const noSteps = (rows) => (rows ?? []).map((x) => (x.trail ? { ...x, trail: { ...x.trail, steps: null, more: { ...x.trail.more, steps: 0 } } } : x));
+// Delta 2026-12-26 (T-0297): a guest reads the name of a parent only when a row of that name goes to him too (a hidden prefix makes no row); else the origin is "not known".
+const unnamed = (repo) => { const known = new Set([...(repo.rows ?? []), ...(repo.done ?? [])].map((x) => x.branch)); const cut = (x) => (x.origin?.branch != null && !x.origin.base && !known.has(x.origin.branch) ? { ...x, origin: { branch: null, sure: 'unknown', base: false, row: null } } : x);
+  return { ...repo, rows: (repo.rows ?? []).map(cut), ...(repo.done ? { done: repo.done.map(cut) } : {}) }; };
 const bare = (rows) => noSteps(rows).map((x) => ({ ...x, shots: null, features: null }));
 export function forViewer(view, { publicMode = false, isOwner = false, ownersOnly = true } = {}) {
   const repos = (view.repos ?? []).map((r) => ((r.rows?.length ?? 0) > MAX_ROWS ? { ...r, rows: r.rows.slice(0, MAX_ROWS) } : r));
   const guest = isGuest({ publicMode, isOwner });
-  if (guest && ownersOnly) return masked({ ...view, shots: false, repos: repos.filter((r) => r.private === false).map((r) => ({ ...r, rows: bare(r.rows), ...(r.done ? { done: bare(r.done) } : {}) })) }, guest);
-  return masked({ ...view, repos: guest ? repos.map((r) => ({ ...r, rows: noSteps(r.rows), ...(r.done ? { done: noSteps(r.done) } : {}) })) : repos }, guest); // the agents' work is for owners only
+  if (guest && ownersOnly) return masked({ ...view, shots: false, repos: repos.filter((r) => r.private === false).map(unnamed).map((r) => ({ ...r, rows: bare(r.rows), ...(r.done ? { done: bare(r.done) } : {}) })) }, guest);
+  return masked({ ...view, repos: guest ? repos.map(unnamed).map((r) => ({ ...r, rows: noSteps(r.rows), ...(r.done ? { done: noSteps(r.done) } : {}) })) : repos }, guest); // the agents' work is for owners only
 }
 
 export async function branchesRoute({ method, path, query, branches = null, publicMode = false, isOwner = false, ownersOnly = true, shots = null }) {

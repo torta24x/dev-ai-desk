@@ -114,20 +114,24 @@ test('LIM-T14 s4 undated line, clock + 26 h: the stale same-key record gives way
   assert.ok(nb && nb.resetsAt > g.now(), `new record resetsAt ${nb?.resetsAt} above the clock ${g.now()}`);
 });
 
-test('LIM-T14 s9 undated stale pane 1 min after the reset: both records exist, the view targets the reset-passed record A', async (t) => {
-  const g = rig4(t, { line: UNDATED });
-  const a = await ownerSave(g); const idA = a.body.record.id; const resetA = a.body.record.resetsAt;
-  g.at(resetA + 60_000);
-  const b = await ownerSave(g);
-  assert.equal(b.status, 201); const idB = b.body.record.id; assert.notEqual(idB, idA);
-  assert.equal(g.files().length, 2, 'B still exists and still shows in the list');
-  const v = await g.limits.view({ isOwner: true, canSwitch: true });
-  assert.equal(v.body.record.id, idA, 'Resume must target A, whose reset has passed, not the newer B');
-  assert.ok(v.body.record.resetsAt <= v.body.now);
-  assert.equal(v.body.record.state, 'saved'); // the page's resumeReady() takes saved + a passed reset
+test('LIM-T14 s11 %1 is past its reset, then %2 stops too: the newer record holds both panes, and the view stays on the first one, so Resume is there for %1', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lim-t14-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clock = NOW; let panes = [['%1', 'lim-t14-a', UNDATED]];
+  const exec = async (cmd, args = []) => {
+    if (cmd !== 'tmux') return { code: 127, stdout: '', stderr: 'not here' };
+    if (args[0] === 'list-panes') return { code: 0, stdout: panes.map(([p, s]) => `${p}\t${s}\t${WORK}\tclaude\n`).join(''), stderr: '' };
+    if (args[0] === 'capture-pane') { const hit = panes.find(([p]) => p === args[args.indexOf('-t') + 1]); return { code: 0, stdout: `${screenOf(hit[2])}\n`, stderr: '' }; }
+    return { code: 127, stdout: '', stderr: 'not here' };
+  };
+  const limits = createLimits({ dir, exec, restarter: null, accounts: null, setTicket: null, home: HOME, now: () => clock, env: {}, tz: 'Asia/Kolkata' });
+  const a = await limits.save({ who: 'u1', isOwner: true }); assert.equal(a.status, 201); const idA = a.body.record.id;
+  clock = a.body.record.resetsAt + 60_000; panes = [['%1', 'lim-t14-a', UNDATED], ['%2', 'lim-t14-b', UNDATED]];
+  const b = await limits.save({ who: 'u1', isOwner: true }); assert.equal(b.status, 201, 'two panes are another stop'); assert.notEqual(b.body.record.id, idA);
+  const v = await limits.view({ isOwner: true, canSwitch: true });
+  assert.equal(v.body.record.id, idA, 'Resume acts on the record whose reset has passed'); assert.ok(v.body.record.resetsAt <= v.body.now); assert.equal(v.body.record.state, 'saved');
 });
 
-test('LIM-T14 s10 A stays saved after a failed resume of %1; pane %2 stops later, B is saved: the view targets B and Resume does not restart %1 again', async (t) => {
+test('LIM-T14 s12 A stays saved after a failed resume of %1; pane %2 stops later, B is saved: the view targets B and Resume does not restart %1 again', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'lim-t14-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
   let clock = NOW; let panes = [['%1', 'lim-t14-a', UNDATED]]; const restarts = [];
   const exec = async (cmd, args = []) => {
@@ -224,4 +228,23 @@ test('LIM-T14 s8 limitsRoute POST /api/limits/save passes isOwner false for a no
   assert.equal(calls[0].isOwner, false); assert.equal(calls[0].who, 'u2');
   assert.equal(calls[1].isOwner, true); assert.equal(calls[1].who, 'u1');
   assert.equal(calls[2].isOwner, false, 'only a strict true counts as owner');
+});
+
+test('LIM-T14 s9 F2 undated line, clock just past the reset: a second save is the same stop (200, same id, 1 file) and Resume stays', async (t) => {
+  const g = rig4(t, { line: UNDATED });
+  const a = await ownerSave(g); assert.equal(a.status, 201, JSON.stringify(a.body));
+  const [ra] = g.recs();
+  g.at(ra.resetsAt + 60_000);
+  const b = await ownerSave(g);
+  assert.equal(b.status, 200, `next reset is about 24 h away: not a new stop: ${JSON.stringify(b.body).slice(0, 200)}`);
+  assert.equal(b.body.id ?? b.body.record?.id, ra.id); assert.equal(g.files().length, 1);
+});
+for (const line of ["You've hit your limit · resets 3:30am (Asia/Kolkata)", "You've hit your limit · resets 11:05pm"]) test(`LIM-T14 s10 the same with minutes in the hour, the usual form: ${line.slice(24)}`, async (t) => {
+  const g = rig4(t, { line });
+  const a = await ownerSave(g); assert.equal(a.status, 201, JSON.stringify(a.body));
+  const [ra] = g.recs();
+  g.at(ra.resetsAt + 60_000);
+  const b = await ownerSave(g);
+  assert.equal(b.status, 200, `next reset is about 24 h away: not a new stop: ${JSON.stringify(b.body).slice(0, 200)}`);
+  assert.equal(b.body.id ?? b.body.record?.id, ra.id); assert.equal(g.files().length, 1);
 });

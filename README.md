@@ -54,6 +54,16 @@ Lists the report pages that cron jobs refresh; a click on the name opens the pag
 - Never sent to the page: `job`, `note` and any other key.
 - The publish jobs write the file; the desk only reads it. `reports` is a reserved inbox name, never a machine.
 
+## Docs tab (T-0241, T-0251, T-0252)
+
+A map of the md files in the folders that `docs.homes` names, the chain flows and the diagrams. It is off until `docs.enabled` is true, for owners only, at the local address only. Keys and masking: `docs/config.md`.
+
+- Map: one box for each folder with its counts. A click opens a folder; a box is then one file and its rows are its headings.
+- Click a file: its links light up and the panel lists them. When its neighbours do not all fit, the file moves to the middle.
+- Double click, or Enter twice: the text; on a heading row it starts at that heading. Right click or the menu key: Open, Copy path, Only this folder.
+- Keys: `N` neighbours, `/` search, `Esc` one step back, `Backspace` one folder back, `+` `-` `0` zoom.
+- Code: `public/docs.js` (page), `docs-map-place.js` (where a box stands), `docs-box.js` (drawing), `docs-panel.js`, `docs-menu.js`.
+
 ## Prompts from the page (T-0128)
 - `access.enabled` (default false): the public listener then needs a valid Cloudflare Access JWT on every request; `access.teamDomain`, `access.aud` and `access.emails` (email to desk user) must be set or startup fails.
 - Header is believed only from the local tunnel; the JWT's user must be the person who signs in with the passcode.
@@ -69,4 +79,3 @@ Lists the report pages that cron jobs refresh; a click on the name opens the pag
 Copied into `public/`, each under its own licence; the desk serves the licence texts too.
 
 - Lucide icons (ISC): paths in `public/flowshapes.js`; text in `public/LUCIDE-LICENSE.txt`.
-- [Anatomy](https://github.com/wheresryan22/anatomy) drawing kit (MIT, Copyright (c) 2026 Ryan): `public/anatomy-iso-kit.mjs` and `public/anatomy-iso.css`, unchanged under one header line; text in `public/ANATOMY-LICENSE.txt`.

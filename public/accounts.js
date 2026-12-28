@@ -1,6 +1,8 @@
 // The accounts page: who is live (checked with Anthropic), the saved accounts, Add account, Restart sessions.
 // Moved out of index.html (T-0118). DOM only through h.el and h.$; text only through textContent.
 const QUIET = new Set(['Not allowed', 'Owner only']);
+// Refusals after which the desk still has the sign-in: the same step works again.
+const KEPT = new Set(['switch_busy', 'handover_open', 'profile_unavailable', 'bad_live']);
 
 export function wireAccounts(h) { h.$('accBtn').onclick = () => accountsPage(h); }
 
@@ -32,6 +34,10 @@ export async function accountsPage(h, note, keep = {}) {
     for (const t of lines) b.append(el('div', { textContent: t }));
     return b;
   };
+  // These outlive a redraw: a sign-in the desk keeps can be finished after a refusal.
+  const name = el('input', { id: 'accName', placeholder: 'Short name, for example work' });
+  const useNow = el('input', { id: 'accUseNow', type: 'checkbox', checked: true });
+  const step = el('div', { className: 'accstep' });
   const draw = () => {
     const live = s.live;
     const ok = Boolean(live?.verified);
@@ -49,24 +55,33 @@ export async function accountsPage(h, note, keep = {}) {
         el('b', { textContent: a.name }), el('span', { className: 'path', textContent: [a.plan, a.email].filter(Boolean).join('  ') }),
         isLive ? el('span', { className: 'chip y', textContent: 'Live' }) : el('button', { textContent: 'Use', onclick: () => useAccount(a.name) })));
     }
-    const name = el('input', { id: 'accName', placeholder: 'Short name, for example work' });
-    const useNow = el('input', { id: 'accUseNow', type: 'checkbox', checked: true });
-    const step = el('div', { className: 'accstep' });
     const start = el('button', { className: 'go', textContent: 'Add account', onclick: async () => {
       s.err = null; start.disabled = true;
       try {
         const nm = name.value.trim();
         const { id, url } = await api('POST', '/api/accounts/login', { name: nm });
         const code = el('input', { id: 'accCode', placeholder: 'Paste the code shown after signing in' });
+        const other = el('div', { className: 'accstep' });
+        const kept = el('div', { id: 'accKept', hidden: true, textContent: 'The desk keeps this sign-in for 15 minutes from the link.' });
+        const save = async (more) => {
+          s.err = null;
+          try {
+            const a = await api('POST', `/api/accounts/login/${id}/code`, { code: code.value, ...more }); step.replaceChildren();
+            if (useNow.checked) return useAccount(a.name);
+            return accountsPage(h, `Saved ${a.name}.`, { result: s.result });
+          } catch (e) {
+            s.err = e; kept.hidden = false;
+            if (e.code === 'wrong_account' && s.list.some((a) => a.name === nm)) other.replaceChildren(
+              el('div', { textContent: `3. If this is the right account for ${nm}, replace it. The desk keeps a copy of the old sign-in.` }),
+              el('div', { className: 'row' }, el('button', { id: 'accReplace', textContent: `Replace what is saved as ${nm}`, onclick: () => save({ replace: true }) })));
+            else if (!KEPT.has(e.code)) step.replaceChildren();
+            draw();
+          }
+        };
         step.replaceChildren(el('div', { textContent: '1. Open this link on any device and sign in to the Claude account:' }),
           el('a', { href: url, textContent: 'Sign in to Claude', target: '_blank', rel: 'noopener' }),
           el('div', { textContent: '2. Paste the code it gives you:' }),
-          el('div', { className: 'row' }, code, el('button', { className: 'go', textContent: 'Save account', onclick: async () => {
-            try {
-              const a = await api('POST', `/api/accounts/login/${id}/code`, { code: code.value });
-              if (useNow.checked) return useAccount(a.name);
-              return accountsPage(h, `Saved ${a.name}.`, { result: s.result });
-            } catch (e) { s.err = e; draw(); } } })));
+          el('div', { className: 'row' }, code, el('button', { className: 'go', textContent: 'Save account', onclick: () => save() })), other, kept);
       } catch (e) { s.err = e; draw(); }
     } });
     const parts = [top];

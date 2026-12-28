@@ -9,6 +9,7 @@
 // DOC-T1 s7 a root that is missing, a file or a link = "folder not found"; an empty home = a package with 0.
 // DOC-T1 s8 ids follow the plan and stand over scans; the stamp moves only with a change.
 // DOC-T1 s9 groups are folder segments and stand in path order. s10 purpose, big and the columns.
+// Changed 2026-12-25 (T-0251): s10 has one more link column, `at`: which heading holds the link and which one it goes to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -93,5 +94,5 @@ test('DOC-T1 s10 purpose, big and size', async (t) => {
   const m = await scan(root, [['h', 'rule', ['*.md']]], { limits: { maxFileBytes: 4096 } }); const p = (k) => m.file(`h/${k}.md`);
   assert.deepEqual([p('a').purpose, p('b').purpose, p('c').purpose], ['From the front', 'The head', 'only text']); assert.ok(p('d').purpose.length <= 120 && p('d').purpose.length > 100); assert.ok(!p('e').purpose);
   assert.equal(p('f').big, 1); assert.equal(p('a').big, 0); assert.equal(p('f').bytes, 5004); assert.deepEqual(m.map.kinds, ['import', 'memory', 'link', 'skill', 'path']); assert.equal(LIMITS.maxFileBytes, 262144);
-  assert.deepEqual(m.map.fileCols, ['id', 'pkg', 'name', 'path', 'purpose', 'lines', 'bytes', 'rev', 'big', 'in', 'out', 'missing', 'ambiguous', 'outside', 'notHere']); assert.deepEqual(m.map.linkCols, ['from', 'to', 'kind', 'n', 'line']);
+  assert.deepEqual(m.map.fileCols, ['id', 'pkg', 'name', 'path', 'purpose', 'lines', 'bytes', 'rev', 'big', 'in', 'out', 'missing', 'ambiguous', 'outside', 'notHere']); assert.deepEqual(m.map.linkCols, ['from', 'to', 'kind', 'n', 'line', 'at']);
 });

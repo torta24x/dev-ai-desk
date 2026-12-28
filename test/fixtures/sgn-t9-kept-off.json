@@ -1,0 +1,3507 @@
+{
+ "about": "T-0269 SGN-T9: the answers of the desk while sign-in is off, recorded before the wiring. Never edit by hand; PR 6 must not touch this file.",
+ "base": "07e0ec5432e56c8388100dd2ce828015ceab6202",
+ "srcChanged": [],
+ "desk": {
+  "answers": [
+   {
+    "status": 401,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_login",
+     "message": "wrong name or passcode"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "set-cookie": [
+      "desk_session=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200"
+     ],
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "user": "owner1"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "set-cookie": [
+      "desk_session=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200"
+     ],
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "user": "viewer1"
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "text/html; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": "<file index.html>"
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "users": [
+      "owner1",
+      "owner2",
+      "viewer1"
+     ]
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding",
+     "etag": "<etag>"
+    },
+    "body": {
+     "tickets": [
+      {
+       "key": "T-0001",
+       "version": "",
+       "category": "",
+       "feature": "",
+       "name": "made up ticket",
+       "status": "inbox",
+       "priority": "normal",
+       "repo": null,
+       "ownerWords": null,
+       "prompt": null,
+       "acceptance": null,
+       "receivedFrom": "owner1",
+       "receivedVia": null,
+       "agent": null,
+       "model": null,
+       "branch": null,
+       "finalBranch": null,
+       "duplicateOf": null,
+       "startedAt": null,
+       "endedAt": null,
+       "fields": {
+        "autoPending": [
+         "version",
+         "category",
+         "feature",
+         "repo",
+         "priority"
+        ]
+       },
+       "createdBy": "owner1",
+       "createdAt": "<time>",
+       "updatedAt": "<time>",
+       "tokensSpent": 0,
+       "running": 0
+      }
+     ],
+     "levels": [
+      {
+       "id": 2,
+       "kind": "category",
+       "name": "",
+       "parentId": 1
+      },
+      {
+       "id": 3,
+       "kind": "feature",
+       "name": "",
+       "parentId": 2
+      },
+      {
+       "id": 1,
+       "kind": "version",
+       "name": "",
+       "parentId": null
+      }
+     ],
+     "statuses": [
+      "inbox",
+      "ready",
+      "building",
+      "paused",
+      "review",
+      "waiting_owner",
+      "done",
+      "duplicate"
+     ],
+     "moves": {
+      "inbox": [
+       "ready",
+       "duplicate"
+      ],
+      "ready": [
+       "building",
+       "inbox"
+      ],
+      "building": [
+       "review",
+       "ready",
+       "paused"
+      ],
+      "paused": [
+       "building",
+       "ready"
+      ],
+      "review": [
+       "building",
+       "waiting_owner"
+      ],
+      "waiting_owner": [
+       "done",
+       "building"
+      ],
+      "done": [],
+      "duplicate": []
+     },
+     "config": {
+      "maxBuilding": 8,
+      "owners": [
+       "owner1",
+       "owner2"
+      ],
+      "users": [
+       "owner1",
+       "owner2",
+       "viewer1",
+       "agent1",
+       "agent2"
+      ],
+      "transitions": [
+       {
+        "from": "inbox",
+        "to": "ready",
+        "shows": "The prompt is checked: a clear repeat check and a prompt. The prompt goes to the agent that picks it up."
+       },
+       {
+        "from": "ready",
+        "to": "building",
+        "shows": "Needs an agent, a model and a branch. The manager starts the agent with the ticket prompt."
+       },
+       {
+        "from": "building",
+        "to": "paused",
+        "shows": "The manager asks the agent to save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to data/pause/{key}-<time>.md, stops the agent, links that file on the ticket and moves it to Paused. Nothing is deleted."
+       },
+       {
+        "from": "paused",
+        "to": "building",
+        "shows": "The agent restarts on its branch with its pause file in its prompt."
+       },
+       {
+        "from": "paused",
+        "to": "ready",
+        "shows": "The ticket waits for a builder again; its pause file stays linked."
+       }
+      ]
+     },
+     "activity": {
+      "sessions": 0,
+      "agentsRunning": 0,
+      "byRepo": {},
+      "byModel": {},
+      "cacheRead": 0,
+      "total": 0,
+      "figure": null
+     },
+     "me": null,
+     "prompt": {
+      "on": true
+     },
+     "chat": {
+      "on": false,
+      "send": false
+     },
+     "handover": {
+      "on": true
+     }
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "key": "T-0001",
+     "version": "",
+     "category": "",
+     "feature": "",
+     "name": "made up ticket",
+     "status": "inbox",
+     "priority": "normal",
+     "repo": null,
+     "ownerWords": null,
+     "prompt": null,
+     "acceptance": null,
+     "receivedFrom": "owner1",
+     "receivedVia": null,
+     "agent": null,
+     "model": null,
+     "branch": null,
+     "finalBranch": null,
+     "duplicateOf": null,
+     "startedAt": null,
+     "endedAt": null,
+     "fields": {
+      "autoPending": [
+       "version",
+       "category",
+       "feature",
+       "repo",
+       "priority"
+      ]
+     },
+     "createdBy": "owner1",
+     "createdAt": "<time>",
+     "updatedAt": "<time>",
+     "history": [
+      {
+       "at": "<time>",
+       "who": "owner1",
+       "action": "created",
+       "detail": {
+        "name": "made up ticket"
+       }
+      }
+     ],
+     "claims": []
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "inbox": {
+      "ok": false,
+      "reason": "Already here",
+      "code": "same"
+     },
+     "ready": {
+      "ok": false,
+      "reason": "Needs repeat check",
+      "code": "no_repeat_check"
+     },
+     "building": {
+      "ok": false,
+      "reason": "Not a next step",
+      "code": "bad_move"
+     },
+     "paused": {
+      "ok": false,
+      "reason": "Not a next step",
+      "code": "bad_move"
+     },
+     "review": {
+      "ok": false,
+      "reason": "Not a next step",
+      "code": "bad_move"
+     },
+     "waiting_owner": {
+      "ok": false,
+      "reason": "Not a next step",
+      "code": "bad_move"
+     },
+     "done": {
+      "ok": false,
+      "reason": "Not a next step",
+      "code": "bad_move"
+     },
+     "duplicate": {
+      "ok": false,
+      "reason": "Name the original",
+      "code": "no_original"
+     }
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": []
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "summary": {
+      "sessions": 0,
+      "agentsRunning": 0,
+      "byRepo": {},
+      "byModel": {},
+      "cacheRead": 0,
+      "total": 0
+     },
+     "sessions": [],
+     "byBranch": {}
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "reports": []
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": "<json sha256 97f5ebb3bdaaf58c58afbf98c252250d>"
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding",
+     "etag": "<etag>"
+    },
+    "body": {
+     "nodes": [],
+     "edges": [],
+     "matches": [],
+     "summary": {
+      "active": 0,
+      "chains": 0,
+      "blocked": 0,
+      "tokens": 0,
+      "models": [],
+      "needYou": 0,
+      "ids": {
+       "active": [],
+       "blocked": [],
+       "models": {},
+       "chains": [],
+       "needYou": []
+      },
+      "counts": {
+       "active": 0,
+       "ended": 0,
+       "all": 0
+      },
+      "figure": null
+     },
+     "legend": [
+      {
+       "colour": "orange",
+       "models": [
+        "fable"
+       ]
+      },
+      {
+       "colour": "green",
+       "models": [
+        "opus"
+       ]
+      },
+      {
+       "colour": "blue",
+       "models": [
+        "sonnet"
+       ]
+      },
+      {
+       "colour": "purple",
+       "models": [
+        "haiku"
+       ]
+      }
+     ],
+     "repos": [],
+     "newest": null,
+     "window": "2h",
+     "windows": [
+      {
+       "key": "5m",
+       "label": "Last 5 min"
+      },
+      {
+       "key": "30m",
+       "label": "Last 30 min"
+      },
+      {
+       "key": "2h",
+       "label": "Last 2 h"
+      },
+      {
+       "key": "6h",
+       "label": "Last 6 h"
+      },
+      {
+       "key": "12h",
+       "label": "Last 12 h"
+      },
+      {
+       "key": "24h",
+       "label": "Last 24 h"
+      },
+      {
+       "key": "48h",
+       "label": "Last 48 h"
+      }
+     ],
+     "windowSummary": {
+      "chains": {
+       "total": 0,
+       "started": 0,
+       "done": 0,
+       "failed": 0,
+       "running": 0
+      },
+      "models": [],
+      "tasksDone": 0,
+      "failures": []
+     },
+     "collector": null,
+     "at": "<ms>",
+     "machines": []
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding",
+     "etag": "<etag>"
+    },
+    "body": []
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found",
+     "message": "no such agent",
+     "reason": "No such ticket"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding",
+     "etag": "<etag>"
+    },
+    "body": {
+     "plan": null,
+     "limits": null,
+     "limitsNote": "not readable on this machine",
+     "byModel": {},
+     "bySource": {},
+     "total": 0,
+     "cacheRead": 0,
+     "agents": 0,
+     "sessions": 0,
+     "since": null,
+     "lastActivity": null
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "off": true,
+     "machines": []
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found",
+     "message": "no chain flow on this board",
+     "reason": "No such ticket"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "who": "owner1",
+     "rev": 0,
+     "pages": {}
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "enabled": false,
+     "repos": []
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "shots_off"
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found",
+     "message": "no such branch"
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found",
+     "message": "no such run"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "enabled": false,
+     "runs": []
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "off": true
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "on": false
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "docs_off",
+     "message": "the docs are off here",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "chat_off",
+     "message": "the chat is off here",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "on": true,
+     "targets": [
+      "manager"
+     ],
+     "limits": {
+      "maxChars": 8000,
+      "perMinute": 6
+     },
+     "pollMs": 10000,
+     "threads": []
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found",
+     "message": "no such thread",
+     "reason": "No such ticket"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "mode": "off",
+     "onAt": null,
+     "last": null,
+     "report": [],
+     "collectorMs": null
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "off": true,
+     "orgs": []
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "off": true,
+     "accounts": []
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "runs": [
+      {
+       "id": "H-20261224-210000-aaaa",
+       "kind": "dry",
+       "from": "harbour",
+       "to": "meadow",
+       "flowBefore": "advanced2",
+       "flowAfter": "advanced",
+       "startedBy": "owner1",
+       "door": "page",
+       "state": "CLOSED",
+       "result": "PASS",
+       "wait": null,
+       "failed": null,
+       "backOf": null,
+       "dir": "/made/up/handover/H-20261224-210000-aaaa",
+       "contract": 1,
+       "engineSha": "abc1234",
+       "createdAt": "<time>",
+       "beatAt": "<time>",
+       "closedAt": "<time>",
+       "counts": {
+        "sessions": 2,
+        "agents": 1,
+        "others": 1,
+        "strays": 0,
+        "typers": 0
+       }
+      }
+     ],
+     "last": {
+      "run": {
+       "id": "H-20261224-210000-aaaa",
+       "kind": "dry",
+       "from": "harbour",
+       "to": "meadow",
+       "flowBefore": "advanced2",
+       "flowAfter": "advanced",
+       "startedBy": "owner1",
+       "door": "page",
+       "state": "CLOSED",
+       "result": "PASS",
+       "wait": null,
+       "failed": null,
+       "backOf": null,
+       "dir": "/made/up/handover/H-20261224-210000-aaaa",
+       "contract": 1,
+       "engineSha": "abc1234",
+       "createdAt": "<time>",
+       "beatAt": "<time>",
+       "closedAt": "<time>",
+       "counts": {
+        "sessions": 2,
+        "agents": 1,
+        "others": 1,
+        "strays": 0,
+        "typers": 0
+       }
+      },
+      "phases": [
+       {
+        "n": 1,
+        "name": "LOOK",
+        "label": "Look",
+        "state": "done"
+       },
+       {
+        "n": 2,
+        "name": "HOLD",
+        "label": "Hold",
+        "state": "next"
+       },
+       {
+        "n": 3,
+        "name": "PAUSE",
+        "label": "Pause",
+        "state": "next"
+       },
+       {
+        "n": 4,
+        "name": "PARK",
+        "label": "Park",
+        "state": "next"
+       },
+       {
+        "n": 5,
+        "name": "SWITCH",
+        "label": "Switch",
+        "state": "next"
+       },
+       {
+        "n": 6,
+        "name": "RESUME",
+        "label": "Resume",
+        "state": "next"
+       },
+       {
+        "n": 7,
+        "name": "VERIFY",
+        "label": "Verify",
+        "state": "next"
+       }
+      ],
+      "alive": false,
+      "sessions": [
+       {
+        "name": "crane",
+        "pane": "%1",
+        "panePid": 100,
+        "claudePid": 101,
+        "procStart": "5001",
+        "sessionId": "00000001-0000-4000-8000-000000000000",
+        "why": null,
+        "cwd": "/made/up/alpha",
+        "args": [
+         "--model",
+         "opus"
+        ],
+        "model": "claude-opus-5-5",
+        "branch": "feature/lamps",
+        "sha": "abc1234",
+        "ticket": "T-0001",
+        "status": "idle",
+        "dialog": false,
+        "workflows": [],
+        "statusFile": null,
+        "children": [],
+        "agents": [
+         {
+          "id": "a1",
+          "description": "count the lamps",
+          "running": true
+         }
+        ],
+        "crons": [],
+        "transcript": {
+         "path": "/made/up/projects/x.jsonl",
+         "bytes": 10
+        }
+       },
+       {
+        "name": "quay",
+        "pane": "%2",
+        "panePid": 100,
+        "claudePid": 101,
+        "procStart": "5001",
+        "sessionId": "00000001-0000-4000-8000-000000000000",
+        "why": null,
+        "cwd": "/made/up/alpha",
+        "args": [
+         "--model",
+         "opus"
+        ],
+        "model": "claude-opus-5-5",
+        "branch": "feature/lamps",
+        "sha": "abc1234",
+        "ticket": "T-0001",
+        "status": "busy",
+        "dialog": false,
+        "workflows": [],
+        "statusFile": null,
+        "children": [],
+        "agents": [],
+        "crons": [],
+        "transcript": {
+         "path": "/made/up/projects/x.jsonl",
+         "bytes": 10
+        }
+       }
+      ],
+      "snapshot": {
+       "at": "<time>",
+       "load": 3,
+       "notLooked": [],
+       "others": [
+        {
+         "name": "lamp-tunnel",
+         "command": "sleep"
+        }
+       ],
+       "strays": [],
+       "typers": [],
+       "proof": {
+        "held": false,
+        "holder": null,
+        "waiting": []
+       },
+       "pushes": [],
+       "versions": {
+        "tmux": "3.0a",
+        "claude": "2.1.329",
+        "clients": 1
+       }
+      },
+      "checks": [
+       {
+        "code": "ok",
+        "level": "PASS",
+        "words": "fine",
+        "fix": "nothing to do",
+        "about": "tmux"
+       },
+       {
+        "code": "ok",
+        "level": "PASS",
+        "words": "fine",
+        "fix": "nothing to do",
+        "about": "sessions"
+       }
+      ],
+      "steps": []
+     },
+     "card": "HANDOVER CARD\nThe run folder is /made/up/handover\nDo not run cc-account during a run.\n",
+     "choices": {
+      "slots": [
+       "harbour",
+       "meadow"
+      ],
+      "live": "harbour",
+      "flow": "advanced2",
+      "flows": [
+       "medium",
+       "advanced",
+       "advanced2",
+       "advanced3"
+      ]
+     },
+     "real": false
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "no_run",
+     "message": "there is no such run",
+     "reason": "run DESK_HOME=<dir>/board DESK_CONFIG=<dir>/config.json <node> <root>/bin/handover.mjs status to see the runs"
+    }
+   },
+   {
+    "status": 409,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_value",
+     "message": "a ticket needs the owner words, a prompt or a name",
+     "reason": "Needs a prompt"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "key": "T-0001",
+     "version": "",
+     "category": "",
+     "feature": "",
+     "name": "made up ticket",
+     "status": "inbox",
+     "priority": "normal",
+     "repo": null,
+     "ownerWords": null,
+     "prompt": null,
+     "acceptance": null,
+     "receivedFrom": "owner1",
+     "receivedVia": null,
+     "agent": null,
+     "model": null,
+     "branch": null,
+     "finalBranch": null,
+     "duplicateOf": null,
+     "startedAt": null,
+     "endedAt": null,
+     "fields": {
+      "autoPending": [
+       "version",
+       "category",
+       "feature",
+       "repo",
+       "priority"
+      ]
+     },
+     "createdBy": "owner1",
+     "createdAt": "<time>",
+     "updatedAt": "<time>"
+    }
+   },
+   {
+    "status": 409,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_move",
+     "message": "T-0001 cannot go from inbox to undefined",
+     "reason": "Not a next step"
+    }
+   },
+   {
+    "status": 409,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_value",
+     "message": "paths must be a list of file names",
+     "reason": "Value not allowed"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "agent_only",
+     "message": "only the manager fills fields as auto, not owner1; a person edits them",
+     "reason": "Only the manager auto-fills"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "agent_only",
+     "message": "only the manager replies",
+     "reason": "Only the manager auto-fills"
+    }
+   },
+   {
+    "status": 400,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_target",
+     "message": "unknown target",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 400,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_text",
+     "message": "text is empty",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 400,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_layout",
+     "message": "unknown tab name",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 401,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_passcode",
+     "message": "the desk passcode is missing",
+     "reason": "type your desk passcode"
+    }
+   },
+   {
+    "status": 202,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "id": "H-20261224-230001-dddd",
+     "kind": "dry",
+     "flowBefore": "advanced2",
+     "startedBy": "owner1",
+     "door": "page",
+     "state": "PREFLIGHT",
+     "result": null,
+     "wait": null,
+     "failed": null,
+     "backOf": null,
+     "dir": "/made/up/handover/H-20261224-230000-cccc",
+     "contract": 1,
+     "engineSha": "abc1234",
+     "createdAt": "<time>",
+     "beatAt": "<time>",
+     "closedAt": null,
+     "counts": null
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": ""
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "text/css; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": "<file board.css>"
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "text/javascript; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": "<file panes.js>"
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found",
+     "message": "no ticket T-999",
+     "reason": "No such ticket"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding",
+     "etag": "<etag>"
+    },
+    "body": {
+     "tickets": [
+      {
+       "key": "T-0001",
+       "version": "",
+       "category": "",
+       "feature": "",
+       "name": "made up ticket",
+       "status": "inbox",
+       "priority": "normal",
+       "repo": null,
+       "ownerWords": null,
+       "prompt": null,
+       "acceptance": null,
+       "receivedFrom": "owner1",
+       "receivedVia": null,
+       "agent": null,
+       "model": null,
+       "branch": null,
+       "finalBranch": null,
+       "duplicateOf": null,
+       "startedAt": null,
+       "endedAt": null,
+       "fields": {
+        "autoPending": [
+         "version",
+         "category",
+         "feature",
+         "repo",
+         "priority"
+        ]
+       },
+       "createdBy": "owner1",
+       "createdAt": "<time>",
+       "updatedAt": "<time>",
+       "tokensSpent": 0,
+       "running": 0
+      }
+     ],
+     "levels": [
+      {
+       "id": 2,
+       "kind": "category",
+       "name": "",
+       "parentId": 1
+      },
+      {
+       "id": 3,
+       "kind": "feature",
+       "name": "",
+       "parentId": 2
+      },
+      {
+       "id": 1,
+       "kind": "version",
+       "name": "",
+       "parentId": null
+      }
+     ],
+     "statuses": [
+      "inbox",
+      "ready",
+      "building",
+      "paused",
+      "review",
+      "waiting_owner",
+      "done",
+      "duplicate"
+     ],
+     "moves": {
+      "inbox": [
+       "ready",
+       "duplicate"
+      ],
+      "ready": [
+       "building",
+       "inbox"
+      ],
+      "building": [
+       "review",
+       "ready",
+       "paused"
+      ],
+      "paused": [
+       "building",
+       "ready"
+      ],
+      "review": [
+       "building",
+       "waiting_owner"
+      ],
+      "waiting_owner": [
+       "done",
+       "building"
+      ],
+      "done": [],
+      "duplicate": []
+     },
+     "config": {
+      "maxBuilding": 8,
+      "owners": [
+       "owner1",
+       "owner2"
+      ],
+      "users": [
+       "owner1",
+       "owner2",
+       "viewer1",
+       "agent1",
+       "agent2"
+      ],
+      "transitions": [
+       {
+        "from": "inbox",
+        "to": "ready",
+        "shows": "The prompt is checked: a clear repeat check and a prompt. The prompt goes to the agent that picks it up."
+       },
+       {
+        "from": "ready",
+        "to": "building",
+        "shows": "Needs an agent, a model and a branch. The manager starts the agent with the ticket prompt."
+       },
+       {
+        "from": "building",
+        "to": "paused",
+        "shows": "The manager asks the agent to save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to data/pause/{key}-<time>.md, stops the agent, links that file on the ticket and moves it to Paused. Nothing is deleted."
+       },
+       {
+        "from": "paused",
+        "to": "building",
+        "shows": "The agent restarts on its branch with its pause file in its prompt."
+       },
+       {
+        "from": "paused",
+        "to": "ready",
+        "shows": "The ticket waits for a builder again; its pause file stays linked."
+       }
+      ]
+     },
+     "activity": {
+      "sessions": 0,
+      "agentsRunning": 0,
+      "byRepo": {},
+      "byModel": {},
+      "cacheRead": 0,
+      "total": 0,
+      "figure": null
+     },
+     "me": null,
+     "prompt": {
+      "on": true
+     },
+     "chat": {
+      "on": false,
+      "send": false
+     }
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "who": "viewer1",
+     "rev": 0,
+     "pages": {}
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only",
+     "message": "only an owner or the manager reads prompts",
+     "reason": "Owner only"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only",
+     "message": "only an owner reads the auto-move",
+     "reason": "Owner only"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only",
+     "message": "only an owner sees the handover",
+     "reason": "Owner only"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "agent_only",
+     "message": "only the manager fills fields as auto, not viewer1; a person edits them",
+     "reason": "Only the manager auto-fills"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only",
+     "message": "only an owner sends prompts",
+     "reason": "Owner only"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "person_only",
+     "message": "only a person keeps window sizes",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 409,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_value",
+     "message": "autofill takes some of version, category, feature, repo, name, priority, taskType",
+     "reason": "Value not allowed"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "unknown_user",
+     "message": "unknown user: zz",
+     "reason": "Unknown user"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "unknown_user",
+     "message": "unknown user: ",
+     "reason": "Unknown user"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "text/html; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": "<file login.html>"
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding",
+     "etag": "<etag>"
+    },
+    "body": {
+     "tickets": [
+      {
+       "key": "T-0001",
+       "version": "",
+       "category": "",
+       "feature": "",
+       "name": "made up ticket",
+       "status": "inbox",
+       "priority": "normal",
+       "repo": null,
+       "ownerWords": null,
+       "prompt": null,
+       "acceptance": null,
+       "receivedFrom": "owner1",
+       "receivedVia": null,
+       "agent": null,
+       "model": null,
+       "branch": null,
+       "finalBranch": null,
+       "duplicateOf": null,
+       "startedAt": null,
+       "endedAt": null,
+       "fields": {
+        "autoPending": [
+         "version",
+         "category",
+         "feature",
+         "repo",
+         "priority"
+        ]
+       },
+       "createdBy": "owner1",
+       "createdAt": "<time>",
+       "updatedAt": "<time>",
+       "tokensSpent": 0,
+       "running": 0
+      }
+     ],
+     "levels": [
+      {
+       "id": 2,
+       "kind": "category",
+       "name": "",
+       "parentId": 1
+      },
+      {
+       "id": 3,
+       "kind": "feature",
+       "name": "",
+       "parentId": 2
+      },
+      {
+       "id": 1,
+       "kind": "version",
+       "name": "",
+       "parentId": null
+      }
+     ],
+     "statuses": [
+      "inbox",
+      "ready",
+      "building",
+      "paused",
+      "review",
+      "waiting_owner",
+      "done",
+      "duplicate"
+     ],
+     "moves": {
+      "inbox": [
+       "ready",
+       "duplicate"
+      ],
+      "ready": [
+       "building",
+       "inbox"
+      ],
+      "building": [
+       "review",
+       "ready",
+       "paused"
+      ],
+      "paused": [
+       "building",
+       "ready"
+      ],
+      "review": [
+       "building",
+       "waiting_owner"
+      ],
+      "waiting_owner": [
+       "done",
+       "building"
+      ],
+      "done": [],
+      "duplicate": []
+     },
+     "config": {
+      "maxBuilding": 8,
+      "owners": [
+       "owner1",
+       "owner2"
+      ],
+      "users": [
+       "owner1",
+       "owner2",
+       "viewer1",
+       "agent1",
+       "agent2"
+      ],
+      "transitions": [
+       {
+        "from": "inbox",
+        "to": "ready",
+        "shows": "The prompt is checked: a clear repeat check and a prompt. The prompt goes to the agent that picks it up."
+       },
+       {
+        "from": "ready",
+        "to": "building",
+        "shows": "Needs an agent, a model and a branch. The manager starts the agent with the ticket prompt."
+       },
+       {
+        "from": "building",
+        "to": "paused",
+        "shows": "The manager asks the agent to save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to data/pause/{key}-<time>.md, stops the agent, links that file on the ticket and moves it to Paused. Nothing is deleted."
+       },
+       {
+        "from": "paused",
+        "to": "building",
+        "shows": "The agent restarts on its branch with its pause file in its prompt."
+       },
+       {
+        "from": "paused",
+        "to": "ready",
+        "shows": "The ticket waits for a builder again; its pause file stays linked."
+       }
+      ]
+     },
+     "activity": {
+      "sessions": 0,
+      "agentsRunning": 0,
+      "byRepo": {},
+      "byModel": {},
+      "cacheRead": 0,
+      "total": 0,
+      "figure": null
+     },
+     "me": "owner1",
+     "prompt": {
+      "on": false
+     },
+     "chat": {
+      "on": false,
+      "send": false
+     }
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "prompt_off",
+     "message": "prompts are off here",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found",
+     "message": "no such route",
+     "reason": "No such ticket"
+    }
+   },
+   {
+    "status": 400,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_query",
+     "message": "?user= is not accepted on this listener",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding",
+     "etag": "<etag>"
+    },
+    "body": {
+     "tickets": [
+      {
+       "key": "T-0001",
+       "version": "",
+       "category": "",
+       "feature": "",
+       "name": "made up ticket",
+       "status": "inbox",
+       "priority": "normal",
+       "repo": null,
+       "ownerWords": null,
+       "prompt": null,
+       "acceptance": null,
+       "receivedFrom": "owner1",
+       "receivedVia": null,
+       "agent": null,
+       "model": null,
+       "branch": null,
+       "finalBranch": null,
+       "duplicateOf": null,
+       "startedAt": null,
+       "endedAt": null,
+       "fields": {
+        "autoPending": [
+         "version",
+         "category",
+         "feature",
+         "repo",
+         "priority"
+        ]
+       },
+       "createdBy": "owner1",
+       "createdAt": "<time>",
+       "updatedAt": "<time>",
+       "tokensSpent": 0,
+       "running": 0
+      }
+     ],
+     "levels": [
+      {
+       "id": 2,
+       "kind": "category",
+       "name": "",
+       "parentId": 1
+      },
+      {
+       "id": 3,
+       "kind": "feature",
+       "name": "",
+       "parentId": 2
+      },
+      {
+       "id": 1,
+       "kind": "version",
+       "name": "",
+       "parentId": null
+      }
+     ],
+     "statuses": [
+      "inbox",
+      "ready",
+      "building",
+      "paused",
+      "review",
+      "waiting_owner",
+      "done",
+      "duplicate"
+     ],
+     "moves": {
+      "inbox": [
+       "ready",
+       "duplicate"
+      ],
+      "ready": [
+       "building",
+       "inbox"
+      ],
+      "building": [
+       "review",
+       "ready",
+       "paused"
+      ],
+      "paused": [
+       "building",
+       "ready"
+      ],
+      "review": [
+       "building",
+       "waiting_owner"
+      ],
+      "waiting_owner": [
+       "done",
+       "building"
+      ],
+      "done": [],
+      "duplicate": []
+     },
+     "config": {
+      "maxBuilding": 8,
+      "owners": [
+       "owner1",
+       "owner2"
+      ],
+      "users": [
+       "owner1",
+       "owner2",
+       "viewer1",
+       "agent1",
+       "agent2"
+      ],
+      "transitions": [
+       {
+        "from": "inbox",
+        "to": "ready",
+        "shows": "The prompt is checked: a clear repeat check and a prompt. The prompt goes to the agent that picks it up."
+       },
+       {
+        "from": "ready",
+        "to": "building",
+        "shows": "Needs an agent, a model and a branch. The manager starts the agent with the ticket prompt."
+       },
+       {
+        "from": "building",
+        "to": "paused",
+        "shows": "The manager asks the agent to save its work (done so far, files touched, uncommitted diff as a patch, next step, context notes) to data/pause/{key}-<time>.md, stops the agent, links that file on the ticket and moves it to Paused. Nothing is deleted."
+       },
+       {
+        "from": "paused",
+        "to": "building",
+        "shows": "The agent restarts on its branch with its pause file in its prompt."
+       },
+       {
+        "from": "paused",
+        "to": "ready",
+        "shows": "The ticket waits for a builder again; its pause file stays linked."
+       }
+      ]
+     },
+     "activity": {
+      "sessions": 0,
+      "agentsRunning": 0,
+      "byRepo": {},
+      "byModel": {},
+      "cacheRead": 0,
+      "total": 0,
+      "figure": null
+     },
+     "me": "viewer1",
+     "prompt": {
+      "on": false
+     },
+     "chat": {
+      "on": false,
+      "send": false
+     }
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only",
+     "message": "only an owner sees screenshots here"
+    }
+   },
+   {
+    "status": 302,
+    "headers": {
+     "location": "/login"
+    },
+    "body": ""
+   },
+   {
+    "status": 401,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_signed_in",
+     "message": "sign in first"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_host",
+     "message": "this listener answers only requests addressed to this machine",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "set-cookie": [
+      "desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
+     ],
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "ok": true
+    }
+   },
+   [
+    {
+     "key": "T-0001",
+     "version": "",
+     "category": "",
+     "feature": "",
+     "name": "made up ticket",
+     "status": "inbox",
+     "priority": "normal",
+     "repo": null,
+     "ownerWords": null,
+     "prompt": null,
+     "acceptance": null,
+     "receivedFrom": "owner1",
+     "receivedVia": null,
+     "agent": null,
+     "model": null,
+     "branch": null,
+     "finalBranch": null,
+     "duplicateOf": null,
+     "startedAt": null,
+     "endedAt": null,
+     "fields": {
+      "autoPending": [
+       "version",
+       "category",
+       "feature",
+       "repo",
+       "priority"
+      ]
+     },
+     "createdBy": "owner1",
+     "createdAt": "<time>",
+     "updatedAt": "<time>"
+    }
+   ],
+   [
+    "desk.sqlite",
+    "layout.sqlite",
+    "passcodes.json"
+   ]
+  ],
+  "calls": {
+   "public sign-in agent": 0,
+   "public sign-in unknown": 0,
+   "public sign-in owner wrong": 0,
+   "public sign-in owner": 1,
+   "public sign-in person": 2,
+   "local sign-in owner": 3,
+   "local owner GET /": 4,
+   "local owner GET /index.html": 4,
+   "local owner GET /login": 3,
+   "local owner GET /api/health": 3,
+   "local owner POST /api/inbox/x": 3,
+   "local owner GET /api/people": 5,
+   "local owner GET /api/board": 6,
+   "local owner GET /api/tickets/T-1": 7,
+   "local owner GET /api/tickets/T-1/moves": 8,
+   "local owner GET /api/similar": 9,
+   "local owner GET /api/activity": 10,
+   "local owner GET /api/reports": 11,
+   "local owner GET /api/pipeline": 12,
+   "local owner GET /api/flow": 13,
+   "local owner GET /api/flow/agents": 14,
+   "local owner GET /api/flow/agents/x": 15,
+   "local owner GET /api/flow/tasks": 14,
+   "local owner GET /api/flow/usage": 16,
+   "local owner GET /api/system": 17,
+   "local owner GET /api/chainflow": 18,
+   "local owner GET /api/layout": 19,
+   "local owner GET /api/branches": 20,
+   "local owner GET /api/branches/shot": 21,
+   "local owner GET /api/branches/events": 22,
+   "local owner GET /api/branches/run": 23,
+   "local owner GET /api/ci/runs": 24,
+   "local owner GET /api/ci/runs/x": 3,
+   "local owner GET /api/ci/runs/x/log": 3,
+   "local owner GET /api/ci/runs/x/log/download": 3,
+   "local owner GET /api/accounts": 3,
+   "local owner GET /api/limits": 25,
+   "local owner GET /api/accounts/live": 3,
+   "local owner GET /api/accounts/sessions": 3,
+   "local owner GET /api/docs": 26,
+   "local owner GET /api/docs/map": 27,
+   "local owner GET /api/docs/file": 27,
+   "local owner GET /api/docs/flows": 27,
+   "local owner GET /api/docs/graphs": 27,
+   "local owner GET /api/docs/graph": 27,
+   "local owner GET /api/chat/sessions": 28,
+   "local owner GET /api/chat/rows": 28,
+   "local owner GET /api/chat/history": 28,
+   "local owner GET /api/chat/audit": 28,
+   "local owner GET /api/prompts": 29,
+   "local owner GET /api/prompts/P-1111": 30,
+   "local owner GET /api/auto-move": 31,
+   "local owner GET /api/usage": 32,
+   "local owner GET /api/system/usage": 33,
+   "local owner GET /api/handover": 34,
+   "local owner GET /api/handover/H-20261225-101500-a1b2": 35,
+   "local owner POST /api/tickets": 36,
+   "local owner PATCH /api/tickets/T-1": 37,
+   "local owner POST /api/tickets/T-1/move": 38,
+   "local owner POST /api/tickets/T-1/claim": 39,
+   "local owner POST /api/tickets/T-1/autofill": 40,
+   "local owner POST /api/prompts/P-1111/reply": 41,
+   "local owner POST /api/prompts": 42,
+   "local owner POST /api/prompts/P-1111/messages": 43,
+   "local owner POST /api/chat/send": 28,
+   "local owner POST /api/chat/stop": 28,
+   "local owner POST /api/chat/pick": 28,
+   "local owner POST /api/chat/switch": 28,
+   "local owner POST /api/chat/cancel": 28,
+   "local owner POST /api/chainflow": 18,
+   "local owner POST /api/layout": 44,
+   "local owner POST /api/system/refresh": 17,
+   "local owner POST /api/usage/refresh": 32,
+   "local owner POST /api/limits/save": 3,
+   "local owner POST /api/limits/switch": 3,
+   "local owner POST /api/limits/resume": 3,
+   "local owner POST /api/accounts/login": 3,
+   "local owner POST /api/accounts/login/000000000000000000000000000000000000/code": 3,
+   "local owner POST /api/accounts/a/use": 3,
+   "local owner POST /api/accounts/restart-sessions": 3,
+   "local owner POST /api/handover/start": 45,
+   "local owner POST /api/handover/dry-run": 46,
+   "local owner POST /api/handover/H-20261225-101500-a1b2/continue": 45,
+   "local owner POST /api/handover/H-20261225-101500-a1b2/abort": 45,
+   "local owner POST /api/handover/H-20261225-101500-a1b2/accept-all": 45,
+   "local owner POST /api/handover/H-20261225-101500-a1b2/close": 45,
+   "local owner POST /api/handover/H-20261225-101500-a1b2/back-out": 45,
+   "local owner POST /api/handover/H-20261225-101500-a1b2/back": 45,
+   "local owner POST /api/handover/H-20261225-101500-a1b2/session": 45,
+   "local owner HEAD /": 47,
+   "local owner GET /board.css": 48,
+   "local owner GET /panes.js": 49,
+   "local owner GET /no-such-file.js": 3,
+   "local owner GET /../config.json": 3,
+   "local owner GET /api/zz": 3,
+   "local owner GET /api/board?user=owner1": 6,
+   "local owner GET /api/ci/runs?user=owner1": 24,
+   "local owner PUT /api/tickets": 3,
+   "local owner DELETE /api/tickets/T-1": 3,
+   "local owner POST /api/zz": 3,
+   "local owner POST //api/tickets": 3,
+   "local owner GET /api/tickets/T-999": 50,
+   "local owner OPTIONS /api/board": 3,
+   "local person GET /": 4,
+   "local person GET /index.html": 4,
+   "local person GET /login": 3,
+   "local person GET /api/health": 3,
+   "local person POST /api/inbox/x": 3,
+   "local person GET /api/people": 5,
+   "local person GET /api/board": 51,
+   "local person GET /api/tickets/T-1": 7,
+   "local person GET /api/tickets/T-1/moves": 8,
+   "local person GET /api/similar": 9,
+   "local person GET /api/activity": 10,
+   "local person GET /api/reports": 11,
+   "local person GET /api/pipeline": 12,
+   "local person GET /api/flow": 13,
+   "local person GET /api/flow/agents": 14,
+   "local person GET /api/flow/agents/x": 15,
+   "local person GET /api/flow/tasks": 14,
+   "local person GET /api/flow/usage": 16,
+   "local person GET /api/system": 17,
+   "local person GET /api/chainflow": 18,
+   "local person GET /api/layout": 52,
+   "local person GET /api/branches": 20,
+   "local person GET /api/branches/shot": 21,
+   "local person GET /api/branches/events": 22,
+   "local person GET /api/branches/run": 23,
+   "local person GET /api/ci/runs": 24,
+   "local person GET /api/ci/runs/x": 3,
+   "local person GET /api/ci/runs/x/log": 3,
+   "local person GET /api/ci/runs/x/log/download": 3,
+   "local person GET /api/accounts": 3,
+   "local person GET /api/limits": 25,
+   "local person GET /api/accounts/live": 3,
+   "local person GET /api/accounts/sessions": 3,
+   "local person GET /api/docs": 26,
+   "local person GET /api/docs/map": 27,
+   "local person GET /api/docs/file": 27,
+   "local person GET /api/docs/flows": 27,
+   "local person GET /api/docs/graphs": 27,
+   "local person GET /api/docs/graph": 27,
+   "local person GET /api/chat/sessions": 28,
+   "local person GET /api/chat/rows": 28,
+   "local person GET /api/chat/history": 28,
+   "local person GET /api/chat/audit": 28,
+   "local person GET /api/prompts": 53,
+   "local person GET /api/prompts/P-1111": 53,
+   "local person GET /api/auto-move": 54,
+   "local person GET /api/usage": 32,
+   "local person GET /api/system/usage": 33,
+   "local person GET /api/handover": 55,
+   "local person GET /api/handover/H-20261225-101500-a1b2": 55,
+   "local person POST /api/tickets": 36,
+   "local person PATCH /api/tickets/T-1": 37,
+   "local person POST /api/tickets/T-1/move": 38,
+   "local person POST /api/tickets/T-1/claim": 39,
+   "local person POST /api/tickets/T-1/autofill": 56,
+   "local person POST /api/prompts/P-1111/reply": 41,
+   "local person POST /api/prompts": 57,
+   "local person POST /api/prompts/P-1111/messages": 57,
+   "local person POST /api/chat/send": 28,
+   "local person POST /api/chat/stop": 28,
+   "local person POST /api/chat/pick": 28,
+   "local person POST /api/chat/switch": 28,
+   "local person POST /api/chat/cancel": 28,
+   "local person POST /api/chainflow": 18,
+   "local person POST /api/layout": 44,
+   "local person POST /api/system/refresh": 17,
+   "local person POST /api/usage/refresh": 32,
+   "local person POST /api/limits/save": 3,
+   "local person POST /api/limits/switch": 3,
+   "local person POST /api/limits/resume": 3,
+   "local person POST /api/accounts/login": 3,
+   "local person POST /api/accounts/login/000000000000000000000000000000000000/code": 3,
+   "local person POST /api/accounts/a/use": 3,
+   "local person POST /api/accounts/restart-sessions": 3,
+   "local person POST /api/handover/start": 55,
+   "local person POST /api/handover/dry-run": 55,
+   "local person POST /api/handover/H-20261225-101500-a1b2/continue": 55,
+   "local person POST /api/handover/H-20261225-101500-a1b2/abort": 55,
+   "local person POST /api/handover/H-20261225-101500-a1b2/accept-all": 55,
+   "local person POST /api/handover/H-20261225-101500-a1b2/close": 55,
+   "local person POST /api/handover/H-20261225-101500-a1b2/back-out": 55,
+   "local person POST /api/handover/H-20261225-101500-a1b2/back": 55,
+   "local person POST /api/handover/H-20261225-101500-a1b2/session": 55,
+   "local person HEAD /": 47,
+   "local person GET /board.css": 48,
+   "local person GET /panes.js": 49,
+   "local person GET /no-such-file.js": 3,
+   "local person GET /../config.json": 3,
+   "local person GET /api/zz": 3,
+   "local person GET /api/board?user=owner1": 51,
+   "local person GET /api/ci/runs?user=owner1": 24,
+   "local person PUT /api/tickets": 3,
+   "local person DELETE /api/tickets/T-1": 3,
+   "local person POST /api/zz": 3,
+   "local person POST //api/tickets": 3,
+   "local person GET /api/tickets/T-999": 50,
+   "local person OPTIONS /api/board": 3,
+   "local agent GET /": 4,
+   "local agent GET /index.html": 4,
+   "local agent GET /login": 3,
+   "local agent GET /api/health": 3,
+   "local agent POST /api/inbox/x": 3,
+   "local agent GET /api/people": 5,
+   "local agent GET /api/board": 51,
+   "local agent GET /api/tickets/T-1": 7,
+   "local agent GET /api/tickets/T-1/moves": 8,
+   "local agent GET /api/similar": 9,
+   "local agent GET /api/activity": 10,
+   "local agent GET /api/reports": 11,
+   "local agent GET /api/pipeline": 12,
+   "local agent GET /api/flow": 13,
+   "local agent GET /api/flow/agents": 14,
+   "local agent GET /api/flow/agents/x": 15,
+   "local agent GET /api/flow/tasks": 14,
+   "local agent GET /api/flow/usage": 16,
+   "local agent GET /api/system": 17,
+   "local agent GET /api/chainflow": 18,
+   "local agent GET /api/layout": 58,
+   "local agent GET /api/branches": 20,
+   "local agent GET /api/branches/shot": 21,
+   "local agent GET /api/branches/events": 22,
+   "local agent GET /api/branches/run": 23,
+   "local agent GET /api/ci/runs": 24,
+   "local agent GET /api/ci/runs/x": 3,
+   "local agent GET /api/ci/runs/x/log": 3,
+   "local agent GET /api/ci/runs/x/log/download": 3,
+   "local agent GET /api/accounts": 3,
+   "local agent GET /api/limits": 25,
+   "local agent GET /api/accounts/live": 3,
+   "local agent GET /api/accounts/sessions": 3,
+   "local agent GET /api/docs": 26,
+   "local agent GET /api/docs/map": 27,
+   "local agent GET /api/docs/file": 27,
+   "local agent GET /api/docs/flows": 27,
+   "local agent GET /api/docs/graphs": 27,
+   "local agent GET /api/docs/graph": 27,
+   "local agent GET /api/chat/sessions": 28,
+   "local agent GET /api/chat/rows": 28,
+   "local agent GET /api/chat/history": 28,
+   "local agent GET /api/chat/audit": 28,
+   "local agent GET /api/prompts": 29,
+   "local agent GET /api/prompts/P-1111": 30,
+   "local agent GET /api/auto-move": 54,
+   "local agent GET /api/usage": 32,
+   "local agent GET /api/system/usage": 33,
+   "local agent GET /api/handover": 55,
+   "local agent GET /api/handover/H-20261225-101500-a1b2": 55,
+   "local agent POST /api/tickets": 36,
+   "local agent PATCH /api/tickets/T-1": 37,
+   "local agent POST /api/tickets/T-1/move": 38,
+   "local agent POST /api/tickets/T-1/claim": 39,
+   "local agent POST /api/tickets/T-1/autofill": 59,
+   "local agent POST /api/prompts/P-1111/reply": 43,
+   "local agent POST /api/prompts": 57,
+   "local agent POST /api/prompts/P-1111/messages": 57,
+   "local agent POST /api/chat/send": 28,
+   "local agent POST /api/chat/stop": 28,
+   "local agent POST /api/chat/pick": 28,
+   "local agent POST /api/chat/switch": 28,
+   "local agent POST /api/chat/cancel": 28,
+   "local agent POST /api/chainflow": 18,
+   "local agent POST /api/layout": 58,
+   "local agent POST /api/system/refresh": 17,
+   "local agent POST /api/usage/refresh": 32,
+   "local agent POST /api/limits/save": 3,
+   "local agent POST /api/limits/switch": 3,
+   "local agent POST /api/limits/resume": 3,
+   "local agent POST /api/accounts/login": 3,
+   "local agent POST /api/accounts/login/000000000000000000000000000000000000/code": 3,
+   "local agent POST /api/accounts/a/use": 3,
+   "local agent POST /api/accounts/restart-sessions": 3,
+   "local agent POST /api/handover/start": 55,
+   "local agent POST /api/handover/dry-run": 55,
+   "local agent POST /api/handover/H-20261225-101500-a1b2/continue": 55,
+   "local agent POST /api/handover/H-20261225-101500-a1b2/abort": 55,
+   "local agent POST /api/handover/H-20261225-101500-a1b2/accept-all": 55,
+   "local agent POST /api/handover/H-20261225-101500-a1b2/close": 55,
+   "local agent POST /api/handover/H-20261225-101500-a1b2/back-out": 55,
+   "local agent POST /api/handover/H-20261225-101500-a1b2/back": 55,
+   "local agent POST /api/handover/H-20261225-101500-a1b2/session": 55,
+   "local agent HEAD /": 47,
+   "local agent GET /board.css": 48,
+   "local agent GET /panes.js": 49,
+   "local agent GET /no-such-file.js": 3,
+   "local agent GET /../config.json": 3,
+   "local agent GET /api/zz": 3,
+   "local agent GET /api/board?user=owner1": 51,
+   "local agent GET /api/ci/runs?user=owner1": 24,
+   "local agent PUT /api/tickets": 3,
+   "local agent DELETE /api/tickets/T-1": 3,
+   "local agent POST /api/zz": 3,
+   "local agent POST //api/tickets": 3,
+   "local agent GET /api/tickets/T-999": 50,
+   "local agent OPTIONS /api/board": 3,
+   "local unknown GET /": 4,
+   "local unknown GET /index.html": 4,
+   "local unknown GET /login": 3,
+   "local unknown GET /api/health": 60,
+   "local unknown POST /api/inbox/x": 3,
+   "local unknown GET /api/people": 5,
+   "local unknown GET /api/board": 60,
+   "local unknown GET /api/tickets/T-1": 60,
+   "local unknown GET /api/tickets/T-1/moves": 60,
+   "local unknown GET /api/similar": 60,
+   "local unknown GET /api/activity": 60,
+   "local unknown GET /api/reports": 60,
+   "local unknown GET /api/pipeline": 60,
+   "local unknown GET /api/flow": 60,
+   "local unknown GET /api/flow/agents": 60,
+   "local unknown GET /api/flow/agents/x": 60,
+   "local unknown GET /api/flow/tasks": 60,
+   "local unknown GET /api/flow/usage": 60,
+   "local unknown GET /api/system": 60,
+   "local unknown GET /api/chainflow": 60,
+   "local unknown GET /api/layout": 60,
+   "local unknown GET /api/branches": 60,
+   "local unknown GET /api/branches/shot": 60,
+   "local unknown GET /api/branches/events": 60,
+   "local unknown GET /api/branches/run": 60,
+   "local unknown GET /api/ci/runs": 60,
+   "local unknown GET /api/ci/runs/x": 60,
+   "local unknown GET /api/ci/runs/x/log": 60,
+   "local unknown GET /api/ci/runs/x/log/download": 60,
+   "local unknown GET /api/accounts": 60,
+   "local unknown GET /api/limits": 60,
+   "local unknown GET /api/accounts/live": 60,
+   "local unknown GET /api/accounts/sessions": 60,
+   "local unknown GET /api/docs": 60,
+   "local unknown GET /api/docs/map": 60,
+   "local unknown GET /api/docs/file": 60,
+   "local unknown GET /api/docs/flows": 60,
+   "local unknown GET /api/docs/graphs": 60,
+   "local unknown GET /api/docs/graph": 60,
+   "local unknown GET /api/chat/sessions": 60,
+   "local unknown GET /api/chat/rows": 60,
+   "local unknown GET /api/chat/history": 60,
+   "local unknown GET /api/chat/audit": 60,
+   "local unknown GET /api/prompts": 60,
+   "local unknown GET /api/prompts/P-1111": 60,
+   "local unknown GET /api/auto-move": 60,
+   "local unknown GET /api/usage": 60,
+   "local unknown GET /api/system/usage": 60,
+   "local unknown GET /api/handover": 60,
+   "local unknown GET /api/handover/H-20261225-101500-a1b2": 60,
+   "local unknown POST /api/tickets": 60,
+   "local unknown PATCH /api/tickets/T-1": 60,
+   "local unknown POST /api/tickets/T-1/move": 60,
+   "local unknown POST /api/tickets/T-1/claim": 60,
+   "local unknown POST /api/tickets/T-1/autofill": 60,
+   "local unknown POST /api/prompts/P-1111/reply": 60,
+   "local unknown POST /api/prompts": 60,
+   "local unknown POST /api/prompts/P-1111/messages": 60,
+   "local unknown POST /api/chat/send": 60,
+   "local unknown POST /api/chat/stop": 60,
+   "local unknown POST /api/chat/pick": 60,
+   "local unknown POST /api/chat/switch": 60,
+   "local unknown POST /api/chat/cancel": 60,
+   "local unknown POST /api/chainflow": 60,
+   "local unknown POST /api/layout": 60,
+   "local unknown POST /api/system/refresh": 60,
+   "local unknown POST /api/usage/refresh": 60,
+   "local unknown POST /api/limits/save": 60,
+   "local unknown POST /api/limits/switch": 60,
+   "local unknown POST /api/limits/resume": 60,
+   "local unknown POST /api/accounts/login": 60,
+   "local unknown POST /api/accounts/login/000000000000000000000000000000000000/code": 60,
+   "local unknown POST /api/accounts/a/use": 60,
+   "local unknown POST /api/accounts/restart-sessions": 60,
+   "local unknown POST /api/handover/start": 60,
+   "local unknown POST /api/handover/dry-run": 60,
+   "local unknown POST /api/handover/H-20261225-101500-a1b2/continue": 60,
+   "local unknown POST /api/handover/H-20261225-101500-a1b2/abort": 60,
+   "local unknown POST /api/handover/H-20261225-101500-a1b2/accept-all": 60,
+   "local unknown POST /api/handover/H-20261225-101500-a1b2/close": 60,
+   "local unknown POST /api/handover/H-20261225-101500-a1b2/back-out": 60,
+   "local unknown POST /api/handover/H-20261225-101500-a1b2/back": 60,
+   "local unknown POST /api/handover/H-20261225-101500-a1b2/session": 60,
+   "local unknown HEAD /": 47,
+   "local unknown GET /board.css": 48,
+   "local unknown GET /panes.js": 49,
+   "local unknown GET /no-such-file.js": 3,
+   "local unknown GET /../config.json": 3,
+   "local unknown GET /api/zz": 60,
+   "local unknown GET /api/board?user=owner1": 60,
+   "local unknown GET /api/ci/runs?user=owner1": 60,
+   "local unknown PUT /api/tickets": 60,
+   "local unknown DELETE /api/tickets/T-1": 60,
+   "local unknown POST /api/zz": 60,
+   "local unknown POST //api/tickets": 3,
+   "local unknown GET /api/tickets/T-999": 60,
+   "local unknown OPTIONS /api/board": 60,
+   "local nobody GET /": 4,
+   "local nobody GET /index.html": 4,
+   "local nobody GET /login": 3,
+   "local nobody GET /api/health": 61,
+   "local nobody POST /api/inbox/x": 3,
+   "local nobody GET /api/people": 5,
+   "local nobody GET /api/board": 61,
+   "local nobody GET /api/tickets/T-1": 61,
+   "local nobody GET /api/tickets/T-1/moves": 61,
+   "local nobody GET /api/similar": 61,
+   "local nobody GET /api/activity": 61,
+   "local nobody GET /api/reports": 61,
+   "local nobody GET /api/pipeline": 61,
+   "local nobody GET /api/flow": 61,
+   "local nobody GET /api/flow/agents": 61,
+   "local nobody GET /api/flow/agents/x": 61,
+   "local nobody GET /api/flow/tasks": 61,
+   "local nobody GET /api/flow/usage": 61,
+   "local nobody GET /api/system": 61,
+   "local nobody GET /api/chainflow": 61,
+   "local nobody GET /api/layout": 61,
+   "local nobody GET /api/branches": 61,
+   "local nobody GET /api/branches/shot": 61,
+   "local nobody GET /api/branches/events": 61,
+   "local nobody GET /api/branches/run": 61,
+   "local nobody GET /api/ci/runs": 61,
+   "local nobody GET /api/ci/runs/x": 61,
+   "local nobody GET /api/ci/runs/x/log": 61,
+   "local nobody GET /api/ci/runs/x/log/download": 61,
+   "local nobody GET /api/accounts": 61,
+   "local nobody GET /api/limits": 61,
+   "local nobody GET /api/accounts/live": 61,
+   "local nobody GET /api/accounts/sessions": 61,
+   "local nobody GET /api/docs": 61,
+   "local nobody GET /api/docs/map": 61,
+   "local nobody GET /api/docs/file": 61,
+   "local nobody GET /api/docs/flows": 61,
+   "local nobody GET /api/docs/graphs": 61,
+   "local nobody GET /api/docs/graph": 61,
+   "local nobody GET /api/chat/sessions": 61,
+   "local nobody GET /api/chat/rows": 61,
+   "local nobody GET /api/chat/history": 61,
+   "local nobody GET /api/chat/audit": 61,
+   "local nobody GET /api/prompts": 61,
+   "local nobody GET /api/prompts/P-1111": 61,
+   "local nobody GET /api/auto-move": 61,
+   "local nobody GET /api/usage": 61,
+   "local nobody GET /api/system/usage": 61,
+   "local nobody GET /api/handover": 61,
+   "local nobody GET /api/handover/H-20261225-101500-a1b2": 61,
+   "local nobody POST /api/tickets": 61,
+   "local nobody PATCH /api/tickets/T-1": 61,
+   "local nobody POST /api/tickets/T-1/move": 61,
+   "local nobody POST /api/tickets/T-1/claim": 61,
+   "local nobody POST /api/tickets/T-1/autofill": 61,
+   "local nobody POST /api/prompts/P-1111/reply": 61,
+   "local nobody POST /api/prompts": 61,
+   "local nobody POST /api/prompts/P-1111/messages": 61,
+   "local nobody POST /api/chat/send": 61,
+   "local nobody POST /api/chat/stop": 61,
+   "local nobody POST /api/chat/pick": 61,
+   "local nobody POST /api/chat/switch": 61,
+   "local nobody POST /api/chat/cancel": 61,
+   "local nobody POST /api/chainflow": 61,
+   "local nobody POST /api/layout": 61,
+   "local nobody POST /api/system/refresh": 61,
+   "local nobody POST /api/usage/refresh": 61,
+   "local nobody POST /api/limits/save": 61,
+   "local nobody POST /api/limits/switch": 61,
+   "local nobody POST /api/limits/resume": 61,
+   "local nobody POST /api/accounts/login": 61,
+   "local nobody POST /api/accounts/login/000000000000000000000000000000000000/code": 61,
+   "local nobody POST /api/accounts/a/use": 61,
+   "local nobody POST /api/accounts/restart-sessions": 61,
+   "local nobody POST /api/handover/start": 61,
+   "local nobody POST /api/handover/dry-run": 61,
+   "local nobody POST /api/handover/H-20261225-101500-a1b2/continue": 61,
+   "local nobody POST /api/handover/H-20261225-101500-a1b2/abort": 61,
+   "local nobody POST /api/handover/H-20261225-101500-a1b2/accept-all": 61,
+   "local nobody POST /api/handover/H-20261225-101500-a1b2/close": 61,
+   "local nobody POST /api/handover/H-20261225-101500-a1b2/back-out": 61,
+   "local nobody POST /api/handover/H-20261225-101500-a1b2/back": 61,
+   "local nobody POST /api/handover/H-20261225-101500-a1b2/session": 61,
+   "local nobody HEAD /": 47,
+   "local nobody GET /board.css": 48,
+   "local nobody GET /panes.js": 49,
+   "local nobody GET /no-such-file.js": 3,
+   "local nobody GET /../config.json": 3,
+   "local nobody GET /api/zz": 61,
+   "local nobody GET /api/board?user=owner1": 61,
+   "local nobody GET /api/ci/runs?user=owner1": 61,
+   "local nobody PUT /api/tickets": 61,
+   "local nobody DELETE /api/tickets/T-1": 61,
+   "local nobody POST /api/zz": 61,
+   "local nobody POST //api/tickets": 3,
+   "local nobody GET /api/tickets/T-999": 61,
+   "local nobody OPTIONS /api/board": 61,
+   "public owner GET /": 4,
+   "public owner GET /index.html": 4,
+   "public owner GET /login": 62,
+   "public owner GET /api/health": 3,
+   "public owner POST /api/inbox/x": 3,
+   "public owner GET /api/people": 3,
+   "public owner GET /api/board": 63,
+   "public owner GET /api/tickets/T-1": 7,
+   "public owner GET /api/tickets/T-1/moves": 8,
+   "public owner GET /api/similar": 9,
+   "public owner GET /api/activity": 10,
+   "public owner GET /api/reports": 11,
+   "public owner GET /api/pipeline": 12,
+   "public owner GET /api/flow": 13,
+   "public owner GET /api/flow/agents": 14,
+   "public owner GET /api/flow/agents/x": 15,
+   "public owner GET /api/flow/tasks": 14,
+   "public owner GET /api/flow/usage": 16,
+   "public owner GET /api/system": 17,
+   "public owner GET /api/chainflow": 18,
+   "public owner GET /api/layout": 19,
+   "public owner GET /api/branches": 20,
+   "public owner GET /api/branches/shot": 21,
+   "public owner GET /api/branches/events": 22,
+   "public owner GET /api/branches/run": 23,
+   "public owner GET /api/ci/runs": 24,
+   "public owner GET /api/ci/runs/x": 3,
+   "public owner GET /api/ci/runs/x/log": 3,
+   "public owner GET /api/ci/runs/x/log/download": 3,
+   "public owner GET /api/accounts": 3,
+   "public owner GET /api/limits": 25,
+   "public owner GET /api/accounts/live": 3,
+   "public owner GET /api/accounts/sessions": 3,
+   "public owner GET /api/docs": 26,
+   "public owner GET /api/docs/map": 27,
+   "public owner GET /api/docs/file": 27,
+   "public owner GET /api/docs/flows": 27,
+   "public owner GET /api/docs/graphs": 27,
+   "public owner GET /api/docs/graph": 27,
+   "public owner GET /api/chat/sessions": 28,
+   "public owner GET /api/chat/rows": 28,
+   "public owner GET /api/chat/history": 28,
+   "public owner GET /api/chat/audit": 28,
+   "public owner GET /api/prompts": 64,
+   "public owner GET /api/prompts/P-1111": 64,
+   "public owner GET /api/auto-move": 3,
+   "public owner GET /api/usage": 32,
+   "public owner GET /api/system/usage": 33,
+   "public owner GET /api/handover": 65,
+   "public owner GET /api/handover/H-20261225-101500-a1b2": 65,
+   "public owner POST /api/tickets": 36,
+   "public owner PATCH /api/tickets/T-1": 37,
+   "public owner POST /api/tickets/T-1/move": 38,
+   "public owner POST /api/tickets/T-1/claim": 39,
+   "public owner POST /api/tickets/T-1/autofill": 40,
+   "public owner POST /api/prompts/P-1111/reply": 64,
+   "public owner POST /api/prompts": 64,
+   "public owner POST /api/prompts/P-1111/messages": 64,
+   "public owner POST /api/chat/send": 28,
+   "public owner POST /api/chat/stop": 28,
+   "public owner POST /api/chat/pick": 28,
+   "public owner POST /api/chat/switch": 28,
+   "public owner POST /api/chat/cancel": 28,
+   "public owner POST /api/chainflow": 18,
+   "public owner POST /api/layout": 44,
+   "public owner POST /api/system/refresh": 17,
+   "public owner POST /api/usage/refresh": 32,
+   "public owner POST /api/limits/save": 3,
+   "public owner POST /api/limits/switch": 3,
+   "public owner POST /api/limits/resume": 3,
+   "public owner POST /api/accounts/login": 3,
+   "public owner POST /api/accounts/login/000000000000000000000000000000000000/code": 3,
+   "public owner POST /api/accounts/a/use": 3,
+   "public owner POST /api/accounts/restart-sessions": 3,
+   "public owner POST /api/handover/start": 65,
+   "public owner POST /api/handover/dry-run": 65,
+   "public owner POST /api/handover/H-20261225-101500-a1b2/continue": 65,
+   "public owner POST /api/handover/H-20261225-101500-a1b2/abort": 65,
+   "public owner POST /api/handover/H-20261225-101500-a1b2/accept-all": 65,
+   "public owner POST /api/handover/H-20261225-101500-a1b2/close": 65,
+   "public owner POST /api/handover/H-20261225-101500-a1b2/back-out": 65,
+   "public owner POST /api/handover/H-20261225-101500-a1b2/back": 65,
+   "public owner POST /api/handover/H-20261225-101500-a1b2/session": 65,
+   "public owner HEAD /": 47,
+   "public owner GET /board.css": 48,
+   "public owner GET /panes.js": 49,
+   "public owner GET /no-such-file.js": 3,
+   "public owner GET /../config.json": 3,
+   "public owner GET /api/zz": 3,
+   "public owner GET /api/board?user=owner1": 63,
+   "public owner GET /api/ci/runs?user=owner1": 66,
+   "public owner PUT /api/tickets": 3,
+   "public owner DELETE /api/tickets/T-1": 3,
+   "public owner POST /api/zz": 3,
+   "public owner POST //api/tickets": 3,
+   "public owner GET /api/tickets/T-999": 50,
+   "public owner OPTIONS /api/board": 3,
+   "public person GET /": 4,
+   "public person GET /index.html": 4,
+   "public person GET /login": 62,
+   "public person GET /api/health": 3,
+   "public person POST /api/inbox/x": 3,
+   "public person GET /api/people": 3,
+   "public person GET /api/board": 67,
+   "public person GET /api/tickets/T-1": 7,
+   "public person GET /api/tickets/T-1/moves": 8,
+   "public person GET /api/similar": 9,
+   "public person GET /api/activity": 10,
+   "public person GET /api/reports": 11,
+   "public person GET /api/pipeline": 12,
+   "public person GET /api/flow": 13,
+   "public person GET /api/flow/agents": 14,
+   "public person GET /api/flow/agents/x": 15,
+   "public person GET /api/flow/tasks": 14,
+   "public person GET /api/flow/usage": 16,
+   "public person GET /api/system": 17,
+   "public person GET /api/chainflow": 18,
+   "public person GET /api/layout": 52,
+   "public person GET /api/branches": 20,
+   "public person GET /api/branches/shot": 68,
+   "public person GET /api/branches/events": 22,
+   "public person GET /api/branches/run": 23,
+   "public person GET /api/ci/runs": 24,
+   "public person GET /api/ci/runs/x": 3,
+   "public person GET /api/ci/runs/x/log": 3,
+   "public person GET /api/ci/runs/x/log/download": 3,
+   "public person GET /api/accounts": 3,
+   "public person GET /api/limits": 25,
+   "public person GET /api/accounts/live": 3,
+   "public person GET /api/accounts/sessions": 3,
+   "public person GET /api/docs": 26,
+   "public person GET /api/docs/map": 27,
+   "public person GET /api/docs/file": 27,
+   "public person GET /api/docs/flows": 27,
+   "public person GET /api/docs/graphs": 27,
+   "public person GET /api/docs/graph": 27,
+   "public person GET /api/chat/sessions": 28,
+   "public person GET /api/chat/rows": 28,
+   "public person GET /api/chat/history": 28,
+   "public person GET /api/chat/audit": 28,
+   "public person GET /api/prompts": 64,
+   "public person GET /api/prompts/P-1111": 64,
+   "public person GET /api/auto-move": 3,
+   "public person GET /api/usage": 32,
+   "public person GET /api/system/usage": 33,
+   "public person GET /api/handover": 65,
+   "public person GET /api/handover/H-20261225-101500-a1b2": 65,
+   "public person POST /api/tickets": 36,
+   "public person PATCH /api/tickets/T-1": 37,
+   "public person POST /api/tickets/T-1/move": 38,
+   "public person POST /api/tickets/T-1/claim": 39,
+   "public person POST /api/tickets/T-1/autofill": 56,
+   "public person POST /api/prompts/P-1111/reply": 64,
+   "public person POST /api/prompts": 64,
+   "public person POST /api/prompts/P-1111/messages": 64,
+   "public person POST /api/chat/send": 28,
+   "public person POST /api/chat/stop": 28,
+   "public person POST /api/chat/pick": 28,
+   "public person POST /api/chat/switch": 28,
+   "public person POST /api/chat/cancel": 28,
+   "public person POST /api/chainflow": 18,
+   "public person POST /api/layout": 44,
+   "public person POST /api/system/refresh": 17,
+   "public person POST /api/usage/refresh": 32,
+   "public person POST /api/limits/save": 3,
+   "public person POST /api/limits/switch": 3,
+   "public person POST /api/limits/resume": 3,
+   "public person POST /api/accounts/login": 3,
+   "public person POST /api/accounts/login/000000000000000000000000000000000000/code": 3,
+   "public person POST /api/accounts/a/use": 3,
+   "public person POST /api/accounts/restart-sessions": 3,
+   "public person POST /api/handover/start": 65,
+   "public person POST /api/handover/dry-run": 65,
+   "public person POST /api/handover/H-20261225-101500-a1b2/continue": 65,
+   "public person POST /api/handover/H-20261225-101500-a1b2/abort": 65,
+   "public person POST /api/handover/H-20261225-101500-a1b2/accept-all": 65,
+   "public person POST /api/handover/H-20261225-101500-a1b2/close": 65,
+   "public person POST /api/handover/H-20261225-101500-a1b2/back-out": 65,
+   "public person POST /api/handover/H-20261225-101500-a1b2/back": 65,
+   "public person POST /api/handover/H-20261225-101500-a1b2/session": 65,
+   "public person HEAD /": 47,
+   "public person GET /board.css": 48,
+   "public person GET /panes.js": 49,
+   "public person GET /no-such-file.js": 3,
+   "public person GET /../config.json": 3,
+   "public person GET /api/zz": 3,
+   "public person GET /api/board?user=owner1": 67,
+   "public person GET /api/ci/runs?user=owner1": 66,
+   "public person PUT /api/tickets": 3,
+   "public person DELETE /api/tickets/T-1": 3,
+   "public person POST /api/zz": 3,
+   "public person POST //api/tickets": 3,
+   "public person GET /api/tickets/T-999": 50,
+   "public person OPTIONS /api/board": 3,
+   "public agent GET /": 69,
+   "public agent GET /index.html": 69,
+   "public agent GET /login": 62,
+   "public agent GET /api/health": 70,
+   "public agent POST /api/inbox/x": 3,
+   "public agent GET /api/people": 70,
+   "public agent GET /api/board": 70,
+   "public agent GET /api/tickets/T-1": 70,
+   "public agent GET /api/tickets/T-1/moves": 70,
+   "public agent GET /api/similar": 70,
+   "public agent GET /api/activity": 70,
+   "public agent GET /api/reports": 70,
+   "public agent GET /api/pipeline": 70,
+   "public agent GET /api/flow": 70,
+   "public agent GET /api/flow/agents": 70,
+   "public agent GET /api/flow/agents/x": 70,
+   "public agent GET /api/flow/tasks": 70,
+   "public agent GET /api/flow/usage": 70,
+   "public agent GET /api/system": 70,
+   "public agent GET /api/chainflow": 70,
+   "public agent GET /api/layout": 70,
+   "public agent GET /api/branches": 70,
+   "public agent GET /api/branches/shot": 70,
+   "public agent GET /api/branches/events": 70,
+   "public agent GET /api/branches/run": 70,
+   "public agent GET /api/ci/runs": 70,
+   "public agent GET /api/ci/runs/x": 70,
+   "public agent GET /api/ci/runs/x/log": 70,
+   "public agent GET /api/ci/runs/x/log/download": 70,
+   "public agent GET /api/accounts": 70,
+   "public agent GET /api/limits": 70,
+   "public agent GET /api/accounts/live": 70,
+   "public agent GET /api/accounts/sessions": 70,
+   "public agent GET /api/docs": 70,
+   "public agent GET /api/docs/map": 70,
+   "public agent GET /api/docs/file": 70,
+   "public agent GET /api/docs/flows": 70,
+   "public agent GET /api/docs/graphs": 70,
+   "public agent GET /api/docs/graph": 70,
+   "public agent GET /api/chat/sessions": 70,
+   "public agent GET /api/chat/rows": 70,
+   "public agent GET /api/chat/history": 70,
+   "public agent GET /api/chat/audit": 70,
+   "public agent GET /api/prompts": 70,
+   "public agent GET /api/prompts/P-1111": 70,
+   "public agent GET /api/auto-move": 70,
+   "public agent GET /api/usage": 70,
+   "public agent GET /api/system/usage": 70,
+   "public agent GET /api/handover": 70,
+   "public agent GET /api/handover/H-20261225-101500-a1b2": 70,
+   "public agent POST /api/tickets": 70,
+   "public agent PATCH /api/tickets/T-1": 70,
+   "public agent POST /api/tickets/T-1/move": 70,
+   "public agent POST /api/tickets/T-1/claim": 70,
+   "public agent POST /api/tickets/T-1/autofill": 70,
+   "public agent POST /api/prompts/P-1111/reply": 70,
+   "public agent POST /api/prompts": 70,
+   "public agent POST /api/prompts/P-1111/messages": 70,
+   "public agent POST /api/chat/send": 70,
+   "public agent POST /api/chat/stop": 70,
+   "public agent POST /api/chat/pick": 70,
+   "public agent POST /api/chat/switch": 70,
+   "public agent POST /api/chat/cancel": 70,
+   "public agent POST /api/chainflow": 70,
+   "public agent POST /api/layout": 70,
+   "public agent POST /api/system/refresh": 70,
+   "public agent POST /api/usage/refresh": 70,
+   "public agent POST /api/limits/save": 70,
+   "public agent POST /api/limits/switch": 70,
+   "public agent POST /api/limits/resume": 70,
+   "public agent POST /api/accounts/login": 70,
+   "public agent POST /api/accounts/login/000000000000000000000000000000000000/code": 70,
+   "public agent POST /api/accounts/a/use": 70,
+   "public agent POST /api/accounts/restart-sessions": 70,
+   "public agent POST /api/handover/start": 70,
+   "public agent POST /api/handover/dry-run": 70,
+   "public agent POST /api/handover/H-20261225-101500-a1b2/continue": 70,
+   "public agent POST /api/handover/H-20261225-101500-a1b2/abort": 70,
+   "public agent POST /api/handover/H-20261225-101500-a1b2/accept-all": 70,
+   "public agent POST /api/handover/H-20261225-101500-a1b2/close": 70,
+   "public agent POST /api/handover/H-20261225-101500-a1b2/back-out": 70,
+   "public agent POST /api/handover/H-20261225-101500-a1b2/back": 70,
+   "public agent POST /api/handover/H-20261225-101500-a1b2/session": 70,
+   "public agent HEAD /": 69,
+   "public agent GET /board.css": 69,
+   "public agent GET /panes.js": 69,
+   "public agent GET /no-such-file.js": 69,
+   "public agent GET /../config.json": 69,
+   "public agent GET /api/zz": 70,
+   "public agent GET /api/board?user=owner1": 70,
+   "public agent GET /api/ci/runs?user=owner1": 70,
+   "public agent PUT /api/tickets": 70,
+   "public agent DELETE /api/tickets/T-1": 70,
+   "public agent POST /api/zz": 70,
+   "public agent POST //api/tickets": 69,
+   "public agent GET /api/tickets/T-999": 70,
+   "public agent OPTIONS /api/board": 70,
+   "public unknown GET /": 69,
+   "public unknown GET /index.html": 69,
+   "public unknown GET /login": 62,
+   "public unknown GET /api/health": 70,
+   "public unknown POST /api/inbox/x": 3,
+   "public unknown GET /api/people": 70,
+   "public unknown GET /api/board": 70,
+   "public unknown GET /api/tickets/T-1": 70,
+   "public unknown GET /api/tickets/T-1/moves": 70,
+   "public unknown GET /api/similar": 70,
+   "public unknown GET /api/activity": 70,
+   "public unknown GET /api/reports": 70,
+   "public unknown GET /api/pipeline": 70,
+   "public unknown GET /api/flow": 70,
+   "public unknown GET /api/flow/agents": 70,
+   "public unknown GET /api/flow/agents/x": 70,
+   "public unknown GET /api/flow/tasks": 70,
+   "public unknown GET /api/flow/usage": 70,
+   "public unknown GET /api/system": 70,
+   "public unknown GET /api/chainflow": 70,
+   "public unknown GET /api/layout": 70,
+   "public unknown GET /api/branches": 70,
+   "public unknown GET /api/branches/shot": 70,
+   "public unknown GET /api/branches/events": 70,
+   "public unknown GET /api/branches/run": 70,
+   "public unknown GET /api/ci/runs": 70,
+   "public unknown GET /api/ci/runs/x": 70,
+   "public unknown GET /api/ci/runs/x/log": 70,
+   "public unknown GET /api/ci/runs/x/log/download": 70,
+   "public unknown GET /api/accounts": 70,
+   "public unknown GET /api/limits": 70,
+   "public unknown GET /api/accounts/live": 70,
+   "public unknown GET /api/accounts/sessions": 70,
+   "public unknown GET /api/docs": 70,
+   "public unknown GET /api/docs/map": 70,
+   "public unknown GET /api/docs/file": 70,
+   "public unknown GET /api/docs/flows": 70,
+   "public unknown GET /api/docs/graphs": 70,
+   "public unknown GET /api/docs/graph": 70,
+   "public unknown GET /api/chat/sessions": 70,
+   "public unknown GET /api/chat/rows": 70,
+   "public unknown GET /api/chat/history": 70,
+   "public unknown GET /api/chat/audit": 70,
+   "public unknown GET /api/prompts": 70,
+   "public unknown GET /api/prompts/P-1111": 70,
+   "public unknown GET /api/auto-move": 70,
+   "public unknown GET /api/usage": 70,
+   "public unknown GET /api/system/usage": 70,
+   "public unknown GET /api/handover": 70,
+   "public unknown GET /api/handover/H-20261225-101500-a1b2": 70,
+   "public unknown POST /api/tickets": 70,
+   "public unknown PATCH /api/tickets/T-1": 70,
+   "public unknown POST /api/tickets/T-1/move": 70,
+   "public unknown POST /api/tickets/T-1/claim": 70,
+   "public unknown POST /api/tickets/T-1/autofill": 70,
+   "public unknown POST /api/prompts/P-1111/reply": 70,
+   "public unknown POST /api/prompts": 70,
+   "public unknown POST /api/prompts/P-1111/messages": 70,
+   "public unknown POST /api/chat/send": 70,
+   "public unknown POST /api/chat/stop": 70,
+   "public unknown POST /api/chat/pick": 70,
+   "public unknown POST /api/chat/switch": 70,
+   "public unknown POST /api/chat/cancel": 70,
+   "public unknown POST /api/chainflow": 70,
+   "public unknown POST /api/layout": 70,
+   "public unknown POST /api/system/refresh": 70,
+   "public unknown POST /api/usage/refresh": 70,
+   "public unknown POST /api/limits/save": 70,
+   "public unknown POST /api/limits/switch": 70,
+   "public unknown POST /api/limits/resume": 70,
+   "public unknown POST /api/accounts/login": 70,
+   "public unknown POST /api/accounts/login/000000000000000000000000000000000000/code": 70,
+   "public unknown POST /api/accounts/a/use": 70,
+   "public unknown POST /api/accounts/restart-sessions": 70,
+   "public unknown POST /api/handover/start": 70,
+   "public unknown POST /api/handover/dry-run": 70,
+   "public unknown POST /api/handover/H-20261225-101500-a1b2/continue": 70,
+   "public unknown POST /api/handover/H-20261225-101500-a1b2/abort": 70,
+   "public unknown POST /api/handover/H-20261225-101500-a1b2/accept-all": 70,
+   "public unknown POST /api/handover/H-20261225-101500-a1b2/close": 70,
+   "public unknown POST /api/handover/H-20261225-101500-a1b2/back-out": 70,
+   "public unknown POST /api/handover/H-20261225-101500-a1b2/back": 70,
+   "public unknown POST /api/handover/H-20261225-101500-a1b2/session": 70,
+   "public unknown HEAD /": 69,
+   "public unknown GET /board.css": 69,
+   "public unknown GET /panes.js": 69,
+   "public unknown GET /no-such-file.js": 69,
+   "public unknown GET /../config.json": 69,
+   "public unknown GET /api/zz": 70,
+   "public unknown GET /api/board?user=owner1": 70,
+   "public unknown GET /api/ci/runs?user=owner1": 70,
+   "public unknown PUT /api/tickets": 70,
+   "public unknown DELETE /api/tickets/T-1": 70,
+   "public unknown POST /api/zz": 70,
+   "public unknown POST //api/tickets": 69,
+   "public unknown GET /api/tickets/T-999": 70,
+   "public unknown OPTIONS /api/board": 70,
+   "public nobody GET /": 69,
+   "public nobody GET /index.html": 69,
+   "public nobody GET /login": 62,
+   "public nobody GET /api/health": 70,
+   "public nobody POST /api/inbox/x": 3,
+   "public nobody GET /api/people": 70,
+   "public nobody GET /api/board": 70,
+   "public nobody GET /api/tickets/T-1": 70,
+   "public nobody GET /api/tickets/T-1/moves": 70,
+   "public nobody GET /api/similar": 70,
+   "public nobody GET /api/activity": 70,
+   "public nobody GET /api/reports": 70,
+   "public nobody GET /api/pipeline": 70,
+   "public nobody GET /api/flow": 70,
+   "public nobody GET /api/flow/agents": 70,
+   "public nobody GET /api/flow/agents/x": 70,
+   "public nobody GET /api/flow/tasks": 70,
+   "public nobody GET /api/flow/usage": 70,
+   "public nobody GET /api/system": 70,
+   "public nobody GET /api/chainflow": 70,
+   "public nobody GET /api/layout": 70,
+   "public nobody GET /api/branches": 70,
+   "public nobody GET /api/branches/shot": 70,
+   "public nobody GET /api/branches/events": 70,
+   "public nobody GET /api/branches/run": 70,
+   "public nobody GET /api/ci/runs": 70,
+   "public nobody GET /api/ci/runs/x": 70,
+   "public nobody GET /api/ci/runs/x/log": 70,
+   "public nobody GET /api/ci/runs/x/log/download": 70,
+   "public nobody GET /api/accounts": 70,
+   "public nobody GET /api/limits": 70,
+   "public nobody GET /api/accounts/live": 70,
+   "public nobody GET /api/accounts/sessions": 70,
+   "public nobody GET /api/docs": 70,
+   "public nobody GET /api/docs/map": 70,
+   "public nobody GET /api/docs/file": 70,
+   "public nobody GET /api/docs/flows": 70,
+   "public nobody GET /api/docs/graphs": 70,
+   "public nobody GET /api/docs/graph": 70,
+   "public nobody GET /api/chat/sessions": 70,
+   "public nobody GET /api/chat/rows": 70,
+   "public nobody GET /api/chat/history": 70,
+   "public nobody GET /api/chat/audit": 70,
+   "public nobody GET /api/prompts": 70,
+   "public nobody GET /api/prompts/P-1111": 70,
+   "public nobody GET /api/auto-move": 70,
+   "public nobody GET /api/usage": 70,
+   "public nobody GET /api/system/usage": 70,
+   "public nobody GET /api/handover": 70,
+   "public nobody GET /api/handover/H-20261225-101500-a1b2": 70,
+   "public nobody POST /api/tickets": 70,
+   "public nobody PATCH /api/tickets/T-1": 70,
+   "public nobody POST /api/tickets/T-1/move": 70,
+   "public nobody POST /api/tickets/T-1/claim": 70,
+   "public nobody POST /api/tickets/T-1/autofill": 70,
+   "public nobody POST /api/prompts/P-1111/reply": 70,
+   "public nobody POST /api/prompts": 70,
+   "public nobody POST /api/prompts/P-1111/messages": 70,
+   "public nobody POST /api/chat/send": 70,
+   "public nobody POST /api/chat/stop": 70,
+   "public nobody POST /api/chat/pick": 70,
+   "public nobody POST /api/chat/switch": 70,
+   "public nobody POST /api/chat/cancel": 70,
+   "public nobody POST /api/chainflow": 70,
+   "public nobody POST /api/layout": 70,
+   "public nobody POST /api/system/refresh": 70,
+   "public nobody POST /api/usage/refresh": 70,
+   "public nobody POST /api/limits/save": 70,
+   "public nobody POST /api/limits/switch": 70,
+   "public nobody POST /api/limits/resume": 70,
+   "public nobody POST /api/accounts/login": 70,
+   "public nobody POST /api/accounts/login/000000000000000000000000000000000000/code": 70,
+   "public nobody POST /api/accounts/a/use": 70,
+   "public nobody POST /api/accounts/restart-sessions": 70,
+   "public nobody POST /api/handover/start": 70,
+   "public nobody POST /api/handover/dry-run": 70,
+   "public nobody POST /api/handover/H-20261225-101500-a1b2/continue": 70,
+   "public nobody POST /api/handover/H-20261225-101500-a1b2/abort": 70,
+   "public nobody POST /api/handover/H-20261225-101500-a1b2/accept-all": 70,
+   "public nobody POST /api/handover/H-20261225-101500-a1b2/close": 70,
+   "public nobody POST /api/handover/H-20261225-101500-a1b2/back-out": 70,
+   "public nobody POST /api/handover/H-20261225-101500-a1b2/back": 70,
+   "public nobody POST /api/handover/H-20261225-101500-a1b2/session": 70,
+   "public nobody HEAD /": 69,
+   "public nobody GET /board.css": 69,
+   "public nobody GET /panes.js": 69,
+   "public nobody GET /no-such-file.js": 69,
+   "public nobody GET /../config.json": 69,
+   "public nobody GET /api/zz": 70,
+   "public nobody GET /api/board?user=owner1": 70,
+   "public nobody GET /api/ci/runs?user=owner1": 70,
+   "public nobody PUT /api/tickets": 70,
+   "public nobody DELETE /api/tickets/T-1": 70,
+   "public nobody POST /api/zz": 70,
+   "public nobody POST //api/tickets": 69,
+   "public nobody GET /api/tickets/T-999": 70,
+   "public nobody OPTIONS /api/board": 70,
+   "local owner + bearer GET /api/board": 6,
+   "local nobody + bearer GET /api/board": 61,
+   "local owner + cookie of public GET /api/board": 6,
+   "local nobody + cookie of public GET /api/board": 61,
+   "local owner, other host GET /api/board": 71,
+   "local owner, page of another site POST /api/tickets": 71,
+   "public owner + forged header GET /api/board": 67,
+   "public nobody POST /logout": 72,
+   "public person POST /logout": 72,
+   "public owner POST /logout": 72,
+   "public owner after sign-out GET /api/board": 70,
+   "local nobody POST /logout": 3,
+   "local owner POST /logout": 3,
+   "the store after all calls": 73,
+   "the files of the data folder": 74
+  }
+ },
+ "start": {
+  "answers": [
+   {
+    "status": 409,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_value",
+     "message": "a ticket needs the owner words, a prompt or a name",
+     "reason": "Needs a prompt"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding",
+     "etag": "<etag>"
+    },
+    "body": {
+     "keys": [
+      "activity",
+      "chat",
+      "config",
+      "levels",
+      "me",
+      "moves",
+      "prompt",
+      "statuses",
+      "tickets"
+     ],
+     "me": null,
+     "prompt": {
+      "on": false
+     },
+     "chat": {
+      "on": false,
+      "send": false
+     },
+     "tickets": 0
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "unknown_user",
+     "message": "unknown user: zz",
+     "reason": "Unknown user"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "unknown_user",
+     "message": "unknown user: ",
+     "reason": "Unknown user"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "text/html; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": "<file index.html>"
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "users": [
+      "owner1",
+      "owner2",
+      "viewer1"
+     ]
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found",
+     "message": "no ticket T-1",
+     "reason": "No such ticket"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "who": "owner1",
+     "rev": 0,
+     "pages": {}
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "on": false
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found",
+     "message": "no such route",
+     "reason": "No such ticket"
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "chat_off",
+     "message": "the chat is off here",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "prompt_off",
+     "message": "prompts are off here",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "mode": "off",
+     "onAt": null,
+     "last": null,
+     "report": [],
+     "collectorMs": "<ms>"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "flow": "medium",
+     "source": "default",
+     "since": "<ms>",
+     "pinned": false,
+     "canSwitch": true,
+     "mac": {
+      "flow": null,
+      "at": null,
+      "synced": false
+     },
+     "models": {
+      "medium": {
+       "plan": "fable",
+       "planLater": "opus",
+       "rewrite": "opus",
+       "check": "opus",
+       "context": "sonnet",
+       "build": "sonnet",
+       "test": "sonnet",
+       "run": "haiku",
+       "review": "opus",
+       "final": "opus",
+       "rework": "sonnet"
+      },
+      "advanced": {
+       "plan": "fable",
+       "planLater": "fable",
+       "rewrite": "opus",
+       "check": "fable",
+       "context": "opus",
+       "build": "opus",
+       "test": "opus",
+       "run": "sonnet",
+       "review": "opus",
+       "final": "opus",
+       "rework": "opus"
+      },
+      "advanced2": {
+       "plan": "fable",
+       "planLater": "fable",
+       "rewrite": "opus",
+       "check": "fable",
+       "context": "fable",
+       "build": "opus",
+       "test": "opus",
+       "run": "sonnet",
+       "review": "fable",
+       "final": "fable",
+       "rework": "opus"
+      },
+      "advanced3": {
+       "plan": "fable",
+       "planLater": "fable",
+       "rewrite": "fable",
+       "check": "fable",
+       "context": "fable",
+       "build": "fable",
+       "test": "fable",
+       "run": "fable",
+       "review": "fable",
+       "final": "fable",
+       "rework": "fable"
+      },
+      "fable": {
+       "plan": "fable",
+       "planLater": "fable",
+       "rewrite": "fable",
+       "check": "fable",
+       "context": "fable",
+       "build": "fable",
+       "test": "fable",
+       "run": "fable",
+       "review": "fable",
+       "final": "fable",
+       "rework": "fable"
+      }
+     }
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "off": true,
+     "orgs": []
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "person_only",
+     "message": "only a person keeps window sizes",
+     "reason": "Not allowed"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only",
+     "message": "only an owner reads the auto-move",
+     "reason": "Owner only"
+    }
+   },
+   {
+    "status": 302,
+    "headers": {
+     "location": "/login"
+    },
+    "body": ""
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "text/html; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": "<file login.html>"
+   },
+   {
+    "status": 401,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_signed_in",
+     "message": "sign in first"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "set-cookie": [
+      "desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
+     ],
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "ok": true
+    }
+   },
+   {
+    "status": 401,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_login",
+     "message": "wrong name or passcode"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "set-cookie": [
+      "desk_session=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200"
+     ],
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "user": "owner1"
+    }
+   },
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding",
+     "etag": "<etag>"
+    },
+    "body": {
+     "keys": [
+      "activity",
+      "chat",
+      "config",
+      "levels",
+      "me",
+      "moves",
+      "prompt",
+      "statuses",
+      "tickets"
+     ],
+     "me": "owner1",
+     "prompt": {
+      "on": false
+     },
+     "chat": {
+      "on": false,
+      "send": false
+     },
+     "tickets": 0
+    }
+   }
+  ],
+  "calls": {
+   "local owner1 POST /api/tickets (first ticket)": 0,
+   "local owner1 GET /api/board": 1,
+   "local viewer1 GET /api/board": 1,
+   "local agent1 GET /api/board": 1,
+   "local zz GET /api/board": 2,
+   "local nobody GET /api/board": 3,
+   "local owner1 GET /": 4,
+   "local nobody GET /": 4,
+   "local nobody GET /login": 5,
+   "local nobody GET /api/health": 3,
+   "local owner1 GET /api/health": 5,
+   "local nobody GET /api/people": 6,
+   "local owner1 GET /api/tickets/T-1": 7,
+   "local owner1 POST /api/tickets": 0,
+   "local viewer1 POST /api/tickets": 0,
+   "local nobody POST /api/tickets": 3,
+   "local nobody POST /login": 5,
+   "local owner1 POST /logout": 5,
+   "local owner1 GET /api/layout": 8,
+   "local owner1 GET /api/docs": 9,
+   "local owner1 GET /api/handover": 10,
+   "local owner1 GET /api/chat/sessions": 11,
+   "local owner1 GET /api/prompts": 12,
+   "local owner1 GET /api/accounts": 5,
+   "local owner1 GET /api/auto-move": 13,
+   "local owner1 GET /api/chainflow": 14,
+   "local owner1 GET /api/usage": 15,
+   "local agent1 GET /api/layout": 16,
+   "local viewer1 GET /api/auto-move": 17,
+   "public nobody GET /": 18,
+   "public nobody GET /login": 19,
+   "public nobody GET /api/board": 20,
+   "public nobody GET /api/health": 20,
+   "public forged header GET /api/board": 20,
+   "public nobody GET /api/people": 20,
+   "public nobody POST /api/tickets": 20,
+   "public nobody POST /logout": 21,
+   "public sign-in wrong": 22,
+   "public sign-in owner1": 23,
+   "public owner1 GET /api/board": 24,
+   "public owner1 GET /": 4,
+   "public owner1 POST /api/tickets": 0,
+   "local, cookie of public GET /api/board": 3,
+   "public owner1 POST /logout": 21,
+   "public owner1 after sign-out GET /api/board": 20
+  },
+  "lines": [
+   "Dev Desk on http://127.0.0.1:<port>",
+   "Dev Desk public listener on 127.0.0.1:<port>"
+  ],
+  "files": [
+   "chain-flow-log.jsonl",
+   "desk.sqlite",
+   "inbox",
+   "layout.sqlite",
+   "passcodes.json",
+   "pause"
+  ]
+ }
+}

@@ -1,0 +1,70 @@
+/* Delta 2026-12-24 (T-0247): the Handover tab. Desk tokens only; px only for hairlines. Tabs and form in the first row, the steps in
+   the second, then the table: it starts in the top 15 percent at 1366 x 768 and 1920 x 1080. */
+#handoverMain{display:flex;flex-direction:column;height:calc(100vh - 44px);padding:0;overflow:clip;font-family:var(--font-sans);font-size:var(--fs-row);color:var(--text)}
+#handoverMain[hidden],#handoverMain [hidden]{display:none}
+.hobar,.horow{flex:none;display:flex;align-items:center;gap:var(--sp-3);padding:0 var(--sp-6);white-space:nowrap}
+.hobar{height:36px;justify-content:space-between}
+.horow{height:28px}
+.hotabs,.hoform{display:flex;align-items:center;gap:var(--sp-1)}
+.hoform{gap:var(--sp-3)}
+.hotabs button{height:var(--ctl-sm);padding:0 var(--sp-3);border:0;border-radius:var(--radius);background:none;font-size:var(--fs-row);font-weight:500;color:var(--text-muted)}
+.hotabs button:hover{color:var(--text)}
+.hotabs button[aria-selected="true"]{background:var(--sel-tint);color:var(--text);font-weight:600}
+.hopick{display:flex;align-items:center;gap:var(--sp-1);color:var(--text-muted)}
+.hopick select{height:var(--ctl-sm);max-width:calc(var(--sp-8) * 5);padding:0 var(--sp-1);border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);font:inherit;color:var(--text)}
+.hoform .go{height:var(--ctl-sm)}
+.hoform .go:disabled{opacity:.5;cursor:not-allowed}
+.hophases{flex:none;display:flex;gap:var(--sp-1);margin:0;padding:0;list-style:none}
+.hophases li{position:relative;padding:0 var(--sp-2);border:1px solid var(--border);border-radius:999px;line-height:var(--sp-5);font-size:var(--fs-sm);color:var(--text-muted)}
+.hophases li[data-state="done"]{border-color:var(--status-good);color:var(--status-good)}
+.hophases li[data-state="done"]::before{content:"\2713\00a0"}
+.hophases li[data-state="now"]{border-color:var(--brand);color:var(--brand);font-weight:600}
+.hophases li[data-state="now"]::before{content:"\25B8\00a0"}
+.hophases li[data-state="fail"]{border-color:var(--status-critical);color:var(--status-critical);font-weight:600}
+.hophases li[data-state="fail"]::before{content:"\2715\00a0"}
+.hosum{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600;font-variant-numeric:tabular-nums}
+.honote{flex:0 1 auto;min-width:0;margin-left:auto;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-sm);color:var(--text-muted)}
+.hoalert{flex:none;margin:var(--sp-1) var(--sp-6);padding:var(--sp-2) var(--sp-3);border:1px solid var(--status-critical);border-radius:var(--radius);background:var(--surface);color:var(--status-critical);overflow-wrap:anywhere}
+.hobody{flex:1 1 auto;min-height:0;margin:0 var(--sp-6) var(--sp-3);overflow:auto;scrollbar-width:thin}
+.hotable{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--border);font-variant-numeric:tabular-nums}
+.hotable th,.hotable td{padding:var(--sp-2) var(--sp-3);border-bottom:1px solid var(--border);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.hotable th{position:sticky;top:0;font-size:var(--fs-xs);font-weight:600;white-space:nowrap;color:var(--text-muted);background:var(--surface-2)}
+.hotable [aria-current="true"]{font-weight:600}
+.holevel{font-weight:600;white-space:nowrap}
+.holevel[data-level="PASS"],.hosum[data-level="PASS"]{color:var(--status-good)}
+.holevel[data-level="FAIL"],.hosum[data-level="FAIL"]{color:var(--status-critical)}
+.holevel[data-level="WAIT"],.holevel[data-level="WARN"],.hosum[data-level="WAIT"]{color:var(--status-warn)}
+.holevel[data-level="SKIP"]{color:var(--text-muted)}
+.homore,.hoempty{margin:0;padding:var(--sp-3) 0;color:var(--text-muted);overflow-wrap:anywhere}
+.hocard{margin:0;padding:var(--sp-4);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-family:var(--font-mono);font-size:var(--fs-row);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.hosr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* Delta 2026-12-25 (T-0247): the panel of a real run: what happens, what it waits for, what the owner does; the passcode and the buttons at the right. */
+.honow{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:var(--sp-4);margin:0 var(--sp-6) var(--sp-2);padding:var(--sp-2) var(--sp-3);border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);max-height:50vh;overflow:auto}
+.honow[data-level="PASS"]{border-color:var(--status-good)}
+.honow[data-level="WAIT"]{border-color:var(--status-warn)}
+.honow[data-level="FAIL"]{border-color:var(--status-critical)}
+.howords{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.howords p{display:flex;gap:var(--sp-2);margin:0;line-height:var(--sp-5)}
+.howords b{flex:none;width:calc(var(--sp-8) * 2);font-weight:500;color:var(--text-muted)}
+.hoyou span{font-weight:600}
+.hostep{margin-top:var(--sp-1);padding-top:var(--sp-1);border-top:1px solid var(--border)}
+.hostep h3{margin:0;font-size:var(--fs-row);line-height:var(--sp-5)}
+.hohand,.hoacts,.hocheck,.hodo{display:flex;align-items:center;gap:var(--sp-2)}
+.hohand{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;max-width:55%}
+.hoacts,.hodo{flex-wrap:wrap}
+.hocheck{gap:var(--sp-1);white-space:nowrap;color:var(--text-muted)}
+.hohand input[type="password"]{width:calc(var(--sp-8) * 4);height:var(--ctl-sm)}
+.hohand button,.hodo button{height:var(--ctl-sm);white-space:nowrap}
+.honow button:disabled,.hodo button:disabled{opacity:.5;cursor:not-allowed}
+.howords .holive{font-weight:600;color:var(--status-good)}
+/* What to do gets the width that is left; the short cells stay on one line, and a name is not cut in the middle. */
+[data-testid="handover-progress"] :is(th,td):not(:last-child){width:1%;white-space:nowrap}
+[data-testid="handover-progress"] td:first-child{white-space:normal;min-width:calc(var(--sp-8) * 5)}
+.hodo span::first-letter{text-transform:uppercase}
+/* Delta 2026-12-25 (T-0247): the lines to type at an end, one by one. */
+.hostep .holine{display:flex;align-items:baseline;gap:var(--sp-2);margin:var(--sp-1) 0 0 var(--sp-4)}
+.hostep .holinename{margin-top:var(--sp-2);font-weight:600}
+.holinen{flex:none;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.holine code{flex:0 1 auto;min-width:0;font-family:var(--font-mono);overflow-wrap:anywhere;user-select:all}
+.holine button{flex:none;height:var(--ctl-sm)}

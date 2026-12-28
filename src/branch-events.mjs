@@ -8,7 +8,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import * as rd from './branch-read.mjs';
 import { readRange } from './ci-files.mjs';
-import { ciOf, cleanText, refName } from './branch-stages.mjs';
+import { branchPrefixes, ciOf, cleanText, refName } from './branch-stages.mjs';
 import { forViewer } from './branches-api.mjs';
 import { RUN_KEY, fullRuns, parseJobs } from './branch-runs.mjs'; // Delta 2026-12-24 (T-0235): the runs of the branch, and GET /api/branches/run: one of them with its reds
 
@@ -50,15 +50,22 @@ function birthOf(log, pushes, branch, remote) {
   return { born, bornFrom, again: Boolean(born && (refName(bornFrom, remote) === branch || pushes.some((x) => x.at < born.at))) };
 }
 const pushesOf = (far) => far.lines.filter((x) => x.msg === 'update by push' && x.to !== ZERO);
+// Delta 2026-12-25 (T-0246): the commit a branch was cut at, or null when its reflogs do not prove one. Only "Created from" is a cut: a fetch into the
+// branch is none. Made again from its own copy, of any remote, or after its remote copy was seen here: its work is older than this birth.
+function cutAt({ born, bornFrom, again }, far, branch) {
+  if (!born || again || bornFrom === null || bornFrom === branch || bornFrom.endsWith(`/${branch}`) || far.cut) return null;
+  return far.lines.some((x) => x.to !== ZERO && (x.at < born.at || (x.at === born.at && x.msg !== 'update by push'))) ? null : born.to;
+}
 // What the reflogs say of a branch at `tip`, from files alone. fresh: it stands where it was cut and never moved, so no commit is its own.
-// work: its last own commit, when it was only moved forward since. Without a reflog neither is known.
+// work: its last own commit, when it was only moved forward since. cut: see cutAt. Without a reflog none is known.
 export function lifeOf(common, branch, tip, remote = null) {
-  const log = readReflog(common, `refs/heads/${branch}`), out = { fresh: false, work: null }; if (!log.lines.length) return out;
+  const log = readReflog(common, `refs/heads/${branch}`), out = { fresh: false, work: null, cut: null }; if (!log.lines.length) return out;
+  const far = remote ? readReflog(common, `refs/remotes/${remote}/${branch}`) : { lines: [], cut: false }, birth = birthOf(log, pushesOf(far), branch, remote);
+  out.cut = cutAt(birth, far, branch);
   const i = log.lines.findLastIndex((x) => MADE.test(x.msg));
   if (i >= 0) return { ...out, work: i < log.lines.length - 1 && log.lines.at(-1).to === tip && log.lines.slice(i + 1).every((x) => x.from === x.to || FF.test(x.msg)) ? log.lines[i].to : null };
   if (log.lines.some((x) => x.to !== tip)) return out;
-  const { bornFrom, again } = birthOf(log, remote ? pushesOf(readReflog(common, `refs/remotes/${remote}/${branch}`)) : [], branch, remote);
-  return { ...out, fresh: bornFrom !== null && !again };
+  return { ...out, fresh: birth.bornFrom !== null && !birth.again };
 }
 
 // ---- one line of commits by first parents, newest first ----
@@ -112,7 +119,7 @@ const askGit = (git, src, lineOf) => ({
 });
 // refs = the refs of the project; get(sha) = { parents, at, subject } or undefined. Nothing here starts a child process.
 export function askMemory({ refs, get, came = () => null }) {
-  const logs = new Map(), lineAt = new Map(), cameTo = new Map(), under = new Map(), once = (map, key, fn) => { if (!map.has(key)) map.set(key, fn()); return map.get(key); };
+  const logs = new Map(), lineAt = new Map(), cameTo = new Map(), under = new Map(), aboveAt = new Map(), once = (map, key, fn) => { if (!map.has(key)) map.set(key, fn()); return map.get(key); };
   const line = (tip, max) => {
     const list = [], at = new Map();
     for (let sha = tip, x = get(sha); x && list.length < max; sha = x.parents[0], x = get(sha)) { at.set(sha, list.length); list.push({ sha, parents: x.parents, at: x.at, author: '', subject: x.subject ?? '' }); }
@@ -123,6 +130,8 @@ export function askMemory({ refs, get, came = () => null }) {
     log: (common, ref) => once(logs, ref, () => readReflog(common, ref)),
     arrival: (sha, l) => (l.has(sha) ? sha : once(cameTo, l.tip, () => came(l.tip) ?? rd.arrivals(l.list.map((x) => x.sha), get)).get(sha) ?? null),
     isIn: (sha, tip) => once(under, tip, () => rd.arrivals([tip], get)).has(sha),
+    // Delta 2026-12-26 (T-0297): the first-parent commits from `tip` down to (not into) `stop`'s line; only the dial can ask this.
+    above: (tip, stop) => once(aboveAt, tip, () => { const set = new Set(); for (let sha = tip, x = get(sha); x && !stop.has(sha) && set.size < MAX_WALK; sha = x.parents[0], x = get(sha)) set.add(sha); return set; }),
   };
 }
 export async function history(src, { ask, runs, ci, helpers, unread }) {
@@ -203,8 +212,33 @@ export async function history(src, { ask, runs, ci, helpers, unread }) {
   }
   // An open graph starts at the cut; the page draws the ring where the base's line is left.
   let cut = null;
+  // Delta 2026-12-26 (T-0297): where the branch was pulled from, for the ring on the dial. No git call is made here.
+  const names = tips.get(cutSha) ?? [], told = bornFrom ? plain(bornFrom) : null, stands = (n) => Boolean(n) && refs.has(`refs/heads/${n}`);
+  const pick = names.includes(told) ? told : names[0], ontoSha = / onto ([0-9a-f]{40})/.exec(log.lines.findLast((y) => REBASED.test(y.msg))?.msg ?? '')?.[1] ?? null;
+  // The birth proves the cut only while the branch was not moved elsewhere since: a reset, a "Reset to", a fast-forward of another branch or a rebase that lands outside the base line cancels it.
+  const ontoOf = (msg) => / onto ([0-9a-f]{40})/.exec(msg)?.[1] ?? null;
+  const moved = log.lines.slice(1).some((x) => (FF.test(x.msg) ? Boolean(FF.exec(x.msg)[1]) && plain(FF.exec(x.msg)[1]) !== branch && !baseLine.has(x.to) : /^reset\b|^branch: Reset to/.test(x.msg) ? !baseLine.has(x.to) : REBASED.test(x.msg) && x.from !== x.to && !baseLine.has(ontoOf(x.msg))));
+  const viaBirth = cutSha !== null && cutSha === start && !moved, proven = cutSha !== null && (viaBirth || cutSha === ontoSha);
+  // Two branches that guess each other (neither reflog proves the cut) name no one: a candidate that was born at this cut and names this branch, or names no branch, is skipped.
+  const mutual = (n) => { if (proven && n === told) return false; const b = birthOf(ask.log(common, `refs/heads/${n}`), [], n, remote); if (!b.born || b.born.to !== cutSha) return false; const t = b.bornFrom ? plain(b.bornFrom) : null; return t === branch || (!proven && !stands(t)); };
+  const cands = names.filter((n) => !mutual(n)), pick2 = cands.includes(told) ? told : cands[0];
+  const nameOf = (ref) => (ref.startsWith('refs/heads/') ? ref.slice(11) : ref.slice(`refs/remotes/${remote}/`.length));
+  const taken = () => Boolean(own[0] && ask.above) && [...refs.values()].some((r) => { const n = nameOf(r.ref); if (n === branch || n === endName || helpers.some((h) => n.startsWith(h))) return false; const s = ask.above(r.sha, baseLine); return s.has(own[0].sha) && (r.sha === tip || !s.has(tip)); });
+  const from1 = (name, sure) => (name === endName ? { branch: base, sure, base: true } : { branch: cleanText(name, 200), sure, base: false }), dark = { branch: null, sure: 'unknown', base: false };
+  const originOf = () => {
+    if (trunk || cutSha === null) return trunk ? null : dark;
+    if (start === tip && !baseLine.has(tip)) { const at = tips.get(tip) ?? []; return at.includes(told) || stands(told) ? from1(told, 'exact') : at[0] ? from1(at[0], 'guessed') : dark; }
+    if (baseLine.has(cutSha)) { // exact when the birth or the rebase names the base; a birth that names a live branch that stands on the base line now (it was merged in) is a guess
+      if (cutSha === ontoSha || (viaBirth && (!stands(told) || told === endName || told === mainName))) return { branch: base, sure: 'exact', base: true };
+      return viaBirth || !taken() ? { branch: base, sure: 'guessed', base: true } : dark;
+    }
+    if (cands.length) return from1(pick2, proven && pick2 === told ? 'exact' : 'guessed');
+    if (viaBirth && stands(told)) return from1(told, 'exact');
+    return dark;
+  };
+  const origin = originOf();
   if (!trunk && cutSha) {
-    let from = baseLine.has(cutSha) ? base : tips.get(cutSha)?.[0] ?? (cutSha === start && refs.size && bornFrom && refs.has(`refs/heads/${bornFrom}`) ? bornFrom : null);
+    let from = baseLine.has(cutSha) ? base : pick ?? (cutSha === start && refs.size && bornFrom && refs.has(`refs/heads/${bornFrom}`) ? bornFrom : null);
     if (!from) { // the branch that stood on this commit, by its own reflog
       const names = (await read(() => ask.holders(cutSha), [])).filter((x) => x !== `refs/heads/${branch}` && !helpers.some((h) => x.slice(11).startsWith(h)));
       const stood = names.slice(0, 500).map((ref) => ({ ref, at: ask.log(common, ref).lines.find((x) => x.to === cutSha && x.from !== ZERO)?.at })).filter((x) => x.at).sort((a, b) => a.at - b.at)[0];
@@ -290,7 +324,7 @@ export async function history(src, { ask, runs, ci, helpers, unread }) {
   for (const list of hang.values()) for (const x of list.sort(order)) { if (!x.after) delete x.after; events.push(x); if (x === landed) events.push(...ends.sort(order)); } // the commits are not in this copy
   if (!landed) events.push(...ends.sort(order));
   if (!walk.list.length) whole = false;
-  return { base, events: events.slice(-MAX_EVENTS), whole: whole && events.length <= MAX_EVENTS, mine: trunk ? new Set(ownAt.keys()) : mine }; // mine: the commits whose runs count for the branch
+  return { base, origin, events: events.slice(-MAX_EVENTS), whole: whole && events.length <= MAX_EVENTS, mine: trunk ? new Set(ownAt.keys()) : mine }; // mine: the commits whose runs count for the branch
 }
 
 // The points of one branch for the dial: { git: [[kind, at, x]], more }. at = seconds, or null; x = the result of a run or
@@ -319,7 +353,7 @@ export async function projectRuns({ run, dir, env, gh, github, names = [], miss 
 
 // source(id) = branches.eventSource. `run`, `env`, `gh` and `now` come with it when the desk's reader has its own.
 export function openBranchEvents({ branches, config = {}, home = process.env.HOME, env = process.env, run = rd.makeRun(), now = Date.now } = {}) {
-  const c = config.branches ?? {}, helpers = (Array.isArray(c.helperPrefixes) ? c.helperPrefixes : ['backup/', 'ci-try/', 'tmp/']).filter((x) => typeof x === 'string' && x);
+  const c = config.branches ?? {}, { helpers } = branchPrefixes(c);
   const lines = new Map(), runsOf = new Map(), asking = new Map(), kept = new Map(), busy = new Map(); let asked = [];
   const trim = (map) => { while (map.size > MAX_KEPT) map.delete(map.keys().next().value); };
   const toolsOf = (src) => {

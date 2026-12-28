@@ -805,19 +805,22 @@ const SLICE_MS = 25;
 const PHASES = ['sweep', 'inbox', 'proc', 'tickets', 'store'];
 let lastFigures = null;
 const cpuMs = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000; };
-function newWork() {
+// Δ 2026-12-24 (T-0245): note(name, from, to) is told each stretch of a round; the desk hands it in. No new import here:
+// scripts/mac-reporter-update.sh copies this file with a fixed list of others.
+function newWork(note = null) {
   const fig = { read: 0, masked: 0, metas: 0, inboxRead: 0, ticketIndexes: 0, txns: 0, maxRowsPerTxn: 0, longestMs: 0, longestCpuMs: 0,
     rowsWritten: 0, longestCommitMs: 0, checkpoints: 0, checkpointMs: 0, longestCheckpointMs: 0, walBytes: 0, phases: Object.fromEntries(PHASES.map((p) => [p, { ms: 0, longest: 0 }])) };
-  const masks0 = masks; let phase = null, from = performance.now(), cpu = cpuMs(), phaseFrom = from, phaseStart = from;
+  const masks0 = masks; let phase = null, phaseName = null, from = performance.now(), cpu = cpuMs(), phaseFrom = from, phaseStart = from;
+  const tell = (t) => { if (phase) note?.(`collect ${phaseName}`, phaseFrom, t); };
   const cutHere = () => { // the slice ends here
     const t = performance.now(), c = cpuMs();
     fig.longestMs = Math.max(fig.longestMs, t - from); fig.longestCpuMs = Math.max(fig.longestCpuMs, c - cpu);
-    if (phase) phase.longest = Math.max(phase.longest, t - phaseFrom);
+    if (phase) phase.longest = Math.max(phase.longest, t - phaseFrom); tell(t);
   };
   const go = () => { from = phaseFrom = performance.now(); cpu = cpuMs(); };
-  const endPhase = () => { const t = performance.now(); if (phase) { phase.ms += t - phaseStart; phase.longest = Math.max(phase.longest, t - phaseFrom); } phaseFrom = phaseStart = t; };
-  return { fig,
-    phase(name) { endPhase(); phase = fig.phases[name]; },
+  const endPhase = () => { const t = performance.now(); tell(t); if (phase) { phase.ms += t - phaseStart; phase.longest = Math.max(phase.longest, t - phaseFrom); } phaseFrom = phaseStart = t; };
+  return { fig, note: note ?? (() => {}),
+    phase(name) { endPhase(); phase = fig.phases[name]; phaseName = name; },
     due: () => performance.now() - from >= SLICE_MS,
     async turn() { cutHere(); await new Promise(setImmediate); go(); }, // always lets the event loop turn
     async breath() { if (performance.now() - from >= SLICE_MS) await this.turn(); },
@@ -1271,8 +1274,8 @@ const QUIET_DONE_MS = 30 * 60_000; // a helper with no finished mark may be wait
 
 // One collection: read, enrich, store. Returns counts; never throws on a bad transcript or a gone process.
 async function collect({ db, claudeProjectsDir, now = Date.now(), config = {}, procRoot = '/proc', runGit = defaultRunGit, boardTickets = [],
-  activeMs = config.flow?.activeMs ?? 90_000, maxFileBytes, repos = null, inboxDir = null, remoteStaleMs = REMOTE_STALE_MS } = {}) {
-  const w = newWork();
+  activeMs = config.flow?.activeMs ?? 90_000, maxFileBytes, repos = null, inboxDir = null, remoteStaleMs = REMOTE_STALE_MS, note = null } = {}) {
+  const w = newWork(note);
   try { return await round({ db, claudeProjectsDir, now, config, procRoot, runGit, boardTickets, activeMs, maxFileBytes, repos, inboxDir, remoteStaleMs }, w); } finally { w.end(); }
 }
 async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boardTickets, activeMs, maxFileBytes, repos, inboxDir, remoteStaleMs }, w) {
@@ -1367,7 +1370,7 @@ async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boa
     part.commit();
     const once = remote.consumed.length > 0; // batch files are deleted below and exist once: their rows must be on the disk first
     if (once) log.full();
-    await part.begin(); // the last part
+    await part.begin(); const lastFrom = performance.now(); // the last part
     if (once) log.touch();
     // Backfill (T-0094): another machine's rows stored before they carried a ticket, from their stored name and prompt.
     const setTicket = db.prepare('UPDATE flow_agent SET ticket = ? WHERE id = ? AND ticket IS NULL');
@@ -1393,9 +1396,10 @@ async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boa
     if (repos) for (const r of db.prepare('SELECT id, cwd FROM flow_agent WHERE machine IS NULL').all()) if (!mine(r.cwd)) {
       for (const sql of ['DELETE FROM flow_agent WHERE id = ?', 'DELETE FROM flow_task WHERE id = ?', 'DELETE FROM flow_snapshot WHERE agent_id = ?']) db.prepare(sql).run(r.id);
     }
-    part.commit(); log.back(); await w.turn();
+    part.commit(); log.back(); w.note('last part', lastFrom, performance.now()); await w.turn();
+    const logFrom = performance.now();
     try { log.checkpoint(w.fig); } catch (e) { warnings.push(`log not written back: ${e.code ?? e.message}`); } // the rows are safe in the log; the next round tries again
-    await w.turn();
+    w.note('checkpoint', logFrom, performance.now()); await w.turn();
     for (const f of remote.consumed ?? []) { try { unlinkSync(f); } catch (e) { warnings.push(`could not remove ${f}: ${e.code ?? 'error'}`); } }
   } catch (e) { part.undo(); throw e; } finally { log.end(); }
   for (const m of warnings) { const k = m.split(': ')[0]; if (!warned.has(k)) { warned.add(k); console.warn(`flow collector: ${m}`); } } // once per file

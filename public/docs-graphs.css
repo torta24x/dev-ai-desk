@@ -1,0 +1,49 @@
+/* Δ 2026-12-25 (T-0252): the Diagrams page of the Docs tab: the list on the left, the notes and the stage. The boxes are in docs-box.css; here only
+   the colours of our marks, the column heads and the lines that move. Tokens only. A mark is always words too, never a colour alone. */
+.graphs{display:flex;gap:var(--sp-3);min-width:0;min-height:0}
+.graphs-list{flex:none;box-sizing:border-box;width:clamp(calc(var(--sp-8) * 5), 11vw, calc(var(--sp-8) * 7));padding:var(--sp-1) var(--sp-2) var(--sp-2) 0;border-right:1px solid var(--border);overflow-y:auto;scrollbar-width:thin}
+.graphs-list button.graphs-item{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-start;gap:0 var(--sp-2);width:100%;height:auto;min-height:var(--ctl-sm);margin:0 0 2px;padding:var(--sp-1) var(--sp-2);border:0;border-radius:var(--radius-sm);background:none;font-size:var(--fs-row);font-weight:400;color:var(--text);text-align:left}
+.graphs-list button.graphs-item:hover{background:var(--hover-tint)}
+.graphs-list button.graphs-item[aria-pressed="true"]{background:var(--sel-tint);font-weight:600}
+.graphs-name{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.graphs-count{flex:none;color:var(--text-muted);font-weight:400;font-variant-numeric:tabular-nums}
+.graphs-check,.graphs-failed{flex:1 0 100%;font-size:var(--fs-sm);font-weight:600;color:var(--status-warn);font-variant-numeric:tabular-nums}
+.graphs-main{position:relative;flex:1 1 0;min-width:0;display:flex;flex-direction:column}
+.graphs-notes{flex:none;display:flex;gap:var(--sp-4);height:var(--sp-6);margin:0;align-items:center;overflow:hidden;font-size:var(--fs-sm);color:var(--text-muted);white-space:nowrap}
+.graphs-note{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.graphs-note[data-check="1"]{flex:0 0 auto;max-width:60%;font-weight:600;color:var(--status-warn)}
+.graphs-checked{flex:none;font-variant-numeric:tabular-nums}
+.graphs-stale{flex:none;font-weight:600;color:var(--status-warn)}
+.graphs-stage{flex:1 1 0;min-height:0}
+.graphs-says{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;font-size:var(--fs-base);color:var(--text-muted);pointer-events:none}
+.graphs-notes[hidden],.graphs-says[hidden]{display:none}
+.graphs-canvas{position:relative}
+/* px: the places come from docs-graphs-layout.js in px of scale 1, and so do the letters of the boxes */
+.graphs-head{position:absolute;overflow:hidden;text-overflow:ellipsis;font:600 12px/16px var(--font-sans);color:var(--text-muted);white-space:nowrap;pointer-events:none}
+
+/* needs a look: amber, strong, and the edge of the whole box, so that a job that runs and does nothing stands out from afar */
+.graphs .uml-mark:is([data-mark="gone"],[data-mark="unproven"],[data-mark="unread"],[data-mark="trouble"],[data-mark="late"],[data-mark="nocron"],[data-mark="notwired"]),
+.graphs :is(.uml-row,.uml-box):is([data-mark="gone"],[data-mark="unproven"],[data-mark="unread"],[data-mark="trouble"],[data-mark="late"],[data-mark="nocron"],[data-mark="notwired"]) > .uml-mark,
+.graphs .uml-box:is([data-mark="gone"],[data-mark="unproven"],[data-mark="unread"],[data-mark="trouble"],[data-mark="late"],[data-mark="nocron"],[data-mark="notwired"]) > .uml-foot > .uml-mark{color:var(--status-warn);font-weight:600}
+.graphs .uml-box[data-check="1"]{border-top-color:var(--status-warn);border-right-color:var(--status-warn);border-bottom-color:var(--status-warn)}
+.graphs .uml-box[data-check="1"]:not([data-picked]){box-shadow:0 0 0 1px var(--status-warn)}
+/* not so good, but known */
+.graphs .uml-row:is([data-mark="nolog"],[data-mark="partly"]) .uml-mark{color:var(--status-warn)}
+.graphs .uml-row[data-mark="wired"] .uml-mark{color:var(--status-good)}
+.graphs .uml-box[data-mark="planned"]{border-top-style:dashed;border-right-style:dashed;border-bottom-style:dashed}
+.graphs .uml-box:is([data-mark="off"],[data-mark="planned"],[data-mark="elsewhere"]){background:var(--surface-2)}
+
+/* a line that lost its proof: amber, also while it is lit */
+.graphs .uml-edge[data-check="1"]{--ul:var(--status-warn)}
+.graphs .uml-edge[data-check="1"] .uml-label{fill:var(--status-warn)}
+.graphs .uml-edge[data-check="1"]:not([data-lit="dim"],[data-lit="rest"]) :is(.uml-line,.uml-tip){opacity:.95}
+
+/* a label that had no room is in the title of its line */
+.graphs .uml-line{pointer-events:stroke}
+
+/* a line that runs by itself: the dash walks to the head; -24 = two dashes with their gaps, so there is no jump */
+.graphs [data-run="1"] .uml-line{stroke-dasharray:8 4;animation:graphs-march 1.8s linear infinite}
+@keyframes graphs-march{to{stroke-dashoffset:-24}}
+@media (prefers-reduced-motion:reduce){
+  .graphs [data-run="1"] .uml-line{animation:none;stroke-dasharray:none}
+}

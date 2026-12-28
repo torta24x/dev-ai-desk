@@ -29,6 +29,21 @@ The server reads `config.json`. Copy `config.example.json` to start. File order:
 | tagline | string | "Tickets, agents and activity." | One line under the title. | "Tickets, agents and activity." |
 | dual | object | see example | Dual view tuning: focused, refreshMs, animateMs. | {"focused": 0.9} |
 
+## What the board answer sends
+
+`GET /api/board` sends six keys of this file, to every signed-in person, on the local and the public listener alike:
+
+| Key | What goes out |
+|---|---|
+| title, maxBuilding | the value |
+| owners, users | the names |
+| transitions | of each row only from, to and shows |
+| dual | only focused, refreshMs and animateMs |
+
+- Every other key stays on the server; to show a new key on a page, add it to `src/board-config.mjs`.
+- A value of the wrong type is left out.
+- title, every row's shows, and the names in users and owners reach every signed-in person, guests on the public listener too: put no private text, path or address in them.
+
 ## flow
 
 | Key | Type | Default | What it does | Example |
@@ -139,8 +154,9 @@ A leading ~ in a folder expands to the home folder.
 | stuckMs | integer | 7200000 | A branch that waits longer than this at one stage is stuck. | 7200000 |
 | windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. | 7 |
 | mergedHours | number | 24 | A complete branch stays in sight this many hours after it turned complete. | 24 |
-| doneHours | number | 48 | The page gets every branch that turned complete in this many hours, at most 200 for each project, for the Done switch on the dial. Stages and 3D still use mergedHours. | 48 |
-| helperPrefixes | string[] | ["backup/", "ci-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none. | ["backup/"] |
+| doneHours | number | 48 | The page gets every branch that turned complete in this many hours, at most 200 for each project, for the Done switch on the dial. Stages still uses mergedHours. | 48 |
+| helperPrefixes | string[] | ["backup/", "ci-try/", "e2e-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none; the names of hidePrefixes always count here too. | ["backup/"] |
+| hidePrefixes | string[] | ["ci-try/", "e2e-try/"] | Branches whose name starts so make no row and no count, before and after their merge. A proof of the same commit still counts for the real branch. The start is compared as written, with case; an entry without "/" hides every name that begins so. A value that is no text is left out. [] = none. dev, main, master, develop and the project's own base branches are never hidden. | ["ci-try/"] |
 | gh | string | "gh" | GitHub command: a name on PATH or a full path. | "gh" |
 | replayHome | string | ~/.cache/ag-ci-replay | Folder with the green/ and tried/ replay stamps (Local CI column). | "/path/to/ci-replay" |
 | preflightDir | string or null | null | Folder with local proof results, one file per commit (Local CI column); null = not read. | "/path/to/preflight" |
@@ -250,9 +266,30 @@ Keys of one project in `repos`:
 | ci | string[] | [] | Workflow names that count for GitHub CI. Other checks are ignored. | ["test"] |
 | screens | string[] | [] | Path starts inside the project that also count as a screen change, up to 20 of 100 characters; relative, no "..". | ["src/terminal/"] |
 | proof | boolean | false | Reads replayHome and preflightDir for this project (Local CI stage). | true |
+| ciOffNote | string or null | null | A remark of up to 80 characters that the page adds in brackets when the CI of this project is off, for what GitHub cannot say (why it is off). See "CI off" below. | "hosted runners disabled" |
 | deploy | object | {"kind": "none"} | Where the deployed commit is read; see the kinds below. | {"kind": "head", "dir": "/path/to/live", "from": "main"} |
 | concludeAt | - | - | No longer read (T-0223): a project ends at dev when it has one, else main. | - |
 | private | boolean | true | false = people who are not owners also see this project on the public address. No effect when ownersOnly is false. | false |
+
+CI off (T-0276). While a project has an open pull request, the desk asks GitHub every two minutes for the state of the workflows
+named in `ci`, and for the runners of the repository when their number can change the answer (two calls at most). The GitHub CI
+cell then says "CI off" in place of "no run" when no run can start:
+
+| GitHub says | The note of the cell | Next step |
+|---|---|---|
+| every named workflow is disabled | CI off: test disabled by hand since 3 Jan (or: disabled for inactivity) | turn CI on |
+| the workflow runs on a self-hosted runner and the repository has none | CI off: no runner | connect a runner |
+| it has runners with the labels, none online | CI off: runner offline (or: 1 of 4 runners offline; a runner is never named) | start a runner |
+| every named workflow is disabled, the repository has no runner, and `ciOffNote` is set | CI off: no runner (the remark) | connect a runner |
+
+The day is the one GitHub gives for the workflow; `ciOffNote` follows in brackets. A local proof of the same commit is named too
+("local check passed" or "failed"). A run that failed, runs or waits is shown as before; a cancelled or skipped one keeps its words
+and the reason follows. Such a branch does not count as stuck. Nothing is called off when the answer cannot be read, when one of
+the named workflows is not in GitHub's list, or when a run of a named workflow went on or ended in the last 24 hours (a runner of
+an organisation is not in the list of the repository). The last answer is kept for 24 hours, also over a restart; an answer older
+than four minutes says when it was read. The labels come from the `runs-on` lines of the workflow file in the project folder; an
+expression there means any runner will do. The runners can be listed only by a login that may administer the repository; without
+that, only a disabled workflow is told.
 
 Kinds of `deploy`. `from` is the branch that is deployed, "dev" or "main".
 
@@ -285,7 +322,7 @@ The graph of one branch (`GET /api/branches/events?id=<row id>`) is read when th
 git, pushes and rebases from the reflogs of this machine, pull request and CI runs from GitHub. `whole` false = the list was cut
 or a source was not read. The time of a deploy is when the desk first saw the commit live.
 
-Where a branch is, on the dial, in the Stages view and in the 3D view, comes from its nine stages by one set of rules (`public/branch-progress.js`):
+Where a branch is, on the dial and in the Stages view, comes from its nine stages by one set of rules (`public/branch-progress.js`):
 
 - Five steps: Build (Local, Local CI), Pull request (Pushed, PR), CI tests (GitHub CI, Review), Merged (dev, or main in a project without dev), In use (Deployed).
 - A branch stands at the last milestone it reached without a gap. A stage the project does not have is not counted.
@@ -293,9 +330,6 @@ Where a branch is, on the dial, in the Stages view and in the 3D view, comes fro
 - Only a merged branch is done. A branch that is live before its merge says "in use, not merged" and keeps its place; In use shows a point on the dashed part.
 - A stage that could not be read counts as not reached and shows "?". A closed pull request ends the line there.
 - One point stands for a run of commits (with the pulls before them), for an agent round (until work follows a run, review or final step) and for all CI runs. At most 5 points of each kind stand in Build; the oldest fold into the first.
-
-The 3D view has no setting of its own. It draws the same rows: one track for each branch, the carriage at its step, a shut gate where it
-waits. The key line above it says how to read it; the lamp at a gate has the colour and the shape of the signs there.
 
 The points on the dial (`trail` of a row) follow the same rules as the graph. They come from the commits, refs and reflog files the
 desk reads anyway, and one `gh run list` for each workflow name every 2 minutes while the page is watched or the auto-move looks. That call
@@ -360,8 +394,25 @@ Example: a branch for T-0101 changes `src/rule.mjs` only. Save `t0101-loan-rule-
 
 Tickets come from the branch name, from the `branch` field of a ticket, and from numbers such as T-0101 in the subjects of the
 branch's own commits. Own commits end where another branch begins: a merge commit does not count, and neither do the commits
-of a branch that was merged in or that this branch is cut from. One limit: when the branch below gets new commits after the cut, its
-older commits count for this one too, and it can say "missing" although it is complete. The changed files are read with one git call for each project, only when
+of a branch that was merged in or that this branch is cut from. The place of the cut is
+read from the branch's own reflog, so it holds also when the branch below got new commits. It counts only while another branch still
+owes the commits under it: when the branch below was deleted or set back, or the commits were made on no branch, this branch owes them all.
+One limit: the cut is known only from a reflog on this machine. A branch that is only on GitHub, has no reflog, or was made again here from its
+remote copy ends only where another branch ends now: then older commits of the branch below can count for this one too, and it
+can say "missing" although it is complete.
+
+The dial has one more ring outside the rim (T-0297). It says from where each branch was pulled. Nothing inside the rim changes.
+- The ring is the base, `dev` or `main` (each project has its own word). A branch cut from the base has a dot on the ring.
+- A branch cut from a feature has a triangle on the ring and an arc outside it to its parent. Without a spoke for the parent there is no arc.
+- A branch whose origin is not known has a "?" and the ring is cut there. It is never drawn as "from dev".
+- Hollow signs and dashed arcs are a guess ("Probably pulled from"). The desk guesses when a branch has no reflog on this machine.
+- A server of an older version sends no `origin`: then the page draws no ring, no legend entry and no card line.
+- On a small dial the arcs show only for the branch under the pointer. The window still says "cut from dev" in a case the dial calls not known.
+
+A number in a branch name or in a commit subject links no ticket whose `repo` is another project of `branches.repos`. A `repo` that is
+empty or names no project here still links, and so does a ticket whose `branch` field holds the branch name.
+
+The changed files are read with one git call for each project, only when
 a branch moved, and no path is sent to the page or kept.
 
 | State | When |
@@ -504,7 +555,7 @@ what the session gets. Answers are stored masked, and everything shown in the pa
 
 ## docs
 
-The Docs tab (off by default): a map of the MD files of the folders named here, and the chain flows. Keys sit under `docs`.
+The Docs tab (off by default): a map of the MD files of the folders named here, the chain flows, and diagrams that are checked against real files. Keys sit under `docs`.
 It is for owners, at the local address only. The public address never shows it, whatever this block says.
 The local address counts only when `host` is a loopback address: 127.0.0.1, ::1 or localhost. With any other `host` the tab and its routes are closed there too.
 
@@ -520,6 +571,8 @@ The local address counts only when `host` is a loopback address: 127.0.0.1, ::1 
 | docs.flows.skill | string or null | null | The skill file with the table of roles and models. null = "no source configured". | "~/skills/chain/SKILL.md" |
 | docs.flows.guard | string or null | null | The guard script with the order rules. | "~/hooks/guard.py" |
 | docs.flows.rules | string or null | null | The rules file that names the level in force. | "~/rules/main.md" |
+| docs.graphs.dir | string or null | null | The folder of the diagram definitions, one JSON file for each diagram; see below. null = no diagrams. | "~/desk/docs-graphs" |
+| docs.graphs.crontab | string | "crontab" | The command that lists the timed jobs, run as `<command> -l`: the word crontab or a full path, without arguments. Used only when a diagram has a `cron` proof. | "/usr/bin/crontab" |
 
 Each entry of `docs.homes`:
 
@@ -535,9 +588,59 @@ Each entry of `docs.homes`:
 | archive | string[] | [] | Folders whose groups start folded. | ["docs/old"] |
 | copies | boolean | false | true = files here are copies: a skill name in another home never points to them. | true |
 
+### Diagrams: docs.graphs
+
+The desk draws the diagrams that stand in this folder and checks each box against the file it names, at each scan of the docs.
+A made-up example that you can copy: `examples/docs-graphs/sample.json`. The file name without `.json` is the `id`
+(a-z, 0-9 and dash, first a letter). At most 12 files of 64 KB. A definition that is wrong fails alone and shows its code; a file name that is no id shows `bad_name`.
+
+| Key | What it does |
+|---|---|
+| version, id, order, title | 1, the file name, the place in the list, the name (40 characters) |
+| kind | process, loops or harness. In a process a line to an earlier box is a line back. |
+| files | name -> a full or ~ path, `{ path, label }`, or `{ repo, ref, path, label }` = the file on a branch, read with git |
+| boxes | id, title, kind, file, read, state, rows, `again: true` for a loop that starts itself again (60 boxes, 20 rows each) |
+| rows | id, text (60 characters), file, read, state. Without `file` a row uses the file of its box. |
+| edges | from, fromRow, to, toRow, label (14 characters), back, file, read (120 lines) |
+| place | bands, in each the columns, in each the boxes from top to bottom; each box stands there once |
+| heads | the names above the columns |
+| notes | `{ file, text, model, empty }`: the text shows while the file exists; `{word}` = the one word in it, or `empty` when the file is empty |
+| use, over, drop | `chain` and `deployment` take steps and lines from the chain flows and the Deploy tab; over changes a taken box, drop leaves one out |
+
+| read | It proves | It shows |
+|---|---|---|
+| none | the file exists | nothing |
+| line | a line holds this text | the number of the line |
+| list, under | the lines `A0.`, `A1.` ... below this heading of an .md file | one row for each |
+| cron, flag, say | an active line of the timed jobs holds this mark | the schedule only |
+| last, starts, ends, trouble, within | the newest log, a file or in a folder; trouble = words that mean errors; within = hours | its time, "ran with errors", "late" when it is older than `within` |
+| hook, in, off | these settings files run this hook | wired, "only <label>", off or not wired |
+| env, in, holds, say | these env files hold this key with this value | how many of them |
+
+- state: planned, session, elsewhere or off, for what this machine cannot prove. A planned box is not checked.
+- These count as "to check": "file is gone", "proof line not found", "could not be read", "ran with errors", "late", "not in the cron table", "not wired", "no log" with `within`, and each step that is not found in its source. "only <label>" does not count.
+- A state does not hide "ran with errors" or "late".
+- A note with `model`: while its file exists, the steps on that model show "fable, now <word>".
+- `within`: give a loop its period and some spare time: 26 for each day, 1 for each minute.
+- The time of a last run is the time of its log; it is no proof of success. "ran with errors" finds only the listed words.
+- Use `trouble` only for logs with one file for each run, never for a log that grows.
+- Commands: `crontab -l` and git reads, never through a shell, 2 seconds together in one scan. What is left is "could not be read".
+- A file on a branch is as fresh as the last fetch on this machine.
+- No path, job command, setting or value leaves the desk: a file shows as its last two path parts. Texts are masked as below.
+
 A bad value stops the start; the message names the key, never the value.
 The text of a file is shown with tokens, secret columns, email addresses and the name of the home folder masked. Nothing is kept on disk.
 The masking is best effort: it knows the usual shapes of a secret, and one of another shape is shown. Do not name a folder here that holds secrets.
+Headings (H2 and H3) go with the map of all files, not only with one file. They are taken from the masked text of the whole file.
+A label is a heading or a line of at most five words with a secret word in it: password, login, token, secret,
+API key, Wi-Fi code, "Super admin", "Test user". "pass" and "pin" count alone, before a sign or a value, not as a verb ("Tests pass").
+Each heading under a label heading is shown as "[hidden]", up to a heading of the same level or above. The same goes for a heading
+in the six lines after a label line, and for each heading past `docs.maxFileBytes`. Harmless headings are hidden by this too.
+The map of all files is stricter than the view of one file: a heading or a purpose with such a word anywhere in it is hidden there,
+and so is each heading of a page whose file name, folder or `title:` is a label (`wifi-password.md`).
+Not caught: a value in a heading with no such label near it, also as the text of a link, and a label in a word or language that is not in the list.
+The view of one file still shows a value that stands before its label in a heading, and the headings of a page that only its name or title marks.
+An underlined heading (=== or ---) is no row on the map.
 A flow file over 512 KB is not read.
 A link that leaves its home is counted and never read. This is tested at the scan and again each time a file is opened.
 
@@ -545,6 +648,65 @@ Known limit: the local listener trusts the `x-desk-user` header, as for the chat
 owner in that header can read the masked files. This is why the routes are closed when `host` is not a loopback address, and
 for a request with a header of a tunnel or proxy (cf-connecting-ip, cf-ray, x-forwarded-for, x-forwarded-host, x-real-ip, via,
 forwarded). A proxy that adds none of these is not seen: do not point one at the local port.
+
+## handover
+
+The Handover tab and the `handover` command (off by default): they move every Claude session of this machine to another Claude account and
+back. How it goes, step by step, is in `docs/handover.md`. The keys below sit under `handover`; a `~` at the start of a path is the home
+folder. Until `send` and `park` are both true only the dry run works.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| enabled | boolean | false | Turns on the tab and its routes. The command works without it. Needs a restart. | true |
+| runsDir | string | see example | Folder that gets one folder for each run. Keep it outside git. | "~/desk/handover" |
+| beatSec | integer | 10 | Seconds between two signs of life of a run. | 10 |
+| beatStaleSec | integer | 60 | Seconds without a sign of life after which a run counts as stopped. | 60 |
+| loadMax | number | 18 | 1-minute load of the machine from which a check says "wait". | 18 |
+| parkLast | string[] | [] | Session names that come last in the steps by hand. | ["lead"] |
+| proofLock | string or null | null | Lock file of a long local test run; a run that holds it is named. null = a real run is refused, and a dry run cannot see a local test run. | "~/proof.lock" |
+| typerFiles | string[] | [] | Scripts, beside the crontab, that are searched for commands that type into tmux or start Claude. Empty = only the crontab is searched, so such a script is not seen. | ["~/bin/watchdog"] |
+| sumRoots | string[] | see example | Files and folders whose checksums are kept, to compare after a handover. | ["~/.claude/skills"] |
+| historyMax | integer | 50 | Most runs shown in the history. | 50 |
+| send | boolean | false | A real run may type its messages into the sessions. Only with `park`. | true |
+| park | boolean | false | A real run may end the sessions, switch the account and start them again. Only with `send`. | true |
+| pollSec | number | 5 | Seconds between two looks while a run waits. | 5 |
+| pauseDeliverMin | number | 60 | Minutes to wait until the pause message can go into a session that is at work. | 60 |
+| packetMin | number | 20 | Minutes that a session has to write its notes. | 20 |
+| idleQuietSec | number | 120 | Seconds between the two looks that show whether a session is at rest. | 120 |
+| idleCpuTicks | number | 200 | Work of the programs of a session between those looks, in clock ticks, above which it is busy. | 200 |
+| idleWaitMin | number | 60 | Minutes to wait until a session is at rest. A running local proof or push is waited for without a limit. | 60 |
+| busyCommands | string[] | see example | Programs that always count as work, whatever they use. | ["vitest", "git push"] |
+| exitWaitSec | number | 60 | Seconds that Claude has to end after `/exit`. It is never forced. | 60 |
+| exitPollMs | number | 500 | Milliseconds between two looks at a session that ends. | 500 |
+| settleMs | number | 400 | Milliseconds after a key before the screen is read. | 400 |
+| zeroGapSec | number | 10 | Seconds between the two looks that show that no Claude is left. | 10 |
+| strayWaitMin | number | 3 | Minutes to wait for a Claude that is none of the sessions to end by itself. | 3 |
+| liveMinLeftMin | number | 30 | Minutes that the live sign-in must still be good for at the start. | 30 |
+| startWaitSec | number | 60 | Seconds that Claude has to come up again. | 60 |
+| markerMin | number | 10 | Minutes that a session has to answer the resume message. | 10 |
+| batchSize | integer | 3 | Sessions that are started at once after the trial one. | 3 |
+| loadWaitMin | number | 30 | Minutes to wait for the load to fall under `loadMax` before it asks you. | 30 |
+| pilot | string or null | null | Name of the session that is started first, as the trial. null = the one with the fewest helpers. | "docs" |
+| tmuxStart | string or null | null | The line that starts tmux on this machine as its start at boot does. The run never starts a tmux server itself; it shows you this line. null = a general one. | "~/desk/start.sh" |
+| keeperStart | string or null | null | The line that attaches one client to tmux. Without a client no key is sent. null = a general one. | "~/desk/keep.sh" |
+| windowOptions | object | {} | tmux options for a session that the run had to make again after a stop of the machine. `{cwd}` is the folder of the session. | {"@folder": "{cwd}"} |
+
+The run takes three more values from other blocks. Do not set them under `handover`: the other block always wins.
+
+| Value | Type | Taken from | What it is for | Example |
+|---|---|---|---|---|
+| inputLine | regex string | `prompt.inputLine` | To see whether the input line of a session is empty. | see config.example.json |
+| inputFrame | regex string | `chat.inputFrame` | To find the input line on the screen. | see config.example.json |
+| lockDir | string | `chat.lockDir` | The locks shared with the chat, so that two programs never type into one session at the same time. | see `chat.lockDir` |
+
+The routes answer an owner, on a loopback address, for a request without a header of a tunnel or proxy (the list is under `docs`).
+Another person gets 403; the public listener, another address and a relayed request get 404. The limit named under `docs` holds here too: any program on this server that
+names an owner in the `x-desk-user` header can read a run and start a dry run. It cannot start or steer a real run: each order needs that
+owner's desk passcode in the body (`node src/passcode.mjs <name>`, in the folder of the running desk, sets one). 5 wrong ones close the door for 15 minutes, for the page and the shell
+together; their times are kept in `handover-tries.log` in the data folder of the desk, never the passcode.
+
+While a run is open, the Accounts routes that switch the account, sign in again to the live one or restart the sessions answer 409
+`handover_open`, on the local and on the public listener. This holds with `enabled` false too: a shell can start a run. While it is there, queued prompts wait as well.
 
 ## access
 
@@ -557,11 +719,24 @@ Cloudflare Access in front of the public listener (off by default). Keys sit und
 | access.aud | string or null | null | Access application audience tag. | "aud-tag" |
 | access.emails | object | {} | Access email to desk user. | {"me@example.test": "owner"} |
 
+## signIn
+
+Off by default. On: both addresses ask everybody to sign in, and an agent sends a token. Steps, kinds and the way back: [sign-in.md](sign-in.md).
+
+| Key | Type | Default | Meaning | Example |
+|---|---|---|---|---|
+| signIn | object | none = off | Sign-in at both addresses, with the kinds admin, view and agent. | {"enabled": false} |
+| signIn.enabled | boolean | false | Exactly true = on. Off: the local address believes the name in the header, as before. A change needs a new start. The start says `sign-in: on` or `sign-in: off`, and warns of a key in other letters (`signin`) or a value that is no plain true or false. | false |
+
+- `node bin/desk-signin.mjs check` says whether the board is ready: names without a passcode, names in two lists. Run it before you switch on.
+- `node bin/desk-signin.mjs token <agent>` makes the token of an agent. The token goes to its own file, only a hash to the board folder.
+
 ## limits
 
 The usage-limit process (T-0248, off by default): the Limits card in the Machines tab and the /api/limits routes.
 Keys sit under `limits`. Off = src/limits.mjs is not loaded, GET /api/limits answers { "off": true }, each POST is 404.
 Switch and Resume need the public listener and a signed-in owner. The local listener answers them 403.
+While an account handover is open, Switch and Resume (also a dry run) answer 409 handover_open and change nothing. A refused Switch shows its own code, message and reason.
 A stop record must exist before limits.on: add the skill watch cron line or run one skill save. With no record the Switch button stays disabled.
 
 | Key | Type | Default | What it does | Example |
@@ -582,6 +757,9 @@ Environment variables override or locate things. Put them in `.env` (see `.env.e
 | DESK_PORT | Port of the local listener; overrides port. |
 | DESK_URL | Base URL for the command line and reporter. |
 | DESK_USER | Signed-in name used by the command line. |
+| DESK_TOKEN_FILE | File with the token of one agent, for the command line. Sent only to an address of this machine. |
+| DESK_TOKEN_DIR | Folder with one token file for each agent (default ~/.config/dev-desk/tokens). |
+| DESK_SIGNIN | off = start once without the sign-in although signIn.enabled is true. Any other word changes nothing; the start warns of it. |
 | DESK_USAGE_ENV | Env file for the usage helper; overrides usage.envFile. |
 | DESK_PIPELINE | State file of the deploy graph (default ~/code/my-ops/scratch/release/pipeline-state.json). |
 | DESK_REPORT_HOST | Host the remote reporter pushes to. |

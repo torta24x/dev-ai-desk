@@ -1,0 +1,30 @@
+
+
+
+
+user@host:w1$ claude --model haiku --allowedTools "Bash(sleep:*)"
+ ▐▛███▛█   Claude Code v2.1.329
+▝▜██████▀  Haiku 5.5
+ ▝▝   ▝▝   ~/spike/w1
+
+  Dream even bigger with Opus 5.6 and Sonnet 5.6. Update Claude Code to get started.
+
+❯ say ok
+
+● ok
+
+✻ Baked for 1s · done 11:30 PM
+
+❯ run sleep 1234 as a background shell, then say ok
+
+● Bash(sleep 1234)
+  ⎿  Running in the background (↓ to manage)
+
+● ok
+
+✻ Brewed for 2s · done 11:31 PM · 1 shell still running
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on · 1 shell · ↓ to manage

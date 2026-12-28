@@ -7,26 +7,30 @@
 //     flows  = { skill, guard, rules } paths or null (optional): they come back in sources and count for the stamp
 //     -> { mapText, count, stamp, partial, ids, sources }
 //        ids = Map id -> { id, home, path, real, root, rev, lines, linksCut, unresolved } (path, real, root full: never leave the worker)
+//        the map: links hold at = [[fromHead, toHead, n, line], ...]; heads (parallel to files) = [total, [n, level, text], ...]
 //        sources = { [key]: { id, name, read, lines, text } | null } (null = not configured)
 //   readDoc(entry, { maxFileBytes, home }) -> the file answer as text, or null when it may not or cannot be read
+// Δ 2026-12-25 (T-0251): each link knows the heading that holds it and the one it points at. The texts of the headings come
+// from the masked text of the whole file, cut as readDoc cuts it, and stay in the cache with the file.
 //   maskDoc(text, { home }) -> the text as it may be shown: secrets, e-mails and the home folder's name go, paths stay
 import fs from 'node:fs'; // the default object: a test can watch each call
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
 import { cutText } from './chat-read.mjs';
+import { headTexts, headsOf, lineTold, mapText as toldInMap, mapTexts, maskedDoc, pageIsLabel, shownText } from './docs-heads.mjs';
 import { factsOf, linksOf, targetsOf } from './docs-links.mjs';
-import { maskAll, maskDoc } from './docs-mask.mjs';
+import { maskDoc } from './docs-mask.mjs';
 
 export { maskDoc };
 
 export const MAX_SCAN_BYTES = 8388608, MAX_ENTRIES = 20000, MAX_DEPTH = 8;
 const MAX_KEPT = 48e6; // signs of link targets kept for all files, so that the thread stays inside its heap
-const LIMITS = { maxFileBytes: 262144, maxFiles: 3000, skipFolders: ['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced'], skipFiles: ['*.bak*'] };
+// Delta 2026-12-25 (T-0246): the one place of the four limits; src/docs-api.mjs takes its defaults from here. Frozen: both threads and the tests share it.
+export const DOCS_LIMITS = Object.freeze({ maxFileBytes: 262144, maxFiles: 3000, skipFolders: Object.freeze(['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced']), skipFiles: Object.freeze(['*.bak*']) });
 const KINDS = ['import', 'memory', 'link', 'skill', 'path'];
 const FILE_COLS = ['id', 'pkg', 'name', 'path', 'purpose', 'lines', 'bytes', 'rev', 'big', 'in', 'out', 'missing', 'ambiguous', 'outside', 'notHere'];
-const LINK_COLS = ['from', 'to', 'kind', 'n', 'line'];
-const PURPOSE_MAX = 120, WANT_MAX = 300;
+const LINK_COLS = ['from', 'to', 'kind', 'n', 'line', 'at'];
+const PURPOSE_MAX = 120, WANT_MAX = 300, HEADS_SHOWN = 12;
 
 const hash = (s, n) => createHash('sha256').update(s).digest('hex').slice(0, n);
 const revOf = (st) => `r_${hash(`${st.size}:${st.mtimeMs}`, 8)}`;
@@ -122,7 +126,7 @@ function byPath(a, b) {
 }
 
 export function scanDocs({ homes, limits = {}, home, cache = new Map(), flows = {} }) {
-  const t0 = performance.now(), lim = { ...LIMITS, ...Object.fromEntries(Object.entries(limits).filter(([k, v]) => k in LIMITS && v != null)) };
+  const t0 = performance.now(), lim = { ...DOCS_LIMITS, ...Object.fromEntries(Object.entries(limits).filter(([k, v]) => k in DOCS_LIMITS && v != null)) };
   const rules = { skip: new Set(lim.skipFolders), backup: lim.skipFiles.map(segRe) }, mask = { home };
   const used = new Set(), files = [], packages = [], outHomes = []; let partial = false, held = 0;
   const kept = (key, st, make) => { // from the cache while size and time stand
@@ -144,21 +148,25 @@ export function scanDocs({ homes, limits = {}, home, cache = new Map(), flows = 
     for (const f of w.files) {
       const tooBig = f.size > MAX_SCAN_BYTES; if (tooBig) w.left.tooBig += 1;
       const facts = kept(`${h.id}\0${f.rel}\0${f.real}`, f, () => {
-        const base = { name: maskDoc(isSkill(f.rel) ? f.segs.at(-2) ?? h.label : f.segs.at(-1), mask), shown: maskDoc(f.rel, mask), skill: isSkill(f.rel) ? f.segs.at(-2) ?? null : null, alias: null, purpose: '', lines: null, hits: [], mentions: [], examples: 0, marks: 0, cut: false };
+        const base = { name: maskDoc(isSkill(f.rel) ? f.segs.at(-2) ?? h.label : f.segs.at(-1), mask), shown: maskDoc(f.rel, mask), skill: isSkill(f.rel) ? f.segs.at(-2) ?? null : null, alias: null, purpose: '', lines: null, heads: [], texts: [], hits: [], mentions: [], examples: 0, marks: 0, cut: false };
         if (tooBig) return base;
         try { // whatever goes wrong with one file stays with that file
           const got = readPlain(f.real, MAX_SCAN_BYTES); if (!got) return { ...base, bad: true };
-          const text = got.buf.toString('utf8'), said = factsOf(text), found = linksOf(text, { memory: h.kind === 'memory' });
+          const text = got.buf.toString('utf8'), said = factsOf(text), heads = headsOf(text), found = linksOf(text, { memory: h.kind === 'memory', heads });
+          const shown = got.buf.length > lim.maxFileBytes ? shownText(got.buf.subarray(0, lim.maxFileBytes), true).text : text, masked = maskedDoc(shown, mask).text;
+          const page = pageIsLabel([f.segs.at(-1), f.segs.at(-2) ?? basename(h.root), said.title]), texts = mapTexts(headTexts(shown, heads, { home, masked }), shown, heads, page);
+          const of = factsOf(masked).purpose, purpose = toldInMap(lineTold(of, mask), `${of} ${said.purpose}`, page); // of the masked text: it can be a heading too
           if (base.skill !== null && said.name) { base.skill = said.name; base.name = shortOf(said.name, PURPOSE_MAX, mask); }
-          return { ...base, alias: said.name, purpose: shortOf(said.purpose, PURPOSE_MAX, mask), lines: said.lines, ...found, weight: [...found.hits, ...found.mentions].reduce((n, r) => n + 100 + (r.want ?? r.word).length, 0) };
+          return { ...base, alias: said.name, purpose: shortOf(purpose, PURPOSE_MAX, mask), lines: said.lines, heads, texts, ...found,
+            weight: [...found.hits, ...found.mentions].reduce((n, r) => n + 100 + (r.want ?? r.word).length + r.at.reduce((k, e) => k + 40 + (e[1]?.length ?? 0), 0), 0) + heads.reduce((n, x, i) => n + 100 + x.slug.length + texts[i].length, 0) };
         } catch { return { ...base, bad: true }; }
       });
       if (facts.bad) { w.left.unreadable += 1; cache.delete(`${h.id}\0${f.rel}\0${f.real}`); } // looked at again next time
-      if (facts.weight && (held += facts.weight) > MAX_KEPT) Object.assign(facts, { hits: [], mentions: [], cut: true, weight: 0 });
+      if (facts.weight && (held += facts.weight) > MAX_KEPT) Object.assign(facts, { heads: [], texts: [], hits: [], mentions: [], cut: true, weight: 0 });
       if (facts.cut) w.left.tooBig += 1; // its box stands; not all its links do
       w.left.examples += facts.examples; w.left.memoryMarkOutside += facts.marks;
       const pkg = pkgs.get(f.group); packages[pkg].files += 1;
-      files.push({ ...f, i: files.length, id: `f_${hash(`${h.id}\0${f.rel}`, 12)}`, hi, pkg, at: join(h.root, f.rel), rev: revOf(f), facts, count: { missing: 0, ambiguous: 0, outside: 0, notHere: 0 }, unresolved: [], from: new Set(), to: new Set() });
+      files.push({ ...f, i: files.length, id: `f_${hash(`${h.id}\0${f.rel}`, 12)}`, hi, pkg, at: join(h.root, f.rel), rev: revOf(f), facts, count: { missing: 0, ambiguous: 0, outside: 0, notHere: 0 }, unresolved: [], from: new Set(), to: new Set(), carries: new Set() });
     }
     outHomes.push({ id: h.id, label: h.label, kind: h.kind, copies: !!h.copies, files: w.files.length, found: w.found, leftOut: w.left });
   }
@@ -176,10 +184,18 @@ export function scanDocs({ homes, limits = {}, home, cache = new Map(), flows = 
     if (!there.has(p)) { let v = null; try { fs.lstatSync(p); v = { files: null }; try { v.files = byReal.get(fs.realpathSync(p)) ?? null; } catch { /* a link to nothing */ } } catch { /* not there */ } there.set(p, v); }
     return there.get(p);
   };
-  const rows = new Map();
-  const link = (f, to, kind, n, line) => {
-    if (to === f) return; const key = `${f.i}:${to.i}:${kind}`, r = rows.get(key);
-    if (r) { r[3] += n; r[4] = Math.min(r[4], line); } else rows.set(key, [f.i, to.i, KINDS.indexOf(kind), n, line]);
+  const rows = new Map(), slugs = new Map(); // slugs: only of a file that an anchor points at
+  const headBy = (to, anchor) => {
+    if (!anchor) return 0; if (!slugs.has(to.i)) slugs.set(to.i, new Map(to.facts.heads.map((x) => [x.slug, x.n])));
+    return slugs.get(to.i).get(anchor.toLowerCase()) ?? 0;
+  };
+  const link = (f, to, kind, { n, line, at }) => {
+    if (to === f) return; const key = `${f.i}:${to.i}:${kind}`; let r = rows.get(key);
+    if (r) { r[3] += n; r[4] = Math.min(r[4], line); } else rows.set(key, r = [f.i, to.i, KINDS.indexOf(kind), n, line, new Map()]);
+    for (const [from, anchor, k, l] of at) {
+      const head = headBy(to, anchor), spot = `${from}:${head}`, e = r[5].get(spot); if (from) f.carries.add(from); if (head) to.carries.add(head);
+      if (e) { e[2] += k; e[3] = Math.min(e[3], l); } else r[5].set(spot, [from, head, k, l]);
+    }
     f.to.add(to.i); to.from.add(f.i);
   };
   const open = (f, why, row) => { f.count[why] += 1; packages[f.pkg][why] += 1; f.unresolved.push({ kind: row.kind, why, want: row.want, line: row.line, n: row.n, ...(row.candidates && { candidates: row.candidates }), ...(row.note && { note: row.note }) }); };
@@ -189,18 +205,18 @@ export function scanDocs({ homes, limits = {}, home, cache = new Map(), flows = 
       const { paths, note } = targetsOf(hit.kind, hit.want, { file: f.at, root: h.root, home });
       let to = null; for (const p of paths) if ((to = pick(byAt.get(p), f))) break;
       if (!to && hit.kind === 'memory') to = pick(aliases.get(`${dirname(f.at)}\0${hit.want}`), f);
-      if (to) { link(f, to, hit.kind, hit.n, hit.line); continue; }
+      if (to) { link(f, to, hit.kind, hit); continue; }
       if (note) { open(f, 'outside', { ...hit, note }); continue; }
       const ours = paths.filter((p) => list.some((x) => x.real && inside(p, x.root)));
       if (paths.length && !ours.length) { open(f, 'outside', hit); continue; } // no look at the disk outside the homes
       const got = ours.map(look).filter(Boolean); to = pick(got.find((g) => g.files)?.files, f);
-      if (to) link(f, to, hit.kind, hit.n, hit.line); else open(f, got.length ? 'outside' : hit.kind === 'path' ? 'notHere' : 'missing', hit);
+      if (to) link(f, to, hit.kind, hit); else open(f, got.length ? 'outside' : hit.kind === 'path' ? 'notHere' : 'missing', hit);
     }
     for (const m of f.facts.mentions) {
       if (!m.tick && m.word.length < 5) continue;
       const can = (skills.get(m.word) ?? []).filter((x) => x.hi === f.hi || !list[x.hi].copies), same = can.filter((x) => x.hi === f.hi), set = same.length ? same : can;
       if (!set.length || set.includes(f)) continue;
-      if (set.length === 1) link(f, set[0], 'skill', m.n, m.line);
+      if (set.length === 1) link(f, set[0], 'skill', m);
       else {
         const old = f.unresolved.find((u) => u.kind === 'skill' && u.want === m.word); // in backticks and beside "skill": one row
         if (old) { old.n += m.n; old.line = Math.min(old.line, m.line); } else open(f, 'ambiguous', { kind: 'skill', want: m.word, line: m.line, n: m.n, candidates: set.map((x) => x.id) });
@@ -223,12 +239,18 @@ export function scanDocs({ homes, limits = {}, home, cache = new Map(), flows = 
   for (const key of cache.keys()) if (!used.has(key)) cache.delete(key);
 
   const stamp = `s_${hash(JSON.stringify([files.map((f) => [f.id, f.rev]), Object.entries(sources).map(([k, s]) => [k, s?.rev ?? null]), homes, lim, flows]), 8)}`;
+  // The headings of a box: each one that holds a link or is pointed at, then the first others up to 12, in file order.
+  const headsFor = ({ facts, carries }) => {
+    let room = HEADS_SHOWN - carries.size;
+    return [facts.heads.length, ...facts.heads.flatMap((x, i) => (carries.has(x.n) || room-- > 0 ? [[x.n, x.level, facts.texts[i]]] : []))];
+  };
   const mapText = JSON.stringify({
     on: true, stamp, at: Date.now(), ms: Math.round(performance.now() - t0), partial, kinds: KINDS, homes: outHomes, packages, fileCols: FILE_COLS,
     files: files.map((f) => [f.id, f.pkg, f.facts.name, f.facts.shown, f.facts.purpose, f.facts.lines, f.size, f.rev, f.size > lim.maxFileBytes ? 1 : 0, f.from.size, f.to.size, f.count.missing, f.count.ambiguous, f.count.outside, f.count.notHere]),
-    linkCols: LINK_COLS, links: [...rows.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]),
+    heads: files.map(headsFor), linkCols: LINK_COLS,
+    links: [...rows.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((r) => [...r.slice(0, 5), [...r[5].values()].sort((a, b) => a[0] - b[0] || a[1] - b[1])]),
   });
-  const ids = new Map(files.map((f) => [f.id, { id: f.id, home: list[f.hi].id, path: f.at, real: f.real, root: list[f.hi].root, rev: f.rev, lines: f.facts.lines, linksCut: f.facts.cut, unresolved: f.unresolved }]));
+  const ids = new Map(files.map((f) => [f.id, { id: f.id, home: list[f.hi].id, path: f.at, real: f.real, root: list[f.hi].root, rev: f.rev, lines: f.facts.lines, linksCut: f.facts.cut, heads: f.facts.heads, unresolved: f.unresolved }]));
   return { mapText, count: files.length, stamp, partial, ids, sources };
 }
 
@@ -240,16 +262,18 @@ function wantsOf(rows, text, masked, mask) {
   const lines = masked.split('\n'), known = lines.length === text.split('\n').length;
   return rows.map((u) => { const want = maskDoc(u.want, mask); return { ...u, want: known && want && lines[u.line - 1]?.includes(want) ? cutText(want, WANT_MAX) : HIDDEN }; });
 }
-export function readDoc(entry, { maxFileBytes = LIMITS.maxFileBytes, home } = {}) {
+export function readDoc(entry, { maxFileBytes = DOCS_LIMITS.maxFileBytes, home } = {}) {
   let got; // the place is tested again now: the same place as at the scan, or it is not read (a link put there since)
   try { const real = fs.realpathSync(entry.path); if (real !== entry.real || !inside(real, fs.realpathSync(entry.root))) return null; got = readPlain(real, maxFileBytes); } catch { return null; }
   if (!got) return null;
   const { st, buf } = got, cut = st.size > buf.length, rev = revOf(st), mask = { home };
-  let text = cut ? new StringDecoder('utf8').write(buf) : buf.toString('utf8'); const shownBytes = Buffer.byteLength(text);
-  if (cut) text = text.slice(0, -400) + text.slice(-400).replace(/(?<=\s)\S+$/, ''); // the last word goes: half a key or half an address is not known as one
-  const all = maskAll(text, mask), masked = all.text, lines = cut ? entry.lines ?? null : factsOf(text).lines;
+  const { text, bytes: shownBytes } = shownText(buf, cut);
+  const all = maskedDoc(text, mask), masked = all.text, lines = cut ? entry.lines ?? null : factsOf(text).lines;
+  // A cut file still lists the headings past the cut, as the scan found them; their text is not known here, so it is hidden.
+  const heads = cut && entry.rev === rev && entry.heads ? entry.heads : headsOf(text), texts = headTexts(text, heads, { home, masked });
   return JSON.stringify({
     on: true, id: entry.id, rev, bytes: st.size, lines, mtime: Math.round(st.mtimeMs), cut, shownBytes, secretColumns: all.column || hasSecretColumn(text), linksCut: !!entry.linksCut, text: masked,
+    heads: heads.map((x, i) => [x.n, x.level, x.line, texts[i]]),
     unresolved: wantsOf(entry.unresolved ?? [], text, masked, mask),
   });
 }

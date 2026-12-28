@@ -30,7 +30,8 @@ const currentSlot = (v) => slotName(v?.current) ?? slotName(v?.account) ?? slotN
 const recordId = (v) => (typeof v?.record?.id === 'string' ? v.record.id : null);
 const recordSessions = (v) => list(v?.record?.sessions);
 const str = (x) => (typeof x === 'string' && x ? x : null);
-const fixOf = (x) => str(x?.fix) ?? str(x?.body?.fix) ?? str(x?.message) ?? String(x?.code ?? x?.error ?? 'refused');
+const both = (m, r) => (m && r && m !== r ? `${m}. ${r}` : m ?? r); // the desk's own refusal: its message, then its reason
+const fixOf = (x) => str(x?.fix) ?? str(x?.body?.fix) ?? both(str(x?.message) ?? str(x?.body?.message), str(x?.reason) ?? str(x?.body?.reason)) ?? String(x?.code ?? x?.error ?? 'refused');
 
 export function mountLimits({ document, root, tab = null, api, openTicket = () => {}, visible = () => true,
   schedule = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); }, clock = hhmm,

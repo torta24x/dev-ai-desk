@@ -80,7 +80,9 @@ function parseArgv(rest) {
   return { id, args };
 }
 
-export function openRestarter({ exec, projectsDir, sessionsDir = null, pollMs = 500, busyWaitMs = 10_000,
+// Δ 2026-12-25 (T-0247): held() -> the handover run that holds the sessions, or null: asked before the first key into a pane. After /exit it goes on to
+// the start, so no session is left without its Claude.
+export function openRestarter({ exec, projectsDir, sessionsDir = null, held = () => null, pollMs = 500, busyWaitMs = 10_000,
   exitWaitMs = 20_000, startWaitMs = 15_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   let running = false;
   const tmux = (...a) => exec('tmux', a);
@@ -210,6 +212,7 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, pollMs = 
     try {
       if (p.busy) {
         if (!force) return row('skipped_busy');
+        if (held()) return row('failed', 'handover_open');
         await tmux('send-keys', '-t', p.pane, 'Escape');
         let still = true;
         for (let i = 0; i < steps(busyWaitMs); i++) {
@@ -218,6 +221,7 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, pollMs = 
         }
         if (still) return row('failed', 'still_busy');
       }
+      if (held()) return row('failed', 'handover_open');
       const typed = `claude --resume ${p.sessionId}` + p.args.map(quote).join('');
       if (!p.rootIsClaude) {
         await tmux('send-keys', '-t', p.pane, 'C-u');

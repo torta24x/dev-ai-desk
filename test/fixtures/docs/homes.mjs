@@ -9,6 +9,7 @@ import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFil
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { DOCS_LIMITS } from '../../../src/docs-scan.mjs';
 
 const hash = (s, n) => createHash('sha256').update(s).digest('hex').slice(0, n);
 export const fileId = (home, path) => `f_${hash(`${home}\0${path}`, 12)}`; // plan 2.2
@@ -22,7 +23,7 @@ const skill = (name, extra = '') => `---\nname: ${name}\ndescription: Made-up st
 
 export function makeSecret(root) { // built here, never typed
   const name = basename(root), token = `${'gh' + 'p_'}${hash(`t${root}`, 36)}`, email = `kim.reed${'@'}mail.example.test`, password = `Zebra${hash(`p${root}`, 6)}Q7`;
-  return { name, token, email, password, text: ['# Access list', '', `Deploy uses ${token} each night.`, `Write to ${email} first.`, `Plans are at /home/${name}/notes/plan.txt today.`, `Slug: -home-${name}-code-harbour here.`, `Shout: ${name.toUpperCase()} too.`, 'See docs/plans/north.txt as well.', '', '| Site | Password |', '|---|---|', `| harbour | ${password} |`, '', 'The end line.', ''].join('\n') };
+  return { name, token, email, password, text: ['# Access list', '', `Deploy uses ${token} each night.`, `Write to ${email} first.`, `Plans are at /home/${name}/notes/plan.txt today.`, `Slug: -home-${name}-code-harbour here.`, `Shout: ${name.toUpperCase()} too.`, 'See docs/plans/north.txt as well.', '', '| Site | Password |', '|---|---|', `| harbour | ${password} |`, '', 'The end line.', '', `## Password: ${password}`, `### Ask ${email} of ${name}`, `### Use ${token}`, '## Harbour doors', ''].join('\n') }; // Delta 2026-12-25 (T-0251): secrets in headings
 }
 
 export function makeHomes(root, { big = false, flows = {} } = {}) {
@@ -74,11 +75,12 @@ export function readMap(text) {
   const map = typeof text === 'string' ? JSON.parse(text) : text; const row = (cols, r) => Object.fromEntries(cols.map((c, i) => [c, r[i]]));
   const files = map.files.map((r) => { const f = row(map.fileCols, r), p = map.packages[f.pkg]; return { ...f, home: map.homes[p.home].id, group: p.path, key: `${map.homes[p.home].id}/${f.path}` }; });
   const links = map.links.map((r) => { const l = row(map.linkCols, r); return { ...l, from: files[l.from].key, to: files[l.to].key, kind: map.kinds[l.kind] }; });
+  if (map.heads) files.forEach((f, i) => { const [total, ...list] = map.heads[i]; f.headTotal = total; f.heads = list.map(([n, level, text]) => ({ n, level, text })); }); // T-0251
   return { map, files, links, file: (key) => files.find((f) => f.key === key), home: (id) => map.homes.find((h) => h.id === id), from: (key) => links.filter((l) => l.from === key).map((l) => `${l.kind} ${l.to} ${l.n} ${l.line}`), packages: map.packages.map((p) => ({ ...p, homeId: map.homes[p.home].id })) };
 }
 
 // ---- small trees for the scan tests ----
-export const LIMITS = { maxFileBytes: 262144, maxFiles: 3000, skipFolders: ['node_modules', '.git', 'worktrees', 'scratch', 'plugins', '.trash', 'synced'], skipFiles: ['*.bak*'] };
+export const LIMITS = DOCS_LIMITS; // Delta 2026-12-25 (T-0246 point 11): the one place is src/docs-scan.mjs, no copy here; DOC-T16 and DOC-T5 s1 hold the values
 export const load = async (file, ...names) => { let m; try { m = await import(`../../../src/${file}`); } catch (e) { throw new Error(`src/${file} must exist and load: ${e.message}`); } for (const n of names) if (typeof m[n] !== 'function') throw new Error(`src/${file} must export ${n}`); return m; };
 // A temp HOME named "marlowe" with these files ({ path: text }); removed after the test.
 export function homeOf(t, files = {}, name = 'marlowe') {

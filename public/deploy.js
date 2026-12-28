@@ -148,6 +148,7 @@
       setView(view);
       const n = (v.items ?? []).length;
       status.textContent = note || (v.error ? `State file unreadable: ${v.error}` : v.missing ? 'No state file yet: the release loop writes it (scripts/pipeline-state.mjs)'
+        : v.graphs.every((g) => g.nodes.every((x) => x.does === undefined)) ? 'Items in the pipeline: -' // Delta 2026-12-25 (T-0256): a guest is not told, which is not 0
         : `${n} item${n === 1 ? '' : 's'} in the pipeline${red.nodes.length ? `, ${red.nodes.length} red` : ''}${v.updatedAt ? `, updated ${ago(v.updatedAt, now())} ago` : ''}`);
       if (panelFor && !panel.hidden) fillPanel(panelFor);
     }
@@ -168,7 +169,7 @@
       const place = panelFor === id ? panelBody.scrollTop : 0; // Δ 2026-12-22 (T-0218): the same step keeps its scroll place over a refresh
       panelFor = id; const b = L.nodes.get(id); const graph = data.graphs.find((g) => g.id === b.graph);
       const items = order(data.items ?? []).filter((i) => i.node === id); const runs = (data.runs ?? {})[id] ?? [];
-      const row = (label, value) => [h('dt', { textContent: label }), h('dd', {}, value)];
+      const row = (label, value) => (value === undefined || value === null || value === '' ? [] : [h('dt', { textContent: label }), h('dd', {}, value)]); // Delta 2026-12-25 (T-0256): a guest's step has no text of its own: no empty rows
       const linkTo = (name, url) => (web(url) ? (() => { const a = h('a', { target: '_blank', rel: 'noopener noreferrer', textContent: name }); a.setAttribute('href', url); return a; })() : h('span', { className: 'dpath', title: url, textContent: `${name}: ${url}` }));
       const allLinks = [...Object.entries(b.links ?? {}), ...items.flatMap((i) => Object.entries(i.links ?? {}))];
       const close = h('button', { type: 'button', className: 'dbtn', textContent: 'Close', ariaLabel: 'Close panel' });
@@ -186,9 +187,9 @@
       if (b.jump) { go = h('button', { type: 'button', className: 'dbtn go', textContent: `Go to ${data.graphs.find((g) => g.id === L.nodes.get(b.jump).graph).title}` }); on(go, 'click', () => jumpTo(b.jump)); }
       panelBody.replaceChildren(
         h('header', { className: 'dphead' }, h('div', {}, h('div', { className: 'muted', textContent: graph.title }), h('h3', { textContent: b.label })), close),
-        h('dl', {}, ...row('What it does', b.does), ...row('Owner', b.owner), ...row('Inputs', b.inputs), ...row('Outputs', b.outputs), ...row('Command or file', h('code', { textContent: b.command }))),
-        go, h('h4', { textContent: 'Now here' }), nowHere, h('h4', { textContent: 'Last 5 runs' }), runList,
-        h('h4', { textContent: 'Links' }), allLinks.length ? h('div', { className: 'dlinks' }, ...allLinks.map(([k, u]) => linkTo(k, u))) : h('div', { className: 'muted', textContent: 'None yet.' }));
+        h('dl', {}, ...row('What it does', b.does), ...row('Owner', b.owner), ...row('Inputs', b.inputs), ...row('Outputs', b.outputs), ...row('Command or file', b.command && h('code', { textContent: b.command }))),
+        go, ...(b.does === undefined ? [] : [h('h4', { textContent: 'Now here' }), nowHere, h('h4', { textContent: 'Last 5 runs' }), runList,
+        h('h4', { textContent: 'Links' }), allLinks.length ? h('div', { className: 'dlinks' }, ...allLinks.map(([k, u]) => linkTo(k, u))) : h('div', { className: 'muted', textContent: 'None yet.' })]));
       panelBody.scrollTop = place;
     }
 

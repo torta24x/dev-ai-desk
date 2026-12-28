@@ -16,7 +16,7 @@
 // SYS-T13 i  defaults (A1, A9): refreshMs fallback 30000; config.example refreshMs 10000, sysStaleMs 150000, refreshWaitMs 45000;
 //            makeSampler gets maxGapMs 60000 at refreshMs 10000 and 150000 at 60000; a mac.sys 100 s old is live; bare waiting
 //            ends by 30 s.
-// SYS-T13 j  a signed-in non-owner person gets 200 on the public listener; no session 401; foreign Origin on the local one 403.
+// SYS-T13 j  the owner gets 200 on the public listener, a guest 404 and no stamp (T-0256); no session 401; foreign Origin on the local one 403.
 // SYS-T13 k  (A2) only the numbers file answers: a mac.json with no system block after the stamp does not; a mac.sys does;
 //            an old-reporter mac.json WITH a system block does.
 // SYS-T13 l  (A4) the key ends at askedAt + max(sysStaleMs, refreshWaitMs + 60000): "no answer" shows for 60 s at least, and not for ever.
@@ -290,7 +290,7 @@ test('SYS-T13 i bare "waiting" ends by 30 s of a watch, though sysStaleMs is 150
 });
 
 // ---------- j ----------
-test('SYS-T13 j public listener: no session 401 and no stamp; a signed-in non-owner person gets 200 and the stamp', async (t) => {
+test('SYS-T13 j public listener: no session 401 and no stamp; a guest 404 and no stamp; the owner gets 200 and the stamp', async (t) => {
   const r = rig();
   putJson(r.inbox, 'mac', NOW - 10 * S);
   const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'sys-t13-pass-')), 'passcodes.json'));
@@ -300,11 +300,13 @@ test('SYS-T13 j public listener: no session 401 and no stamp; a signed-in non-ow
   assert.equal((await post()).status, 401);
   assert.equal((await post({ 'x-desk-user': 'owner1' })).status, 401, 'the header is not believed on the public listener');
   assert.equal(existsSync(stampFile(r.inbox)), false);
-  const login = await fetch(base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: 'person2', passcode: 'second person passcode' }) });
-  assert.equal(login.status, 200);
-  const cookie = login.headers.get('set-cookie').split(';')[0];
-  const res = await post({ cookie });
-  assert.equal(res.status, 200, 'any signed-in person, not only an owner (N3)');
+  passcodes.set('owner1', 'made up owner passcode');
+  const signIn = async (user, passcode) => { const login = await fetch(base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user, passcode }) }); assert.equal(login.status, 200); return login.headers.get('set-cookie').split(';')[0]; };
+  // Delta 2026-12-26 (T-0256): lead ruling, shown to the owner with question S1: a guest may not refresh a machine (it was: any signed-in person, N3).
+  assert.equal((await post({ cookie: await signIn('person2', 'second person passcode') })).status, 404, 'a guest');
+  assert.equal(existsSync(stampFile(r.inbox)), false);
+  const res = await post({ cookie: await signIn('owner1', 'made up owner passcode') });
+  assert.equal(res.status, 200, 'the owner');
   assert.equal(existsSync(stampFile(r.inbox)), true);
 });
 
@@ -439,9 +441,10 @@ test('SYS-T13 n a 21-char name that is not the local name is still 404 and write
 // ---------- o ----------
 test('SYS-T13 o a foreign Origin or a body that is not JSON is 403 on both listeners, with a valid sign-in too; the own page gets 200', async (t) => {
   const r = rig(); putJson(r.inbox, 'mac', NOW - 10 * S);
-  const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'sys-t13-pass-')), 'passcodes.json')); passcodes.set('person2', 'second person passcode');
+  const passcodes = openPasscodes(join(mkdtempSync(join(tmpdir(), 'sys-t13-pass-')), 'passcodes.json')); passcodes.set('owner1', 'made up owner passcode');
+  // Delta 2026-12-26 (T-0256): lead ruling, shown to the owner with question S1: a guest may not refresh a machine, so the owner signs in on the public listener here.
   const open = await listen(t, createDeskServer(openStore(':memory:', CONFIG), { publicMode: true, passcodes, system: r.system })); const local = await listen(t, createDeskServer(openStore(':memory:', CONFIG), { system: r.system }));
-  const login = await fetch(open + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: 'person2', passcode: 'second person passcode' }) }); const cookie = login.headers.get('set-cookie').split(';')[0];
+  const login = await fetch(open + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: 'owner1', passcode: 'made up owner passcode' }) }); const cookie = login.headers.get('set-cookie').split(';')[0];
   for (const [side, base, who] of [['public', open, { cookie }], ['local', local, { 'x-desk-user': 'person2' }]]) {
     const post = async (h) => (await fetch(base + '/api/system/refresh', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', ...who, ...h }, body: JSON.stringify({ machine: 'mac' }) })).status;
     const before = listing(r.inbox);

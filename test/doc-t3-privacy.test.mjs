@@ -10,6 +10,7 @@
 // DOC-T3 s6 the cut: a whole character, and no piece of a secret at the cut.
 // DOC-T3 s7 no answer and no log line holds the folder or the home name. s8 headers, no 304.
 // DOC-T3 s9 the log of a failed scan and a config error.
+// DOC-T3 s10 (2026-12-25, T-0251) the headings, new in the map and the file answer, are masked over the whole desk; every form: DFM-T2.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -165,4 +166,10 @@ test('DOC-T3 s5f a code of the second step of a sign-in is hidden', async () => 
   const { maskDoc } = await import('../src/docs-mask.mjs');
   for (const line of ['2FA code 482913', 'mfa code: 482913', 'the 2FA is 482913', 'two-factor code 482913']) assert.doesNotMatch(maskDoc(line), /482913/, line);
   assert.match(maskDoc('the 2FA panel has 3 fields'), /panel has 3 fields/);
+});
+test('DOC-T3 s10 headings on the whole desk', async (t) => {
+  const x = await docsDesk(t); const m = await x.map(); const s = x.expect.secret, f = m.files.find((v) => v.id === x.expect.secretFile), r = await file(x, f.id); assert.equal(f.headTotal, 4); assert.equal(r.json.heads.length, 4);
+  assert.deepEqual(r.json.heads.map(([n, level, , text]) => ({ n, level, text: /^Password/.test(text) ? '[hidden]' : text })), f.heads, 'the map and the file say the same, but for a heading with a secret word (leak-rule.md, last round)'); assert.equal(f.heads[3].text, 'Harbour doors', 'a plain one stays'); assert.match(f.heads[0].text, /hidden|secret/);
+  for (const [at, text] of [['map', JSON.stringify(m.map)], ['file', r.text]]) for (const k of ['token', 'email', 'password', 'name']) assert.ok(!text.toLowerCase().includes(s[k].toLowerCase()), `${k} in the ${at}`); assert.ok(!JSON.stringify(f.heads).includes('kim'));
+  const home = await file(x, x.expect.hub.id); assert.deepEqual(home.json.heads, [], 'a file with no H2 or H3');
 });

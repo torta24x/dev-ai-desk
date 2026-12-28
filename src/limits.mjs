@@ -8,6 +8,9 @@ import { randomUUID } from 'node:crypto';
 import { classify, usageFigures } from './limit-detect.mjs';
 import { POLICY, buildRecord, gateCheck, nextStep, ownerMessage, stopKey, ticketBlocker, validateRecord } from './limit-process.mjs';
 import { limitsRoute, switchAccount } from './limits-api.mjs';
+import { DeskError } from './store.mjs';
+import { cliOf } from './handover-cli.mjs';
+import { RUN_ID } from './handover-contract.mjs';
 
 export const SCAN_FLOOR_MS = 30_000;
 const MAX_PANES = 80;
@@ -33,11 +36,16 @@ const FIX = {
 const failBody = (error, fix) => ({ error, fix, message: fix });
 const refuse = (status, code) => ({ status, body: failBody(code, FIX[code]) });
 const short = (v, n) => (v == null ? null : String(v).slice(0, n));
+// Same words as refuseHeld of accounts-api.mjs: while a handover run is open, only that run changes who is live.
+const refuseHeld = (run) => { if (run) throw new DeskError('handover_open', `an account handover is open${RUN_ID.test(run) ? ` (${run})` : ', but its run could not be read'}; nothing was changed`,
+  `Look at the Handover tab at the local address of the desk, or type ${cliOf()} status in a shell. Finish or stop that run first.`); };
+const heldNow = (held) => { try { refuseHeld(held()); return null; } catch (e) { return e; } };
+const deskAnswer = (e) => ({ status: 409, body: { error: e.code, message: e.message, reason: e.reason } });
 const codeOf = (e) => (typeof e?.code === 'string' && /^[a-z_]{1,40}$/.test(e.code) ? e.code : null);
 
 // dir: the register folder (`~` allowed). exec(cmd, args) -> { code, stdout } (tmux, git, crontab -l: reads only).
 export function createLimits({ dir, exec, restarter = null, accounts = null, usageView = null, tickets = () => [], setTicket = null,
-  now = Date.now, scanMs = SCAN_FLOOR_MS, machine = 'Desk', home = process.env.HOME ?? '', env = process.env, tz = null } = {}) {
+  held = () => null, now = Date.now, scanMs = SCAN_FLOOR_MS, machine = 'Desk', home = process.env.HOME ?? '', env = process.env, tz = null } = {}) {
   if (typeof dir !== 'string' || !dir) throw new Error('limits: dir is required');
   const folder = dir === '~' || dir.startsWith('~/') ? join(home, dir.slice(1)) : dir;
   const every = Math.max(SCAN_FLOOR_MS, Number(scanMs) || 0);
@@ -74,7 +82,7 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
     return out.sort((a, b) => (b.detectedAt ?? 0) - (a.detectedAt ?? 0));
   }
   // The record Resume acts on. The newest live record N, unless N is not resume-ready and an older live resume-ready record
-  // shares a pane with it: then N is a re-save of the same stop (an undated line seen again) and the older one stays the target.
+  // shares a pane with it: then N holds that pane again (another session stopped too, or the same line was seen again) and the older one stays the target.
   // A newer stop on other panes is its own stop: N. Same test as resume() for "resume-ready".
   const resumable = (r, at) => r.state === 'switched' || (RESET_STATES.includes(r.state) && Number.isFinite(r.resetsAt) && at >= r.resetsAt);
   const panesOf = (r) => new Set((r.sessions ?? []).map((s) => s.pane).filter((p) => PANE.test(p ?? '')));
@@ -144,7 +152,9 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
     const rec = buildRecord({ machine, slot: accountNames().current, hits, usage: figures(), now: now(), home });
     // Two legs: the key holds no date, so a record is stale only when its reset has passed AND this stop names another
     // reset. A null resetsAt never goes stale; a stop that still names the same reset stays the same record.
-    const stale = (r) => Number.isFinite(r.resetsAt) && r.resetsAt <= now() && rec.resetsAt !== r.resetsAt;
+    // An undated text ("resets 5am") always parses to the next such time: it names a new stop only when that time is within 12 h.
+    const dated = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}[/-]\d{1,2}\b/i.test(rec.resetText ?? ''); // a month name: \"resets 5:30am\" names no day
+    const stale = (r) => Number.isFinite(r.resetsAt) && r.resetsAt <= now() && rec.resetsAt !== r.resetsAt && (dated || !(rec.resetsAt - now() > 12 * 3600_000));
     const same = records().find((r) => r.key === key && LIVE_STATES.includes(r.state) && !stale(r));
     const brief = (saved, r) => ({ saved, id: r.id, stopped: l.hits.filter((h) => h.stopped).length, step: nextStep(r, l.hits, now()).step });
     if (same) return { status: 200, body: isOwner === true ? { saved: false, record: recordView(same), message: messageOf(same) } : brief(false, same) }; // tell once per key
@@ -162,6 +172,7 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
   // POST /api/limits/switch: the route has already checked public listener + signed-in owner + own page.
   async function switchTo({ stop, slot } = {}) {
     if (typeof accounts?.list !== 'function') return refuse(409, 'no_accounts');
+    const open = heldNow(held); if (open) return deskAnswer(open);
     if (busy) return refuse(409, 'busy');
     busy = true;
     try {
@@ -174,12 +185,13 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
       rec.gate = { ...rec.gate, usedAt: now(), door: 'desk' }; rec.state = 'switch_asked'; note(rec, 4, `switch asked on the desk: ${current ?? '-'} to ${g.slot}`);
       if (!write(rec)) return refuse(500, 'bad_record');
       let r;
-      try { r = await switchAccount(accounts, g.slot); }
+      try { r = await switchAccount(accounts, g.slot, { guard: () => refuseHeld(held()) }); }
       catch (e) {
         // A refused switch changed nothing: the record stays switch_asked (an open state for the gate), and the gate and
         // switch go back to what they were before this try, so the owner can press Switch again. The try is kept in the log as a code only.
         rec.gate = prior.gate; rec.switch = prior.sw;
         note(rec, 4, `switch refused: ${codeOf(e) ?? 'switch_failed'}; retry allowed`); write(rec);
+        if (e instanceof DeskError) return deskAnswer(e);
         return { status: 409, body: failBody(codeOf(e) ?? 'switch_failed', FIX.switch_failed) };
       }
       // The switch stands whether or not Anthropic confirmed it; a doubt is kept as a code only (never an email or a message).
@@ -192,24 +204,28 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
 
   // POST /api/limits/resume: restart only the panes of the record; a busy pane is skipped, never forced.
   async function resume({ stop, dryRun = false, who = null } = {}) {
+    const open = heldNow(held); if (open) return deskAnswer(open);
     const rec = readRecord(stop);
     if (!rec) return refuse(409, 'not_found');
     const resetPassed = RESET_STATES.includes(rec.state) && Number.isFinite(rec.resetsAt) && now() >= rec.resetsAt;
     if (rec.state !== 'switched' && !resetPassed) return refuse(409, 'not_ready');
     if (!restarter) return refuse(409, 'no_tmux');
-    const panes = [...new Set((rec.sessions ?? []).map((s) => s.pane).filter((p) => PANE.test(p ?? '')))];
+    const done = new Set((rec.resume?.results ?? []).filter((x) => x?.result === 'running').map((x) => x.pane)); // a second Resume leaves the panes that run
+    const panes = [...new Set((rec.sessions ?? []).map((s) => s.pane).filter((p) => PANE.test(p ?? '') && !done.has(p)))];
     if (!panes.length) return refuse(409, 'no_panes');
     if (busy) return refuse(409, 'busy');
     busy = true;
     try {
       let r;
+      const again = heldNow(held); if (again) return deskAnswer(again); // asked again under the lock
       try { r = await restarter.restart({ panes, force: false, dryRun: dryRun === true }); }
       catch (e) { return { status: 409, body: failBody(codeOf(e) ?? 'restart_failed', FIX.restart_failed) }; }
       const results = (r?.sessions ?? []).filter((s) => panes.includes(s?.pane))
         .map((s) => ({ session: short(s.session, 60), pane: s.pane, result: RESULT_OF[s.result] ?? 'failed', why: short(s.why, 80) }));
       if (dryRun === true) return { status: 200, body: { dryRun: true, results } };
-      rec.resume = { at: now(), results };
-      if (results.some((x) => x.result === 'running')) rec.state = 'resumed';
+      const was = (rec.resume?.results ?? []).filter((x) => x?.result === 'running' && !results.some((y) => y.pane === x.pane));
+      rec.resume = { at: now(), results: [...was, ...results] };
+      if (rec.resume.results.length && rec.resume.results.every((x) => x.result === 'running')) rec.state = 'resumed';
       note(rec, 5, `resume: ${results.filter((x) => x.result === 'running').length} of ${results.length} running`);
       write(rec);
       for (const s of rec.sessions) {

@@ -215,7 +215,11 @@ function forPublic(r) {
   if (r.starter) delete r.starter.session;
   return r;
 }
-function listAnswer(ci, all, query, logs, publicMode) {
+// Delta 2026-12-25 (T-0256): a guest (see.guest, src/guest-view.mjs) gets the runs of open projects only, no log, and nothing of the machine: its load,
+// its limits and what it skipped are null. The runs are left out before anything is counted or hashed.
+const OF_THE_BOX = { load: null, threads: null, loadLimit: null, skipped: null, timings: null };
+function listAnswer(ci, all, query, logs, publicMode, see = null) {
+  if (see?.guest) all = { ...all, runs: all.runs.filter(see.runOpen).map((r) => see.scrub(r)) }; // scrubbed before ?q= looks: a hit must not tell of a hidden word
   if (publicMode) all.runs.forEach(forPublic); // copies made by ci.list(): the scan's index is untouched
   const cfg = ci.config; const q = {};
   const params = { get: (k) => query.getAll(k).at(-1) ?? null }; // a repeated parameter: the last one counts
@@ -244,26 +248,29 @@ function listAnswer(ci, all, query, logs, publicMode) {
   const running = recent.filter((r) => r.state === 'running').length; const queued = recent.filter((r) => r.state === 'queued').length;
   // The ETag covers the whole of every listed run (a step that lands changes it), not only the row fields.
   const tagged = recent.filter(hit).map((r) => r.id);
-  return { status: 200, tag: { runs: all.runs.filter((r) => tagged.includes(r.id)), logs, skipped: all.skipped, limit: q.limit,
+  const answer = { status: 200, tag: { runs: all.runs.filter((r) => tagged.includes(r.id)), logs, skipped: all.skipped, limit: q.limit,
     loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit,
     running, queued, timings: timingsOf(cfg) }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit, running, queued,
     timings: timingsOf(cfg), skipped: all.skipped, logs, runs: rows } };
+  if (see?.guest) { Object.assign(answer.tag, OF_THE_BOX, { loadTenths: null }); Object.assign(answer.body, OF_THE_BOX); }
+  return answer;
 }
 
 // The four routes of plan section 4; anything else under /api/ci is 404 (no write route exists).
-export async function ciRoute(ci, req, url, { publicMode = false } = {}) {
+export async function ciRoute(ci, req, url, { publicMode = false, see = null } = {}) {
   if (req.method !== 'GET') return NOT_FOUND;
-  const logs = !publicMode || ci.config.publicLogs !== false;
-  if (url.pathname === '/api/ci/runs') return listAnswer(ci, await ci.list(), url.searchParams, logs, publicMode);
+  const logs = !see?.guest && (!publicMode || ci.config.publicLogs !== false); // a guest: no log, said before the run is looked up
+  if (url.pathname === '/api/ci/runs') return listAnswer(ci, await ci.list(), url.searchParams, logs, publicMode, see);
   const m = /^\/api\/ci\/runs\/([^/]+)(\/log(\/download)?)?$/.exec(url.pathname);
   if (!m || !ID_RE.test(m[1])) return NOT_FOUND;
   const id = m[1];
   if (!m[2]) {
-    const r = await ci.get(id); if (!r) return NOT_FOUND;
+    const r = await ci.get(id); if (!r || (see?.guest && !see.runOpen(r))) return NOT_FOUND;
     if (publicMode) forPublic(r);
     const c = ci.config;
     const timings = timingsOf(c);
-    return { status: 200, tag: true, body: { ...r, stages: stagesOf(r.jobs), timings, ticketKey: r.ticketKey ?? null, logs } };
+    const body = { ...r, stages: stagesOf(r.jobs), timings, ticketKey: r.ticketKey ?? null, logs };
+    return { status: 200, tag: true, body: see?.guest ? see.scrub({ ...body, timings: null }) : body };
   }
   if (!logs) return { status: 403, body: { error: 'local_only', message: 'Logs are readable on QServer only' } };
   const key = url.searchParams.getAll('job').at(-1) ?? null; // a repeated parameter: the last one counts (M2)

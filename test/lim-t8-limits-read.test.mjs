@@ -125,9 +125,11 @@ test('LIM-T8 s2 the owner on the public listener sees the stop; canSwitch only t
   for (const bad of [/@/, /\/home\//, /\/Users\//]) assert.doesNotMatch(r.text, bad, `no ${bad} in the answer`);
 });
 
-test('LIM-T8 s3 a non-owner on the public listener sees counts and the step only', async (t) => {
+// Changed 26 Dec (T-0256, lead ruling): a guest of the public address gets nothing of the accounts, so no count either; the page then hides the card.
+test('LIM-T8 s3 a non-owner on the public listener reads only that it is off; at the local address counts and the step only', async (t) => {
   const g = await rig(t);
-  const r = await g.get('public', 'guest1'); assert.equal(r.status, 200, r.text);
+  const no = await g.get('public', 'guest1'); assert.deepEqual([no.status, no.json], [200, { off: true }]);
+  const r = await g.get('local', 'guest1'); assert.equal(r.status, 200, r.text);
   assert.equal(typeof r.json.stopped, 'number', 'the count is there'); assert.ok(Number.isInteger(r.json.step), 'the step is there');
   for (const secret of ['desk1224', '%12', 'T-0241', g.key, 'Fable limit', 'feature/t-0241-docs', 'slotA', 'slotB', 'a1b2', 'desk1224-docs'])
     assert.ok(!r.text.includes(secret), `no ${secret} for a non-owner`);

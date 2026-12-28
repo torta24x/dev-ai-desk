@@ -7,7 +7,11 @@
 // DOC-T12 s9 a failed peek, no owner, docs off: hidden, no throw, no other call. s10 the public address: hidden, and #docs says one line.
 // DOC-T12 s11 the tails open the package, the file, the neighbours and the flows; a gone id opens the homes and says so.
 // DOC-T12 s12 the address holds ids only; shown() sets and drops it. s13 the segment reads the level in force.
+// Delta 2026-12-25 (T-0251): s2 and s6 count one style more, docs-box.css between docs.css and docs-map.css, and the server gives docs-box.js: the box drawer ships before the page uses it.
 // DOC-T12 s14 the tab row opens and closes the page. s15 no homes, a failed scan and a scan under way are told apart. s16 docs.css: tokens only.
+// Delta 2026-12-25 (T-0252): s6 counts one style more, docs-graphs.css: the third view, Diagrams, has a style file of its own.
+// Delta 2026-12-25 (T-0251, the map): the map is drawn by docs-box.js, so docs-map.css, docs-map.js and docs-map-layout.js are gone (s2, s6) and docs-map-place.js and docs-menu.js are there;
+// s11, s14, s15: boxes are uml-box and map/p_.. opens one folder, not a whole home.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -26,9 +30,9 @@ test('DOC-T12 s1 index.html: the tab after Reports and before Threads, hidden, n
   assert.match(label, /^Docs\s*<span[^>]*id="docsN"[^>]*><\/span>$/); assert.ok(!/\d/.test(label)); assert.ok(!/\btitle=/.test(whole));
 });
 
-test('DOC-T12 s2 index.html: the pane, the three styles, the import and the mount', () => {
+test('DOC-T12 s2 index.html: the pane, the styles, the import and the mount', () => {
   const main = /<main[^>]*id="docsMain"[^>]*>/.exec(HTML)?.[0] ?? ''; assert.match(main, /class="g-page"/); assert.match(main, /\shidden\b/); assert.match(main, /data-testid="docs-main"/); assert.ok(HTML.indexOf('id="reportsMain"') < HTML.indexOf('id="docsMain"'));
-  const at = ['/reports.css', '/docs.css', '/docs-map.css', '/docs-flow.css'].map((f) => HTML.indexOf(`<link rel="stylesheet" href="${f}">`)); assert.ok(at.every((x) => x > 0), `the style lines: ${at}`); assert.deepEqual([...at].sort((a, b) => a - b), at, 'after reports.css, in order');
+  const at = ['/reports.css', '/docs.css', '/docs-box.css', '/docs-flow.css', '/docs-graphs.css'].map((f) => HTML.indexOf(`<link rel="stylesheet" href="${f}">`)); assert.ok(at.every((x) => x > 0), `the style lines: ${at}`); assert.deepEqual([...at].sort((a, b) => a - b), at, 'after reports.css, in order'); assert.ok(!HTML.includes('docs-map.css'), 'the old look is out');
   assert.match(HTML, /^import \{ mountDocs \} from '\/docs\.js'/m); const call = /mountDocs\(\{([^\n]*)\}\)/.exec(HTML)?.[1] ?? '';
   for (const part of ["root: document.getElementById('docsMain')", "tab: document.getElementById('docsTab')", "count: document.getElementById('docsN')", 'api: deskApi', 'watching', 'storage', 'win: window']) assert.ok(call.includes(part), `mountDocs gets ${part}`);
 });
@@ -50,10 +54,11 @@ test('DOC-T12 s5 index.html: the shared onShow line stays as it is and the wrap 
 });
 
 test('DOC-T12 s6 every file that the tab loads exists and is on the list of the server; a missing one leaves the whole desk empty', () => {
-  const server = text('src/server.mjs'); const todo = ['/docs.js', ...[...HTML.matchAll(/href="(\/docs[^"]*\.css)"/g)].map((m) => m[1])]; const seen = new Set(); assert.equal(todo.length, 4);
+  const server = text('src/server.mjs'); const todo = ['/docs.js', ...[...HTML.matchAll(/href="(\/docs[^"]*\.css)"/g)].map((m) => m[1])]; const seen = new Set(); assert.equal(todo.length, 5);
   while (todo.length) { const f = todo.pop(); if (seen.has(f)) continue; seen.add(f); assert.ok(existsSync(join(ROOT, 'public', f)), `public${f} exists`); assert.ok(server.includes(`'${f}': 'text/${f.endsWith('.css') ? 'css' : 'javascript'}'`), `${f} is served`);
     if (f.endsWith('js')) for (const [, to] of text(`public${f}`).matchAll(/(?:from|import)\s*\(?\s*'(?:\.)?\/([\w.-]+)'/g)) todo.push(`/${to}`); }
-  for (const f of ['/docs-panel.js', '/docs-map.js', '/docs-map-layout.js', '/docs-flow.js', '/docs-flow-layout.js']) assert.ok(seen.has(f), `the page reaches ${f}`);
+  for (const f of ['/docs-panel.js', '/docs-menu.js', '/docs-map-place.js', '/docs-box.js', '/docs-flow.js', '/docs-flow-layout.js', '/docs-graphs.js']) assert.ok(seen.has(f), `the page reaches ${f}`);
+  for (const f of ['docs-map.js', 'docs-map-layout.js', 'docs-map.css']) { assert.ok(!existsSync(join(ROOT, 'public', f)), `public/${f} is gone`); assert.ok(!server.includes(`'/${f}'`), `${f} is off the list`); }
 });
 
 test('DOC-T12 s7 the tab shows only on on:true, with the count of the server', async (t) => {
@@ -88,7 +93,7 @@ test('DOC-T12 s10 the public address on any view: the peek leaves the button hid
 test('DOC-T12 s11 the tails of the address open their view; a gone id opens the homes', async (t) => {
   const cases = [['', 'homes'], [`map/${PKG.skills}`, 'package'], [`file/${HUB}`, 'package'], [`near/${HUB}`, 'near'], ['flows', 'flows'], ['flows/advanced', 'flows']];
   for (const [tail, view] of cases) await t.test(tail || 'no tail', async (s) => { const w = await world(s); await w.open(tail); assert.equal(w.view(), view); assert.equal(data(w.root, 'state'), 'ready');
-    if (tail.startsWith('map/')) assert.equal(w.all('docs-file').length, 20); if (tail.startsWith('file/')) { assert.deepEqual(w.pressed(), [HUB]); assert.equal(data(w.panel(), 'id'), HUB); }
+    if (tail.startsWith('map/')) assert.equal(w.boxes('file').length, 20); if (tail.startsWith('file/')) { assert.deepEqual(w.pressed(), [HUB]); assert.equal(data(w.panel(), 'id'), HUB); }
     if (view === 'flows') { const on = w.all('docs-level').filter((x) => x.getAttribute('aria-pressed') === 'true').map((x) => data(x, 'flow')); assert.deepEqual(on, [tail === 'flows' ? 'advanced2' : 'advanced']); } });
   for (const tail of [`file/${F(0xdead)}`, 'map/p_00000000dead', 'near/../../x', '%', 'flows/none']) await t.test(tail, async (s) => { const w = await world(s); await w.open(tail); if (tail.startsWith('flows')) { assert.equal(w.view(), 'flows'); return; } assert.equal(w.view(), 'homes'); assert.match(w.root.textContent, /no longer there/); assert.equal(w.asked(/docs\/file/), 0, 'nothing asked for an unknown id'); });
 });
@@ -105,7 +110,7 @@ test('DOC-T12 s13 the segment reads the level in force', async (t) => {
 test('DOC-T12 s14 the tab row opens the page and hides the others; a hidden tab is not restored', async (t) => {
   const row = async (s, peek) => { const w = await world(s, peek ? { peek } : {}); const els = { docsMain: w.root, docsTab: w.tab }; for (const [tag, id] of [['button', 'deskTab'], ['button', 'flowTab'], ['button', 'sysTab'], ['button', 'usageTab'], ['div', 'cards'], ['main', 'usageMain'], ['main', 'systemMain']]) { els[id] = w.document.createElement(tag); els[id].setAttribute('id', id); w.document.body.append(els[id]); }
     const kept = new Map([['desk-tab', 'docs']]); await w.page.prime(); await w.settle(); const none = { show() {}, hide() {} }; const tabs = mountTabs({ document: w.document, storage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }, dual: { focus: async () => {}, focused: () => 'board' }, usage: none, system: none, Observer: undefined }); const p = tabs.add('docs', { tab: 'docsTab', main: 'docsMain', page: w.page }); await w.settle(); await p; return { ...w, els, tabs }; };
-  await t.test('kept', async (s) => { const w = await row(s); assert.equal(w.tabs.current(), 'docs'); assert.equal(w.root.hidden, false); assert.equal(w.els.cards.hidden, true); assert.equal(w.tab.getAttribute('aria-selected'), 'true'); assert.equal(w.all('docs-home').length, 4); const p = w.tabs.show('system'); await w.settle(); await p; assert.equal(w.root.hidden, true); });
+  await t.test('kept', async (s) => { const w = await row(s); assert.equal(w.tabs.current(), 'docs'); assert.equal(w.root.hidden, false); assert.equal(w.els.cards.hidden, true); assert.equal(w.tab.getAttribute('aria-selected'), 'true'); assert.equal(w.boxes('folder').length, 6); const p = w.tabs.show('system'); await w.settle(); await p; assert.equal(w.root.hidden, true); });
   await t.test('hidden', async (s) => { const w = await row(s, { on: false }); assert.notEqual(w.tabs.current(), 'docs'); assert.equal(w.root.hidden, true); });
 });
 
@@ -115,7 +120,7 @@ test('DOC-T12 s15 no homes, a failed scan and a scan under way are told apart', 
   await t.test('failed', async (s) => { const w = await world(s, { map: Object.assign(new Error('secret words of the server'), { code: 'docs_slow', status: 503 }) }); await w.open(); assert.equal(data(w.root, 'state'), 'failed'); assert.match(w.root.textContent, /docs_slow/); assert.ok(!w.root.textContent.includes('secret words'), 'the code only'); });
   await t.test('failed before the first result', async (s) => { const w = await world(s, { peek: { on: true, count: null, stamp: null, reading: true, partial: false, failed: 'scan_timeout' }, map: { on: true, reading: true, failed: 'scan_timeout' } }); await w.open(); assert.equal(data(w.root, 'state'), 'failed'); assert.match(w.root.textContent, /scan_timeout/); });
   await t.test('failed flows', async (s) => { const w = await world(s, { flows: { inForce: { flow: null, found: false }, on: true, at: 1, failed: 'TypeError' } }); await w.open('flows'); assert.equal(data(w.root, 'state'), 'failed'); assert.match(w.root.textContent, /TypeError/); });
-  await t.test('reading', async (s) => { const w = await world(s, { map: { on: true, reading: true } }); await w.open(); assert.equal(data(w.root, 'state'), 'reading'); w.state.map = (await import('./fixtures/docs/page.mjs')).docsMap(); await w.tick(1000); await w.settle(); assert.equal(data(w.root, 'state'), 'ready'); assert.equal(w.all('docs-home').length, 4); });
+  await t.test('reading', async (s) => { const w = await world(s, { map: { on: true, reading: true } }); await w.open(); assert.equal(data(w.root, 'state'), 'reading'); w.state.map = (await import('./fixtures/docs/page.mjs')).docsMap(); await w.tick(1000); await w.settle(); assert.equal(data(w.root, 'state'), 'ready'); assert.equal(w.boxes('folder').length, 6); });
   await t.test('partial', async (s) => { const map = (await import('./fixtures/docs/page.mjs')).docsMap(); map.partial = true; const w = await world(s, { map }); await w.open(); assert.match(w.one('docs-status').textContent, /partial/i); });
 });
 

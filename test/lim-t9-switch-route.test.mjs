@@ -4,7 +4,7 @@
 // need for us dedicatedly right now changing the account for now."
 // What it proves (check-r1 C1, C8): the switch answers only a signed-in owner on the public listener, from the desk's own page.
 // LIM-T9 s1 the local listener refuses with 403 whatever x-desk-user says (the header hole of the old routes, FINDING 3).
-// LIM-T9 s2 a signed-in person who is not an owner gets 403. s3 an owner from a foreign Origin (or not JSON) is refused.
+// LIM-T9 s2 a signed-in person who is not an owner has no such route. s3 an owner from a foreign Origin (or not JSON) is refused.
 // LIM-T9 s4 the owner: accounts.useVerified once with the slot, record.switch written, state switched. s5 a second press is refused.
 // LIM-T9 s6 no_stop, unknown_slot, same_slot, rotate_on (crontab and env): each refused, useVerified never called, record unchanged.
 // LIM-T9 s7 limits off: GET { off: true }, every POST 404, on both listeners; the module loads only when limits.on is exactly true.
@@ -21,6 +21,7 @@ import { openStore } from '../src/store.mjs';
 import { createDeskServer } from '../src/server.mjs';
 import { openPasscodes } from '../src/auth.mjs';
 import { validateRecord } from '../src/limit-process.mjs';
+import { DeskError } from '../src/store.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PASS = 'made up words for a limits test';
@@ -55,7 +56,7 @@ async function listen(t, server) {
 
 // A real store, the real server on port 0 (local and public listener), and stubs for accounts, restarter, tmux and crontab.
 // Nothing here can reach a real account, pane or crontab: every outside call is a function of this file.
-async function rig(t, { rec = record(), slots = ['slotA', 'slotB'], current = 'slotA', crontab = '', env = {}, limitsOn = true, useFails = null } = {}) {
+async function rig(t, { rec = record(), slots = ['slotA', 'slotB'], current = 'slotA', crontab = '', env = {}, limitsOn = true, useFails = null, held = () => null, useError = null } = {}) {
   const top = mkdtempSync(join(tmpdir(), 'lim-t9-')); t.after(() => rmSync(top, { recursive: true, force: true }));
   const dir = join(top, 'limit-stops'); mkdirSync(dir, { mode: 0o700 });
   const file = rec ? join(dir, `${rec.id}.json`) : null; if (rec) writeFileSync(file, JSON.stringify(rec, null, 2), { mode: 0o600 });
@@ -65,7 +66,7 @@ async function rig(t, { rec = record(), slots = ['slotA', 'slotB'], current = 's
   const accounts = {
     list: () => slots.map((name) => ({ name, active: name === current, plan: 'max', email: null, addedAt: null, signedIn: true })),
     liveNow: async () => ({ verified: true, email: null, masked: null, plan: 'max', slot: current, checkedAt: new Date(NOW).toISOString(), problem: null, current }),
-    useVerified: async (name) => { calls.use.push(name); if (opts.useFails) throw Object.assign(new Error(`useVerified failed: ${opts.useFails}`), { code: opts.useFails }); return { name, active: true, plan: 'max', email: null, addedAt: null, signedIn: true, verified: true, live: { email: null, masked: null, plan: 'max', slot: name }, problem: null }; },
+    useVerified: async (name, o = {}) => { if (typeof o.guard === 'function') o.guard(); if (useError) throw useError; calls.use.push(name); if (opts.useFails) throw Object.assign(new Error(`useVerified failed: ${opts.useFails}`), { code: opts.useFails }); return { name, active: true, plan: 'max', email: null, addedAt: null, signedIn: true, verified: true, live: { email: null, masked: null, plan: 'max', slot: name }, problem: null }; },
     use: async (name) => { calls.use.push(`unverified:${name}`); return { name, active: true }; }, // the unchecked switch: never the one to call
   };
   const restarter = {
@@ -82,7 +83,7 @@ async function rig(t, { rec = record(), slots = ['slotA', 'slotB'], current = 's
   const store = openStore(':memory:', config); t.after(() => { try { store.close(); } catch { /* closed */ } });
   const passcodes = openPasscodes(join(top, 'passcodes.json')); for (const u of ['owner1', 'guest1']) passcodes.set(u, PASS);
   let limits = null;
-  if (limitsOn) limits = (await import('../src/limits.mjs')).createLimits({ dir, exec, restarter, accounts, env,
+  if (limitsOn) limits = (await import('../src/limits.mjs')).createLimits({ dir, exec, restarter, accounts, env, held,
     usageView: () => ({ now: NOW, limitPct: 91, accounts: [{ label: 'Desk', machine: 'Desk', fiveHour: { pct: 97, resetsAt: NOW + 2 * H }, week: { pct: 64, resetsAt: NOW + 100 * H }, at: NOW - 70_000, note: null }] }),
     tickets: () => store.list(), setTicket: (key, patch) => { calls.setTicket.push([key, patch]); }, now: () => NOW, scanMs: 30000 });
   const local = await listen(t, createDeskServer(store, limits ? { limits } : {}));
@@ -110,10 +111,10 @@ test('LIM-T9 s1 the local listener refuses switch and resume with 403, whatever 
   assert.deepEqual(g.calls.use, [], 'no switch ran'); assert.deepEqual(g.calls.restart, [], 'no restart ran'); assert.equal(g.bytes(), before, 'the record is unchanged');
 });
 
-test('LIM-T9 s2 a signed-in person who is not an owner gets 403 on the public listener', async (t) => {
+test('LIM-T9 s2 a signed-in person who is not an owner has no such route on the public listener: 404 (T-0256)', async (t) => {
   const g = await rig(t); const before = g.bytes();
   const r = await g.as('public', 'guest1', 'POST', SWITCH, { stop: ID, slot: 'slotB' });
-  assert.equal(r.status, 403, r.text); assert.deepEqual(g.calls.use, []); assert.equal(g.bytes(), before);
+  assert.equal(r.status, 404, r.text); assert.deepEqual(g.calls.use, []); assert.equal(g.bytes(), before);
 });
 
 test('LIM-T9 s3 an owner from a foreign Origin, or with a body that is not JSON, is refused before anything runs', async (t) => {
@@ -238,4 +239,35 @@ test('LIM-T9 s10b a failed desk switch on a fresh record leaves usedAt and switc
   rec = g.rec();
   assert.equal(rec.state, 'switched'); assert.equal(rec.switch.to, 'slotB');
   assert.deepEqual(g.calls.use, ['slotB', 'slotB'], 'two presses, two calls');
+});
+
+// ---- r5 review findings F1 and F3 ----
+const RUN = 'H-20261224-231500-a1b2';
+test('LIM-T9 s11 F1 an open handover: the switch answers 409 handover_open before any record is written, no switch ran', async (t) => {
+  const g = await rig(t, { held: () => RUN }); const before = g.bytes();
+  const r = await g.as('public', 'owner1', 'POST', SWITCH, { stop: ID, slot: 'slotB' });
+  assert.equal(r.status, 409, r.text); assert.equal(r.json?.error, 'handover_open', r.text);
+  assert.match(r.json.message, /handover is open/); assert.ok(r.json.message.includes(RUN)); assert.equal(typeof r.json.reason, 'string');
+  assert.deepEqual(g.calls.use, []); assert.equal(g.bytes(), before, 'the record is unchanged');
+});
+
+test('LIM-T9 s12 F1 a handover that opens while the switch waits: the guard under the lock refuses, record back as it was', async (t) => {
+  let n = 0; const g = await rig(t, { held: () => (++n > 1 ? RUN : null) }); const before = g.rec();
+  const r = await g.as('public', 'owner1', 'POST', SWITCH, { stop: ID, slot: 'slotB' });
+  assert.equal(r.status, 409, r.text); assert.equal(r.json?.error, 'handover_open', r.text);
+  assert.deepEqual(g.calls.use, [], 'no switch ran');
+  const rec = g.rec(); assert.equal(rec.state, 'switch_asked'); assert.deepEqual(rec.gate, before.gate); assert.equal(rec.switch, null);
+});
+
+test('LIM-T9 s13 F3 a refusal of the account door keeps its own code, message and reason; any other error keeps the fixed text', async (t) => {
+  for (const code of ['profile_unavailable', 'wrong_account', 'mismatch', 'switch_busy', 'handover_open']) {
+    const g = await rig(t, { useError: new DeskError(code, `made-up words for ${code}`, `made-up reason for ${code}`) });
+    const r = await g.as('public', 'owner1', 'POST', SWITCH, { stop: ID, slot: 'slotB' });
+    assert.equal(r.status, 409, r.text); assert.equal(r.json?.error, code, r.text);
+    assert.equal(r.json.message, `made-up words for ${code}`); assert.equal(r.json.reason, `made-up reason for ${code}`);
+    assert.doesNotMatch(r.text, /@/, 'no email'); assert.doesNotMatch(r.text, /Nothing is known to be switched/);
+  }
+  const g = await rig(t, { useError: new Error('boom user@example.test') });
+  const r = await g.as('public', 'owner1', 'POST', SWITCH, { stop: ID, slot: 'slotB' });
+  assert.equal(r.json?.error, 'switch_failed', r.text); assert.match(r.json.message, /Nothing is known to be switched/); assert.doesNotMatch(r.text, /@|boom/);
 });

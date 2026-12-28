@@ -2,6 +2,60 @@
 
 ## Unreleased
 
+- Branches dial, outer ring (T-0297): one ring outside the rim says from where each branch was pulled: a dot for dev or main, a triangle with an arc for a feature,
+  "?" when it is not known, hollow and dashed for a guess. The card and the name say it in words. The answer has a new key `origin` on each row.
+- Branches, small points (T-0246): a window opened by its name shows its local proof and GitHub CI runs as lines that keys can open. A proof
+  with no news for 20 minutes says so on its mark too, and Stages names the missing picture. A ticket number of another project no longer
+  links. A branch cut from an open one owes only its own pictures while the other still owes the rest. Throwaway branches (`ci-try/`,
+  `e2e-try/`) make no row; the key is `branches.hidePrefixes`, see `docs/config.md`.
+- Docs: a home without files has no chip, and the four scan limits stand in one place (T-0246).
+- A guest sees open projects only (T-0256). A guest is a person at the public address who is not an owner, or a view user at either address. The
+  board, tickets, activity, flow and CI runs hold only projects with `"private": false` in `branches.repos`; numbers are sums of what the guest sees,
+  and a dash stands for a number that is not told. Folders, commands, machine names and machine addresses are taken out. A ticket of another project
+  answers as one that is not there. CI logs, Refresh of a machine, a claim of files, Trial usage and the account list are not for a guest. He cannot make a ticket in a project that is not open. Owners and agents get what they got before.
+- A request with an address that cannot be read gets the answer 400 (T-0275). Before, one such request stopped the whole desk.
+- The log line of a stop of the main thread says what stopped it (T-0245): when it began, the load, how long the desk has run, the
+  steps in it with their times, and the rest as "unnamed". Log only; the words "scan running" are gone. See `docs/architecture.md`.
+- Usage limits (T-0248): when a session stops at the usage limit, a card on Machines says which one, when the limit resets, and lets an owner
+  switch the account and go on, on the public address. Not while an account handover is open. Off until `limits.on` is true, see `docs/config.md`.
+- Account handover, from start to hand back (T-0247): the Handover tab and `node bin/handover.mjs` move every Claude session of this machine to
+  another Claude account and back. Both say at each moment what happens, what it waits for and the one thing you do next. Start, Switch and
+  continue, Abort, Back out, Hand back and "Park with what the desk knows" each need your desk passcode; 5 wrong ones close the door for
+  15 minutes. Off until `handover.send` and `handover.park` are true; the first real run is described step by step in `docs/handover.md`.
+- While a handover is open the Accounts page does not switch the account, sign in again to the live one or restart the sessions, at the
+  local and at the public address; it names the run and says where to look (T-0247).
+  The desk also types no queued prompt of the Prompts tab or the chat then: it stays Queued, says why, and is sent when the run has ended.
+- Account handover, look only (T-0247, 1 of 4): a dry run in a shell shows what a change of the Claude account would meet. It lists each session
+  with its conversation, branch and agents, says what is to fix first and how, and writes the steps to do by hand with your own session names.
+  It sends nothing to a session and stops, starts and switches nothing. In the folder of the desk:
+  `node bin/handover.mjs start --dry-run --from <account> --to <account> --flow-after <word>`. Keys: `docs/config.md`, `handover`.
+- Handover tab (T-0247): the same dry run on the desk, with its result, its card and the runs before it. Off until `handover.enabled` is true,
+  for owners only, at the local address only; see `docs/handover.md`.
+- Sign-in at both addresses (T-0269): with `signIn.enabled` true the local and the public address ask for a name and a passcode, and an agent
+  sends a token. An owner is an admin. Any other person is a view user: no change, no Accounts, Docs, Prompts, Chat or Handover.
+  Off by default, and off is the desk as before. Steps, the check before you switch on and the way back: `docs/sign-in.md`.
+  In use at once: passcodes are forced to the disk, and `desk-passcode` sets a broken passcode file aside instead of stopping.
+- A Claude sign-in that waits when the desk ends no longer leaves its temporary folder behind: a stop removes it, and after a kill the next start does (T-0258).
+- The board answer sends only the settings that a page reads (T-0194): title, building cap, names of users and owners, the from, to and
+  shows of each move, and the dual view values. Access e-mails, the login command, file paths and every other key stay on the server.
+  A new key is private until `src/board-config.mjs` names it; see `docs/config.md`.
+- Docs tab, a clearer map (T-0251), in the look of a class diagram: it opens on one box for each folder, with its counts, and the strongest
+  links between them. A click opens a folder. A box is one file and its rows are its headings; a line starts at the heading that holds the
+  link. A click on a file lights the files it links with and lists its relations beside the map; when they do not all fit, the file moves
+  to the middle, what links to it at its left and what it links to at its right. A double click opens the text, on a heading row at that
+  heading. A right click offers Open, Copy path and Only this folder. The row at the foot filters by kind of file. Esc goes back one
+  step at a time. Headings are masked as the text is (docs/config.md).
+- Docs tab, Diagrams (T-0252): the way from a prompt to the handoff, the loops that run by themselves, and the harness with its guards, each
+  drawn from a small definition in the folder of `docs.graphs.dir`. Each box is checked against its real file at each scan: a file that is
+  gone, a proof line that is lost, a guard that is not wired, a loop that is late or a loop whose last log holds an error says so in words and counts as "to check". The chain comes from
+  the skill file and the deploy steps from the Deploy tab, not from a copy. Off until the folder is set (docs/config.md).
+- Docs tab, Flows (T-0251): the chain modes have the look of the System map: one box for each step with its rows, in the colour of its model.
+- Branches page says "CI off" and why (T-0276): when the workflows of a project are disabled on GitHub, or its self-hosted runner is
+  missing or offline, the GitHub CI cell says "CI off" with the reason and the day GitHub gives, in place of "no run"; the next step
+  is "turn CI on", "connect a runner" or "start a runner", and the branch does not count as stuck. A local proof of the same commit
+  is named beside it. New key `branches.repos[].ciOffNote` for a remark in brackets; two more GitHub calls per project in two
+  minutes, only while a pull request is open. See `docs/config.md`.
+- Branches page, the view "3D" is removed (T-0277): two views stay, Stages and Dial. A kept choice of it opens the Dial.
 - A branch name says what the branch is for, on every page (T-0240): rest the pointer on it, or reach it with Tab, and a card shows its description,
   or "name or description missing". Ticket panel, CI list and run, deploy marker and its panel, sessions table, agent panel and chat title.
   Esc closes the card first, then the window under it. The rule is the one of the Branches page; see `docs/config.md`.
