@@ -95,12 +95,17 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   const page = await ctx.newPage();
   const consoleErrors = [], pageErrors = [], aborted = [];
+  // T-0248 r4 (owner-lead decision): the page links Google fonts on purpose (T-0127) and QServer has no internet,
+  // so the check does not count an outside font miss; the page stays. Only these 2 exact hosts (same rule as limits-page.mjs).
+  const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+  const fontUrl = (url) => { try { return FONT_HOSTS.has(new URL(url).hostname); } catch { return false; } };
   await page.route('**/*', (r) => {
     const u = r.request().url();
     if (/^(data:|about:|blob:)/.test(u) || new URL(u).host === `127.0.0.1:${PORT}`) return r.continue();
+    if (fontUrl(u)) return r.abort(); // cut, not counted
     aborted.push(u); return r.abort();
   });
-  page.on('console', (m) => { if (m.type() === 'error' && !(m.location()?.url === `${BASE}/api/ci/runs` && /^Failed to load resource.*404/.test(m.text()))) consoleErrors.push(`${m.text()} ${m.location()?.url ?? ''}`); });
+  page.on('console', (m) => { if (m.type() === 'error' && !fontUrl(m.location()?.url ?? '') && !(m.location()?.url === `${BASE}/api/ci/runs` && /^Failed to load resource.*404/.test(m.text()))) consoleErrors.push(`${m.text()} ${m.location()?.url ?? ''}`); });
   page.on('pageerror', (e) => pageErrors.push(e.message));
   const who = (cfg.users ?? [])[0]; // the page boots as the remembered user, as a returning owner would
   if (who) await page.addInitScript((u) => { try { localStorage.setItem('desk-user', u); } catch { /* none */ } }, who);

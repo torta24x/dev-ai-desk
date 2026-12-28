@@ -26,8 +26,10 @@ export function etagFor(req, status, body) {
   if (UNHASHED[path] && body && typeof body === 'object' && !Array.isArray(body)) {
     hashed = { ...body }; for (const k of UNHASHED[path]) delete hashed[k];
   }
-  return `W/"${createHash('sha1').update(JSON.stringify(hashed)).digest('base64url')}"`;
+  return tagOf(JSON.stringify(hashed));
 }
+// The tag of an answer that is text already. Delta 2026-12-29 (T-0237): the board makes its text once, for the tag and for the wire.
+export const tagOf = (text) => `W/"${createHash('sha1').update(text).digest('base64url')}"`;
 
 // If-None-Match names this ETag (weak comparison, as for a GET).
 export function unchanged(req, etag) {

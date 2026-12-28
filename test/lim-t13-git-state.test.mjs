@@ -4,7 +4,7 @@
 // What it proves: against origin/main, committed, staged, unstaged and new files are all in the PLAN 10 list; no read-only file
 // of PLAN 10 (accounts, sessions, store, usage, system, the shared page files, the fake DOM) has a diff.
 // LIM-T13 s1 every changed file is on the list. s2 no read-only file changed. s3 the list itself: the files of this test exist.
-// Runs only on a T-0248 branch (feature/t-0248-*); anywhere else it is skipped with a message, so other branches stay green.
+// Runs only on a T-0248 branch (feature/t-0248-* or the renamed feature/2026-12-26-usage-limit-stop-is-detected-saved-and-resumed-in-the-same-sessions); anywhere else it is skipped with a message, so other branches stay green.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -22,6 +22,7 @@ const ALLOWED = [
   'public/limits.js', 'public/limits.css', 'public/index.html', 'e2e/limits-page.mjs',
   'test/fixtures/limit-panes.json', 'test/fixtures/watchdog-stop-re.txt',
   'docs/config.md', // r2: OSS-T04d needs the limits rows; PLAN 10 missed this file
+  'e2e/usage-page.mjs', // T-0248 r4 TW7: usage e2e step 07 skips an outside font miss (lead word R4DONE-1226)
 ];
 const ALLOWED_RE = /^test\/lim-t\d+-[a-z0-9-]+\.test\.mjs$/;
 // r4 TW6: the before/after image of each push (owner 12-24): docs/before-after/ prefix, PNG only.
@@ -36,7 +37,8 @@ const READ_ONLY = [
 
 const branch = process.env.GITHUB_HEAD_REF || tryGit('rev-parse', '--abbrev-ref', 'HEAD') || '';
 const base = tryGit('rev-parse', '--verify', '--quiet', 'origin/main');
-const why = !/^feature\/t-0248(?:-|$)/.test(branch) ? `not a T-0248 branch (${branch || 'unknown'})` : !base ? 'no origin/main here' : null;
+const T0248_RENAMED = 'feature/2026-12-26-usage-limit-stop-is-detected-saved-and-resumed-in-the-same-sessions';
+const why = !(/^feature\/t-0248(?:-|$)/.test(branch) || branch === T0248_RENAMED) ? `not a T-0248 branch (${branch || 'unknown'})` : !base ? 'no origin/main here' : null;
 
 // Every path that differs from origin/main: commits since the merge base, staged, unstaged, and new files git does not ignore.
 function changed() {

@@ -24,7 +24,7 @@ import { createUsage, dockerPsql, usageIntervalMs } from './usage.mjs';
 import { openCi } from './ci.mjs'; // T-0112: the CI tab
 import { ciCaller, ciRoute, writeCi } from './ciapi.mjs';
 import { systemRoute, openSystem, createPending } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API; Δ 2026-12-21 (T-0158): Pending strip
-import { etagFor, unchanged, writeAnswer, writeAnswerLater } from './compress.mjs';
+import { etagFor, tagOf, unchanged, writeAnswer, writeAnswerLater } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 import { INBOX_PATH, openInbox } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
 import { checkEmails } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
@@ -269,6 +269,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     await turn(); const text = JSON.stringify(body); await turn();
     return writeAnswerLater(res.req, res, 200, { 'content-type': 'application/json; charset=utf-8', ...head }, text);
   };
+  // Delta 2026-12-29 (T-0237): the board in turns too: tickets with pictures in their fields made it 5 MB, and send() held the desk 155 to 190 ms a minute.
+  const sendBoard = async (res, body) => {
+    if (res.deskSee?.guest) { const g = step('guest board', () => res.deskSee.answer(res.req.method, pathOf(res.req), 200, body)); if (g.status !== 200) return send(res, g.status, g.body); body = g.body; }
+    await turn(); const text = step('board text', () => JSON.stringify(body)); await turn(); const etag = step('board tag', () => tagOf(text)), head = { etag, 'cache-control': 'no-store' };
+    if (unchanged(res.req, etag)) { res.writeHead(304, { ...head, vary: 'accept-encoding' }); return res.end(); }
+    await turn(); return writeAnswerLater(res.req, res, 200, { 'content-type': 'application/json; charset=utf-8', ...head }, text);
+  };
   // Δ 2026-12-25 (T-0269): what the sign-in answered by itself: its page, a way to it, or JSON; with the cookies of a sign-in or sign-out.
   const sendSignIn = (res, { answer, cookie }) => {
     if (cookie) res.setHeader('set-cookie', cookie);
@@ -417,7 +424,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const tickets = store.list().map((t) => ({ ...t, tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
         // Delta 2026-12-25 (T-0194): the config goes out through the allow list of board-config.mjs; store.config keeps every key.
         const bases = basesOf(store.config, see.guest); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
-        return send(res, 200, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req) && store.config.owners.includes(who) ? { handover: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
+        return await sendBoard(res, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req) && store.config.owners.includes(who) ? { handover: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity()));
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
@@ -534,7 +541,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await flowCache.refresh().catch((e) => console.error(`flow list not read: ${e?.message ?? e}`));
   let afterCollect = () => {}; // Δ 2026-12-22 (T-0214): set below, once the Branches reader is open
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: async () => { try { await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets: step('ticket list', () => store.list().map(flowTicket)), repos: Array.isArray(config.repos) ? config.repos : null, note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
+    run: async () => { try { const boardTickets = step('ticket list', () => store.list().map(flowTicket)); await new Promise((r) => setImmediate(r)); /* Delta 2026-12-29 (T-0237): the list and the sweep are two turns */ await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets, repos: Array.isArray(config.repos) ? config.repos : null, note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
   const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow, cache: flowCache }; // Δ 2026-12-12 (T-0119)
   // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
   // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.

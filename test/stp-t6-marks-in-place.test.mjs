@@ -11,7 +11,7 @@ import { SRC, deskWith } from './helpers/frz-fixture.mjs';
 
 const text = (f) => readFileSync(join(SRC, f), 'utf8'), files = readdirSync(SRC, { recursive: true }).filter((f) => f.endsWith('.mjs'));
 const PLACES = { 'flowapi.mjs': [['flow build', 2], ['flow list', 2]], 'branches.mjs': [['branches build', 1], ['branches view', 1], ['branches save', 1]],
-  'server.mjs': [['auto-move', 1], ['send', 1], ['ticket list', 1], ['chain flow', 1], ['after round', 1]] };
+  'server.mjs': [['auto-move', 1], ['send', 1], ['board text', 1], ['board tag', 1], ['ticket list', 1], ['chain flow', 1], ['after round', 1]] };
 
 for (const [file, names] of Object.entries(PLACES)) test(`STP-T6 §1 ${file} has its marks`, () => {
   for (const [name, times] of names) assert.equal(text(file).split(`step('${name}', `).length - 1, times, `step('${name}', ...) in ${file}`);
@@ -33,7 +33,7 @@ test('STP-T6 §3 no scan in the line any more', () => {
 });
 test('STP-T6 §4 an answer of a running desk has its mark, and is the same with the marks off', async (t) => {
   let m; try { m = await import('../src/stop-marks.mjs'); } catch (e) { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; assert.fail('src/stop-marks.mjs is there'); }
-  const tickets = Array.from({ length: 150 }, (_, i) => ({ name: `zz job number ${i} ${'word'.repeat(i % 7)}${i * 7919}` })), desk = await deskWith({}, { tickets }); t.after(desk.close); t.after(m.marksOff);
+  const tickets = Array.from({ length: 150 }, (_, i) => ({ name: `zz job number ${i} ${'word'.repeat(2000 + (i % 7))}${i * 7919}` })), desk = await deskWith({}, { tickets }); t.after(desk.close); t.after(m.marksOff);
   m.marksOff(); const off = await desk.get('/api/board'); assert.deepEqual(m.takeMarks(), []); m.marksOn(); const on = await desk.get('/api/board');
-  assert.equal(off.status, 200); assert.equal(on.status, 200); assert.ok(off.text.length > 20_000, `${off.text.length} letters`); assert.equal(on.text, off.text); assert.equal(on.etag, off.etag); assert.ok(m.takeMarks().some(([name]) => name === 'send'));
+  assert.equal(off.status, 200); assert.equal(on.status, 200); assert.ok(off.text.length > 20_000, `${off.text.length} letters`); assert.equal(on.text, off.text); assert.equal(on.etag, off.etag); assert.ok(m.takeMarks().some(([name]) => name === 'board text'));
 });

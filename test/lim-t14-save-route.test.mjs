@@ -114,6 +114,69 @@ test('LIM-T14 s4 undated line, clock + 26 h: the stale same-key record gives way
   assert.ok(nb && nb.resetsAt > g.now(), `new record resetsAt ${nb?.resetsAt} above the clock ${g.now()}`);
 });
 
+test('LIM-T14 s11 %1 is past its reset, then %2 stops too: the newer record holds both panes, and the view stays on the first one, so Resume is there for %1', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lim-t14-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clock = NOW; let panes = [['%1', 'lim-t14-a', UNDATED]];
+  const exec = async (cmd, args = []) => {
+    if (cmd !== 'tmux') return { code: 127, stdout: '', stderr: 'not here' };
+    if (args[0] === 'list-panes') return { code: 0, stdout: panes.map(([p, s]) => `${p}\t${s}\t${WORK}\tclaude\n`).join(''), stderr: '' };
+    if (args[0] === 'capture-pane') { const hit = panes.find(([p]) => p === args[args.indexOf('-t') + 1]); return { code: 0, stdout: `${screenOf(hit[2])}\n`, stderr: '' }; }
+    return { code: 127, stdout: '', stderr: 'not here' };
+  };
+  const limits = createLimits({ dir, exec, restarter: null, accounts: null, setTicket: null, home: HOME, now: () => clock, env: {}, tz: 'Asia/Kolkata' });
+  const a = await limits.save({ who: 'u1', isOwner: true }); assert.equal(a.status, 201); const idA = a.body.record.id;
+  clock = a.body.record.resetsAt + 60_000; panes = [['%1', 'lim-t14-a', UNDATED], ['%2', 'lim-t14-b', UNDATED]];
+  const b = await limits.save({ who: 'u1', isOwner: true }); assert.equal(b.status, 201, 'two panes are another stop'); assert.notEqual(b.body.record.id, idA);
+  const v = await limits.view({ isOwner: true, canSwitch: true });
+  assert.equal(v.body.record.id, idA, 'Resume acts on the record whose reset has passed'); assert.ok(v.body.record.resetsAt <= v.body.now); assert.equal(v.body.record.state, 'saved');
+});
+
+test('LIM-T14 s12 A stays saved after a failed resume of %1; pane %2 stops later, B is saved: the view targets B and Resume does not restart %1 again', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lim-t14-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clock = NOW; let panes = [['%1', 'lim-t14-a', UNDATED]]; const restarts = [];
+  const exec = async (cmd, args = []) => {
+    if (cmd !== 'tmux') return { code: 127, stdout: '', stderr: 'not here' };
+    if (args[0] === 'list-panes') return { code: 0, stdout: panes.map(([p, s]) => `${p}\t${s}\t${WORK}\tclaude\n`).join(''), stderr: '' };
+    if (args[0] === 'capture-pane') { const hit = panes.find(([p]) => p === args[args.indexOf('-t') + 1]); return { code: 0, stdout: `${screenOf(hit[2])}\n`, stderr: '' }; }
+    return { code: 127, stdout: '', stderr: 'not here' };
+  };
+  const restarter = { restart: async ({ panes: ps }) => { restarts.push([...ps]); return { sessions: ps.map((p) => ({ pane: p, session: 'x', result: p === '%1' ? 'failed' : 'running', why: 'closed pane' })) }; } };
+  const limits = createLimits({ dir, exec, restarter, accounts: null, setTicket: null, home: HOME, now: () => clock, env: {}, tz: 'Asia/Kolkata' });
+  const recs = () => readdirSync(dir).filter((n) => /^LS-.*\.json$/.test(n)).map((n) => JSON.parse(readFileSync(join(dir, n), 'utf8')));
+  const a = await limits.save({ who: 'u1', isOwner: true }); const idA = a.body.record.id;
+  clock = a.body.record.resetsAt + 60_000;
+  const r1 = await limits.resume({ stop: idA }); // %1 answers failed: A stays saved
+  assert.equal(r1.body.results[0].result, 'failed');
+  assert.equal(recs().find((r) => r.id === idA).state, 'saved');
+  panes = [['%2', 'lim-t14-b', LINE]];
+  const b = await limits.save({ who: 'u1', isOwner: true });
+  assert.equal(b.status, 201, JSON.stringify(b.body).slice(0, 200)); const idB = b.body.record.id; assert.notEqual(idB, idA);
+  const v = await limits.view({ isOwner: true, canSwitch: true });
+  assert.equal(v.body.record.id, idB, 'the view targets B: %2 is a new stop, %1 shares nothing with it');
+  const n = restarts.length;
+  const r2 = await limits.resume({ stop: v.body.record.id });
+  assert.equal(r2.status, 409, 'B reset is tomorrow: Resume on the viewed record is not ready, it never restarts %1 again');
+  assert.equal(restarts.length, n, 'no second restart of %1');
+});
+
+test('LIM-T14 s13 A is partly resumed (%1 runs, %3 failed); a day later %1 stops again: the view shows the new stop, not A', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lim-t14-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clock = NOW; let panes = [['%1', 'lim-t14-a', UNDATED], ['%3', 'lim-t14-c', UNDATED]];
+  const exec = async (cmd, args = []) => {
+    if (cmd !== 'tmux') return { code: 127, stdout: '', stderr: 'not here' };
+    if (args[0] === 'list-panes') return { code: 0, stdout: panes.map(([p, s]) => `${p}\t${s}\t${WORK}\tclaude\n`).join(''), stderr: '' };
+    if (args[0] === 'capture-pane') { const hit = panes.find(([p]) => p === args[args.indexOf('-t') + 1]); return { code: 0, stdout: `${screenOf(hit[2])}\n`, stderr: '' }; }
+    return { code: 127, stdout: '', stderr: 'not here' };
+  };
+  const restarter = { restart: async ({ panes: ps }) => ({ sessions: ps.map((p) => ({ pane: p, session: 'x', result: p === '%3' ? 'failed' : 'restarted', why: 'closed pane' })) }) };
+  const limits = createLimits({ dir, exec, restarter, accounts: null, setTicket: null, home: HOME, now: () => clock, env: {}, tz: 'Asia/Kolkata' });
+  const a = await limits.save({ who: 'u1', isOwner: true }); const idA = a.body.record.id; clock = a.body.record.resetsAt + 60_000;
+  await limits.resume({ stop: idA }); panes = [['%1', 'lim-t14-a', UNDATED]]; clock += 60_000;
+  const b = await limits.save({ who: 'u1', isOwner: true }); assert.equal(b.status, 201, 'other panes: another stop'); assert.notEqual(b.body.record.id, idA);
+  const v = await limits.view({ isOwner: true, canSwitch: true });
+  assert.equal(v.body.record.id, b.body.record.id, 'A can restart only %3: it does not stand in front of the new stop of %1');
+});
+
 test('LIM-T14 s5 guard: dated line, clock to resetsAt + 1 h: 200, saved false, same id, 1 file (green at red)', async (t) => {
   const g = rig4(t);
   const a = await ownerSave(g);

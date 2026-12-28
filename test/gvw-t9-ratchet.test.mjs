@@ -1,6 +1,6 @@
 // GVW-T9 [sev:critical] Dev Desk T-0256, the ratchet: no answer of the desk leaves for a guest without a decision written down.
 // Lead (not owner words): "a guest gets nothing of private projects and no folder path, command or machine address, in any answer."
-// GVW-T9 s1 each statement of server.mjs that answers after knownUser is listed here; one that does not go through send or sendFlow names the test of its own guard.
+// GVW-T9 s1 each statement of server.mjs that answers after knownUser is listed here; one that does not go through send, sendFlow or sendBoard names the test of its own guard.
 // GVW-T9 s2 the door stands where it must: made right after knownUser, before the ETag in send, before the kept tag in sendFlow; closed changes are stopped first.
 // GVW-T9 s3 each address in src has a row in GUEST_ROUTES or stands on CLOSED below, reads and changes; and a guest who asks gets what that says.
 // GVW-T9 s4 a new route in a copy of the server (GET, POST, a RegExp, a new file, an answer past send): red here, and closed to a guest over the wire.
@@ -17,14 +17,14 @@ const HOW = 'Add a row to GUEST_ROUTES in src/guest-view.mjs, or name its own gu
 const code = () => { const all = readCode(); return Object.fromEntries(Object.entries(all).filter(([f]) => !/^(signin|handover|guest-|ag-reporter|mac-reporter|inbox-api)/.test(f))); }; // the sign-in and the handover have their own lists; the reporters call another desk
 
 // ---- s1: what answers after knownUser -----------------------------------------------------------------------------
-const ANSWERS = /(?<![\w.])(send|sendFlow|sendSignIn|writeCi|writeBranches|writeAnswer|writeAnswerLater|docs\.write|res\.end|res\.writeHead|res\.write)\(/g;
+const ANSWERS = /(?<![\w.])(send|sendFlow|sendBoard|sendSignIn|writeCi|writeBranches|writeAnswer|writeAnswerLater|docs\.write|res\.end|res\.writeHead|res\.write)\(/g;
 function statements(server) {
   const from = server.indexOf('knownUser(who);'), to = server.indexOf('\nconst flowTicket = '); assert.ok(from > 0 && to > from, 'the reader finds the routes of server.mjs');
   return server.slice(from, to).split('\n').flatMap((line) => [...line.matchAll(ANSWERS)].map((m) => ({ call: m[1], line: line.trim() })));
 }
 // call | words of its line. Every one through send or sendFlow, so through the door.
 const THROUGH = [['send', 'deskSee.closed(req.method, path)|see.closed(req.method, path)'], ['send', 'return r ? send(res, r.status, r.body)'], ['send', ": send(res, 404, { error: 'not_found' });"], ['send', "path === '/api/limits' && !limits"], ['send', "path === '/api/limits' && !limits"], ['send', "send(res, r.status, r.body);|chat"], ['send', "path === '/api/docs') return send"], ['send', 'send(res, r.status, r.body);|handover'], ['send', 'send(res, r.status, r.body);|layout'],
-  ['send', 'return send(res, 200, { tickets'], ['send', "'/api/activity'"], ['send', "mode: 'off'"], ['send', "'/api/reports'"], ['send', "'/api/pipeline'"], ['sendFlow', 'flow.cache, body'], ['send', 'flow.cache, body'], ['send', "'/api/system/refresh') return send"], ['send', "path === '/api/usage' "], ['send', "'/api/usage/refresh'"], ['send', 'store.similar('],
+  ['sendBoard', 'return await sendBoard(res, { tickets'], ['send', "'/api/activity'"], ['send', "mode: 'off'"], ['send', "'/api/reports'"], ['send', "'/api/pipeline'"], ['sendFlow', 'flow.cache, body'], ['send', 'flow.cache, body'], ['send', "'/api/system/refresh') return send"], ['send', "path === '/api/usage' "], ['send', "'/api/usage/refresh'"], ['send', 'store.similar('],
   ['send', "'/api/chainflow'"], ['send', 'store.createTicket('], ['send', 'if (r) return send(res, r.status, r.body)'], ['send', 'accounts.list()'], ['send', 'accounts.startLogin('], ['send', 'accounts.finishLogin('], ['send', 'accounts.use('], ['send', "return send(res, 404, { error: 'not_found' });"], ['send', 'store.get(key)'], ['send', 'store.update('], ['send', 'store.movesFor('], ['send', 'store.move('],
   ['send', 'store.autofill('], ['send', 'store.claim('], ['send', "return send(res, 404, { error: 'not_found' });"], ['send', 'HTTP_FOR[e.code]'], ['send', "'server_error'"]];
 // call | words of its line | why it may go past the door | the test that holds its guard
@@ -46,7 +46,8 @@ test('GVW-T9 s1 each statement that answers after knownUser is listed', () => {
 function doorFaults(server) {
   const out = []; const say = (ok, words) => { if (!ok) out.push(words); }; const part = (from, to) => { const a = server.indexOf(from); return a < 0 ? '' : server.slice(a, server.indexOf(to, a)); };
   const first = (text, words, ...others) => { const at = text.search(words); return at >= 0 && others.every((o) => { const x = text.search(o); return x < 0 || at < x; }); };
-  const send = part('const send = ', '\n  });'), flow = part('const sendFlow = ', '\n  };');
+  const send = part('const send = ', '\n  });'), flow = part('const sendFlow = ', '\n  };'), board = part('const sendBoard = ', '\n  };');
+  say(first(board, /\.answer\(/, /tagOf\(/, /unchanged\(/, /writeAnswerLater\(/, /writeHead\(/, /JSON\.stringify\(/), 'sendBoard: the door is not before the ETag'); // Delta 2026-12-29 (T-0237)
   say(first(send, /\.answer\(/, /etagFor\(/, /unchanged\(/, /writeAnswer\(/, /JSON\.stringify\(/, /writeHead\(/), 'send: the door is not before the ETag'); say(/etagFor\(/.test(send), 'send makes an ETag');
   say(first(flow, /\.(?:answer|pass)\(/, /cache\.tag\(/, /etagFor\(/, /unchanged\(/, /writeAnswerLater\(/, /writeHead\(/, /JSON\.stringify\(/), 'sendFlow: the door is not before the kept tag'); say(/\.scrub\(|\.answer\(/.test(flow), 'sendFlow: no scrub');
   const after = part('knownUser(who); ', "if (path === '/api/prompts'") || part('knownUser(who);', "if (path === '/api/prompts'"); const lines = after.split('\n').map((l) => l.trim()).filter(Boolean);
