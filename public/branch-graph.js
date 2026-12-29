@@ -2,6 +2,7 @@
 // Owner 12-22: "make teh line center as git graph , including pull , merge , etc and demote points in diff color".
 // graphRows says which lines there are, graphLayout where the points, lanes and curves stand (both pure), drawGraph puts them on the page.
 // The order is the one the desk gives (cut, then the first-parent line): times may go back and are never sorted. Text goes in with textContent.
+import { letterOf } from './chainflow.js'; // Δ 2026-12-29 (T-0389): the one table of agent letters
 import { mergeStage } from './branch-dial.js';
 import { isBaseMerge, isComplete, STAGE_NAMES, stagesOf } from './branch-progress.js';
 
@@ -57,10 +58,10 @@ function eventRow(e) {
 // The points of the dial as events: they stand until the desk has read the whole life. trail.git: [kind, at in seconds, x], oldest first.
 const fromTrail = (row) => (row.trail?.git ?? []).map(([k, at, x], i) => ({ kind: k, ...(time(at) == null ? {} : { at: ms(at) }), lane: ['cut', 'deploy'].includes(k) || isBaseMerge(row, i) ? 'base' : 'branch', note: '', ...(k === 'ci' ? { result: x } : k === 'pr' && x ? { pr: { number: x } } : {}) }));
 const stepKey = ([id, at]) => keyAt(`step:${id || '?'}`, at);
-// s: [role, at in seconds, ms, state, model]
+// s: [role, at in seconds, ms, state, model, who] (who: the agent's name, when the desk has one)
 function stepRow(s) {
-  const [id, at, lasted, state, model] = s; const known = own(STEP_ROLES, id); const long = Number.isFinite(lasted) && lasted > 0 ? took(lasted) : '';
-  return { key: stepKey(s), kind: 'step', role: known ? id : '?', state, tone: null, lane: 'work', model, lasted, at: ms(at), word: known?.word ?? NOBODY.word, note: [state === 'done' ? '' : state, long].filter(Boolean).join(', '), events: [], stages: [], ahead: false, step: true };
+  const [id, at, lasted, state, model, who] = s; const known = own(STEP_ROLES, id); const long = Number.isFinite(lasted) && lasted > 0 ? took(lasted) : '';
+  return { key: stepKey(s), kind: 'step', role: known ? id : '?', state, tone: null, lane: 'work', model, lasted, at: ms(at), word: known?.word ?? NOBODY.word, note: [who, state === 'done' ? '' : state, long].filter(Boolean).join(', '), events: [], stages: [], ahead: false, step: true };
 }
 function cellRow(row, id, label, ahead) {
   const c = row.cells?.[id] ?? { word: 'none', tone: 'none', at: null, note: '' }; const known = HAPPENED.has(c.tone); const kind = OF_STAGE[id]; const status = ['proof', 'ci', 'review'].includes(id);
@@ -152,18 +153,18 @@ export function graphLayout(rows, { step = STEP, extra = {} } = {}) {
 
 // ---- the points: the ONE table of kinds for this graph, the dial and both legends ----
 // colour: a css variable (branch-graph.css sets it on .branches); word: what a legend says.
-const kind = (word, colour) => Object.freeze({ word, colour }); const role = (word, letter, id) => Object.freeze({ word, letter, colour: id ? `--gs-${id}` : '--text-muted' });
+const kind = (word, colour) => Object.freeze({ word, colour }); const role = (word, id) => Object.freeze({ word, letter: letterOf(id) ?? '?', colour: id ? `--gs-${id}` : '--text-muted' });
 export const EVENT_KINDS = Object.freeze({
   cut: kind('started', '--gk-cut'), commit: kind('commit', '--gk-commit'), group: kind('commits', '--gk-commit'), pull: kind('took in', '--gk-pull'), rebase: kind('rebase', '--gk-pull'), push: kind('push', '--gk-push'), pr: kind('pull request', '--gk-pr'),
   passed: kind('passed', '--status-good'), failed: kind('failed', '--status-critical'), cancelled: kind('cancelled', '--status-warn'), running: kind('running', '--status-warn'),
   merge: kind('merge', '--gk-merge'), deploy: kind('deploy', '--gk-deploy'), next: kind('next', '--gk-next'),
 });
-// The steps of the agents. They share one shape, a tag; the letter and the colour tell them apart.
+// The steps of the agents. They share one shape, a tag; the letter says which agent, the word and the colour say which step.
 export const STEP_ROLES = Object.freeze({
-  plan: role('Plan', 'P', 'plan'), check: role('Plan check', 'C', 'check'), context: role('Code read', 'X', 'context'), rewrite: role('Task brief', 'E', 'rewrite'), build: role('Build', 'B', 'build'),
-  test: role('Tests written', 'T', 'test'), run: role('Tests run', 'R', 'run'), review: role('Review', 'V', 'review'), final: role('Final check', 'F', 'final'), rework: role('Fixes', 'W', 'rework'),
+  plan: role('Plan', 'plan'), check: role('Plan check', 'check'), context: role('Code read', 'context'), rewrite: role('Task brief', 'rewrite'), build: role('Build', 'build'),
+  test: role('Tests written', 'test'), run: role('Tests run', 'run'), review: role('Review', 'review'), final: role('Final check', 'final'), rework: role('Fixes', 'rework'),
 });
-const NOBODY = role('Agent step', '?'); // a step whose role nobody knows: not in the table, so no legend lists it
+const NOBODY = role('Agent step'); // a step whose role nobody knows: not in the table, so no legend lists it
 // What a round of agent steps did, in a word: its one role, or what the roles do together. roles: the ids of its steps.
 export function roundWord(roles) {
   const ids = [...new Set(roles)]; const has = (...any) => any.some((id) => ids.includes(id));

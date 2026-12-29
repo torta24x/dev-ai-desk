@@ -67,6 +67,10 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     icon.style.setProperty('--shape', `path("${it.d}")`);
     return h('span', {}, icon, it.label);
   }));
+  // Δ 2026-12-29 (T-0389): the names key, closed, after Shapes: one span for each letter, from the one table of chainflow.js
+  const namekey = h('details', { className: 'fshapekey fnamekey', attrs: { 'aria-label': 'Agent names', title: 'Agent names' } }, h('summary', { text: 'Names' }),
+    ...CF.AGENT_LETTERS.map((it) => h('span', {}, h('b', { text: it.letter }), ` ${it.word} agent${it.letter === 'T' ? ', writer or runner' : ''}`)));
+  namekey.addEventListener('toggle', () => { if (namekey.open) overlay?.open(namekey, { close: () => { namekey.open = false; } }); else overlay?.forget(namekey); });
   // Δ 2026-12-13 (T-0121 rework r2): the open key is an overlay like every other: Esc and a mousedown outside close it
   shapekey.addEventListener('toggle', () => { if (shapekey.open) overlay?.open(shapekey, { close: () => { shapekey.open = false; } }); else overlay?.forget(shapekey); });
   // Δ 2026-12-13 (T-0122): the colour key folds to four items; More opens all of it as an overlay (Esc and an outside mousedown close it)
@@ -168,7 +172,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     h('div', { className: 'ftline' },
       asGroup(sec('show', 'Show', showChips, h('label', { className: 'fpast' }, pastToggle, h('span', { text: 'Show past as active' }))), 'show', 'Show: the agents running now, or every agent in the time window'),
       asGroup(sec('find', 'Find', searchBox, searchN), 'find', 'Find: search the graph by name, task, ask, branch, ticket, model or machine'),
-      sec('colours', 'Colours', legend, legendMore, shapekey),
+      sec('colours', 'Colours', legend, legendMore, shapekey, namekey),
       sec('graph', 'Graph', crumbs), sec('time', 'Window', windowSel, upd)),
     h('div', { className: 'ftline ftline2' }, repoSec)); // Δ 2026-12-22 (T-0211, owner "remove summary from dev desk activity seciot"): the Summary part is gone
   const rootEl = h('div', { className: 'act g-page' }, toolbar, err, expMsg, stage, h('div', { className: 'fgrid2' }, agentsBox, tasksBox), cli);
@@ -307,10 +311,10 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     agentCount.textContent = String(list.length);
     // sections by state (owner 12-04): Active first, then Done; Done only under "All"
     const groups = [['active', 'Active', list.filter((a) => a.state === 'active')], ['done', 'Done', list.filter((a) => a.state !== 'active')]].filter(([, , rows]) => rows.length);
-    const row = (a) => h('button', { className: 'frow' + (a.state === 'active' ? '' : ' ended') + (a.blocked ? ' blocked' : ''), attrs: { type: 'button' }, data: { agentRow: a.id },
+    const row = (a) => h('button', { className: 'frow' + (a.state === 'active' ? '' : ' ended') + (a.blocked ? ' blocked' : ''), attrs: { type: 'button', title: a.description ?? a.name ?? '' }, data: { agentRow: a.id },
       on: { click: () => openAgent(a.id) } },
       dot(a.colour, a.state === 'active' ? 'live' : ''),
-      h('span', { className: 'fname' }, h('b', { text: a.name ?? a.id }, a.machine === undefined && guestHere(browser) ? '' : h('span', { className: 'fmach' + (a.machine && a.machine !== 'qserver' ? ' other' : ''), text: F.machineLabel(a.machine) })), h('span', { className: 'fsub', text: a.blocked ? `Blocked: ${a.blocked}` : a.doing || (a.ticket ? a.ticket : '') })),
+      h('span', { className: 'fname' }, h('b', { text: a.who?.row ?? a.name ?? a.id }, a.machine === undefined && guestHere(browser) ? '' : h('span', { className: 'fmach' + (a.machine && a.machine !== 'qserver' ? ' other' : ''), text: F.machineLabel(a.machine) })), h('span', { className: 'fsub', text: a.blocked ? `Blocked: ${a.blocked}` : a.doing || (a.ticket ? a.ticket : '') })),
       badge(a.model, a.colour),
       h('span', { className: 'fstate' + (a.blocked ? ' warn' : ''), text: a.blocked ? 'Blocked' : a.state === 'active' ? 'Active' : 'Ended' }),
       h('span', { className: 'fmono', text: a.kind === 'helper' ? 'in session' : F.fmtMem(a.memKb) }));
@@ -338,9 +342,9 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     modelChips.replaceChildren(...c.models.map((x) => chip(x.label, x.count, S.taskModel === x.value, 'taskModel', x.value ?? 'all', () => { S.taskModel = x.value; drawTasks(); }, x.colour)));
     const list = F.filterTasks(S.tasks, { ticket: S.taskTicket, model: S.taskModel });
     taskCount.textContent = String(list.length);
-    taskRows.replaceChildren(...(list.length ? list.slice(0, 300).map((t) => h('button', { className: 'frow', attrs: { type: 'button' }, data: { taskRow: t.id }, on: { click: () => openAgent(t.id, t) } },
+    taskRows.replaceChildren(...(list.length ? list.slice(0, 300).map((t) => h('button', { className: 'frow', attrs: { type: 'button', title: t.title ?? '' }, data: { taskRow: t.id }, on: { click: () => openAgent(t.id, t) } },
       dot(t.colour),
-      h('span', { className: 'fname' }, h('b', { text: t.title ?? t.agent ?? t.id }), h('span', { className: 'fsub', text: [t.ticket, String(t.result ?? '').split('\n')[0]].filter(Boolean).join(': ') })),
+      h('span', { className: 'fname' }, h('b', { text: t.who?.row ?? t.title ?? t.agent ?? t.id }), h('span', { className: 'fsub', text: [t.ticket, String(t.result ?? '').split('\n')[0]].filter(Boolean).join(': ') })),
       badge(t.model, t.colour), h('span', { className: 'fmono', text: F.ago(t.finished, now()) }), h('span', { className: 'fmono', text: F.took(t.took_ms) })))
       : [h('div', { className: 'fnone', text: 'No done tasks match these filters.' })]));
   }
@@ -442,7 +446,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     if (!a) { err.textContent = 'That agent is no longer in the collector.'; return; }
     if (S.panel && overlay?.isOpen(S.panel)) { if (!(await overlay.close(S.panel))) return; }
     if (mine !== openSeq) return;
-    const panel = h('aside', { className: 'panel apanel', attrs: { role: 'dialog', 'aria-label': `Agent ${a.name ?? a.id}` } });
+    const panel = h('aside', { className: 'panel apanel', attrs: { role: 'dialog', 'aria-label': `Agent ${a.who?.name ?? a.name ?? a.id}` } });
     const copy = h('button', { className: 'link', text: 'Copy', attrs: { type: 'button' }, on: { click: async () => {
       try { await globalThis.navigator?.clipboard?.writeText(a.prompt ?? ''); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; } } } });
     const t = a.tokens ?? {}; const ctx = a.context ?? { tokens: 0, window: 0 };
@@ -459,7 +463,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       part ? h('div', { className: 'fsub', data: { promptPartial: '1' }, text: 'Only the first part reached the desk; the full prompt may be longer.' }) : '', a.prompt ? copy : '');
     panel.append(
       h('header', { className: 'phead' },
-        h('div', { className: 'prow' }, dot(a.colour, a.state === 'active' ? 'live' : ''), h('span', { className: 'key', text: a.kind === 'lead' ? 'Lead agent' : 'Helper agent' }),
+        h('div', { className: 'prow' }, dot(a.colour, a.state === 'active' ? 'live' : ''), h('span', { className: 'key', text: a.who?.long ?? (a.kind === 'lead' ? 'Lead agent' : 'Helper agent') }),
           badge(a.model, a.colour), h('span', { className: 'fstate' + (a.blocked ? ' warn' : ''), text: a.blocked ? 'Blocked' : a.state === 'active' ? 'Active' : 'Ended' }),
           h('button', { className: 'x', text: 'Close', attrs: { type: 'button' }, on: { click: () => overlay?.close(panel) } })),
         h('h3', { className: 'ptitle', text: a.name ?? a.id })),
@@ -554,7 +558,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     },
     async mini(el) {
       try { if (S.repo != null || !S.at || now() - S.at > 5000) S.live = await api('/api/flow/agents?state=active'); else S.live = S.agents.filter((a) => a.state === 'active'); } catch { /* keep the last dots */ }
-      drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }, fallback: 'm-other' }));
+      drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.who?.row ?? a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }, fallback: 'm-other' }));
     },
     refresh,
     // Delta 2026-12-29 (T-0328): the clock says something about the page (cards.js): the time word follows. Behind another page this card is not

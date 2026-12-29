@@ -7,3 +7,6 @@
 .fnode.mismatch .fbox{stroke:var(--warn);stroke-width:2.4;stroke-dasharray:2 3}   /* dotted: blocked is dashed 6 3 */
 .fnode.mismatch .ft3{fill:var(--warn);font-weight:700}
 .mdot.miskey{background:none;border:2px dotted var(--warn)}
+/* T-0389: the agent's name. Arial first on purpose: Mac, Windows and Linux (Liberation Sans) draw it equally wide, so NAME_PX holds.
+   .ft3.fwho beats .fnode .ft3 of ui-views.css, which loads later. */
+.fnode .ft3.fwho{font-family:Arial,Helvetica,'Liberation Sans',sans-serif;letter-spacing:0}

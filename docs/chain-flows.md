@@ -56,6 +56,25 @@ A step found a fault. The work goes to an earlier step.
 - Full diagram: the same chain as a UML activity diagram, with each condition and its source.
 - On a small screen the steps are a list.
 
+## Agent names
+
+Each agent has a name. The name is a letter, a number, a role word and "agent".
+
+| Letter | Name | Steps |
+|---|---|---|
+| W | Rewrite agent | Rewrite |
+| P | Plan agent | Plan, Plan again |
+| C | Check agent | Check |
+| X | Context agent | Fact finding |
+| D | Dev agent | Build, Rework |
+| T | Test agent | Test writing (writer), Test run (runner) |
+| R | Review agent | Review, Final review |
+
+- The number counts the agents of one ticket, for one letter, in the order they started. D1, D2, D3 are the first three builds.
+- The number is kept for good. An agent that ends, resumes or leaves the window keeps its name.
+- The number is not the round and not the part. Plan round 3 can be P2.
+- A part of the work is written "part W2", so that it is not read as the Rewrite agent.
+
 ## Where the facts come from
 
 | Fact | Source |

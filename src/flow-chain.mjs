@@ -6,7 +6,7 @@
 // order of the agents alone cannot tell; without it the order of the agents gives the chain.
 // Δ 2026-12-05 (T-0097): final (Opus consolidator) and rework (Opus, sent back by final) are rounded roles; build, test,
 // run and rework read a module tag, W<n> as the first word after the colon ("build T-0097: W2 page" is module W2).
-import { ADVANCED, expectedModel } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): flow-aware stage models
+import { ADVANCED, expectedModel, AGENT_LETTERS, letterOf, agentWho } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): flow-aware stage models
 const ROUNDED = /^\s*(plan|check|context|run|final|rework)\s+(T-\d{4,})\s+r(\d+)\s*:(.*)$/is;
 const REWRITE = /^\s*(rewrite)\s+(T-\d{4,})(?:\s+r\d+)?\s*:(.*)$/is; // Δ 2026-12-13 (T-0121): prompt rewrite step, no round
 // Δ 2026-12-22 (T-0208): a round is read over, not kept, and a part tag (B1, W2, TW1) stands for the colon: "review T-0208 r5: x", "build T-0171 B1 x"
@@ -15,6 +15,8 @@ const ROLES = new Set(['plan', 'check', 'context', 'run', 'build', 'test', 'revi
 const HAS_ROUND = new Set(['plan', 'check', 'context', 'run', 'final', 'rework']);
 const HAS_MODULE = new Set(['build', 'test', 'run', 'rework']);
 const MODULE_TAG = /^\s*(W\d{1,2})(?![\p{L}\p{N}_])/iu;
+
+export { AGENT_LETTERS, letterOf, agentWho };
 
 export function loopRole(s) {
   const t = String(s ?? '');
@@ -356,4 +358,13 @@ export function chainStages(agents, edges = [], { ticket, closed = false, status
     && !loop.some((s) => (s.from === 'plan' && (s.round ?? 1) > 1) || (s.to === 'plan' && (s.toRound ?? 1) > 1));
   const accepted = noBack && noRevise && planOne ? [...checks].filter((c) => all.some((e) => e.loop === 'ready' && e.from === c)) : [];
   return { nodes, edges: newEdges, accepted };
+}
+
+// T-0389: the one caller of agentWho. name: a row of flow_name; a: { description, name }; group: the ticket of the chain it is drawn in, or null.
+// A name goes out only while the present words still fit it.
+export function whoOf(name, a, group = null) {
+  const fromText = loopRole(a.description), r = fromText ?? loopRole(a.name);
+  if (!name || !r || r.ticket !== name.ticket || letterOf(r.role) !== name.letter) return null;
+  return agentWho({ letter: name.letter, n: name.n, role: r.role, ticket: name.ticket, module: r.module ?? null },
+    { text: fromText ? a.description : a.name, away: group != null && group !== name.ticket });
 }
