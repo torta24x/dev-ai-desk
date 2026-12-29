@@ -21,9 +21,10 @@ const ROLES = ['build', 'test', 'review', 'build', 'test', 'rework r1', 'check r
 const desc = (i) => { const r = ROLES[i % ROLES.length], k = `T-${2000 + (i % TICKETS)}`; const [role, round] = r.split(' '); return round ? `${role} ${k} ${round}: made-up part ${i}` : `${role} ${k}: W${(i % 9) + 1} made-up part ${i}`; };
 const prompt = (i) => `Made-up job ${i}\n${'some made-up words of a prompt that names no one. '.repeat(160)}`.slice(0, 8192);
 
+// The ids are scrambled: 7919 and 12,000 share no factor, so every id is used once and the id order is NOT the start order.
 function bigDb() {
   const db = openDb(); db.exec('BEGIN');
-  for (let i = 0; i < ROWS; i++) putAgent(db, { id: `zz-${String(i).padStart(6, '0')}`, kind: 'helper', session: 'zz-s', parent: 'zz-s', state: 'ended', description: i < ROLED ? desc(i) : `ops: made-up chore ${i}`, name: `agent ${i}`, prompt: prompt(i),
+  for (let i = 0; i < ROWS; i++) putAgent(db, { id: `zz-${String((i * 7919) % ROWS).padStart(6, '0')}`, kind: 'helper', session: 'zz-s', parent: 'zz-s', state: 'ended', description: i < ROLED ? desc(i) : `ops: made-up chore ${i}`, name: `agent ${i}`, prompt: prompt(i),
     started: NOW - 3_600_000 - (ROWS - i) * 1000 + (i % 7), last: NOW - 3_000_000, seen_at: NOW - 100_000, cwd: '/work/zz-alpha', repo: 'zz-alpha' });
   db.exec('COMMIT'); return db;
 }
@@ -62,6 +63,13 @@ test('NAM-T4 s1 the first round over 12,000 old rows names 9,000 in parts: short
   assert.deepEqual(withNames.filter((p) => p.turns > 0).length, 0, 'no turn of the loop inside a transaction that writes names');
   assert.ok(st.longest <= MAX_STATEMENTS, `${st.longest} statements between two turns (at most ${MAX_STATEMENTS})`);
   assert.ok(best <= MAX_CPU, `a slice of ${Math.round(best)} ms of CPU at best (limit ${MAX_CPU})`);
+  // The first start gives the numbers in the order the agents began, also for stored agents whose chat file is gone (these rows have none): the start comes from the stored row.
+  // Review of T-0389, 12-29: the ids are scrambled above, so a number given in the order of the ids, or of nothing, is caught here.
+  const started = new Map(last.real.prepare('SELECT id, started FROM flow_agent').all().map((r) => [r.id, r.started])); const groups = new Map();
+  for (const n of last.real.prepare('SELECT id, ticket, letter, n FROM flow_name').all()) { const k = `${n.ticket} ${n.letter}`; (groups.get(k) ?? groups.set(k, []).get(k)).push([n.n, started.get(n.id)]); }
+  let checked = 0; for (const [k, list] of groups) { list.sort((a, b) => a[0] - b[0]); assert.deepEqual(list.map((x) => x[0]), list.map((_, i) => i + 1), `${k}: numbers 1..n with no gap`);
+    for (let i = 1; i < list.length; i++) { assert.ok(list[i - 1][1] <= list[i][1], `${k}: number ${list[i][0]} began before number ${list[i - 1][0]}`); checked++; } }
+  assert.ok(checked > 8000, `${checked} neighbours checked`);
 });
 
 test('NAM-T4 s2 a second round over the same rows writes no name and holds the loop no longer', async (t) => {

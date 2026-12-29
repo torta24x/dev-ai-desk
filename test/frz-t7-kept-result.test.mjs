@@ -5,12 +5,13 @@
 // §3 the pages say "from hh:mm" while it is shown, and not after.
 // §4 a broken file, a file of another folder, repo list or version is ignored: "reading", then replaced by a good one.
 // §5 a file that cannot be written never stops the numbers.
+// Re-pin 12-29 (T-0324, plan-r2.md "Off the tile: ... tokens"): the board tile no longer shows tokens; they stand in the ticket drawer under Work as "Tokens spent" (380 before, 1380 after), so s3 reads them there. The point stays: the old number with "from when", then the real number without it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeDocument } from './fake-dom.mjs';
-import { tmpRoot, cleanUp, smallTree, SMALL, GATE, SECRET_TEXT, gate, ungate, put, reply, readerModule, deskWith, boardPage, words, nap, until } from './helpers/frz-fixture.mjs';
+import { tmpRoot, cleanUp, smallTree, SMALL, GATE, SECRET_TEXT, gate, ungate, put, reply, readerModule, deskWith, boardPage, words, nap, until, drawerTokens } from './helpers/frz-fixture.mjs';
 
 process.env.TZ = 'UTC';
 after(cleanUp);
@@ -64,9 +65,9 @@ test('FRZ-T7 §3 the pages say from when the old numbers are', async (t) => {
     const u = createClaudeUsage({ topSource: reader.top, topStatus: reader.status, fetch: async () => { throw new Error('no network'); } }); await u.watch();
     const m = mountSysUsage({ document, usageRoot, tokensRoot, api: async () => u.view(), openAgent: () => {}, openTicket: () => {}, visible: () => true, schedule: () => () => {} }); await m.show(); await nap(20); m.hide?.(); return tokensRoot.textContent; };
   const from = new RegExp(`from .*${HHMM}`); // the day stands before the hour when it was another day
-  assert.match(p.text('count') + p.text('figure'), from); assert.match(p.text('board'), /380 tokens/); assert.match(await view(), from); assert.match(await card(), from);
+  assert.match(p.text('count') + p.text('figure'), from); const d1 = await drawerTokens(p, desk); assert.match(d1.text, /Tokens spent\s*380\b/, 'the old number, read in the drawer'); assert.match(await view(), from); assert.match(await card(), from);
   await release(); await p.load();
-  assert.doesNotMatch(p.text('count') + p.text('figure'), /from/); assert.match(p.text('board'), /1k tokens/); assert.doesNotMatch(await view(), /from/); assert.doesNotMatch(await card(), /from/);
+  assert.doesNotMatch(p.text('count') + p.text('figure'), /from/); const d2 = await drawerTokens(p, desk); assert.match(d2.text, /Tokens spent\s*1380\b/, 'the new number, read in the drawer'); assert.doesNotMatch(await view(), /from/); assert.doesNotMatch(await card(), /from/);
 });
 
 const edit = (fn) => (f) => { const j = JSON.parse(readFileSync(f, 'utf8')); fn(j); writeFileSync(f, JSON.stringify(j)); };

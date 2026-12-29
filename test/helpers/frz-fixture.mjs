@@ -95,3 +95,10 @@ export async function boardPage(desk) {
   await until('the page shows a board', () => byId.get('count')?.textContent);
   return { page, text: (id) => words(byId.get(id)), load: () => page.load() };
 }
+
+// T-0324 took the token figure off the board tile (plan-r2.md: "Off the tile: ... tokens"). It stands in the ticket drawer, section Work, as "Tokens spent".
+// This opens the first ticket with tokens (by the page's own press, as a person does) and gives the words of the drawer; 'Tokens spent 380' reads as "Tokens spent" and the number.
+export async function drawerTokens(page, desk) {
+  const key = (await desk.get('/api/board')).body.tickets.find((t) => t.tokensSpent > 0)?.key; if (!key) return { key: null, text: '' };
+  await page.page.openTicket(key); await new Promise((r) => setTimeout(r, 60)); return { key, text: words(page.page.document.body) };
+}

@@ -95,3 +95,12 @@ test('NAM-T5 s6 the kept list answers what a fresh read answers', async (t) => {
   for (const [path, q] of [['/api/flow', WINDOW], ['/api/flow', `${WINDOW}&q=D10`], ['/api/flow/agents/zw1', '']]) assert.deepEqual(bare(get(kept, path, q)), bare(get(fresh, path, q)), `${path}?${q}`);
   assert.equal(get(kept, '/api/flow', WINDOW).nodes.find((n) => n.agentId === 'zw1').who.id, 'D10');
 });
+
+test('NAM-T5 s7 a card drawn outside its own chain keeps its ticket in the name (the group is always passed)', async (t) => {
+  // Review of T-0389, 12-29: whoOf(name, a, group) with group null drops `away`, and the card would read D1 Dev agent with no ticket in a chain of another ticket.
+  const w = await tree(t); needNames(w); w.dbs[1].prepare("UPDATE flow_agent SET ticket = 'T-0108' WHERE id = 'zq3'").run(); // its words say T-0326: it is drawn in the chain of T-0108
+  const body = get(flowOf(w), '/api/flow', WINDOW); const away = body.nodes.find((n) => n.agentId === 'zq3'), home = body.nodes.find((n) => n.agentId === 'zb9');
+  assert.equal(away?.ticket, 'T-0108', 'the card stands in the chain of T-0108'); assert.equal(away.who?.id, 'D1'); assert.equal(away.who.ticket, 'T-0326');
+  assert.equal(away.who.away, true, 'away'); assert.deepEqual(away.who.fit, ['D1 Dev agent T-0326', 'D1 Dev T-0326', 'D1 Dev']);
+  assert.ok(!home.who.away && home.who.fit[0] === 'D1 Dev agent', 'a card in its own chain says no ticket');
+});

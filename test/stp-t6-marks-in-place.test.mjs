@@ -3,6 +3,7 @@
 // §1 each step name is in its file · §2 a name is fixed text: never a ticket, branch, path or text of a person
 // §3 startLoopLag gets no scan any more, and no line says "scan running" · §4 on a running desk an answer has its mark
 // §2 looks only at files that import stop-marks, and at the collector: other files have a step() or note() of their own.
+// Re-pin 12-29 (T-0389): step('flow list') stands 3 times in flowapi.mjs, not 2: the third measures the read of the agent names (listNames(db), one row for each named agent, 9,000 in a big desk) that the kept list takes with the rows. Plan names-plan-r2.md section 5 asks for it inside a step so that a slow read shows in the line as its own slice (NAM-T4 s3 holds it under 100 ms). Without the mark that read would be the one unmeasured turn of the refresh. The earlier ask holds: every long step of the desk is marked in place.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { join } from 'node:path';
 import { SRC, deskWith } from './helpers/frz-fixture.mjs';
 
 const text = (f) => readFileSync(join(SRC, f), 'utf8'), files = readdirSync(SRC, { recursive: true }).filter((f) => f.endsWith('.mjs'));
-const PLACES = { 'flowapi.mjs': [['flow build', 2], ['flow list', 2]], 'branches.mjs': [['branches build', 1], ['branches view', 1], ['branches save', 1]],
+const PLACES = { 'flowapi.mjs': [['flow build', 2], ['flow list', 3]], 'branches.mjs': [['branches build', 1], ['branches view', 1], ['branches save', 1]],
   'server.mjs': [['auto-move', 1], ['send', 1], ['board text', 1], ['board tag', 1], ['ticket list', 1], ['chain flow', 1], ['after round', 1]] };
 
 for (const [file, names] of Object.entries(PLACES)) test(`STP-T6 §1 ${file} has its marks`, () => {

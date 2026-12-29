@@ -6,6 +6,7 @@
 // §4 the Top token use card: "reading" INSTEAD of "No token use"; "not read" when it failed.
 // §5 with the flow collector on, "Agents running" is its figure while the logs are still being read.
 // §6 three failed starts: the page says "not read", not "reading" for ever.
+// Re-pin 12-29 (T-0324, plan-r2.md "Off the tile: ... tokens"): the board tile no longer shows tokens; they stand in the ticket drawer under Work as "Tokens spent", so s3 reads 380 there. The point stays: reading, then the real number.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, readdirSync, utimesSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { makeDocument } from './fake-dom.mjs';
-import { tmpRoot, cleanUp, smallTree, SMALL, GATE, gate, ungate, readerModule, deskWith, boardPage, words, nap } from './helpers/frz-fixture.mjs';
+import { tmpRoot, cleanUp, smallTree, SMALL, GATE, gate, ungate, readerModule, deskWith, boardPage, words, nap, drawerTokens } from './helpers/frz-fixture.mjs';
 
 after(cleanUp);
 const OLD = Date.parse('2026-11-21T10:30:00Z') / 1000;
@@ -65,7 +66,7 @@ test('FRZ-T2 §3 the board page says reading, and the next poll replaces the wor
   assert.match(view, /^Reading the session logs$/); assert.doesNotMatch(view, /\d/);
   await release(); await p.load();
   assert.match(p.text('count'), /Agents running: 2 /); assert.doesNotMatch(p.text('count') + p.text('figure'), /reading|from/i); assert.equal(p.text('flowN'), '2');
-  assert.match(p.text('board'), /380 tokens/);
+  const d = await drawerTokens(p, desk); assert.ok(d.key, 'a ticket with tokens'); assert.match(d.text, /Tokens spent\s*380\b/, 'the real number, read in the drawer');
   assert.match(p.page.sessionsView((await desk.get('/api/activity')).body).map(words).join(' '), /Agents running: 2 \| Sessions: 2 \| Tokens: 400 fresh/);
 });
 

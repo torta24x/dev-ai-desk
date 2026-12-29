@@ -1,4 +1,4 @@
-// NAM-T7 [sev:high] Dev Desk T-0389 (D13): the page draws the name: on the card (every size of room), in the hover, lists, panel, mini dot and the Names key.
+// NAM-T7 [sev:high] Dev Desk T-0389 (D13): the page draws the name: on the card (every size of room), in the hover, lists, panel and the Names key.
 // Owner words (12-29, verbatim): "In the whole graph system where we're doing the agents definition, let's have them named. So a reviewer will
 // have its own name, right? But have an initial. So R is for review, D for development, T is for testing, something of that sort,
 // and have a generic name to them, agent, so that it is very clearly understandable."
@@ -6,7 +6,8 @@
 // Fake DOM; payloads are hand-built as the server gives them (node.who from agentWho). Models are those of today (a Fable build wants Opus: S8).
 // NAM-T7 s1 every cell of the room table (10 cards x 8 models and states x 1 and 2 digits = 160 cards) · s2 wrong model: sentence, WANTS, name, each apart
 // NAM-T7 s3 no who = today's words · s4 one title, the aria label, the face (Arial first) · s5 the card changes when the name changes
-// NAM-T7 s6 lists, panel, mini dot · s7 the Names key: 7 spans, closed, Shapes first with 13 children
+// NAM-T7 s6 lists, panel · s7 the Names key: 7 spans, closed, Shapes first with 13 children
+// Dropped 12-29 (review of T-0389): the sheet line "mini dot title" and the mini dot check of s6. Since T-0336 (side tabs) no page draws the Activity mini: cards.js leaves it out, so only a direct call of mini() could show a name, and that proves nothing a person sees. The mini code in activity.js still takes who.row; it has no test and no page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -130,7 +131,7 @@ async function mount({ named = true } = {}) {
 const own = (b) => (b._text ? b._text : b.textContent);
 const bold = (el) => el.querySelectorAll('b').map((b) => b.textContent);
 
-test('NAM-T7 s6 the Agents list, the done list, the panel and the mini dot say the name; the raw words stay on hover and in the heading', async () => {
+test('NAM-T7 s6 the Agents list, the done list and the panel say the name; the raw words stay on hover and in the heading', async () => {
   const p = await mount();
   try {
     const rows = p.root.querySelectorAll('[data-agent-row]'); assert.ok(rows.length >= 3, `${rows.length} agent rows`);
@@ -141,9 +142,7 @@ test('NAM-T7 s6 the Agents list, the done list, the panel and the mini dot say t
     await doc.fire(row('a1'), 'click'); await settle();
     const panel = doc.body.querySelectorAll('.apanel')[0] ?? p.root.querySelectorAll('.apanel')[0]; assert.ok(panel, 'the panel opened');
     assert.equal(panel.getAttribute('aria-label'), 'Agent D2 Dev agent'); assert.equal(panel.querySelectorAll('.key')[0].textContent, 'D2 Dev agent'); assert.equal(panel.querySelectorAll('.ptitle')[0].textContent, `build ${T}: W2 amend`, 'the heading stays raw');
-    const { createActivity } = await import('../public/activity.js'); const a = createActivity({ document: doc, api: p.api, openPanel: () => true, now: () => Date.parse('2026-12-29T12:00:00Z'), schedule: () => () => {}, overlay: null, debounceMs: 0 });
-    const el = doc.createElement('div'); doc.body.append(el); await a.mini(el); const mini = el.querySelectorAll('.dmdot').map((x) => x.title);
-    assert.ok(mini.includes(`D2 Dev agent ${T}: part W2 amend`), `mini dot titles: ${JSON.stringify(mini)}`); assert.ok(mini.includes('ops: made-up chore')); a.destroy();
+    // The mini dot is not tested: since T-0336 no page draws the Activity mini (cards.js leaves it out), so the sheet line for it is dropped.
   } finally { p.done(); }
 });
 

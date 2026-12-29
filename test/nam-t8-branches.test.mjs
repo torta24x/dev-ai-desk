@@ -74,3 +74,13 @@ test('NAM-T8 s4 the step line says "D2 Dev agent, 2 m"; the line of a step with 
   const old = rows([['build', S(18), 120_000, 'done', 'sonnet 5.5']]); assert.deepEqual(old.map((r) => [r.word, r.note]), [['Build', '2 m']]);
   assert.doesNotMatch(named.map((r) => r.note).join(' '), /sonnet/i, 'a step line says no model');
 });
+
+test('NAM-T8 s5 the point card of a work-lane step says the name first (pointWords, branches.js)', async () => {
+  // Review of T-0389, 12-29: s4 reads the step line (graphRows); the card of an opened point is made by pointWords and had no test of its own.
+  const { pointWords } = await import('../public/branches.js'); const at = Math.floor((NOW - 3_600_000) / 1000);
+  const trail = { git: [], steps: [['build', at, 120_000, 'done', 'sonnet 5.5', 'D2 Dev agent'], ['test', at + 60, null, 'running', 'sonnet 5.5', 'T1 Test agent, writer'], ['review', at + 120, 60_000, 'done', 'opus 5.5']] };
+  const card = (i, kind) => pointWords(trail, { lane: 'work', i, kind }, NOW);
+  assert.equal(card(0, 'build').word, 'Build'); assert.equal(card(0, 'build').note, 'D2 Dev agent, done, sonnet 5.5, 2 m', 'the name first, then the state, model and time');
+  assert.match(card(1, 'test').note, /^T1 Test agent, writer, running, sonnet 5\.5, /);
+  assert.equal(card(2, 'review').note, 'done, opus 5.5, 1 m', 'a step with no name says what it said before');
+});

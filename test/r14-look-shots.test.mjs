@@ -16,6 +16,7 @@
 // GSH-T4 also (M1): the run card sits right of the 1920 view; its hover card lies inside the view.
 // Seams: this worktree's createDeskServer on 127.0.0.1 (first free of 4790-4799), a temp store and an in-memory flow db (every label "ZZ probe"), real Chromium.
 // Skips with a reason when Playwright is missing; DD_SHOTS=1 makes that a failure. Shots are kept only when DD_SHOT_DIR is set (T-0137 r1: a plain suite run never overwrites the handoff shots); else they go to a temp folder that is removed.
+// Re-pin of the way in, 12-29 (T-0336, side tabs): a person opens Activity by the side tab (#stripR), no longer by pressing the narrow card. Only this line changed; every check of the graph, its shots and its hover is as before. Earlier ask it holds: 12-15 the card look and the hover card (owner words above).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -101,7 +102,7 @@ async function settle(page, ms = 700) {
 async function openGraph(page, base) {
   await page.goto(base + '/', { waitUntil: 'load' });
   await page.waitForSelector('#cards .dcard[data-card="activity"]', { state: 'attached' });
-  if (await page.$('#cards .dcard.narrow[data-card="activity"]')) await page.click('#cards .dcard.narrow[data-card="activity"]');
+  if (await page.$('#cards .dcard.narrow[data-card="activity"]')) await page.click('#stripR'); // Delta 2026-12-29 (T-0336): the narrow card is not pressed any more; the side tab on the right opens Activity (as wire-browser does)
   await page.waitForSelector('[data-show="all"]', { state: 'attached', timeout: 15_000 });
   await page.click('[data-show="all"]');
   await page.waitForSelector('[data-node]', { state: 'attached', timeout: 15_000 });

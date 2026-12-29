@@ -17,6 +17,7 @@
 // Seams: this worktree's createDeskServer on 127.0.0.1 (first free of 4790-4799), a temp store and an in-memory flow db (every label "ZZ probe"), real Chromium.
 // The 15% rule is not measured here (the toolbar is team 6). Red until W1 (groups, heads, text box), W2 (shapes, idle CSS) and W3 (rewrite since) land;
 // R14-T4 also waits for the gated FLW-T41 re-pin (W2 item 1b). Skips with a reason when Playwright is missing; DD_SHOTS=1 makes that a failure.
+// Re-pin of the way in, 12-29 (T-0336, side tabs): a person opens Activity by the side tab (#stripR), no longer by pressing the narrow card. Only this line changed; every check of the graph, its shots and its hover is as before. Earlier ask it holds: 12-15 the card look and the hover card (owner words above).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -123,7 +124,7 @@ async function openGraph(page, base, { past = false } = {}) {
   await page.goto(base + '/', { waitUntil: 'load' });
   await page.waitForSelector('#cards .dcard[data-card="activity"]', { state: 'attached' });
   // the Activity card in front: when it is the narrow one, a click on it swaps the cards
-  if (await page.$('#cards .dcard.narrow[data-card="activity"]')) await page.click('#cards .dcard.narrow[data-card="activity"]');
+  if (await page.$('#cards .dcard.narrow[data-card="activity"]')) await page.click('#stripR'); // Delta 2026-12-29 (T-0336): the narrow card is not pressed any more; the side tab on the right opens Activity (as wire-browser does)
   await page.waitForSelector('[data-show="all"]', { state: 'attached', timeout: 15_000 });
   await page.click('[data-show="all"]'); // Show = All (the default shows running agents only)
   await page.waitForSelector('[data-node]', { state: 'attached', timeout: 15_000 });
