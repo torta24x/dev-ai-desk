@@ -252,6 +252,7 @@ export function openStore(file, config) {
     duplicateOf: r.duplicate_of ? keyOf(r.duplicate_of) : null, startedAt: r.started_at, endedAt: r.ended_at,
     fields: JSON.parse(r.fields), createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at,
   });
+  let keptAt = new Map(), keptList = Object.freeze([]); // kept(): id -> { at, t }
   const getRow = (key) => db.prepare(`${SELECT} WHERE t.id=?`).get(idOf(key)) ?? fail('not_found', `no ticket ${key}`);
 
   // The pause fields reach an agent's prompt, so they are the desk's to shape. pauseFile: only the manager (an agent on
@@ -532,6 +533,14 @@ export function openStore(file, config) {
         .map((h) => ({ ...h, detail: JSON.parse(h.detail) }));
       t.claims = db.prepare('SELECT path FROM claims WHERE ticket_id=? ORDER BY path').all(id).map((r) => r.path);
       return t;
+    },
+
+    // Delta 2026-12-29 (T-0237): every ticket, for a reader that only looks. A ticket whose own stamp did not change is not read again, and nothing changed
+    // gives the same list. Frozen: ticket and fields are shared by all readers.
+    kept() {
+      const rows = db.prepare('SELECT id, updated_at AS at FROM tickets ORDER BY id').all(); let same = rows.length === keptList.length; const next = new Map();
+      for (const { id, at } of rows) { const had = keptAt.get(id); if (had?.at === at) next.set(id, had); else { same = false; const t = shape(getRow(keyOf(id))); Object.freeze(t.fields); next.set(id, { at, t: Object.freeze(t) }); } }
+      if (!same) { keptAt = next; keptList = Object.freeze([...next.values()].map((x) => x.t)); } return keptList;
     },
 
     list(filter = {}) {

@@ -20,7 +20,7 @@ before(async () => {
   for (let i = 0; i < TICKETS; i++) { const { key } = store.createTicket({ version: 'zz', category: 'zz', feature: `zz-${i}`, name: `Made-up ticket ${i}`, ownerWords: `words ${i}` }, 'manager'); keys.push(key); store.update(key, { fields: { screenshots: [picture()] } }, 'manager'); }
   store.update(keys[0], { fields: { designOptions: [{ name: 'A', shots: [picture(400)] }], note: 'data: a word that starts so', blocker: { what: 'made-up blocker' }, taskType: 'chore' } }, 'manager'); // a picture deep in a value; a text that is none
   store.update(keys[1], { fields: { screenshots: ['https://example.test/shot.png'], icon: 'data:image/png;base64,AAAA' } }, 'manager'); // a link and a short text are no picture text
-  const list = store.list; store.list = (...a) => { lists++; return list.apply(store, a); };
+  const kept = store.kept; store.kept = (...a) => { lists++; return kept.apply(store, a); };
   server = createDeskServer(store); await new Promise((r) => server.listen(0, '127.0.0.1', r));
   get = (path = '/api/board', headers = {}) => new Promise((ok, bad) => { const q = request({ host: '127.0.0.1', port: server.address().port, path, agent: false, headers: { ...ME, ...headers } }, (a) => { const parts = []; a.on('data', (c) => parts.push(c)); a.on('end', () => ok({ status: a.statusCode, tag: a.headers.etag, size: Buffer.concat(parts).length, text: () => Buffer.concat(parts).toString('utf8') })); a.on('error', bad); }); q.on('error', bad); q.end(); });
 });
@@ -58,5 +58,5 @@ test('CLK-T5 §5 desk board prints the lines it can print from the full answer',
 });
 test('CLK-T5 §6 the ticket list is read once for one answer', async (t) => {
   lists = 0; await get(); assert.equal(lists, 1);
-  const { openDesk } = await import('./helpers/clk-page.mjs'); const desk = openDesk(t); await desk.round(4); let n = 0; const list = desk.store.list; desk.store.list = (...a) => { n++; return list.apply(desk.store, a); }; await desk.get('/api/board'); assert.equal(n, 1, 'with a collector too: the figure and the tickets are of one list');
+  const { openDesk } = await import('./helpers/clk-page.mjs'); const desk = openDesk(t); await desk.round(4); let n = 0; const kept = desk.store.kept; desk.store.kept = (...a) => { n++; return kept.apply(desk.store, a); }; await desk.get('/api/board'); assert.equal(n, 1, 'with a collector too: the figure and the tickets are of one list');
 });

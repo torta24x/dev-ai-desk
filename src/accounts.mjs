@@ -326,7 +326,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     const held = new Set(); let all = list;
     for (let i = 0; i < 20 && (i === 0 || Date.now() < until); i += 1) {
       all = family(all); const fresh = all.filter((x) => !held.has(x.pid));
-      if (!fresh.length && all.every((x) => !alive(x) || ['T', 't'].includes(statOf(x.pid)?.state))) break;
+      if (!fresh.length && all.every((x) => !alive(x) || ['T', 't', 'D'].includes(statOf(x.pid)?.state))) break; // D: a shell that waits in a fork for its child, which is stopped; it runs nothing before its own stop
       for (const x of fresh) held.add(x.pid); send(fresh, 'SIGSTOP');
     }
     send(all, 'SIGKILL'); return all;

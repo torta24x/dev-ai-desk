@@ -236,7 +236,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const ENT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ENT[c]);
   const named = (html) => (store.config.title ? html.replaceAll('Maple Dev Desk', esc(store.config.title)) : html);
-  const withTickets = (f) => ({ ...f, tickets: () => store.list().map(flowTicket) });
+  const withTickets = (f) => ({ ...f, tickets: () => store.kept().map(flowTicket) });
   // Δ 2026-12-22 (T-0215): the last finished result, never a scan inside a request. start() hands one worker reader to both
   // listeners; the inline one is for a server made without it (tests). No result yet = null sums and reading (or failed), never 0.
   if (activityDir && !arguments[1]?.activityReader && !toldInline) { toldInline = true; console.error('activity: no activityReader given, the session logs are read inside each request'); }
@@ -389,7 +389,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (!signIn && (path === '/api/ci' || path.startsWith('/api/ci/')) && url.searchParams.has('user')) who = ciCaller(req, url, who, { publicMode });
       knownUser(who); // every other API call names someone on the user list
       // Delta 2026-12-25 (T-0256): who is a guest is said once, in guestOf (guest-view.mjs); send, sendFlow and the CI route read it from here.
-      const see = res.deskSee = guestSee(store.config, { who, publicMode, kind, tickets: () => store.list(), place });
+      const see = res.deskSee = guestSee(store.config, { who, publicMode, kind, tickets: () => store.kept(), place });
       if (see.closed(req.method, path)) return send(res, 404, { error: 'not_found' }); // no row for this change: it does not run
       const outside = publicMode || see.guest; // not who asks but where the answer goes: Branches and CI keep machine detail, shots and logs from the public address, for an owner there too
       if (path === '/api/prompts' || path.startsWith('/api/prompts/')) { // Δ 2026-12-13 (T-0128)
@@ -429,7 +429,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
         // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
         // Delta 2026-12-29 (T-0328): the figure and the tickets are of one ticket list; round says of which agent list; ?pictures=1 is the answer of before: pictures, no round.
-        const all = step('board list', () => store.list()), full = url.searchParams.get('pictures') === '1';
+        const all = step('board list', () => store.kept()), full = url.searchParams.get('pictures') === '1';
         const fb = flow ? await flowRoute({ ...flow, tickets: () => all.map(flowTicket) }, '/api/flow', new URLSearchParams(), { see, stamp: true, ...(flow.cache ? { turn } : {}) }) : null, seen = fb?.summary ?? null; if (flow?.cache) await turn(); // Δ 2026-12-24 (T-0237): the build may be the round's first
         const live = seen ? seen.active : summary?.agentsRunning ?? null; const figure = seen?.figure ?? null;
         // Δ 2026-12-22 (T-0214): running = the live agents of the ticket, from the same figure object the Activity card shows
@@ -555,7 +555,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await flowCache.refresh().catch((e) => console.error(`flow list not read: ${e?.message ?? e}`));
   let afterCollect = () => {}; // Δ 2026-12-22 (T-0214): set below, once the Branches reader is open
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: async () => { try { const boardTickets = step('ticket list', () => store.list().map(flowTicket)); await new Promise((r) => setImmediate(r)); /* Delta 2026-12-29 (T-0237): the list and the sweep are two turns */ await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets, repos: Array.isArray(config.repos) ? config.repos : null, note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
+    run: async () => { try { const boardTickets = step('ticket list', () => store.kept().map(flowTicket)); await new Promise((r) => setImmediate(r)); /* Delta 2026-12-29 (T-0237): the list and the sweep are two turns */ await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets, repos: Array.isArray(config.repos) ? config.repos : null, note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
   const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow, cache: flowCache }; // Δ 2026-12-12 (T-0119)
   // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
   // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.
@@ -563,23 +563,23 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const usage = usageEnv && existsSync(usageEnv) ? createUsage({ run: dockerPsql({ envFile: usageEnv }), intervalMs: usageIntervalMs(config) }) : null;
   usage?.refresh();
   // T-0112: the CI tab reads QServer's CI files (read-only); off unless this board's config says ci.enabled true.
-  const ci = ciEnabled(config) ? openCi({ ...(example.ci ?? {}), ...config.ci }, { home, tickets: () => store.list(), hub: () => branches?.hub?.() ?? null, dataDir: H ?? join(ROOT, 'data') }) : null;
+  const ci = ciEnabled(config) ? openCi({ ...(example.ci ?? {}), ...config.ci }, { home, tickets: () => store.kept(), hub: () => branches?.hub?.() ?? null, dataDir: H ?? join(ROOT, 'data') }) : null;
   // Δ 2026-12-21 (T-0158): owner "refresh rate should be 10s only when someone is watching the page": no timer; a viewer
   // call samples when the cache is older than config.system.refreshMs. Pending = queued CI runs + open load-blocked tickets.
-  const system = openSystem({ config, inboxDir, pending: createPending({ ci, tickets: () => store.list() }) });
+  const system = openSystem({ config, inboxDir, pending: createPending({ ci, tickets: () => store.kept() }) });
   // Δ 2026-12-21 (T-0158): owner "disaply current accpunt usage (claude)and details what has consume max token": opt in by
   // config.system.claudeUsage true; the module loads only then. Label = system.name, else the word Desk (never a host name).
   const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system, topSource: activityReader.top, topStatus: activityReader.status }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
   const limits = await limitsFromConfig(config, { example, home, accounts, restarter, claudeUsage, store, held, exec: realExec }); // Δ 2026-12-24 (T-0248): one instance for both listeners
   // Δ 2026-12-22 (T-0208): one Branches reader for both listeners, so one cache; its module loads only when the tab is on.
-  const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.list(),
-    steps: (await import('./branch-steps.mjs')).openBranchSteps({ db: flowDb, tickets: () => store.list(), repos: (config.branches.repos ?? example.branches?.repos ?? []).map((r) => r?.name) }) }) : null; // the agent steps come from the collector's own table
+  const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.kept(),
+    steps: (await import('./branch-steps.mjs')).openBranchSteps({ db: flowDb, tickets: () => store.kept(), repos: (config.branches.repos ?? example.branches?.repos ?? []).map((r) => r?.name) }) }) : null; // the agent steps come from the collector's own table
   // Δ 2026-12-22 (T-0214): off unless autoMove.mode in the config file is report or on, read again before each round, so a switch needs no restart; a fault here leaves it off, never the desk.
   const autoMoveConfig = { ...(example.autoMove ?? {}), ...(config.autoMove ?? {}) }; let autoMove = null;
   try {
     autoMove = openAutoMove({ store, config: autoMoveConfig, state: fileState(join(H ?? join(ROOT, 'data'), 'auto-move.json')), merged: branches ? () => branches.merged() : null, worktrees: branches ? () => branches.worktrees() : null, reload: configReader(configFile, example.autoMove),
       listActive: () => listAgents(flowDb, { state: 'active', config: flowConfig }), listAll: (q = {}) => listAgents(flowDb, { ...q, state: 'all', config: flowConfig }) });
-    afterCollect = autoMoveStep({ autoMove, branches, tickets: () => store.list(), lookMs: Number(autoMoveConfig.mergeLookMs) || 600000 });
+    afterCollect = autoMoveStep({ autoMove, branches, tickets: () => store.kept(), lookMs: Number(autoMoveConfig.mergeLookMs) || 600000 });
   } catch (e) { console.error(`auto-move is off: ${e?.message ?? e}`); }
   // Δ 2026-12-13 (T-0128): prompts from the page and the Access gate, both configured with defaults from the example file.
   const fullConfig = { ...config, prompt: { ...(example.prompt ?? {}), ...(config.prompt ?? {}) }, access: config.access ?? { enabled: false } };
@@ -587,7 +587,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-16 (T-0128, owner Q4 b): one passcode file for the public sign-in and every prompt send on either listener.
   const passcodes = openPasscodes(join(H ?? join(ROOT, 'data'), 'passcodes.json'));
   // Δ 2026-12-25 (T-0269): null unless config.signIn.enabled is true (DESK_SIGNIN=off switches it off for one start). kindOf says what a name is, for the three below.
-  const signIn = signInParts(config, { dataDir: H ?? join(ROOT, 'data'), passcodes, alive: () => store.list(), port }), kindOf = signIn?.kindOf;
+  const signIn = signInParts(config, { dataDir: H ?? join(ROOT, 'data'), passcodes, alive: () => store.kept(), port }), kindOf = signIn?.kindOf;
   const prompts = openPrompts({ kindOf, file: dbFile, config: fullConfig, store, exec: realExec, passcodes, takesKeys: (target) => paneTakesKeys(realExec, target), held }); // Δ 2026-12-22 (T-0210): takesKeys
   setInterval(() => prompts.deliver(), Number(fullConfig.prompt.deliverMs) > 0 ? Number(fullConfig.prompt.deliverMs) : 5000);
   // Δ 2026-12-22 (T-0210): one chat for both listeners: one reader, one sender, one switch. Loaded only when it is on; a bad key stops the start.

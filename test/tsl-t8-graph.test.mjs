@@ -74,7 +74,7 @@ test('TSL-T8 s1 each ticket carries its own `testing`; a ticket with no sheet be
 
 test('TSL-T8 s2 (R1) a typed "matched" that does not add up is sent as open, in the same shape', async (t) => {
   const g = await withLoop(t); const key = g.store.list()[0].key; g.sheetOn(key); g.round(key, 1, { 1: 'y', 2: 'n', 3: 'y' });
-  const set = (fn) => g.sql((db) => { const row = db.prepare('SELECT fields FROM tickets WHERE id=1').get(); const f = JSON.parse(row.fields); fn(f); db.prepare('UPDATE tickets SET fields=? WHERE id=1').run(JSON.stringify(f)); });
+  let turn = 0; const set = (fn) => g.sql((db) => { const row = db.prepare('SELECT fields FROM tickets WHERE id=1').get(); const f = JSON.parse(row.fields); fn(f); db.prepare('UPDATE tickets SET fields=?, updated_at=? WHERE id=1').run(JSON.stringify(f), `2099-01-01T00:00:00.${String(++turn).padStart(3, '0')}Z`); }); // a new stamp, as each write of the desk has: store.kept() reads by it (T-0237)
   set((f) => { f.testVerdict = { ...f.testVerdict, state: 'matched', matched: 3 }; }); // the stored verdict says matched, a row says n
   for (const v of Object.values(testingOf(await g.flow()))) assert.equal(v.state, 'open', 'a verdict that does not add up reads open');
   set((f) => { f.testVerdict = { ...f.testVerdict, state: 'matched', round: 5, matched: 3 }; });

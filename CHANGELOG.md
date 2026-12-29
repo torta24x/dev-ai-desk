@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shorter pauses (T-0237): the desk reads a ticket again only when it changed. Before, each answer of Branches, the Board and the graph read all tickets with
+  their pictures. A stop of several waiting sign-ins no longer looks for processes more often than needed.
 - Sonnet writes the tests, Haiku runs them at Advanced L1 and L2 (T-0390), as at Medium. Medium and L3 do not change. A chain that ran with the models of
   before is not marked as wrong.
 - Addresses (T-0326): each tab, and each opened ticket, branch, agent, CI run and report, has an address of its own. A shared link opens the same view,
