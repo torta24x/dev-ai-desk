@@ -491,6 +491,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     show() { if (visible) return busy ?? Promise.resolve(); visible = true; return enter(); },
     hide() { visible = false; stop(); cancel(pointing); if (ui) { list_(false); putAway(); away(); } fresh = true; },
     // true = there is something to show: the page, or the one line of the public address
+    away: () => peek?.why === 'address', // T-0326: no tab here, but the page says where Docs is
     open(tail = '') { if (peek?.on !== true) return peek?.why === 'address'; if (visible && ui && (map || AT_ONCE.test(tail))) { pending = null; return byPage(() => apply(tail)); } if (visible && ui) waitFor(tail); else pending = tail; return true; },
     shown(view) { if (onAddress) return; const mine = /^#docs(?:=|$)/.test(win?.location?.hash ?? ''); if (view === 'docs') { if (!mine) setHash('#docs'); } else if (mine) setHash(''); },
   };

@@ -560,7 +560,7 @@ const views = {
   machines: page('machines', 'sysTab'), usage: page('usage', 'usageTab'), reports: page('reports', 'repTab'), handover: page('handover', 'hoTab'),
   branches: page('branches', 'brTab', (parts) => (brPage.open ? brPage.open(parts) : parts.length === 0)),
   deploy: page('deploy', 'depTab', async (parts) => { if (parts.length) await deploySeg.show(parts[0]); return true; }),
-  docs: { can: () => seen('docsTab'), open: async (parts) => { const ok = docs.open(parts.join('/')); if (pages.current() !== 'docs') turnTo('docs', []); return ok; } },
+  docs: { can: () => seen('docsTab') || docs.away?.() === true, open: async (parts) => { const ok = docs.open(parts.join('/')); if (pages.current() !== 'docs') turnTo('docs', []); return ok; } },
   ci: { can: () => tabs.ready.then(() => !document.getElementById('ciTab').hidden), open: (parts) => tabs.select('ci', { id: parts[0], job: parts[1] }) },
   accounts: { can: () => seen('accBtn'), open: async () => { if (!begun) await pages.show('board'); byNav = true; try { document.getElementById('accBtn').click(); } finally { byNav = false; } return true; }, shut: () => document.getElementById('dlg').close() },
 };
