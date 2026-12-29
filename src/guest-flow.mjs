@@ -49,7 +49,10 @@ export function guestActivity(body, see) {
 
 // ---- the Flow graph ----
 
-const NODE = ['id', 'kind', 'ticket', 'agentId', 'label', 'doing', 'model', 'colour', 'ask', 'promptChars', 'blocked', 'state', 'newest', 'loop', 'reviews', 'stage', 'mismatch', 'expect', 'flow', 'repo'];
+const NODE = ['id', 'kind', 'ticket', 'agentId', 'label', 'doing', 'model', 'colour', 'ask', 'promptChars', 'blocked', 'state', 'newest', 'loop', 'reviews', 'stage', 'mismatch', 'expect', 'flow', 'repo', 'who'];
+// T-0389 (accepted, written down): `who` is the agent's name (letter, number kept per ticket, role word). A guest reads the owner's number, so he sees
+// one number more than today; a gap (D1, D3) can tell that another agent exists, as a round does today, and says nothing of its work.
+// `who` goes only on rows he already gets, and the scrub cleans its texts.
 const EDGE = ['from', 'to', 'loop', 'label', 'stage', 'note'];
 const DETAIL = ['started', 'last', 'blockedText', 'runCounts'];
 const FAILURES_SHOWN = 5;
@@ -109,7 +112,7 @@ export function guestFlow(body, see) {
   // The newest failures of the kept agents, not the kept ones of the owner's five: a hidden failure must not push an open one out.
   const words = new Map(list(body.windowSummary?.failures).map((f) => [f.id, f.blocked]));
   const failures = counted.filter((a) => a.blocked).sort((x, y) => lastOf(y) - lastOf(x)).slice(0, FAILURES_SHOWN)
-    .map((a) => ({ id: a.agentId, name: a.label, blocked: detail[a.agentId]?.blockedText ?? words.get(a.agentId) ?? null, last: detail[a.agentId]?.last ?? null, model: a.model, colour: a.colour }));
+    .map((a) => ({ id: a.agentId, name: a.label, blocked: detail[a.agentId]?.blockedText ?? words.get(a.agentId) ?? null, last: detail[a.agentId]?.last ?? null, model: a.model, colour: a.colour, ...(a.who ? { who: a.who } : {}) }));
   return {
     nodes, edges: list(body.edges).map((e) => ({ ...pick(e, EDGE), from: nameOf(e.from), to: nameOf(e.to) })).filter((e) => here.has(e.from) && here.has(e.to)),
     matches: facts.search?.(nodes, see.scrub) ?? [], summary, // never the owner's: he matches words a guest does not see
@@ -123,9 +126,9 @@ export function guestFlow(body, see) {
 
 // ---- the lists and one agent ----
 
-const AGENT = ['id', 'kind', 'name', 'description', 'ticket', 'model', 'colour', 'state', 'blocked', 'doing', 'promptCut', 'promptPartial', 'result', 'repo', 'branch', 'tokens', 'byModel', 'context', 'memKb', 'peakMemKb', 'memScope', 'started', 'last', 'newest'];
+const AGENT = ['id', 'kind', 'name', 'description', 'ticket', 'model', 'colour', 'state', 'blocked', 'doing', 'promptCut', 'promptPartial', 'result', 'repo', 'branch', 'tokens', 'byModel', 'context', 'memKb', 'peakMemKb', 'memScope', 'who', 'started', 'last', 'newest'];
 // no peak_mem_kb: a done task is a helper's, and the collector writes the memory of its whole session there
-const TASK = ['id', 'ticket', 'title', 'agent', 'model', 'colour', 'started', 'finished', 'took_ms', 'tokens', 'result', 'saved_at', 'repo'];
+const TASK = ['id', 'ticket', 'title', 'agent', 'model', 'colour', 'started', 'finished', 'took_ms', 'tokens', 'result', 'saved_at', 'repo', 'who'];
 
 // A helper's memory is that of its whole session, whose lead can be hidden: not told. A lead's is its own.
 const agentOf = (r) => ({ ...pick(r, AGENT), ...(r.kind === 'lead' ? {} : { memKb: null, peakMemKb: null }) });

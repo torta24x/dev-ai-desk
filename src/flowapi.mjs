@@ -1,7 +1,8 @@
 // The Flow card's data on the server: the 30 s collector run, the /api/flow/* answers, and the plan label.
 // Prompts and results go only to people the board already trusts (server.mjs checks who asks before any route here).
 import { readFileSync } from 'node:fs';
-import { agentRepoRows, buildFlow, getAgent, inWindow, listAgents, listAgentsPage, listTasks, newestSession, inboxMachines, searchNodes, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
+import { agentRepoRows, buildFlow, getAgent, inWindow, listAgents, listAgentsPage, listNames, listTasks, newestSession, inboxMachines, searchNodes, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
+import { whoOf } from './flow-chain.mjs'; // T-0389: the one caller of the agent names
 import { allStageModels } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): stage models per flow. Δ 2026-12-21 (T-0172): all flows in one call
 import { DeskError } from './store.mjs';
 import { isLook } from '../public/chainflow.js'; // Δ 2026-12-15 (T-0139): the look switch
@@ -41,10 +42,10 @@ const freeze = (v) => { if (v && typeof v === 'object' && !Object.isFrozen(v)) {
 const wholeOf = (parts) => { for (;;) { const s = step('flow build', () => parts.next()); if (s.done) return s.value; } }; // a generator to its end, with no turn
 const byLast = (a, b) => (a.last === b.last ? 0 : a.last == null ? 1 : b.last == null ? -1 : b.last - a.last); // ORDER BY last DESC; the sort is stable, so equal times stay in rowid order
 export function openFlowCache({ db, config = {}, maxAgeMs = 30000, now = Date.now }) {
-  let list = null, round = null, usageKept = null, asked = 0; const kept = new Map(), marks = new WeakMap(), befores = new WeakMap(), building = new Map(); let runs = new WeakMap();
+  let list = null, namesKept = null, round = null, usageKept = null, asked = 0; const kept = new Map(), marks = new WeakMap(), befores = new WeakMap(), building = new Map(); let runs = new WeakMap();
   let lastRound = 0; const stats = { refreshes: 0, builds: 0, usageBuilds: 0, tagHashes: 0 };
   // Delta 2026-12-29 (T-0328): round = when this list was put in place, and never the same number twice. Two answers with one round are of one list.
-  const swap = (next) => { list = next; round = next ? Math.max(now(), lastRound + 1) : null; lastRound = round ?? lastRound; usageKept = null; kept.clear(); };
+  const swap = (next, nextNames = null) => { list = next; namesKept = next ? nextNames : null; round = next ? Math.max(now(), lastRound + 1) : null; lastRound = round ?? lastRound; usageKept = null; kept.clear(); };
   const refresh = async () => {
     const mine = ++asked; const next = [], counted = new WeakMap(); // counted: each row's red and green counts, read from its result once a round
     try {
@@ -54,7 +55,9 @@ export function openFlowCache({ db, config = {}, maxAgeMs = 30000, now = Date.no
       }
     } catch (e) { if (mine === asked) swap(null); throw e; } // an old list is worse than a slow answer
     step('flow list', () => next.sort(byLast)); if (mine !== asked) return; // a later reading is on its way
-    stats.refreshes++; runs = counted; swap(Object.freeze(next)); // the last statement: nothing waits after the swap
+    let nextNames; try { nextNames = step('flow list', () => listNames(db)); } catch (e) { if (mine === asked) swap(null); throw e; } // T-0389: the names of this round, kept with the list
+    if (mine !== asked) return;
+    stats.refreshes++; runs = counted; swap(Object.freeze(next), nextNames); // the last statement: nothing waits after the swap
   };
   // The chain flow for one whole answer: its files are read once, not at each box, so key, boxes and word block are of the same moment.
   // flowAt says what openChainFlow's own flowAt says of this log and word; the word before the first entry never changes, so it is asked for once.
@@ -94,7 +97,7 @@ export function openFlowCache({ db, config = {}, maxAgeMs = 30000, now = Date.no
     const light = JSON.stringify(m.light), known = marks.get(m.part); if (known?.light === light) return known.etag;
     stats.tagHashes++; const etag = etagFor(req, 200, body); marks.set(m.part, { light, etag }); return etag;
   };
-  return { refresh, rows: () => list, round: () => round, stats: () => ({ ...stats }), flowTable, answer, answerInTurns, runCounts, usageSums, mark, tag };
+  return { refresh, rows: () => list, names: () => namesKept, round: () => round, stats: () => ({ ...stats }), flowTable, answer, answerInTurns, runCounts, usageSums, mark, tag };
 }
 
 // The plan label of the signed-in account: only subscriptionType and rateLimitTier are read from the file.
@@ -140,13 +143,13 @@ function windowOf(params, fallback) {
 }
 const FAILURES_SHOWN = 5;
 // "was it working or not" for the window: chains by outcome, agents by model, tasks done, the newest failures.
-function windowSummary(graph, tasksDone, from) {
+function windowSummary(graph, tasksDone, from, whoById = new Map()) {
   const c = { total: graph.chains.length, started: graph.chains.filter((x) => x.started >= from).length, done: 0, failed: 0, running: 0 };
   for (const x of graph.chains) c[x.state]++;
   const models = new Map();
   for (const a of graph.agents) { const m = models.get(a.model) ?? { model: a.model, colour: a.colour, count: 0 }; m.count++; models.set(a.model, m); }
   const failures = graph.agents.filter((a) => a.blocked).sort((x, y) => (y.last ?? 0) - (x.last ?? 0)).slice(0, FAILURES_SHOWN)
-    .map((a) => ({ id: a.id, name: a.name, blocked: a.blocked, last: a.last, model: a.model, colour: a.colour, machine: a.machine }));
+    .map((a) => ({ id: a.id, name: a.name, blocked: a.blocked, last: a.last, model: a.model, colour: a.colour, machine: a.machine, ...(whoById.has(a.id) ? { who: whoById.get(a.id) } : {}) }));
   return { chains: c, models: [...models.values()].sort((x, y) => y.count - x.count), tasksDone, failures };
 }
 
@@ -199,15 +202,21 @@ export function flowRoute(flow, path, params, { turn = null, see = null, stamp =
   const now = flow?.now ? flow.now() : Date.now();
   const homeOf = (a) => a.repo ?? repoOfCwd(a.cwd) ?? null; // the agent's own project, whatever its ticket says
   const everyAgent = () => (db ? flow.cache?.rows() ?? listAgents(db, { config }) : []);
+    // T-0389: a row of a list that has a name of its own goes out with `who`; one without goes out as before (no key)
+  const addWho = (rows, task = false) => {
+    if (!db || !rows.length) return rows;
+    const names = listNames(db, rows.map((r) => r.id));
+    return rows.map((r) => { const w = whoOf(names.get(r.id), task ? { description: r.title, name: r.agent } : r); return w ? { ...r, who: w } : r; });
+  };
   const withFacts = (body, homes, more = {}) => { flowFacts.set(body, { homes, from: null, search: null, ...more }); return body; };
   if (path === '/api/flow') {
     const win = windowOf(params, DEFAULT_WINDOW); const from = now - windowMs(win);
     // Δ 2026-12-24 (T-0237): the parts that come from the agents, the tickets and the chain flow; the rest below is of this very request.
-    const q = guest ? '' : params.get('q') ?? ''; const cache = db ? flow.cache ?? null : null; const rows = cache?.rows() ?? null, round = stamp && cache ? { round: cache.round() } : {}; // the round of these rows: read with them, before a build that can take turns
+    const q = guest ? '' : params.get('q') ?? ''; const cache = db ? flow.cache ?? null : null; const rows = cache?.rows() ?? null, names = cache?.names?.() ?? null, round = stamp && cache ? { round: cache.round() } : {}; // the round of these rows: read with them, before a build that can take turns
     const table = rows && flow.chainFlow ? cache.flowTable(flow.chainFlow) : null;
     const build = function* () {
       const tasksDone = db ? listTasks(db, { since: from, config }).length : 0; // before the first yield, as all that is read
-      const built = db ? buildFlow(db, { config, now, from, q, tickets: tickets(), chainFlow: table ?? flow?.chainFlow ?? null, repoOf, agents: rows }) : { nodes: [], edges: [], chains: [], agents: [], matches: [] };
+      const built = db ? buildFlow(db, { config, now, from, q, tickets: tickets(), chainFlow: table ?? flow?.chainFlow ?? null, repoOf, agents: rows, names: names ?? listNames(db) }) : { nodes: [], edges: [], chains: [], agents: [], matches: [] };
       const { agents: inWin, chains, newest = null, ...graph } = built;
       yield;
       const agents = graph.nodes.filter((n) => n.kind === 'lead' || n.kind === 'helper');
@@ -227,7 +236,7 @@ export function flowRoute(flow, path, params, { turn = null, see = null, stamp =
       const repos = repoList(tickets(), (rows ? rows.filter((a) => inWindow(a, from)) : db ? listAgents(db, { since: from, config }) : []).map(withRepo));
       const colours = { ...DEFAULT_COLOURS, ...(config.flow?.colours ?? {}) };
       const legend = ['orange', 'green', 'blue', 'purple'].map((c) => ({ colour: c, models: [...(colours[c] ?? [])] })); // Δ 2026-12-12 (T-0119): four colours
-      const parts = { legend, repos, newest, window: win, windows: FLOW_WINDOWS.map(({ key, label }) => ({ key, label })), windowSummary: windowSummary({ chains, agents: inWin }, tasksDone, from) };
+      const parts = { legend, repos, newest, window: win, windows: FLOW_WINDOWS.map(({ key, label }) => ({ key, label })), windowSummary: windowSummary({ chains, agents: inWin }, tasksDone, from, new Map(graph.nodes.filter((n) => n.who && n.agentId).map((n) => [n.agentId, n.who]))) };
       yield;
       const out = { graph, summary, parts, ...(db ? { detail: detailOf(graph.nodes, inWin, () => rows ?? listAgents(db, { config }), cache?.runCounts) } : {}) }; // Δ 2026-12-15 (T-0139): hover detail
       if (!rows) return out;
@@ -247,7 +256,7 @@ export function flowRoute(flow, path, params, { turn = null, see = null, stamp =
       if (body.summary.figure) body.summary.figure = { ...figureOf(every.filter((a) => a.state === 'active' && a.ticket && agentOpen(withRepo(a), homes, guest))), at: light.figureAt };
       const search = (boxes, scrub) => { const byId = new Map(every.map((a) => [a.id, a]));
         const words = new Map(boxes.filter((n) => n.agentId).map((n) => { const a = byId.get(n.agentId); return [n.agentId, scrub({ name: n.label, description: a?.description, prompt: n.ask, branch: a?.branch, ticket: n.ticket, model: n.model })]; }));
-        return searchNodes(boxes.map((n) => ({ ...n, label: scrub(n.label) })), words, ask); };
+        return searchNodes(boxes.map((n) => ({ ...n, label: scrub(n.label), ...(n.who ? { who: scrub(n.who) } : {}) })), words, ask); }; // T-0389 (S4): the box's name is scrubbed too, or a hidden word could be found by it
       return withFacts(body, homes, { from, search: ask.trim() ? search : null });
     };
     if (!rows) return finish(wholeOf(build()));
@@ -266,8 +275,8 @@ export function flowRoute(flow, path, params, { turn = null, see = null, stamp =
     const quiet = win && !rows.length && state === 'all' && !params.get('ticket') && !params.get('model') && (guest || !params.get('machine'));
     // the repo is picked before the cap, so an older repo still lists its agents
     const all = quiet ? newestSession(db, config)?.agents ?? [] : rows, found = all.map(withRepo).filter(inPick);
-    if (guest) { const homes = new Map(all.map((a) => [a.id, homeOf(a)])); return withFacts(found.filter((a) => agentOpen(a, homes, guest)).slice(0, limit).map(listRow), homes); }
-    return found.slice(0, limit).map(listRow);
+    if (guest) { const homes = new Map(all.map((a) => [a.id, homeOf(a)])); return withFacts(addWho(found.filter((a) => agentOpen(a, homes, guest)).slice(0, limit).map(listRow)), homes); }
+    return addWho(found.slice(0, limit).map(listRow));
   }
   if (path === '/api/flow/tasks') {
     if (!db) return [];
@@ -281,19 +290,19 @@ export function flowRoute(flow, path, params, { turn = null, see = null, stamp =
       for (let limit = TASKS_MAX; ; limit *= 4) {
         const got = listTasks(db, { ...base, limit, pick: { ids: [...mine.keys()], nullIds: [], keys: [], none: false } });
         const kept = got.map((t) => listRow({ ...t, repo: mine.get(t.id) })).filter((t) => guest.rowOpen(t)).slice(0, TASKS_MAX);
-        if (kept.length === TASKS_MAX || got.length < limit) return withFacts(kept, homes);
+        if (kept.length === TASKS_MAX || got.length < limit) return withFacts(addWho(kept, true), homes);
       }
     }
     if (picked == null) {
       const rows = listTasks(db, base);
       const byAgent = new Map(agentRepoRows(db, { ids: rows.map((t) => t.id) }).map((a) => [a.id, a]));
-      return rows.map((t) => { const a = byAgent.get(t.id); return listRow({ ...t, repo: (a && repoOf(a)) || repoOf({ ticket: t.ticket }) }); });
+      return addWho(rows.map((t) => { const a = byAgent.get(t.id); return listRow({ ...t, repo: (a && repoOf(a)) || repoOf({ ticket: t.ticket }) }); }), true);
     }
     ticketRepo ??= new Map(tickets().map((t) => [t.key, repoName(t.repo)]));
     const keys = [...ticketRepo].filter(([, r]) => (picked === '' ? r : r === picked)).map(([k]) => k);
     const ids = [], nullIds = [];
     for (const a of agentRepoRows(db, { repo: picked, keys })) { const r = repoOf(a); if (r == null) nullIds.push(a.id); else if (r === picked) ids.push(a.id); }
-    return listTasks(db, { ...base, pick: { ids, nullIds, keys, none: picked === '' } }).map((t) => listRow({ ...t, repo: picked || null }));
+    return addWho(listTasks(db, { ...base, pick: { ids, nullIds, keys, none: picked === '' } }).map((t) => listRow({ ...t, repo: picked || null })), true);
   }
   if (path === '/api/flow/usage') {
     const plan = flow?.credentialsFile ? readPlan(flow.credentialsFile) : null; const rows = db ? flow.cache?.rows() ?? null : null;
@@ -304,7 +313,8 @@ export function flowRoute(flow, path, params, { turn = null, see = null, stamp =
   if (one) {
     const id = one[1]; const a = db && ID.test(id) ? getAgent(db, id, { config }) : null;
     if (!a) throw new DeskError('not_found', 'no such agent');
-    return guest ? withFacts(withRepo(a), new Map([[a.id, homeOf(a)]])) : withRepo(a);
+    const w = whoOf(listNames(db, [a.id]).get(a.id), a), out = w ? { ...withRepo(a), who: w } : withRepo(a);
+    return guest ? withFacts(out, new Map([[a.id, homeOf(a)]])) : out;
   }
   throw new DeskError('not_found', 'no such flow route');
 }

@@ -108,7 +108,7 @@ function stepName(n, withModule = true) {
   const r = roleOf(n); if (!r) return null;
   let w = STEPS[r][0];
   if (r === 'plan' && n.loop.round > 1) w = `Plan round ${n.loop.round}`;
-  return withModule && n.loop.module ? `${w} ${n.loop.module}` : w;
+  return withModule && n.loop.module ? `${w} part ${n.loop.module}` : w;
 }
 function objectOf(n) {
   const l = String(n?.label ?? '').trim(); const i = l.indexOf(':');
@@ -129,7 +129,7 @@ function phrase(n) { // the active sentence without now-words
   if (!r || r === 'done') return `Working on ${String(n.label ?? '').trim()}`.trimEnd();
   const [, act, join] = STEPS[r];
   const lead = r === 'plan' && n.loop.round > 1 ? `Planning again, round ${n.loop.round}` : act;
-  const o = objectOf(n);
+  const o = partWords(objectOf(n), n.loop?.module);
   return o ? `${lead}${join}${o}` : lead;
 }
 const nodeOf = (g, id) => (g?.nodes ?? []).find((x) => x.id === id) ?? null;
@@ -208,6 +208,7 @@ function hoverRows(n, graph, opts) {
   if (!(n.kind === 'lead' || n.kind === 'helper' || n.kind === 'stage')) return [];
   const name = stepName(n); const model = n.model ? modelLabel(n.model) : null;
   if (n.kind === 'stage') put('Who', n.expect && name ? `${name}, planned for ${n.expect}` : name);
+  else if (n.who) put('Who', [n.who.long, n.loop?.module && `part ${n.loop.module}`, n.loop?.round != null && `round ${n.loop.round}`, n.who.away && `of ${n.who.ticket}`, model].filter(Boolean).join(', '), STORY_MAX); // T-0389
   else if (name) put('Who', model ? `${name}, ${model}` : name);
   else put('Who', `${n.kind === 'lead' ? 'Lead' : 'Helper'} agent${model ? `, ${model}` : ''}`);
   put('Doing', storyOf(n, graph), STORY_MAX);
@@ -225,7 +226,25 @@ function hoverRows(n, graph, opts) {
   return rows;
 }
 
-return { COLOUR_CLASS, DEFAULT_LEGEND, SET_FLOWS, FLOWS, FLOW_LABELS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, flowWord, expectedModel, expectedEffort, stageModels, allStageModels, kindWord, mismatchWord, mismatchLabel, stageModelWord, sigOf, bottomWord, loopHeads, COLUMN_WORDS, columnHeads, LOOKS, isLook, lookOf, storyOf, hoverRows };
+// T-0389: the agent names. One letter table; the number per ticket is kept by src/collector.mjs (flow_name).
+const AGENT_LETTERS = Object.freeze([['W', 'Rewrite', ['rewrite']], ['P', 'Plan', ['plan']], ['C', 'Check', ['check']],
+  ['X', 'Context', ['context']], ['D', 'Dev', ['build', 'rework']], ['T', 'Test', ['test', 'run']], ['R', 'Review', ['review', 'final']]]
+  .map(([letter, word, roles]) => Object.freeze({ letter, word, roles: Object.freeze(roles) })));
+const letterOf = (role) => AGENT_LETTERS.find((a) => a.roles.includes(role))?.letter ?? null;
+const partWords = (text, module) => (module && String(text).toUpperCase().startsWith(module) ? `part ${text}` : String(text));
+const NAME_PX = 6.6; // px a character of .fwho (12 px Arial bold), a little over the widest full name measured (6.46)
+const TAIL = /^\s*\w+\s+T-\d{4,}((?:\s+r\d+)?\s*:?\s*)(.*)$/is;
+function agentWho({ letter, n, role, ticket, module = null }, { text = null, away = false } = {}) {
+  const a = AGENT_LETTERS.find((x) => x.letter === letter); if (!a) return null;
+  const id = `${letter}${n}`, short = `${id} ${a.word}`, name = `${short} agent`;
+  const long = name + (role === 'test' ? ', writer' : role === 'run' ? ', runner' : '');
+  const m = TAIL.exec(String(text ?? ''));
+  return { id, name, long, ticket, fit: away ? [`${name} ${ticket}`, `${short} ${ticket}`, short] : [name, short],
+    row: `${long} ${ticket}${m ? `${m[1]}${partWords(m[2], module)}` : ''}`.trimEnd(), ...(away ? { away: true } : {}) };
+}
+const bottomName = (n, roomPx) => n.who.fit.find((t) => t.length * NAME_PX <= roomPx + 0.01) ?? n.who.fit.at(-1);
+
+return { COLOUR_CLASS, DEFAULT_LEGEND, SET_FLOWS, FLOWS, FLOW_LABELS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, flowWord, expectedModel, expectedEffort, stageModels, allStageModels, kindWord, mismatchWord, mismatchLabel, stageModelWord, sigOf, bottomWord, loopHeads, COLUMN_WORDS, columnHeads, LOOKS, isLook, lookOf, storyOf, hoverRows, AGENT_LETTERS, letterOf, partWords, NAME_PX, agentWho, bottomName };
 })();
 
 // ---- src/chain-flow.mjs ----
@@ -237,7 +256,7 @@ const { dirname, join } = __node_path;
 
 // Δ 2026-12-15 (T-0126): the pure tables and model functions live in public/chainflow.js (one source); re-exported here
 // Δ 2026-12-22 (T-0206): SET_FLOWS, canSetFlow and ADVANCED2 join the re-export; the timer hours are gone
-const { FLOWS, SET_FLOWS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, expectedModel, expectedEffort, stageModels, allStageModels } = __public_chainflow_js;
+const { FLOWS, SET_FLOWS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, expectedModel, expectedEffort, stageModels, allStageModels, AGENT_LETTERS, letterOf, agentWho } = __public_chainflow_js;
 
 // Δ 2026-12-22 (T-0206): the retired timed word, and the word a leftover of it becomes (never medium)
 const TIMED = 'fable', AFTER_TIMED = 'advanced';
@@ -357,7 +376,7 @@ function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile 
   return { current, flowAt, set, mac, log, fileWord };
 }
 
-return { FLOWS, SET_FLOWS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, expectedModel, expectedEffort, stageModels, allStageModels, readFlowWord, modelMismatch, ticketFlow, openChainFlow };
+return { FLOWS, SET_FLOWS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, expectedModel, expectedEffort, stageModels, allStageModels, AGENT_LETTERS, letterOf, agentWho, readFlowWord, modelMismatch, ticketFlow, openChainFlow };
 })();
 
 // ---- src/flow-chain.mjs ----
@@ -370,7 +389,7 @@ const __src_flow_chain_mjs = (() => {
 // order of the agents alone cannot tell; without it the order of the agents gives the chain.
 // Δ 2026-12-05 (T-0097): final (Opus consolidator) and rework (Opus, sent back by final) are rounded roles; build, test,
 // run and rework read a module tag, W<n> as the first word after the colon ("build T-0097: W2 page" is module W2).
-const { ADVANCED, expectedModel } = __src_chain_flow_mjs; // Δ 2026-12-12 (T-0119): flow-aware stage models
+const { ADVANCED, expectedModel, AGENT_LETTERS, letterOf, agentWho } = __src_chain_flow_mjs; // Δ 2026-12-12 (T-0119): flow-aware stage models
 const ROUNDED = /^\s*(plan|check|context|run|final|rework)\s+(T-\d{4,})\s+r(\d+)\s*:(.*)$/is;
 const REWRITE = /^\s*(rewrite)\s+(T-\d{4,})(?:\s+r\d+)?\s*:(.*)$/is; // Δ 2026-12-13 (T-0121): prompt rewrite step, no round
 // Δ 2026-12-22 (T-0208): a round is read over, not kept, and a part tag (B1, W2, TW1) stands for the colon: "review T-0208 r5: x", "build T-0171 B1 x"
@@ -379,6 +398,8 @@ const ROLES = new Set(['plan', 'check', 'context', 'run', 'build', 'test', 'revi
 const HAS_ROUND = new Set(['plan', 'check', 'context', 'run', 'final', 'rework']);
 const HAS_MODULE = new Set(['build', 'test', 'run', 'rework']);
 const MODULE_TAG = /^\s*(W\d{1,2})(?![\p{L}\p{N}_])/iu;
+
+
 
 function loopRole(s) {
   const t = String(s ?? '');
@@ -722,7 +743,16 @@ function chainStages(agents, edges = [], { ticket, closed = false, status = null
   return { nodes, edges: newEdges, accepted };
 }
 
-return { loopRole, BACK, DEFAULT_LABEL, kindOf, CHAIN_EDGES, chainEdges, STAGE_MODEL, DEFAULT_COLOURS, modelColour, finalReviews, chainStages };
+// T-0389: the one caller of agentWho. name: a row of flow_name; a: { description, name }; group: the ticket of the chain it is drawn in, or null.
+// A name goes out only while the present words still fit it.
+function whoOf(name, a, group = null) {
+  const fromText = loopRole(a.description), r = fromText ?? loopRole(a.name);
+  if (!name || !r || r.ticket !== name.ticket || letterOf(r.role) !== name.letter) return null;
+  return agentWho({ letter: name.letter, n: name.n, role: r.role, ticket: name.ticket, module: r.module ?? null },
+    { text: fromText ? a.description : a.name, away: group != null && group !== name.ticket });
+}
+
+return { AGENT_LETTERS, letterOf, agentWho, loopRole, BACK, DEFAULT_LABEL, kindOf, CHAIN_EDGES, chainEdges, STAGE_MODEL, DEFAULT_COLOURS, modelColour, finalReviews, chainStages, whoOf };
 })();
 
 // ---- src/repos.mjs ----
@@ -779,7 +809,7 @@ const { createInterface } = __node_readline;
 const { join, basename, sep } = __node_path;
 const { execFile } = __node_child_process;
 const { ticketFlow, modelMismatch } = __src_chain_flow_mjs; // Δ 2026-12-12 (T-0119): flow per ticket
-const { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_COLOURS } = __src_flow_chain_mjs;
+const { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_COLOURS, letterOf, whoOf } = __src_flow_chain_mjs;
 const { repoName, repoOfCwd } = __src_repos_mjs;
 
  // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
@@ -1127,7 +1157,9 @@ function ensureTables(db) {
     CREATE INDEX IF NOT EXISTS flow_snapshot_agent ON flow_snapshot (agent_id, n);
     CREATE TABLE IF NOT EXISTS flow_task (id TEXT PRIMARY KEY, ticket TEXT, title TEXT, agent TEXT, model TEXT, started INTEGER, finished INTEGER,
       took_ms INTEGER, tokens TEXT, peak_mem_kb INTEGER, result TEXT, prompt TEXT, saved_at INTEGER);
-    CREATE INDEX IF NOT EXISTS flow_task_finished ON flow_task (finished);`);
+    CREATE INDEX IF NOT EXISTS flow_task_finished ON flow_task (finished);
+    CREATE TABLE IF NOT EXISTS flow_name (id TEXT PRIMARY KEY, ticket TEXT NOT NULL, letter TEXT NOT NULL,
+      n INTEGER NOT NULL, role TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (ticket, letter, n));`);
   // machine: null is this machine (QServer); another machine's rows come from its snapshot in the inbox.
   const cols = new Set(db.prepare('PRAGMA table_info(flow_agent)').all().map((c) => c.name));
   if (!cols.has('machine')) db.exec('ALTER TABLE flow_agent ADD COLUMN machine TEXT');
@@ -1269,6 +1301,37 @@ function storeParts(db, w) {
     async row() { if (rows >= PART_ROWS || (rows && performance.now() - from >= PART_MS)) { commit(); await begin(); } w.fig.maxRowsPerTxn = Math.max(w.fig.maxRowsPerTxn, ++rows); },
     undo() { if (open) { open = false; db.exec('ROLLBACK'); } } };
 }
+// T-0389: the agent names. The one writer of flow_name: a number per (ticket, letter), given once, in start order of the agents not named yet,
+// never moved, never deleted (rollback: the table stays unread). Its parts are its own; the round's last part never holds a name.
+async function nameAgents(db, w, part, index, now, started) {
+  await w.turn();
+  const todo = [];
+  const rows = db.prepare('SELECT id, name, description FROM flow_agent WHERE id NOT IN (SELECT id FROM flow_name)').all();
+  for (const a of rows) {
+    if (w.due()) await w.breath();
+    const r = loopRole(a.description) ?? loopRole(a.name);
+    if (r && (!index.known.size || index.known.has(r.ticket)) && letterOf(r.role)) todo.push({ id: a.id, r, started: started.get(a.id) });
+  }
+  if (!todo.length) return;
+  const need = todo.filter((t) => t.started === undefined), startOf = db.prepare('SELECT started FROM flow_agent WHERE id = ?');
+  for (let i = 0; i < need.length; i++) {
+    if (i && i % 200 === 0) await w.turn();
+    need[i].started = startOf.get(need[i].id)?.started ?? null;
+  }
+  todo.sort((x, y) => ((x.started ?? 0) - (y.started ?? 0)) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  const put = db.prepare(`INSERT INTO flow_name (id, ticket, letter, n, role, at)
+    SELECT ?, ?, ?, coalesce(max(n), 0) + 1, ?, ? FROM flow_name WHERE ticket = ? AND letter = ? ON CONFLICT(id) DO NOTHING`);
+  for (let i = 0; i < todo.length;) {
+    await part.begin();
+    const from = performance.now(); let n = 0;
+    while (i < todo.length && n < PART_ROWS && (!n || performance.now() - from < PART_MS)) { // no await until the commit
+      const t = todo[i++], letter = letterOf(t.r.role); n++;
+      put.run(t.id, t.r.ticket, letter, t.r.role, now, t.r.ticket, letter);
+    }
+    part.commit();
+  }
+}
+
 const warned = new Set();
 const QUIET_DONE_MS = 30 * 60_000; // a helper with no finished mark may be waiting on a long tool or a retry until then
 
@@ -1368,6 +1431,7 @@ async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boa
       if (a.state === 'active' || p?.state !== a.state) { snap.run(a.id, now, a.state, null, null, a.model, null, JSON.stringify(EMPTY()), 0); trim.run(a.id, a.id); }
     }
     part.commit();
+    await nameAgents(db, w, part, index, now, new Map([...agents, ...remote.agents].map((a) => [a.id, a.started])));
     const once = remote.consumed.length > 0; // batch files are deleted below and exist once: their rows must be on the disk first
     if (once) log.full();
     await part.begin(); const lastFrom = performance.now(); // the last part
@@ -1429,6 +1493,13 @@ function getAgent(db, id, { config = {} } = {}) {
   if (a.kind === 'lead') return { ...a, memScope: 'process' };
   const lead = db.prepare('SELECT mem_kb, peak_mem_kb FROM flow_agent WHERE id = ?').get(r.session);
   return { ...a, memKb: lead?.mem_kb ?? null, peakMemKb: lead?.peak_mem_kb ?? null, memScope: 'session' };
+}
+// T-0389: id -> { ticket, letter, n, role } of the named agents (all, or the ids given). Read only; nameAgents is the one writer.
+function listNames(db, ids = null) {
+  ensureTables(db);
+  const rows = ids ? db.prepare('SELECT id, ticket, letter, n, role FROM flow_name WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify([...ids]))
+    : db.prepare('SELECT id, ticket, letter, n, role FROM flow_name').all();
+  return new Map(rows.map((r) => [r.id, { ticket: r.ticket, letter: r.letter, n: r.n, role: r.role }]));
 }
 function listAgents(db, { state = 'all', ticket = null, model = null, machine = null, since = null, config = {} } = {}) {
   ensureTables(db);
@@ -1501,8 +1572,8 @@ const inWindow = (a, from) => a.state === 'active' || (a.last ?? a.started ?? 0)
 // ---- graph search: one text against what a person knows a node by ----
 const squash = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 function nodeText(n, a) {
-  if (!a) return [n.label, n.ticket];
-  return [a.name, a.description, firstLine(a.prompt ?? ''), a.branch, a.ticket, a.model, a.machine];
+  if (!a) return [n.label, n.ticket, n.who?.row];
+  return [a.name, a.description, firstLine(a.prompt ?? ''), a.branch, a.ticket, a.model, a.machine, n.who?.row]; // T-0389: the agent's name is found too
 }
 function searchNodes(nodes, byId, q) {
   const want = String(q ?? '').trim().toLowerCase(); const wantSquash = squash(want);
@@ -1520,7 +1591,7 @@ const HANDED_OFF = new Set(['review', 'waiting_owner', 'done']);
 const timeOf = (v) => (typeof v === 'number' ? v : Date.parse(String(v ?? '')));
 const roleOf = (a) => loopRole(a.description) ?? loopRole(a.name);
 // repoOf(agent) (T-0043, given by /api/flow): the repo an agent works in; then every box carries one (a chain's boxes: its ticket's repo, else its first agent's).
-function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '', chainFlow = null, repoOf = null, agents = null } = {}) { // Δ 2026-12-12 (T-0119): chain flow object. agents (T-0237): every agent as listAgents gives them, when the caller has them
+function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_000, from = null, tickets = [], q = '', chainFlow = null, repoOf = null, agents = null, names = null } = {}) { // Δ 2026-12-12 (T-0119): chain flow object. agents (T-0237): every agent as listAgents gives them, when the caller has them
   const since = from ?? now - endedWithinMs;
   const every = agents ?? listAgents(db, { config });
   const chainSince = config?.flow?.chainSince != null ? timeOf(config.flow.chainSince) : NaN;
@@ -1600,12 +1671,13 @@ function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_00
       // /api/flow/agents/<id>. No prompt: neither field (absent reads as 0), so a node without one is the payload it was (DDN-T12 pin).
       const ask = String(a.prompt ?? '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, ASK_MAX) ?? null;
       const mm = cf && roles.has(a.id) ? modelMismatch({ flow: chainFlow.flowAt(a.started) ?? cf, role: roles.get(a.id).role, round: roles.get(a.id).round, model: a.model, ticket: g }) : null; // Δ 2026-12-12 (T-0119): wrong model flag
+      const who = whoOf(names?.get(a.id), a, g); // T-0389 (S3): always with the group, so a card outside its chain says its ticket
       nodes.push({ id: a.id, kind, ticket: isTicket ? g : null, agentId: a.id, label: a.name, doing: a.doing, model: a.model, colour: a.colour,
         ...(a.prompt ? { ask, promptChars: a.prompt.length } : {}),
         blocked: Boolean(a.blocked), state: a.state, ...(a.newest ? { newest: true } : {}), ...(roles.has(a.id) ? { loop: roles.get(a.id) } : {}),
         ...(roles.get(a.id)?.role === 'final' && reviews ? { reviews: [...reviews] } : {}),
         ...(accepted.has(a.id) ? { stage: { state: 'accepted' }, ...(a.state !== 'active' ? { doing: 'accepted as is' } : {}) } : {}),
-        ...(mm ? { mismatch: mm } : {}) });
+        ...(mm ? { mismatch: mm } : {}), ...(who ? { who } : {}) });
       const c = kids(a.id);
       for (const k of c) { if (!hasIn.has(k.id) || k.id === firstCard) edge(a.id, k.id, roles.has(k.id) ? { loop: 'forward' } : {}); visit(k, 'helper'); }
       if (!c.length && !hasOut.has(a.id) && roles.get(a.id)?.role !== 'rewrite') edge(a.id, seq && roles.has(a.id) ? finalSlot(a) : next); // Δ 2026-12-13 (T-0121 r1): a late rewrite draws no long edge to final
@@ -1633,7 +1705,7 @@ function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_00
   return { nodes, edges, chains: newest ? [] : chains, agents: newest ? [] : all, newest, matches: searchNodes(nodes, searchById, q) }; // a newest chain shown is not counted in the window
 }
 
-return { loopRole, modelColour, DEFAULT_COLOURS, PROMPT_MAX, lastWork, redact, homeless, parse, sessionMemory, defaultRunGit, REMOTE_STALE_MS, NOT_MACHINES, readInbox, inboxMachines, collect, getAgent, listAgents, listAgentsPage, agentRepoRows, newestSession, listTasks, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs, inWindow, searchNodes, buildFlow };
+return { loopRole, modelColour, DEFAULT_COLOURS, PROMPT_MAX, lastWork, redact, homeless, parse, sessionMemory, defaultRunGit, REMOTE_STALE_MS, NOT_MACHINES, readInbox, inboxMachines, collect, getAgent, listNames, listAgents, listAgentsPage, agentRepoRows, newestSession, listTasks, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs, inWindow, searchNodes, buildFlow };
 })();
 
 // ---- src/system.mjs ----

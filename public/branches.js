@@ -78,7 +78,7 @@ export function keepLast(ask, clock = Date.now) {
   get.known = (id) => (last?.id === id ? last.value : null) ?? null; get.forget = () => { last = null; }; return get;
 }
 
-// One point of a branch on the dial, as the card says it. trail.git: [kind, second, x]; trail.steps: [role, second, ms, state, model].
+// One point of a branch on the dial, as the card says it. trail.git: [kind, second, x]; trail.steps: [role, second, ms, state, model, who] (who: the agent's name, only when the desk has one).
 // events: what the window knows of the branch, when it is open.
 const span = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? 'under 1 m' : m < 60 ? `${m} m` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} m` : ''}`; };
 const big = (word) => word[0].toUpperCase() + word.slice(1);
@@ -87,8 +87,8 @@ export function pointWords(trail, { lane, i, kind, count = 0, inside = [] }, now
   if (count > 0) { const what = lane === 'work' ? 'agent step' : inside.length === count && inside.every((n) => trail?.git?.[n]?.[0] === 'commit') ? 'commit' : 'point'; return { word: `${count} older ${what}${count === 1 ? '' : 's'}`, at: null, note: '', mark: { kind: 'commit' } }; }
   const q = (lane === 'work' ? trail?.steps : trail?.git)?.[i]; const at = q?.[1] == null ? null : q[1] * 1000;
   if (lane === 'work') {
-    const [role = kind, , ms, state, model] = q ?? []; const long = state === 'running' ? now - at : ms; const known = Object.hasOwn(STEP_ROLES, role ?? '') ? STEP_ROLES[role].word : big(String(role || 'step'));
-    return { word: known, at, note: [state, model, at != null && long != null && long >= 0 ? span(long) : ''].filter(Boolean).join(', '), mark: { role, state } };
+    const [role = kind, , ms, state, model, who] = q ?? []; const long = state === 'running' ? now - at : ms; const known = Object.hasOwn(STEP_ROLES, role ?? '') ? STEP_ROLES[role].word : big(String(role || 'step'));
+    return { word: known, at, note: [who, state, model, at != null && long != null && long >= 0 ? span(long) : ''].filter(Boolean).join(', '), mark: { role, state } }; // Δ 2026-12-29 (T-0389): the agent's name first
   }
   const x = q?.[2]; const e = at == null ? null : events.find((v) => v.kind === kind && Math.floor(v.at / 1000) === q[1]); const mark = { kind, result: x }; const look = EVENT_KINDS[keyOf(mark)].word;
   const word = kind === 'ci' ? `${STEPS.ci.name} ${look}` : kind === 'pr' ? `${STEPS.pr.name}${x != null ? ` #${x}` : ''}` : Object.hasOwn(EVENT_KINDS, kind) ? big(eventWord(kind)) : big(String(kind || 'point'));

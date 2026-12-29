@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 
 // Δ 2026-12-15 (T-0126): the pure tables and model functions live in public/chainflow.js (one source); re-exported here
 // Δ 2026-12-22 (T-0206): SET_FLOWS, canSetFlow and ADVANCED2 join the re-export; the timer hours are gone
-import { FLOWS, SET_FLOWS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, expectedModel, expectedEffort, stageModels, allStageModels } from '../public/chainflow.js';
-export { FLOWS, SET_FLOWS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, expectedModel, expectedEffort, stageModels, allStageModels };
+import { FLOWS, SET_FLOWS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, expectedModel, expectedEffort, stageModels, allStageModels, AGENT_LETTERS, letterOf, agentWho } from '../public/chainflow.js';
+export { FLOWS, SET_FLOWS, ADVANCED, ADVANCED2, MEDIUM, FABLE, FABLE_PRE_STEPS, MEDIUM_EFFORT, PRE_STEPS, isFlow, canSetFlow, expectedModel, expectedEffort, stageModels, allStageModels, AGENT_LETTERS, letterOf, agentWho };
 // Δ 2026-12-22 (T-0206): the retired timed word, and the word a leftover of it becomes (never medium)
 const TIMED = 'fable', AFTER_TIMED = 'advanced';
 

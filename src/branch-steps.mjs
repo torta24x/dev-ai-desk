@@ -3,13 +3,14 @@
 //
 // forRows(rows) -> Map(row id -> { steps: [[role, at, ms, state, model], ...], more }), oldest first. at is in seconds. ms is
 // null while the agent runs, so that an unchanged answer stays the same. state = running | done, or failed when the record
-// is blocked (it ended on an API error).
+// is blocked (it ended on an API error). T-0389: a 6th value, the agent's name ("D2 Dev agent"), only when the table flow_name exists and names
+// the agent and its words still fit; else 5 values and no error line. flow_name is only read here, never written.
 //
 // One branch per step: the agent's own branch when it is a row of its ticket and agents of no other ticket sit there; else
 // the row the ticket's branch or finalBranch names; else the newest row whose name holds the key; else the step is dropped.
 // Ticket numbers repeat between projects: only rows of the ticket's own repo count; when the ticket names none, a row counts
 // only while all that match are of one project.
-import { loopRole } from './flow-chain.mjs';
+import { loopRole, whoOf } from './flow-chain.mjs';
 import { rowId, ticketIndex, ticketOf } from './branch-stages.mjs';
 
 const KEPT_MS = 15_000, MAX_READ = 5000, MAX_STEPS = 60;
@@ -30,11 +31,14 @@ export function openBranchSteps({ db, tickets = () => [], repos = [], now = Date
     if (kept && now() - readAt < KEPT_MS) return kept;
     readAt = now();
     try {
-      const all = db.prepare("SELECT name, description, branch, model, state, blocked, started, last FROM flow_agent WHERE kind = 'helper' AND started > 0 ORDER BY started DESC LIMIT ?").all(MAX_READ), byKey = new Map();
+      const named = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='flow_name'").get() != null;
+      const who = named ? ", (SELECT letter || ':' || n || ':' || ticket FROM flow_name f WHERE f.id = flow_agent.id) AS who" : '';
+      const all = db.prepare(`SELECT name, description, branch, model, state, blocked, started, last${who} FROM flow_agent WHERE kind = 'helper' AND started > 0 ORDER BY started DESC LIMIT ?`).all(MAX_READ), byKey = new Map();
       for (const a of all.reverse()) {
         const r = loopRole(a.description) ?? loopRole(a.name); if (!r) continue;
         const going = a.state === 'active', list = byKey.get(r.ticket) ?? []; byKey.set(r.ticket, list);
-        list.push({ branch: a.branch, step: [r.role, Math.floor(a.started / 1000), going || !(a.last >= a.started) ? null : a.last - a.started, going ? 'running' : a.blocked ? 'failed' : 'done', shortModel(a.model)] });
+        const [letter, n, ticket] = String(a.who ?? '').split(':'), w = a.who ? whoOf({ letter, n: Number(n), ticket }, a)?.long : null;
+        list.push({ branch: a.branch, step: [r.role, Math.floor(a.started / 1000), going || !(a.last >= a.started) ? null : a.last - a.started, going ? 'running' : a.blocked ? 'failed' : 'done', shortModel(a.model), ...(w ? [w] : [])] });
       }
       kept = byKey; said = false;
     } catch (e) { if (!said) console.error(`branches: agent steps: ${e.code ?? 'not read'}`); said = true; kept ??= new Map(); }

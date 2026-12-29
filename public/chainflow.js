@@ -93,7 +93,7 @@ function stepName(n, withModule = true) {
   const r = roleOf(n); if (!r) return null;
   let w = STEPS[r][0];
   if (r === 'plan' && n.loop.round > 1) w = `Plan round ${n.loop.round}`;
-  return withModule && n.loop.module ? `${w} ${n.loop.module}` : w;
+  return withModule && n.loop.module ? `${w} part ${n.loop.module}` : w;
 }
 function objectOf(n) {
   const l = String(n?.label ?? '').trim(); const i = l.indexOf(':');
@@ -114,7 +114,7 @@ function phrase(n) { // the active sentence without now-words
   if (!r || r === 'done') return `Working on ${String(n.label ?? '').trim()}`.trimEnd();
   const [, act, join] = STEPS[r];
   const lead = r === 'plan' && n.loop.round > 1 ? `Planning again, round ${n.loop.round}` : act;
-  const o = objectOf(n);
+  const o = partWords(objectOf(n), n.loop?.module);
   return o ? `${lead}${join}${o}` : lead;
 }
 const nodeOf = (g, id) => (g?.nodes ?? []).find((x) => x.id === id) ?? null;
@@ -193,6 +193,7 @@ export function hoverRows(n, graph, opts) {
   if (!(n.kind === 'lead' || n.kind === 'helper' || n.kind === 'stage')) return [];
   const name = stepName(n); const model = n.model ? modelLabel(n.model) : null;
   if (n.kind === 'stage') put('Who', n.expect && name ? `${name}, planned for ${n.expect}` : name);
+  else if (n.who) put('Who', [n.who.long, n.loop?.module && `part ${n.loop.module}`, n.loop?.round != null && `round ${n.loop.round}`, n.who.away && `of ${n.who.ticket}`, model].filter(Boolean).join(', '), STORY_MAX); // T-0389
   else if (name) put('Who', model ? `${name}, ${model}` : name);
   else put('Who', `${n.kind === 'lead' ? 'Lead' : 'Helper'} agent${model ? `, ${model}` : ''}`);
   put('Doing', storyOf(n, graph), STORY_MAX);
@@ -209,3 +210,21 @@ export function hoverRows(n, graph, opts) {
   if (tn) put('Next', e.loop === 'back' ? `back to ${tn}` : tn);
   return rows;
 }
+
+// T-0389: the agent names. One letter table; the number per ticket is kept by src/collector.mjs (flow_name).
+export const AGENT_LETTERS = Object.freeze([['W', 'Rewrite', ['rewrite']], ['P', 'Plan', ['plan']], ['C', 'Check', ['check']],
+  ['X', 'Context', ['context']], ['D', 'Dev', ['build', 'rework']], ['T', 'Test', ['test', 'run']], ['R', 'Review', ['review', 'final']]]
+  .map(([letter, word, roles]) => Object.freeze({ letter, word, roles: Object.freeze(roles) })));
+export const letterOf = (role) => AGENT_LETTERS.find((a) => a.roles.includes(role))?.letter ?? null;
+export const partWords = (text, module) => (module && String(text).toUpperCase().startsWith(module) ? `part ${text}` : String(text));
+export const NAME_PX = 6.6; // px a character of .fwho (12 px Arial bold), a little over the widest full name measured (6.46)
+const TAIL = /^\s*\w+\s+T-\d{4,}((?:\s+r\d+)?\s*:?\s*)(.*)$/is;
+export function agentWho({ letter, n, role, ticket, module = null }, { text = null, away = false } = {}) {
+  const a = AGENT_LETTERS.find((x) => x.letter === letter); if (!a) return null;
+  const id = `${letter}${n}`, short = `${id} ${a.word}`, name = `${short} agent`;
+  const long = name + (role === 'test' ? ', writer' : role === 'run' ? ', runner' : '');
+  const m = TAIL.exec(String(text ?? ''));
+  return { id, name, long, ticket, fit: away ? [`${name} ${ticket}`, `${short} ${ticket}`, short] : [name, short],
+    row: `${long} ${ticket}${m ? `${m[1]}${partWords(m[2], module)}` : ''}`.trimEnd(), ...(away ? { away: true } : {}) };
+}
+export const bottomName = (n, roomPx) => n.who.fit.find((t) => t.length * NAME_PX <= roomPx + 0.01) ?? n.who.fit.at(-1);

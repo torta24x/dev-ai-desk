@@ -654,7 +654,7 @@ function nodeBody(doc, n, ctx = {}) {
   const agent = n.kind === 'lead' || n.kind === 'helper';
   if (kindOf(n) === 'rewrite') {
     const doing = n.doing || (n.state === 'active' ? 'working' : 'ended');
-    return diskBody(doc, n, `${String(n.label ?? '').replace(/^[^:]*:\s*/, '')} | ${doing} | ${modelLabel(n.model)}${n.promptChars > 0 ? ` | Prompt: ${n.ask ?? ''}` : ''}${CF.mismatchLabel(n)}`, ctx);
+    return diskBody(doc, n, `${n.who ? `${n.who.long} | ` : ''}${String(n.label ?? '').replace(/^[^:]*:\s*/, '')} | ${doing} | ${modelLabel(n.model)}${n.promptChars > 0 ? ` | Prompt: ${n.ask ?? ''}` : ''}${CF.mismatchLabel(n)}`, ctx);
   }
   const kids = [boxOf(doc, n, ctx.look), ...markEls(doc, n)];
   const { L, R, W } = room(n);
@@ -675,21 +675,37 @@ function nodeBody(doc, n, ctx = {}) {
     const roomPill = hasPrompt ? PILL_W + 8 : 0; // the title and top lines stop short of the pill
     const promptLine = hasPrompt ? ` | Prompt: ${n.ask ?? ''}` : '';
     const story = ctx.look && iconOf(n) ? CF.storyOf(n, ctx.graph) : null; // Δ 2026-12-15 (T-0138): one sentence in two lines replaces the title rows
+    // Δ 2026-12-29 (T-0389): a named agent (n.who) has its name in the bottom row; a wrong-model card gives WANTS the second text line
+    const named = Boolean(n.who);
+    const wants = named && n.mismatch && !n.blocked ? CF.mismatchWord(n) : null;
+    const tip = named ? null : `${title} | ${doing}${promptLine}`; // a named card gets its one title below
+    const wantsAt = (x, y) => mk(doc, 'text', { class: 'ft3 fwants', x, y }, wants);
     if (story) {
-      kids.push(iconEl(doc, n, L, 9), ...storyEls(doc, story, r1(L) + 22, R, roomPill));
-      if (reviews || hasPrompt) kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
+      const sx = r1(L) + 22, k = Math.floor((R - sx - roomPill) / STORY_PX);
+      const one = story.length > k ? `${story.slice(0, k - 3).trimEnd()}...` : story;
+      kids.push(iconEl(doc, n, L, 9), ...(wants ? [mk(doc, 'text', { class: 'fstory', x: sx, y: 24 }, one), wantsAt(sx, 40)] : storyEls(doc, story, sx, R, roomPill)));
+      if (tip && (reviews || hasPrompt)) kids.push(mk(doc, 'title', {}, tip));
     } else if (reviews) { // Δ 2026-12-05 (T-0097 F8): the final card lists the reviews it runs (names from the payload); title and doing on hover
-      reviews.slice(0, 3).forEach((r, i) => kids.push(mk(doc, 'text', { class: 'ft3 freview', x: L, y: 16 + i * 14 }, fit(r, W - (i === 0 ? roomPill : 0)))));
-      kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
+      reviews.slice(0, wants ? 2 : 3).forEach((r, i) => kids.push(mk(doc, 'text', { class: 'ft3 freview', x: L, y: 16 + i * 14 }, fit(r, W - (i === 0 ? roomPill : 0)))));
+      if (wants) kids.push(wantsAt(L, 44));
+      if (tip) kids.push(mk(doc, 'title', {}, tip));
     } else {
       kids.push(mk(doc, 'text', { class: 'ft1', x: L, y: Math.max(24, r1(tbx.y + 14.4)) }, fit(title, W - roomPill, 9))); // Δ 2026-12-15 (T-0133 R14-T4): a text box that starts lower pushes the title down
-      kids.push(mk(doc, 'text', { class: 'ft2', x: L, y: Math.max(44, r1(tbx.y + 14.4) + 16) }, fit(doing, W, 8.2)));
-      if (hasPrompt) kids.push(mk(doc, 'title', {}, `${title} | ${doing}${promptLine}`));
+      if (wants) kids.push(wantsAt(L, 44));
+      else kids.push(mk(doc, 'text', { class: 'ft2', x: L, y: Math.max(44, r1(tbx.y + 14.4) + 16) }, fit(doing, W, 8.2)));
+      if (tip && hasPrompt) kids.push(mk(doc, 'title', {}, tip));
     }
     if (hasPrompt) kids.push(promptPill(doc, n, R));
     kids.push(mk(doc, 'rect', { class: 'badge', x: bx, y: n.h - 25, width: bw, height: 20, rx: 10 }));
     kids.push(mk(doc, 'text', { class: 'badgetext', x: R - bw / 2, y: n.h - 11, 'text-anchor': 'middle' }, label));
     if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: bx - 11, cy: n.h - 15, r: 5 }));
+    if (named) {
+      const liveGap = n.state === 'active' ? 22 : 6; // the live dot sits left of the badge
+      const word = CF.bottomName(n, bx - liveGap - L);
+      kids.push(...(n.blocked ? bottom(word, L) : [mk(doc, 'text', { class: 'ft3 fwho', x: L, y: n.h - 10 }, word)]));
+      kids.push(mk(doc, 'title', {}, `${n.who.long} | ${n.label ?? ''} | ${doing}${promptLine}${CF.mismatchLabel(n)}`));
+      return kids;
+    }
     const role = n.loop ? `${n.loop.role}${n.loop.round != null ? ' r' + n.loop.round : ''}${n.loop.module ? ' ' + n.loop.module : ''}`.toUpperCase() : null;
     if (n.mismatch && !n.blocked) { // Δ 2026-12-12 (T-0119): wrong model for the flow: word on the bottom row
       const liveGap = n.state === 'active' ? 30 : 6; // the live dot sits left of the badge
@@ -885,13 +901,13 @@ function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = nul
     g.setAttribute('class', nodeClass(n) + (sk ? ` sh-${sk}` : '') + (focus === n.id ? ' focus' : '') + (matches ? (matches.has(n.id) ? ' match' : ' dim') : ''));
     // Δ 2026-12-07 (T-0043, end-output-no-keyboard): the next box also reads its hand-off state in words
     const hand = n.kind === 'next' && n.stage?.role === 'handoff' && !n.blocked ? (n.stage.state === 'done' ? ', handed off' : ', handoff pending') : '';
-    g.setAttribute('aria-label', n.kind === 'group' ? groupAria(n) : `${KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${hand}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${CF.flowWord(n.flow)} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch. Δ 2026-12-22 (T-0206): the level in words
+    g.setAttribute('aria-label', n.kind === 'group' ? groupAria(n) : `${n.who ? n.who.long : KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${hand}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${CF.flowWord(n.flow)} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch. Δ 2026-12-22 (T-0206): the level in words
     if (n.kind === 'group') { g.setAttribute('aria-expanded', 'false'); g.dataset.group = n.id; } else { g.removeAttribute('aria-expanded'); delete g.dataset.group; } // Δ 2026-12-15 (T-0132)
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
     // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
     const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round, n.stage?.state, n.stage?.by,
-      kindOf(n), n.loop?.module, n.reviews, n.stage?.note, n.ask, n.promptChars, n.q, n.group?.count, n.group?.summary, ...CF.sigOf(n), look, look ? CF.storyOf(n, graph) : null]); // Δ 2026-12-12 (T-0119): redraw on flow change
+      kindOf(n), n.loop?.module, n.reviews, n.stage?.note, n.ask, n.promptChars, n.q, n.group?.count, n.group?.summary, ...CF.sigOf(n), look, look ? CF.storyOf(n, graph) : null, n.who?.fit.join(), n.who?.long]); // Δ 2026-12-12 (T-0119): redraw on flow change
     if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...(n.kind === 'group' ? groupBody(doc, n) : n.kind === 'stage' ? stageBody(doc, n, ctx) : nodeBody(doc, n, ctx)), ...stageMarks(doc, n)); }
     return g;
   });
@@ -920,7 +936,7 @@ function stageBody(doc, n, ctx = {}) {
   }
   const role = String(n.loop?.role ?? '');
   const round = n.loop?.round > 1 ? ` R${n.loop.round}` : '';
-  const mod = n.loop?.module ? ` ${n.loop.module}` : '';
+  const mod = n.loop?.module ? ` PART ${n.loop.module}` : '';
   const state = n.stage?.state; const skipped = state === 'skipped';
   const by = String(n.stage?.by ?? 'lead').toUpperCase();
   const top = role === 'done' ? 'DONE' : `${role.toUpperCase()}${round}${mod}${CF.stageModelWord(n, STAGE_MODEL[role]) ? ` (${CF.stageModelWord(n, STAGE_MODEL[role])})` : ''}`; // Δ 2026-12-12 (T-0119): expected model per flow
