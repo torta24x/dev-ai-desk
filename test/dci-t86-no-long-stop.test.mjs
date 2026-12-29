@@ -3,13 +3,15 @@
 // s1 the list over 800 runs (200 local with 15 jobs of 20 steps, 600 of GitHub) and s2 a log of nearly 8 MB: no stretch in which the server can do nothing else is over 100 ms, best of three.
 // s3 the first answer after a start, with a full kept file (4 projects with 600 rows each): the file is read, checked and drawn as rows.
 // Measured from outside: a chain of setImmediate runs beside the work, and the longest gap in it is the longest stretch.
+// 12-29: the gap is counted in CPU time of this process. On a server with load 80 the clock on the wall gave 102 to 130 ms for work of 60 to 90.
 // s2 also counts the turns that the preparing reports (onStep): at least one for each 2,000 lines. The clock alone does not see a missing turn on a fast machine: 8 MB can take less than 100 ms.
 // Mutant of s3: the kept rows are read in one go, without a turn. Mutant of s2: the turn (setImmediate) in the preparing of the log is removed -> s2 red.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { H, MIN, NOW, ciDesk, ghJob, ghRun, ghStep, iso } from './ci-gh-rig.mjs';
 
-async function longest(work) { let on = true, last = performance.now(), most = 0; const tick = () => { const now = performance.now(); most = Math.max(most, now - last); last = now; if (on) setImmediate(tick); }; setImmediate(tick); await new Promise((r) => { setImmediate(r); }); most = 0; last = performance.now(); try { await work(); } finally { on = false; } return Math.max(most, performance.now() - last); }
+const cpu = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000; }; // ms of work, not of waiting for a turn on a full server
+async function longest(work) { let on = true, last = cpu(), most = 0; const tick = () => { const now = cpu(); most = Math.max(most, now - last); last = now; if (on) setImmediate(tick); }; setImmediate(tick); await new Promise((r) => { setImmediate(r); }); most = 0; last = cpu(); try { await work(); } finally { on = false; } return Math.max(most, cpu() - last); }
 async function best(t, what, prepare, work) { const all = []; for (let i = 0; i < 3; i++) { const x = await prepare(i); all.push(await longest(() => work(x))); } const ms = Math.min(...all); t.diagnostic(`${what}: ${all.map((v) => v.toFixed(0)).join(', ')} ms`); assert.ok(ms < 100, `${what}: the shortest of three longest stretches is ${ms.toFixed(0)} ms`); }
 
 test('DCI-T86 s1 the list over 800 runs', { timeout: 120_000 }, async (t) => {
