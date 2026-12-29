@@ -10,6 +10,7 @@
 // Delta 2026-12-25 (T-0251, the map): boxes are uml-box and a folder opens by itself: s1 to s4, s6, s7, s14, s18 follow it. A double click opens the text and no longer the neighbours; it, the marks, the 500 ms and the search marks are held by DFM-T7.
 // The 12 lines at the start and the button for the rest: DFM-T5 s2 and DFM-T7 s15 (point at a folder; no button). A purpose is not on the box any more.
 // Delta 2026-12-25 (T-0251): s9 and s11 follow the new panel: Out and In are open at first (they were folded), and the text with its notes stands on the tab Text.
+// Delta 2026-12-29 (T-0330): the Map starts with the folders; Docs starts with Agent levels (LVL-T3). Owner 12-29 "I think documentation needs an update ... I need it to be like a graph format ... Think it from a customer user perspective". The fixture opens the Map by its tail.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

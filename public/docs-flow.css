@@ -55,3 +55,108 @@
 .dfw-table table{margin-top:var(--sp-2);border-collapse:collapse;background:var(--surface);border:1px solid var(--border)}
 .dfw-table th,.dfw-table td{padding:var(--sp-1) var(--sp-3);border-bottom:1px solid var(--border);text-align:left}
 .dfw-table th{font-weight:600;color:var(--text-muted);background:var(--surface-2)}
+
+/* Delta 2026-12-29 (T-0330): the simple picture of the levels, the first view of Docs, in the look of the Deploy graph. Owner 12-29 "I need it to be like a
+   graph format. Like how we have created a deployment graph, the similar way it has to be there with slight level of animation."
+   Tokens only; the places and sizes of the boxes are set by docs-flow.js from layoutLevels. The letters in the picture are px of its own scale, without the bump. */
+.lv.dual{display:flex;flex-direction:column;gap:0;height:auto;min-height:0;padding:0;--lv-by:calc(var(--fs-base) - var(--fs-bump, 0px));--lv-name:calc(var(--fs-lg) - var(--fs-bump, 0px) + 1px);--lv-small:calc(var(--fs-row) - var(--fs-bump, 0px))}
+.lv[data-form="compact"]{--lv-name:calc(var(--fs-lg) - var(--fs-bump, 0px))}
+.lv .m-fable{--mc:var(--m-fable)} .lv .m-opus{--mc:var(--m-opus)} .lv .m-other{--mc:var(--m-other)} .lv .m-haiku{--mc:var(--m-haiku)} .lv .m-none{--mc:var(--text-muted)}
+.lv-row{flex:none;display:flex;align-items:center;gap:var(--sp-4);min-height:36px}
+.lv-levels{display:flex;align-items:center;gap:var(--sp-2)}
+.lv-who[hidden],.lv-fault[hidden]{display:none}
+.lv-who{flex:none;margin:0 0 var(--sp-2);font-size:var(--fs-row);line-height:24px;color:var(--text)}
+.lv-word,.lv-hint{font-size:var(--fs-row);color:var(--text-muted)}
+.lv .lv-level{height:28px;padding:0 var(--sp-3);gap:6px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:var(--fs-row);font-weight:500;color:var(--text)}
+.lv .lv-level:hover{border-color:var(--border-strong)}
+.lv .lv-level[aria-pressed="true"]{background:color-mix(in srgb,var(--brand) 16%,var(--surface));border-color:var(--brand);font-weight:600}
+.lv-now{flex:none;width:8px;height:8px;border-radius:50%;background:var(--status-good)}
+.lv-inuse{font-size:var(--fs-sm);font-weight:400;color:var(--text)}
+.lv-nolevel{font-size:var(--fs-row);color:var(--text-muted)}
+.lv-chip{white-space:nowrap}
+.lv-chip .lv-mark{margin-right:5px}
+.lv-chip strong{font-weight:600}
+.lv-mark{flex:none;display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mc)}
+.lv .lv-play{height:28px;margin-left:auto;padding:0 var(--sp-3);border:1px solid var(--border);background:var(--surface);font-size:var(--fs-row);color:var(--text)}
+.lv .lv-play:hover{border-color:var(--border-strong)}
+.lv-fault{margin-bottom:var(--sp-2);padding:var(--sp-3) var(--sp-4);border:1px dashed var(--status-warn);border-radius:var(--radius);background:var(--surface);font-size:var(--fs-lg);color:var(--text)}
+.lv-stage{flex:none;border-radius:var(--radius-lg)}
+.lv-band{position:absolute;inset:0;box-sizing:border-box;display:flex;align-items:baseline;gap:var(--sp-4);padding:var(--sp-3) var(--sp-5);border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);white-space:nowrap}
+.lv-title{font-size:calc(var(--fs-title) - var(--fs-bump, 0px));font-weight:700;color:var(--text)}
+.lv-note{font-size:var(--lv-by);color:var(--text-muted)}
+.lv-art{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.lv-line,.lv-tip{stroke:var(--text-muted);stroke-width:1.5;stroke-linejoin:round}
+.lv-tip{fill:var(--text-muted);stroke-width:1}
+.lv-from{fill:var(--text-muted)}
+.back > .lv-line,.back > .lv-tip{stroke:var(--status-warn)}
+.back > .lv-tip{fill:var(--status-warn)}
+.back > .lv-line,.after > .lv-line{stroke-dasharray:5 4}
+.lv-says{font-size:var(--lv-small);font-weight:500;fill:var(--text);stroke:var(--surface);stroke-width:4px;paint-order:stroke;stroke-linejoin:round}
+.lv .lv-step{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;min-width:0;margin:0;padding:0 var(--sp-2) 0 var(--sp-3);border:1.5px solid var(--border-strong);border-left:5px solid var(--mc);border-radius:var(--radius-lg);background:var(--surface-raised);box-shadow:var(--elev-1);text-align:left;color:var(--text);transition:border-color var(--t-slow) var(--ease)}
+.lv-canvas > .lv-step{position:absolute}
+.lv .lv-step:hover{border-color:var(--brand);border-left-color:var(--mc)}
+.lv-name{font-size:var(--lv-name);line-height:20px;font-weight:600}
+.lv-by{display:block;font-size:var(--lv-by);line-height:17px;font-weight:400;white-space:nowrap}
+.lv-does{font-size:var(--lv-by);line-height:17px;font-weight:400;color:var(--text-muted);white-space:nowrap}
+.lv-by .lv-mark{margin-right:6px}
+.lv-kind{white-space:pre}
+.lv[data-form="compact"][data-mode="graph"] .lv-effort{display:block;padding-left:14px}
+.lv .lv-cap{align-items:center;border:1.5px solid var(--border-strong);border-radius:999px;text-align:center}
+.lv .lv-cap:hover{border-color:var(--brand)}
+.lv .lv-step[data-unread]{border-style:dashed;border-color:var(--status-warn)}
+.lv .lv-step[data-unread] .lv-mark{display:none}
+.lv .lv-step[data-picked]{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand)}
+/* the motion: one dot walks the path once (4.5 s) and each box of the path answers it. Two names, so that another play starts it again. Still after 5 s. */
+.lv-dot{position:absolute;left:0;top:0;width:10px;height:10px;border-radius:50%;background:var(--brand);opacity:0;pointer-events:none}
+.lv[data-run="a"] .lv-dot{animation:lv-walk-a 4.5s linear 1 both}
+.lv[data-run="b"] .lv-dot{animation:lv-walk-b 4.5s linear 1 both}
+.lv-canvas > .lv-step::after{content:"";position:absolute;inset:-5px;border:3px solid var(--brand);border-radius:inherit;opacity:0;pointer-events:none}
+.lv[data-run="a"] .lv-canvas > .lv-step[data-i]::after{animation:lv-ring-a .5s linear calc(var(--i) * .5625s) 1 both}
+.lv[data-run="b"] .lv-canvas > .lv-step[data-i]::after{animation:lv-ring-b .5s linear calc(var(--i) * .5625s) 1 both}
+.lv[data-run="a"] .lv-canvas .lv-by{animation:lv-word-a .2s linear 1 both}
+.lv[data-run="b"] .lv-canvas .lv-by{animation:lv-word-b .2s linear 1 both}
+@keyframes lv-walk-a{0%{offset-distance:0%;opacity:0}2%{opacity:1}96%{opacity:1}100%{offset-distance:100%;opacity:0}}
+@keyframes lv-walk-b{0%{offset-distance:0%;opacity:0}2%{opacity:1}96%{opacity:1}100%{offset-distance:100%;opacity:0}}
+@keyframes lv-ring-a{0%{opacity:0}35%{opacity:.7}100%{opacity:0}}
+@keyframes lv-ring-b{0%{opacity:0}35%{opacity:.7}100%{opacity:0}}
+@keyframes lv-word-a{0%{opacity:.3}100%{opacity:1}}
+@keyframes lv-word-b{0%{opacity:.3}100%{opacity:1}}
+/* the folds */
+.lv-fold{flex:none;margin-top:var(--sp-2);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:var(--fs-row);color:var(--text)}
+.lv-fold > summary{height:32px;padding:0 var(--sp-3);line-height:32px;font-weight:600;cursor:pointer}
+.lv-fold > summary:hover{background:var(--hover-tint)}
+.lv-body{overflow-x:auto;padding:0 var(--sp-3) var(--sp-2);scrollbar-width:thin}
+.lv-body p{margin:0;padding:var(--sp-1) 0;line-height:20px}
+.lv .lv-link{display:inline;height:auto;padding:0;border:0;background:none;box-shadow:none;font-size:inherit;line-height:inherit;font-weight:400;color:var(--brand)}
+.lv .lv-link:hover{text-decoration:underline}
+.lv-table{width:100%;border-collapse:collapse;table-layout:fixed;min-width:calc(var(--sp-8) * 22)}
+.lv-table th,.lv-table td{height:28px;padding:0 var(--sp-3);border-bottom:1px solid var(--border);text-align:left;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lv-table tr > :first-child{position:sticky;left:0;background:var(--surface);font-weight:500}
+.lv-table thead th,.lv-table tfoot td,.lv-table tfoot th{font-weight:600}
+.lv-table tr:last-child > *{border-bottom:0}
+.lv-table thead tr:last-child > *{border-bottom:1px solid var(--border-strong)}
+.lv-table tfoot tr > *{border-top:1px solid var(--border-strong)}
+.lv-table td .lv-mark{margin-right:6px}
+.lv-table thead th[data-show]{background:color-mix(in srgb,var(--brand) 16%,var(--surface))}
+.lv-table td[data-changed]{background:var(--surface-2);font-weight:600}
+.lv-words{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:var(--sp-1) var(--sp-5);margin:0;line-height:20px}
+.lv-words dt{font-weight:600} .lv-words dd{margin:0}
+/* the list: under 1270 px of stage, and the phone */
+.lv-list{display:flex;flex-direction:column;gap:var(--sp-2);margin:0;padding:0;list-style:none}
+.lv-list .lv-step{width:100%;height:auto;min-height:56px;flex-flow:row wrap;align-items:center;align-content:center;justify-content:flex-start;gap:0 var(--sp-2)}
+.lv-list .lv-by{margin-left:auto}
+.lv-list .lv-does{order:1;flex:0 0 100%}
+.lv-list .lv-step[data-side]{width:calc(100% - var(--sp-6));margin-left:var(--sp-6)}
+.lv-tag{font-size:var(--fs-sm);font-weight:400;color:var(--text-muted)}
+.lv[data-mode="list"] .lv-row{flex-wrap:wrap;gap:var(--sp-2) var(--sp-6)}
+.lv[data-mode="list"] .lv-level{height:44px}
+@media (max-width:640px){
+.lv[data-mode="list"] .lv-levels{display:grid;grid-template-columns:1fr 1fr;width:100%}
+.lv[data-mode="list"] .lv-levels > .lv-word,.lv[data-mode="list"] .lv-nolevel{grid-column:1/-1}
+.lv-words{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){
+.lv .lv-dot,.lv .lv-play{display:none}
+.lv[data-run] .lv-canvas .lv-by,.lv[data-run] .lv-canvas > .lv-step[data-i]::after{animation:none!important}
+.lv .lv-step{transition:none}
+}

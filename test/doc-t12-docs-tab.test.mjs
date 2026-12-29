@@ -12,6 +12,8 @@
 // Delta 2026-12-25 (T-0252): s6 counts one style more, docs-graphs.css: the third view, Diagrams, has a style file of its own.
 // Delta 2026-12-25 (T-0251, the map): the map is drawn by docs-box.js, so docs-map.css, docs-map.js and docs-map-layout.js are gone (s2, s6) and docs-map-place.js and docs-menu.js are there;
 // s11, s14, s15: boxes are uml-box and map/p_.. opens one folder, not a whole home.
+// Delta 2026-12-29 (T-0330): Docs opens on Agent levels. Owner 12-29 "I think documentation needs an update ... I need it to be like a graph format ... Think it from a customer user perspective". The Map is the second segment, with the tail map:
+// s11 the case with no tail is now map (the bare address is held by LVL-T3 s1, s2). s12 the start of the Map writes #docs=map. s13 the segment says Agent levels; the level in use stands on the switch. s14 a restored tab shows the levels.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -91,26 +93,27 @@ test('DOC-T12 s10 the public address on any view: the peek leaves the button hid
 });
 
 test('DOC-T12 s11 the tails of the address open their view; a gone id opens the homes', async (t) => {
-  const cases = [['', 'homes'], [`map/${PKG.skills}`, 'package'], [`file/${HUB}`, 'package'], [`near/${HUB}`, 'near'], ['flows', 'flows'], ['flows/advanced', 'flows']];
-  for (const [tail, view] of cases) await t.test(tail || 'no tail', async (s) => { const w = await world(s); await w.open(tail); assert.equal(w.view(), view); assert.equal(data(w.root, 'state'), 'ready');
+  const cases = [['map', 'homes'], [`map/${PKG.skills}`, 'package'], [`file/${HUB}`, 'package'], [`near/${HUB}`, 'near'], ['flows', 'flows'], ['flows/advanced', 'flows']];
+  for (const [tail, view] of cases) await t.test(tail, async (s) => { const w = await world(s); await w.open(tail); assert.equal(w.view(), view); assert.equal(data(w.root, 'state'), 'ready');
     if (tail.startsWith('map/')) assert.equal(w.boxes('file').length, 20); if (tail.startsWith('file/')) { assert.deepEqual(w.pressed(), [HUB]); assert.equal(data(w.panel(), 'id'), HUB); }
     if (view === 'flows') { const on = w.all('docs-level').filter((x) => x.getAttribute('aria-pressed') === 'true').map((x) => data(x, 'flow')); assert.deepEqual(on, [tail === 'flows' ? 'advanced2' : 'advanced']); } });
   for (const tail of [`file/${F(0xdead)}`, 'map/p_00000000dead', 'near/../../x', '%', 'flows/none']) await t.test(tail, async (s) => { const w = await world(s); await w.open(tail); if (tail.startsWith('flows')) { assert.equal(w.view(), 'flows'); return; } assert.equal(w.view(), 'homes'); assert.match(w.root.textContent, /no longer there/); assert.equal(w.asked(/docs\/file/), 0, 'nothing asked for an unknown id'); });
 });
 
 test('DOC-T12 s12 the address holds ids only; shown() sets it and drops it, and leaves the others alone', async (t) => {
-  const w = await world(t); await w.open(); w.page.shown('docs'); assert.equal(w.location.hash, '#docs'); await w.pack('skills'); assert.equal(w.location.hash, `#docs=map/${PKG.skills}`); await w.press(w.file(HUB)); assert.equal(w.location.hash, `#docs=file/${HUB}`);
+  const w = await world(t); await w.open(); w.page.shown('docs'); assert.equal(w.location.hash, '#docs=map'); await w.pack('skills'); assert.equal(w.location.hash, `#docs=map/${PKG.skills}`); await w.press(w.file(HUB)); assert.equal(w.location.hash, `#docs=file/${HUB}`);
   w.page.shown('docs'); assert.equal(w.location.hash, `#docs=file/${HUB}`, 'a tail is kept'); w.page.shown('desk'); assert.equal(w.location.hash, ''); w.location.hash = '#reports'; w.page.shown('reports'); assert.equal(w.location.hash, '#reports');
 });
 
-test('DOC-T12 s13 the segment reads the level in force', async (t) => {
-  for (const [flow, words] of [['advanced2', 'Flows L2'], ['medium', 'Flows Medium'], [null, 'Flows']]) await t.test(words, async (s) => { const w = await world(s, { flows: flowModel(flow) }); await w.open(); assert.equal(w.one('docs-seg-flows').textContent.trim(), words); assert.equal(w.one('docs-seg-map').getAttribute('aria-pressed'), 'true'); await w.press(w.one('docs-seg-flows')); assert.equal(w.view(), 'flows'); assert.equal(w.one('docs-seg-flows').getAttribute('aria-pressed'), 'true'); await w.press(w.one('docs-seg-map')); assert.equal(w.view(), 'homes'); });
+test('DOC-T12 s13 the segment says Agent levels; the switch says the level in use', async (t) => {
+  for (const flow of ['advanced2', 'medium', null]) await t.test(String(flow), async (s) => { const w = await world(s, { flows: flowModel(flow) }); await w.open(); assert.equal(w.one('docs-seg-flows').textContent.trim(), 'Agent levels'); assert.equal(w.one('docs-seg-map').getAttribute('aria-pressed'), 'true'); await w.press(w.one('docs-seg-flows')); assert.equal(w.view(), 'flows'); assert.equal(w.one('docs-seg-flows').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(w.seen('docs-level').filter((x) => data(x, 'inuse') === '1').map((x) => data(x, 'flow')), flow ? [flow] : []); await w.press(w.one('docs-seg-map')); assert.equal(w.view(), 'homes'); });
 });
 
 test('DOC-T12 s14 the tab row opens the page and hides the others; a hidden tab is not restored', async (t) => {
   const row = async (s, peek) => { const w = await world(s, peek ? { peek } : {}); const els = { docsMain: w.root, docsTab: w.tab }; for (const [tag, id] of [['button', 'deskTab'], ['button', 'flowTab'], ['button', 'sysTab'], ['button', 'usageTab'], ['div', 'cards'], ['main', 'usageMain'], ['main', 'systemMain']]) { els[id] = w.document.createElement(tag); els[id].setAttribute('id', id); w.document.body.append(els[id]); }
     const kept = new Map([['desk-tab', 'docs']]); await w.page.prime(); await w.settle(); const none = { show() {}, hide() {} }; const tabs = mountTabs({ document: w.document, storage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }, dual: { focus: async () => {}, focused: () => 'board' }, usage: none, system: none, Observer: undefined }); const p = tabs.add('docs', { tab: 'docsTab', main: 'docsMain', page: w.page }); await w.settle(); await p; return { ...w, els, tabs }; };
-  await t.test('kept', async (s) => { const w = await row(s); assert.equal(w.tabs.current(), 'docs'); assert.equal(w.root.hidden, false); assert.equal(w.els.cards.hidden, true); assert.equal(w.tab.getAttribute('aria-selected'), 'true'); assert.equal(w.boxes('folder').length, 6); const p = w.tabs.show('system'); await w.settle(); await p; assert.equal(w.root.hidden, true); });
+  await t.test('kept', async (s) => { const w = await row(s); assert.equal(w.tabs.current(), 'docs'); assert.equal(w.root.hidden, false); assert.equal(w.els.cards.hidden, true); assert.equal(w.tab.getAttribute('aria-selected'), 'true'); assert.equal(w.view(), 'flows'); assert.equal(w.seen('docs-step').length, 11); const p = w.tabs.show('system'); await w.settle(); await p; assert.equal(w.root.hidden, true); });
   await t.test('hidden', async (s) => { const w = await row(s, { on: false }); assert.notEqual(w.tabs.current(), 'docs'); assert.equal(w.root.hidden, true); });
 });
 

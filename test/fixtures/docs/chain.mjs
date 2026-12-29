@@ -89,6 +89,10 @@ export const rulesText = (o = {}) => reword(`# Sample rules
 - MEDIUM is one level. The level in force is in the word file.
 `, o.replace);
 
+// Delta 2026-12-29 (T-0330): the made-up skill in the shape of the real one of today: no sentence for run to review,
+// and the final step named in a heading "after every module is green". With it the missing proof line shows.
+export const AS_TODAY = [['All green -> the review reads the diff.', 'The review reads the diff.'], ['## Final\n', '## Final, one for each task, after every module is green\n']];
+
 // 1-based line of the one line that holds the text
 export function lineOf(text, part) {
   const at = text.split('\n').flatMap((l, i) => (l.includes(part) ? [i + 1] : []));
