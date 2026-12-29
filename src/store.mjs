@@ -52,6 +52,31 @@ const claimPath = (p) => {
 // A person signs in and picks themselves on the board; an agent on the user list acts only through the desk command.
 export const isPerson = (config, u) => config.users.includes(u) && !(config.agents ?? []).includes(u);
 
+// ---- Close and Reopen of an answered junior issue (T-0393) ----
+// Delta 2026-12-29 (T-0393): an owner (or a person on config.closers) closes an answered junior issue from any open column.
+// An agent never closes: not on agents, not the auto-move user, even when named in owners or closers.
+export const mayClose = (config, who) => {
+  if ((config.agents ?? []).includes(who) || who === (config.autoMove?.user ?? 'auto')) return false;
+  if ((config.owners ?? []).includes(who)) return true;
+  return Array.isArray(config.closers) && config.closers.includes(who) && isPerson(config, who);
+};
+const ANSWER_LINE = /^Owner answer \d{2}-\d{2}: [A-H](?: \([^)\n]*\))?\.?[ \t\r]*$/gm; // the same pattern is in public/panel.js
+const LIVE_ID = /^[0-9a-f]{7,40}$/i;
+const textOf = (v) => (typeof v === 'string' && !blank(v) ? v : null);
+const oneLine = (s) => [...unseen(String(s).split('\n').find((l) => !blank(l)) ?? '').trim()].slice(0, 80).join('').trimEnd().replace(/\.$/, '');
+// null, or { by, shown, live }: where the owner's answer stands on the ticket, and the commit that went live.
+export function answerOf(t) {
+  const f = t?.fields ?? {};
+  const liveBy = ['live', 'deployed'].find((k) => typeof f[k] === 'string' && LIVE_ID.test(f[k].trim()));
+  const live = liveBy ? f[liveBy].trim() : null;
+  if (textOf(f.answer)) return { by: 'fields.answer', shown: oneLine(f.answer), live };
+  if (textOf(f.designPick)) return { by: 'fields.designPick', shown: oneLine(f.designPick), live };
+  const lines = String(t?.ownerWords ?? '').match(ANSWER_LINE);
+  if (lines) return { by: 'ownerWords', shown: oneLine(lines.at(-1)), live };
+  return live ? { by: `fields.${liveBy}`, shown: '', live } : null;
+}
+const CLOSABLE = ['inbox', 'ready', 'building', 'paused', 'review', 'waiting_owner'];
+
 // Every refusal also carries a reason of a few plain words, which the board shows on a column it cannot drop on.
 const REASONS = { bad_move: 'Not a next step', no_repeat_check: 'Needs repeat check', no_prompt: 'Needs a prompt',
   not_assigned: 'Needs agent and branch', at_capacity: 'Builders at capacity', no_proof: 'Proof not recorded', owner_only: 'Owner only',
@@ -59,7 +84,8 @@ const REASONS = { bad_move: 'Not a next step', no_repeat_check: 'Needs repeat ch
   not_found: 'No such ticket', bad_key: 'No such ticket', bad_value: 'Value not allowed', missing_level: 'Needs a level',
   agent_only: 'Only the manager auto-fills', owner_set: 'Owner set, kept',
   // Delta 2026-12-29 (T-0391): the test loop
-  stale_sheet: 'Sheet changed, reload', bad_round: 'Not the open round', run_exists: 'Already recorded', no_sheet: 'No expected sheet' };
+  stale_sheet: 'Sheet changed, reload', bad_round: 'Not the open round', run_exists: 'Already recorded', no_sheet: 'No expected sheet',
+  no_answer: 'No answer recorded', not_door: 'No close path' }; // Delta 2026-12-29 (T-0393)
 export class DeskError extends Error {
   constructor(code, message, reason) { super(message); this.code = code; this.reason = reason ?? REASONS[code] ?? 'Not allowed'; }
 }
@@ -137,7 +163,8 @@ const AUTO_CHOICES = { priority: ['high', 'normal', 'low'], taskType: ['feature'
 const AUTOFILL_IN = ['inbox', 'ready']; // once building, the ticket is the builder's and the owner's; autofill stops
 const NOT_SET = ''; // a version, category or feature nobody has picked yet: a level row with an empty name
 const AUTO_NOTE = 'autoMove'; // Δ 2026-12-22 (T-0214): why the auto-move could not move this ticket; written by autoNote only
-const deskKept = (k) => isPauseKey(k) || AUTO_MARKS.includes(k) || k === AUTO_NOTE;
+const DOOR_KEYS = ['closedBy', 'closedAt']; // Delta 2026-12-29 (T-0393): written by Close, removed by Reopen, never typed
+const deskKept = (k) => isPauseKey(k) || AUTO_MARKS.includes(k) || k === AUTO_NOTE || DOOR_KEYS.includes(k);
 // ---- Delta 2026-12-29 (T-0391): test loop, block of its own ---------------------------------------------------------
 const LOOP_DESK = ['testRuns', 'testVerdict']; // set by the desk only
 const LOOP_KEYS = ['expectedSheet', ...LOOP_DESK];
@@ -267,6 +294,31 @@ export function openStore(file, config) {
     return out;
   }
 
+  // Delta 2026-12-29 (T-0393): the close door. Read-only: null (no door, today's rules decide), a door
+  // { kind, by, shown, auto, live, set }, or a refusal. checkMove is not touched.
+  function doorOf(row, t, to, who, extra = {}) {
+    const asked = extra.door != null;
+    if (asked && extra.door !== 'close' && extra.door !== 'reopen') fail('bad_value', 'door is close or reopen');
+    const junior = () => t.category === 'Junior issue' && textOf(t.fields.objective) && textOf(t.fields.blocker)
+      && !db.prepare("SELECT detail FROM history WHERE ticket_id=? AND action IN ('updated','autofilled')").all(row.id).some((h) => 'category' in JSON.parse(h.detail));
+    let door = null;
+    if (to === 'done' && CLOSABLE.includes(t.status) && (!asked || extra.door === 'close') && junior()) {
+      const a = answerOf(t);
+      if (!a && t.status === 'waiting_owner' && !asked) return null; // today's rule decides there
+      if (!mayClose(config, who)) fail('owner_only', `only an owner closes a ticket, not ${who}`, 'Owner closes tickets');
+      if (!a) fail('no_answer', `${t.key} has no owner answer and no live fix recorded`, 'No answer recorded');
+      const lastPick = db.prepare("SELECT who, detail FROM history WHERE ticket_id=? AND action='updated' ORDER BY id DESC").all(row.id)
+        .find((h) => Array.isArray(JSON.parse(h.detail).fields) && JSON.parse(h.detail).fields.includes('designPick'))?.who ?? t.createdBy;
+      door = { kind: 'close', by: a.by, shown: a.shown, live: a.live, auto: a.by === 'fields.designPick' && lastPick === (config.autoMove?.user ?? 'auto'),
+        set: { status: 'done', ended_at: now() } };
+    } else if (t.status === 'done' && to === 'inbox' && (!asked || extra.door === 'reopen') && textOf(t.fields.closedBy)) {
+      if (!mayClose(config, who)) fail('owner_only', `only an owner reopens a ticket, not ${who}`, 'Owner reopens tickets');
+      door = { kind: 'reopen', set: { status: 'inbox', ended_at: null } };
+    }
+    if (asked && !door) fail('not_door', `${t.key} has no ${extra.door} path from ${t.status}`, extra.door === 'close' ? 'No close path' : 'No reopen path');
+    return door;
+  }
+
   // Every rule a move must pass, read-only: throws the refusal, or returns the columns to set. moveIn() writes them;
   // movesFor() only asks, so asking never writes or takes the database's write lock.
   function checkMove(row, t, to, who, extra) {
@@ -309,7 +361,8 @@ export function openStore(file, config) {
 
   // One move, inside a transaction the caller holds.
   function moveIn(key, to, who, extra) {
-    const row = getRow(key); const t = shape(row); const set = checkMove(row, t, to, who, extra);
+    const row = getRow(key); const t = shape(row);
+    const door = doorOf(row, t, to, who, extra); const set = door ? { ...door.set } : checkMove(row, t, to, who, extra); // Delta 2026-12-29 (T-0393)
     // A pause request ends with any move out of Building. Leaving Paused files the pause file as the last one,
     // so the next pause has to save the work again.
     const f = { ...t.fields }; let fieldsChanged = false;
@@ -317,6 +370,8 @@ export function openStore(file, config) {
     if (to === 'paused') { // each pause is counted, and its file goes on record so it is never used for another
       f.pauseCount = (f.pauseCount ?? 0) + 1; if (!(f.pauseFiles ?? []).includes(f.pauseFile)) f.pauseFiles = [...(f.pauseFiles ?? []), f.pauseFile]; fieldsChanged = true; }
     if (t.status === 'paused' && 'pauseFile' in f) { f.lastPauseFile = f.pauseFile; delete f.pauseFile; fieldsChanged = true; }
+    if (door?.kind === 'close') { f.closedBy = who; f.closedAt = set.ended_at; fieldsChanged = true; }
+    if (door?.kind === 'reopen') { delete f.closedBy; delete f.closedAt; fieldsChanged = true; }
     if (fieldsChanged) set.fields = JSON.stringify(f);
     const keys = Object.keys(set);
     db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`)
@@ -324,8 +379,8 @@ export function openStore(file, config) {
     if (!ACTIVE.includes(to)) db.prepare('DELETE FROM claims WHERE ticket_id=?').run(row.id);
     const after = shape(getRow(key)); const rule = (config.transitions ?? []).find((r) => r.from === t.status && r.to === to);
     const auto = who === (config.autoMove?.user ?? 'auto'); // Δ 2026-12-22 (T-0214): its agent runs already, so its moves carry no prompt
-    const action = rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', ...(auto ? {} : { prompt: fill(rule.prompt, after, config.pauseDir, pauseFileOk) }) } : null;
-    log(row.id, who, 'moved', { from: t.status, to, ...(action ? { action: action.label, ...(auto ? {} : { prompt: action.prompt }) } : {}), ...(extra.note ? { note: extra.note } : {}) });
+    const action = door ? null : rule ? { label: rule.label ?? `${t.status} to ${to}`, shows: rule.shows ?? '', ...(auto ? {} : { prompt: fill(rule.prompt, after, config.pauseDir, pauseFileOk) }) } : null;
+    log(row.id, who, 'moved', { from: t.status, to, ...(door ? { action: door.kind === 'close' ? 'Close' : 'Reopen', ...(door.kind === 'close' ? { by: door.by } : {}) } : {}), ...(action ? { action: action.label, ...(auto ? {} : { prompt: action.prompt }) } : {}), ...(extra.note ? { note: extra.note } : {}) });
     return { ...after, action };
   }
 
@@ -497,6 +552,7 @@ export function openStore(file, config) {
         return tx(() => ('addRuns' in patch ? runsIn(key, patch.addRuns, who) : sheetIn(key, patch, who)));
       }
       if (plainObject(patch.fields) && Object.keys(patch.fields).some((k) => AUTO_MARKS.includes(k))) fail('bad_value', 'fields.auto and fields.autoPending are set by the desk', 'Set by the desk');
+      if (plainObject(patch.fields) && DOOR_KEYS.some((k) => k in patch.fields)) fail('bad_value', 'fields.closedBy and fields.closedAt are set by the desk', 'Set by the desk'); // Delta 2026-12-29 (T-0393)
       if (plainObject(patch.fields) && AUTO_NOTE in patch.fields) fail('bad_value', 'fields.autoMove is set by the desk', 'Set by the desk');
       return tx(() => updateIn(key, patch, who));
     },
@@ -556,7 +612,9 @@ export function openStore(file, config) {
       for (const to of STATUSES) {
         if (to === from) { out[to] = { ok: false, reason: 'Already here', code: 'same' }; continue; }
         const row = getRow(key);
-        try { checkMove(row, shape(row), to, who, {}); out[to] = { ok: true }; }
+        try { const t = shape(row); const d = doorOf(row, t, to, who, {}); // Delta 2026-12-29 (T-0393)
+          if (d) { out[to] = d.kind === 'close' ? { ok: true, door: 'close', by: d.by, shown: d.shown, auto: d.auto, live: d.live } : { ok: true, door: 'reopen' }; continue; }
+          checkMove(row, t, to, who, {}); out[to] = { ok: true }; }
         catch (e) { if (!(e instanceof DeskError)) throw e; out[to] = { ok: false, reason: e.reason, code: e.code }; }
       }
       return out;

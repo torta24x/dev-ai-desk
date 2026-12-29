@@ -125,9 +125,9 @@ const LOOP_ACTIONS = ['sheet', 'runs'];
 const bareTicket = (t) => {
   const out = { ...t };
   if (isObject(t.fields)) {
-    // Delta 2026-12-29 (T-0391): the run pictures are taken out of beforeAfter BEFORE testRuns goes, then the 3 fields of the test loop.
+    // Delta 2026-12-29 (T-0391): the run pictures are taken out of beforeAfter BEFORE testRuns goes, then the 3 fields of the test loop; closedBy and closedAt go too (T-0393).
     const runShots = new Set(list(t.fields.testRuns).map((r) => r?.shot).filter((s) => typeof s === 'string'));
-    out.fields = without(t.fields, [...PAUSE_FILES, ...LOOP_FIELDS]);
+    out.fields = without(t.fields, [...PAUSE_FILES, ...LOOP_FIELDS, 'closedBy', 'closedAt']);
     if (Array.isArray(t.fields.beforeAfter) && runShots.size) {
       const kept = t.fields.beforeAfter.filter((x) => !(typeof x === 'string' && runShots.has(x)));
       if (kept.length) out.fields.beforeAfter = kept; else delete out.fields.beforeAfter;

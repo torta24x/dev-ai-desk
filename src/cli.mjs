@@ -7,6 +7,7 @@
 //   desk set T-0001 '<json>'                change fields (prompt, agent, model, branch, fields: {...})
 //                                           desk set T-0001 -  reads the JSON from stdin (a sheet write or a run write: no quoting trouble)
 //   desk move T-0001 <status> [T-original]  move a column; a repeat names its original
+//   desk close T-0001                       close an answered junior issue (owner only); desk reopen T-0001 undoes it
 //   desk claim T-0001 <path> [path ...]     claim the files this ticket will edit
 //   desk autofill T-0001 '<json>'           fill a prompt-only ticket's empty fields (version, category, feature,
 //                                           repo, name, priority, taskType), marked auto; owner-set fields are refused
@@ -68,6 +69,8 @@ switch (cmd) {
     await call('PATCH', `/api/tickets/${a[0]}`, json(body)); break; }
   case 'autofill': await call('POST', `/api/tickets/${a[0]}/autofill`, json(a[1])); break;
   case 'move': await call('POST', `/api/tickets/${a[0]}/move`, { to: a[1], duplicateOf: a[2] }); break;
+  case 'close': case 'reopen': // Δ 2026-12-29 (T-0393): the close door, owner only; the store decides
+    await call('POST', `/api/tickets/${a[0]}/move`, { to: cmd === 'close' ? 'done' : 'inbox', door: cmd }); break;
   case 'claim': if (a.length < 2) { console.error('usage: desk claim T-n <path> [path ...]'); process.exit(2); }
     await call('POST', `/api/tickets/${a[0]}/claim`, { paths: a.slice(1) }); break;
   case 'prompts': { const l = await ask('GET', '/api/prompts'); console.log(JSON.stringify(l.threads.filter((t) => t.waiting), null, 1)); break; } // Δ 2026-12-13 (T-0128)
@@ -76,5 +79,5 @@ switch (cmd) {
   case 'reply': { if (!/^P-\d{4,}$/.test(a[0] ?? '') || a.length < 2) { console.error('usage: desk reply P-n <text ...> | desk reply P-n -'); process.exit(2); }
     let text = a.slice(1).join(' '); if (a.length === 2 && a[1] === '-') { text = ''; for await (const c of process.stdin) text += c; }
     await call('POST', `/api/prompts/${a[0]}/reply`, { text }); break; }
-  default: console.error('usage: desk board|show|similar|new|set|autofill|move|claim|prompts|prompt|reply (see the top of src/cli.mjs)'); process.exit(2);
+  default: console.error('usage: desk board|show|similar|new|set|autofill|move|close|reopen|claim|prompts|prompt|reply (see the top of src/cli.mjs)'); process.exit(2);
 }

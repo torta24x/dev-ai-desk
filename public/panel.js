@@ -243,6 +243,30 @@
   // A move to Paused from Building is a request: the manager saves the agent's work first, then the store allows it.
   const pauseAsk = (t, to, w) => to === 'paused' && t.status === 'building' && !w.ok && w.code === 'no_pause_file';
 
+  // ---- Close and Reopen of an answered junior issue (T-0393) ----
+  // Delta 2026-12-29 (T-0393): doorHint only guesses from the ticket; the store decides (GET .../moves). The patterns are those of src/store.mjs.
+  const ANSWER_LINE = /^Owner answer \d{2}-\d{2}: [A-H](?: \([^)\n]*\))?\.?[ \t\r]*$/gm;
+  const hasText = (v) => typeof v === 'string' && /[\p{L}\p{N}\p{P}\p{S}]/u.test(v);
+  const hexId = (v) => typeof v === 'string' && /^[0-9a-f]{7,40}$/i.test(v.trim());
+  function doorHint(t) {
+    const f = t?.fields ?? {};
+    if (t?.status === 'done') return hasText(f.closedBy) ? 'reopen' : null;
+    if (t?.category !== 'Junior issue' || isClosed(t) || !hasText(f.objective) || !hasText(f.blocker)) return null;
+    const answered = hasText(f.answer) || hasText(f.designPick) || String(t.ownerWords ?? '').match(ANSWER_LINE) || hexId(f.live) || hexId(f.deployed);
+    return answered ? 'close' : null;
+  }
+  // w: the entry of GET .../moves for the target column. One line, the words of the confirm.
+  function doorLine(t, w) {
+    if (w?.door === 'reopen') return `Reopen ${t.key}? It goes back to Inbox.`;
+    const parts = [`Close ${t.key}?`];
+    if (w?.by === 'fields.answer') parts.push(`Answer: ${w.shown}.`);
+    else if (w?.by === 'fields.designPick') parts.push(w.auto ? `Design pick: ${w.shown}, picked automatically, not by the owner.` : `Design pick: ${w.shown}.`);
+    else if (w?.by === 'ownerWords') parts.push(`${w.shown}.`);
+    parts.push(w?.live ? `Fix live: ${w.live}.` : 'Fix not live.');
+    if (t.running > 0) parts.push(`${t.running} ${t.running === 1 ? 'agent' : 'agents'} running on it.`);
+    return parts.join(' ');
+  }
+
   // "Move to": every other column with the store's answer; a refused one is shown with its reason and cannot be picked.
   function moveMenu(document, t, where, onPick) {
     const el = mk(document);
@@ -250,7 +274,7 @@
       ...ORDER.filter((to) => to !== t.status).map((to) => {
         const w = where[to] ?? { ok: false, reason: 'Not a next step' }; const ask = pauseAsk(t, to, w); const ok = w.ok || ask;
         return el('button', { className: ok ? 'mok' : 'mno', disabled: !ok, title: ok ? '' : w.reason,
-          textContent: ask ? 'Paused: ask the manager to pause' : ok ? LABEL[to] : `${LABEL[to]}: ${w.reason}`, onclick: ok ? () => onPick(to) : null });
+          textContent: ask ? 'Paused: ask the manager to pause' : w.door ? (w.door === 'close' ? 'Done: close the issue' : 'Inbox: reopen') : ok ? LABEL[to] : `${LABEL[to]}: ${w.reason}`, onclick: ok ? () => onPick(to) : null });
       }));
   }
 
@@ -406,6 +430,7 @@
           ...(next.length ? next.map((to) => el('button', { textContent: LABEL[to] ?? to, onclick: async (ev) => {
             dropMenu(); const forKey = ticket.key;
             if (to === 'paused' && ticket.status === 'building' && requestPause) return requestPause(ticket); // through the Pause sheet
+            if (to === 'done' && doorHint(ticket) === 'close') return pressDoor('close', ev); // Delta 2026-12-29 (T-0393): the same question as the button
             try {
               const moved = await api('POST', `/api/tickets/${forKey}/move`, { to }); if (ticket?.key !== forKey) return;
               ticket = mergeNewer(ticket, moved); moveMsg = ''; notice = null; onChange(ticket); flush(true);
@@ -414,6 +439,27 @@
         wrap.append(m); root.DeskOverlay.open(m, { close: () => { m.remove(); if (menu === m) menu = null; soon(flush); }, anchor: button });
       };
       return [wrap, moveErr]; // the refusal goes on its own line under the header row
+    }
+
+    // Delta 2026-12-29 (T-0393): the Close issue / Reopen button. One press asks the store, then the person, then moves.
+    let doorRunning = false;
+    function doorButton() {
+      const kind = readOnly() ? null : doorHint(ticket); if (!kind) return null;
+      return ctl('door', el('button', { textContent: kind === 'close' ? 'Close issue' : 'Reopen', dataset: { role: 'door' }, onclick: (ev) => pressDoor(kind, ev) }));
+    }
+    async function pressDoor(kind, ev) {
+      if (doorRunning) return; doorRunning = true; const forKey = ticket.key; const to = kind === 'close' ? 'done' : 'inbox';
+      try {
+        let w; try { w = (await api('GET', `/api/tickets/${forKey}/moves`))[to]; } catch (e) { if (ticket?.key === forKey) refuseMove(e.message, ev); return; }
+        if (ticket?.key !== forKey) return;
+        if (!w?.ok || w.door !== kind) return refuseMove(w?.reason ?? 'Not a next step', ev);
+        if (!confirm(doorLine({ ...ticket, running: liveOf(forKey).running }, w))) return;
+        try {
+          const moved = await api('POST', `/api/tickets/${forKey}/move`, { to, door: w.door }); if (ticket?.key !== forKey) return;
+          land(moved); moveMsg = ''; notice = null; onChange(ticket); flush(true);
+        } catch (e) { if (ticket?.key === forKey) refuseMove(e.message, ev); return; }
+        try { const fresh = await api('GET', `/api/tickets/${forKey}`); if (ticket?.key !== forKey) return; land(fresh); flush(true); } catch { /* the close is done; the next beat shows it */ }
+      } finally { doorRunning = false; }
     }
 
     // ---- texts, rows and folds ----
@@ -726,7 +772,7 @@
         boxes.clear(); controls.clear(); shotBox = null; used.clear(); drawnLive = JSON.stringify(liveOf(t.key)); const status = statusPill();
         const parts = sections(t).filter(Boolean); freeSlots(used);
         head.replaceChildren(
-          el('div', { className: 'prow' }, el('span', { className: 'key', textContent: t.key, dataset: { k: 'key' } }), status[0],
+          el('div', { className: 'prow' }, el('span', { className: 'key', textContent: t.key, dataset: { k: 'key' } }), status[0], doorButton(),
             ctl('close', el('button', { className: 'x', textContent: 'Close', ariaLabel: 'Close panel', onclick: () => root.DeskOverlay.close(panel) }))),
           status[1], el('h2', { className: 'ptitle' }, editable(HEAD.name)));
         body.replaceChildren(...parts); body.scrollTop = top;
@@ -777,5 +823,5 @@
       get ticket() { return ticket; },
     };
   }
-  root.DeskPanel = { CATS, catOf, isClosed, needsOf, testingOf, tileView, tile, shotList, create, cardView, summaryOf, quickLook, moveMenu, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
+  root.DeskPanel = { CATS, catOf, isClosed, needsOf, testingOf, tileView, tile, shotList, create, cardView, summaryOf, quickLook, moveMenu, doorHint, doorLine, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
 })(globalThis);

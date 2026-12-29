@@ -10,6 +10,7 @@
   The letters: W rewrite, P plan, C check, X context, D dev (build, rework), T test (write, run), R review (review, final). The number is kept
   for good, per ticket, in start order. The card, its hover, the lists, the agent panel, the mini dots and the Branches step lines say the name.
   A closed "Names" key follows "Shapes". Where a step has a part, the desk writes "part W2". Branches tags use the same letters.
+- Close and Reopen for an answered junior issue (T-0393): an owner closes it from any open column in one step (Close issue in the panel, M on the board, drag, `desk close T-n`); the desk asks first and says if the pick was automatic or the fix is not live. Reopen puts it back in Inbox. Every other ticket keeps today's rules. New config key `closers` (people who are not owners), see `docs/config.md`.
 - Board tile and ticket panel in six parts (T-0324): Needs you, Status, What, Result, Work, History, always in that order, most important first. A tile has three
   lines: number and title; state, who is next, blocker, running agents; branch and age. In the panel an empty part is not drawn, a long text is cut with
   a More button, and every other stored field is under History, Other fields. A picture that a ticket lists by its path shows under Result when

@@ -30,7 +30,7 @@ import { systemRoute, openSystem, createPending } from './system-api.mjs'; // Δ
 import { etagFor, tagOf, unchanged, writeAnswer, writeAnswerLater } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 import { INBOX_PATH, openInbox } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
-import { checkEmails } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
+import { checkEmails, checkClosers } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
 import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-22 (T-0208): the Branches page API
 import { REPORTS_FILE, readReports } from './reports.mjs'; // Δ 2026-12-22 (T-0205): the Reports tab
 import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
@@ -515,6 +515,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // database or listener: a bad map stops the start with "config key emails must ...".
   checkEmails(config);
   const only = onlyOf(config); // Δ 2026-12-29 (T-0334): the account names of this desk; a bad list stops the start here too
+  checkClosers(config); // Δ 2026-12-29 (T-0393): closers name people, never an agent
   console.log(`Dev Desk transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
   // Pause files (data/pause/<key>-<time>.md) sit in the board's own data folder; the store checks a linked file is there.
   config.pauseDir = join(H ?? join(ROOT, 'data'), 'pause'); mkdirSync(config.pauseDir, { recursive: true, mode: 0o700 });

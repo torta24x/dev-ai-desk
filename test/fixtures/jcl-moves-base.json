@@ -1,0 +1,958 @@
+{
+ "building": {
+  "owner": {
+   "building": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "no_pause_file",
+    "ok": false,
+    "reason": "Pause file not saved"
+   },
+   "ready": {
+    "ok": true
+   },
+   "review": {
+    "ok": true
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  },
+  "lead": {
+   "building": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "no_pause_file",
+    "ok": false,
+    "reason": "Pause file not saved"
+   },
+   "ready": {
+    "ok": true
+   },
+   "review": {
+    "ok": true
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  },
+  "manager": {
+   "building": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "no_pause_file",
+    "ok": false,
+    "reason": "Pause file not saved"
+   },
+   "ready": {
+    "ok": true
+   },
+   "review": {
+    "ok": true
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  }
+ },
+ "inbox": {
+  "owner": {
+   "building": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "no_original",
+    "ok": false,
+    "reason": "Name the original"
+   },
+   "inbox": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "ok": true
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  },
+  "lead": {
+   "building": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "no_original",
+    "ok": false,
+    "reason": "Name the original"
+   },
+   "inbox": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "ok": true
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  },
+  "manager": {
+   "building": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "no_original",
+    "ok": false,
+    "reason": "Name the original"
+   },
+   "inbox": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "ok": true
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  }
+ },
+ "paused": {
+  "owner": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "ready": {
+    "ok": true
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  },
+  "lead": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "ready": {
+    "ok": true
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  },
+  "manager": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "ready": {
+    "ok": true
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  }
+ },
+ "ready": {
+  "owner": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "ok": true
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  },
+  "lead": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "ok": true
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  },
+  "manager": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "ok": true
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   }
+  }
+ },
+ "review": {
+  "owner": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "waiting_owner": {
+    "code": "no_proof",
+    "ok": false,
+    "reason": "Proof not recorded"
+   }
+  },
+  "lead": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "waiting_owner": {
+    "code": "no_proof",
+    "ok": false,
+    "reason": "Proof not recorded"
+   }
+  },
+  "manager": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "waiting_owner": {
+    "code": "no_proof",
+    "ok": false,
+    "reason": "Proof not recorded"
+   }
+  }
+ },
+ "review_answered": {
+  "owner": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "waiting_owner": {
+    "code": "no_proof",
+    "ok": false,
+    "reason": "Proof not recorded"
+   }
+  },
+  "lead": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "waiting_owner": {
+    "code": "no_proof",
+    "ok": false,
+    "reason": "Proof not recorded"
+   }
+  },
+  "manager": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   },
+   "waiting_owner": {
+    "code": "no_proof",
+    "ok": false,
+    "reason": "Proof not recorded"
+   }
+  }
+ },
+ "waiting_owner": {
+  "owner": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "no_proof",
+    "ok": false,
+    "reason": "No PR or branch"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   }
+  },
+  "lead": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "owner_only",
+    "ok": false,
+    "reason": "Owner closes tickets"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   }
+  },
+  "manager": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "owner_only",
+    "ok": false,
+    "reason": "Owner closes tickets"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   }
+  }
+ },
+ "waiting_owner_pr": {
+  "owner": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "ok": true
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   }
+  },
+  "lead": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "owner_only",
+    "ok": false,
+    "reason": "Owner closes tickets"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   }
+  },
+  "manager": {
+   "building": {
+    "ok": true
+   },
+   "done": {
+    "code": "owner_only",
+    "ok": false,
+    "reason": "Owner closes tickets"
+   },
+   "duplicate": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "inbox": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "paused": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "ready": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "review": {
+    "code": "bad_move",
+    "ok": false,
+    "reason": "Not a next step"
+   },
+   "waiting_owner": {
+    "code": "same",
+    "ok": false,
+    "reason": "Already here"
+   }
+  }
+ }
+}
