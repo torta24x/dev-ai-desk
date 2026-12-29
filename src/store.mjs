@@ -3,6 +3,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { posix, join as joinPath, dirname as dirOf } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { checkSheet, checkRun, openRound, verdictOf, shotsKept } from './test-loop.mjs';
 
 // Who may move a ticket where. Blocked is a flag on a ticket, not a column.
 export const STATUSES = ['inbox', 'ready', 'building', 'paused', 'review', 'waiting_owner', 'done', 'duplicate'];
@@ -55,7 +57,9 @@ const REASONS = { bad_move: 'Not a next step', no_repeat_check: 'Needs repeat ch
   not_assigned: 'Needs agent and branch', at_capacity: 'Builders at capacity', no_proof: 'Proof not recorded', owner_only: 'Owner only',
   no_original: 'Name the original', no_pause_file: 'Pause file not saved', claimed: 'Files held elsewhere', unknown_user: 'Unknown user',
   not_found: 'No such ticket', bad_key: 'No such ticket', bad_value: 'Value not allowed', missing_level: 'Needs a level',
-  agent_only: 'Only the manager auto-fills', owner_set: 'Owner set, kept' };
+  agent_only: 'Only the manager auto-fills', owner_set: 'Owner set, kept',
+  // Delta 2026-12-29 (T-0391): the test loop
+  stale_sheet: 'Sheet changed, reload', bad_round: 'Not the open round', run_exists: 'Already recorded', no_sheet: 'No expected sheet' };
 export class DeskError extends Error {
   constructor(code, message, reason) { super(message); this.code = code; this.reason = reason ?? REASONS[code] ?? 'Not allowed'; }
 }
@@ -134,6 +138,16 @@ const AUTOFILL_IN = ['inbox', 'ready']; // once building, the ticket is the buil
 const NOT_SET = ''; // a version, category or feature nobody has picked yet: a level row with an empty name
 const AUTO_NOTE = 'autoMove'; // Δ 2026-12-22 (T-0214): why the auto-move could not move this ticket; written by autoNote only
 const deskKept = (k) => isPauseKey(k) || AUTO_MARKS.includes(k) || k === AUTO_NOTE;
+// ---- Delta 2026-12-29 (T-0391): test loop, block of its own ---------------------------------------------------------
+const LOOP_DESK = ['testRuns', 'testVerdict']; // set by the desk only
+const LOOP_KEYS = ['expectedSheet', ...LOOP_DESK];
+const loopWrite = (patch) => 'addRuns' in patch || (plainObject(patch.fields) && 'expectedSheet' in patch.fields);
+const asDesk = (e) => (e instanceof DeskError || !(e && typeof e === 'object' && 'code' in e) ? e : new DeskError(e.code, e.message, e.reason)); // test-loop.mjs throws data
+// A picture of a run: a plain file, no link, 1 byte to 4 MB; ~/ is the HOME of this process.
+function shotFileOk(p) {
+  try { const f = p.startsWith('~/') ? joinPath(process.env.HOME || homedir(), p.slice(2)) : p; const st = lstatSync(f); return st.isFile() && !st.isSymbolicLink() && st.size > 0 && st.size <= 4 * 1024 * 1024; } catch { return false; }
+}
+// ---- end of the test loop block -------------------------------------------------------------------------------------
 // The ticket's name when only the owner's words are given: their first line that shows something, cut to 80 characters.
 const firstLine = (s) => [...unseen(String(s ?? '').split('\n').find((l) => !blank(l)) ?? '').trim()].slice(0, 80).join('').trimEnd(); // by character, never half an emoji
 const touchedAuto = (patch) => AUTO_KEYS.filter((k) => (k === 'taskType' ? plainObject(patch.fields) && k in patch.fields : k in patch));
@@ -360,6 +374,65 @@ export function openStore(file, config) {
     return shape(getRow(key));
   }
 
+  // ---- Delta 2026-12-29 (T-0391): the test loop, block of its own. Everything runs inside the caller's tx; the row is read in it.
+  const loopRefuse = (fn) => { try { return fn(); } catch (e) { throw asDesk(e); } };
+  const loopWho = (row, who) => {
+    if (!(config.agents ?? []).includes(who) && !config.owners.includes(who)) fail('owner_only', `only an agent or an owner writes the test sheet and its runs, not ${who}`, 'Agents and owners only');
+    if (['done', 'duplicate'].includes(row.status)) fail('bad_value', `${keyOf(row.id)} is closed; its test record stays as it is`, 'Ticket is closed');
+  };
+  function sheetIn(key, patch, who) {
+    const row = getRow(key); const k = keyOf(row.id); loopWho(row, who);
+    const fields = JSON.parse(row.fields); const sheet = patch.fields.expectedSheet; const verdict = fields.testVerdict; const runs = fields.testRuns ?? [];
+    if (sheet !== null) loopRefuse(() => checkSheet(sheet));
+    if (sheet !== null && JSON.stringify(sheet) === JSON.stringify(fields.expectedSheet) && plainObject(verdict)) return shape(row); // a retry
+    if (!Number.isInteger(patch.sheetBase)) fail('bad_value', 'a sheet write needs sheetBase: the ticket\'s fields.testVerdict.sheetRev, or 0 when it has none', 'Sheet needs sheetBase');
+    const rev = Number.isInteger(verdict?.sheetRev) ? verdict.sheetRev : 0;
+    if (patch.sheetBase !== rev) fail('stale_sheet', `${k}'s sheet changed since you read it; read it and make the change again`);
+    const was = fields.expectedSheet ?? null; const log2 = (detail) => { db.prepare('UPDATE tickets SET fields=?, updated_at=? WHERE id=?').run(JSON.stringify(fields), nextStamp(row.updated_at), row.id); log(row.id, who, 'sheet', detail); return shape(getRow(key)); };
+    if (sheet === null) {
+      if (runs.length) fail('bad_value', 'fields.expectedSheet stays while runs exist', 'Runs exist');
+      if (!('expectedSheet' in fields) && !('testVerdict' in fields)) return shape(row);
+      delete fields.expectedSheet; delete fields.testVerdict; return log2({ rev: 0, lines: 0, was });
+    }
+    if (runs.length && Array.isArray(was) && was.some((l) => !sheet.some((n) => n.n === l.n)) && !config.owners.includes(who))
+      fail('owner_only', `only an owner takes a line out once a run exists, not ${who}`, 'Owner takes lines out');
+    fields.expectedSheet = sheet; fields.testVerdict = verdictOf(sheet, runs, rev + 1, plainObject(verdict) ? verdict : null, now());
+    return log2({ rev: rev + 1, lines: sheet.length, was });
+  }
+  function runsIn(key, rows, who) {
+    const row = getRow(key); const k = keyOf(row.id); loopWho(row, who);
+    const fields = JSON.parse(row.fields); const sheet = fields.expectedSheet; const verdict = fields.testVerdict;
+    if (!Array.isArray(sheet) || !plainObject(verdict)) fail('no_sheet', `${k} has no expected sheet; write it first with sheetBase 0`);
+    if (!Array.isArray(rows) || rows.length < 1 || rows.length > 20) fail('bad_value', 'addRuns holds 1 to 20 rows');
+    const rev = Number.isInteger(verdict.sheetRev) ? verdict.sheetRev : 0; const stored = Array.isArray(fields.testRuns) ? fields.testRuns : [];
+    const all = [...stored]; const accepted = []; const at = now();
+    rows.forEach((r, i) => {
+      const n = i + 1; const bad = (m, reason) => fail('bad_value', `addRuns row ${n}: ${m}`, reason);
+      loopRefuse(() => checkRun(r, n));
+      const same = all.find((x) => x.round === r.round && x.item === r.item);
+      if (same) {
+        if (same.sheetRev === r.sheetRev && same.actual === r.actual && same.match === r.match && same.shot === r.shot) return; // a retry
+        fail('run_exists', `round ${r.round} line ${r.item} is recorded; a correction goes in the next round`);
+      }
+      if (r.sheetRev !== rev) fail('stale_sheet', `${k}'s sheet is revision ${rev}; read it and test against it`);
+      const line = sheet.find((l) => l.n === r.item); if (!line) bad(`item ${r.item} is not a line of the sheet`);
+      if (r.shot !== undefined && !shotFileOk(r.shot)) bad(`no picture file ${posix.basename(r.shot)}`, 'Picture not found');
+      const open = openRound(sheet, all, rev);
+      if (open > 10) fail('bad_round', 'at most 10 rounds; split the work into a new ticket');
+      if (r.round !== open) fail('bad_round', `round ${r.round} is not open; round ${open} is`);
+      const made = { round: r.round, item: r.item, sheetRev: r.sheetRev, expected: line.expected, actual: r.actual, match: r.match, ...(r.shot !== undefined ? { shot: r.shot } : {}), by: who, at };
+      all.push(made); accepted.push(made);
+    });
+    if (!accepted.length) return shape(row);
+    fields.testRuns = all;
+    const shots = shotsKept(fields.beforeAfter, all); if (shots === undefined) delete fields.beforeAfter; else fields.beforeAfter = shots;
+    fields.testVerdict = verdictOf(sheet, all, rev, verdict, at);
+    db.prepare('UPDATE tickets SET fields=?, updated_at=? WHERE id=?').run(JSON.stringify(fields), nextStamp(row.updated_at), row.id);
+    log(row.id, who, 'runs', { rows: accepted.map((x) => ({ round: x.round, item: x.item, match: x.match })) });
+    return shape(getRow(key));
+  }
+  // ---- end of the test loop block
+
   return {
     config,
     close: () => db.close(),
@@ -379,6 +452,8 @@ export function openStore(file, config) {
       }
       for (const k of [...LEVELS, 'repo', 'priority']) if (input[k] == null) autoPending.push(k);
       checkValues(input); ownerFields(who, { fields: input.fields });
+      if (plainObject(input.fields)) for (const k of LOOP_KEYS) if (k in input.fields) // Delta 2026-12-29 (T-0391)
+        fail('bad_value', `fields.${k}: write the sheet with desk set after the ticket is made`, 'After the ticket is made');
       if (plainObject(input.fields) && input.fields.asks != null) checkAsks(input.fields.asks);
       const fields = Object.fromEntries(Object.entries(input.fields ?? {}).filter(([k]) => !deskKept(k))); // a new ticket starts with no pause and no marks it did not earn
       if (auto.length) fields.auto = auto; if (autoPending.length) fields.autoPending = autoPending;
@@ -412,6 +487,15 @@ export function openStore(file, config) {
     // Core columns and free-form fields (blocker, pr, commits, screenshots, snippet, artifact, tokens, retries ...).
     update(key, patch, who) {
       known(who); checkValues(patch); ownerFields(who, patch);
+      // Delta 2026-12-29 (T-0391): the runs and the verdict are the desk's; a sheet write or a run write stands alone and has its own path
+      if (plainObject(patch.fields)) for (const k of LOOP_DESK) if (k in patch.fields) fail('bad_value', `fields.${k} is set by the desk`, 'Set by the desk');
+      if (loopWrite(patch)) {
+        const keys = Object.keys(patch);
+        const alone = 'addRuns' in patch ? keys.length === 1
+          : keys.every((x) => x === 'sheetBase' || x === 'fields') && Object.keys(patch.fields).length === 1; // a missing sheetBase is answered by sheetIn
+        if (!alone) fail('bad_value', 'a sheet write or a run write stands alone: send nothing else with it', 'Send it alone');
+        return tx(() => ('addRuns' in patch ? runsIn(key, patch.addRuns, who) : sheetIn(key, patch, who)));
+      }
       if (plainObject(patch.fields) && Object.keys(patch.fields).some((k) => AUTO_MARKS.includes(k))) fail('bad_value', 'fields.auto and fields.autoPending are set by the desk', 'Set by the desk');
       if (plainObject(patch.fields) && AUTO_NOTE in patch.fields) fail('bad_value', 'fields.autoMove is set by the desk', 'Set by the desk');
       return tx(() => updateIn(key, patch, who));

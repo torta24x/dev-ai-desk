@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Test loop on the ticket (T-0391): a ticket can hold an expected sheet (`fields.expectedSheet`, 1 to 20 lines). Testers add one result row for each line in
+  each round with `desk set T-n -` (`{"addRuns": [...]}`, a seen text, y or n, and a before-and-after picture for y). The desk keeps the verdict
+  (`fields.testVerdict`): all lines y in one round is matched. The runs and the verdict cannot be typed. A round 4 or later with a mismatch is stuck: it counts as a blocker.
+  Guests do not get the sheet, the runs, the verdict or their history. A ticket with no sheet is as before.
 - Board tile and ticket panel in six parts (T-0324): Needs you, Status, What, Result, Work, History, always in that order, most important first. A tile has three
   lines: number and title; state, who is next, blocker, running agents; branch and age. In the panel an empty part is not drawn, a long text is cut with
   a More button, and every other stored field is under History, Other fields. A picture that a ticket lists by its path shows under Result when
