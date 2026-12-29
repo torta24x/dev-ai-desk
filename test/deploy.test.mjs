@@ -146,7 +146,7 @@ test('DG-11 a missing or broken state file shows an empty graph with the reason,
 
 // Δ 2026-12-16 (T-0072 port onto r14): the segment is a tab in the top row (owner 12-12 "the tab has to be on top"),
 // not a header icon button; its page is #deployMain under the tabs, like System and Trial usage.
-test('DG-12 the board page carries the segment: its files, a Deploy tab in the top row, #deploy links, and the ticket panel link', async () => {
+test('DG-12 the board page carries the segment: its files, a Deploy tab in the top row, /deploy links, and the ticket panel link', async () => {
   const { readFileSync } = await import('node:fs');
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(html, /<link rel="stylesheet" href="\/deploy\.css">/); assert.match(html, /<script src="\/deploy\.js"><\/script>/);
@@ -156,7 +156,8 @@ test('DG-12 the board page carries the segment: its files, a Deploy tab in the t
   assert.match(html, /<main class="g-page" id="deployMain" hidden data-testid="deploy-main"><\/main>/); // Δ 2026-12-16 (T-0072 on main d5f57db): GRID-T01 g-page
   assert.match(html, /showInGraph: \(key\) => globalThis\.DeskBoard\.deployOpen\?\.\(key\)/);
   assert.match(html, /pages\.add\('deploy', \{ tab: 'depTab', main: 'deployMain', page: deployPage \}\)/);
-  assert.match(html, /#deploy\(\?:=\(\.\+\)\)\?\$/); // #deploy and #deploy=T-0072 open it on load
+  // Delta 2026-12-29 (T-0326, owner 12-29 "almost every tab every card need to have its own URL"): /deploy and /deploy/T-0072 (an old #deploy= link: NAV-T1 s5, NAV-T5 s2); the ticket panel's way in is one move
+  assert.match(html, /B\.deployOpen = \(key = null\) => nav\.move\(/); assert.match(html, /note\('deploy', key \? \[key\] : \[\]\)/); assert.match(html, /deploy: page\('deploy', 'depTab'/);
   assert.match(html, /pages\?\.current\(\) === 'deploy'/); // the CI tab row hears that Deploy took the page
   const css = readFileSync(new URL('../public/deploy.css', import.meta.url), 'utf8');
   for (const rule of ['.dedge.redpath', '.dnode.red', '.dmark.hl', '.dnode.focus', '.dpanel', '#deployMain[hidden]']) assert.ok(css.includes(rule), rule);

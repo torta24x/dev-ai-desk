@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 export const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const ID = '0'.repeat(36), RUN = 'H-20261225-101500-a1b2';
 
+// Delta 2026-12-29 (T-0326, owner "almost every tab every card need to have its own URL"): the page addresses (row page-view), for a person only, as `/` is.
 // Written from the code, not from RULES. One row: method, path, doors, who may (a = admin, v = view, g = agent; own = the route has its
 // own gate), change. A ? before the kinds = what is not named there is not said in the plan, so it is not held.
 const T = (text) => text.trim().split('\n').map((l) => { const [method, path, doors, who, change] = l.trim().split(/\s+/);
@@ -15,6 +16,8 @@ const T = (text) => text.trim().split('\n').map((l) => { const [method, path, do
 export const ROUTES = T(`
   GET   /                                       both   av
   GET   /index.html                             both   av
+  GET   /board                                  both   av
+  GET   /board/T-1                              both   av
   GET   /login                                  both   own
   POST  /login                                  both   own  change
   POST  /logout                                 both   own  change

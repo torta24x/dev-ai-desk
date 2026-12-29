@@ -2,7 +2,7 @@
 // switches nothing. A real run is steered here too, once the desk says that it is on; each of its buttons needs the desk passcode.
 // The passcode stands in its one field until the press, then the field is empty: it is never kept, stored or put in an address.
 // Δ 2026-12-25 (T-0247): the panel of a real run (what happens, what it waits for, what you do: public/handover-now.js) and its buttons.
-// Δ 2026-12-24 (T-0247): new file. mountHandover({ document, root, tab, api, there, watching, win }) -> { prime, show, hide, shown, there }.
+// Δ 2026-12-24 (T-0247): new file. mountHandover({ document, root, tab, api, there, watching, win }) -> { prime, show, hide, there }.
 // The tab stays hidden until there() says that this desk has it for this person. All text goes in as text. A run that goes on is
 // asked for every 2 s while the page is open and watched; else nothing is polled.
 import { FLOW_LABELS } from './chainflow.js';
@@ -193,7 +193,6 @@ export function mountHandover({ document, root, tab, api, there = async () => fa
     await load(); draw(); if (no?.code === 'bad_passcode') ui.pass.focus();
   }
 
-  const setHash = (h) => { const L = win?.location; if (L && (L.hash ?? '') !== h) try { win.history.replaceState(null, '', h || L.pathname + L.search); } catch { /* the address is no part of the page */ } };
   const stop = () => { turn++; cancel(poll); poll = null; };
   function wipe() { stop(); if (ui) ui.pass.value = ''; ui = data = view = card = error = refusal = going = sent = null; older = false; drawn = stepped = ''; root.replaceChildren(say('Handover is open to an owner of this desk only, at its local address.')); }
   return {
@@ -202,6 +201,5 @@ export function mountHandover({ document, root, tab, api, there = async () => fa
     async show() { visible = true; if (!on) return wipe(); draw(); await load(); },
     hide() { visible = false; if (ui) ui.pass.value = ''; stop(); },
     there: () => on,
-    shown(v) { const mine = win?.location?.hash === '#handover'; if (v === 'handover') setHash('#handover'); else if (mine) setHash(''); },
   };
 }

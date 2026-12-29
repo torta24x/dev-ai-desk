@@ -4,6 +4,8 @@
 // BCF-T3 s1 the config reads of all files in public/, by name, and the two places that pass the config on whole.
 // BCF-T3 s2 each key a page reads is sent, nested fields too. s3 the Pause sheet shows the config's own words.
 // BCF-T3 s4 the card split, "n of cap" and the owner check get their values.
+// Delta 2026-12-29 (T-0331, T-0333, owner "Remove the prompt for now, the prompt tab" and "archive it. We can activate it again when required"): tabs joins the keys
+// (s1, s2). It holds two on or off words and nothing else, so the ask of T-0194 holds: s2 checks that only true and false of it go out.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -19,7 +21,7 @@ const FIX = 'add it to src/board-config.mjs or drop the read';
 const NEVER_SENT = ['repos'];
 const load = async () => (await import('../src/board-config.mjs')).boardConfig; // in each case, so a missing file fails it by name
 const CONFIG = () => ({ title: 'Made-up Desk', maxBuilding: 8, users: ['own1', 'guest1', 'manager'], owners: ['own1'], agents: ['manager'], repos: ['made-up'],
-  dual: { focused: 0.8, refreshMs: 12345, animateMs: 250 },
+  dual: { focused: 0.8, refreshMs: 12345, animateMs: 250 }, tabs: { prompts: false, threads: true },
   transitions: [{ from: 'inbox', to: 'ready', label: 'Ready', shows: 'The prompt is checked.', prompt: '{prompt}' }, { from: 'building', to: 'paused', label: 'Pause', shows: 'The agent saves {key} and stops.', prompt: 'Pause {key}' }] });
 // The page files, read at run time so a new file is scanned too; whole-line comments and comment blocks are taken out, lines stay lines.
 const pages = () => readdirSync(PUBLIC, { recursive: true }).map(String).filter((f) => /\.(m?js|html)$/.test(f)).sort().map((file) => ({ file,
@@ -28,14 +30,14 @@ const reads = (code, re) => [...new Set([...code.matchAll(re)].map((m) => m[1]))
 const topReads = (all) => reads(all.map((p) => p.code).join('\n'), /\bdata\??\.config\??\.(\w+)/g);
 // Every use of the word config in the pages today that is no plain read of a key. Each is taken out once; what is left over is a new way to the
 // config (a destructure, config['x'], another name, a second place that passes it on whole) and is refused, in every file.
-const USES = ['let data = { tickets: [], config: { users: [], maxBuilding: 0 } };', 'card: { config: () => data.config, ', 'const config = board.config() ?? {};', 'config: dualConfig, ',
+const USES = ['let data = { tickets: [], config: { users: [], maxBuilding: 0 } };', 'B.card.config()?.tabs?.prompts === true', 'card: { config: () => data.config, ', 'const config = board.config() ?? {};', 'config: dualConfig, ',
   'function splitFor(config = {})', 'mountDual({ root, cards, config = {}, ', 'const split = splitFor(config);', "(inForce.source === 'config' ? 'config' : 'word file')"];
 // the word in a text for people; a new such text goes here
 const TEXTS = ['set usage.envFile in config.json.', 'Set docs.homes in the config of this desk.', "'Set in config'", 'window set in config.flow`'];
 
 test('BCF-T3 s1 the pages read these config keys and no other', () => {
   const all = pages(); assert.ok(all.length > 40 && all.some((p) => p.file === 'index.html'), 'the pages are found');
-  assert.deepEqual(topReads(all), ['maxBuilding', 'owners', 'repos', 'title', 'transitions'], FIX);
+  assert.deepEqual(topReads(all), ['maxBuilding', 'owners', 'repos', 'tabs', 'title', 'transitions'], FIX);
   // a comment behind code goes too, but only when no quote follows, so a text with // in it hides nothing
   const left = all.map(({ file, code }) => ({ file, code: code.replace(/\s\/\/\s[^'"`\n]*$/gm, '') }));
   const takeOut = (use) => { const p = left.find(({ code }) => code.includes(use)); if (p) p.code = p.code.replace(use, () => ''); return Boolean(p); };
@@ -50,6 +52,7 @@ test('BCF-T3 s2 every key a page reads is in the answer, the nested ones too', a
   const boardConfig = await load(); const answer = boardConfig(CONFIG());
   for (const k of [...topReads(pages()), 'dual']) assert.equal(k in answer, !NEVER_SENT.includes(k), `${k}: ${FIX}`);
   for (const k of ['focused', 'refreshMs', 'animateMs']) assert.ok(k in answer.dual, `dual.${k}`);
+  assert.deepEqual(answer.tabs, { prompts: false, threads: true }); const odd = boardConfig({ ...CONFIG(), tabs: { prompts: 'zz private text', threads: 7, path: '/zz/made/up' } }).tabs ?? {}; assert.deepEqual(Object.entries(odd).filter(([, v]) => typeof v !== 'boolean'), [], 'tabs sends true or false only, never a text');
   for (const r of answer.transitions) for (const k of ['from', 'to', 'shows']) assert.ok(k in r, `a row's ${k}`);
 });
 

@@ -14,6 +14,7 @@
 // SYS-T8 s11 createDeskServer serves /sysusage.js and /sysusage.css with 200 and the right type.
 // Seams: mountSystem({ document, root, api, schedule, clock, watching, win }) + prime() + slots (plan r3 7.7); index.html text.
 // Red before: system.js has no watching gate, prime, slots, states, strip, chips; index.html says "System".
+// Delta 2026-12-29 (T-0326, owner 12-29 "almost every tab every card need to have its own URL"): s8 the CI link is /ci, s13 the address is /machines (an old #machines link: NAV-T1 s5, NAV-T5 s2). The ask of 12-21 "status like htop , btop" and one GET for one opening hold.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -90,7 +91,7 @@ function mount(answers, { gate, clock = () => '02:14', extra = {} } = {}) {
 }
 
 // ---- s1 ----
-test('SYS-T8 s1 index.html: tab reads "Machines " with a count span, ids, link, import and mountTabs text kept, no kill or renice', () => {
+test('SYS-T8 s1 index.html: tab reads "Machines " with a count span, ids, link, import and what mountTabs gets, no kill or renice', () => {
   const views = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(HTML)?.[1] ?? '';
   const btn = /<button id="sysTab"[^>]*>[\s\S]*?<\/button>/.exec(views)?.[0] ?? '';
   assert.match(btn, /data-testid="system-tab"/, 'system-tab test id kept');
@@ -98,7 +99,7 @@ test('SYS-T8 s1 index.html: tab reads "Machines " with a count span, ids, link, 
   assert.ok(HTML.includes('<main class="g-page" id="systemMain" hidden data-testid="system-main">'), 'systemMain tag kept');
   assert.ok(HTML.includes('<link rel="stylesheet" href="/system.css">'), 'system.css link kept');
   assert.ok(HTML.includes("import { mountSystem } from '/system.js'"), 'import line kept');
-  assert.ok(HTML.includes('mountTabs({ document, storage, dual, usage, system })'), 'mountTabs text kept');
+  assert.match(HTML, /pages = mountTabs\(\{(?=[^\n]*\bdual\b)(?=[^\n]*\busage\b)(?=[^\n]*\bsystem\b)[^\n]*\}\);/, 'the tab row is given both cards, Trial usage and Machines'); // Delta 2026-12-29 (T-0326): was the exact text; the page hands it more now (restore, move). What the tab opens: NAV-T5 s1
   for (const [name, text] of [['index.html', HTML], ['system.js', SYSJS], ['system.css', CSS]]) assert.doesNotMatch(text, /\b(kill|renice)\b/i, `${name} holds no kill or renice`);
 });
 
@@ -287,7 +288,7 @@ test('SYS-T8 s7 a row with no state key derives it: noSystem, stale = offline (c
 });
 
 // ---- s8 ----
-test('SYS-T8 s8 Pending strip: total, CI queued (opens #ci), Held by load with ticket chips (open the ticket); first row; not a pane', async () => {
+test('SYS-T8 s8 Pending strip: total, CI queued (opens /ci), Held by load with ticket chips (open the ticket); first row; not a pane', async () => {
   const pending = { total: 3, ci: { queued: 2 }, tickets: [{ key: 'T-0001', name: 'Load held one' }], ticketN: 1 };
   const opened = []; const loc = { hash: '' };
   const prev = globalThis.DeskBoard; globalThis.DeskBoard = { ...(prev ?? {}), openTicket: (k) => opened.push(k) };
@@ -299,7 +300,7 @@ test('SYS-T8 s8 Pending strip: total, CI queued (opens #ci), Held by load with t
     assert.equal(x.sections().length, 2, 'the strip carries no data-machine');
     const link = (pred) => all(x.root, (n) => (n.tagName === 'A' || n.tagName === 'BUTTON') && pred(flat(n.textContent)));
     const ci = link((s) => s.includes('CIqueued'))[0]; assert.ok(ci, 'CI queued is a link or button');
-    if (ci.getAttribute('href') !== '#ci') { await x.document.fire(ci, 'click'); assert.equal(loc.hash, '#ci', 'CI queued opens #ci'); }
+    assert.equal(ci.getAttribute('href'), '/ci', 'CI queued is a link to the CI tab');
     const chip = link((s) => s === 'T-0001')[0]; assert.ok(chip, 'ticket key chip is a link or button');
     await x.document.fire(chip, 'click'); await settle();
     assert.ok(opened.includes('T-0001'), 'ticket chip opens the ticket');
@@ -437,9 +438,8 @@ test('SYS-T8 s13 (1) show() while already shown makes no second GET and keeps on
   assert.equal(x.calls.length, 2, 'show after hide asks again');
 });
 
-test('SYS-T8 s13 (2) index.html: the #machines hash shows the system page only when it is not already the current page', () => {
+test('SYS-T8 s13 (2) index.html: the address of Machines shows the system page only when it is not already the current page', () => {
   const H = one(HTML);
-  assert.ok(H.includes("if (SYS_HASH.test(location.hash) && pages.current() !== 'system') pages.show('system');"), 'load-time hash show is guarded by pages.current()');
-  assert.equal(H.split("pages.show('system')").length - 1, 2, 'two callers: the load-time hash and hashchange, both guarded');
-  assert.ok(H.includes("window.addEventListener('hashchange', () => { if (SYS_HASH.test(location.hash) && pages.current() !== 'system') pages.show('system'); });"), 'hashchange guard kept');
+  assert.match(H, /machines: page\('machines', 'sysTab'\)/, 'the address /machines opens it'); assert.match(H, /const v = view === 'machines' \? 'system' : view; if \(pages\.current\(\) !== v\) await /, 'not a second time when a kept tab shows it already: one GET');
+  assert.ok(!H.includes("pages.show('system')") && !H.includes('SYS_HASH'), 'no second way in');
 });

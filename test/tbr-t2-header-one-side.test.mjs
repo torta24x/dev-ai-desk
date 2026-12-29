@@ -4,6 +4,7 @@
 // TBR-T2 §2 mount contract for the System page (green by design; guards team 9's mount)
 // TBR-T2 §3 IBM Plex font link for the System page, page font --f stays Inter (red at ec795bb)
 // Seams: text of public/index.html and public/tabs.js
+// Delta 2026-12-29 (T-0335, T-0333; owner 12-29 "board need to have its own filter ... rather than filter as a top tab", "We don't need threads for now"): §1 Filters is not in the header, Threads is hidden there. "It need to be on one side only" (T-0135) holds.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,9 +20,10 @@ const at = (s, from = 0) => head.indexOf(s, from);
 test('TBR-T2 §1 header: controls left, only I am + New ticket + Sign out right', () => {
   assert.equal(head.split('class="spacer"').length - 1, 1, 'exactly one spacer');
   const sp = at('class="spacer"');
-  const order = ['id="title"', 'id="deskTab"', 'id="flowTab"', 'id="sysTab"', 'id="actBtn"', 'id="accBtn"', 'id="filtBtn"', 'id="usageTab"', 'id="flowSw"', 'id="count"'];
+  const order = ['id="title"', 'id="deskTab"', 'id="flowTab"', 'id="sysTab"', 'id="actBtn"', 'id="accBtn"', 'id="usageTab"', 'id="flowSw"', 'id="count"'];
   let prev = -1;
   for (const k of order) { const i = at(k); assert.ok(i > prev && i < sp, `${k} left of the spacer, in order`); prev = i; }
+  assert.equal(at('id="filtBtn"'), -1, 'Filters stands in the Board'); assert.match(/<button[^>]*id="actBtn"[^>]*>/.exec(head)?.[0] ?? '', /\shidden\b/, 'Threads keeps its place, off');
   const right = head.slice(sp);
   assert.deepEqual([...right.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ['me', 'newBtn', 'outBtn']);
   assert.ok(right.indexOf('I am') > -1 && right.indexOf('I am') < right.indexOf('id="me"'), 'I am label before the select');
@@ -41,7 +43,7 @@ test('TBR-T2 §2 System mount contract', () => {
   assert.ok(HTML.includes("import { mountSystem } from '/system.js'"));
   // Δ 2026-12-21 (T-0158): re-pinned by owner 12-21 "refresh rate should be 10s only when someone is watching the page" and "dev desk upgrade for mac , qserver status like htop , btop , pending": the mount gets the watching gate and the window.
   assert.match(HTML, /mountSystem\(\{ document, root: document\.getElementById\('systemMain'\), api: deskApi,[^)]*\bwatching, win: window \}\)/);
-  assert.ok(HTML.includes('mountTabs({ document, storage, dual, usage, system })'));
+  assert.match(HTML, /pages = mountTabs\(\{(?=[^\n]*\bdual\b)(?=[^\n]*\busage\b)(?=[^\n]*\bsystem\b)[^\n]*\}\);/); // Delta 2026-12-29 (T-0326): was the exact text; the page hands it more now (restore, move). What each tab opens: NAV-T5 s1
   assert.ok(TABS.includes("system: 'sysTab'"));
   assert.ok(TABS.includes('system.show()') && TABS.includes('system.hide()'));
   assert.ok(TABS.includes("$('systemMain').hidden = view !== 'system'"));

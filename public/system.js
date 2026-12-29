@@ -223,7 +223,7 @@ export function mountSystem({ document, root, api, schedule = (fn, ms) => { cons
     const p = view?.pending;
     if (p && typeof p === 'object') {
       const tot = el('span', 'syspend'); tot.append(el('span', 'sysk', 'Pending '), el('b', 'sysn', orDash(p.total))); s.append(tot);
-      if (p.ci && typeof p.ci === 'object') { const a = el('a', 'syslink', `CI queued ${num(p.ci.queued)}`); a.setAttribute('href', '#ci'); s.append(a); }
+      if (p.ci && typeof p.ci === 'object') { const a = el('a', 'syslink', `CI queued ${num(p.ci.queued)}`); a.setAttribute('href', '/ci'); s.append(a); }
       const list = Array.isArray(p.tickets) ? p.tickets.slice(0, 20) : [];
       const held = el('span', 'sysheld'); held.append(el('span', '', `Held by load ${orDash(p.ticketN === undefined ? list.length : p.ticketN)}`));
       for (const t of list) {

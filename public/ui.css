@@ -8,12 +8,11 @@ body{margin:0;font-family:var(--font-sans);font-size:var(--fs-base);line-height:
 a{color:var(--brand)}
 
 /* Header: one row, the first row of the page. DOM order is fixed; order puts "I am" on the right. */
-body > header{display:flex;flex-wrap:nowrap;align-items:center;gap:var(--sp-2);min-height:44px;padding:0 var(--sp-3);
+body > header{display:flex;flex-wrap:nowrap;align-items:center;gap:var(--sp-2);min-height:44px;padding:0;
   background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2}
 @media (max-width:1279px){body > header{flex-wrap:wrap}}
 body > header h1{margin:0;font-size:var(--fs-lg);line-height:24px;font-weight:600;color:var(--text);order:0;white-space:nowrap;flex:none}
 body > header nav.tabs{order:1}
-body > header #filtBtn{order:2}
 body > header .spacer{order:3;flex:1 1 auto}
 body > header #count{order:4;min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
 body > header nav.tabs + #flowSw,body > header #flowSw{order:6}
@@ -42,6 +41,7 @@ body > header label select{color:var(--text)}
 #flowSw{display:inline-flex;flex:0 1 auto;min-width:0;white-space:nowrap;align-items:center;gap:var(--sp-1);height:var(--ctl-sm);padding:0 2px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius)}
 #flowSw .fswlabel{font-size:var(--fs-sm);line-height:18px;color:var(--text-muted);padding:0 var(--sp-1)}
 #flowSw .fswchip{background:var(--violet);color:var(--brand-ink);border-radius:999px;padding:0 var(--sp-2);font-weight:600} /* Δ 2026-12-16 (ship, SHIP-T08): r14 flow chip readable over .fswlabel */
+#flowSw .fswchip[role="link"]{cursor:pointer} /* Delta 2026-12-29 (T-0330): the chip opens Docs, Flows */
 #flowSw button:disabled:not([aria-pressed="true"]){opacity:.5;cursor:not-allowed} /* Δ 2026-12-16 (ship, DSK-E05): one disabled look */
 #flowSw button{height:var(--ctl-sm);padding:0 var(--sp-2);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-muted);font-size:var(--fs-sm);font-weight:500}
 #flowSw button:hover{background:var(--hover-tint);color:var(--text)}
@@ -102,6 +102,26 @@ select:hover,input:not([type=checkbox]):not([type=radio]):hover,textarea:hover{b
 
 /* Board page. */
 main{padding:var(--sp-3)}
+/* Delta 2026-12-29 (T-0327): one margin for every view and the header: --page-x, declared here only. A view sets its own top and bottom, never its
+   sides. Docs and Handover have no side padding on the box: their bars read --page-x. A side tab (T-0336) takes its width and a gap on its side. */
+:root{--page-x:var(--sp-6);--strip-w:clamp(var(--sp-8),2.92vw,calc(var(--sp-8) * 1.75));--strip-gap:var(--sp-2)}
+@media (max-width:640px){:root{--page-x:var(--sp-3)}}
+body{--page-l:var(--page-x);--page-r:var(--page-x)}
+body[data-strip-l]{--page-l:calc(var(--page-x) + var(--strip-w) + var(--strip-gap))}
+body[data-strip-r]{--page-r:calc(var(--page-x) + var(--strip-w) + var(--strip-gap))}
+body > header{padding-inline:var(--page-x)}
+body > :is(#usageMain,#cards,#ciMain,#systemMain,#branchesMain,#deployMain,#promptMain,#reportsMain){padding-inline:var(--page-l) var(--page-r)}
+body > #usageMain > .usage{padding-inline:0}
+/* Delta 2026-12-29 (T-0336): the side tabs (tabs.js mountStrips): the name only, over the whole height, under every panel, sheet and dialog. */
+.sidetab{position:fixed;z-index:1;top:calc(var(--head-h,44px) + var(--sp-2));bottom:var(--sp-2);width:var(--strip-w);height:auto;padding:0;overflow:hidden;writing-mode:vertical-rl;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);font-size:var(--fs-row);font-weight:600;color:var(--text-muted)}
+.sidetab:hover{background:var(--surface-raised);border-color:var(--border-strong);color:var(--text)}
+.sidetab:active{background:var(--sel-tint)}
+#stripL{left:var(--page-x)}
+#stripR{right:var(--page-x)}
+/* Delta 2026-12-29 (T-0335): the Board's own first line: its Filters button and the figure. */
+.bbar{display:flex;align-items:center;gap:var(--sp-3);margin-bottom:var(--sp-2)}
+#filtBtn[aria-expanded="true"]{background:var(--sel-tint);color:var(--text)}
 .board{gap:var(--sp-2);grid-template-columns:var(--board-cols, repeat(7, minmax(165px, 1fr)))}
 .col{border:0;background:transparent;padding:0;gap:var(--sp-2);transition:opacity var(--t-base) var(--ease),border-color var(--t-base) var(--ease)}
 .col h2{position:relative;font-size:var(--fs-sm);line-height:18px;font-weight:600;color:var(--text-muted);padding:var(--sp-1) 2px}
@@ -135,7 +155,7 @@ main{padding:var(--sp-3)}
 .chip .abadge{margin-left:2px;padding:0 2px}
 
 /* Filter sheet: a raised sheet over the board card, closed by default, never pushes the board. */
-.filters{position:absolute;top:var(--sp-2);left:var(--sp-2);right:var(--sp-2);z-index:4;width:var(--pane-filters-w, auto);max-width:calc(100% - 2 * var(--sp-2));height:var(--pane-filters, auto);max-height:var(--pane-filters, 60vh);overflow:auto;padding:var(--sp-3);gap:var(--sp-2);
+.filters{position:absolute;top:calc(var(--sp-3) + var(--ctl) + var(--sp-1));left:var(--sp-2);right:var(--sp-2);z-index:4;width:var(--pane-filters-w, auto);max-width:calc(100% - 2 * var(--sp-2));height:var(--pane-filters, auto);max-height:var(--pane-filters, 60vh);overflow:auto;padding:var(--sp-3);gap:var(--sp-2);
   background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--elev-2)}
 .fsec{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2);padding:var(--sp-2);gap:6px var(--sp-2)}
 .fhead{gap:var(--sp-2)}
@@ -291,9 +311,9 @@ body.panes-off [data-grid] [data-card] :is(.syshead,.sysu-head){cursor:auto;touc
 }
 body.resizing{user-select:none;cursor:inherit}
 body.resizing .dcard{transition:none!important}
-.dual > .pane-handle:not([data-edge]){margin:0 calc(-1 * var(--sp-2) - 1px)}
-.dual > .dcard:not(.narrow){flex-basis:calc(var(--pane-dual, var(--share)) * (100% - var(--dual-gap)))}
-.dual > .dcard.narrow{flex-basis:calc(var(--pane-dual-narrow, var(--share)) * (100% - var(--dual-gap)))}
+/* Delta 2026-12-29 (T-0336): the card in front has the whole width, the other one is not shown: the side tabs lead to it. */
+.dual > .dcard:not(.narrow){flex-basis:100%}
+.dual > .dcard.narrow{display:none}
 /* Δ 2026-12-22 (T-0218): twelve rows that are zero high until used and a last one for the handle, so the bottom handle stands on the bottom edge and
    the right one runs along all the rows and scrolls with them. The space between the rows is the margin of a row. */
 .filters{row-gap:0;grid-template-rows:repeat(12,auto) 1fr}
@@ -345,7 +365,7 @@ th,.fhdr > *{position:relative}
 /* and the header gives the room back: no second gap after the title, one gap at the empty middle, 8 px (was 12) beside the words of the tabs and the two quiet buttons */
 body > header .spacer{margin-left:calc(-1 * var(--sp-2))}
 body > header .tabs button{padding:0 var(--sp-2)}
-body > header #filtBtn,body > header #outBtn{padding:0 var(--sp-2)}
+body > header #outBtn{padding:0 var(--sp-2)}
 #themeSw{gap:0;padding:0 2px}
 #themeSw button{width:24px}
 body > header #layoutReset{position:relative;flex:none;width:24px;height:var(--ctl-sm);padding:0;margin-right:-4px;background:transparent;border-color:transparent;color:var(--text-muted)}

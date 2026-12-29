@@ -2,9 +2,11 @@
 // Owner words (2026-12-22, verbatim): "each section window which is popping up or being placed on left, right, top, bottom should be adjustable ... when we open a branch, it has multiple windows on side. I can able to switch the width of it, the height of it."
 // §1 which edges · §2 a drag makes wider toward the graph · §3 the graph keeps 40% of the window · §4 under 1700 px the chat lies over the graph and counts for nothing
 // §5 a folded chat has no edge · §6 the graph measures once a frame, with no echo · §7 a window that opens later has its saved size; reset gives the first look back
+// Delta 2026-12-29 (T-0336, "there should be another tab on the right side saying, let's say, branches"): §8 the two side tabs take 144 px at 1366 and 176 at 1920 from the page; §1 to §7 hold as they were.
+// §8 a drag to the limit still leaves the graph 40% of the window and each side window 280 px. Mutant: the floor W() - 80 in panes.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDesk, branchPage, foldChat, graph, rest } from './fixtures/desk-windows.mjs';
+import { openDesk, branchPage, branchPageIn, foldChat, graph, rest } from './fixtures/desk-windows.mjs';
 
 // the edges of one window; each stands inside its own element
 const edges = (n) => n.querySelectorAll('.pane-handle').filter((h) => n === h.parentNode || !h.closest('.bdframe') === !n.closest('.bdframe')).map((h) => h.dataset.edge).sort().join(' ');
@@ -43,4 +45,9 @@ test('WIN-T10 §6 five moves in one frame are one resize event, and the event is
 test('WIN-T10 §7 a branch opened later has the saved size and its edges at once; Delete on an edge gives both sizes of that window back', async (t) => {
   const p = await openDesk(t, { saved: { branches: { 'bdwin-w': 610, 'bdwin-h': 700, 'chat-w': 500 } } }); assert.equal(p.doc.querySelectorAll('.bdwin').length, 0); p.put(...branchPage(p)); assert.equal(edges(p.details), 'e s se'); assert.equal(p.details.getBoundingClientRect().width, 610);
   await p.key(p.edge('bdwin-w'), 'Delete'); assert.equal(p.cssVar('bdwin-w'), ''); assert.equal(p.cssVar('bdwin-h'), ''); assert.equal(p.size('chat-w'), 500, 'the other window keeps its size'); await rest(450); assert.deepEqual(p.stored(), { 'chat-w': 500 });
+});
+test('WIN-T10 §8 with a side tab at each side the graph still keeps 40% of the window after a drag to the limit, and each side window 280 px', async (t) => {
+  const p = await openDesk(t, { W: 1366, H: 768 }, branchPageIn(72)); await p.drag(p.edge('bdwin-w'), 3000, 0); assert.ok(graph(p, 1366, false) >= 546, `at 1366 the graph has ${graph(p, 1366, false)} px, want 546 (details ${p.size('bdwin-w')})`); assert.ok(p.size('bdwin-w') >= 600, `the details stop at ${p.size('bdwin-w')} px, there is room for 664`);
+  const q = await openDesk(t, {}, branchPageIn(88)); await q.drag(q.edge('bdwin-w'), 3000, 0); assert.ok(graph(q) >= 768 && graph(q) < 800, `at 1920 the graph has ${graph(q)} px, want 768`); assert.ok(q.size('bdwin-w') >= 280); await q.drag(q.edge('bdwin-w'), -3000, 0); await q.drag(q.edge('chat-w'), -3000, 0); assert.ok(graph(q) >= 768 && graph(q) < 800, `at 1920 the graph has ${graph(q)} px`); assert.ok(q.size('chat-w') >= 280 && q.details.getBoundingClientRect().width >= 280);
+  const r = await openDesk(t, { saved: both }, branchPageIn(88)); assert.ok(graph(r) >= 768, `kept sizes: ${graph(r)} px`); assert.ok(r.size('bdwin-w') >= 280 && r.size('chat-w') >= 280);
 });

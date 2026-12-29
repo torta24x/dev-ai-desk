@@ -59,7 +59,10 @@ export function shape(r, mask, files = pageFiles()) {
 // so the route answers with its own first refusal or its smallest act. Then the odd ones.
 const EXTRA = [['HEAD', '/'], ['GET', '/board.css'], ['GET', '/panes.js'], ['GET', '/no-such-file.js'], ['GET', '/../config.json'], ['GET', '/api/zz'], ['GET', '/api/board?user=owner1'],
   ['GET', '/api/ci/runs?user=owner1'], ['PUT', '/api/tickets'], ['DELETE', '/api/tickets/T-1'], ['POST', '/api/zz'], ['POST', '//api/tickets'], ['GET', '/api/tickets/T-999'], ['OPTIONS', '/api/board']];
-export const callList = () => [...ROUTES.filter((r) => !(r.method === 'POST' && (r.path === '/login' || r.path === '/logout'))).map((r) => [r.method, r.path]), ...EXTRA];
+// Delta 2026-12-29 (T-0326): the page addresses (/board, /board/T-1) did not exist when the answers were kept; they are
+// proved by NAV-T2 (each door, also with the sign-in off) and SGN-T2 (who may ask), so they are left out here. All that was kept is asked as before.
+const SINCE = ['/board', '/board/T-1'];
+export const callList = () => [...ROUTES.filter((r) => !SINCE.includes(r.path) && !(r.method === 'POST' && (r.path === '/login' || r.path === '/logout'))).map((r) => [r.method, r.path]), ...EXTRA];
 
 // What the caller sends on each door, while the sign-in is off: local = the x-desk-user header; public = the session cookie of a person
 // (an agent and an unknown name cannot sign in there: they send the header, which that door does not read).

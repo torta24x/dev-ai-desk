@@ -1,5 +1,9 @@
 // T-0120 Dev Desk redesign: hygiene, tab and copy-hiding laws of public/ui.css and public/ui-views.css.
 // Pure text tests: no DOM, no browser. A missing css file fails each test (red before the builders land).
+// Delta 2026-12-29 (T-0327, owner "there is almost zero margins on either side"): DSK-T03 takes the page margin --page-x, --page-l and --page-r as spacing too, as long as each is built from
+// spacing tokens only (held in a test of its own). The ask of T-0120, every space on the grid, holds.
+// Delta 2026-12-29 (T-0336, owner "they need to be half the current size ... smaller just to click enough"): DSK-T18 no longer asks for --pane-dual: the drag edge between Board and Activity is gone.
+// Every other window of the ask of 12-22 "each section window ... should be adjustable" stays checked there.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -114,6 +118,7 @@ const spOk = (tok) => {
   if (SP_OK.has(t)) return true;
   if (/^var\(--sp-[\w-]+\)$/.test(t)) return true;
   if (/^calc\(/.test(t) && /var\(--sp-/.test(t)) return true;
+  if (/^var\(--page-[xlr]\)$/.test(t)) return true; // built from spacing tokens: the test below
   return false;
 };
 const splitTop = (v) => {
@@ -134,6 +139,13 @@ test('DSK-T03 spacing tokens on the grid', () => {
       for (const tok of splitTop(d.value.replace(/\s*!important/, ''))) assert.ok(spOk(tok), `${f}: ${r.selector} ${d.prop}:${d.value} (${tok})`);
     }
   });
+});
+
+test('DSK-T03 the page margin is built from spacing tokens and the width of a side tab, nothing else', () => {
+  const css = strip(load('ui.css')); const of = (k) => [...css.matchAll(new RegExp(`--${k}\\s*:\\s*([^;}]+)`, 'g'))].map((m) => m[1].trim());
+  const x = of('page-x'); assert.ok(x.length >= 1, '--page-x is set'); for (const v of x) assert.match(v, /^var\(--sp-\d+\)$/, `--page-x: ${v}`);
+  for (const k of ['page-l', 'page-r']) { assert.ok(of(k).length >= 1, k); for (const v of of(k)) assert.match(v, /^(var\(--page-x\)|calc\(var\(--page-x\)( \+ var\(--strip-(w|gap)\))+\))$/, `--${k}: ${v}`); }
+  for (const v of of('strip-gap')) assert.match(v, /^var\(--sp-\d+\)$/, `--strip-gap: ${v}`); for (const v of of('strip-w')) assert.match(v, /^(var\(--sp-\d+\)|clamp\(var\(--sp-\d+\), ?[\d.]+vw, ?calc\(var\(--sp-\d+\) \* [\d.]+\)\))$/, `--strip-w: ${v}`);
 });
 
 test('DSK-T03 ui.css [hidden] first rule, focus ring, reduced motion, header scoping', () => {
@@ -260,7 +272,7 @@ test('DSK-T18 ui.css: pane handle, resizing, sort, grip and theme pair rules', (
   assert.ok(rs.some((r) => /\.pane-handle::before/.test(r.selector) && /var\(--border\)/.test(r.body)), '.pane-handle::before hairline var(--border)');
   assert.ok(rs.some((r) => /\.pane-handle:(hover|focus)/.test(r.selector) && /var\(--brand\)/.test(r.body)), 'hover/focus var(--brand)');
   assert.ok(rs.some((r) => /body\.resizing/.test(r.selector)), 'body.resizing');
-  for (const v of ['--pane-dual', '--pane-dual-narrow', '--pane-filters', '--pane-drawer', '--board-cols']) assert.ok(raw.includes(v), `ui.css uses ${v}`);
+  for (const v of ['--pane-filters', '--pane-drawer', '--board-cols']) assert.ok(raw.includes(v), `ui.css uses ${v}`);
   assert.ok(hasDecl(rs, '.th-sort', 'height', /^var\(--ctl-sm\)$/), '.th-sort height var(--ctl-sm)');
   assert.ok(rs.some((r) => /\[aria-sort="ascending"\]/.test(r.selector)), 'aria-sort ascending rule');
   assert.ok(rs.some((r) => /\[aria-sort="descending"\]/.test(r.selector)), 'aria-sort descending rule');

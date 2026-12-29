@@ -51,8 +51,9 @@ $('f').onsubmit = async (ev) => {
   if (!$('u').value.trim() || !$('p').value) { e.textContent = 'Enter your name or email and passcode.'; e.classList.add('on'); return; }
   $('b').disabled = true; $('b').textContent = 'Signing in';
   try {
-    const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: $('u').value.trim().toLowerCase(), passcode: $('p').value }) });
-    if (r.ok) { location.href = '/'; return; }
+    const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: $('u').value.trim().toLowerCase(), passcode: $('p').value, next: new URLSearchParams(location.search).get('next') }) });
+    // Delta 2026-12-29 (T-0326): back to the address that was asked for. The server checked it against its list; an old # link stays with the browser.
+    if (r.ok) { const out = await r.json(); location.href = typeof out.next === 'string' && /^\/(?![\/\\])/.test(out.next) && out.next !== '/' ? out.next : '/' + location.hash; return; }
     e.textContent = (await r.json()).message || 'Sign-in refused.';
   } catch { e.textContent = 'The board did not answer. Try again.'; }
   e.classList.add('on'); $('b').disabled = false; $('b').textContent = 'Sign in'; $('p').select();

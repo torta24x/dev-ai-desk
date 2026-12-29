@@ -12,6 +12,7 @@ import { openRestarter, realExec } from './sessions.mjs';
 import { openAccess, httpsJson } from './access.mjs'; // Δ 2026-12-13 (T-0128): Cloudflare Access gate
 import { openPrompts } from './prompts.mjs'; // Δ 2026-12-13 (T-0128): prompts from the page
 import { createActivityReader, inlineReader } from './activity-reader.mjs'; // Δ 2026-12-22 (T-0215): the session logs are read in a worker
+import { isPage, loginFor, safeNext } from '../public/address.js'; // Delta 2026-12-29 (T-0326): the closed list of page addresses, one copy for page and server
 import { startLoopLag } from './loop-lag.mjs';
 import { note, step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { openPasscodes, openSessions } from './auth.mjs';
@@ -90,6 +91,7 @@ Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
 Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-menu.js': 'text/javascript', '/docs-map-place.js': 'text/javascript', '/docs-box.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-box.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files; Delta 2026-12-25 (T-0251): the box drawer, the placement and the menu in place of docs-map*
 Object.assign(ASSETS, { '/docs-graphs.js': 'text/javascript', '/docs-graphs-layout.js': 'text/javascript', '/docs-graphs.css': 'text/css' }); // Δ 2026-12-25 (T-0252): the diagrams of the Docs tab
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503 }); // Δ 2026-12-24 (T-0241)
+Object.assign(ASSETS, { '/address.js': 'text/javascript' }); // Delta 2026-12-29 (T-0326): the list of page addresses
 Object.assign(ASSETS, { '/handover.js': 'text/javascript', '/handover-now.js': 'text/javascript', '/handover.css': 'text/css' }); // Δ 2026-12-24 (T-0247): the Handover tab
 Object.assign(HTTP_FOR, { bad_request: 400, no_run: 404 }); // Δ 2026-12-24 (T-0247)
 // Δ 2026-12-25 (T-0269): the refusals of the sign-in (its rules are in signin.mjs and signin-roles.mjs) and the page file that hides what a view user may not use.
@@ -305,12 +307,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     // Delta 2026-12-25 (T-0275): `GET //` is no address. Thrown here, outside the try, it ended the whole desk, without a sign-in.
     let url; try { url = new URL(req.url, 'http://desk'); } catch { res.writeHead(400, { 'content-type': 'application/json', connection: 'close' }); return res.end('{"error":"bad_address"}'); }
     // Δ 2026-12-25 (T-0269): with the sign-in on, the header names nobody: who and kind (admin, view, agent) come from the session or the token.
-    const path = url.pathname; let who = signIn ? '' : req.headers['x-desk-user'] ?? '', kind = null;
+    const path = url.pathname, page = isPage(path) && req.url.split('?')[0] === path; // Delta 2026-12-29 (T-0326): the raw text too: new URL() turns //x/board and /x/../board into /board
+    let who = signIn ? '' : req.headers['x-desk-user'] ?? '', kind = null;
     try {
       if (!publicMode && INBOX_PATH.test(path)) return send(res, 404, { error: 'not_found' }); // Δ 2026-12-19 (T-0143): public listener only
       if (!publicMode && !addressedHere(req)) throw new DeskError('bad_host', 'this listener answers only requests addressed to this machine');
       if (signIn && !publicMode) { // Δ 2026-12-25 (T-0269): the local door: health, the sign-in page, sign-in, sign-out, a token, a session
-        const r = await signIn.enter(req, { path, method: req.method, readBody: () => readBody(req) });
+        const r = await signIn.enter(req, { path, page, search: url.search, method: req.method, readBody: () => readBody(req) });
         if (r.answer) return sendSignIn(res, r);
         who = r.who; kind = r.kind;
       }
@@ -355,15 +358,15 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
             return send(res, 401, { error: 'bad_login', message: 'wrong name or passcode' });
           const token = sessions.start(name, ip);
           res.setHeader('set-cookie', publicCookie(token));
-          return send(res, 200, { user: name });
+          return send(res, 200, { user: name, ...('next' in b ? { next: safeNext(b.next) } : {}) }); // Delta 2026-12-29 (T-0326): the way back, built again from the list
         }
         who = (signIn ? signIn.whoOf(req.headers.cookie) : sessions.user(req.headers.cookie)) ?? ''; // whoOf: a passcode file that cannot be read = nobody, not a 500
         if (access && who && who !== jwtUser) who = ''; // a session of another person than the Access identity is signed out
-        if (!who) { if (path.startsWith('/api/')) return send(res, 401, { error: 'not_signed_in', message: 'sign in first' }); res.writeHead(302, { location: '/login' }); return res.end(); }
+        if (!who) { if (path.startsWith('/api/')) return send(res, 401, { error: 'not_signed_in', message: 'sign in first' }); res.writeHead(302, { location: req.method === 'GET' && page ? loginFor(path, url.search) : '/login' }); return res.end(); }
       }
       // Δ 2026-12-25 (T-0269): on, both doors: the rule of this route for this kind of caller, before any page file or route. It only adds a refusal.
       if (signIn) { kind ??= signIn.kind(who); signIn.gate({ kind, method: req.method, path, req }); }
-      if (req.method === 'GET' && (path === '/' || path === '/index.html')) {
+      if (req.method === 'GET' && (path === '/' || path === '/index.html' || page)) {
         return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, await readFile(join(publicDir, 'index.html')));
       }
       if (req.method === 'GET' && Object.hasOwn(ASSETS, path)) {

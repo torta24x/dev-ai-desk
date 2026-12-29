@@ -1,6 +1,8 @@
 // Delta 2026-12-25 (T-0269): who may call which route when sign-in is on. Pure: no file, no network, no clock.
 // A row only ADDS a refusal: each route keeps its own checks (owner only, passcode, public or not). A new route needs a row
 // here; without one a change is refused to everybody (no_rule) and a read is for an admin only.
+import { PAGE_RE } from '../public/address.js';
+
 export const KINDS = Object.freeze(['admin', 'view', 'agent']);
 
 const has = (list, name) => Array.isArray(list) && list.includes(name);
@@ -30,6 +32,7 @@ export const RULES = Object.freeze([
 
   // Pages. The files go by shape: the server serves only the names on its own list, any other stays a 404.
   row('page', 'GET', /^\/(?:index\.html)?$/, PEOPLE),
+  row('page-view', 'GET', PAGE_RE, PEOPLE), // Delta 2026-12-29 (T-0326): the addresses of tabs and tickets give the same page file
   row('asset', 'GET', /^\/[A-Za-z0-9-]+\.(?:js|mjs|css|svg|ico|png|txt)$/, PEOPLE),
 
   // Board reads.

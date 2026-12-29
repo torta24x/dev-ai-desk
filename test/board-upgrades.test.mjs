@@ -60,7 +60,8 @@ const showChip = (p, v) => p.find('[data-show]').find((c) => c.dataset.show === 
 const showAll = async (p) => { await p.doc.fire(showChip(p, 'all'), 'click'); await p.settle(); };
 const legendMore = (p) => p.find('[data-legend-more]')[0];
 
-// ---- BU-T6a: the options bar the header Filters button hides, and the label plus hint of each filter group ----
+// Delta 2026-12-29 (T-0335, owner 12-29 "Activity need to have its own filter rather than filter as a top tab"): no button hides the bar any more (NAV-T8 s3). The bar, its labels and its hints (T-0043) hold.
+// ---- BU-T6a: the options bar of Activity, and the label plus hint of each filter group ----
 test('BU-T6a the options bar is the #factbar hook; hidden stays hidden over a refresh; the css hides it; every filter group has its label and a hint, no hint sentence on the page', async () => {
   const p = page(); await p.ready;
   const bar = p.find('[data-options-bar]')[0];

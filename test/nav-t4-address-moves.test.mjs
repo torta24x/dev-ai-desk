@@ -1,0 +1,113 @@
+// NAV-T4 [sev:high] Dev Desk T-0326: mountAddress on a browser history: one entry for one move, and Back shows the place before.
+// Owner words (2026-12-29, verbatim): "almost every tab every card need to have its own URL for the ease of use overall, and going back and forth should be very much permissible."
+// NAV-T4 s1 each kind of step makes one new entry or changes the one it has (nav-plan-r2 4.1), and Back shows the place before.
+// NAV-T4 s2 Back and Forward open the place and write nothing, also when they come fast. s3 a place that is not there, a closed view.
+// NAV-T4 s4 a ticket from the address: unknown, failed, kept open with unsaved text; an entry of an old page; the count after a reload.
+// NAV-T4 s5 an old # link at load and later. s6 the start: a deep link is not wiped by the notes of the boot. s7 the hold: one entry for one move. s8 the click rule.
+// Mutants: a press during a slow open changes the entry (s2, T-0326 review); push where the table says replace (s1); location read in start() (s6); no hold (s7); `kept` does not go back (s4); no skip of the popstate that follows (s4).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { AG, BR, BR2, fakeWindow, loadAddress, noTwins, settle } from './helpers/nav-kit.mjs';
+
+// A page of made-up tabs. calls: what NAV asked of them. seen: the view on screen. ticket: the open one.
+async function desk(url = '/', { start = true, win = {}, can = {}, gone = [], words = {}, stay = false, slow = {}, late = 0, boot = null } = {}) {
+  const { mountAddress } = await loadAddress(); const bar = fakeWindow(url, win); const calls = []; const d = { bar, calls, seen: 'board', place: [], ticket: null, stay, words, gone, can, late }; let nav = null;
+  const view = (v) => ({ can: () => (v in d.can ? (typeof d.can[v] === 'function' ? d.can[v]() : d.can[v]) : true), open: async (parts = []) => { calls.push([v, ...parts]); d.seen = v; d.place = parts; if (slow[v]) await new Promise((r) => setTimeout(r, slow[v])); return !d.gone.includes(parts[0]); } });
+  const views = Object.fromEntries(['board', 'activity', 'machines', 'branches', 'ci', 'deploy', 'docs', 'handover', 'usage'].map((v) => [v, view(v)]));
+  views.reports = { can: () => true }; // a tab with no open()
+  views.accounts = { can: () => true, open: () => { calls.push(['accounts']); d.dialog = true; return true; }, shut: () => { calls.push(['accounts shut']); d.dialog = false; } };
+  const ticket = { current: () => d.ticket, open: async (key) => { calls.push(['ticket', key]); if (d.late) await new Promise((r) => setTimeout(r, d.late)); const w = d.words[key] ?? 'open'; if (w === 'open') { d.ticket = key; nav.ticket(); } return w; }, close: async () => { calls.push(['ticket shut']); if (d.lateShut) await new Promise((r) => setTimeout(r, d.lateShut)); if (d.stay) return false; d.ticket = null; nav.ticket(); return true; } };
+  d.nav = nav = mountAddress({ window: bar.win, views, ticket }); d.hand = (key) => { d.ticket = key; nav.ticket(); }; // the person opens or shuts the panel
+  boot?.(d); if (start) { await nav.start(); await settle(); if (!boot) { d.at0 = bar.log.length; } } return d;
+}
+// The entries and changes that fn made.
+const made = async (d, fn) => { const n = d.bar.log.length; await fn(); await settle(); return d.bar.log.slice(n); };
+const push = (u) => [['push', u]], replace = (u) => [['replace', u]];
+
+test('NAV-T4 s1 each kind of step: one new entry, or the entry it has is changed', async () => {
+  const d = await desk('/board'); const { nav, bar } = d; const is = async (what, fn, want) => { assert.deepEqual(await made(d, fn), want, what); if (want.length) assert.equal(bar.here, want.at(-1)[1], what); };
+  assert.deepEqual(bar.log, [], 'the load of a listed address adds and changes nothing');
+  await is('a tab', () => nav.go('activity'), push('/activity')); await is('a tab the page changed by itself', () => nav.note('machines'), push('/machines')); await is('the same tab again', () => nav.go('machines'), []);
+  await is('a ticket opens over a tab', () => d.hand('T-7'), push('/machines?ticket=T-7')); await is('another tab, the ticket stays open', () => nav.go('activity'), push('/activity?ticket=T-7')); await is('Board with that ticket', () => nav.go('board'), push('/board/T-7')); await is('it is shut by hand', () => d.hand(null), push('/board'));
+  const ci = nav.for('ci'); await is('CI', () => nav.go('ci'), push('/ci')); await is('a run', () => ci.set(['run1']), push('/ci/run1')); await is('its first job, picked by the page', () => ci.set(['run1', 'job1'], { replace: true }), replace('/ci/run1/job1')); await is('another job', () => ci.set(['run1', 'job2']), push('/ci/run1/job2')); assert.deepEqual(ci.get(), ['run1', 'job2']); assert.deepEqual(nav.for('docs').get(), [], 'no parts of another tab');
+  const docs = nav.for('docs'); await is('Docs', () => nav.go('docs'), push('/docs')); await is('its first drawing', () => docs.set(['map'], { replace: true }), replace('/docs/map')); await is('a press in Docs', () => docs.set(['flows', 'advanced']), push('/docs/flows/advanced'));
+  const br = nav.for('branches'); await is('Branches', () => nav.go('branches'), push('/branches')); await is('a branch', () => br.set([BR]), push(`/branches/${BR}`)); await is('another stage of it', () => br.set([BR]), []); await is('branch B', () => br.set([BR2]), push(`/branches/${BR2}`)); await is('shut by hand', () => br.set([]), push('/branches')); await is('B again', () => br.set([BR2]), push(`/branches/${BR2}`)); noTwins(bar); await is('its row left the list', () => br.set([], { replace: true }), replace('/branches')); await is('Machines', () => nav.go('machines'), push('/machines'));
+  const act = nav.for('activity'); await is('an agent', () => nav.go('activity', [AG]), push(`/activity/${AG}`)); await is('shut by hand', () => act.set([]), push('/activity')); await is('Deploy on an item', () => nav.go('deploy', ['T-0072']), push('/deploy/T-0072'));
+  await is('Accounts', () => nav.go('accounts'), push('/accounts')); await is('closed by hand', () => nav.note('deploy', ['T-0072']), push('/deploy/T-0072')); assert.deepEqual(d.calls.at(-1), ['accounts'], 'a dialog that is closed already is not closed again');
+  await is('parts that are not on the list', () => br.set(['feature/one']), []); // not the tab on screen
+  await nav.go('branches'); await is('parts that are not on the list, on this tab', () => br.set(['feature/one']), []); assert.equal(bar.here, '/branches'); assert.equal(br.href([BR]), `/branches/${BR}`); assert.equal(br.href(['feature/one']), null); assert.equal(ci.href([]), '/ci'); assert.equal(nav.href('board', []), '/board');
+  const e = await desk('/activity'); await e.nav.go('accounts'); assert.equal(e.bar.here, '/accounts'); e.calls.length = 0; await e.bar.back(); assert.deepEqual(e.calls, [['accounts shut'], ['activity']], 'Back shuts the dialog and shows the tab under it'); assert.equal(e.dialog, false); assert.deepEqual(e.bar.log, push('/accounts')); await e.bar.forward(); assert.equal(e.dialog, true);
+});
+test('NAV-T4 s2 Back and Forward show each place in turn and write nothing', async () => {
+  const d = await desk('/board'); const { nav, bar } = d; await nav.go('activity'); d.hand('T-7'); d.hand(null); await nav.go('ci'); nav.for('ci').set(['run1']); nav.for('ci').set(['run1', 'job2']); await nav.go('machines'); await settle(); const urls = bar.urls; const n = bar.log.length; assert.equal(urls.length, 8); noTwins(bar);
+  const at = () => { const h = nav.here(); return [bar.here, h.view, d.seen]; }; const back = [], ticket = [];
+  for (let i = 0; i < 7; i++) { await bar.back(); back.push(at()); ticket.push(d.ticket); } assert.deepEqual(back, [['/ci/run1/job2', 'ci', 'ci'], ['/ci/run1', 'ci', 'ci'], ['/ci', 'ci', 'ci'], ['/activity', 'activity', 'activity'], ['/activity?ticket=T-7', 'activity', 'activity'], ['/activity', 'activity', 'activity'], ['/board', 'board', 'board']]); assert.deepEqual(ticket, [null, null, null, null, 'T-7', null, null]);
+  for (let i = 0; i < 7; i++) await bar.forward(); assert.deepEqual(at(), ['/machines', 'machines', 'machines']); assert.deepEqual(d.calls.filter((c) => c[0] === 'ci').slice(-3), [['ci'], ['ci', 'run1'], ['ci', 'run1', 'job2']]); assert.equal(bar.log.length, n, 'nothing is written'); assert.deepEqual(bar.urls, urls);
+  bar.travel(5); bar.travel(1); bar.travel(0); await settle(30); assert.deepEqual(at(), ['/board', 'board', 'board'], 'three steps without a rest'); assert.equal(d.ticket, null); assert.deepEqual(bar.urls, urls);
+  await nav.go('usage'); assert.deepEqual(bar.urls, ['/board', '/usage'], 'a new move after Back drops what was in front');
+});
+test('NAV-T4 s2 the last press wins, also when the tab before it answers late', async () => {
+  let ok; const d = await desk('/board', { can: { ci: true } }); await d.nav.go('ci', ['run1']); await d.nav.go('machines'); d.can.ci = () => new Promise((r) => { ok = () => r(true); }); d.bar.travel(1); await settle(); d.bar.travel(0); await settle(); ok(); await settle(30); assert.equal(d.bar.here, '/board'); assert.equal(d.nav.here().view, 'board'); assert.equal(d.seen, 'board', 'CI stands over the Board that the address names');
+});
+test('NAV-T4 s2 a press while Back or a shared link still opens is an entry of its own: the place that was opening keeps its entry', async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let d = await desk('/board', { slow: { deploy: 30 } }); await d.nav.go('deploy', ['T-0072']); await d.nav.go('reports'); d.nav.note('reports'); await settle(); assert.deepEqual(d.bar.urls, ['/board', '/deploy/T-0072', '/reports']); d.bar.travel(1); await wait(5); d.nav.move(async () => { d.seen = 'machines'; d.nav.note('machines'); }); await wait(80); await settle();
+  assert.deepEqual([d.bar.urls, d.bar.at], [['/board', '/deploy/T-0072', '/machines'], 2], 'Back, then a press'); await d.bar.back(); await wait(60); await settle(); assert.deepEqual([d.bar.here, d.seen], ['/deploy/T-0072', 'deploy'], 'Back shows the place that was opening'); await d.bar.back(); assert.equal(d.bar.here, '/board');
+  for (const [url, slow, can] of [['/deploy/T-0072', { deploy: 30 }, {}], [`/branches/${BR}`, { branches: 30 }, {}], ['/ci/run1/job2', {}, { ci: () => new Promise((r) => setTimeout(() => r(true), 30)) }], ['/activity?ticket=T-7', { activity: 30 }, {}]]) {
+    d = await desk(url, { slow, can, start: false }); const started = d.nav.start(); await wait(5); d.nav.move(async () => { d.seen = 'machines'; d.nav.note('machines'); }); await started; await wait(80); await settle(); assert.deepEqual([d.bar.urls, d.seen], [[url, '/machines'], 'machines'], `a cold link ${url}, then a press`); await d.bar.back(); await wait(60); await settle(); assert.equal(d.bar.here, url); assert.equal(d.seen, url.split(/[/?]/)[1]); }
+});
+test('NAV-T4 s4 a ticket that is still being read when the person goes on shuts again when it comes, and the new address has no word of it', async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const d = await desk('/board/T-7', { start: false, late: 30 }); const started = d.nav.start(); await wait(8); d.nav.move(async () => { d.seen = 'machines'; d.nav.note('machines'); }); await started; await wait(80); await settle(); assert.deepEqual([d.bar.urls, d.ticket, d.seen], [['/board/T-7', '/machines'], null, 'machines']); assert.deepEqual(d.calls.filter((c) => /^ticket/.test(c[0])), [['ticket', 'T-7'], ['ticket shut']]);
+  const e = await desk('/board'); e.hand('T-7'); e.hand(null); e.late = 30; e.bar.travel(1); await wait(8); await e.nav.go('usage'); await wait(80); await settle(); assert.deepEqual([e.bar.urls, e.ticket], [['/board', '/board/T-7', '/usage'], null], 'after Back');
+  // Back asks about unsaved text; the person goes on to another tab instead, and the ticket stays open there
+  const k = await desk('/board'); k.hand('T-7'); k.stay = true; k.lateShut = 30; k.bar.travel(0); await wait(8); k.nav.move(async () => { k.seen = 'machines'; k.nav.note('machines'); }); await wait(80); await settle(); assert.deepEqual([k.bar.here, k.seen, k.ticket, k.bar.log.gone], ['/machines?ticket=T-7', 'machines', 'T-7', []], 'the later press holds: nothing goes back over it');
+});
+test('NAV-T4 s3 a place that is not there is the first screen of its tab; a closed view is the Board', async () => {
+  let d = await desk(`/branches/${BR}`, { gone: [BR] }); assert.deepEqual(d.bar.urls, ['/branches'], 'changed in place'); assert.deepEqual(d.calls, [['branches', BR], ['branches']]);
+  for (const can of [false, Promise.resolve(false), () => new Promise((r) => setTimeout(() => r(false), 5))]) { d = await desk('/ci/run1', { can: { ci: can } }); await settle(); assert.deepEqual(d.bar.urls, ['/board']); assert.deepEqual(d.calls, [['board']], 'the closed view is not opened'); }
+  d = await desk('/ci/run1', { can: { ci: () => new Promise((r) => setTimeout(() => r(true), 15)) } }); await settle(30); assert.deepEqual(d.bar.urls, ['/ci/run1'], 'a slow yes'); assert.deepEqual(d.calls, [['ci', 'run1']]);
+  d = await desk('/handover?ticket=T-7', { can: { handover: false } }); assert.equal(d.seen, 'board'); assert.ok(['/board', '/board/T-7'].includes(d.bar.here), d.bar.here);
+  d = await desk('/board'); await d.nav.go('activity', [AG]); d.gone.push(AG); await d.nav.go('machines'); const n = d.bar.log.length; await d.bar.back(); assert.equal(d.bar.here, '/activity'); assert.deepEqual(d.bar.log.slice(n), replace('/activity'), 'the bad address goes, and no entry is made'); await d.bar.back(); assert.equal(d.bar.here, '/board', 'Back again is the page before');
+});
+test('NAV-T4 s4 a ticket that is unknown or did not load leaves the address; one that stays open puts the address back', async () => {
+  for (const w of ['unknown', 'failed']) for (const [url, root] of [['/board/T-9', '/board'], [`/branches/${BR}?ticket=T-9`, `/branches/${BR}`]]) { const d = await desk(url, { words: { 'T-9': w } }); assert.deepEqual(d.bar.urls, [root], `${w} ${url}`); assert.equal(d.calls.filter((c) => c[0] === 'ticket').length, 1); }
+  const k = await desk('/board/T-9', { words: { 'T-9': 'kept' } }); assert.deepEqual(k.bar.urls, ['/board'], 'at the start there is nothing to go back to'); assert.deepEqual(k.bar.log.gone, []);
+  // unsaved text in T-7, the person presses Back and stays
+  let d = await desk('/board'); d.hand('T-7'); d.stay = true; d.calls.length = 0; let n = d.bar.log.length; await d.bar.back(); assert.deepEqual(d.calls, [['ticket shut']], 'asked once; the popstate of the way back opens nothing'); assert.deepEqual([d.bar.here, d.bar.at, d.ticket], ['/board/T-7', 1, 'T-7']); assert.deepEqual(d.bar.log.gone, [1]); assert.equal(d.bar.log.length, n);
+  await d.bar.back(); assert.deepEqual([d.bar.here, d.bar.log.gone], ['/board/T-7', [1, 1]], 'the second Back is asked again, not skipped'); d.stay = false; await d.bar.back(); assert.deepEqual([d.bar.here, d.ticket], ['/board', null]);
+  d = await desk('/board'); await d.nav.go('activity'); await d.nav.go('machines'); d.hand('T-7'); d.stay = true; await d.bar.back(3); assert.deepEqual([d.bar.here, d.bar.log.gone], ['/machines?ticket=T-7', [3]], 'as many steps as were taken'); assert.equal(d.seen, 'machines');
+  d = await desk('/board'); d.hand('T-7'); d.hand(null); d.words['T-7'] = 'kept'; await d.bar.back(); assert.deepEqual([d.bar.here, d.bar.at, d.bar.log.gone], ['/board', 2, [1]], 'the panel says kept');
+  // an entry that an old page file made carries no count: the address of the open ticket is put on again
+  d = await desk('/board/T-7', { win: { before: [{ url: '/activity' }] } }); d.stay = true; n = d.bar.log.length; await d.bar.back(); assert.equal(d.bar.here, '/board/T-7'); assert.deepEqual(d.bar.log.slice(n), push('/board/T-7')); assert.equal(d.ticket, 'T-7');
+  // after a reload the count goes on, so the way back still knows its length
+  d = await desk('/machines', { win: { state: { desk: 5 }, before: [{ url: '/board', state: { desk: 4 } }] } }); d.hand('T-7'); await settle(); assert.equal(d.bar.history.state.desk, 6); d.stay = true; await d.bar.back(2); assert.deepEqual([d.bar.here, d.bar.log.gone], ['/machines?ticket=T-7', [2]]);
+});
+test('NAV-T4 s5 an old # link becomes its address in place, at load and in an open page', async () => {
+  for (const [url, want, call] of [['/#ci/run1/job2', '/ci/run1/job2', ['ci', 'run1', 'job2']], ['/#system', '/machines', ['machines']], ['/#deploy=T-0072', '/deploy/T-0072', ['deploy', 'T-0072']], ['/index.html#branches', '/branches', ['branches']], ['/docs#docs=flows', '/docs/flows', ['docs', 'flows']], ['/board#ci/run1', '/board', ['board']]]) { const d = await desk(url); assert.deepEqual(d.bar.urls, [want], url); assert.deepEqual(d.calls.at(-1), call, url); assert.equal(d.calls.length, 1); }
+  for (const url of ['/#nope', '/#prompt', '/#deploy=%ZZ']) { const d = await desk(url, { boot: (x) => x.nav.note('board') }); assert.deepEqual(d.bar.urls, ['/board'], url); assert.deepEqual(d.calls, []); }
+  const d = await desk('/board'); d.bar.location.hash = '#ci/run1'; await settle(); assert.equal(d.bar.here, '/ci/run1'); assert.equal(d.seen, 'ci'); assert.deepEqual(d.bar.urls, ['/board', '/ci/run1'], 'the entry of the browser is changed, none is added'); d.bar.location.hash = '#nope'; await settle(); assert.equal(d.bar.here, '/ci/run1', 'an unknown one is dropped'); assert.equal(d.seen, 'ci'); await d.nav.go('board'); assert.equal(d.bar.here, '/board');
+});
+test('NAV-T4 s6 the notes of the boot do not wipe a deep link; `/` takes the address of the tab that was kept', async () => {
+  for (const [url, calls, ticket] of [['/board/T-7', ['ticket', 'T-7'], 'T-7'], ['/ci/run1', ['ci', 'run1'], null], ['/activity?ticket=T-7', ['ticket', 'T-7'], 'T-7'], [`/branches/${BR}`, ['branches', BR], null]]) {
+    const d = await desk(url, { start: false }); d.nav.note('board'); d.nav.for('ci').set([], { replace: true }); d.nav.ticket(); assert.deepEqual([d.bar.log, d.calls], [[], []], `${url}: before the start`); await d.nav.start(); await settle(); assert.deepEqual(d.bar.urls, [url]); assert.deepEqual(d.calls.at(-1), calls); assert.equal(d.ticket, ticket); }
+  for (const url of ['/', '/index.html', '/index.html?x=1', '/?x=1']) { const d = await desk(url, { boot: (x) => { x.nav.note('board'); x.nav.note('machines'); } }); assert.deepEqual(d.bar.urls, ['/machines'], url); assert.deepEqual(d.calls, [], 'the page restores by itself'); assert.deepEqual(await made(d, () => d.nav.go('ci')), push('/ci')); }
+  const p = await desk('/', { boot: (x) => x.nav.note('prompt') }); assert.deepEqual(p.bar.urls, ['/'], 'Prompts has no address'); await p.nav.go('board'); await made(p, () => p.nav.note('prompt')); assert.equal(p.bar.here, '/'); assert.deepEqual(p.bar.log.at(-1), ['replace', '/']);
+});
+test('NAV-T4 s7 one move is one entry, whatever the tabs write while it runs', async () => {
+  const d = await desk('/ci/run1'); const { nav, bar } = d; const ci = nav.for('ci'), docs = nav.for('docs');
+  assert.deepEqual(await made(d, () => nav.move(async () => { ci.set([]); await settle(2); nav.note('board'); })), push('/board'), 'the tab that closes writes its first screen');
+  assert.deepEqual(await made(d, () => nav.move(async () => { nav.note('deploy'); await settle(1); nav.note('deploy', ['T-0072'], { replace: true }); })), push('/deploy/T-0072'), 'Deploy on an item');
+  assert.deepEqual(await made(d, () => nav.move(async () => { await nav.move(async () => { nav.note('activity'); }); await settle(2); nav.for('activity').set([AG]); })), push(`/activity/${AG}`), 'an agent from Machines: a move in a move');
+  assert.deepEqual(await made(d, () => nav.move(async () => { nav.note('board'); nav.note('activity', [AG]); })), [], 'the same place at the end'); assert.deepEqual(await made(d, () => { nav.for('activity').set([AG]); nav.for('activity').set([AG]); }), []);
+  assert.deepEqual(await made(d, () => nav.move(async () => { nav.note('docs'); docs.set(['map']); }, { replace: true })), replace('/docs/map'));
+  await assert.doesNotReject(async () => { try { await nav.move(async () => { nav.note('board'); throw new Error('made up'); }); } catch (e) { if (e.message !== 'made up') throw e; } }); await settle(); assert.deepEqual((await made(d, () => nav.go('usage'))), push('/usage'), 'a move that broke does not hold the next one');
+  // a tab that goes to its own place while NAV opens it: the entry is changed, none is added
+  await nav.go('docs'); await nav.go('board'); const n = bar.log.length; const len = bar.urls.length; const views = d.calls.length; setTimeout(() => docs.set(['graphs'], { replace: true }), 0); await bar.back(); assert.ok(d.calls.length > views); assert.equal(bar.urls.length, len); assert.ok(bar.log.slice(n).every(([k]) => k === 'replace')); noTwins(bar);
+});
+test('NAV-T4 s8 a plain press on a link of the list moves inside the page; every other press is the browser\'s', async () => {
+  const d = await desk('/board'); const link = (href, more = {}) => { const a = { tagName: 'A', href: new URL(href, 'http://desk.test/').href, target: '', download: '', getAttribute: (k) => (k === 'href' ? href : a.attrs?.[k] ?? null), hasAttribute: (k) => k === 'href' || Boolean(a.attrs && k in a.attrs), closest: (s) => (/^a\b/.test(s) ? a : null), ...more }; const u = new URL(a.href); return Object.assign(a, { origin: u.origin, pathname: u.pathname, search: u.search, hash: u.hash }); };
+  const press = async (a, ev = {}) => { let stopped = false; d.bar.tell('click', { target: { tagName: 'SPAN', closest: a.closest }, button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false, preventDefault() { stopped = true; }, ...ev }); await settle(); return stopped; };
+  assert.equal(await press(link('/ci/run1')), true); assert.equal(d.bar.here, '/ci/run1'); assert.equal(d.seen, 'ci'); assert.equal(await press(link('/board/T-7')), true); assert.equal(d.ticket, 'T-7'); assert.equal(d.bar.here, '/board/T-7'); const n = d.bar.log.length;
+  for (const ev of [{ button: 1 }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { defaultPrevented: true }]) assert.equal(await press(link('/ci'), ev), false, JSON.stringify(ev));
+  for (const a of [link('/ci', { target: '_blank', attrs: { target: '_blank' } }), link('/ci', { download: 'x', attrs: { download: '' } }), link('https://example.test/ci'), link('/api/board'), link('/nope'), link('/filters.js')]) assert.equal(await press(a), false, a.href); assert.equal(await press({ closest: () => null }), false, 'no link'); assert.equal(d.bar.log.length, n);
+});
