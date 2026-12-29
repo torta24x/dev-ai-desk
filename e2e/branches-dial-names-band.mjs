@@ -1,4 +1,5 @@
 // BRN-T108 e2e [sev:high] Dev Desk T-0392 (D16): the circle of Branches in a real browser at 1920x1080 and 1366x768, night, day and warm, before and after: every repo says its name; a thick band says what each branch was pulled from.
+// Delta 2026-12-29 (T-0327, class b): the margins and side tabs move the whole stage, so E19 compares the middle as its offset from the middle of the stage (viewBox), and the rim, not as screen numbers. The limit is the same: equal to the version before.
 // Owner words (2026-12-29, verbatim): "In DevDesk, it is very essential in the branches section to one highlight the name of the repo, even if it is a small space. So I think in current space AC ERP is not visible. Second is what branch have been just pulled from, right? Main, dev, any other feature branch, that should be clearly highlighted, and it's hard to have its own slightly thicker ring. Right now it's very thin ring overall."
 // Plan dial-plan-r1.md 9 and 11 (E1 to E20) with the rulings of dial-check-r1.md C2, C13, C14, C15, C17: the one-row repo is "tide-log" (a name on its arc at 1920, a chip at 1366).
 // BRN-T108 s1 before (14a415b) and after on one made-up answer (library 12 rows with the 8 segments of the plan, tide-log 1 row from main, atlas 6 rows from main and its trunk; 7 done rows, 3 not known): the answer is fulfilled for GET /api/branches on both desks, every non-GET is aborted.
@@ -106,7 +107,7 @@ const FACTS = () => {
   const hits = [...root.querySelectorAll('.brorghits .brorghit')].map((h) => h.querySelector('title')?.textContent ?? null);
   const viewport = { w: innerWidth, h: innerHeight }; const sv = svg.getBoundingClientRect(); const legend = [...root.querySelectorAll('.brkey')].map((k) => [...k.children].at(-1).textContent);
   const stops = [...root.querySelectorAll('button, a, input, [tabindex]')].filter((n) => !n.hidden && n.getAttribute('tabindex') !== '-1' && n.getClientRects().length).length;
-  return { cx, cy, outer, fit: dial.dataset.fit ?? null, small: dial.dataset.small ?? null, scale, page, text: probe('var(--text)'), muted: probe('var(--text-muted)'), strong: probe('var(--border-strong)'), status: { good: probe('var(--status-good)'), warn: probe('var(--status-warn)'), critical: probe('var(--status-critical)'), brand: probe('var(--brand)') }, bandNames, chips, squares, rims, segs, words, rows, spokes, hits, legend, stops, viewport, svg: [sv.left, sv.top, sv.right, sv.bottom], origins: Boolean(dial.dataset.origins),
+  return { cx, cy, outer, vw: svg.viewBox?.baseVal?.width || svg.getBoundingClientRect().width, vh: svg.viewBox?.baseVal?.height || svg.getBoundingClientRect().height, fit: dial.dataset.fit ?? null, small: dial.dataset.small ?? null, scale, page, text: probe('var(--text)'), muted: probe('var(--text-muted)'), strong: probe('var(--border-strong)'), status: { good: probe('var(--status-good)'), warn: probe('var(--status-warn)'), critical: probe('var(--status-critical)'), brand: probe('var(--brand)') }, bandNames, chips, squares, rims, segs, words, rows, spokes, hits, legend, stops, viewport, svg: [sv.left, sv.top, sv.right, sv.bottom], origins: Boolean(dial.dataset.origins),
     hitTop: (() => { const out = {}; for (const s of root.querySelectorAll('[data-spoke]')) { const lead = s.querySelector('[data-hit="lead"]'); if (!lead) continue; const L = lead.getTotalLength(); const q = lead.getPointAtLength(L / 2); const r = svg.getBoundingClientRect(); const e = document.elementFromPoint(r.left + q.x * scale, r.top + q.y * scale); out[s.dataset.spoke] = e === lead ? 'lead' : (e?.getAttribute('class') ?? e?.tagName ?? 'none'); } return out; })() };
 };
 // ---- colour and contrast, in node ----
@@ -125,7 +126,7 @@ try {
       use(answer()); await start(which, root); if (BOOT) return;
       const { main } = await open(which, { width: 1920, height: 1080 }); const f = seen[which] = await page.evaluate(FACTS); await shot(`${which}-night`);
       if (which === 'before') eq(f.origins, true, 'the version before has its thin ring (data-origins)'); else must(f.segs.length > 0, 'no segments after');
-      api[which] = { cx: f.cx, cy: f.cy, outer: f.outer, stops: f.stops }; await close(); console.log(`${which}: ${f.rows.length} rows, ${f.segs.length} segments`);
+      api[which] = { cx: f.cx - f.vw / 2, cy: f.cy - f.vh / 2, outer: f.outer, stops: f.stops }; await close(); console.log(`${which}: ${f.rows.length} rows, ${f.segs.length} segments`);
     } finally { if (page) { try { await page.screenshot({ path: join(SHOTS, `brn-t108-fail-${which}.png`) }); } catch { /* none */ } await close(); } await end(); }
   });
   if (!BOOT) {
@@ -135,7 +136,7 @@ try {
         for (const [theme, name] of THEMES) {
           const { main } = await open('after', { width: 1920, height: 1080 }, theme); const f = await page.evaluate(FACTS); seen[name] = f; await shot(`after-${name}`); const at = `${name}: `;
           // E19: the same middle and rim as before, when no chip is drawn
-          if (!f.chips.length) eq([f.cx, f.cy, f.outer], [api.before.cx, api.before.cy, api.before.outer], `${at}E19 the middle and the rim of the version before`);
+          if (!f.chips.length) eq([f.cx - f.vw / 2, f.cy - f.vh / 2, f.outer], [api.before.cx, api.before.cy, api.before.outer], `${at}E19 the middle and the rim of the version before`);
           // E1: every repo has its name (arc or chip), 13 px, 700, 4.5 on its ground
           const repos = [...new Set(ROWS.map((r) => r.repo))]; for (const r of repos) must(f.bandNames.some((n) => n.sector === r) || f.chips.some((c) => c.text === r), `${at}E1 ${r} says its name`);
           for (const n of f.bandNames) { must(n.fs >= 13 && n.weight >= 700, `${at}E1 ${n.text}: ${n.fs}px ${n.weight}`); must(ratio(n.fill, n.stroke) >= 4.5, `${at}E1 ${n.text}: contrast ${ratio(n.fill, n.stroke).toFixed(2)}`); }
