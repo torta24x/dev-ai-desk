@@ -10,6 +10,7 @@
 // DDN-T14 drawFlow + flow.css + legend: final card review lines, bottom-row words, placeholder and Done words, rework and clear edges, legend entries, an old payload draws as before.
 // DDN-T15 foldLoops + activeOnly: plan rounds fold, final, rework and Done never fold and keep their places; Active now keeps them with the chain.
 // Payloads are hand-built in the T-0097 plan section 6 shape (node.loop = {role, round, module?}, kind 'stage' placeholders, done:<T>).
+// Re-pin 12-29 (T-0389, owner: "R is for review, D for development ... so that it is very clearly understandable"): a placeholder says "PART W2" (W stays the Rewrite letter, so W2 alone could read as an agent). Same test; the 12-05 ask (testing per module) holds. The bottom row of a card with no name (BUILD W2, REWORK R1 W2) is unchanged.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -227,11 +228,11 @@ test('DDN-T14 bottom-row words with round and module; per-module and Done placeh
   assert.deepEqual(dB.texts(`done:${T}`), ['DONE', 'waits for the final review', 'PENDING']);
   assert.ok(dB.cls(`done:${T}`).includes('s-pending'));
   const dA = draw(F.layoutFlow(stateA()));
-  assert.deepEqual(dA.texts(`stage:${T}:test:W2`), ['TEST W2 (OPUS)', 'not started', 'PENDING']);
-  assert.deepEqual(dA.texts(`stage:${T}:run:W2`), ['RUN W2 (SONNET)', 'not started', 'PENDING']);
+  assert.deepEqual(dA.texts(`stage:${T}:test:W2`), ['TEST PART W2 (OPUS)', 'not started', 'PENDING']);
+  assert.deepEqual(dA.texts(`stage:${T}:run:W2`), ['RUN PART W2 (SONNET)', 'not started', 'PENDING']);
   const GS = stateA(); GS.nodes = GS.nodes.map((x) => (x.id === `stage:${T}:run:W2` ? { ...x, stage: { state: 'skipped', by: 'lead' } } : x.id === `done:${T}` ? { ...x, stage: { state: 'skipped', by: 'lead' } } : x));
   const dS = draw(F.layoutFlow(GS));
-  assert.deepEqual(dS.texts(`stage:${T}:run:W2`), ['RUN W2 (SONNET)', 'no agent ran', 'SKIPPED BY LEAD']);
+  assert.deepEqual(dS.texts(`stage:${T}:run:W2`), ['RUN PART W2 (SONNET)', 'no agent ran', 'SKIPPED BY LEAD']);
   assert.ok(dS.texts(`done:${T}`).includes('SKIPPED BY LEAD') && dS.cls(`done:${T}`).includes('s-skipped'), 'Done skipped by lead');
   const dC = draw(F.layoutFlow(stateC()));
   assert.deepEqual(dC.texts(`done:${T}`), ['DONE', 'final review clear', 'DONE']);

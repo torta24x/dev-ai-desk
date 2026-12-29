@@ -10,6 +10,7 @@
 // CTX-T8 every hover row but Doing is at most 60 chars for a 200 char label and a 120 char blockedText; Doing at most 90 for ask and ticket.
 // CTX-T9 public/chainflow.js still has no import and no DOM word (the FLW-T41 rule for flowshapes.js).
 // Seams: public/chainflow.js exports (LOOKS, isLook, lookOf, storyOf, hoverRows).
+// Re-pin 12-29 (T-0389): where the desk writes a part of the work it says "part W1" (stepName, the Who row); the input labels (W1 icons) and the stories of an agent card are as before. Earlier ask held: 12-15 "same context in 2 lines".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -131,7 +132,7 @@ test('CTX-T3 accepted as is, and other ended agents', () => {
   const c = agent('c1', 'check', `check ${T} r1: ZZ check`, { stage: { state: 'accepted' }, doing: 'accepted as is' });
   assert.equal(said(c), 'Check accepted as is');
   const b = agent('b1', 'build', `build ${T}: W2 icons`, { stage: { state: 'accepted' }, doing: 'accepted as is', loop: { module: 'W2' } });
-  assert.equal(said(b), 'Build W2 accepted as is');
+  assert.equal(said(b), 'Build part W2 accepted as is');
   assert.equal(said(agent('p1', 'plan', `plan ${T} r1: ZZ plan`, { loop: { round: 1 } })), 'Finished planning: ZZ plan');
   assert.equal(said(agent('rw', 'rework', `rework ${T} r1: W1 ZZ rework`, { loop: { round: 1 } })), 'Finished fixing what the review found: W1 ZZ rework');
 });
@@ -145,7 +146,7 @@ test('CTX-T4 pending placeholders', () => {
   assert.equal(said(rv, graph([r, rv], [edge('r1', rv.id)])), 'Review waits for the test run to finish');
   assert.equal(said(stage('context', { state: 'pending' }), graph([stage('context', { state: 'pending' })])), 'Fact finding has not started');
   const t3 = stage('test', { state: 'pending' }, { loop: { module: 'W3' } });
-  assert.equal(said(t3, graph([t3])), 'Test writing W3 has not started');
+  assert.equal(said(t3, graph([t3])), 'Test writing part W3 has not started');
 });
 test('CTX-T4 skipped placeholders name who skipped', () => {
   const x = stage('context', { state: 'skipped', by: 'lead' });
@@ -222,7 +223,7 @@ const keys = (rows) => rows.map((r) => r.k);
 test('CTX-T7 Who and Doing rows for each kind', () => {
   const b = agent('b1', 'build', `build ${T}: W1 icons`, { state: 'active', doing: 'Edit /a/flow.css', loop: { module: 'W1' } });
   const rb = rowsOf(b, graph([b]));
-  assert.deepEqual(rb.slice(0, 2), [{ k: 'Who', v: 'Build W1, Sonnet' }, { k: 'Doing', v: 'Building W1 icons, now editing flow.css' }]);
+  assert.deepEqual(rb.slice(0, 2), [{ k: 'Who', v: 'Build part W1, Sonnet' }, { k: 'Doing', v: 'Building part W1 icons, now editing flow.css' }]);
   const lead = { id: 'L', kind: 'lead', agentId: 'L', label: `lead ${T}`, state: 'active', doing: null, blocked: false, model: SONNET };
   assert.equal(val(rowsOf(lead, graph([lead])), 'Who'), 'Lead agent, Sonnet');
   const h = { ...lead, id: 'H', kind: 'helper', agentId: 'H', label: 'ZZ helper' };

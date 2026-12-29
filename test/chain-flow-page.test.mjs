@@ -6,6 +6,7 @@
 // FLW-T14 placeholders say the expected model, column labels per flow (medium, advanced, both), loopHeads.
 // FLW-T15 legend: four models, server legend followed, Wrong model for flow item, mini dots m-haiku.
 // Seams: public/chainflow.js exports, layoutFlow / drawFlow / colourClass in public/flow.js, the legend and mini dots drawn by public/activity.js through wireCards, public/chainflow.css text.
+// Re-pin 12-29 (T-0389): a placeholder of a part says "BUILD PART W2 (SONNET)" (W2 alone could read as the Rewrite agent). Same test; the 12-12 ask (the chain flow names the model each step wants) holds.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -130,9 +131,9 @@ function stageGraph(stages) {
   for (const s of stages) { nodes.push({ id: s.id, kind: 'stage', ticket: T, loop: s.loop, stage: { state: 'pending' }, label: 'pending', colour: null, model: null, blocked: false, ...(s.expect ? { expect: s.expect } : {}) }); edges.push({ from: 'L', to: s.id, loop: 'forward', stage: 'pending' }); }
   return { nodes, edges };
 }
-test('FLW-T14 placeholders name the expected model: RUN (HAIKU), BUILD W2 (SONNET); without expect today\'s words', () => {
+test('FLW-T14 placeholders name the expected model: RUN (HAIKU), BUILD PART W2 (SONNET); without expect today\'s words', () => {
   const d = draw(stageGraph([{ id: 's1', loop: { role: 'run', round: null }, expect: 'haiku' }, { id: 's2', loop: { role: 'build', round: null, module: 'W2' }, expect: 'sonnet' }]));
-  assert.equal(d.texts('s1')[0], 'RUN (HAIKU)'); assert.equal(d.texts('s2')[0], 'BUILD W2 (SONNET)');
+  assert.equal(d.texts('s1')[0], 'RUN (HAIKU)'); assert.equal(d.texts('s2')[0], 'BUILD PART W2 (SONNET)');
   const o = draw(stageGraph([{ id: 's1', loop: { role: 'run', round: null } }, { id: 's3', loop: { role: 'plan', round: null } }]));
   assert.equal(o.texts('s1')[0], 'RUN (SONNET)'); assert.equal(o.texts('s3')[0], 'PLAN (FABLE)');
 });
