@@ -36,7 +36,7 @@ test('FLW-T83 §1 four buttons and a chip that names the level', async () => {
     assert.equal(m.el.querySelectorAll('button').length, 4, 'no other button');
     assert.deepEqual(m.pressed(), [flow]); assert.equal(m.chip().textContent, chip); assert.equal(m.chip().dataset.flowNow, flow);
   }
-  const l2 = await mount('advanced2'); for (const w of ['review fable', 'final fable', 'context fable', 'build opus', 'run sonnet']) assert.ok(l2.chip().title.includes(w), `${w} in ${l2.chip().title}`);
+  const l2 = await mount('advanced2'); for (const w of ['review fable', 'final fable', 'context fable', 'build opus', 'test sonnet', 'run haiku']) assert.ok(l2.chip().title.includes(w), `${w} in ${l2.chip().title}`); // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
   assert.equal((await mount('zzz')).chip().textContent, 'Flow: Medium', 'an unknown word keeps the old fallback');
 });
 

@@ -14,7 +14,7 @@ export const FLOW_LABELS = {
   advanced3: { word: 'advanced L3', button: 'L3', aria: 'Advanced level 3', chip: 'Advanced L3' },
   fable: { word: 'fable' },
 };
-export const ADVANCED = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'opus', review: 'opus', run: 'sonnet', final: 'opus', rework: 'opus' };
+export const ADVANCED = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'opus' }; // Δ 2026-12-29 (T-0390): Sonnet writes, Haiku runs the tests at L1 and L2
 export const ADVANCED2 = { ...ADVANCED, context: 'fable', review: 'fable', final: 'fable' }; // Δ 2026-12-22 (T-0206): level 2
 export const MEDIUM = { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' };
 // Δ 2026-12-22 (T-0206): FABLE is level 3 (advanced3) and the map of the old fable stretches in the log

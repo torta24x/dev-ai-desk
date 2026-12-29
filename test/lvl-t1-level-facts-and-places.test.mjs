@@ -31,7 +31,7 @@ test('LVL-T1 s2 the four levels that can be set, 11 steps each, and how many eac
 
 test('LVL-T1 s2 a step is marked as changed against the level before it, by model or by effort', () => {
   const f = facts(model()); const marked = (flow) => at(f, flow).steps.filter((s) => s.changed).map((s) => s.role).sort();
-  assert.deepEqual(marked('medium'), [], 'the first level has nothing before it'); assert.deepEqual(marked('advanced'), ['build', 'check', 'context', 'plan', 'rework', 'run', 'test']); assert.deepEqual(marked('advanced2'), ['context', 'final', 'review']); assert.deepEqual(marked('advanced3'), ['build', 'rework', 'rewrite', 'run', 'test']);
+  assert.deepEqual(marked('medium'), [], 'the first level has nothing before it'); assert.deepEqual(marked('advanced'), ['build', 'check', 'context', 'plan', 'rework']) /* 12-29 (T-0390): test Sonnet and run Haiku are the same as at Medium, so not marked */; assert.deepEqual(marked('advanced2'), ['context', 'final', 'review']); assert.deepEqual(marked('advanced3'), ['build', 'rework', 'rewrite', 'run', 'test']);
   const g = facts(model({ cells: { 'plan1/advanced': 'fable, effort high' } })); assert.equal(stepOf(at(g, 'advanced'), 'plan').changed, true, 'the same model with another effort');
 });
 
@@ -40,11 +40,11 @@ test('LVL-T1 s2 the top model is the one with the most steps at the last level; 
 });
 
 test('LVL-T1 s3 a changed cell changes that step, its count and its mark, and nothing else', () => {
-  const f = facts(model({ cells: { 'run/advanced2': 'haiku' } })), l = at(f, 'advanced2'); assert.deepEqual([word(stepOf(l, 'run')), stepOf(l, 'run').changed, l.count.haiku, l.count.sonnet ?? 0], ['Haiku', true, 1, 0]);
+  const f = facts(model({ cells: { 'run/advanced2': 'opus' } })), l = at(f, 'advanced2'); assert.deepEqual([word(stepOf(l, 'run')), stepOf(l, 'run').changed, l.count.opus, l.count.haiku ?? 0], ['Opus', true, 4, 0]); /* 12-29 (T-0390): run is Haiku at L2 now, so the changed cell is Opus (L2 has 3 Opus steps, so 4) */
   for (const flow of ['medium', 'advanced', 'advanced3']) assert.deepEqual(STEPS.map(([r, a]) => word(stepOf(at(f, flow), r, a))), TABLE[flow], flow);
 });
 test('LVL-T1 s3 a cell that cannot be read is no model, in no count, and no change on either side', () => {
-  const f = facts(model({ cells: { 'run/advanced2': 'see below' } })), l = at(f, 'advanced2'), s = stepOf(l, 'run'); assert.equal(s.model ?? null, null); assert.ok(s.unread); assert.equal(Object.values(l.count).reduce((a, b) => a + b, 0), 10); assert.equal(l.count.sonnet ?? 0, 0); assert.deepEqual([s.changed, stepOf(at(f, 'advanced3'), 'run').changed], [false, false]);
+  const f = facts(model({ cells: { 'run/advanced2': 'see below' } })), l = at(f, 'advanced2'), s = stepOf(l, 'run'); assert.equal(s.model ?? null, null); assert.ok(s.unread); assert.equal(Object.values(l.count).reduce((a, b) => a + b, 0), 10); assert.equal(l.count.haiku ?? 0, 0); assert.deepEqual([s.changed, stepOf(at(f, 'advanced3'), 'run').changed], [false, false]);
 });
 
 test('LVL-T1 s4 11 steps and 2 caps; the same place on every table; no box over another', () => {

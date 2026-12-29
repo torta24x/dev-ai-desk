@@ -69,7 +69,7 @@ test('DDN-T1 chainStages: only a context r1 agent: plan and check skipped by lea
     assert.deepEqual(s(role).loop, { role, round: null });
     assert.equal(s(role).model, null); assert.equal(s(role).blocked, false);
   }
-  assert.deepEqual([s('plan').colour, s('build').colour, s('run').colour], ['orange', 'green', 'blue'], 'expected model colour per role');
+  assert.deepEqual([s('plan').colour, s('build').colour, s('run').colour], ['orange', 'green', 'purple'], 'expected model colour per role'); // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
   const P = (x) => `stage:${T}:${x}`;
   assert.deepEqual(r.edges.map(edgeKey).sort(), [`${P('plan')}>${P('check')}`, `${P('check')}>x1`, `x1>${P('build')}`, `x1>${P('test')}`,
     `${P('build')}>${P('run')}`, `${P('test')}>${P('run')}`, `${P('run')}>${P('review')}`, `${P('review')}>${P('final')}`, `${P('final')}>done:${T}`].sort()); // re-pin T-0097 reasons 1, 2
@@ -332,7 +332,7 @@ test('DDN-T6 layout and drawing: placeholder columns, words, classes and hover n
   assert.ok(title && title.textContent.startsWith('lead skipped plan and check'), 'the skipped card carries the hover note');
   assert.match(cls(P('build')), /\bs-pending\b/);
   assert.ok(texts(P('build')).includes('PENDING') && texts(P('build')).includes('not started'));
-  assert.ok(texts(P('run')).includes('RUN (SONNET)') && texts(P('test')).includes('TEST (OPUS)'));
+  assert.ok(texts(P('run')).includes('RUN (HAIKU)') && texts(P('test')).includes('TEST (SONNET)')); // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
   const path = (k) => svg.querySelectorAll('[data-edge]').find((p) => p.dataset.edge === k);
   assert.match(path(`mac-x1>${P('build')}`).getAttribute('class'), /\bpend\b/, 'an edge into a pending step');
   assert.match(path(`${P('plan')}>${P('check')}`).getAttribute('class'), /\bskip\b/, 'an edge between skipped steps');

@@ -81,7 +81,7 @@ test('FLW-T80 §3 the wrong-model flag follows the level', () => {
     assert.deepEqual(flag('fable', 'build', SONNET, key), { expected: 'fable', got: 'sonnet' });
   }
   assert.deepEqual(flag('advanced2', 'build', SONNET), { expected: 'opus', got: 'sonnet' }, 'other tickets get no exception');
-  assert.deepEqual(flag('advanced2', 'test', SONNET, 'T-0103'), { expected: 'opus', got: 'sonnet' }, 'build only');
+  assert.deepEqual(flag('advanced2', 'rework', SONNET, 'T-0103'), { expected: 'opus', got: 'sonnet' }, 'build only'); assert.equal(flag('advanced2', 'test', SONNET, 'T-0103'), null); // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
   for (const role of ['review', 'final', 'context']) {
     assert.deepEqual(flag('advanced', role, FABLE), { expected: 'opus', got: 'fable' }, role);
     assert.equal(flag('advanced2', role, FABLE), null, role); assert.deepEqual(flag('advanced2', role, OPUS), { expected: 'fable', got: 'opus' }, role);

@@ -29,7 +29,7 @@ const FLOW_LABELS = {
   advanced3: { word: 'advanced L3', button: 'L3', aria: 'Advanced level 3', chip: 'Advanced L3' },
   fable: { word: 'fable' },
 };
-const ADVANCED = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'opus', review: 'opus', run: 'sonnet', final: 'opus', rework: 'opus' };
+const ADVANCED = { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'opus' }; // Δ 2026-12-29 (T-0390): Sonnet writes, Haiku runs the tests at L1 and L2
 const ADVANCED2 = { ...ADVANCED, context: 'fable', review: 'fable', final: 'fable' }; // Δ 2026-12-22 (T-0206): level 2
 const MEDIUM = { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' };
 // Δ 2026-12-22 (T-0206): FABLE is level 3 (advanced3) and the map of the old fable stretches in the log
@@ -275,6 +275,7 @@ function readFlowWord(file) {
 }
 
 const MODEL_WORD = /fable|opus|sonnet|haiku/;
+const FORMER = { test: 'opus', run: 'sonnet' }; // Δ 2026-12-29 (T-0390): the models of before still pass at L1 and L2, as in the guard
 function modelMismatch({ flow, role, round = null, model, ticket = null }) {
   if (!isFlow(flow)) return null;
   const want = expectedModel(flow, role, round);
@@ -282,6 +283,7 @@ function modelMismatch({ flow, role, round = null, model, ticket = null }) {
   const m = String(model).toLowerCase();
   if (m.includes(want)) return null;
   if ((flow === 'advanced' || flow === 'advanced2') && role === 'build' && /^T-0*(102|103)$/i.test(String(ticket ?? '')) && m.includes('sonnet')) return null;
+  if ((flow === 'advanced' || flow === 'advanced2') && FORMER[role] && m.includes(FORMER[role])) return null;
   return { expected: want, got: MODEL_WORD.exec(m)?.[0] ?? String(model).slice(0, 40) };
 }
 
@@ -564,7 +566,7 @@ function chainEdges(agents, steps = []) {
 // ran, the ticket is closed, or the ticket records the skip). Slots in order; build and test share one slot.
 // Δ 2026-12-05 (T-0097): final is the last slot; rework is never a slot (like context when not needed). After the final
 // slot a Done card per chain ticket: done on a recorded clear for the newest final, or the ticket status done.
-const STAGE_MODEL = ADVANCED; // Δ 2026-12-12 (T-0119): the advanced map, unchanged contents
+const STAGE_MODEL = ADVANCED; // Δ 2026-12-12 (T-0119): the advanced map (Δ 2026-12-29 T-0390: test sonnet, run haiku)
 const SLOTS = [['plan'], ['check'], ['context'], ['build', 'test'], ['run'], ['review'], ['final']];
 const CARD_ROLES = new Set(['plan', 'check', 'context']);
 

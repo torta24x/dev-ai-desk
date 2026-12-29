@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sonnet writes the tests, Haiku runs them at Advanced L1 and L2 (T-0390), as at Medium. Medium and L3 do not change. A chain that ran with the models of
+  before is not marked as wrong.
 - Addresses (T-0326): each tab, and each opened ticket, branch, agent, CI run and report, has an address of its own. A shared link opens the same view,
   and back and forward work. A guest sees no more than before.
 - Margins (T-0327): the whole view has gutters at the left and right, taken from the frame of AC ERP. A page adds none of its own.

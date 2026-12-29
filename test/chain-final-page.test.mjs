@@ -124,7 +124,7 @@ test('DDN-T13 layout: own columns build < test < run < review < final < done < n
   assert.equal(x('bW1'), x('bW2')); assert.equal(x('tW1'), x('tW2')); assert.equal(x('r1W1'), x('r1W2')); assert.equal(x('r1W1'), x('r2W2')); assert.equal(x('f1'), x('f2'));
   // the six headers, each over its own column
   const headAt = (label) => L.columns.find((c) => c.label === label);
-  for (const [label, id] of [['BUILD (OPUS)', 'bW1'], ['TEST (OPUS, TDD)', 'tW1'], ['TEST RUN (SONNET)', 'r1W1'], ['REVIEW', 'rv'], ['FINAL REVIEW (OPUS)', 'f1'], ['DONE', `done:${T}`]]) {
+  for (const [label, id] of [['BUILD (OPUS)', 'bW1'], ['TEST (SONNET, TDD)', 'tW1'], ['TEST RUN (HAIKU)', 'r1W1'], ['REVIEW', 'rv'], ['FINAL REVIEW (OPUS)', 'f1'], ['DONE', `done:${T}`]]) { // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
     assert.ok(headAt(label), `header ${label}`); assert.equal(headAt(label).x, x(id), `header ${label} over ${id}`);
   }
   assert.ok(!L.columns.some((c) => c.label === 'BUILD AND TEST (OPUS)'), 'the shared BUILD AND TEST header is gone');
@@ -160,7 +160,7 @@ test('DDN-T13 an old payload (no module, final, rework or done fields) keeps mai
     if (!['L', 'ticket', 'ask'].includes(n.id)) assert.equal(n.y, my, `${n.id} y as main`);
   }
   assert.equal(at(L, 'test').x, buildX + COL, 'test in its own column right of build');
-  assert.deepEqual(L.columns.map((c) => c.label), ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'PROMPT LOOP: PLAN (FABLE)', 'CHECK (FABLE)', 'BUILD (OPUS)', 'TEST (OPUS, TDD)', 'TEST RUN (SONNET)', 'REVIEW', 'NEXT'],
+  assert.deepEqual(L.columns.map((c) => c.label), ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'PROMPT LOOP: PLAN (FABLE)', 'CHECK (FABLE)', 'BUILD (OPUS)', 'TEST (SONNET, TDD)', 'TEST RUN (HAIKU)', 'REVIEW', 'NEXT'], // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
     'no FINAL or DONE column when the payload has none');
   for (let i = 0; i < L.nodes.length; i++) for (let j = i + 1; j < L.nodes.length; j++) assert.ok(!overlap(L.nodes[i], L.nodes[j]), `${L.nodes[i].id} overlaps ${L.nodes[j].id}`);
 });
@@ -228,11 +228,11 @@ test('DDN-T14 bottom-row words with round and module; per-module and Done placeh
   assert.deepEqual(dB.texts(`done:${T}`), ['DONE', 'waits for the final review', 'PENDING']);
   assert.ok(dB.cls(`done:${T}`).includes('s-pending'));
   const dA = draw(F.layoutFlow(stateA()));
-  assert.deepEqual(dA.texts(`stage:${T}:test:W2`), ['TEST PART W2 (OPUS)', 'not started', 'PENDING']);
-  assert.deepEqual(dA.texts(`stage:${T}:run:W2`), ['RUN PART W2 (SONNET)', 'not started', 'PENDING']);
+  assert.deepEqual(dA.texts(`stage:${T}:test:W2`), ['TEST PART W2 (SONNET)', 'not started', 'PENDING']);
+  assert.deepEqual(dA.texts(`stage:${T}:run:W2`), ['RUN PART W2 (HAIKU)', 'not started', 'PENDING']);
   const GS = stateA(); GS.nodes = GS.nodes.map((x) => (x.id === `stage:${T}:run:W2` ? { ...x, stage: { state: 'skipped', by: 'lead' } } : x.id === `done:${T}` ? { ...x, stage: { state: 'skipped', by: 'lead' } } : x));
   const dS = draw(F.layoutFlow(GS));
-  assert.deepEqual(dS.texts(`stage:${T}:run:W2`), ['RUN PART W2 (SONNET)', 'no agent ran', 'SKIPPED BY LEAD']);
+  assert.deepEqual(dS.texts(`stage:${T}:run:W2`), ['RUN PART W2 (HAIKU)', 'no agent ran', 'SKIPPED BY LEAD']);
   assert.ok(dS.texts(`done:${T}`).includes('SKIPPED BY LEAD') && dS.cls(`done:${T}`).includes('s-skipped'), 'Done skipped by lead');
   const dC = draw(F.layoutFlow(stateC()));
   assert.deepEqual(dC.texts(`done:${T}`), ['DONE', 'final review clear', 'DONE']);

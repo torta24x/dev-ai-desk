@@ -22,7 +22,7 @@ const pub = (f) => readFileSync(join(ROOT, 'public', f), 'utf8');
 
 const LOOP_KEYS = ['2.1', '2.25', '2.5', '2.75', '3.2', '3.4', '3.7', '3.8', '3.9'];
 const ticket = (flow) => ({ nodes: [{ id: 'ticket:T-0300', kind: 'ticket', flow }] });
-const ADVANCED_WORDS = { 2.1: 'REWRITE', 2.25: 'PROMPT LOOP: PLAN (FABLE)', 2.5: 'CHECK (FABLE)', 2.75: 'CONTEXT (OPUS)', 3.2: 'TEST (OPUS, TDD)', 3.4: 'TEST RUN (SONNET)', 3.7: 'REVIEW', 3.8: 'FINAL REVIEW (OPUS)', 3.9: 'DONE', build: 'BUILD (OPUS)' };
+const ADVANCED_WORDS = { 2.1: 'REWRITE', 2.25: 'PROMPT LOOP: PLAN (FABLE)', 2.5: 'CHECK (FABLE)', 2.75: 'CONTEXT (OPUS)', 3.2: 'TEST (SONNET, TDD)', 3.4: 'TEST RUN (HAIKU)', 3.7: 'REVIEW', 3.8: 'FINAL REVIEW (OPUS)', 3.9: 'DONE', build: 'BUILD (OPUS)' }; // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
 const COLUMNS = ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'HELPER AGENTS (ONE TASK EACH)', 'HANDS OFF TO', 'NEXT'];
 
 test('FLW-T68 columnHeads is never null, holds every key, and falls back to the advanced words', () => {

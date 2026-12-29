@@ -15,7 +15,7 @@ import * as CF from '../src/chain-flow.mjs';
 import { applyDefaults, validateConfig } from '../src/config.mjs';
 
 // stageModels('advanced') as printed at 44013e7, before the levels
-const L1_BEFORE = '{"plan":"fable","planLater":"fable","rewrite":"opus","check":"fable","context":"opus","build":"opus","test":"opus","run":"sonnet","review":"opus","final":"opus","rework":"opus"}';
+const L1_BEFORE = '{"plan":"fable","planLater":"fable","rewrite":"opus","check":"fable","context":"opus","build":"opus","test":"sonnet","run":"haiku","review":"opus","final":"opus","rework":"opus"}'; // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
 // the lead's table (plan 2.2), typed by hand: [medium, advanced, advanced2, advanced3, fable]
 const WORDS = ['medium', 'advanced', 'advanced2', 'advanced3', 'fable'];
 const TABLE = {
@@ -26,8 +26,8 @@ const TABLE = {
   context: ['sonnet', 'opus', 'fable', 'fable', 'fable'],
   build: ['sonnet', 'opus', 'opus', 'fable', 'fable'],
   rework: ['sonnet', 'opus', 'opus', 'fable', 'fable'],
-  test: ['sonnet', 'opus', 'opus', 'fable', 'fable'],
-  run: ['haiku', 'sonnet', 'sonnet', 'fable', 'fable'],
+  test: ['sonnet', 'sonnet', 'sonnet', 'fable', 'fable'], // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
+  run: ['haiku', 'haiku', 'haiku', 'fable', 'fable'], // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
   review: ['opus', 'opus', 'fable', 'fable', 'fable'],
   final: ['opus', 'opus', 'fable', 'fable', 'fable'],
 };
@@ -72,7 +72,7 @@ test('FLW-T78 §4 ticket tag, aria tail, column heads, config exceptions', () =>
   }
   const h = P.columnHeads({ nodes: [{ kind: 'ticket', flow: 'advanced2' }] });
   assert.equal(h[2.25], 'PROMPT LOOP: PLAN (FABLE)'); assert.equal(h[2.5], 'CHECK (FABLE)'); assert.equal(h[2.75], 'CONTEXT (FABLE)');
-  assert.equal(h.build, 'BUILD (OPUS)'); assert.equal(h[3.4], 'TEST RUN (SONNET)'); assert.equal(h[3.8], 'FINAL REVIEW (FABLE)');
+  assert.equal(h.build, 'BUILD (OPUS)'); assert.equal(h[3.4], 'TEST RUN (HAIKU)'); assert.equal(h[3.8], 'FINAL REVIEW (FABLE)'); // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
   const cfg = (flow) => validateConfig(applyDefaults({ flow: { modelExceptions: [{ flow, role: 'build', tickets: [], models: [] }] } }, { home: '/h' }));
   for (const w of WORDS) assert.equal(cfg(w).flow.modelExceptions[0].flow, w);
   assert.throws(() => cfg('advanced4'), /modelExceptions/);

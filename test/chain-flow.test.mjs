@@ -47,7 +47,7 @@ const ag = (id, desc, T, at, model, extra = {}) => ({ id, name: desc, ticket: T,
 
 // ---- FLW-T01 ----
 test('FLW-T01 the two flow tables, effort, flow words and the advanced map as STAGE_MODEL', () => {
-  assert.deepEqual(CF.ADVANCED, { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'opus', review: 'opus', run: 'sonnet', final: 'opus', rework: 'opus' });
+  assert.deepEqual(CF.ADVANCED, { plan: 'fable', check: 'fable', context: 'opus', build: 'opus', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'opus' }); // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
   assert.deepEqual(CF.MEDIUM, { plan: 'opus', check: 'opus', context: 'sonnet', build: 'sonnet', test: 'sonnet', review: 'opus', run: 'haiku', final: 'opus', rework: 'sonnet' });
   assert.equal(Object.keys(CF.ADVANCED).length, 9); assert.equal(Object.keys(CF.MEDIUM).length, 9);
   assert.deepEqual(CF.MEDIUM_EFFORT, { build: 'medium', rework: 'medium' });
@@ -231,12 +231,12 @@ test('FLW-T08 chainStages: expect and colour per flow; nothing without flow', ()
   assert.equal(p2.expect, 'opus'); assert.equal(p2.colour, 'green');
   const a = C.chainStages([], [], { ticket: T, flow: 'advanced' });
   assert.equal(node(a, 'build').expect, 'opus'); assert.equal(node(a, 'build').colour, 'green');
-  assert.equal(node(a, 'run').expect, 'sonnet'); assert.equal(node(a, 'run').colour, 'blue');
+  assert.equal(node(a, 'run').expect, 'haiku'); assert.equal(node(a, 'run').colour, 'purple'); assert.equal(node(a, 'test').expect, 'sonnet'); assert.equal(node(a, 'test').colour, 'blue'); // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
   assert.equal(node(a, 'check').expect, 'fable'); assert.equal(node(a, 'check').colour, 'orange');
   assert.equal('expect' in a.nodes.find((n) => n.id === `done:${T}`), false);
   const none = C.chainStages([], [], { ticket: T });
   for (const n of none.nodes) assert.equal('expect' in n, false, `${n.id} has no expect without flow`);
-  assert.deepEqual([node(none, 'plan').colour, node(none, 'build').colour, node(none, 'run').colour], ['orange', 'green', 'blue']);
+  assert.deepEqual([node(none, 'plan').colour, node(none, 'build').colour, node(none, 'run').colour], ['orange', 'green', 'purple']); // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
 });
 
 // ---- FLW-T09 ----

@@ -174,7 +174,7 @@ export function chainEdges(agents, steps = []) {
 // ran, the ticket is closed, or the ticket records the skip). Slots in order; build and test share one slot.
 // Δ 2026-12-05 (T-0097): final is the last slot; rework is never a slot (like context when not needed). After the final
 // slot a Done card per chain ticket: done on a recorded clear for the newest final, or the ticket status done.
-export const STAGE_MODEL = ADVANCED; // Δ 2026-12-12 (T-0119): the advanced map, unchanged contents
+export const STAGE_MODEL = ADVANCED; // Δ 2026-12-12 (T-0119): the advanced map (Δ 2026-12-29 T-0390: test sonnet, run haiku)
 const SLOTS = [['plan'], ['check'], ['context'], ['build', 'test'], ['run'], ['review'], ['final']];
 const CARD_ROLES = new Set(['plan', 'check', 'context']);
 

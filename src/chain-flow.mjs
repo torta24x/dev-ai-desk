@@ -17,6 +17,7 @@ export function readFlowWord(file) {
 }
 
 const MODEL_WORD = /fable|opus|sonnet|haiku/;
+const FORMER = { test: 'opus', run: 'sonnet' }; // Δ 2026-12-29 (T-0390): the models of before still pass at L1 and L2, as in the guard
 export function modelMismatch({ flow, role, round = null, model, ticket = null }) {
   if (!isFlow(flow)) return null;
   const want = expectedModel(flow, role, round);
@@ -24,6 +25,7 @@ export function modelMismatch({ flow, role, round = null, model, ticket = null }
   const m = String(model).toLowerCase();
   if (m.includes(want)) return null;
   if ((flow === 'advanced' || flow === 'advanced2') && role === 'build' && /^T-0*(102|103)$/i.test(String(ticket ?? '')) && m.includes('sonnet')) return null;
+  if ((flow === 'advanced' || flow === 'advanced2') && FORMER[role] && m.includes(FORMER[role])) return null;
   return { expected: want, got: MODEL_WORD.exec(m)?.[0] ?? String(model).slice(0, 40) };
 }
 

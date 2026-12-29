@@ -11,11 +11,11 @@ export const STEPS = [['rewrite', false, 'Rewrite'], ['plan', false, 'Plan'], ['
 // typed from the owner's table, in the order of STEPS, so that the code is not its own witness
 export const TABLE = {
   medium: ['Opus, medium effort', 'Fable', 'Opus', 'Opus', 'Sonnet', 'Sonnet, medium effort', 'Sonnet', 'Haiku', 'Opus', 'Opus', 'Sonnet, medium effort'],
-  advanced: ['Opus, medium effort', 'Fable', 'Fable', 'Fable', 'Opus', 'Opus', 'Opus', 'Sonnet', 'Opus', 'Opus', 'Opus'],
-  advanced2: ['Opus, medium effort', 'Fable', 'Fable', 'Fable', 'Fable', 'Opus', 'Opus', 'Sonnet', 'Fable', 'Fable', 'Opus'],
+  advanced: ['Opus, medium effort', 'Fable', 'Fable', 'Fable', 'Opus', 'Opus', 'Sonnet', 'Haiku', 'Opus', 'Opus', 'Opus'],
+  advanced2: ['Opus, medium effort', 'Fable', 'Fable', 'Fable', 'Fable', 'Opus', 'Sonnet', 'Haiku', 'Fable', 'Fable', 'Opus'],
   advanced3: Array(11).fill('Fable'),
 };
-export const COUNT = { medium: { fable: 1, opus: 5, sonnet: 4, haiku: 1 }, advanced: { fable: 3, opus: 7, sonnet: 1, haiku: 0 }, advanced2: { fable: 6, opus: 4, sonnet: 1, haiku: 0 }, advanced3: { fable: 11, opus: 0, sonnet: 0, haiku: 0 } };
+export const COUNT = { medium: { fable: 1, opus: 5, sonnet: 4, haiku: 1 }, advanced: { fable: 3, opus: 6, sonnet: 1, haiku: 1 }, advanced2: { fable: 6, opus: 3, sonnet: 1, haiku: 1 }, advanced3: { fable: 11, opus: 0, sonnet: 0, haiku: 0 } };
 
 // The answer of /api/docs/flows: the real reader over a made-up skill. The skill file has an id, so a press can open it.
 export const FILE = 'f_000000000005';
@@ -26,7 +26,7 @@ export function model({ force = 'advanced2', ...o } = {}) {
 // The line of the level on show, read back: "Fable does Plan, Check and Review." -> [['Fable', ['Plan', ...]]], in the order of the line; all steps by one model may be said in one word.
 export const whoDoes = (line) => [...line.matchAll(/(\w+) does ([^.]+)\./g)].map(([, m, list]) => [m, /\b(every step|all \d+ steps)\b/.test(list) ? STEPS.map((s) => s[2]) : list.split(/, and |, | and /).map((x) => x.trim())]);
 // What it must say, from the table typed above: each model with its steps in step order, the models in the order of their first step, none without a step.
-export const wanted = (flow) => { const out = new Map(); TABLE[flow].forEach((w, i) => { const m = w.split(',')[0]; out.set(m, [...(out.get(m) ?? []), STEPS[i][2]]); }); return [...out]; };
+export const wanted = (flow, over = {}) => { const out = new Map(); TABLE[flow].forEach((w, i) => { const m = (over[i] ?? w).split(',')[0]; out.set(m, [...(out.get(m) ?? []), STEPS[i][2]]); }); return [...out]; };
 // The model names in it: [model word of the table, its count].
 export const wantedNames = (flow) => wanted(flow).map(([m, steps]) => [m.toLowerCase(), String(steps.length)]);
 const get = (f) => import(f).catch((e) => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return {}; });

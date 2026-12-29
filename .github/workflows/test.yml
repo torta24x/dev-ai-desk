@@ -16,4 +16,6 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # some tests compare with the page of an older commit
       - run: bash scripts/ci-test.sh

@@ -135,7 +135,7 @@ test('FLW-T14 placeholders name the expected model: RUN (HAIKU), BUILD PART W2 (
   const d = draw(stageGraph([{ id: 's1', loop: { role: 'run', round: null }, expect: 'haiku' }, { id: 's2', loop: { role: 'build', round: null, module: 'W2' }, expect: 'sonnet' }]));
   assert.equal(d.texts('s1')[0], 'RUN (HAIKU)'); assert.equal(d.texts('s2')[0], 'BUILD PART W2 (SONNET)');
   const o = draw(stageGraph([{ id: 's1', loop: { role: 'run', round: null } }, { id: 's3', loop: { role: 'plan', round: null } }]));
-  assert.equal(o.texts('s1')[0], 'RUN (SONNET)'); assert.equal(o.texts('s3')[0], 'PLAN (FABLE)');
+  assert.equal(o.texts('s1')[0], 'RUN (HAIKU)'); assert.equal(o.texts('s3')[0], 'PLAN (FABLE)');
 });
 
 const OLD = (suffix = '', tk = 'T-9102', flow = undefined) => {
@@ -159,7 +159,7 @@ test('FLW-T14 loopHeads: null for a graph without flow tickets', () => {
 test('FLW-T14 column labels follow the flow of the tickets on the graph', () => {
   const med = labels(OLD('', 'T-9102', 'medium'));
   for (const l of ['PROMPT LOOP: PLAN (FABLE R1, THEN OPUS)', 'CHECK (OPUS)', 'BUILD (SONNET)', 'TEST (SONNET, TDD)', 'TEST RUN (HAIKU)']) assert.ok(med.includes(l), `medium has ${l} in ${med}`);
-  assert.deepEqual(labels(OLD('', 'T-9102', 'advanced')), ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'PROMPT LOOP: PLAN (FABLE)', 'CHECK (FABLE)', 'BUILD (OPUS)', 'TEST (OPUS, TDD)', 'TEST RUN (SONNET)', 'REVIEW', 'NEXT']);
+  assert.deepEqual(labels(OLD('', 'T-9102', 'advanced')), ['OWNER ASKED', 'TICKET', 'LEAD AGENT', 'PROMPT LOOP: PLAN (FABLE)', 'CHECK (FABLE)', 'BUILD (OPUS)', 'TEST (SONNET, TDD)', 'TEST RUN (HAIKU)', 'REVIEW', 'NEXT']); // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
   const a = OLD('', 'T-9102', 'medium'), b = OLD('2', 'T-9103', 'advanced');
   const both = labels({ nodes: [...a.nodes, ...b.nodes], edges: [...a.edges, ...b.edges] });
   for (const l of ['CHECK', 'BUILD', 'TEST (TDD)', 'TEST RUN']) assert.ok(both.includes(l), `both has ${l} in ${both}`);

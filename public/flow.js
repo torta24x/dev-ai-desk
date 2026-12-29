@@ -941,7 +941,7 @@ export function setCamera(svg, v) {
 // Δ 2026-12-05 (T-0094, owner: "show exactly each and every node of the process ... Nothing should be skipped"): a step
 // no agent ran is drawn as a placeholder card, pending or skipped, in words (colour is never the only cue). Positions are
 // shares of the card (n.w, n.h). A payload with no stage fields (an older server) draws exactly as before.
-const STAGE_MODEL = { rewrite: 'OPUS', plan: 'FABLE', check: 'FABLE', context: 'OPUS', build: 'OPUS', test: 'OPUS', run: 'SONNET', review: 'OPUS', final: 'OPUS', rework: 'OPUS' };
+const STAGE_MODEL = { rewrite: 'OPUS', plan: 'FABLE', check: 'FABLE', context: 'OPUS', build: 'OPUS', test: 'SONNET', run: 'HAIKU', review: 'OPUS', final: 'OPUS', rework: 'OPUS' };
 // Δ 2026-12-05 (T-0097): the Done card ("finally when it is done, it shows up there"); its state in words
 const DONE_WORDS = { done: ['final review clear', 'DONE'], skipped: ['closed without a final review', null], pending: ['waits for the final review', 'PENDING'] };
 function stageBody(doc, n, ctx = {}) {

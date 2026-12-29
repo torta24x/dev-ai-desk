@@ -448,7 +448,7 @@
      "state": "pending"
     },
     "label": "run W1: pending",
-    "colour": "blue",
+    "colour": "purple",
     "model": null,
     "blocked": false,
     "repo": "zzopen"
@@ -623,7 +623,7 @@
      "state": "pending"
     },
     "label": "test W1: pending",
-    "colour": "green",
+    "colour": "blue",
     "model": null,
     "blocked": false,
     "repo": "zzopen"
@@ -641,7 +641,7 @@
      "state": "pending"
     },
     "label": "run W1: pending",
-    "colour": "blue",
+    "colour": "purple",
     "model": null,
     "blocked": false,
     "repo": "zzopen"
@@ -1217,7 +1217,7 @@
       "ticket": "T-0001",
       "label": "run W1: pending",
       "model": null,
-      "colour": "blue",
+      "colour": "purple",
       "blocked": false,
       "loop": {
        "role": "run",
@@ -1374,7 +1374,7 @@
       "ticket": "T-0002",
       "label": "test W1: pending",
       "model": null,
-      "colour": "green",
+      "colour": "blue",
       "blocked": false,
       "loop": {
        "role": "test",
@@ -1392,7 +1392,7 @@
       "ticket": "T-0002",
       "label": "run W1: pending",
       "model": null,
-      "colour": "blue",
+      "colour": "purple",
       "blocked": false,
       "loop": {
        "role": "run",

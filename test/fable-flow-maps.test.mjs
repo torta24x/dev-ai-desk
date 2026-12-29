@@ -16,7 +16,7 @@ import { applyDefaults, validateConfig } from '../src/config.mjs';
 const ROLES = ['plan', 'check', 'context', 'build', 'test', 'review', 'run', 'final', 'rework'];
 // copied from main ab40417 (stageModels output, key order kept)
 const MEDIUM_MAIN = '{"plan":"fable","planLater":"opus","rewrite":"opus","check":"opus","context":"sonnet","build":"sonnet","test":"sonnet","run":"haiku","review":"opus","final":"opus","rework":"sonnet"}';
-const ADVANCED_MAIN = '{"plan":"fable","planLater":"fable","rewrite":"opus","check":"fable","context":"opus","build":"opus","test":"opus","run":"sonnet","review":"opus","final":"opus","rework":"opus"}';
+const ADVANCED_MAIN = '{"plan":"fable","planLater":"fable","rewrite":"opus","check":"fable","context":"opus","build":"opus","test":"sonnet","run":"haiku","review":"opus","final":"opus","rework":"opus"}'; // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
 
 test('FLW-T72 §1 FLOWS, FABLE; src re-exports them', () => {
   assert.deepEqual(P.FLOWS, ['medium', 'advanced', 'advanced2', 'advanced3', 'fable']); // Δ 2026-12-22 (T-0206)

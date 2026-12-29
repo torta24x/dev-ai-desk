@@ -9,6 +9,7 @@
 // TSL-T9 s4 the owner and the agent still get all of it (so s1 is not an empty proof); a guest cannot write a sheet or a run.
 // TSL-T9 s5 a ticket with no sheet: the board, ticket, flow and guest answers equal, but for the clock, what the base code gave for the same data
 //   (test/fixtures/tsl/old-ticket-answers.json, made from the base commit by test/helpers/tsl-answers.mjs).
+//   12-29 (T-0390): 6 cells differ on purpose, the "colour" of the pending test and run stages: the expected model of test is now sonnet (blue) and of run haiku (purple), was opus (blue) and sonnet (green); the fixture holds the new colours, nothing else changed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
