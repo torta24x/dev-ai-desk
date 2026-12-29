@@ -22,6 +22,10 @@ const out = (s) => [...s.forRows(rows)].map(([id, v]) => [id, v]);
 
 test('PSE-T12 s1 in portions the same steps as in one go', async () => {
   const db = table(); const one = openBranchSteps({ db, repos: ['lamp'] }), two = openBranchSteps({ db, repos: ['lamp'] }); await two.fresh(); const want = out(one); assert.equal(want.length, 40); assert.ok(want.every(([, v]) => v.steps.length > 20), 'the case is real'); assert.deepEqual(out(two), want);
+  // straight from the table: of the newest 5,000 agents, each ticket's steps are its newest ended ones, oldest first, and each running one, however old
+  const all = db.prepare("SELECT description, started, state FROM flow_agent WHERE kind = 'helper' ORDER BY started DESC LIMIT 5000").all();
+  for (const [id, v] of want) { const key = `T-${String(Number(id.slice(1)) + 1).padStart(4, '0')}`; const mine = all.filter((x) => x.description.includes(key)).reverse(), at = (list) => list.map((x) => Math.floor(x.started / 1000)); const [over, going] = [v.steps.filter((x) => x[3] !== 'running'), v.steps.filter((x) => x[3] === 'running')].map((l) => l.map((x) => x[1]));
+    assert.deepEqual(over, at(mine.filter((x) => x.state !== 'active')).slice(-over.length), `${key}: the newest ended, in order`); assert.deepEqual(going, at(mine.filter((x) => x.state === 'active')), `${key}: each running one`); assert.equal(v.steps.length + v.more, mine.length, `${key}: and the count of the rest`); }
 });
 test('PSE-T12 s2 others get the thread between the portions, and two callers share one read', async () => {
   const db = table(); const s = openBranchSteps({ db, repos: ['lamp'] }); let turns = 0, on = true; const tick = () => { turns++; if (on) setImmediate(tick); }; setImmediate(tick); try { const a = s.fresh(), b = s.fresh(); assert.equal(a, b); await a; } finally { on = false; } assert.ok(turns >= N / 500, `${turns} turns`);
