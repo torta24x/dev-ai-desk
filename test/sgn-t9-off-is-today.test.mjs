@@ -71,16 +71,20 @@ for (const [name, signIn, env] of OFF) test(`SGN-T9 §2 ${name}: no sign-in part
   assert.deepEqual(got.logs.filter((l) => /OFF by DESK_SIGNIN/.test(l)).length, signIn?.enabled === true ? 1 : 0, 'the loud line, only when the key is true and the environment switches it off');
 });
 
+// 12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing"): at L1 and L2 the test writer is Sonnet and the runner Haiku. The kept file is
+// not recorded again: these 4 cells of one answer are the only ones that may differ, and they held the models of before.
+const keptStart = () => { const was = structuredClone(unpack(kept.start)); const m = was['local owner1 GET /api/chainflow'].body.models;
+  for (const level of ['advanced', 'advanced2']) { assert.deepEqual([m[level].test, m[level].run], ['opus', 'sonnet'], `${level}: the kept models`); Object.assign(m[level], { test: 'sonnet', run: 'haiku' }); } return was; };
 test('SGN-T9 §4 a real start without the key answers as before the wiring', { timeout: 120000 }, async () => {
   const got = await recordStart();
-  same(got.answers, unpack(kept.start), 'start, key absent');
+  same(got.answers, keptStart(), 'start, key absent');
   assert.deepEqual(got.lines, kept.start.lines); assert.deepEqual(got.files, kept.start.files);
   assert.doesNotMatch(got.out, /sign-in/i, 'a desk without the key says nothing of the sign-in');
 });
 
 test('SGN-T9 §4 a real start with the key true and DESK_SIGNIN=off: the same answers, and it says so loudly', { timeout: 120000 }, async () => {
   const got = await recordStart({ signIn: { enabled: true }, env: { DESK_SIGNIN: 'off' } });
-  same(got.answers, unpack(kept.start), 'start, DESK_SIGNIN=off');
+  same(got.answers, keptStart(), 'start, DESK_SIGNIN=off');
   assert.deepEqual(got.files, kept.start.files, 'no sessions.json, no agent-tokens.json');
   assert.deepEqual(got.lines.filter((l) => !/sign-in/i.test(l)), kept.start.lines);
   assert.equal(got.out.split('\n').filter((l) => /sign-in is OFF by DESK_SIGNIN/.test(l)).length, 1, got.out);
