@@ -59,12 +59,39 @@ input.inline{width:100%}
 .timeline li{position:relative} .timeline li::before{content:"";position:absolute;left:-19px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--qs)}
 .timeline .who{font-weight:600}
 
-/* Cards: key and age on top, a plain title, where it lives, the blocker in red, whose move is next. */
-.card .ctop{display:flex;justify-content:space-between;gap:6px}
-.card .cage{font:calc(10.5px + var(--fs-bump)) var(--m);color:var(--muted)}
-.card .ctitle{font-size:calc(13.5px + var(--fs-bump));font-weight:600;line-height:1.3}
-.card .cblock{color:var(--warn);font-weight:600;font-size:calc(12px + var(--fs-bump))}
-.card .cnext{font-size:calc(12px + var(--fs-bump));color:var(--muted)} .card .cnext.you{color:var(--star);font-weight:600}
+/* Δ 2026-12-29 (T-0324): a tile is three lines: number and title; state, who, marks; branch and age. The rules carry .board, as ui.css
+   loads later and has its own .card. Icons are masks in the text colour; --i holds the picture. */
+.board .card{gap:var(--sp-1);padding:var(--sp-2)}
+.board .card > .cline{display:flex;align-items:center;min-width:0;white-space:nowrap;overflow-wrap:normal}
+.board .card > .c1{gap:var(--sp-1);align-items:baseline}
+.board .card .c1 > .id{flex:none}
+.board .card .ctitle{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-row);line-height:20px;font-weight:600}
+/* What gives way first on a narrow line 2: the reason of the auto-move, then the word "running", then the state. The shares are so far
+   apart that a later part loses less than the browser can draw while an earlier one still has room. */
+.board .card > .c2{container-type:inline-size;gap:var(--sp-1);overflow:hidden;font-size:var(--fs-xs);line-height:16px;font-weight:500}
+.card .cstate{flex:0 1 auto;box-sizing:border-box;min-width:calc(4ch + 2 * var(--sp-2) + 2px);overflow:hidden;text-overflow:ellipsis;padding:0 var(--sp-2);border:1px dashed var(--border-strong);border-radius:999px;color:var(--text-muted)}
+.card .cstate[data-pause]{min-width:calc(4ch + 2 * var(--sp-1) + 16px);padding:0 var(--sp-1)}
+@container (max-width:150px){.card .cstate[data-pause]{min-width:calc(4ch + 21px);padding:0 3px}} /* the icon and 4 letters, also beside "Manager" and two digits */
+.card .cwho{flex:none;color:var(--text-muted)}
+.card .cwho.you{color:var(--status-warn);font-weight:600}
+.card .cmark{flex:none;display:inline-flex;color:var(--status-critical)}
+.card .crun{flex:0 10000 auto;display:inline-grid;grid-template-columns:auto minmax(0,max-content) max-content;align-items:center;white-space:pre;color:var(--status-good)}
+.card .crw{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.card .crw::before{content:"\200B"} /* a first letter is never dropped for the dots: without this "r1" is left */
+.card .cauto{flex:0 100000000 auto;min-width:12px;overflow:hidden;text-overflow:ellipsis;color:var(--status-critical)}
+.card .cauto.hold{color:var(--text-muted)}
+.card :is(.cmark,.crun,.cauto,.cstate[data-pause])::before{content:"";display:inline-block;flex:none;width:12px;height:12px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.card :is(.cauto,.cstate[data-pause])::before{margin-right:var(--sp-1);vertical-align:-2px}
+.card .cstate[data-pause]::before{margin-right:2px}
+@container (max-width:150px){.card .cstate[data-pause]::before{margin-right:1px}}
+.card .crun::before{margin-right:2px}
+.card .cmark{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m4.9 4.9 14.2 14.2'/%3E%3C/svg%3E")}
+.card .crun{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-4l-3 9L9 3l-3 9H2'/%3E%3C/svg%3E")}
+.card .cauto{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01'/%3E%3C/svg%3E")}
+.card .cstate[data-pause]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M8 5v14M16 5v14'/%3E%3C/svg%3E");color:var(--violet);border-color:var(--violet)}
+.board .card > .c3{gap:var(--sp-2);justify-content:space-between;font-size:var(--fs-xs);line-height:16px;color:var(--text-muted)}
+.card .cbranch{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.board .card .cage{flex:none;margin-left:auto;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-muted)}
 .chip.s{border-style:dashed}
 
 /* Quick look: a small card beside the one under the pointer. */
@@ -91,7 +118,6 @@ input.inline{width:100%}
 .stop::before{content:"";flex:none;width:14px;height:14px;border:2px solid currentColor;border-radius:50%;
   background:linear-gradient(45deg,transparent calc(50% - 1px),currentColor calc(50% - 1px),currentColor calc(50% + 1px),transparent calc(50% + 1px))}
 .card[draggable="true"]{cursor:grab}
-.card .cpause{font-size:calc(12px + var(--fs-bump));font-weight:600;color:var(--mac)}
 
 /* Move to menu (M on a card), the Pause sheet and the short message after a refused move. */
 .menu.floating{position:fixed;z-index:8}
@@ -135,13 +161,51 @@ label.pick input[hidden]{display:none}
 .fv{display:flex;align-items:center;flex-wrap:wrap} .fv .value{flex:0 1 auto;width:auto;min-width:4em} .fv .err{flex-basis:100%}
 .chip .abadge{margin-left:3px;padding:0 3px}
 
-/* Δ 2026-12-22 (T-0214): the agents and tickets figure (Board and Activity), a card with a running agent, and why a card did not move. */
+/* Δ 2026-12-22 (T-0214): the agents and tickets figure (Board and Activity). */
 .figure{color:var(--ink);font:500 var(--fs-sm)/18px var(--f);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
 .figure:empty{display:none}
 #boardMain > .figure{padding:0 2px 6px}
-.card .chip.crun{border-color:var(--status-good);color:var(--status-good)}
-.card .cauto{display:flex;align-items:flex-start;gap:5px;color:var(--status-critical);font-weight:600;font-size:var(--fs-sm);line-height:18px;overflow-wrap:anywhere;text-wrap:balance}
-.card .cauto::before{content:"";flex:none;width:14px;height:14px;margin-top:2px;background:currentColor;
-  --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01'/%3E%3C/svg%3E");
+
+/* Δ 2026-12-29 (T-0324): the ticket panel in six parts, always in one order. The head and the parts never shrink: usage.css sets header{min-height:0},
+   which let a long title run over the body, and a part that shrank cut the table of asks to a strip. Only .pbody scrolls. */
+.panel > header.phead{flex:none;min-height:auto}
+.panel > .pbody > *{flex:none}
+.panel > .pbody{gap:var(--sp-4)}
+.panel > .phead > .ptitle,.panel > .phead > .ptitle .value{font-size:var(--fs-lg);line-height:22px;font-weight:600}
+.panel > .phead > .ptitle .value{flex:1 1 0;min-width:0} /* More stands beside the last line of a long title, not under it */
+.panel > .phead > .ptitle button.more{align-self:flex-end}
+.panel .clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.panel button.more,.panel .addrow button{height:var(--ctl-sm);padding:0 var(--sp-1);border-color:transparent;background:transparent;color:var(--brand);font-size:var(--fs-sm)}
+.panel button.more{align-self:flex-start;justify-self:start}
+.panel :is(button.more,.addrow button):hover{background:var(--hover-tint);color:var(--text)}
+.panel .addrow{display:flex;flex-wrap:wrap;gap:var(--sp-1)}
+.panel .pcard.cat{min-width:0;border:0;border-top:1px solid var(--border);border-radius:0;background:none;padding:var(--sp-3) 0 0;gap:var(--sp-2)}
+.panel .pbody > .pcard.cat:first-child{border-top:0;padding-top:0}
+.panel .pcard.cat > .cath,.panel .pcard.cat.fold > summary{margin:0;font-family:var(--font-sans);font-size:var(--fs-xs);line-height:16px;font-weight:600;letter-spacing:normal;text-transform:none;color:var(--text-muted)}
+.panel .pcard.cat .grid{grid-template-columns:120px minmax(0,1fr)}
+.panel .pcard.cat .fl{padding:5px 0;font-size:var(--fs-sm);line-height:18px}
+.panel .pcard.cat .fv{min-height:var(--ctl-sm);column-gap:var(--sp-2);font-size:var(--fs-base);line-height:20px}
+.panel .pcard.cat .fv > :is(.text,.code,.shots,.timeline,.claims){min-width:0;max-width:100%}
+.panel :is(.ptitle,.pcard.cat) .value{margin-left:-7px} /* its own edge and padding, so that a text one can edit starts where the others do */
+.panel .pcard.cat .value,.panel .pcard.cat .addrow .value{font-size:var(--fs-base)}
+.panel .pcard.cat button.link{align-self:flex-start;padding:0}
+.panel .pcard.cat button.more,.panel .pcard.cat .addrow button{margin-left:calc(-1 * var(--sp-1))}
+.panel .pcard.cat .nkind b,.panel .pcard.cat .kv b{font-size:var(--fs-sm);font-weight:600;color:var(--text-muted)}
+.panel .pcard.cat .need{display:flex;flex-direction:column;gap:2px}
+.panel .pcard.cat .pcard.fold > summary{font-family:var(--font-sans);font-size:var(--fs-sm);font-weight:600;letter-spacing:normal;text-transform:none;color:var(--text-muted)}
+.panel .pcard.cat img.shot{max-width:100%;border:1px solid var(--border);border-radius:var(--radius-sm)}
+/* Needs you is the one boxed part: edge, icon and word say it, not the colour alone. */
+.panel .pbody > .pcard.cat[data-cat="needs"]{--tone:var(--status-warn);padding:var(--sp-3);border:1px solid var(--tone);border-radius:var(--radius);box-shadow:inset 3px 0 0 var(--tone);background:color-mix(in srgb,var(--tone) 8%,var(--surface-2))}
+.panel .pbody > .pcard.cat[data-cat="needs"][data-tone="critical"]{--tone:var(--status-critical)}
+.panel .pcard.cat[data-cat="needs"] > .cath{display:flex;align-items:center;gap:var(--sp-1);color:var(--tone)}
+.panel .pcard.cat[data-cat="needs"] > .cath::before{content:"";flex:none;width:12px;height:12px;background:currentColor;
+  --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 7v6M12 17h.01'/%3E%3C/svg%3E");
   -webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
-.card .cauto.hold{color:var(--muted)}
+.panel .pcard.cat[data-cat="needs"] .word{font-weight:600;color:var(--tone)}
+.quick .qstat{color:var(--text-muted)}
+.quick .qblock[data-tone="warn"]{color:var(--status-warn)}
+@media (max-width:640px){
+  .panel .pcard.cat .grid{grid-template-columns:minmax(0,1fr)}
+  .panel .pcard.cat .fl{padding-bottom:0}
+  .panel > .phead :is(.pill,.x),.panel button.more,.panel .addrow button{min-height:44px;min-width:44px}
+}

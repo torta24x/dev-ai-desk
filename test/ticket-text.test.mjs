@@ -4,6 +4,9 @@
 // FLW-T54 summaryOf: fields.summary wins, else the first non-empty line of the owner words, whitespace collapsed, 90 chars at most (87 + ...), empty gives ''.
 // FLW-T54 cardView.summary: dropped when it equals the title or the title starts with it; kept when it only starts with the title; kept when the title is empty or null.
 // FLW-T54 panel: first child of .pbody is the summary; four closed details (owner, prompt, acceptance, history) with a summary line; open state kept for the same ticket, cleared for another; every word kept; quickLook unchanged.
+// Re-pinned 2026-12-29 (T-0324): the owner asked for categories, most important first. One fold of 13 Dec is reversed by it: the owner words are open, first in What after the Goal line.
+//   The Goal line (data-role=summary) shows a stored summary, goal, objective or branch description, never the first owner line, which stands right below it. The folds are prompt, acceptance,
+//   history and other. Every word is kept but the three empty texts; the quick look gains one status line and its blocker comes first. summaryOf and cardView are as they were.
 // Seams: DeskPanel.summaryOf, DeskPanel.cardView, DeskPanel.create (public/panel.js) driven through a stand-in DOM copied from test/panel.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -95,18 +98,19 @@ test('FLW-T54 cardView.summary: dropped when it repeats the title, kept otherwis
   assert.equal(v({ name: 'Slab', ownerWords: '' }), '', 'nothing to say gives an empty string');
 });
 
-test('FLW-T54 panel: the summary is the first child of .pbody; four closed folds follow in order with their title as the summary line', () => {
-  const { p, el } = panel(); p.open(TICKET);
+test('FLW-T54 panel: the summary is the first row of What; the owner words are open; the closed folds follow in order with their title as the summary line', () => {
+  const { p, el } = panel(); p.open({ ...TICKET, fields: { ...TICKET.fields, summary: 'read slabs', zzTest: 'made up', asks: [{ n: 1, item: 'one', who: 'agent', state: 'next', note: '' }] } });
   const b = body(el); assert.ok(b, '.pbody');
-  const first = b.children[0]; assert.equal(first.dataset?.role, 'summary', 'first child is the summary'); assert.equal(first.textContent, 'read slabs');
-  const f = folds(el); assert.deepEqual(f.map((d) => d.dataset.fold), ['owner', 'prompt', 'acceptance', 'history']);
+  const what = b.children.find((c) => c.dataset?.cat === 'what'); const first = what.children[1]; assert.equal(first.dataset?.role, 'summary', 'the first row under the label is the summary'); assert.equal(first.textContent, 'read slabs');
+  const f = folds(el); assert.deepEqual(f.map((d) => d.dataset.fold), ['prompt', 'acceptance', 'history', 'other']);
   assert.ok(f.every((d) => !d.open), 'all closed');
-  assert.deepEqual(f.map((d) => d.children[0].tagName + ':' + d.children[0].textContent), ['SUMMARY:Owner words', 'SUMMARY:Prompt', 'SUMMARY:Acceptance', 'SUMMARY:History']);
+  assert.deepEqual(f.map((d) => d.children[0].tagName + ':' + d.children[0].textContent), ['SUMMARY:Prompt', 'SUMMARY:Acceptance', 'SUMMARY:History', 'SUMMARY:Other fields']);
   const h4 = all(el, (n) => n.tagName === 'H4').map((n) => n.textContent);
   for (const w of ['Owner words', 'Prompt', 'Acceptance', 'History']) assert.ok(!h4.includes(w), `no h4 ${w}`);
-  const order = [...b.children].map((c) => c.dataset?.fold ?? c.dataset?.role ?? c.className); // card order unchanged: owner, asks, prompt, acceptance ... history last
-  assert.ok(order.indexOf('owner') < order.indexOf('asks') && order.indexOf('asks') < order.indexOf('prompt') && order.indexOf('prompt') < order.indexOf('acceptance'), `order ${order}`);
-  assert.equal(order.at(-1), 'history');
+  const words = one(what, (n) => String(n.className).split(' ').includes('quote')); assert.ok(words.textContent.includes('from the drawing'), 'the owner words'); for (let n = words; n; n = n.parent) assert.notEqual(n.tagName, 'DETAILS', 'open');
+  const order = [...what.children].map((c) => c.dataset?.fold ?? c.dataset?.role ?? (one(c, (n) => n === words) ? 'owner' : c.className)); // order unchanged: owner, asks, prompt, acceptance; history is the last section
+  assert.ok(order.indexOf('owner') > 0 && order.indexOf('owner') < order.indexOf('asks') && order.indexOf('asks') < order.indexOf('prompt') && order.indexOf('prompt') < order.indexOf('acceptance'), `order ${order}`);
+  assert.equal(b.children.at(-1).dataset.fold, 'history');
 });
 
 test('FLW-T54 panel: a ticket with no words leaves the summary line out', () => {
@@ -119,19 +123,19 @@ test('FLW-T54 panel: an opened fold stays open when the same ticket redraws, and
   const prompt = folds(el).find((d) => d.dataset.fold === 'prompt'); prompt.open = true; await fire(prompt, 'toggle');
   await fire(one(field(el, 'agent'), (n) => n.dataset?.role === 'value'), 'click');
   const input = one(field(el, 'agent'), (n) => n.tagName === 'INPUT'); input.value = 'builder-9'; await fire(input, 'keydown', { key: 'Enter' });
-  const again = folds(el); assert.equal(again.length, 4, 'redrawn');
-  assert.deepEqual(again.map((d) => !!d.open), [false, true, false, false], 'the prompt fold is still open after the redraw');
+  const again = folds(el).filter((d) => d.dataset.fold !== 'other'); assert.equal(again.length, 3, 'redrawn');
+  assert.deepEqual(again.map((d) => !!d.open), [true, false, false], 'the prompt fold is still open after the redraw');
   await p.open({ ...TICKET, key: 'T-0008', name: 'Other' });
   assert.ok(folds(el).every((d) => !d.open), 'all closed for another ticket');
   const back = folds(el).find((d) => d.dataset.fold === 'prompt'); back.open = false; await fire(back, 'toggle');
   assert.ok(folds(el).every((d) => !d.open), 'still closed');
 });
 
-test('FLW-T54 panel: every word the panel held before is still in its text, and the quick look is unchanged', () => {
+test('FLW-T54 panel: every word the panel held before is still in its text, and the quick look keeps its words, the blocker first', () => {
   const { p, el, document, P } = (() => { const x = panel(); return { ...x, P: load().P }; })(); p.open(TICKET);
   const text = el.textContent;
-  for (const s of ['T-0007', 'Slab pieces', 'Testing, review', 'Owner words', 'read slabs', 'Prompt', 'Acceptance', 'needs DWG sample', 'Say: sample sent', 'gate 57 pass', 'src/a.js', 'manager', 'Building to Testing, review'])
+  for (const s of ['T-0007', 'Slab pieces', 'Testing, review', 'read slabs', 'Prompt', 'Acceptance', 'needs DWG sample', 'Say: sample sent', 'gate 57 pass', 'src/a.js', 'manager', 'Building to Testing, review'])
     assert.ok(text.includes(s), `missing ${s}`);
   const look = P.quickLook(document, TICKET).textContent;
-  assert.equal(look, 'T-0007 Slab piecesread slabsBuild it test first.Blocked: needs DWG sample. Say: sample sentmanager Building to Testing, review');
+  assert.equal(look, 'T-0007 Slab piecesBlocked: needs DWG sample. Say: sample sentTesting, review | Youread slabsBuild it test first.manager Building to Testing, review');
 });

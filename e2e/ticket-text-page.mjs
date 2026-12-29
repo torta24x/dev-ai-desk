@@ -1,6 +1,8 @@
 // FLW-T57 e2e [sev:high] Dev Desk T-0122: ticket text (folded panel, one-line summary on cards) and the Activity graph top, on a scratch stack (own HOME and desk folder).
 // Owner words (2026-12-13, verbatim): "Also reduce the text overall in the tickets"
 // Design words (owner 12-12): "put chunks in front of the user, not everything ... the 70% is where the person should be working ... the tab has to be on top"
+// Re-pinned 2026-12-29 (T-0324), steps 01 to 03: the ask of 13 Dec in its new shape. A card is three lines and has no summary; the summary of the ticket and the owner words are open
+//   in the part What of the panel, and the folds are Prompt, Acceptance and History. Needs the card hunks in public/index.html (test/helpers/crd-hunks.mjs).
 // Run by hand after W2 and W3 are committed: node e2e/ticket-text-page.mjs
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (free port); optional DESK_E2E_HOST (default 127.0.0.1), DESK_E2E_ALLOWED_HOSTS (comma list).
 // Never reads or writes the real ~/.claude, never touches a live port. Leaves the stack running (pid in <scratch>/stack.pid); stops only its own earlier pid.
@@ -36,6 +38,7 @@ writeFileSync(join(HOME, '.claude', 'hooks', 'chain-flow'), 'medium\n');
 const cfg = JSON.parse(readFileSync(join(WT, 'config.example.json'), 'utf8'));
 Object.assign(cfg, { users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: HOST, allowedHosts: ALLOWED });
 delete cfg.loginCommand; delete cfg.repos;
+cfg.public = { ...cfg.public, host: '127.0.0.1', port: PORT + 1 }; // Delta 2026-12-29 (T-0324): the example names the port of a live desk
 writeFileSync(join(DESK, 'config.json'), JSON.stringify(cfg, null, 2));
 const store = openStore(join(DESK, 'desk.sqlite'), cfg);
 const LONG = 'Rework the slab quantity takeoff so that every slab piece read from the drawing carries its thickness and its level and shows in the estimate sheet without the manual column fix the site team does today';
@@ -61,8 +64,9 @@ db.close();
 
 // ---- the stack, detached ----
 const logFd = openSync(join(SCR, 'stack.log'), 'w');
-const child = spawn('node', ['--no-warnings', 'src/server.mjs'], { cwd: WT, detached: true, stdio: ['ignore', logFd, logFd],
-  env: { ...process.env, HOME, DESK_HOME: DESK, DESK_PORT: String(PORT) } });
+const child = spawn('node', ['--no-warnings', 'src/server.mjs'], { cwd: WT, detached: true, // Delta 2026-12-29 (T-0324): no DESK_ word of the shell goes along, it may name the config of a live desk
+  stdio: ['ignore', logFd, logFd],
+  env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DESK_'))), HOME, DESK_HOME: DESK, DESK_CONFIG: join(DESK, 'config.json'), DESK_PORT: String(PORT) } });
 child.unref(); writeFileSync(join(SCR, 'stack.pid'), String(child.pid));
 for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/board', { headers: { 'x-desk-user': 'owner1' } })).ok) break; } catch { /* not yet */ } await sleep(500); }
 
@@ -89,19 +93,19 @@ await focus('board');
 const boardTop = await page.evaluate(() => document.getElementById('board').getBoundingClientRect().top / 1080);
 console.log(`info: #board starts at ${(boardTop * 100).toFixed(1)}% of 1080`);
 await step('01 board cards', async () => {
-  const bad = await page.locator('.card').evaluateAll((cs) => cs.flatMap((c) => [...c.children].map((k) => k.className.split(/\s+/)[0]).filter((k) => !['ctop', 'ctitle', 'csum', 'chips'].includes(k))));
-  if (bad.length) throw new Error(`card children outside ctop, ctitle, csum, chips: ${[...new Set(bad)]}`);
-  const s = longCard().locator('.csum'); if ((await s.count()) !== 1) throw new Error('long ticket has no .csum');
-  const h = (await s.boundingBox()).height; if (!(h < 26)) throw new Error(`.csum height ${h.toFixed(1)} px, want < 26`);
-  const t = (await s.textContent()).trim(); if (!t.endsWith('...')) throw new Error(`summary does not end with ...: ${t}`);
+  const bad = await page.locator('.card').evaluateAll((cs) => cs.flatMap((c) => [...c.children].map((k) => k.className.split(/\s+/)[0]).filter((k) => !['cline'].includes(k))));
+  if (bad.length) throw new Error(`card children other than its three lines: ${[...new Set(bad)]}`);
+  const n = await page.locator('.card').evaluateAll((cs) => cs.filter((c) => c.children.length !== 3).length); if (n) throw new Error(`${n} cards have not three lines`);
+  const h = (await longCard().boundingBox()).height; if (!(h <= 84)) throw new Error(`the long card is ${h.toFixed(1)} px high, want at most 84`);
+  if ((await longCard().textContent()).includes('Rework the slab')) throw new Error('the owner words are on the card');
   await shot('01-board-cards.png');
 });
 await step('02 panel folded', async () => {
   await longCard().click(); await page.waitForSelector('.panel.open .pbody', { timeout: 10000 });
-  const first = await page.locator('.panel.open .pbody').evaluate((b) => ({ role: b.children[0]?.dataset.role, shown: !!b.children[0]?.getBoundingClientRect().height }));
-  if (first.role !== 'summary' || !first.shown) throw new Error(`first child of .pbody: ${JSON.stringify(first)}`);
+  const first = await page.locator('.panel.open .pbody').evaluate((b) => { const q = b.querySelector('[data-cat="what"] .quote'); return { words: q?.textContent ?? '', shown: !!q?.getBoundingClientRect().height, fold: !!q?.closest('details') }; });
+  if (!first.words.startsWith('Rework the slab') || !first.shown || first.fold) throw new Error(`the owner words are open in What: ${JSON.stringify(first)}`);
   const folds = await page.locator('.panel.open details[data-fold]').evaluateAll((a) => a.map((d) => ({ f: d.dataset.fold, open: d.open })));
-  if (folds.length !== 4 || folds.some((x) => x.open)) throw new Error(`folds ${JSON.stringify(folds)}`);
+  if (folds.map((x) => x.f).filter((f) => f !== 'other').join() !== 'prompt,acceptance,history' || folds.some((x) => x.open)) throw new Error(`folds ${JSON.stringify(folds)}`);
   if (await page.locator('.panel.open details[data-fold="prompt"] > :not(summary)').first().isVisible()) throw new Error('Prompt body is visible while folded');
   await page.waitForFunction(() => Math.abs(document.querySelector('.panel.open').getBoundingClientRect().left) < 0.5, null, { timeout: 5000 });
   await shot('02-panel-folded.png');
