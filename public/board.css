@@ -79,9 +79,9 @@ input.inline{width:100%}
 .card .crw{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .card .crw::before{content:"\200B"} /* a first letter is never dropped for the dots: without this "r1" is left */
 .card .cauto{flex:0 100000000 auto;min-width:12px;overflow:hidden;text-overflow:ellipsis;color:var(--status-critical)}
-/* T-0324: a red reason is read whole (owner 12-22): it takes the next row of line 2, on that tile only */
-.board .card > .c2:has(> .cauto:not(.hold)){flex-wrap:wrap}
-.board .card .cauto:not(.hold){flex:1 0 100%;white-space:normal;overflow-wrap:anywhere}
+/* T-0324: a red reason is read whole (owner 12-22): it has a line of its own, on that tile only */
+.board .card > .c2b{font-size:var(--fs-xs);line-height:16px;font-weight:500;white-space:normal;overflow-wrap:anywhere}
+.board .card > .c2b > .cauto{flex:1 1 auto;min-width:0}
 .card .cauto.hold{color:var(--text-muted)}
 .card :is(.cmark,.crun,.cauto,.cstate[data-pause])::before{content:"";display:inline-block;flex:none;width:12px;height:12px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
 .card :is(.cauto,.cstate[data-pause])::before{margin-right:var(--sp-1);vertical-align:-2px}

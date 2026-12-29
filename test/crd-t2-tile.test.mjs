@@ -19,12 +19,14 @@ const LINE2 = ['cstate', 'cwho', 'cmark', 'crun', 'cauto'];
 
 test('CRD-T2 s1 three lines on every shape; line 2 keeps its order and holds no empty part', () => {
   for (const [name, make] of Object.entries(SHAPES)) {
-    const c = tile(make()); assert.deepEqual(c.children.map((x) => String(x.className)), ['cline c1', 'cline c2', 'cline c3'], name);
+    const c = tile(make()); const red = byClass(c, 'cauto').some((x) => !cls(x, 'hold')); // 12-29: a red reason has a line of its own, whole (owner 12-22, red lines whole and readable)
+    assert.deepEqual(c.children.map((x) => String(x.className)), ['cline c1', 'cline c2', ...(red ? ['cline c2b'] : []), 'cline c3'], name);
     const got = c.children[1].children.map(first); assert.deepEqual(got, LINE2.filter((x) => got.includes(x)), `${name}: the order of line 2`); assert.equal(got[0], 'cstate', `${name}: the state comes first`);
     assert.ok(cls(c, 'card')); assert.equal(c.role ?? c.getAttribute('role'), 'button'); assert.equal(c.tabIndex, 0); assert.equal(c.title, 'Click to open. Hover or press Space for a quick look.');
     for (const x of c.children[1].children) assert.ok(cls(x, 'cmark') || cls(x, 'crun') || x.textContent, `${name}: an empty ${x.className}`);
   }
-  assert.deepEqual(tile(SHAPES.five()).children[1].children.map(first), LINE2, 'all five parts');
+  const five = tile(SHAPES.five()); assert.deepEqual(five.children[1].children.map(first), LINE2.slice(0, 4), 'the four parts'); assert.deepEqual(five.children[2].children.map(first), ['cauto'], 'and the red reason under them');
+  assert.ok(tile(SHAPES.pauseAsked()).children[1].children.some((x) => cls(x, 'cauto') && cls(x, 'hold')), 'a hold by a person stays on line 2');
 });
 test('CRD-T2 s2 no summary, model, category, feature, repo, priority, ETA, tokens or auto badge on a tile', () => {
   const c = tile(mk({ priority: 'high', tokensSpent: 123456, ownerWords: 'words of the owner', model: 'zz-model', category: 'zz-cat', feature: 'zz-feat', repo: 'zz-repo' }, { summary: 'zz-summary', eta: 'zz-eta', auto: ['name', 'repo', 'feature'] }));

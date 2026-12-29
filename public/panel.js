@@ -191,10 +191,11 @@
     const run = v.running ? el('span', { className: 'crun', textContent: `running ${v.running}` }) : '';
     if (run) run.replaceChildren(el('span', { className: 'crw', textContent: 'running ' }), el('span', { className: 'crn', textContent: String(v.running) }));
     const line = (cls, ...kids) => el('span', { className: `cline ${cls}` }, ...kids);
+    const why = v.auto ? el('span', { className: 'cauto' + (v.auto.hold ? ' hold' : ''), textContent: v.auto.reason, title: v.auto.title }) : '';
     const card = el('div', { className: 'card' + (v.blocked ? ' blocked' : t.status === 'waiting_owner' ? ' you' : '') + (v.running ? ' running' : ''), tabIndex: 0, role: 'button', title: 'Click to open. Hover or press Space for a quick look.' },
       line('c1', el('span', { className: 'id', textContent: v.key }), v.title ? el('span', { className: 'ctitle', textContent: v.title, title: v.title }) : ''),
-      line('c2', state, v.who ? el('span', { className: 'cwho' + (v.who === 'You' ? ' you' : ''), textContent: v.who, title: v.whoTitle }) : '', mark, run,
-        v.auto ? el('span', { className: 'cauto' + (v.auto.hold ? ' hold' : ''), textContent: v.auto.reason, title: v.auto.title }) : ''),
+      line('c2', state, v.who ? el('span', { className: 'cwho' + (v.who === 'You' ? ' you' : ''), textContent: v.who, title: v.whoTitle }) : '', mark, run, v.auto?.hold ? why : ''),
+      v.auto && !v.auto.hold ? line('c2b', why) : '', // a red reason is read whole
       line('c3', branch, v.age ? el('span', { className: 'cage', textContent: v.age.text, title: v.age.title }) : ''));
     card.setAttribute('aria-label', v.label); return card;
   }

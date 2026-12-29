@@ -23,7 +23,7 @@ import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const BOOT = process.env.DESK_E2E_BOOT_ONLY === '1'; for (const k of ['PLAYWRIGHT_DIR', 'DESK_E2E_SCRATCH', 'DESK_E2E_PORT', 'DESK_E2E_SHOTS']) if (!process.env[k] && !(BOOT && k === 'PLAYWRIGHT_DIR')) { console.log(`need env ${k}`); process.exit(2); }
-const PORT = Number(process.env.DESK_E2E_PORT), OPEN = PORT + 1, SHOTS = process.env.DESK_E2E_SHOTS, OLD = process.env.DESK_E2E_OLD || null, BASE = `http://127.0.0.1:${PORT}`, PUB = `http://127.0.0.1:${OPEN}`; const STEPS = 25; const BEFORE = process.env.DESK_E2E_OLD_SHA || '29641aa'; // the desk before this ticket
+const PORT = Number(process.env.DESK_E2E_PORT), OPEN = PORT + 1, SHOTS = process.env.DESK_E2E_SHOTS, OLD = process.env.DESK_E2E_OLD || null, BASE = `http://127.0.0.1:${PORT}`, PUB = `http://127.0.0.1:${OPEN}`; const STEPS = 26; const BEFORE = process.env.DESK_E2E_OLD_SHA || '29641aa'; // the desk before this ticket
 if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65534 || [PORT, OPEN].some((p) => p === 4780 || p === 4781 || p === 4800)) { console.log('DESK_E2E_PORT must be a free port that is not a live desk port'); process.exit(2); }
 for (const p of [PORT, OPEN]) if (await new Promise((res) => { const s = net.connect(p, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false)); })) { console.log(`port ${p} is busy`); process.exit(2); }
 const chromium = BOOT ? null : createRequire(process.env.PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@playwright/test').chromium;
