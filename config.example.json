@@ -145,6 +145,7 @@
     "shots": { "roots": [], "dirs": [".playwright-mcp", ".cache"], "maxBytes": 4194304 },
     "repos": []
   },
+  "tickets": { "shots": { "roots": [], "maxBytes": 4194304 } },
   "autoMove": { "mode": "off", "user": "auto", "since": null, "maxPerRound": 20, "budgetMs": 2000, "mergeLookMs": 600000, "repeatAt": 0.6, "skipRepos": [] },
   "docs": {
     "enabled": false,

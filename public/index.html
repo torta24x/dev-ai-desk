@@ -207,38 +207,22 @@ function render() {
     col.ondrop = (e) => { e.preventDefault(); return dropOn(status); };
     if (!mine.length) col.append(el('div', { className: 'empty', textContent: 'Nothing here.' }));
     for (const t of mine) {
-      const v = DeskPanel.cardView(t); const auto = (k) => DeskPanel.autoBadge(document, t, k);
-      // Δ 2026-12-13 (T-0122): the card says less: id, title, one summary line, then chips (Next, Blocked, Pause, where) instead of lines
-      const chips = el('div', { className: 'chips' }, el('span', { className: 'chip s', textContent: v.status }));
-      if (v.next) chips.append(el('span', { className: 'chip n' + (v.next.startsWith('Next: you') ? ' y' : ''), textContent: v.next }));
-      if (t.fields.blocker) chips.append(el('span', { className: 'chip b', title: v.blocker, textContent: 'Blocked' }));
-      if (v.pause) chips.append(el('span', { className: 'chip', textContent: 'Pause requested' }));
-      if (t.running > 0) chips.append(el('span', { className: 'chip crun', textContent: `running ${t.running}` })); // Δ 2026-12-22 (T-0214)
-      if (v.model) chips.append(el('span', { className: 'chip o', textContent: v.model }));
-      for (const x of DeskPanel.whereParts(t)) chips.append(el('span', { className: 'chip', textContent: x.text }, auto(x.key)));
-      if (t.repo) chips.append(el('span', { className: 'chip', textContent: t.repo }, auto('repo')));
-      else if ((t.fields.autoPending || []).includes('repo')) chips.append(el('span', { className: 'chip', textContent: 'repo not set' }));
-      if (t.priority !== 'normal') chips.append(el('span', { className: 'chip' + (t.priority === 'high' ? ' y' : ''), textContent: t.priority + ' priority' }, auto('priority')));
-      if (v.eta) chips.append(el('span', { className: 'chip', textContent: v.eta }));
-      if (t.tokensSpent) chips.append(el('span', { className: 'chip', textContent: fmt(t.tokensSpent) + ' tokens' }));
-      const card = el('div', { tabIndex: 0, role: 'button', className: 'card' + (t.fields.blocker ? ' blocked' : status === 'waiting_owner' ? ' you' : '') + (t.running > 0 ? ' running' : ''), onclick: () => openTicket(t.key),
-          title: 'Click to open. Hover or press Space for a quick look.' },
-        el('span', { className: 'ctop' }, el('span', { className: 'id', textContent: v.key }), el('span', { className: 'cage', textContent: v.age })),
-        el('span', { className: 'ctitle', textContent: v.title }, auto('name')),
-        v.summary ? el('span', { className: 'csum', textContent: v.summary }) : '',
-        chips);
-      // Δ 2026-12-22 (T-0214): why the auto-move left the card here. Only in the status it was refused in; a start mark only while an agent runs.
-      const am = t.fields.autoMove;
-      if (am && (am.to === 'review' ? status === 'building' : am.to === 'waiting_owner' ? status === 'review' : t.running > 0 && ['inbox', 'ready'].includes(status))) card.append(el('span', { className: 'cauto' + (am.code === 'person_hold' ? ' hold' : ''), title: `${am.reason}, since ${sinceOf(am.at)}`, textContent: am.reason }));
+      const card = DeskPanel.tile(document, t, { guest: isGuest(), branchHover: true, branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [] }); // Delta 2026-12-29 (T-0324): three lines, built in panel.js
+      card.onclick = () => openTicket(t.key);
       card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); }
         if ((e.key === 'm' || e.key === 'M') && !viewOnly()) { e.preventDefault(); return moveMenuFor(t, card); }
         if (e.key === 'Enter') { e.preventDefault(); return openTicket(t.key); } };
       card.draggable = !viewOnly();
       card.ondragstart = (e) => { if (viewOnly()) return e.preventDefault(); e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move'; return startDrag(t); };
       card.ondragend = () => endDrag();
-      if (v.pause) card.append(el('span', { className: 'cpause', textContent: v.pause }));
-      card.onmouseenter = () => { clearTimeout(hover); hover = setTimeout(() => { if (!drag) quickLook(t.key, card, true); }, 450); };
-      card.onmouseleave = () => { clearTimeout(hover); if (lookBox.hidden) lookFor = null; // a hover look still loading is dropped
+      // Delta 2026-12-29 (T-0324): on a branch name the branch card shows, never the quick look with it
+      let onName = false;
+      const lookSoon = () => { clearTimeout(hover); hover = setTimeout(() => { if (!drag && !onName) quickLook(t.key, card, true); }, 450); };
+      card.onmouseenter = lookSoon;
+      card.onmouseover = (e) => { const was = onName; onName = Boolean(e.target?.closest?.('[data-branch]'));
+        if (onName) { clearTimeout(hover); if (lookBox.hidden) lookFor = null; else if (lookFor === t.key && !lookHover) DeskOverlay.close(lookBox); }
+        else if (was) lookSoon(); };
+      card.onmouseleave = () => { onName = false; clearTimeout(hover); if (lookBox.hidden) lookFor = null; // a hover look still loading is dropped
         hover = setTimeout(() => { if (lookHover) return; DeskOverlay.close(lookBox); }, 250); };
       col.append(card);
     }
@@ -264,7 +248,7 @@ async function load() {
   render(); boardDrawn = true; boardIn(); loadAgentRepos(); // the door knows the person only from this answer
 }
 // The side panel on the left; the board stays in view behind it.
-const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, onOpen: () => globalThis.DeskBoard?.ticketIn?.(), onClose: () => globalThis.DeskBoard?.nav?.ticket(), readOnly: viewOnly, isOwner: () => (data.config.owners || []).includes(viewer()),
+const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, onOpen: () => globalThis.DeskBoard?.ticketIn?.(), onClose: () => globalThis.DeskBoard?.nav?.ticket(), readOnly: viewOnly, guest: isGuest, shot: (key, n) => fetch(`/api/tickets/${key}/shot?n=${n}`, { headers: { 'x-desk-user': me() } }), live: (key) => data.tickets.find((x) => x.key === key) ?? null, isOwner: () => (data.config.owners || []).includes(viewer()),
   onChange: () => load(), confirm: (q) => confirm(q), requestPause: (t) => pauseSheetFor(t),
   branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [], // Delta 2026-12-24 (T-0240): asked late, the rule comes with a module that loads after this script
   showInGraph: (key) => globalThis.DeskBoard.deployOpen?.(key) }); // Δ 2026-12-16 (T-0072): "Where in the pipeline"
@@ -319,22 +303,14 @@ const toastBox = el('div', { className: 'toast', role: 'status' }); toastBox.hid
 let toastTimer = null;
 function toast(msg) { toastBox.textContent = msg; toastBox.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.hidden = true; }, 6000); }
 document.body.append(panel.el);
-// stand-in until CARD's panel.js (H1 to H5): one door by key with its four words, and the address told of an open and a close
-let openFault = null;
-const openKey = (key) => (panel.openKey ? panel.openKey(key) : (async () => { openFault = null;
-  try { if (!(await panel.open(await api('GET', '/api/tickets/' + key)))) return 'kept'; globalThis.DeskBoard?.ticketIn?.(); return 'open'; }
-  catch (e) { openFault = e; return e.code === 'not_found' ? 'unknown' : 'failed'; } })());
-if (!panel.openKey && typeof MutationObserver === 'function') { let was = false;
-  new MutationObserver(() => { const on = Boolean(panel.ticket); if (was && !on) globalThis.DeskBoard?.nav?.ticket(); was = on; }).observe(panel.el, { attributes: true, attributeFilter: ['class'] }); }
-// end of the stand-in
 async function showTicket(key) {
-  const r = await openKey(key);
+  const r = await panel.openKey(key); // Delta 2026-12-29 (T-0324): one door by key
   if (r === 'unknown') { $('count').className = 'count'; $('count').textContent = 'No ticket ' + key; }
-  else if (r === 'failed' && openFault) { $('count').className = 'count'; $('count').textContent = openFault.message; } // stand-in
-  return r;
+  else if (r === 'failed' && panel.why()) { $('count').className = 'count'; $('count').textContent = panel.why(); }
+  return r; // the word goes on to the address (public/address.js)
 }
 // A person's press on a ticket, wherever it stands: a move of its own, also while an address is still being opened. NAV itself calls showTicket.
-const openTicket = (key) => { const show = () => showTicket(key); return globalThis.DeskBoard?.press ? globalThis.DeskBoard.press(key, show) : show(); };
+function openTicket(key) { const show = () => showTicket(key); return globalThis.DeskBoard?.press ? globalThis.DeskBoard.press(key, show) : show(); }
 // Quick look: hover a card for a moment, or press Space on it. Closes on Esc, a click outside, or moving away.
 const lookBox = el('div', { className: 'quickpop' }); lookBox.hidden = true; document.body.append(lookBox);
 let lookFor = null; let hover = null; let lookHover = false; let lookSized = false; // Δ 2026-12-22 (T-0218): an edge let go outside the look does not close it
@@ -347,7 +323,7 @@ async function quickLook(key, anchor, byHover = false) {
   if (lookFor === key && !lookBox.hidden) { if (!byHover) DeskOverlay.close(lookBox); return; }
   lookFor = key; let t; try { t = await api('GET', '/api/tickets/' + key); } catch { return; }
   if (lookFor !== key) return;
-  lookBox.replaceChildren(DeskPanel.quickLook(document, t)); lookBox.hidden = false;
+  lookBox.replaceChildren(DeskPanel.quickLook(document, t, { guest: isGuest() })); lookBox.hidden = false;
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
   if (r) { const left = Math.min(r.right + 8, window.innerWidth - 340); lookBox.style.left = Math.max(8, left) + 'px'; lookBox.style.top = Math.max(8, Math.min(r.top, window.innerHeight - 320)) + 'px'; }
   DeskOverlay.open(lookBox, { close: () => { lookBox.hidden = true; lookFor = null; lookHover = lookSized = false; }, anchor });

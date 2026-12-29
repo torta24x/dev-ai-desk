@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Board tile and ticket panel in six parts (T-0324): Needs you, Status, What, Result, Work, History, always in that order, most important first. A tile has three
+  lines: number and title; state, who is next, blocker, running agents; branch and age. In the panel an empty part is not drawn, a long text is cut with
+  a More button, and every other stored field is under History, Other fields. A picture that a ticket lists by its path shows under Result when
+  `tickets.shots.roots` names its folder, for owners and users only. Off by default, see `docs/config.md`.
 - Branches dial, outer ring (T-0297): one ring outside the rim says from where each branch was pulled: a dot for dev or main, a triangle with an arc for a feature,
   "?" when it is not known, hollow and dashed for a guess. The card and the name say it in words. The answer has a new key `origin` on each row.
 - Branches, small points (T-0246): a window opened by its name shows its local proof and GitHub CI runs as lines that keys can open. A proof

@@ -444,6 +444,21 @@ a branch moved, and no path is sent to the page or kept.
 
 The desk counts while the page is watched and keeps a count for 5 minutes.
 
+## tickets
+
+The pictures that a ticket lists by their full path, for the Result section of its panel. Off by default.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| shots.roots | string[] | [] | Folders whose pictures a ticket may show; [] = off, the panel shows file names. A leading ~ expands to the home folder. | ["/path/to/pictures"] |
+| shots.maxBytes | integer | 4194304 | Largest picture served. Never over 16777216. | 4194304 |
+
+- Any 1920 PNG under a root can be shown by a ticket to owners and users. Choose a root with that in mind.
+- A guest or view user gets no picture and no file name of one.
+- The page sends a ticket number and a picture number (0 to 59), never a path. A picture is a PNG at least 1920 pixels wide and 500 high.
+  A link that leads out of the roots, a file with a second hard link and any other file are refused, all with the same answer.
+- Restart the desk after a change.
+
 ## autoMove
 
 The Board follows the running agents (off by default). Keys sit under `autoMove` in config.json. After each collection the

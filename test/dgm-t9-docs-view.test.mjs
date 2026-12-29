@@ -39,7 +39,7 @@ test('DGM-T9 s1 the segment: third, with its count; not there without diagrams',
 });
 
 test('DGM-T9 s2 the address opens a diagram, and follows it', async (t) => {
-  const src = /^const DOCS_HASH = \/(.+)\/;/m.exec(text('public/index.html'))?.[1]; assert.equal(new RegExp(src).exec('#docs=graphs/loops')?.[1], 'graphs/loops');
+  const A = await import('../public/address.js'); assert.deepEqual(A.fromHash('#docs=graphs/loops'), A.read('/docs/graphs/loops'), 'an old # link is the new address'); assert.ok(A.isPage('/docs/graphs/loops')); // Delta 2026-12-29 (T-0326): address.js holds the rule that DOCS_HASH held
   for (const [tail, id] of [['graphs', 'process'], ['graphs/process', 'process'], ['graphs/loops', 'loops'], ['graphs/harness', 'harness']]) await t.test(tail, async (s) => { const w = await world(s); await w.open(tail); await w.settle(); assert.equal(w.view(), 'graphs'); assert.deepEqual(w.chosen(), [id]); assert.equal(w.location.hash, `#docs=graphs/${id}`); assert.deepEqual(w.boxes(), w.g[id].boxes.map((b) => b.id)); });
   await t.test('it follows', async (s) => { const w = await world(s); await w.open('graphs'); await w.press(w.item('harness')); assert.equal(w.location.hash, '#docs=graphs/harness'); assert.deepEqual(w.boxes(), ['mac']); w.page.shown('docs'); assert.equal(w.location.hash, '#docs=graphs/harness', 'a tail is kept'); await w.press(w.one('docs-seg-map')); assert.equal(w.location.hash, '#docs=map'); await w.press(w.seg()); assert.equal(w.location.hash, '#docs=graphs/harness', 'the view comes back to the last one'); });
 });

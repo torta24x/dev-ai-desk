@@ -31,9 +31,10 @@ const topReads = (all) => reads(all.map((p) => p.code).join('\n'), /\bdata\??\.c
 // Every use of the word config in the pages today that is no plain read of a key. Each is taken out once; what is left over is a new way to the
 // config (a destructure, config['x'], another name, a second place that passes it on whole) and is refused, in every file.
 const USES = ['let data = { tickets: [], config: { users: [], maxBuilding: 0 } };', 'B.card.config()?.tabs?.prompts === true', 'card: { config: () => data.config, ', 'const config = board.config() ?? {};', 'config: dualConfig, ',
-  'function splitFor(config = {})', 'mountDual({ root, cards, config = {}, ', 'const split = splitFor(config);', "(inForce.source === 'config' ? 'config' : 'word file')"];
+  'function splitFor(config = {})', 'mountDual({ root, cards, config = {}, ', 'const split = splitFor(config);', "(inForce.source === 'config' ? 'config' : 'word file')",
+  "(model.inForce.source === 'config' ? S.config : S.file)"];
 // the word in a text for people; a new such text goes here
-const TEXTS = ['set usage.envFile in config.json.', 'Set docs.homes in the config of this desk.', "'Set in config'", 'window set in config.flow`'];
+const TEXTS = ['set usage.envFile in config.json.', 'Set docs.homes in the config of this desk.', "'Set in config'", 'window set in config.flow`', "config: 'the config'", '(config key docs.flows.skill)'];
 
 test('BCF-T3 s1 the pages read these config keys and no other', () => {
   const all = pages(); assert.ok(all.length > 40 && all.some((p) => p.file === 'index.html'), 'the pages are found');

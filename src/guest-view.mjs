@@ -167,6 +167,7 @@ export const GUEST_ROUTES = Object.freeze([
   row('GET', /^\/api\/tickets\/T-\d+$/, readTicket, { gone: NO_KEY }),
   row('PATCH', /^\/api\/tickets\/T-\d+$/, writtenTicket, { keep: ['key'] }),
   row('GET', /^\/api\/tickets\/T-\d+\/moves$/, 'scrub'),
+  own('GET', /^\/api\/tickets\/T-\d+\/shot$/, 'crd-t6-ticket-shot-route'), // Delta 2026-12-29 (T-0324)
   row('POST', /^\/api\/tickets\/T-\d+\/(?:move|autofill)$/, writtenTicket, { keep: ['key'] }),
   row('POST', /^\/api\/tickets\/T-\d+\/claim$/, 'refuse'), // claims are made by agents, and a clash names the files of hidden tickets
   row('POST', /^\/api\/tickets$/, writtenTicket, { keep: ['key'] }),

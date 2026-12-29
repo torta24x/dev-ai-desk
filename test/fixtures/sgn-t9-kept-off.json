@@ -2024,7 +2024,30 @@
     "desk.sqlite",
     "layout.sqlite",
     "passcodes.json"
-   ]
+   ],
+   {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "on": false,
+     "total": 0
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only"
+    }
+   }
   ],
   "calls": {
    "public sign-in agent": 0,
@@ -2042,6 +2065,7 @@
    "local owner GET /api/board": 6,
    "local owner GET /api/tickets/T-1": 7,
    "local owner GET /api/tickets/T-1/moves": 8,
+   "local owner GET /api/tickets/T-1/shot": 75,
    "local owner GET /api/similar": 9,
    "local owner GET /api/activity": 10,
    "local owner GET /api/reports": 11,
@@ -2139,6 +2163,7 @@
    "local person GET /api/board": 51,
    "local person GET /api/tickets/T-1": 7,
    "local person GET /api/tickets/T-1/moves": 8,
+   "local person GET /api/tickets/T-1/shot": 75,
    "local person GET /api/similar": 9,
    "local person GET /api/activity": 10,
    "local person GET /api/reports": 11,
@@ -2236,6 +2261,7 @@
    "local agent GET /api/board": 51,
    "local agent GET /api/tickets/T-1": 7,
    "local agent GET /api/tickets/T-1/moves": 8,
+   "local agent GET /api/tickets/T-1/shot": 75,
    "local agent GET /api/similar": 9,
    "local agent GET /api/activity": 10,
    "local agent GET /api/reports": 11,
@@ -2333,6 +2359,7 @@
    "local unknown GET /api/board": 60,
    "local unknown GET /api/tickets/T-1": 60,
    "local unknown GET /api/tickets/T-1/moves": 60,
+   "local unknown GET /api/tickets/T-1/shot": 60,
    "local unknown GET /api/similar": 60,
    "local unknown GET /api/activity": 60,
    "local unknown GET /api/reports": 60,
@@ -2430,6 +2457,7 @@
    "local nobody GET /api/board": 61,
    "local nobody GET /api/tickets/T-1": 61,
    "local nobody GET /api/tickets/T-1/moves": 61,
+   "local nobody GET /api/tickets/T-1/shot": 61,
    "local nobody GET /api/similar": 61,
    "local nobody GET /api/activity": 61,
    "local nobody GET /api/reports": 61,
@@ -2527,6 +2555,7 @@
    "public owner GET /api/board": 63,
    "public owner GET /api/tickets/T-1": 7,
    "public owner GET /api/tickets/T-1/moves": 8,
+   "public owner GET /api/tickets/T-1/shot": 75,
    "public owner GET /api/similar": 9,
    "public owner GET /api/activity": 10,
    "public owner GET /api/reports": 11,
@@ -2624,6 +2653,7 @@
    "public person GET /api/board": 67,
    "public person GET /api/tickets/T-1": 7,
    "public person GET /api/tickets/T-1/moves": 8,
+   "public person GET /api/tickets/T-1/shot": 76,
    "public person GET /api/similar": 9,
    "public person GET /api/activity": 10,
    "public person GET /api/reports": 11,
@@ -2721,6 +2751,7 @@
    "public agent GET /api/board": 70,
    "public agent GET /api/tickets/T-1": 70,
    "public agent GET /api/tickets/T-1/moves": 70,
+   "public agent GET /api/tickets/T-1/shot": 70,
    "public agent GET /api/similar": 70,
    "public agent GET /api/activity": 70,
    "public agent GET /api/reports": 70,
@@ -2818,6 +2849,7 @@
    "public unknown GET /api/board": 70,
    "public unknown GET /api/tickets/T-1": 70,
    "public unknown GET /api/tickets/T-1/moves": 70,
+   "public unknown GET /api/tickets/T-1/shot": 70,
    "public unknown GET /api/similar": 70,
    "public unknown GET /api/activity": 70,
    "public unknown GET /api/reports": 70,
@@ -2915,6 +2947,7 @@
    "public nobody GET /api/board": 70,
    "public nobody GET /api/tickets/T-1": 70,
    "public nobody GET /api/tickets/T-1/moves": 70,
+   "public nobody GET /api/tickets/T-1/shot": 70,
    "public nobody GET /api/similar": 70,
    "public nobody GET /api/activity": 70,
    "public nobody GET /api/reports": 70,

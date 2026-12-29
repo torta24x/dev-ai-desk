@@ -27,6 +27,7 @@ export const ROUTES = T(`
   GET   /api/board                              both   avg
   GET   /api/tickets/T-1                        both   avg
   GET   /api/tickets/T-1/moves                  both   avg
+  GET   /api/tickets/T-1/shot                   both   av
   GET   /api/similar                            both   avg
   GET   /api/activity                           both   avg
   GET   /api/reports                            both   avg

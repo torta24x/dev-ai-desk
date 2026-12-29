@@ -32,6 +32,7 @@ import { checkEmails } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email
 import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-22 (T-0208): the Branches page API
 import { REPORTS_FILE, readReports } from './reports.mjs'; // Δ 2026-12-22 (T-0205): the Reports tab
 import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
+import { ticketShot } from './ticket-shots.mjs'; // Delta 2026-12-29 (T-0324): the pictures a ticket lists
 import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
 import { configReader, openAutoMove } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the Board follows the running agents
 import { EVENTS_PATH, RUN_PATH, branchEventsRoute, branchRunRoute, openBranchEvents } from './branch-events.mjs'; // Δ 2026-12-22 (T-0208): what happened on one branch
@@ -201,6 +202,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const layouts = arguments[1]?.layouts ?? null; // Δ 2026-12-22 (T-0218): openLayouts(...) or null (sizes are not kept)
   const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
   const branchShots = branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null; // Δ 2026-12-22 (T-0208)
+  const ticketShots = shotSettings(store.config.tickets?.shots, { home: process.env.HOME, warn: (m) => console.warn(m.replace('branches.', 'tickets.')) }); // Delta 2026-12-29 (T-0324): no root = off
   const branchEvents = branches ? openBranchEvents({ branches, config: store.config }) : null; // Δ 2026-12-22 (T-0208)
   const reportsFile = arguments[1]?.reportsFile ?? (flow?.inboxDir ? join(flow.inboxDir, REPORTS_FILE) : null); // Δ 2026-12-22 (T-0205): read only, never written here
   const fromOwnPage = originCheck(store.config); // Δ 2026-12-22 (T-0171 review r2)
@@ -469,6 +471,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 404, { error: 'not_found' });
       }
 
+      const shotOf = req.method === 'GET' ? /^\/api\/tickets\/(T-\d+)\/shot$/.exec(path) : null; // Delta 2026-12-29 (T-0324): it refuses a guest itself, before it reads the ticket
+      if (shotOf) return writeBranches(res, await ticketShot({ key: shotOf[1], query: url.searchParams, guest: see.guest, store, shots: ticketShots }));
       const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|moves|claim|autofill))?$/.exec(path);
       if (m) {
         const [, key, verb] = m;

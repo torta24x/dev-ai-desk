@@ -30,7 +30,8 @@ const THROUGH = [['send', 'deskSee.closed(req.method, path)|see.closed(req.metho
 // call | words of its line | why it may go past the door | the test that holds its guard
 const NOT_THROUGH_SEND = [['docs.write', 'docs.route(', 'the docs are open to an owner on this machine only', 'doc-t3-privacy'],
   ['writeCi', 'enabled: false, runs: []', 'a fixed answer: CI is off', 'ci-api'], ['writeCi', 'ciRoute(ci, req, url', 'filtered in ciapi.mjs before its counts and tag are made (K5)', 'gvw-t8-guest-etag-and-ci'],
-  ['writeBranches', 'branchEventsRoute(', 'forViewer: open projects only', 'brn-t28-hidden-and-guests'], ['writeBranches', 'branchRunRoute(', 'as events', 'brn-t69-run-route'], ['writeBranches', 'branchesRoute(', 'as events; no screenshot for a guest', 'brn-t4-branches-api']];
+  ['writeBranches', 'branchEventsRoute(', 'forViewer: open projects only', 'brn-t28-hidden-and-guests'], ['writeBranches', 'branchRunRoute(', 'as events', 'brn-t69-run-route'], ['writeBranches', 'branchesRoute(', 'as events; no screenshot for a guest', 'brn-t4-branches-api'],
+  ['writeBranches', 'ticketShot(', 'a guest gets 403 before the ticket is read', 'crd-t6-ticket-shot-route']]; // Delta 2026-12-29 (T-0324)
 function unlisted(server) {
   const left = [...THROUGH, ...NOT_THROUGH_SEND].map(([call, words]) => ({ call, words: words.split('|') })), out = [];
   for (const s of statements(server)) { const i = left.findIndex((l) => l.call === s.call && l.words.some((w) => s.line.includes(w))); if (i < 0) out.push(`${s.call}: ${s.line.slice(0, 200)}`); else left.splice(i, 1); }

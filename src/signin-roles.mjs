@@ -40,6 +40,7 @@ export const RULES = Object.freeze([
   row('board', 'GET', /^\/api\/board$/, ALL),
   row('ticket', 'GET', /^\/api\/tickets\/T-\d+$/, ALL),
   row('ticket-moves', 'GET', /^\/api\/tickets\/T-\d+\/moves$/, ALL),
+  row('ticket-shot', 'GET', /^\/api\/tickets\/T-\d+\/shot$/, PEOPLE), // Delta 2026-12-29 (T-0324): as branch-shot; the route itself refuses a view user
   row('similar', 'GET', /^\/api\/similar$/, ALL),
   row('activity', 'GET', /^\/api\/activity$/, ALL),
   row('reports', 'GET', /^\/api\/reports$/, ALL),
