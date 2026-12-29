@@ -4,7 +4,7 @@
    Δ 2026-12-25 (T-0251): the two tabs of the panel, the menu of a box, the chips of the kinds and the key of the lines. */
 #docsMain{display:flex;flex-direction:column;height:calc(100vh - var(--docs-top, 44px));padding:0;overflow:clip;font-family:var(--font-sans);font-size:var(--fs-sm);color:var(--text)}
 #docsMain[hidden],#docsMain [hidden]{display:none}
-.docsbar{flex:none;display:flex;align-items:center;gap:var(--sp-3);height:40px;padding:0 var(--sp-6);white-space:nowrap}
+.docsbar{flex:none;display:flex;align-items:center;gap:var(--sp-3);height:40px;padding:0 var(--page-x, var(--sp-6));white-space:nowrap}
 .docsseg{flex:none;display:flex;padding:2px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
 .docsseg button{height:var(--sp-6);padding:0 var(--sp-3);border:0;border-radius:var(--radius-sm);background:none;font-size:var(--fs-row);font-weight:500;color:var(--text-muted)}
 .docsseg button:hover{color:var(--text)}
@@ -32,14 +32,22 @@ button.docsstep:hover{text-decoration:underline}
 .docshit{font-size:var(--fs-row);font-weight:600}
 .docswhere,.docsmore{color:var(--text-muted)}
 .docsmore{padding:var(--sp-1) var(--sp-2)}
-.docsbody{position:relative;flex:1 1 auto;min-height:0;margin:0 var(--sp-6)}
+.docsbody{position:relative;flex:1 1 auto;min-height:0;margin:0 var(--page-x, var(--sp-6))}
 .docsbody > .docsstage{position:absolute;inset:0} /* over .brzview, which comes later and says relative */
 .docsflow{position:absolute;inset:0;overflow:auto;scrollbar-width:thin}
+/* Delta 2026-12-29 (T-0330): Agent levels, the one scroller of its view; the button at the right end of the bar goes to the full diagram and back */
+.docslevels{position:absolute;inset:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;scrollbar-gutter:stable}
+.docslevels .brzview{touch-action:pan-y}
+button.docsswap{flex:none;height:var(--ctl-sm);margin-left:auto;padding:0 var(--sp-3);font-size:var(--fs-row)}
+#docsMain[data-view="flows"] .docs-panel-item:has(.docs-panel-note) .docs-panel-name{display:block;font-size:var(--fs-sm);color:var(--text-muted)}
+#docsMain[data-view="flows"] .docs-panel-item .docs-panel-note{color:var(--text)}
+#docsMain[data-view="flows"] .docs-panel-item button{display:block;width:100%;height:auto;padding:0;border:0;background:none;text-align:left;white-space:normal}
+#docsMain[data-view="flows"] .docs-panel-item button .docs-panel-note{font-size:var(--fs-row);color:var(--brand)}
 /* Δ 2026-12-25 (T-0252): the diagrams; their own parts are in docs-graphs.css */
 .docsbody > .docsdiagrams{position:absolute;inset:0}
 .docsbody > .docsdiagrams[hidden]{display:none}
 .docssays{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;font-size:var(--fs-base);color:var(--text-muted);pointer-events:none}
-.docsstatus{flex:none;display:flex;align-items:center;gap:var(--sp-3);height:24px;padding:0 var(--sp-6);border-top:1px solid var(--border);background:var(--surface);color:var(--text-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.docsstatus{flex:none;display:flex;align-items:center;gap:var(--sp-3);height:24px;padding:0 var(--page-x, var(--sp-6));border-top:1px solid var(--border);background:var(--surface);color:var(--text-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 button.docslink{height:auto;padding:0;border:0;background:none;font-size:inherit;color:var(--brand)}
 button.docslink:hover{text-decoration:underline}
 .docsnote{color:var(--status-warn)}
@@ -117,3 +125,4 @@ button.docskey-btn{height:var(--sp-5);min-height:0;padding:0 var(--sp-2);font-si
 .docs-panel-more{margin-top:var(--sp-2)}
 .docs-panel-list{margin:0;padding:0;list-style:none}
 .docs-panel-item{padding:var(--sp-2) 0;border-bottom:1px solid var(--border);font-size:var(--fs-row);overflow-wrap:anywhere}
+@media (max-width:640px){.docsbar{gap:var(--sp-2);padding:0 var(--page-x, var(--sp-3))} .docsbody{margin:0 var(--page-x, var(--sp-3));--docs-panel-w:100%} .docsseg button,button.docsswap{padding:0 var(--sp-2)}}

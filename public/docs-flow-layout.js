@@ -114,6 +114,7 @@ export function layoutFlow(model, flow, { w = 1318 } = {}) {
       if (alone(again, 1)) line(d, again, [...start, [midX(again), foot(1)], [midX(again), bottom(again)]], e, t, lab);
       else { const g = inGap(1, 0.75), py = midY(again) + 12; line(d, again, [...start, [g, foot(1)], [g, py], [again.x, py]], e, t, lab); } },
     'run>review': (e) => { const d = decided('run'), r = step('review'), t = guardOf(e); line(d, r, across(d, r, inGap(9, 0.35)), e, t, t && beside(d, t)); },
+    // over the place where the arrow from the fix came in, so the eye goes on; the label stands beside its start
     'run>final': (e) => { const d = decided('run'), f = step('final'); const t = `${guardOf(e) ?? ''}${e.after ? ` after ${e.after}` : ''}${e.said ? `, line ${e.said.line}` : ''}`.trim();
       line(d, f, [[midX(d), d.y], [midX(d), top(0)], [midX(f), top(0)], [midX(f), f.y]], e, t || null, [midX(d) + 8, top(0) - 4]); },
     'review>final': (e) => line(step('review'), step('final'), across(step('review'), step('final'), inGap(10, 0.4)), e),
@@ -135,4 +136,86 @@ export function layoutFlow(model, flow, { w = 1318 } = {}) {
       put({ id: `note ${role} ${n.what}`, type: 'note', at: role, what: n.what, unread: n.value == null, text: noteText(n), said: n.said ?? null, x, y: ny, w: size[i], h: NOTE_H, tie: [[tie, midY(d) + d.h / 2 - Math.abs(tie - midX(d))], [tie, ny]] }); return x + size[i] + 4; }, x0);
   }
   return { w: W, h: notes.length ? ny + NOTE_H + 2 : low + CHANNEL, flow, boxes, arrows, unplaced: [...new Set(read.filter((s) => !(s.role in COLUMN)).map(stepName))], unrouted };
+}
+
+/* ---- the simple picture of all levels ----
+   Delta 2026-12-29 (T-0330): Owner 12-29 "I think documentation needs an update. So we have the advanced L1, L2, L3 versions of things that is not
+   reflected anywhere. I need it to be like a graph format. Like how we have created a deployment graph, the similar way it has to be there with slight
+   level of animation. Think it from a customer user perspective, it is very difficult."
+   levelFacts counts what the read table says; layoutLevels gives each role its place. The place comes from the role alone, so no level moves a box. */
+const PLACE = { start: [0, 0], rewrite: [1, 0], plan: [2, 0], check: [3, 0], context: [3, 1], build: [4, 0], test: [4, 1], run: [5, 0], review: [6, 0], final: [7, 0], rework: [7, 1], end: [8, 0] }; // [column, row]
+const ORDER = ['rewrite', 'plan', 'check', 'context', 'build', 'test', 'run', 'review', 'final', 'rework'];
+const AGAIN = 'r2+', placed = (role) => Object.hasOwn(PLACE, role);
+export const isLater = (s) => s.role === 'plan' && Boolean(s.variant) && s.variant !== 'r1'; // the plan of a later round
+const settable = (model) => (model?.levels ?? []).filter((l) => !l.retired);
+// Back = to an earlier step, or into and out of the fix. after = taken only when the step before came from a named one.
+export const arrowKind = (e) => (e.after ? 'after' : e.kind === 'back' || e.kind === 'rework' || (placed(e.from) && placed(e.to) && PLACE[e.to][0] < PLACE[e.from][0]) ? 'back' : 'forward');
+
+// Each step that any level holds or an arrow names, in the order of the work; roles without a place come last.
+export function stepsOfAll(model) {
+  const seen = new Map(), read = settable(model).flatMap((l) => l.steps ?? []);
+  const add = (role, variant) => { const s = { role, variant: variant ?? null }; if (!seen.has(stepName(s))) seen.set(stepName(s), { id: stepName(s), ...s }); };
+  for (const s of read) add(s.role, s.variant);
+  for (const r of new Set((model?.edges ?? []).flatMap((e) => [e.from, e.to]))) {
+    if (r === 'start' || r === 'end' || read.some((s) => s.role === r)) continue;
+    if (r === 'plan' && !read.length) { add(r, 'r1'); add(r, AGAIN); } else add(r); // without a table nobody can say that there is no later round
+  }
+  const rank = (s) => { const i = ORDER.indexOf(s.role); return (i < 0 ? ORDER.length : i) * 2 + (isLater(s) ? 1 : 0); };
+  return [...seen.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+export function levelFacts(model, inForce = model?.inForce) {
+  const all = stepsOfAll(model), now = inForceOf(model, inForce); let before = null;
+  const levels = settable(model).map((l) => {
+    const read = new Map((l.steps ?? []).map((s) => [stepName(s), s])), count = {};
+    const steps = all.map(({ id, role, variant }) => {
+      const s = read.get(id), known = s?.model != null, was = before?.get(id); if (known) count[s.model] = (count[s.model] ?? 0) + 1;
+      return { id, role, variant, model: s?.model ?? null, effort: s?.effort ?? null, unread: known ? null : s?.unread ?? 'not in the table', src: s?.src ?? null, changed: Boolean(known && was?.model != null && (was.model !== s.model || was.effort !== (s.effort ?? null))) };
+    });
+    before = new Map(steps.map((s) => [s.id, s])); return { flow: l.flow, label: l.label ?? l.flow, inUse: l === now, steps, count };
+  });
+  const models = [...new Set(levels.flatMap((l) => l.steps.map((s) => s.model)).filter((m) => m != null))];
+  const last = levels.at(-1)?.count ?? {}, top = models.filter((m) => last[m]).sort((a, b) => last[b] - last[a])[0] ?? null;
+  const of = levels.map((l) => l.count[top] ?? 0); // a level with nothing read is no smaller number, so nothing is said of a rise
+  const rising = top !== null && levels.every((l) => l.steps.some((s) => s.model != null)) && of.every((n, i) => !i || n >= of[i - 1]) && of.at(-1) > of[0];
+  return { total: all.length, models, top, rising, levels };
+}
+
+// Three forms by the width of the stage: wide, compact (the effort stands on a line of its own) and, under 1270 px, a list.
+const FORMS = { wide: { bw: 180, bh: 84, gap: 24, pad: 28 }, compact: { bw: 132, bh: 76, gap: 20, pad: 16 } };
+const TITLE = 56, OVER = 34, ROW_GAP = 60, BELOW = 40;
+export function layoutLevels(model, { w = 1868 } = {}) {
+  const all = stepsOfAll(model), extra = new Set(all.filter((s) => s.role === 'plan').slice(2)); // there is room for two plans
+  const steps = all.filter((s) => placed(s.role) && !extra.has(s)), edges = model?.edges ?? [], form = w >= 1720 ? 'wide' : 'compact';
+  const { bw, bh, gap, pad } = FORMS[form], mode = w < 1270 ? 'list' : 'graph', of = (n) => Math.round(n * bw / 180); // of: a distance along a box
+  const y0 = TITLE + OVER, low = y0 + bh + ROW_GAP + bh, W = pad * 2 + 8 * (bw + gap) + bw, H = low + BELOW + pad;
+  const box = (id, role, more) => { const again = isLater({ role, ...more }), [c, r] = again && steps.some((s) => s.role === 'plan' && !isLater(s)) ? [PLACE.plan[0], 1] : PLACE[role];
+    return { id, type: 'step', role, variant: null, at: null, x: pad + c * (bw + gap), y: y0 + r * (bh + ROW_GAP), w: bw, h: bh, row: r, i: r === 0 || role === 'test' ? c : null, ...more }; };
+  const cap = (at) => ({ ...box(at, at, { type: 'cap', at }), role: null });
+  const boxes = [cap('start'), ...steps.map((s) => box(s.id, s.role, { variant: s.variant })), cap('end')];
+  const unplaced = all.filter((s) => !steps.includes(s)).map((s) => s.id), none = { mode, form, w: W, h: H, boxes, arrows: [], unplaced, unrouted: [] };
+  const node = (role) => boxes.find((b) => (b.at ?? b.role) === role), plans = boxes.filter((b) => b.role === 'plan'), first = plans[0], again = plans.at(-1);
+  const midX = (b) => b.x + b.w / 2, midY = (b) => b.y + b.h / 2, right = (b) => b.x + b.w, bottom = (b) => b.y + b.h, inGap = (b) => right(b) + gap / 2; // the middle of the gap behind b
+  const S = node('start'), E = node('end'), way = `M${midX(S)} ${midY(S)}L${midX(E)} ${midY(E)}`, at = { ...none, first: { cx: W / 2, cy: H / 2 }, way };
+  if (mode === 'list') return at;
+
+  const mid = y0 + bh + 30, under = low + 20, over = y0 - 22, arrows = [], unrouted = [];
+  const line = (e, points, labelAt = null) => arrows.push({ from: e.from, to: e.to, kind: arrowKind(e), guard: e.guard ?? null, after: e.after ?? null, points, labelAt, said: e.said ?? null });
+  const straight = (e) => line(e, [[right(node(e.from)), midY(node(e.from))], [node(e.to).x, midY(node(e.to))]]);
+  const upInto = (e, a, b) => line(e, [[right(a), midY(a)], [inGap(a), midY(a)], [inGap(a), midY(b) + 14], [b.x, midY(b) + 14]]);
+  const ROUTES = {
+    'plan>check': (e) => { const c = node('check'); line(e, [[right(first), midY(first)], [c.x, midY(c)]]); if (again !== first) { const y = midY(again) - 10; line(e, [[right(again), y], [inGap(again), y], [inGap(again), midY(c) + 14], [c.x, midY(c) + 14]]); } },
+    'check>test': (e) => { const c = node('check'), t = node('test'); line(e, [[inGap(c), midY(c)], [inGap(c), midY(t)], [t.x, midY(t)]]); },
+    'test>run': (e) => upInto(e, node('test'), node('run')),
+    'check>plan': (e) => { const c = node('check'), x = c.x + of(40), to = midX(again); line(e, [[x, bottom(c)], [x, mid], [to, mid], [to, again.row ? again.y : bottom(again)]], { x: inGap(again) - 6, y: mid - 6, anchor: 'end' }); },
+    'check>context': (e) => { const c = node('check'), x = c.x + of(128); line(e, [[x, bottom(c)], [x, node('context').y]], { x: x - 6, y: mid + 18, anchor: 'end' }); },
+    'context>plan': (e) => { const c = node('context'), y = midY(c) + 10; line(e, again.row ? [[c.x, y], [right(again), y]] : [[c.x, y], [again.x + of(150), y], [again.x + of(150), bottom(again)]]); },
+    'run>plan': (e) => { const r = node('run'), x = r.x + of(60), to = again.x + of(28); line(e, [[x, bottom(r)], [x, under], [to, under], [to, bottom(again)]], { x: (x + to) / 2, y: under - 5, anchor: 'middle' }); },
+    'final>rework': (e) => { const f = node('final'), x = midX(f); line(e, [[x, bottom(f)], [x, node('rework').y]], { x: x + 6, y: mid + 4, anchor: 'start' }); },
+    'rework>run': (e) => { const r = node('rework'), n = node('run'), x = n.x + of(100); line(e, [[r.x, midY(r)], [x, midY(r)], [x, bottom(n)]]); },
+    'run>final': (e) => { const r = node('run'), f = node('final'), x = r.x + of(100), to = midX(f); line(e, [[x, r.y], [x, over], [to, over], [to, f.y]], { x: x - 8, y: r.y - 7, anchor: 'end' }); },
+  };
+  for (const [a, b] of [['start', 'rewrite'], ['rewrite', 'plan'], ['check', 'build'], ['build', 'run'], ['run', 'review'], ['review', 'final'], ['final', 'end']]) ROUTES[`${a}>${b}`] = a === 'rewrite' ? (e) => line(e, [[right(node(a)), midY(node(a))], [first.x, midY(first)]]) : straight;
+  for (const e of edges) { const route = Object.hasOwn(ROUTES, `${e.from}>${e.to}`) && ROUTES[`${e.from}>${e.to}`]; if (route) route(e); else unrouted.push(`${e.from} to ${e.to}`); }
+  return { ...at, arrows, unrouted };
 }

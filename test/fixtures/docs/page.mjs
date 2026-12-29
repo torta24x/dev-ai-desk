@@ -106,7 +106,8 @@ export async function docsWorld(t, load, { stored = [], width = W, height = H, .
     right: async (n) => { const at = { button: 2, buttons: 2, clientX: 300, clientY: 300, detail: 1 }; await x.fire(n, 'pointerdown', at); await x.fire(n, 'mousedown', at); await x.fire(n, 'pointerup', at); const ev = await x.fire(n, 'contextmenu', { ...at, detail: 0 }); await x.settle(); return ev; },
     key: async (key) => { const a = document.activeElement; const at = a && document.body.contains(a) ? a : document.body; const ev = await x.fire(at, 'keydown', { key }); for (const [type, fn] of [...heard]) if (type === 'keydown') fn(ev); await x.settle(); return ev; },
     type: async (text) => { const i = x.one('docs-search'); i.focus(); i.value = text; await x.fire(i, 'input'); await x.tick(300); await x.settle(); },
-    open: async (tail = '') => { await page.prime(); await x.settle(); root.hidden = false; const p = page.show(); await x.settle(); await p; if (tail) { const o = page.open(tail); await x.settle(); await o; await x.settle(); } },
+    // Delta 2026-12-29 (T-0330): Docs opens on Agent levels. '' = the Map by its tail, as every Map test means it; null = the bare address.
+    open: async (tail = '') => { await page.prime(); await x.settle(); root.hidden = false; const p = page.show(); await x.settle(); await p; if (tail !== null) { const o = page.open(tail || 'map'); await x.settle(); await o; await x.settle(); } },
     pack: async (id) => { await x.press(x.box(PKG[id])); } };
   t.after(() => { try { page.hide(); } catch { /* it never opened */ } });
   return x;

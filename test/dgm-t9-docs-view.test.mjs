@@ -6,6 +6,8 @@
 // DGM-T9 s7 on the Map a closed panel, the search and Backspace are as before. s8 index.html and the list of the server hold each new file.
 // DGM-T9 s9 a server of before, or one that fails: Map and Flows work.
 // Delta 2026-12-25 (T-0251, the map): the map is drawn with uml-box too: s1, s4, s5 and s9 tell its boxes from those of a diagram by their ids; s8: docs-map.css is gone.
+// Delta 2026-12-29 (T-0330): the levels must be found at once (owner 12-29 "we have the advanced L1, L2, L3 versions of things that is not reflected anywhere ... Think it from a customer user perspective, it is very difficult").
+// s1: so Agent levels is the first segment and Map the second; still held: Diagrams is third with its count, and each segment is one press away. s2: so bare #docs is the levels and the Map writes #docs=map; still held: each view has its address, and a kept address opens the same view.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -29,8 +31,9 @@ async function world(t, { g = graphs(), ...more } = {}) {
 const pressed = (w) => ['map', 'flows', 'graphs'].filter((k) => w.one(`docs-seg-${k}`)?.getAttribute('aria-pressed') === 'true');
 
 test('DGM-T9 s1 the segment: third, with its count; not there without diagrams', async (t) => {
-  await t.test('three', async (s) => { const w = await world(s); await w.open(); await w.settle(); const seg = w.seg(); assert.ok(seg, 'the button'); assert.equal(seg.textContent.replace(/\s+/g, ' ').trim(), 'Diagrams 3'); assert.deepEqual([...seg.parentNode.children].map((b) => data(b, 'testid')), ['docs-seg-map', 'docs-seg-flows', 'docs-seg-graphs']); assert.equal(w.view(), 'homes'); assert.deepEqual(pressed(w), ['map']); assert.equal(w.n(ONE), 0, 'no diagram is read before it is opened');
-    await w.press(seg); assert.equal(w.view(), 'graphs'); assert.deepEqual(pressed(w), ['graphs']); assert.deepEqual(w.boxes(), ['ask', 'build', 'ship']); assert.equal(w.location.hash, '#docs=graphs/process'); });
+  await t.test('three', async (s) => { const w = await world(s); await w.open(); await w.settle(); const seg = w.seg(); assert.ok(seg, 'the button'); assert.equal(seg.textContent.replace(/\s+/g, ' ').trim(), 'Diagrams 3'); assert.deepEqual([...seg.parentNode.children].map((b) => data(b, 'testid')), ['docs-seg-flows', 'docs-seg-map', 'docs-seg-graphs']); assert.equal(w.view(), 'homes'); assert.deepEqual(pressed(w), ['map']); assert.equal(w.n(ONE), 0, 'no diagram is read before it is opened');
+    await w.press(seg); assert.equal(w.view(), 'graphs'); assert.deepEqual(pressed(w), ['graphs']); assert.deepEqual(w.boxes(), ['ask', 'build', 'ship']); assert.equal(w.location.hash, '#docs=graphs/process');
+    for (const [id, view] of [['docs-seg-flows', 'flows'], ['docs-seg-map', 'homes'], ['docs-seg-graphs', 'graphs']]) { await w.press(w.one(id)); assert.equal(w.view(), view, 'each segment is one press away'); } });
   await t.test('off', async (s) => { const g = graphs(); g.list = { on: false }; const w = await world(s, { g }); await w.open(); await w.settle(); assert.equal(w.seg(), null); assert.equal(w.seen('docs-seg-flows').length, 1); });
   await t.test('off, and the address names one', async (s) => { const g = { list: { on: false } }; const w = await world(s, { g }); await w.open('graphs/loops'); await w.settle(); assert.equal(w.seg(), null); assert.equal(w.view(), 'homes', 'not an empty view'); assert.ok(w.boxes().includes(PKG.skills)); });
 });
@@ -38,7 +41,7 @@ test('DGM-T9 s1 the segment: third, with its count; not there without diagrams',
 test('DGM-T9 s2 the address opens a diagram, and follows it', async (t) => {
   const src = /^const DOCS_HASH = \/(.+)\/;/m.exec(text('public/index.html'))?.[1]; assert.equal(new RegExp(src).exec('#docs=graphs/loops')?.[1], 'graphs/loops');
   for (const [tail, id] of [['graphs', 'process'], ['graphs/process', 'process'], ['graphs/loops', 'loops'], ['graphs/harness', 'harness']]) await t.test(tail, async (s) => { const w = await world(s); await w.open(tail); await w.settle(); assert.equal(w.view(), 'graphs'); assert.deepEqual(w.chosen(), [id]); assert.equal(w.location.hash, `#docs=graphs/${id}`); assert.deepEqual(w.boxes(), w.g[id].boxes.map((b) => b.id)); });
-  await t.test('it follows', async (s) => { const w = await world(s); await w.open('graphs'); await w.press(w.item('harness')); assert.equal(w.location.hash, '#docs=graphs/harness'); assert.deepEqual(w.boxes(), ['mac']); w.page.shown('docs'); assert.equal(w.location.hash, '#docs=graphs/harness', 'a tail is kept'); await w.press(w.one('docs-seg-map')); assert.equal(w.location.hash, '#docs'); await w.press(w.seg()); assert.equal(w.location.hash, '#docs=graphs/harness', 'the view comes back to the last one'); });
+  await t.test('it follows', async (s) => { const w = await world(s); await w.open('graphs'); await w.press(w.item('harness')); assert.equal(w.location.hash, '#docs=graphs/harness'); assert.deepEqual(w.boxes(), ['mac']); w.page.shown('docs'); assert.equal(w.location.hash, '#docs=graphs/harness', 'a tail is kept'); await w.press(w.one('docs-seg-map')); assert.equal(w.location.hash, '#docs=map'); await w.press(w.seg()); assert.equal(w.location.hash, '#docs=graphs/harness', 'the view comes back to the last one'); });
 });
 
 test('DGM-T9 s3 an unknown id: the first one, and a note', async (t) => {
