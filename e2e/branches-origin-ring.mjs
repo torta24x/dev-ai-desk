@@ -1,3 +1,6 @@
+// Changed 12-29 (T-0392), owner: "Second is what branch have been just pulled from, right? Main, dev, any other feature branch, that should be clearly highlighted, and it's hard to have its own slightly thicker ring. Right now it's very thin ring overall."
+//   The 8 marks (dot, triangle, "?") are gone: the 8 rows lie under segments of a band (3 from the base, 1 of them a guess; 4 from a branch, 1 a guess, f without an arc; 1 not known), counted from the titles of the hit layer ("Pulled from X: n branches").
+//   The arcs are hidden at rest and light on hover, as before. Earlier ask held: T-0297 (12-26) "one outer circle ... which branch from where it has been pulled". Pictures: BRN-T108.
 // BRN-T102 e2e [sev:high] Dev Desk T-0297: the outer ring of the dial says from where each branch was cut, in a real browser at 1920x1080 and 1366x768, before and after.
 // Owner words (2026-12-26, verbatim): "Just have one outer circle up on the radial part, which shows which branch from where it has been pulled".
 // The same steps run on two versions of the desk, one after the other, on one made-up project (real git, no network): main, dev and 8 branches, each cut a different way:
@@ -94,11 +97,12 @@ async function open(which, viewport) {
   const main = page.locator('#branchesMain'); await page.goto(`${BASE}/#branches`, { waitUntil: 'load', timeout: 90_000 }); await main.locator('[data-key="v:dial"]').click(); await main.locator('[data-spoke]').first().waitFor({ state: 'visible', timeout: 60_000 }); await page.waitForTimeout(900);
   await page.mouse.move(3, 3); await page.waitForTimeout(300); return { ctx, main };
 }
-const marksOn = (main) => main.evaluate((n) => [...n.querySelectorAll('.brorigins [data-origin]')].filter((x) => x.dataset.from === undefined).map((x) => ({ id: x.dataset.origin, sign: x.dataset.sign, sure: x.dataset.sure ?? 'exact' })), null);
+// The rows under each segment of the band: the sources and the count of the title of its hit path ("Pulled from X: n branches"); an arc for each child that has a parent on the dial.
+const marksOn = (main) => main.evaluate((n) => { const segs = [...n.querySelectorAll('.brorigins .brorgseg')]; const hits = [...n.querySelectorAll('.brorghits .brorghit')]; return segs.map((x, i) => ({ sign: x.dataset.src === 'none' ? 'none' : x.dataset.src === 'branch' ? 'branch' : 'base', sure: x.dataset.sure === 'guessed' ? 'guessed' : 'exact', many: Number(/: (\d+) branch/.exec(hits[i]?.querySelector('title')?.textContent ?? '')?.[1] ?? 0) })); }, null);
 const close = async () => { if (page) { await page.context().close().catch(() => {}); page = null; } };
 const shot = (name, which) => page.screenshot({ path: join(SHOTS, `ring-${name}-${which}.png`) });
 async function look(which) {
-  const { main } = await open(which, { width: 1920, height: 1080 }); const out = { ring: await main.locator('.brorigins').count(), marks: await marksOn(main), rows: await main.locator('[data-spoke]').count() }; await shot('dial', which);
+  const { main } = await open(which, { width: 1920, height: 1080 }); const out = { ring: await main.locator('.brorigins').count(), arcs: await main.locator('.brorigins .brorgarc').count(), marks: await marksOn(main), rows: await main.locator('[data-spoke]').count() }; await shot('dial', which);
   if (which === 'after') { out.trunk = await main.evaluate((n) => [...n.querySelectorAll('button[data-row]')].filter((b) => ['main', 'dev'].includes(b.title)).map((b) => b.dataset.row), null); }
   await close(); console.log(`${which}: ${JSON.stringify({ ring: out.ring, marks: out.marks.length, rows: out.rows })}`); return out;
 }
@@ -110,8 +114,8 @@ async function join2(name, title) {
   await p.evaluate(() => Promise.all([...document.images].map((i) => i.decode()))); mkdirSync(OUT, { recursive: true }); const to = join(OUT, 'origin-ring.png'); await p.screenshot({ path: to, fullPage: true }); await p.close();
   const b = readFileSync(to); eq(b.readUInt32BE(16), 1920, `width of ${name}`); must(b.readUInt32BE(20) >= 500, `${name} is only ${b.readUInt32BE(20)} high`);
 }
-const count = (marks, sign) => marks.filter((m) => m.sign === sign).length; const hollow = (marks, sign) => marks.filter((m) => m.sign === sign && m.sure === 'guessed').length;
-const shapeOf = (marks) => ({ base: count(marks, 'base'), baseHollow: hollow(marks, 'base'), branch: count(marks, 'branch'), branchHollow: hollow(marks, 'branch'), none: count(marks, 'none'), all: marks.length });
+const count = (marks, sign) => marks.filter((m) => m.sign === sign).reduce((k, m) => k + m.many, 0); const hollow = (marks, sign) => marks.filter((m) => m.sign === sign && m.sure === 'guessed').reduce((k, m) => k + m.many, 0);
+const shapeOf = (marks) => ({ base: count(marks, 'base'), baseHollow: hollow(marks, 'base'), branch: count(marks, 'branch'), branchHollow: hollow(marks, 'branch'), none: count(marks, 'none'), all: marks.reduce((k, m) => k + m.many, 0) });
 const SHAPE = { base: 3, baseHollow: 1, branch: 4, branchHollow: 1, none: 1, all: 8 };
 
 try {
@@ -127,7 +131,7 @@ try {
       if (!BOOT) {
         const s = seen[which] = await look(which);
         if (which === 'before') eq(s.ring, 0, 'a ring on the dial before');
-        else { must(s.ring === 1, 'no ring group on the dial after'); eq(shapeOf(s.marks), SHAPE, 'the signs of the 8 marks'); const on = new Set(s.marks.map((m) => m.id)); for (const id of s.trunk) must(!on.has(id), 'a mark on a trunk'); eq([...on].sort(), Object.values(api.after.ids).sort(), 'one mark for each branch'); }
+        else { must(s.ring === 1, 'no ring group on the dial after'); eq(shapeOf(s.marks), SHAPE, 'the signs of the 8 marks'); eq(s.arcs, 3, 'three arcs at rest: b to a, c to b, g to a; f has none'); must(!s.marks.some((m) => m.many === 0), 'no empty segment'); }
       }
     } finally { // the page goes before the desk, so it never asks a desk that is gone
       if (page) { try { await page.screenshot({ path: join(SHOTS, `brn-t102-fail-${which}.png`) }); } catch { /* no page */ } await close(); }
@@ -140,7 +144,7 @@ try {
       try {
         await start('after', WT); await facts(); const { main } = await open('after', { width: 1920, height: 1080 }); const c = api.after.ids[N.c]; const b = api.after.ids[N.b];
         await main.locator(`button[data-row="${c}"]`).hover(); await page.waitForTimeout(400);
-        const lit = await page.evaluate(() => [...document.querySelectorAll('.brorigins [data-origin].hot')].map((x) => [x.dataset.origin, x.dataset.from ?? null])); eq(lit.map((x) => x[0]), [c, c], 'the arc and the mark of c are hot'); eq(lit.filter((x) => x[1]).map((x) => x[1]), [b], 'the arc of c goes to b');
+        const lit = await page.evaluate(() => [...document.querySelectorAll('.brorigins .brorgarc.hot')].map((x) => [x.dataset.origin, x.dataset.from ?? null])); eq(lit.map((x) => x[0]), [c], 'the arc of c is hot'); eq(lit.filter((x) => x[1]).map((x) => x[1]), [b], 'the arc of c goes to b');
         eq(await page.evaluate(() => [...document.querySelectorAll('.kin')].map((x) => x.dataset.spoke ?? x.dataset.row).sort()), [b, b], 'b: its line and its name are kin');
         eq((await page.locator('.brcard .brcardo').allInnerTexts()), [`Pulled from ${N.b}`], 'the card'); must(await page.locator('.brcard').isVisible(), 'the card is shown'); await shot('hover', 'after');
         await page.mouse.move(3, 3); await page.waitForTimeout(300); eq(await page.evaluate(() => document.querySelectorAll('.brorigins .hot, .kin').length), 0, 'leaving clears'); await close();

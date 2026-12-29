@@ -11,3 +11,7 @@
 .brlegend[data-folded="true"] button.brlegendbtn::after{margin-top:3px;transform:rotate(225deg)}
 .brlegend button.brlegendbtn:hover{background:var(--hover-tint);color:var(--text)}
 .brlegend button.brlegendbtn:focus-visible{outline-offset:-2px}
+/* Delta 2026-12-29 (T-0392): a long source word is cut, its full name is the title of the key */
+.brlegend .brkeyword{display:flex;min-width:0;white-space:nowrap}
+.brlegend .brkeycut{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.brlegend .brkeynum{flex:none}
