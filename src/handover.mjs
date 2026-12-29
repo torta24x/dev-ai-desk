@@ -6,6 +6,7 @@ import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync
 import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { notListed } from './accounts.mjs';
 import { canSetFlow, SET_FLOWS } from '../public/chainflow.js';
 import { cardText, localTime, quote, resumeScript, sessionsTsv } from './handover-card.mjs';
 import { CONTRACT, FILES, LEVELS, NAME, PHASES, STEPS, UNIT, mask, refuse, say } from './handover-contract.mjs';
@@ -64,7 +65,7 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
   async function whoIsLive() {
     if (!accounts) return { slots: [], live: null };
     const slots = slotNames();
-    try { const l = await accounts.liveNow({ fresh: true }); return { slots, live: { slot: l.slot, verified: l.verified, code: l.problem?.code ?? null, checkedAt: l.checkedAt, ...(l.problem?.refused === true ? { refused: true, current: l.current ?? null } : {}) } }; }
+    try { const l = await accounts.liveNow({ fresh: true }); return { slots: [...slots, ...(l.hidden ?? [])], live: { slot: l.slot, verified: l.verified, code: l.problem?.code ?? null, checkedAt: l.checkedAt, ...(l.problem?.refused === true ? { refused: true, current: l.current ?? null } : {}) } }; }
     catch { return { slots, live: null }; }
   }
 
@@ -74,6 +75,9 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
       [parkLast === null || (Array.isArray(parkLast) && parkLast.every((n) => typeof n === 'string')), 'park last'], [words === null || typeof words === 'string', 'words'],
       [['cli', 'page'].includes(door), 'door']].filter(([ok]) => !ok).map(([, name]) => name);
     if (wrong.length) throw refuse('bad_request', { names: wrong });
+    // Δ 2026-12-29 (T-0334): a new run goes between listed names; the way back of a run may lead to a hidden one, so the checks know those too (whoIsLive).
+    if (backOf === null) { const names = slotNames(), odd = [from, to].filter((n) => !names.includes(n)); let all = []; if (odd.length) try { all = accounts?.allNames?.() ?? []; } catch { /* the checks say it */ }
+      const off = odd.find((n) => all.includes(n)); if (off) throw notListed(off, names); }
     const d = new Date(box.now()); const two = (n) => String(n).padStart(2, '0');
     const id = `H-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}-${randomBytes(2).toString('hex')}`;
     const data = real ? { fromAtLimit: fromAtLimit === true, parkLast: parkLast ?? config.parkLast, words: words && mask(words) } : null;

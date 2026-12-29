@@ -77,6 +77,32 @@ A change of `owners`, `users` or `agents` in `config.json` needs a new start of 
 - A browser keeps one cookie box for a host name, whatever the port. The local cookie carries the port of its desk, so two desks on one machine each keep their own sign-in.
   Two public addresses under one host name share `desk_session`: a sign-in at one signs you out at the other. Give each its own host name.
 
+## The Claude accounts of the machine
+
+This part is about the Accounts page: which Claude account the sessions use. It has nothing to do with who may open the desk.
+
+### Only these accounts
+
+- Set `accounts.only` in `config.json` to the names you use, for example `["work", "home"]`, and start the desk again.
+- The desk then shows, signs in to and switches to these names only. There is no field for a new name.
+- The other saved sign-ins stay on the disk. **Hidden n** shows their names to an owner. Add a name to the list to use it again.
+- A switch still keeps the live sign-in of before. When no saved account has it, it goes to a hidden `before-desk-...` name.
+- A name in the list with no sign-in shows **Not signed in**. Press **Sign in again** on its row.
+- The list is for the desk only. The `cc-account` command and `bin/limit.mjs` still see all names.
+
+### Sign in again
+
+- Press **Sign in again** on the row, open the link, sign in to that same account, paste the code, press **Save account**.
+- On the live account the new sign-in is live at once. On another row, **Use now** decides.
+- The old sign-in goes to the history of that name. A switch on the desk does not bring it back.
+- An older sign-in can still come back in three ways. The newer one is then in the history of that name:
+  - A Claude session that ran during the renewal writes its own sign-in back. Press **Restart sessions** after a renewal of the live account.
+  - A handover starts while a renewed sign-in is saved but not live yet. Put it live first (**Use**), then start the handover.
+  - `cc-account` switches: it does not know which of the two is newer.
+- To repair it, press **Sign in again** once more.
+- One page has one waiting sign-in: a new press ends the one before.
+- "Saved ..., not live": the desk could not tell whose the live sign-in is, or a handover is open. The box says what to do.
+
 ## If you cannot get in
 
 | What you see | Do this |

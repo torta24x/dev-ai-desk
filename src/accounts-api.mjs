@@ -25,18 +25,21 @@ const refuseHeld = (run) => { if (run) throw new DeskError('handover_open', `an 
 export async function accountsRoute({ method, path, query, isOwner, accounts, restarter, readBody, held = () => null }) {
   if (method === 'GET' && path === '/api/accounts/live') {
     const live = await accounts.liveNow({ fresh: isOwner && query?.get('fresh') === '1' });
-    return { status: 200, body: isOwner ? live : { ...live, email: null } };
+    if (isOwner) return { status: 200, body: live };
+    // Δ 2026-12-29 (T-0334): the hidden names are for an owner. For anybody else a live account outside the list is only that: unlisted.
+    const { hidden, only } = live, seen = (n) => !only || only.includes(n);
+    return { status: 200, body: { ...live, email: null, ...(hidden ? { hidden: [] } : {}), ...(seen(live.current) ? {} : { current: '' }), ...(live.verified && !seen(live.slot) ? { slot: null, unlisted: true } : {}) } };
   }
   const us = /^\/api\/accounts\/([A-Za-z0-9_-]+)\/use$/.exec(path);
   if (method === 'POST' && us) {
     const guard = () => refuseHeld(held()); ownerOnly(isOwner); guard(); // asked again under the lock: a run may open while this waits
-    return { status: 200, body: await accounts.useVerified(us[1], { guard }) };
+    return { status: 200, body: await accounts.useVerified(us[1], { guard, listed: true }) };
   }
   // A sign-in again to the live account waits; one to the other account is what the run may be asking for.
   const code = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path);
   if (method === 'POST' && code) {
     const guard = () => { const run = held(); if (run && accounts.loginIsLive(code[1])) refuseHeld(run); }; ownerOnly(isOwner); guard();
-    const b = await readBody(); return { status: 200, body: await accounts.finishLogin(code[1], b.code, { guard, replace: b.replace === true }) };
+    const b = await readBody(); return { status: 200, body: await accounts.finishLogin(code[1], b.code, { guard, replace: b.replace === true, useNow: b.useNow === true, canUse: () => !held() }) };
   }
   if (method === 'GET' && path === '/api/accounts/sessions') {
     ownerOnly(isOwner); if (!restarter) throw noTmux();

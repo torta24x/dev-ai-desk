@@ -546,6 +546,16 @@ says "text hidden". The mask works by pattern and can miss a secret.
 | paths.accountsDir | string | ~/.claude-accounts | Folder of extra signed-in accounts. | "~/.claude-accounts" |
 | paths.chainFlowFile | string | claudeDir/hooks/chain-flow | File holding the flow word. The legacy chainFlowFile wins when set. | "~/.claude/hooks/chain-flow" |
 
+## accounts
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| accounts.only | string[] | none = all names | The only account names this desk shows, signs in to and switches to. Hides the others, changes no file. | ["work", "home"] |
+
+- Each name: letters, digits, `-` and `_`, 40 at most, once. A bad list stops the start of the desk with `bad_config`.
+- An account handover that is already open can still end with a bad list; only a new one is refused.
+- See "Only these accounts" in [sign-in.md](sign-in.md).
+
 ## prompt
 
 The Prompts tab (off by default). Keys sit under `prompt` in config.json.
