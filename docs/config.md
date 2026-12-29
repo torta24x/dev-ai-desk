@@ -121,13 +121,48 @@ The CI tab (off by default). Keys sit under `ci` in config.json.
 | replayHome | string | see example | Cache folder of replay clones. | "/path/to/ci-replay" |
 | nightlyDir | string | see example | Folder of nightly run logs. | "/path/to/nightly/logs" |
 | days | integer | 14 | How many days of runs the list shows. | 14 |
-| limit | integer | 200 | Most runs the list returns. | 200 |
+| limit | integer | 200 | Most runs of each source (local, GitHub) the list returns. | 200 |
 | loadLimit | number | 18 | Load average shown as the machine's limit. | 18 |
 | listMs | integer | 10000 | How often the run list reloads. | 10000 |
 | runMs | integer | 5000 | How often an open run reloads. | 5000 |
 | tailMs | integer | 2000 | How often a live log tail reloads. | 2000 |
 | tailBytes | integer | 262144 | Most log bytes one tail read returns. | 262144 |
 | downloadMaxBytes | integer | 209715200 | Largest log a download serves. | 209715200 |
+
+### GitHub runs: ci.github
+
+The CI tab also shows the GitHub Actions runs of each project in `branches.repos` that has `github`.
+It uses the `gh` login of the Branches tab and only reads. With the Branches tab off there are no GitHub runs.
+An open CI tab reads GitHub; the Branches reader is separate.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| github.enabled | boolean | true | false turns the GitHub runs off. Local runs stay. | false |
+| github.perHour | number | 300 | Most calls in any 60 minutes, for all projects and all kinds. | 200 |
+| github.everyMs | number | 120000 | How often the run list is read while somebody looks. | 120000 |
+| github.slowMs | number | 300000 | The same when the reads are slowed. | 300000 |
+| github.jobsMs | number | 30000 | How often the jobs of an open live run are read. Slowed: two times this. | 30000 |
+| github.logs | number | 8 | Job logs kept in memory, each until 10 minutes after the last read. | 8 |
+| github.logBytes | number | 8388608 | Largest job log the desk reads. A larger one opens on GitHub. | 8388608 |
+
+| Reads | When | List every | Jobs of a live run every |
+|---|---|---|---|
+| normal | 2000 or more calls left on the login | 2 minutes | 30 seconds |
+| slowed | 1000 to 1999 left, or over 240 calls used this hour | 5 minutes | 60 seconds |
+| paused | under 1000 left, the number not known, or 300 used this hour | not read | not read |
+
+| Call | How often | In the limit of 300 an hour |
+|---|---|---|
+| Run list of a project | each round: 120 an hour for four projects | yes |
+| Older pages of the list | first time, one page for each project in a round, at most 5 pages | yes |
+| Jobs of a run | when the run is opened; an ended run once | yes |
+| An older attempt of a run | when it is opened, once | yes |
+| Log of a job | when an owner opens a step on the local address, at most 30 an hour | yes |
+| `gh api rate_limit` | at most once in 5 minutes; it costs nothing | no |
+
+Job, attempt and log calls together stop at 170 an hour, so the list always has 130.
+Nobody on the CI tab = no call. A guest starts no call.
+The list rows are kept in `ci-github.json` in the data folder, with the times of the calls of the last hour, so a restart does not start a new hour. Jobs and logs are only in memory.
 
 ## system
 

@@ -5,8 +5,10 @@ import { readSync, closeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { DeskError } from './store.mjs';
-import { ID_RE, KEY_RE, RUN_STATES, KINDS, LIVE, stagesOf } from './ci-schema.mjs';
+import { ID_RE, KEY_RE, KINDS, LIVE } from './ci-schema.mjs';
 import { cleanLine, hiddenRanges, render, filterPiece, redactText } from './ci-redact.mjs';
+import { ORIGINS, RUN_VIEW_STATES, facetsOf, parseGhId, rowOf, viewLocal } from './ci-view.mjs'; // Delta 2026-12-29 (T-0329)
+import { turns } from './ci-github.mjs';
 
 const NOT_FOUND = { status: 404, body: { error: 'not_found' } };
 const DOWNLOAD = /^\/api\/ci\/runs\/[^/]+\/log\/download$/;
@@ -28,11 +30,14 @@ export function ciCaller(req, url, who, { publicMode = false } = {}) {
 // ---- log reads ------------------------------------------------------------------------------------------------
 const READ_BACK = 64 * 1024;
 const LINE_BACK = 8 * 1024 * 1024; // how far back a line start is looked for (T-0114 6a)
-function readAt(fd, start, end) {
-  const buf = Buffer.alloc(Math.max(0, end - start)); let n = 0;
+// h = an open log: a file ({ fd }) or, for a job of GitHub, bytes in memory ({ read(start, end) }) (T-0329).
+function readAt(h, start, end) {
+  if (h.read) return h.read(start, Math.max(start, end));
+  const fd = h.fd; const buf = Buffer.alloc(Math.max(0, end - start)); let n = 0;
   while (n < buf.length) { const r = readSync(fd, buf, n, buf.length - n, start + n); if (!r) break; n += r; }
   return buf.subarray(0, n);
 }
+const closeLog = (h) => { if (!h.read) closeSync(h.fd); };
 const isCont = (b) => (b & 0xc0) === 0x80;
 // Length of buf cut back so no UTF-8 character is split at its end.
 function charSafe(buf, len) {
@@ -43,8 +48,8 @@ function charSafe(buf, len) {
 }
 // Is there a newline at or after byte `from`? Looked for 64 KB at a time, at most 8 MB ahead (a line still longer
 // than that counts as unfinished and waits, as before).
-function newlineAfter(fd, from, size) {
-  for (let at = from; at < size && at < from + 8 * 1024 * 1024; at += 65536) if (readAt(fd, at, Math.min(size, at + 65536)).indexOf(10) >= 0) return true;
+function newlineAfter(h, from, size) {
+  for (let at = from; at < size && at < from + 8 * 1024 * 1024; at += 65536) if (readAt(h, at, Math.min(size, at + 65536)).indexOf(10) >= 0) return true;
   return false;
 }
 const intParam = (v) => (v === null ? undefined : /^\d{1,15}$/.test(v) ? Number(v) : NaN);
@@ -57,11 +62,11 @@ function tailQuery(query) {
   return { from, to, tailOn };
 }
 // Start of the line holding byte `rb` (the byte right after the last newline before it), or -1 when none lies within 8 MB.
-function lineStartBefore(fd, rb) {
+function lineStartBefore(h, rb) {
   let p = rb;
   while (p > 0) {
     if (rb - p >= LINE_BACK) return -1;
-    const from = Math.max(0, p - READ_BACK); const nl = readAt(fd, from, p).lastIndexOf(10);
+    const from = Math.max(0, p - READ_BACK); const nl = readAt(h, from, p).lastIndexOf(10);
     if (nl >= 0) return from + nl + 1;
     p = from;
   }
@@ -72,11 +77,11 @@ function lineStartBefore(fd, rb) {
 function tailStart(h, from, end, tailOn, cap) {
   let start = from; let truncatedHead = false;
   // Never start inside a UTF-8 character.
-  const probe = readAt(h.fd, start, Math.min(end, start + 4)); let skip = 0; while (skip < probe.length && isCont(probe[skip])) skip += 1; start += skip;
+  const probe = readAt(h, start, Math.min(end, start + 4)); let skip = 0; while (skip < probe.length && isCont(probe[skip])) skip += 1; start += skip;
   if (tailOn && end - start > cap) {
-    const s = end - cap; const head = readAt(h.fd, s, end); const nl = head.indexOf(10);
+    const s = end - cap; const head = readAt(h, s, end); const nl = head.indexOf(10);
     start = nl >= 0 && nl + 1 < head.length ? s + nl + 1 : s; truncatedHead = true;
-    while (start < end && isCont(readAt(h.fd, start, start + 1)[0])) start += 1;
+    while (start < end && isCont(readAt(h, start, start + 1)[0])) start += 1;
   }
   return { start, truncatedHead };
 }
@@ -94,7 +99,7 @@ function tailCut(h, win, start, winEnd, cap) {
   const sp = Math.max(win.lastIndexOf(0x20), win.lastIndexOf(0x09));
   // B2b: a running job's full window with no space in it would cut a word (maybe a token being written): it waits too.
   // N1 (round 4): only while that line is still unfinished; a finished long line with no space is served whole.
-  const lineDone = newlineAfter(h.fd, winEnd, h.size);
+  const lineDone = newlineAfter(h, winEnd, h.size);
   if (h.running && (!full || (sp <= 0 && !lineDone))) return 0;
   const cut = charSafe(win, sp > 0 ? sp + 1 : win.length);
   return cut === 0 ? win.length : cut; // a window of one cut character: served so `to` moves
@@ -124,11 +129,11 @@ function redactWindow(ahead, buf, rb, start, stop, at0) {
 // With no newline in the 64 KB read-back the line start is looked for further back, 64 KB at a time, 8 MB at most (the
 // file start counts as a line start). None found: `at` is -1 and the served part of that first line is hidden whole.
 function tailRead(h, start, winEnd) {
-  let rb = Math.max(0, start - READ_BACK); let ahead = readAt(h.fd, rb, Math.min(h.size, winEnd + READ_BACK));
+  let rb = Math.max(0, start - READ_BACK); let ahead = readAt(h, rb, Math.min(h.size, winEnd + READ_BACK));
   let nl = rb > 0 ? ahead.subarray(0, start - rb).indexOf(10) : -1; let at = nl >= 0 ? nl + 1 : 0;
   if (rb > 0 && nl < 0) {
-    const ls = lineStartBefore(h.fd, rb);
-    if (ls >= 0) { rb = ls; ahead = readAt(h.fd, rb, Math.min(h.size, winEnd + READ_BACK)); } else at = -1;
+    const ls = lineStartBefore(h, rb);
+    if (ls >= 0) { rb = ls; ahead = readAt(h, rb, Math.min(h.size, winEnd + READ_BACK)); } else at = -1;
   }
   const buf = ahead.subarray(0, winEnd - rb);
   return { rb, ahead, buf, win: buf.subarray(start - rb), at };
@@ -158,11 +163,11 @@ const drained = (res) => new Promise((ok) => {
 // A line over 8 MB is cut at its last space or tab (filterPiece carries the hiding over the cut).
 const PIECE = 8 * 1024 * 1024;
 async function pipeLog(res, h, st) {
-  const chunk = Buffer.alloc(64 * 1024); let pos = 0; let parts = []; let partLen = 0;
+  const CHUNK = 64 * 1024; let pos = 0; let parts = []; let partLen = 0;
   const write = async (s) => { if (s && !res.write(s)) await drained(res); };
   while (pos < h.size && !res.destroyed) {
-    const n = readSync(h.fd, chunk, 0, Math.min(chunk.length, h.size - pos), pos); if (!n) break; pos += n;
-    const b = Buffer.from(chunk.subarray(0, n)); let at = 0; let out = ''; let nl;
+    const b = readAt(h, pos, Math.min(h.size, pos + CHUNK)); if (!b.length) break; pos += b.length;
+    let at = 0; let out = ''; let nl;
     while ((nl = b.indexOf(10, at)) >= 0) {
       parts.push(b.subarray(at, nl)); out += filterPiece(Buffer.concat(parts).toString('utf8'), st, true) + '\n';
       parts = []; partLen = 0; at = nl + 1;
@@ -174,7 +179,7 @@ async function pipeLog(res, h, st) {
       out += filterPiece(c.subarray(0, k).toString('utf8'), st, false);
       const rest = c.subarray(k); parts = rest.length ? [rest] : []; partLen = rest.length;
     }
-    await write(out);
+    await write(out); await new Promise((ok) => { setImmediate(ok); }); // T-0329: other callers get their turn between two pieces
   }
   // L4: a running log's last line without a newline is still being written; it is left out, as the tail does (F1).
   if (partLen && !res.destroyed && !h.running) await write(filterPiece(Buffer.concat(parts).toString('utf8'), st, true));
@@ -184,8 +189,8 @@ async function download(ci, id, key, max) {
   const keys = key === null ? await ci.jobKeys(id) : [key];
   if (!keys) return NOT_FOUND;
   const handles = [];
-  for (const k of keys) { const h = await ci.openLog(id, k); if (h) handles.push(h); else if (key !== null) return NOT_FOUND; }
-  const closeAll = () => { for (const h of handles) try { closeSync(h.fd); } catch { /* closed */ } };
+  for (const k of keys) { const h = await ci.openLog(id, k); if (h?.refuse) return h.refuse; if (h) handles.push(h); else if (key !== null) return NOT_FOUND; }
+  const closeAll = () => { for (const h of handles) try { closeLog(h); } catch { /* closed */ } };
   if (!handles.length) return NOT_FOUND;
   if (handles.reduce((a, h) => a + h.size, 0) > max) { closeAll(); return { status: 413, body: { error: 'too_big', message: `the log is over ${max} bytes; read it on QServer` } }; }
   return {
@@ -218,69 +223,117 @@ function forPublic(r) {
 // Delta 2026-12-25 (T-0256): a guest (see.guest, src/guest-view.mjs) gets the runs of open projects only, no log, and nothing of the machine: its load,
 // its limits and what it skipped are null. The runs are left out before anything is counted or hashed.
 const OF_THE_BOX = { load: null, threads: null, loadLimit: null, skipped: null, timings: null };
-function listAnswer(ci, all, query, logs, publicMode, see = null) {
-  if (see?.guest) all = { ...all, runs: all.runs.filter(see.runOpen).map((r) => see.scrub(r)) }; // scrubbed before ?q= looks: a hit must not tell of a hidden word
-  if (publicMode) all.runs.forEach(forPublic); // copies made by ci.list(): the scan's index is untouched
-  const cfg = ci.config; const q = {};
-  const params = { get: (k) => query.getAll(k).at(-1) ?? null }; // a repeated parameter: the last one counts
+// The filters of the list. A text filter is compared, never used in a command or a path.
+const TEXTS = { workflow: 100, repo: 100, event: 40, branch: 300, actor: 100 };
+function listQuery(query, cfg) {
+  const get = (k) => query.getAll(k).at(-1) ?? null; // a repeated parameter: the last one counts
   const range = (name, lo, hi, dflt) => {
-    const v = params.get(name); if (v === null || v === '') return dflt;
+    const v = get(name); if (v === null || v === '') return dflt;
     const n = /^\d{1,4}$/.test(v) ? Number(v) : NaN; return n >= lo && n <= hi ? n : NaN;
   };
-  q.days = range('days', 1, 90, Number(cfg.days) || 14); q.limit = range('limit', 1, 500, Number(cfg.limit) || 200);
-  if (Number.isNaN(q.days)) return bad('days is 1 to 90');
-  if (Number.isNaN(q.limit)) return bad('limit is 1 to 500');
-  const state = params.get('state') ?? ''; const kind = params.get('kind') ?? ''; const text = (params.get('q') ?? '').trim().toLowerCase();
-  if (state && state !== 'all' && !RUN_STATES.includes(state)) return bad(`state is one of ${RUN_STATES.join(', ')}`);
-  if (kind && !KINDS.includes(kind)) return bad(`kind is one of ${KINDS.join(', ')}`);
-  if (text.length > 200) return bad('q is at most 200 characters');
+  const q = { days: range('days', 1, 90, Number(cfg.days) || 14), limit: range('limit', 1, 500, Number(cfg.limit) || 200),
+    state: get('state') || 'all', kind: get('kind') ?? '', source: get('source') || 'all', text: (get('q') ?? '').trim().toLowerCase(), is: [] };
+  if (Number.isNaN(q.days)) return { error: bad('days is 1 to 90') };
+  if (Number.isNaN(q.limit)) return { error: bad('limit is 1 to 500') };
+  const states = [...RUN_VIEW_STATES, 'noskip', 'all'];
+  if (!states.includes(q.state)) return { error: bad(`state is one of ${states.join(', ')}`) };
+  if (q.kind && !KINDS.includes(q.kind)) return { error: bad(`kind is one of ${KINDS.join(', ')}`) };
+  if (!['all', ...ORIGINS].includes(q.source)) return { error: bad('source is one of all, local, github') };
+  if (q.text.length > 200) return { error: bad('q is at most 200 characters') };
+  for (const [k, max] of Object.entries(TEXTS)) {
+    const v = get(k); if (v === null || v === '') continue;
+    if (v.length > max) return { error: bad(`${k} is at most ${max} characters`) };
+    q.is.push([k, v]);
+  }
+  return q;
+}
+const inText = (r, text) => [r.name, r.title, r.workflow, r.branch, r.starter?.ticket, r.ticketKey].some((v) => typeof v === 'string' && v.toLowerCase().includes(text))
+  || (r.sha ?? '').startsWith(text);
+const matches = (r, q) => (q.state === 'all' || (q.state === 'noskip' ? r.state !== 'skipped' : r.state === q.state)) && (!q.kind || r.kind === q.kind)
+  && q.is.every(([k, v]) => r[k] === v) && (!q.text || inText(r, q.text));
+const newestFirst = (a, b) => (LIVE.has(b.state) - LIVE.has(a.state)) || (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0);
+// Every run of both sources in one shape, as this caller may see them. A guest's runs are left out before anything is counted
+// or hashed, and scrubbed before ?q= looks: a hit must not tell of a hidden word.
+async function viewsFor(ci, all, see, publicMode, t) {
+  const out = []; const mayAsk = !see?.guest;
+  const local = all.runs.map((r) => () => viewLocal(r, ci.facts?.(r.id, { mayAsk }))); // the runs are copies made by ci.list(): the scan's index is untouched
+  for (const make of [...local, ...(ci.github?.rows() ?? []).map((r) => () => r)]) {
+    if (t.due()) await t.turn();
+    let r = make(); if (see?.guest) { if (!see.runOpen(r)) continue; r = see.scrub(r); }
+    out.push(publicMode ? forPublic(r) : r);
+  }
+  return out;
+}
+async function listAnswer(ci, query, logs, publicMode, see, onStep) {
+  const cfg = ci.config; const q = listQuery(query, cfg); if (q.error) return q.error;
+  await ci.github?.open?.(); // the kept rows, the first time
+  const t = turns(onStep); if (!see?.guest) ci.github?.watch(); // the read is not waited for; a guest starts none
+  const all = await ci.list(); if (t.due()) await t.turn();
+  const runs = await viewsFor(ci, all, see, publicMode, t);
   const since = ci.now() - q.days * 86400000;
-  const recent = all.runs.filter((r) => LIVE.has(r.state) || Date.parse(r.startedAt) >= since);
-  const hit = (r) => (!state || state === 'all' || r.state === state) && (!kind || r.kind === kind)
-    && (!text || [r.name, r.branch, r.starter?.ticket, r.ticketKey].some((v) => typeof v === 'string' && v.toLowerCase().includes(text)) || (r.sha ?? '').startsWith(text));
-  const rows = recent.filter(hit).sort((a, b) => (LIVE.has(b.state) - LIVE.has(a.state)) || (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0))
-    .slice(0, q.limit).map((r) => ({
-      id: r.id, source: r.source, kind: r.kind, name: r.name, repo: r.repo, branch: r.branch, sha: r.sha, starter: r.starter, ticketKey: r.ticketKey ?? null,
-      state: r.state, startedAt: r.startedAt, endedAt: r.endedAt, seconds: r.seconds, approx: r.approx, note: r.note, stamps: r.stamps,
-      stages: stagesOf(r.jobs).map((s) => ({ group: s.group, state: s.state, seconds: s.seconds, shards: s.shards.length, expected: s.expected })),
-    }));
-  const { load, threads, loadLimit } = ci.load();
-  const running = recent.filter((r) => r.state === 'running').length; const queued = recent.filter((r) => r.state === 'queued').length;
-  // The ETag covers the whole of every listed run (a step that lands changes it), not only the row fields.
-  const tagged = recent.filter(hit).map((r) => r.id);
-  const answer = { status: 200, tag: { runs: all.runs.filter((r) => tagged.includes(r.id)), logs, skipped: all.skipped, limit: q.limit,
-    loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit,
-    running, queued, timings: timingsOf(cfg) }, body: { at: new Date(ci.now()).toISOString(), days: Number(cfg.days) || 14, load, threads, loadLimit, running, queued,
-    timings: timingsOf(cfg), skipped: all.skipped, logs, runs: rows } };
-  if (see?.guest) { Object.assign(answer.tag, OF_THE_BOX, { loadTenths: null }); Object.assign(answer.body, OF_THE_BOX); }
+  const recent = runs.filter((r) => LIVE.has(r.state) || Date.parse(r.startedAt) >= since);
+  const hits = recent.filter((r) => matches(r, q)).sort(newestFirst);
+  const of = (origin) => hits.filter((r) => r.origin === origin); const local = of('local'); const github = of('github');
+  // The limit counts for each source, so a busy one never pushes the other out.
+  const rows = [...(q.source === 'github' ? [] : local.slice(0, q.limit)), ...(q.source === 'local' ? [] : github.slice(0, q.limit))].sort(newestFirst).map(rowOf);
+  const body = { days: Number(cfg.days) || 14, counts: { all: hits.length, local: local.length, github: github.length },
+    more: { local: Math.max(0, local.length - q.limit), github: Math.max(0, github.length - q.limit) }, facets: facetsOf(recent),
+    running: recent.filter((r) => r.state === 'running').length, queued: recent.filter((r) => r.state === 'queued').length, timings: timingsOf(cfg), skipped: all.skipped, logs,
+    ...(see?.guest ? {} : { github: ci.github?.state() ?? { state: 'off' } }) };
+  // The ETag covers the whole of every matching run (a step that lands changes it), not only the row fields; one hash a run, in turns.
+  const marks = []; for (const r of hits) { if (t.due()) await t.turn(); marks.push(tagOf(r)); }
+  const { load, threads, loadLimit } = ci.load(); if (t.due()) await t.turn();
+  const tag = { ...body, runs: marks, limit: q.limit, source: q.source, loadTenths: load.map((v) => Math.round(v * 10) / 10), threads, loadLimit };
+  const answer = { status: 200, tag, body: { at: new Date(ci.now()).toISOString(), ...body, load, threads, loadLimit, runs: rows } };
+  if (see?.guest) { Object.assign(tag, OF_THE_BOX, { loadTenths: null }); Object.assign(answer.body, OF_THE_BOX); }
   return answer;
+}
+// One run of either source: the full record, the run of the same commit in the other source, and what the page follows.
+async function runAnswer(ci, id, { logs, ghLogs, publicMode, see }) {
+  const gh = parseGhId(id) !== null; const mayAsk = !see?.guest; await ci.github?.open?.(); if (mayAsk) ci.github?.watch();
+  if (gh) await ci.scanned?.(); // a run of a hidden ticket stays hidden on the first call too
+  const found = gh ? await ci.github?.get(id, { mayAsk }) : await ci.get(id); if (!found) return NOT_FOUND;
+  const r = gh ? found : viewLocal(found, ci.facts?.(id, { mayAsk })); if (see?.guest && !see.runOpen(r)) return NOT_FOUND;
+  let twin = (r.sha && (gh ? await ci.bySha?.(r.sha) : ci.github?.bySha(r.sha))) || null; if (twin && see?.guest && !see.runOpen(twin)) twin = null;
+  const timings = timingsOf(ci.config); if (gh && LIVE.has(r.state)) timings.runMs = Math.max(timings.runMs, 15000); // GitHub is asked every 30 s at most
+  const body = { ...r, timings, twin: twin && { id: twin.id, origin: gh ? 'local' : 'github', state: twin.state },
+    attemptIds: gh ? ci.github.attemptIds(id) : [id], logs: gh ? ghLogs : logs };
+  if (publicMode) forPublic(body);
+  return { status: 200, tag: true, body: see?.guest ? see.scrub({ ...body, timings: null }) : body };
 }
 
 // The four routes of plan section 4; anything else under /api/ci is 404 (no write route exists).
-export async function ciRoute(ci, req, url, { publicMode = false, see = null } = {}) {
+export async function ciRoute(ci, req, url, { publicMode = false, see = null, isOwner = false, onStep = null } = {}) {
   if (req.method !== 'GET') return NOT_FOUND;
   const logs = !see?.guest && (!publicMode || ci.config.publicLogs !== false); // a guest: no log, said before the run is looked up
-  if (url.pathname === '/api/ci/runs') return listAnswer(ci, await ci.list(), url.searchParams, logs, publicMode, see);
+  if (url.pathname === '/api/ci/runs') return listAnswer(ci, url.searchParams, logs, publicMode, see, onStep);
   const m = /^\/api\/ci\/runs\/([^/]+)(\/log(\/download)?)?$/.exec(url.pathname);
   if (!m || !ID_RE.test(m[1])) return NOT_FOUND;
-  const id = m[1];
-  if (!m[2]) {
-    const r = await ci.get(id); if (!r || (see?.guest && !see.runOpen(r))) return NOT_FOUND;
-    if (publicMode) forPublic(r);
-    const c = ci.config;
-    const timings = timingsOf(c);
-    const body = { ...r, stages: stagesOf(r.jobs), timings, ticketKey: r.ticketKey ?? null, logs };
-    return { status: 200, tag: true, body: see?.guest ? see.scrub({ ...body, timings: null }) : body };
-  }
-  if (!logs) return { status: 403, body: { error: 'local_only', message: 'Logs are readable on QServer only' } };
+  const id = m[1]; const gh = parseGhId(id) !== null;
+  const ghLogs = logs && !publicMode && isOwner; // Delta (T-0329): a log of GitHub names machines and folders: an owner on the local address, whatever publicLogs says
+  if (!m[2]) return runAnswer(ci, id, { logs, ghLogs, publicMode, see });
+  if (!logs || (gh && publicMode)) return { status: 403, body: { error: 'local_only', message: 'Logs are readable on QServer only' } };
+  if (gh && !ghLogs) return { status: 403, body: { error: 'owner_only', message: 'Logs of GitHub are for an owner' } };
   const key = url.searchParams.getAll('job').at(-1) ?? null; // a repeated parameter: the last one counts (M2)
+  if (gh && !ci.github) return NOT_FOUND;
+  if (gh) await ci.scanned?.();
   if (m[3]) {
     if (key !== null && !KEY_RE.test(key)) return NOT_FOUND;
-    return download(ci, id, key, Number(ci.config.downloadMaxBytes));
+    if (gh && key === null) return bad('name one job: a log of GitHub is read for one job at a time');
+    return download(gh ? ci.github : ci, id, key, Number(ci.config.downloadMaxBytes));
   }
   if (key === null || !KEY_RE.test(key)) return NOT_FOUND;
+  const cap = Math.max(1, Number(ci.config.tailBytes) || 262144);
+  if (gh) return githubLog(ci.github, id, key, url.searchParams, cap);
   const h = await ci.openLog(id, key); if (!h) return NOT_FOUND;
-  try { return tail(h, url.searchParams, Math.max(1, Number(ci.config.tailBytes) || 262144)); } finally { closeSync(h.fd); }
+  try { return tail(h, url.searchParams, cap); } finally { closeLog(h); }
+}
+async function githubLog(github, id, key, query, cap) {
+  const step = intParam(query.getAll('step').at(-1) ?? null); if (Number.isNaN(step)) return bad('step is a number');
+  const h = await github.openLog(id, key, step ?? null); if (!h) return NOT_FOUND;
+  if (h.refuse) return h.refuse;
+  const answer = tail(h, query, cap); if (answer.status === 200) answer.body.step = h.step;
+  return answer;
 }
 
 // ---- answering -----------------------------------------------------------------------------------------------

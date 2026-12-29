@@ -111,7 +111,16 @@
     "runMs": 5000,
     "tailMs": 2000,
     "tailBytes": 262144,
-    "downloadMaxBytes": 209715200
+    "downloadMaxBytes": 209715200,
+    "github": {
+      "enabled": true,
+      "perHour": 300,
+      "everyMs": 120000,
+      "slowMs": 300000,
+      "jobsMs": 30000,
+      "logs": 8,
+      "logBytes": 8388608
+    }
   },
   "system": {
     "refreshMs": 10000,

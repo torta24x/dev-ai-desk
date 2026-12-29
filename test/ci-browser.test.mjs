@@ -17,6 +17,8 @@
 //   T20: public/ci.js h() sets `text` with innerHTML instead of textContent -> window.__y is set, red.
 // Skips with a reason when Playwright is not found; fails instead when DD_SHOTS=1 (same rule as DDI-T9).
 // Ports: any free one over 48100 on 127.0.0.1 only; never a 47xx or 48xx port. Delta 2026-12-29 (T-0326, lead): was the first free of 4972-4975, which other stacks of this machine hold.
+// Changed 12-29 (T-0329, owner: "This CI view need to be exactly like GitHub view"): the row says its source, where it had the squares of its stages; the crumb says the workflow; the stage strip stands on Summary, so the steps open Summary for it.
+//   Holds T-0112 "what are the stages ... and what are the error logs. Or logs in general": strip with its stages, failed step open, marked lines, whole download, live tail within 5 s, all as before. ci-06-phone-390 shows the new phone layout.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -153,7 +155,7 @@ test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file
       assert.equal(rows.find((r) => r.id === RED)?.state, 'failed');
       assert.ok(rows.findIndex((r) => r.id === LIVE) < rows.findIndex((r) => r.id === RED), 'running row before finished rows');
       assert.match(await page.textContent('#ciMain .cisummary'), /Running [1-9]/);
-      assert.ok(await page.$(`#ciMain tr.cirow[data-run="${RED}"] .cisq`), 'stage squares on the row');
+      assert.match(await page.textContent(`#ciMain tr.cirow[data-run="${RED}"]`), /Failed[\s\S]*ci:replay[\s\S]*Local/, 'state, name and source on the row');
       await shot(page, 'ci-02-runs-list.png');
     });
 
@@ -161,14 +163,15 @@ test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file
       await page.click(`#ciMain tr.cirow[data-run="${RED}"]`);
       await page.waitForSelector('#ciMain .cistep.failed .cilogbox .cil.lerr', { timeout: 15_000 });
       assert.match(await page.evaluate(() => location.pathname + location.hash), new RegExp(`^/ci/${RED}(/[A-Za-z0-9._-]+)?$`));
-      assert.match(await page.textContent('#ciMain .cicrumb'), /CI \/ ci:replay/);
+      assert.match(await page.textContent('#ciMain .cicrumb'), /CI \/ ci$/);
       assert.equal(await page.$eval('#ciMain .cijobbtn[aria-current="true"]', (b) => b.dataset.state), 'failed', 'the failed job is selected');
       assert.equal(await page.$eval('#ciMain .cistep.failed .cisteph', (b) => b.getAttribute('aria-expanded')), 'true');
       const marks = await page.$$eval('#ciMain .cistep.failed .cil.lerr', (l) => l.map((x) => x.textContent));
       assert.ok(marks.length > 0 && marks.some((x) => /FAIL|AssertionError|Error:/.test(x)), `marked: ${marks.slice(0, 3).join(' | ')}`);
       assert.match(await page.textContent('#ciMain .cistep.failed .cierrn'), new RegExp(`^${marks.length} error lines?$`));
-      assert.ok(await page.$('#ciMain .cistrip .cistage.failed'), 'a failed stage in the strip');
       await shot(page, 'ci-03-run-failed.png');
+      await go(page, `#ci/${RED}/.summary`); await page.waitForSelector('#ciMain .cistrip .cistage.failed', { timeout: 15_000 }); // a failed stage in the strip
+      await go(page, `#ci/${RED}`); await page.waitForSelector('#ciMain .cistep.failed .cilogbox .cil.lerr', { timeout: 15_000 });
     });
 
     await t.test("the job download is the whole log: every line, clean lines byte for byte", async () => {
@@ -184,15 +187,15 @@ test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file
     });
 
     await t.test('a running run: stage strip, and a line appended to its log is on screen within 5 s', async () => {
-      await go(page, `#ci/${LIVE}`);
+      await go(page, `#ci/${LIVE}/.summary`);
       await page.waitForSelector('#ciMain .cistrip .cistage.running', { timeout: 15_000 });
       // Stages still to come are drawn from the newest finished run of the same root (root a's red run): dashed, expected.
       const stages = await page.$$eval('#ciMain .cistrip .cistage', (l) => l.map((x) => `${x.dataset.stage}:${x.dataset.state}${x.classList.contains('expected') ? ':expected' : ''}`));
       assert.deepEqual(stages.slice(0, 2), ['checks:passed', 'test:running']);
       assert.ok(stages.length > 2 && stages.slice(2).every((x) => x.endsWith(':expected')), stages.join(' '));
-      await page.waitForSelector('#ciMain .cistep.running .cilogbox .cil', { timeout: 15_000 });
       await page.locator('#ciMain .cistrip').scrollIntoViewIfNeeded();
       await shot(page, 'ci-04-stage-strip.png');
+      await go(page, `#ci/${LIVE}`); await page.waitForSelector('#ciMain .cistep.running .cilogbox .cil', { timeout: 15_000 });
       const probe = `DCI-T19 tail probe ${process.pid} ${Date.now()}`;
       const at = Date.now();
       appendFileSync(join(s.dir, RA, LIVE, 'test-shard-1-4.log'), `${probe}\n`);

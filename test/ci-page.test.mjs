@@ -7,6 +7,12 @@
 // Mutations tried (y, one per id, on e5a11e6+): T16 run name set by innerHTML -> 2 fail (columns, markup-as-text);
 // T17 failed steps not auto-opened -> 1 fail (failed steps open); T18 tail always from=0 -> 1 fail (from=<last to>).
 // Later pins (y): seq guard removed -> search newest fails; finished run keeps reloading -> runMs fails; plural always -> 1 error line fails.
+// Changed 12-29 (T-0329, owner: "This CI view need to be exactly like GitHub view"): the look of the list and of the run page.
+//   T16 columns: nine columns become the five of GitHub's row; the squares of the stages leave the list (they stay on the run page, T17). Holds T-0112 "what is running, what is the name, how long it has been running": icon and word, title and line 2, the ticking duration.
+//   T16 filters: the state chips become the Status menu, the kind menu becomes the workflows on the left. Holds the same ask: the rows can be narrowed to what fails or runs.
+//   T17 strip: it stands on Summary, so the test opens Summary; every stage, shard and expected mark is checked as before. Holds T-0112 "what are the stages, where exactly are the stages".
+//   T17 passed run: "opens nothing by itself" becomes "opens Summary"; still no log is opened or asked. T17 reload: a passed run is known by its Summary, not by a step. Holds T-0112 "what is the detail, what are the components".
+//   The made-up server knows state=noskip (the page starts at "All but skipped").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';
@@ -129,11 +135,13 @@ function setup({ list = () => LIST, runs = { [RED_RUN.id]: () => RED_RUN, [PASSE
     const [p] = path.split('?');
     if (p === '/api/ci/runs') {
       const a = await list(path, opts); if (a.status) return a;
+      const kinds = [...new Set(a.runs.map((r) => r.kind))].map((value) => ({ value, n: a.runs.filter((r) => r.kind === value).length }));
       const want = q(path); let rows = a.runs;
-      if (want.get('state')) rows = rows.filter((r) => r.state === want.get('state'));
+      if (want.get('state')) rows = rows.filter((r) => (want.get('state') === 'noskip' ? r.state !== 'skipped' : r.state === want.get('state')));
+      if (want.get('workflow')) rows = rows.filter((r) => r.kind === want.get('workflow')); // these rows have no workflow: the kind stands in (R6)
       if (want.get('kind')) rows = rows.filter((r) => r.kind === want.get('kind'));
       if (want.get('q')) { const s = want.get('q').toLowerCase(); rows = rows.filter((r) => [r.name, r.branch, r.sha ?? '', r.starter?.ticket ?? ''].some((v) => String(v).toLowerCase().includes(s))); }
-      return { status: 200, etag: 'W/"list-1"', body: { ...a, runs: rows } };
+      return { status: 200, etag: 'W/"list-1"', body: { ...a, runs: rows, facets: { workflows: kinds, repos: [], events: [], branches: [], actors: [] } } };
     }
     let m;
     if ((m = /^\/api\/ci\/runs\/([^/]+)\/log$/.exec(p))) {
@@ -166,7 +174,7 @@ const logPaths = (s) => s.asked.map((a) => a.path).filter((p) => /\/log\?/.test(
 
 // ===================================== DCI-T16 runs list =====================================
 
-test('DCI-T16 the list shows every run in the server order with name, kind, repo, branch, short sha, started by, state and stage squares', async () => {
+test('DCI-T16 the list shows every run in the server order with name, kind, repo, branch, short sha, started by and state', async () => {
   const s = setup(); s.ci.show({});
   await until(() => rowsOf(s).length === ROWS.length, 'six rows');
   assert.deepEqual(rowsOf(s).map((r) => dv(r, 'run')), ROWS.map((r) => r.id));
@@ -175,12 +183,13 @@ test('DCI-T16 the list shows every run in the server order with name, kind, repo
   assert.match(red.textContent, /066220c/); assert.doesNotMatch(red.textContent, new RegExp(SHA_RED), 'only 7 chars of the sha are shown');
   assert.ok([red, ...walk(red, () => true)].some((n) => n.title === SHA_RED || n.getAttribute('title') === SHA_RED), 'full sha in a title');
   assert.ok(select(red, '[data-state]').some((n) => dv(n, 'state') === 'failed'), 'state pill');
-  assert.deepEqual(select(red, '[data-stage]').map((n) => [dv(n, 'stage'), dv(n, 'state')]), [['checks', 'passed'], ['test', 'failed'], ['nuke-proof', 'skipped']]);
+  assert.match(red.textContent, /Failed/, 'the word beside the icon'); assert.match(red.textContent, /replay/, 'its kind is the workflow');
+  assert.equal(select(red, '[data-stage]').length, 0, 'the stages are on the run page (DCI-T17)');
   assert.match(red.textContent, /1h 40m 00s/, 'took');
   assert.ok(walk(red, () => true).some((n) => (n.title || n.getAttribute('title')) === ROWS[2].startedAt), 'the ISO start time sits in a title');
   const run = rowsOf(s)[0];
-  assert.match(run.textContent, /T-0112/); assert.match(run.textContent, /agent/i);
-  assert.match(rowsOf(s)[1].textContent, /cron/i);
+  assert.match(run.textContent, /Running/); assert.match(run.textContent, /1m 05s/, 'how long it has been running');
+  assert.match(rowsOf(s)[1].textContent, /Queued/); // who started it: `by <actor>`, held by DCI-T88 s4; the starter itself by the run page below
   s.done();
 });
 
@@ -198,23 +207,23 @@ test('DCI-T16 the summary strip says running and queued counts and the load, mar
   calm.done();
 });
 
-test('DCI-T16 the state chips, the kind select and the search box narrow the rows', async () => {
+test('DCI-T16 the Status menu, the workflows on the left and the search box narrow the rows', async () => {
   const s = setup(); s.ci.show({});
   await until(() => rowsOf(s).length === ROWS.length, 'rows');
-  const chip = (label) => s.all('button').find((b) => new RegExp(`^${label}\\b`).test(b.textContent.trim()));
-  for (const label of ['All', 'Running', 'Failed', 'Passed', 'Cancelled']) assert.ok(chip(label), `chip ${label}`);
-  await chip('Failed').click();
+  const status = s.all('select').find((x) => x.getAttribute('aria-label') === 'Status'); assert.ok(status, 'Status menu');
+  const words = [...status.children].map((o) => o.textContent); for (const w of ['All', 'Running', 'Failed', 'Passed', 'Cancelled']) assert.ok(words.includes(w), `Status ${w}`);
+  const start = status.value; status.value = 'failed'; await doc.fire(status, 'change');
   await until(() => rowsOf(s).length === 2, 'failed rows only');
   assert.ok(rowsOf(s).every((r) => ['replay-20261207-232458', 'gate-20261208-120500-50021'].includes(dv(r, 'run'))));
-  await chip('All').click();
+  status.value = start; await doc.fire(status, 'change');
   await until(() => rowsOf(s).length === ROWS.length, 'all again');
 
-  const kind = s.all('select')[0]; assert.ok(kind, 'kind select');
-  kind.value = 'nightly'; await doc.fire(kind, 'change');
+  const flow = (word) => s.all('nav').flatMap((n) => select(n, 'button')).find((b) => b.textContent.startsWith(word)); assert.ok(flow('nightly'), 'the nightly runs are a workflow');
+  await flow('nightly').click();
   await until(() => rowsOf(s).length === 1, 'nightly only');
   assert.equal(dv(rowsOf(s)[0], 'run'), 'nightly-20261209-0100');
-  kind.value = ''; await doc.fire(kind, 'change');
-  await until(() => rowsOf(s).length === ROWS.length, 'kind cleared');
+  await flow('All workflows').click();
+  await until(() => rowsOf(s).length === ROWS.length, 'workflow cleared');
 
   const box = s.all('input').find((i) => i.getAttribute('type') === 'search'); assert.ok(box, 'search box');
   box.value = '8af75d2'; await doc.fire(box, 'input');
@@ -320,9 +329,9 @@ test('DCI-T16 a run named like markup and a branch like markup are text, never e
 // ===================================== DCI-T17 run page =====================================
 
 test('DCI-T17 run page: crumb, header detail, stage strip in order with states, shard pills and the expected stage', async () => {
-  const s = setup(); s.ci.show({ id: RED_RUN.id });
+  const s = setup(); s.ci.show({ id: RED_RUN.id, job: '.summary' });
   await until(() => s.all('[data-stage]').length === 4, 'four stages');
-  assert.match(s.el.textContent, /CI\s*\/\s*ci:replay/);
+  assert.match(s.el.textContent, /CI\s*\/\s*replay/, 'the crumb says the workflow'); assert.equal(s.el.querySelector('h2').textContent, 'ci:replay'); assert.match(s.el.textContent, /cron/, 'who started it');
   assert.match(s.el.textContent, /fix\/2026-12-05-scan-results/); assert.match(s.el.textContent, /066220c/);
   assert.deepEqual(s.all('[data-stage]').map((n) => [dv(n, 'stage'), dv(n, 'state')]),
     [['checks', 'passed'], ['test', 'failed'], ['e2e', 'pending'], ['nuke-proof', 'skipped']]);
@@ -371,8 +380,12 @@ test('DCI-T17 failed steps are open by default with error lines marked and count
   s.done();
 });
 
-test('DCI-T17 a step row opens its log; a passed run opens nothing by itself', async () => {
+test('DCI-T17 a passed run opens Summary and no log; a step row opens its log', async () => {
   const s = setup(); s.ci.show({ id: PASSED_RUN.id });
+  await until(() => s.all('[data-stage]').length === 1, 'the Summary with its stages');
+  assert.deepEqual(s.all('[data-job]').filter((n) => n.getAttribute('aria-current') === 'true').map((n) => dv(n, 'job')), ['.summary']);
+  await settle(); assert.equal(s.all('[data-n]').length, 0); assert.equal(logPaths(s).length, 0, 'no log is asked for');
+  await s.all('[data-job]').find((n) => dv(n, 'job') === 'checks').click();
   await until(() => s.all('[data-step]').length === 1, 'step row');
   await settle(); await settle();
   assert.equal(s.all('[data-n]').length, 0, 'nothing open on a passed run');
@@ -384,7 +397,7 @@ test('DCI-T17 a step row opens its log; a passed run opens nothing by itself', a
 test('DCI-T17 the run page reloads every runMs while the run is running, and never for a finished run', async () => {
   const runs = (s) => s.asked.filter((a) => a.path === `/api/ci/runs/${ROWS[0].id}` || a.path === `/api/ci/runs/${PASSED_RUN.id}`).length;
   const done = setup(); done.ci.show({ id: PASSED_RUN.id });
-  await until(() => done.all('[data-step]').length === 1, 'passed run drawn');
+  await until(() => done.all('[data-stage]').length === 1, 'passed run drawn');
   let n = runs(done); await done.fire(5000); await done.fire(5000);
   assert.equal(runs(done), n, 'no reload of a passed run');
   done.done();
