@@ -1,5 +1,7 @@
 // REP-T4 [sev:high] Dev Desk T-0205: the Reports tab (public/reports.js, reports.css and its place in index.html).
 // Owner words (2026-12-22, verbatim): "add thsi URL to dev desk , with other report based cron jobn URL in repot section on dev desk"
+// Δ 2026-12-29 (T-0332): this file holds the list view; the page now opens as cards (REP-T7), so mount() keeps the list for the reader.
+//   Owner words (2026-12-29, verbatim): "Let's have reports at card view rather than list view ... Give an option to convert it into card view to list view."
 // REP-T4 s1 the count is in the tab before anyone opens it, from one GET; the page stays empty.
 // REP-T4 s2 the table: 5 head cells, one row per report, nothing but the name in the Name cell.
 // REP-T4 s3 a link opens in a new tab; the page checks the address again itself.
@@ -19,13 +21,14 @@ const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public'); co
 const P = await import('../public/reports.js').catch((e) => ({ missing: e.message })); const R = await import('../src/reports.mjs').catch(() => null);
 const row = (id, more = {}) => ({ id, name: `Report ${id}`, what: `What ${id} shows`, url: `https://example.test/${id}`, schedule: 'every day 07:00', lastPublished: '2026-12-22', share: 'owner', ...more });
 const LIST = () => [row('a'), row('b', { share: 'public', url: null }), row('c', { what: null, schedule: null, lastPublished: null, share: null })];
+const KEPT = { getItem: (k) => (k === 'desk-reports-view:anyone' ? 'list' : null), setItem() {} }; // Δ 2026-12-29 (T-0332): the reader chose the list
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
 function mount(reports = LIST()) {
   assert.equal(P.missing, undefined, 'public/reports.js exists and loads');
   const document = makeDocument(); const root = document.createElement('main'); const count = document.createElement('span'); document.body.append(root, count);
   const calls = []; const state = { reports }; const api = async (...a) => { calls.push(a.slice(0, 2)); if (state.reports instanceof Error) throw state.reports; return { reports: state.reports }; };
-  const page = P.mountReports({ document, root, count, api }); const all = (sel, from = root) => [...from.querySelectorAll(sel)];
+  const page = P.mountReports({ document, root, count, api, storage: KEPT }); const all = (sel, from = root) => [...from.querySelectorAll(sel)];
   const rows = () => all('[data-report]'); const cells = (r) => all('td', r); const nodes = (n) => [...n.children].filter((k) => k.tagName !== '#TEXT').flatMap((k) => [k, ...nodes(k)]);
   return { document, root, count, calls, state, page, all, rows, cells, nodes };
 }
@@ -44,7 +47,8 @@ test('REP-T4 s2 show() asks again and draws 5 head cells and one row per report'
   assert.deepEqual(w.rows().slice(0, 3).map((r) => w.cells(r).map((c) => c.textContent)), [['Report a', 'What a shows', 'every day 07:00', '2026-12-22', 'Owner'], ['Report b', 'What b shows', 'every day 07:00', '2026-12-22', 'Public'], ['Report c', '-', '-', '-', '-']]);
   for (const r of w.rows()) assert.equal(w.nodes(w.cells(r)[0]).length, 1, 'only the name in the Name cell');
   const what = w.cells(w.rows()[0])[1]; assert.ok([what, ...w.nodes(what)].some((n) => (n.title || n.getAttribute('title')) === 'What a shows'), 'the full text on hover');
-  assert.equal(w.root.textContent.replace(table[0].textContent, ''), '', 'no text around the table');
+  // Δ 2026-12-29 (T-0332): was "no text around the table"; the switch of the two views stands above it now.
+  assert.equal(w.root.textContent.replace(table[0].textContent, ''), 'CardsList', 'only the switch beside the table');
   await w.page.show(); await settle(); assert.equal(w.all('[data-testid="reports-table"]').length, 1, 'drawn once after a second show'); w.page.hide(); const n = w.calls.length; await settle(); assert.equal(w.calls.length, n);
 });
 

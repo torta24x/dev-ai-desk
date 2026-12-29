@@ -1,5 +1,6 @@
 // REP-T5 e2e [sev:high] Dev Desk T-0205: the Reports tab in a real browser at 1920x1080 and 1366x768, on a scratch stack.
 // Owner words (2026-12-22, verbatim): "add thsi URL to dev desk , with other report based cron jobn URL in repot section on dev desk"
+// Δ 2026-12-29 (T-0332): these steps read the list view, so the browser keeps the list for owner1; the cards are REP-T8 (e2e/reports-cards-page.mjs).
 // REP-T5 s01 the count is in the tab before any click; reports.json is not a machine.
 // REP-T5 s02 the tab: 5 head cells, 4 rows, the list starts in the top 15 percent, no page scroll.
 // REP-T5 s03 links open in a new tab; the bad address is plain text; markup stays text; no job or note reaches the page.
@@ -55,7 +56,7 @@ try {
   // ---- the browser ----
   browser = await chromium.launch(); const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } }); const errors = [], outside = [];
   await ctx.route((u) => u.hostname !== '127.0.0.1', (r) => { if (!/fonts\.(googleapis|gstatic)\.com$/.test(new URL(r.request().url()).hostname)) outside.push(r.request().url()); return r.abort(); });
-  await ctx.addInitScript(() => { try { localStorage.setItem('desk-user', 'owner1'); } catch { /* none */ } }); page = await ctx.newPage();
+  await ctx.addInitScript(() => { try { localStorage.setItem('desk-user', 'owner1'); localStorage.setItem('desk-reports-view:owner1', 'list'); } catch { /* none */ } }); page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)\.com/.test(m.location()?.url ?? '')) errors.push(`${m.text()} ${m.location()?.url ?? ''}`); }); page.on('pageerror', (e) => errors.push(e.message));
   const M = '#reportsMain', tab = page.locator('#repTab'), rows = page.locator(`${M} tr[data-report]`), open = async (sel) => page.locator(sel).click();
   const label = async (want) => page.waitForFunction((w) => document.getElementById('repTab').textContent.replace(/\s+/g, ' ').trim() === w, want, { timeout: 10_000 }).catch(async () => { throw new Error(`the tab reads "${await tab.textContent()}", want "${want}"`); });

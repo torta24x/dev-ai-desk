@@ -5,3 +5,23 @@
 .reps th{font-size:var(--fs-xs);font-weight:600;color:var(--text-muted);background:var(--surface-2)}
 .reps .reps-what{max-width:clamp(calc(var(--sp-8) * 8), 40vw, calc(var(--sp-8) * 32));overflow:hidden;text-overflow:ellipsis}
 .reps-empty{margin:0;color:var(--text-muted)}
+/* Delta 2026-12-29 (T-0332): the Cards / List switch and the cards. The one link of a card is stretched over the whole card. */
+.repsbar{display:flex;margin-bottom:var(--sp-3)}
+.repsseg{display:flex;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
+.repsseg button{height:var(--ctl);padding:0 var(--sp-3);border:0;border-radius:var(--radius-sm);background:none;font-size:var(--fs-row);font-weight:500;color:var(--text-muted)}
+.repsseg button:hover{color:var(--text)}
+.repsseg button[aria-pressed="true"]{background:var(--sel-tint);color:var(--text);font-weight:600}
+.repcards{display:grid;gap:var(--sp-4);grid-template-columns:repeat(auto-fill,minmax(clamp(calc(var(--sp-8) * 9),22vw,calc(var(--sp-8) * 14)),1fr))}
+.repcard{position:relative;display:flex;flex-direction:column;gap:var(--sp-2);min-width:0;padding:var(--sp-4);border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--elev-1)}
+.repcard:has(a):hover{border-color:var(--border-strong);background:linear-gradient(var(--hover-tint),var(--hover-tint)),var(--surface)}
+.repcard:has(a):focus-within{border-color:var(--brand)}
+.repname,.reppub,.repwhat,.repfoot{margin:0}
+.repname{font-size:var(--fs-base);font-weight:600}
+.repname a,.repname span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.repname a::after{content:"";position:absolute;inset:0}
+.reppub,.repfoot{font-size:var(--fs-sm);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.reppub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.repwhat{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:var(--fs-row);line-height:1.4;overflow-wrap:anywhere}
+.repfoot{display:flex;gap:var(--sp-3);margin-top:auto}
+.repsch{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.repshare{flex:none;margin-left:auto}
