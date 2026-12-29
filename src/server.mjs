@@ -16,6 +16,7 @@ import { startLoopLag } from './loop-lag.mjs';
 import { note, step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRefresher, flowRoute, openFlowCache } from './flowapi.mjs';
+import { leanTicket } from './board-lean.mjs'; // Delta 2026-12-29 (T-0328): no pictures on the board
 import { collect, inboxMachines, listAgents } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_FILE as PIPELINE_FILE, readState, pipelineView } from './pipeline.mjs'; // Δ 2026-12-16 (T-0072): deploy graph state
@@ -55,6 +56,7 @@ const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only:
 // T-0112 (CI tab): its four page files and its one refusal, as statements of their own so the branches that rewrite
 // the ASSETS and HTTP_FOR entries above (T-0040, T-0043 r2, T-0099, T-0113) merge without touching these.
 Object.assign(ASSETS, { '/tabs.js': 'text/javascript', '/ci.js': 'text/javascript', '/ci-log.js': 'text/javascript', '/ci.css': 'text/css' });
+Object.assign(ASSETS, { '/clock.js': 'text/javascript' }); // Delta 2026-12-29 (T-0328): the one refresh clock of the page
 Object.assign(HTTP_FOR, { local_only: 403 });
 // The CI tab is opt in per board: only `"ci": { "enabled": true }` in its own config turns it on (plan D1b).
 export const ciEnabled = (config) => config?.ci?.enabled === true;
@@ -259,11 +261,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   // Δ 2026-12-24 (T-0237): send() for the long Flow answers: a turn of the loop between build, hash, stringify and gzip. The body is
   // made and frozen before the first turn, so an edit in between is in the next answer; the kept tag of a known answer costs no hash.
   const turn = () => new Promise((r) => setImmediate(r));
-  const sendFlow = async (res, cache, body) => {
+  // Delta 2026-12-29 (T-0328): wrap (or null) puts the round round a list, last of all and before the tag.
+  const sendFlow = async (res, cache, body, wrap = null) => {
     if (res.deskSee?.guest) { // Delta 2026-12-25 (T-0256): filtered, scrubbed and hashed at each poll (the kept tag is of the owner's body), with a turn between the steps
       const see = res.deskSee; await turn(); /* body is the very object of flowRoute: what the filter needs hangs on it */ const g = step('guest flow', () => see.pass(res.req.method, pathOf(res.req), 200, body)); if (g.status !== 200) return send(res, g.status, g.body);
       await turn(); body = step('guest scrub', () => see.scrub(g.body));
     }
+    if (wrap) body = wrap(body);
     await turn(); const etag = cache.tag(res.req, body), head = { 'cache-control': 'no-store', ...(etag ? { etag } : {}) };
     if (etag && unchanged(res.req, etag)) { res.writeHead(304, { ...head, vary: 'accept-encoding' }); return res.end(); }
     await turn(); const text = JSON.stringify(body); await turn();
@@ -418,13 +422,15 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const { summary, byBranch, sessions: _sessions, ...read } = activity(); // Δ 2026-12-22 (T-0215): read = reading, failed, stale, at
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
         // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
-        const seen = flow ? (await flowRoute(withTickets(flow), '/api/flow', new URLSearchParams(), { see, ...(flow.cache ? { turn } : {}) })).summary : null; if (flow?.cache) await turn(); // Δ 2026-12-24 (T-0237): the build may be the round's first
+        // Delta 2026-12-29 (T-0328): the figure and the tickets are of one ticket list; round says of which agent list; ?pictures=1 is the answer of before: pictures, no round.
+        const all = step('board list', () => store.list()), full = url.searchParams.get('pictures') === '1';
+        const fb = flow ? await flowRoute({ ...flow, tickets: () => all.map(flowTicket) }, '/api/flow', new URLSearchParams(), { see, stamp: true, ...(flow.cache ? { turn } : {}) }) : null, seen = fb?.summary ?? null; if (flow?.cache) await turn(); // Δ 2026-12-24 (T-0237): the build may be the round's first
         const live = seen ? seen.active : summary?.agentsRunning ?? null; const figure = seen?.figure ?? null;
         // Δ 2026-12-22 (T-0214): running = the live agents of the ticket, from the same figure object the Activity card shows
-        const tickets = store.list().map((t) => ({ ...t, tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
+        const tickets = all.map((t) => ({ ...(full ? t : leanTicket(t)), tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
         // Delta 2026-12-25 (T-0194): the config goes out through the allow list of board-config.mjs; store.config keeps every key.
         const bases = basesOf(store.config, see.guest); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
-        return await sendBoard(res, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req) && store.config.owners.includes(who) ? { handover: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
+        return await sendBoard(res, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure, ...(full || fb?.round === undefined ? {} : { round: fb.round }) }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req) && store.config.owners.includes(who) ? { handover: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity()));
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
@@ -436,7 +442,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipelineView(readState(pipelineFile)));
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
-        { const body = await flowRoute(flow && withTickets(flow), path, url.searchParams, { see, ...(flow?.cache ? { turn } : {}) }); return flow?.cache ? await sendFlow(res, flow.cache, body) : send(res, 200, body); }
+        { const lists = flow?.cache && !see.guest && url.searchParams.get('stamp') === '1' && (path === '/api/flow/agents' || path === '/api/flow/tasks'); // Delta 2026-12-29 (T-0328): the lists read the tables, so settled is false while a round writes them
+          const of = lists ? { round: flow.cache.round(), settled: !flow.status?.().running } : null, wrap = of && ((rows) => ({ ...of, rows })); // read before the rows, in the same turn
+          const body = await flowRoute(flow && withTickets(flow), path, url.searchParams, { see, stamp: true, ...(flow?.cache ? { turn } : {}) }); return flow?.cache ? await sendFlow(res, flow.cache, body, wrap) : send(res, 200, body); }
       // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): POST /api/system/refresh. The sign-in check above covers it;
       // Δ 2026-12-22 (T-0171 review r2): the Origin check is here, on both listeners, the same as POST /api/layout and before the body is read.
       if (path === '/api/system/refresh' && req.method === 'POST' && !fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused');

@@ -27,17 +27,20 @@ The server reads `config.json`. Copy `config.example.json` to start. File order:
 | pauseDir | string | data/pause | Set by the server at start (not read from the file). Where pause notes are saved. | "data/pause" |
 | title | string | "Dev Desk" | Name shown on the sign-in page and the header. | "My Desk" |
 | tagline | string | "Tickets, agents and activity." | One line under the title. | "Tickets, agents and activity." |
-| dual | object | see example | Dual view tuning: focused, refreshMs, animateMs. | {"focused": 0.9} |
+| clock | object | see example | The one refresh clock of the page; its key is below. | {"rateMs": 10000} |
+| clock.rateMs | integer | 10000 | How often an open page asks for new numbers, in ms. From 2000 to 60000; any other value counts as 10000. A hidden tab does not ask. | 10000 |
+| dual | object | see example | Dual view tuning: focused, refreshMs, animateMs. refreshMs no longer sets how often the Activity card asks: clock.rateMs does, for the whole page. | {"focused": 0.9} |
 
 ## What the board answer sends
 
-`GET /api/board` sends six keys of this file, to every signed-in person, on the local and the public listener alike:
+`GET /api/board` sends seven keys of this file, to every signed-in person, on the local and the public listener alike:
 
 | Key | What goes out |
 |---|---|
 | title, maxBuilding | the value |
 | owners, users | the names |
 | transitions | of each row only from, to and shows |
+| clock | only rateMs |
 | dual | only focused, refreshMs and animateMs |
 
 - Every other key stays on the server; to show a new key on a page, add it to `src/board-config.mjs`.

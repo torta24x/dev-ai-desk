@@ -32,7 +32,10 @@ export function keepChainOrder(graph, order) {
   return { graph: { ...graph, nodes: ids.flatMap((id) => byId.get(id).nodes) }, order: ids, memory };
 }
 
-export function createActivity({ document: doc, api, openPanel, openTicket = () => {}, tickets = () => [], isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250, browser = globalThis }) {
+export function createActivity({ document: doc, api, openPanel, openTicket = () => {}, tickets = () => [], isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250, browser = globalThis,
+  // Delta 2026-12-29 (T-0328): the page clock (clock.js). land(draw, round): the clock says when the numbers go on the screen; beatAt(), roundAt():
+  // the time and the round of what the page shows; flight(): gives a slow read up; why(words): why a read failed. Without a clock all is as before.
+  land = (draw) => draw(), beatAt = null, roundAt = () => null, flight = () => (p) => p, why = () => {}, later = (f, ms) => setTimeout(f, ms), waitMs = 500 }) {
   const h = (tag, props = {}, ...kids) => {
     const n = doc.createElement(tag);
     const { className, text, data, attrs, on, ...rest } = props;
@@ -49,7 +52,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   const dot = (colour, extra = '') => h('span', { className: `mdot ${F.colourClass(colour)} ${extra}`.trim(), attrs: { 'aria-hidden': 'true' } });
 
   let chainOrder = null; // per card, never stored: a new card (reload) orders again
-  const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '',
+  const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '', round: null, listKey: null, beat: null,
     window: null, repo: null, pick: null, q: '', matchQ: '', matchIdx: 0, show: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
 
   // ---- the card's parts, built once and refilled on each update ----
@@ -363,10 +366,24 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       h('div', { className: 'usec', text: 'Per source' }),
       ...sources.map(([s, n]) => barRow(s, n, smax, null)));
   }
+  // Delta 2026-12-29 (T-0328): with a clock the word is the clock's own time, and it says so when these numbers are older than the header's.
+  const { hms } = globalThis.DeskClock ?? {}; // there is a clock only when clock.js is there
+  const stale = () => Boolean(beatAt) && (S.at === null || (S.round !== null && roundAt() !== null ? S.round !== roundAt() : (S.beat ?? 0) < (beatAt() ?? 0)));
+  function drawStamp() {
+    const text = !beatAt ? `Updated ${S.at ? new Date(S.at).toLocaleTimeString() : 'not yet'}, every ${Math.round(refreshMs / 1000)} s`
+      : S.at === null ? 'Reading' : stale() ? `Not updated since ${hms(S.beat)}` : `Updated ${hms(beatAt() ?? S.beat)}`;
+    upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), text);
+  }
+  // Numbers of an older round than the header's are never shown beside it: the card stands empty from the moment it comes to the front
+  // until its own read lands. A read that fails takes the veil away: the old numbers, and the word that they are old.
+  let veiled = false;
+  function veil() { veiled = true; rootEl.style.visibility = 'hidden'; figure.textContent = ''; agentCount.textContent = ''; showChips.replaceChildren(); agentRows.replaceChildren(); }
+  function unveil() { if (!veiled) return; veiled = false; rootEl.style.visibility = ''; if (S.at === null) drawStamp(); else drawAll(); }
   function drawAll() {
+    if (veiled) { veiled = false; rootEl.style.visibility = ''; }
     figure.textContent = S.flow.summary?.figure?.text ?? '';
     redraw(); drawRepos(); drawLegend(); drawWindow(); drawSearch(); drawAgents(); drawTasks(); drawCli();
-    upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), `Updated ${S.at ? new Date(S.at).toLocaleTimeString() : 'not yet'}, every ${Math.round(refreshMs / 1000)} s`);
+    drawStamp();
   }
 
   // Q7: every view back to a fresh mount: legend pick, repo, machine, Show (Active now, the server's default window), Find, the
@@ -466,54 +483,86 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
 
   // ---- data ----
   let inflight = null, again = false;
-  // The graph first (it says which window it used), then the lists for that same window. A change made while a
-  // refresh runs (a new window or search) runs one more refresh after it, so the last choice always wins.
-  async function refresh() {
+  const picks = () => JSON.stringify([S.window, S.q, S.repo]);
+  const listOf = (v) => (Array.isArray(v) || !v ? { rows: v ?? [], round: null, settled: true } : v); // a guest and an older server send the plain list
+  // The graph first (it says which window it used), then the lists for that same window: one set, all of one round of the desk's agent list.
+  // Delta 2026-12-29 (T-0328): the lists and the usage are asked only when the round, the window or the repo changed. A round that is being
+  // written is waited for; an answer of another round is read again. null = still of two rounds, so nothing is drawn.
+  async function readSet() {
+    const cut = flight(); const ask = (path) => cut(cut.signal ? api(path, { signal: cut.signal }) : api(path)); let waits = 0, turns = 0;
+    for (;;) {
+      const asked = picks(), want = S.repo;
+      const qs = new URLSearchParams(); if (S.window) qs.set('window', S.window); if (S.q) qs.set('q', S.q);
+      const flow = await ask(`/api/flow${qs.size ? '?' + qs : ''}`); const round = flow.round ?? null, listKey = JSON.stringify([flow.window ?? null, want]);
+      if (round !== null && round === S.round && listKey === S.listKey) return { asked, flow, round, fresh: false };
+      // T-0043: a repo pick asks the server for that repo's agents and done tasks (filtered before its row caps)
+      const lq = new URLSearchParams(); if (flow.window) lq.set('window', flow.window); if (want != null) lq.set('repo', want); if (beatAt) lq.set('stamp', '1');
+      const tq = lq.size ? '?' + lq : '';
+      const [a, t, usage] = await Promise.all([ask(`/api/flow/agents?state=all${lq.size ? '&' + lq : ''}`), ask(`/api/flow/tasks${tq}`), ask('/api/flow/usage')]);
+      const agents = listOf(a), tasks = listOf(t), other = [agents, tasks].some((l) => round !== null && l.round !== null && l.round !== round);
+      if (agents.settled === false || tasks.settled === false) { if (waits++ < 4) { await cut(new Promise((r) => later(r, waitMs))); continue; } }
+      if (other) { if (turns++ < 2) { await cut(new Promise((r) => later(r, waitMs * 0.8))); continue; } return null; }
+      return { asked, flow, round, fresh: true, lists: { agents: agents.rows, tasks: tasks.rows, usage, round, listKey } };
+    }
+  }
+  function take({ flow, fresh, lists }) {
+    // Nothing on the card changed: the kept answer of a 304, or the same graph asked by another address (the first read names no window).
+    const bare = (f) => JSON.stringify({ ...f, at: null, collector: null });
+    const same = !fresh && !veiled && S.q === S.matchQ && flow.at != null && (flow.at === S.flow.at || bare(flow) === bare(S.flow));
+    Object.assign(S, { flow }, lists, { at: now(), beat: beatAt?.() ?? now(), error: '' }); S.window ??= flow.window ?? null; err.textContent = '';
+    if (S.q !== S.matchQ) { S.matchQ = S.q; S.matchIdx = 0; S.focus = S.q && flow.matches?.length ? flow.matches[0] : null; }
+    else if (S.matchIdx >= (flow.matches?.length ?? 0)) S.matchIdx = 0;
+    if (mounted) { if (same) drawStamp(); else drawAll(); }
+  }
+  // A change made while a refresh runs (a new window or search) runs one more refresh after it, so the last choice always wins.
+  // Resolves false when nothing new could be read (the clock then draws no other part of this beat either).
+  function refresh() {
     if (inflight) { again = true; return inflight; }
     inflight = (async () => {
-      const want = S.repo;
+      let ok = true;
       try {
-        const qs = new URLSearchParams(); if (S.window) qs.set('window', S.window); if (S.q) qs.set('q', S.q);
-        const usageP = api('/api/flow/usage');
-        const flow = await api(`/api/flow${qs.size ? '?' + qs : ''}`);
-        // T-0043: a repo pick asks the server for that repo's agents and done tasks (filtered before its row caps)
-        const lq = new URLSearchParams(); if (flow.window) lq.set('window', flow.window); if (want != null) lq.set('repo', want);
-        const tq = lq.size ? '?' + lq : '';
-        const [agents, tasks, usage] = await Promise.all([api(`/api/flow/agents?state=all${lq.size ? '&' + lq : ''}`), api(`/api/flow/tasks${tq}`), usageP]);
-        // review refresh-inflight-stale-repo: lists asked for another repo pick never land; the pick now is asked again
-        if (want !== S.repo) { again = true; Object.assign(S, { flow, usage }); } else Object.assign(S, { flow, agents, tasks, usage, at: now(), error: '' }); S.window ??= flow.window ?? null; err.textContent = '';
-        if (S.q !== S.matchQ) { S.matchQ = S.q; S.matchIdx = 0; S.focus = S.q && flow.matches?.length ? flow.matches[0] : null; }
-        else if (S.matchIdx >= (flow.matches?.length ?? 0)) S.matchIdx = 0;
-      } catch (e) { err.textContent = `Activity not updated: ${e.message}`; } // the last view stays on screen
-      finally { inflight = null; }
-      if (mounted) drawAll();
-      if (again) { again = false; await refresh(); }
+        const got = await readSet();
+        if (!got) { ok = false; why('Read of two rounds'); if (veiled) unveil(); else if (beatAt) drawStamp(); }
+        else if (got.asked !== picks()) again = true; // review refresh-inflight-stale-repo: an answer for another pick never lands; the pick now is asked again
+        else land(() => take(got), got.round, 'activity');
+      } catch (e) { // the last view stays on screen
+        ok = false; why(e.message); err.textContent = `Activity not updated: ${e.message}`;
+        if (veiled) unveil(); else if (mounted) { if (beatAt) drawStamp(); else drawAll(); }
+      } finally { inflight = null; }
+      if (again) { again = false; return refresh(); }
+      return ok;
     })();
     return inflight;
   }
   let mounted = null;
   // The card widens over the swap animation and with the window: an untouched view refits to the new width.
   let lastW = 0;
-  const resized = globalThis.ResizeObserver ? new globalThis.ResizeObserver(() => { const w = size().w; if (Math.abs(w - lastW) > 4) { lastW = w; if (!S.touched) fit(); } }) : null;
+  const resized = globalThis.ResizeObserver ? new globalThis.ResizeObserver(() => { if (veiled && mounted && isFocused()) refresh(); /* back in front, from a page under the tabs */ const w = size().w; if (Math.abs(w - lastW) > 4) { lastW = w; if (!S.touched) fit(); } }) : null;
   resized?.observe(stage);
   // Δ 2026-12-16 (T-0043 on r14): the stage height takes the options bar's own height (flow.css .fstage reads --fbar-h), so a bar
   // that wraps or is hidden by the header Filters button never pushes the zoom buttons below the window or leaves a gap
   const barH = () => stage.style.setProperty('--fbar-h', `${Math.round(toolbar.getBoundingClientRect().height)}px`);
   const barSized = globalThis.ResizeObserver ? new globalThis.ResizeObserver(barH) : null;
   barSized?.observe(toolbar);
-  const cancel = schedule(() => { if (mounted && isFocused() && doc.visibilityState !== 'hidden') refresh(); }, refreshMs);
+  const cancel = schedule(() => { if (mounted && isFocused() && doc.visibilityState !== 'hidden') return refresh(); }, refreshMs);
   drawCrumbs();
 
   return {
     render(el) {
       if (rootEl.parentNode !== el) el.replaceChildren(rootEl);
-      mounted = el; drawAll(); barH(); return refresh();
+      mounted = el; if (stale()) veil(); else drawAll(); barH(); return refresh();
     },
     async mini(el) {
       try { if (S.repo != null || !S.at || now() - S.at > 5000) S.live = await api('/api/flow/agents?state=active'); else S.live = S.agents.filter((a) => a.state === 'active'); } catch { /* keep the last dots */ }
       drawMiniActivity(el, miniActivity((S.live ?? []).map((a) => ({ name: a.name, model: a.colour, state: a.state, blocked: a.blocked })), { classes: { orange: 'm-fable', green: 'm-opus', purple: 'm-haiku' }, fallback: 'm-other' }));
     },
     refresh,
+    // Delta 2026-12-29 (T-0328): the clock says something about the page (cards.js): the time word follows. Behind another page this card is not
+    // read, so its numbers go old: it is veiled there, and comes back with new ones.
+    onClock(s) {
+      if (!mounted || !beatAt) return;
+      if (veiled) { if (s.failed && isFocused() && !inflight) unveil(); } else if (!isFocused() && stale()) veil(); else drawStamp();
+    },
     openAgent, // Δ 2026-12-21 (T-0158): owner 12-21 "details what has consume max token": the Machines Top token use list opens a session here
     destroy() { cancel(); revokeKept(); revokeKept = () => {}; clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); barSized?.disconnect(); },
   };

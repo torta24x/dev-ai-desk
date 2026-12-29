@@ -41,9 +41,10 @@ const freeze = (v) => { if (v && typeof v === 'object' && !Object.isFrozen(v)) {
 const wholeOf = (parts) => { for (;;) { const s = step('flow build', () => parts.next()); if (s.done) return s.value; } }; // a generator to its end, with no turn
 const byLast = (a, b) => (a.last === b.last ? 0 : a.last == null ? 1 : b.last == null ? -1 : b.last - a.last); // ORDER BY last DESC; the sort is stable, so equal times stay in rowid order
 export function openFlowCache({ db, config = {}, maxAgeMs = 30000, now = Date.now }) {
-  let list = null, usageKept = null, asked = 0; const kept = new Map(), marks = new WeakMap(), befores = new WeakMap(), building = new Map(); let runs = new WeakMap();
-  const stats = { refreshes: 0, builds: 0, usageBuilds: 0, tagHashes: 0 };
-  const swap = (next) => { list = next; usageKept = null; kept.clear(); };
+  let list = null, round = null, usageKept = null, asked = 0; const kept = new Map(), marks = new WeakMap(), befores = new WeakMap(), building = new Map(); let runs = new WeakMap();
+  let lastRound = 0; const stats = { refreshes: 0, builds: 0, usageBuilds: 0, tagHashes: 0 };
+  // Delta 2026-12-29 (T-0328): round = when this list was put in place, and never the same number twice. Two answers with one round are of one list.
+  const swap = (next) => { list = next; round = next ? Math.max(now(), lastRound + 1) : null; lastRound = round ?? lastRound; usageKept = null; kept.clear(); };
   const refresh = async () => {
     const mine = ++asked; const next = [], counted = new WeakMap(); // counted: each row's red and green counts, read from its result once a round
     try {
@@ -93,7 +94,7 @@ export function openFlowCache({ db, config = {}, maxAgeMs = 30000, now = Date.no
     const light = JSON.stringify(m.light), known = marks.get(m.part); if (known?.light === light) return known.etag;
     stats.tagHashes++; const etag = etagFor(req, 200, body); marks.set(m.part, { light, etag }); return etag;
   };
-  return { refresh, rows: () => list, stats: () => ({ ...stats }), flowTable, answer, answerInTurns, runCounts, usageSums, mark, tag };
+  return { refresh, rows: () => list, round: () => round, stats: () => ({ ...stats }), flowTable, answer, answerInTurns, runCounts, usageSums, mark, tag };
 }
 
 // The plan label of the signed-in account: only subscriptionType and rateLimitTier are read from the file.
@@ -182,7 +183,8 @@ function detailOf(nodes, inWin, all, runCounts = (a) => runCountsOf(a.result)) {
 // Δ 2026-12-24 (T-0237): turn (a function that waits for a turn of the loop) makes a kept /api/flow answer in parts; the answer is then a promise.
 // Delta 2026-12-25 (T-0256): see (src/guest-view.mjs) of a guest: hidden agents go before a list is cut, words and machines a guest does not read are no
 // filter, and the body has its facts beside it (flowFacts). It is not yet a guest's answer: see.answer makes that. For everybody else nothing changes.
-export function flowRoute(flow, path, params, { turn = null, see = null } = {}) {
+// Delta 2026-12-29 (T-0328): stamp puts the round of the list in the /api/flow body, null before the first list and after a failed reading; a desk with no collector has none.
+export function flowRoute(flow, path, params, { turn = null, see = null, stamp = false } = {}) {
   const guest = see?.guest ? see : null;
   const db = flow?.db ?? null; const config = flow?.config ?? {};
   let ticketList = null; // read once per request (flow-route-rereads-tickets-and-agents)
@@ -201,7 +203,7 @@ export function flowRoute(flow, path, params, { turn = null, see = null } = {}) 
   if (path === '/api/flow') {
     const win = windowOf(params, DEFAULT_WINDOW); const from = now - windowMs(win);
     // Δ 2026-12-24 (T-0237): the parts that come from the agents, the tickets and the chain flow; the rest below is of this very request.
-    const q = guest ? '' : params.get('q') ?? ''; const cache = db ? flow.cache ?? null : null; const rows = cache?.rows() ?? null;
+    const q = guest ? '' : params.get('q') ?? ''; const cache = db ? flow.cache ?? null : null; const rows = cache?.rows() ?? null, round = stamp && cache ? { round: cache.round() } : {}; // the round of these rows: read with them, before a build that can take turns
     const table = rows && flow.chainFlow ? cache.flowTable(flow.chainFlow) : null;
     const build = function* () {
       const tasksDone = db ? listTasks(db, { since: from, config }).length : 0; // before the first yield, as all that is read
@@ -232,11 +234,11 @@ export function flowRoute(flow, path, params, { turn = null, see = null } = {}) 
       yield; freeze(out.graph); yield; return freeze(out);
     };
     const collector = flow?.status ? flow.status() : null; // with the list: a round that ends during the build is in the next answer
-    const light = { figureAt: collector?.lastAt ?? null, machines: flow?.inboxDir ? inboxMachines(flow.inboxDir, now) : [], // Δ 2026-12-19 (T-0143): reporting machines, for "last seen"
+    const light = { round, figureAt: collector?.lastAt ?? null, machines: flow?.inboxDir ? inboxMachines(flow.inboxDir, now) : [], // Δ 2026-12-19 (T-0143): reporting machines, for "last seen"
       look: isLook(config.flow?.look) ? { look: config.flow.look } : {}, // Δ 2026-12-15 (T-0139): look switch
       chainFlow: flow?.chainFlow ? { chainFlow: { ...(table?.word ?? flow.chainFlow.current()), models: allStageModels() } } : {} }; // Δ 2026-12-12 (T-0119): chain flow block. Δ 2026-12-21 (T-0172): every flow's map (fable too)
     const finish = (kept) => { const { graph, summary, parts, detail } = kept;
-      const body = { ...graph, summary: { ...summary, figure: summary.figure && { ...summary.figure, at: light.figureAt } }, ...parts, collector, at: Date.now(),
+      const body = { ...graph, summary: { ...summary, figure: summary.figure && { ...summary.figure, at: light.figureAt } }, ...parts, ...light.round, collector, at: Date.now(),
         machines: light.machines, ...light.look, ...(detail ? { detail } : {}), ...light.chainFlow };
       if (guest) return guestBody(body);
       return rows ? cache.mark(body, kept, light) : body; };
