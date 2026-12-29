@@ -2,6 +2,8 @@
 // Owner words (29 Dec, D4, verbatim): "more importantly local CI need to be in the fashion as the Git CI."
 // s1 workflow, event and actor of a replay, a nightly and a run of the ci-run command (forks F5, F6): nothing is made up. s2 the title is the subject of the commit, from one `git log` for many commits, asked once; not known = the name of the run.
 // s3 (R19) only a full commit id reaches the argument list; the answer does not wait; the title passes the filters. s4 a folder named like a GitHub run is skipped and counted. s5 a job with the reserved key gets another one.
+// s6 a local run whose repo is written another way than the project (Quay_Wall, quay wall): it gets the title, the pull request and the name of the project; two projects that read the same = no match; ci.list() and ci.get() keep the old name.
+// Mutant s6: the names are compared with === again -> s6 red.
 // Mutant: an actor that is not known falls back to 'unknown' -> s1 red.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,4 +29,12 @@ test('DCI-T87 s3 only a full commit id, no waiting, and the filters', async (t) 
 });
 test('DCI-T87 s4 s5 a folder named like a GitHub run, and the reserved key', async (t) => {
   const d = ciDesk(t); d.record({ id: 'gh-harbour-7-1' }); const own = d.record({ id: 'gate-20261228-101500-1', jobs: [{ key: '.summary', name: '.summary', state: 'passed', log: 'log.txt', steps: [] }, { key: 'b', name: 'b', state: 'passed', log: 'log.txt', steps: [] }] }); const l = await d.list(); assert.deepEqual(l.runs.map((r) => r.id), [own]); assert.equal(l.skipped, 1); assert.equal((await d.ask('/api/ci/runs/gh-harbour-7-1')).status, 404); const r = await d.run(own); assert.deepEqual(r.jobs.map((j) => j.key), ['.summary-2', 'b']); assert.equal((await d.ask(`/api/ci/runs/${own}/log?job=.summary-2&tail=1`)).status, 200);
+});
+test('DCI-T87 s6 the project of a local run, however its name is written', async (t) => {
+  const pr = { number: 41, url: 'https://github.com/acme/quay/pull/41' }; const d = ciDesk(t, { projects: [{ name: 'Quay Wall', github: 'acme/quay' }], prs: [{ repo: 'Quay Wall', branch: 'dev', sha: shaOf(500), pr }] }); d.gh.titles[shaOf(500)] = 'Late fee: whole days';
+  const ids = ['Quay_Wall', 'quay-wall', 'QUAYWALL', 'Quay Wall'].map((repo, i) => d.record({ id: `gate-20261228-10150${i}-1`, repo, sha: shaOf(500) })); const far = d.record({ id: 'gate-20261228-101509-1', repo: 'quay-walls', sha: shaOf(500) });
+  await d.watch(); d.clock.now += 10_000; const x = by(await d.list()); for (const id of ids) { assert.deepEqual([x[id].repo, x[id].title, x[id].pr], ['Quay Wall', 'Late fee: whole days', pr], id); const r = await d.run(id); assert.deepEqual([r.repo, r.title, r.pr], ['Quay Wall', 'Late fee: whole days', pr], id); }
+  assert.deepEqual([x[far].repo, x[far].pr], ['quay-walls', null], 'a longer name is another project'); assert.equal(d.gh.of('git').length, 1); assert.equal((await d.ci.list()).runs.find((r) => r.id === ids[0]).repo, 'Quay_Wall'); assert.equal((await d.ci.get(ids[0])).repo, 'Quay_Wall');
+  const two = ciDesk(t, { projects: [{ name: 'quay wall' }, { name: 'quay-wall' }], prs: ['quay wall', 'quay-wall'].map((repo) => ({ repo, branch: 'dev', sha: shaOf(500), pr })) }); two.gh.titles[shaOf(500)] = 'Late fee: whole days'; const id = two.record({ id: 'gate-20261228-101500-1', repo: 'Quay_Wall', sha: shaOf(500) }); await two.watch(); two.clock.now += 10_000; const r = by(await two.list())[id];
+  assert.deepEqual([r.repo, r.title, r.pr, two.gh.of('git').length], ['Quay_Wall', 'pnpm preflight', null, 0], 'two that read the same: nobody knows which');
 });

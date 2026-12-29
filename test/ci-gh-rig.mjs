@@ -21,7 +21,7 @@ export const NEVER = Object.freeze(['zz-runner-box', 'zz-runner-group', 'zz-labe
 // ---- raw answers of GitHub, as its API writes them ----
 export const ghRun = ({ id, slug = 'acme/harbour', attempt = 1, from = NOW - H, to = from + 10 * MIN, status = 'completed', conclusion = status === 'completed' ? 'success' : null, sha = shaOf(id), branch = 'dev', title = `Work ${id}`,
   name = 'ci', number = id, event = 'push', actor = 'harbour-master', ...more }) => ({
-  id, name, node_id: `N_${id}`, head_branch: branch, head_sha: sha, path: '.github/workflows/ci.yml', display_title: title, run_number: number, event, status, conclusion, workflow_id: 1, url: `https://api.github.com/repos/${slug}/actions/runs/${id}`,
+  id, name, node_id: `N_${id}`, head_branch: branch, head_sha: sha, path: `.github/workflows/${name.replace(/ /g, '-')}.yml`, display_title: title, run_number: number, event, status, conclusion, workflow_id: 1000 + [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 1e6, 0), url: `https://api.github.com/repos/${slug}/actions/runs/${id}`,
   html_url: `https://github.com/${slug}/actions/runs/${id}`, pull_requests: [], created_at: iso(from), updated_at: iso(to), actor: actor && { login: actor, id: 5, type: 'User' }, run_attempt: attempt, run_started_at: iso(from),
   triggering_actor: { login: 'zz-trigger', id: 6 }, head_commit: { id: sha, message: 'zz-message-of-the-commit', author: { name: 'Maker', email: 'maker@example.test' } }, ...more });
 export const ghStep = (number, name, conclusion = 'success', from = null, to = null, status = conclusion ? 'completed' : 'in_progress') => ({ name, status, conclusion, number, started_at: from && iso(from), completed_at: to && iso(to) });

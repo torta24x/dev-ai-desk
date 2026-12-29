@@ -4,6 +4,8 @@
 // s3 the owner on the public address: all rows, no log (403 local_only), and `logs` is false. s4 a named user who is no owner, on the local address: all rows, a GitHub log is 403 owner_only, a local log is as today, no call for the log.
 // s5 the owner on the local address reads both logs. s6 no home folder, machine name, command or e-mail address in any CI answer on the public address.
 // s7 the first call after a start of the desk, with the rows of the kept file: a run whose ticket is closed to a guest is a 404 at once, as twin too, and not in the list; an open run answers 200.
+// s8 the name of the project is only for the eye: what a guest may see is decided by the repo the run itself carries, and a closed project gives an open run no name, title or pull request.
+// Mutants of s8: the run is renamed before the guest rule looks at it; the closed project is not looked at -> s8 red.
 // Mutants: the isOwner check is removed -> s4 red; the run is looked up before the tickets were read -> s7 red.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,4 +54,12 @@ test('DCI-T84 s7 a closed ticket hides its run from the very first call', async 
   d.gh.runs['acme/lantern'] = [run(1, 'feature/open', 'Light'), run(3, 'feature/shut-ticket', 'zz-shut-title')]; const own = d.record({ id: 'gate-20261228-101500-1', repo: 'lantern', branch: 'main', sha: shaOf(3) }); await d.watch(); const SHUT_RUN = `${RUN}/gh-lantern-3-1`;
   const first = async (path) => { d.open(); return d.ask(path, { as: 'guest' }); }; for (let i = 0; i < 2; i++) { const r = await first(SHUT_RUN); assert.equal(r.status, 404, `the first call after a start: ${r.text.slice(0, 160)}`); assert.doesNotMatch(r.text, /zz-shut|shut-ticket|hand-3/); assert.equal((await d.ask(SHUT_RUN, { as: 'guest' })).status, 404, 'the second call'); }
   const twin = await first(`${RUN}/${own}`); assert.equal(twin.status, 200); assert.equal(twin.json.twin, null); assert.doesNotMatch(twin.text, /gh-lantern-3/); const l = await first(RUN); assert.deepEqual(l.json.runs.map((r) => r.id).sort(), [own, 'gh-lantern-1-1']); assert.equal((await first(HUB)).status, 200); assert.equal((await d.ask(SHUT_RUN)).status, 200, 'the owner has it'); d.open(); assert.equal((await d.ask(SHUT_RUN)).json.ticketKey, 'T-0009', 'for the owner too the ticket is there at once');
+});
+test('DCI-T84 s8 another way to write a name opens nothing to a guest', async (t) => {
+  const pr = { number: 9, url: 'https://github.com/acme/zz-closed/pull/9' }; const sha = shaOf(500);
+  const d = ciDesk(t, { projects: [{ name: 'quay wall', private: false }] }); const closed = d.record({ id: 'gate-20261228-101500-1', repo: 'Quay_Wall', sha }); const open = d.record({ id: 'gate-20261228-101500-2', repo: 'quay wall', sha }); await d.watch(); const l = await d.list('', { as: 'guest' });
+  assert.deepEqual([l.runs.map((r) => r.id), l.facets.repos, l.counts.all], [[open], [{ value: 'quay wall', n: 1 }], 1]); assert.equal((await d.ask(`/api/ci/runs/${closed}`, { as: 'guest' })).status, 404); assert.equal((await d.json(`/api/ci/runs/${closed}`)).repo, 'quay wall', 'the owner reads the name of the project');
+  // The open project alpha stands in a folder mill-pond; a closed project is called "Mill Pond".
+  const e = ciDesk(t, { projects: [{ name: 'alpha', private: false }, { name: 'Mill Pond' }], prs: [{ repo: 'Mill Pond', branch: 'dev', sha, pr }] }); e.repos[0].dir = join(e.top, 'mill-pond'); e.gh.titles[sha] = 'zz-closed-title'; const id = e.record({ id: 'gate-20261228-101500-1', repo: 'mill-pond', sha }); await e.watch(); e.clock.now += 10_000;
+  assert.equal((await e.json(`/api/ci/runs/${id}`)).title, 'zz-closed-title', 'the case is real'); const g = await e.list('', { as: 'guest' }), r = await e.json(`/api/ci/runs/${id}`, { as: 'guest' }); for (const x of [g.runs[0], r]) assert.deepEqual([x.id, x.repo, x.title, x.pr], [id, 'mill-pond', 'pnpm preflight', null]); assert.doesNotMatch(JSON.stringify([g, r]), /zz-closed|Mill Pond/);
 });

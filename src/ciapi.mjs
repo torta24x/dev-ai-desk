@@ -252,14 +252,22 @@ const inText = (r, text) => [r.name, r.title, r.workflow, r.branch, r.starter?.t
 const matches = (r, q) => (q.state === 'all' || (q.state === 'noskip' ? r.state !== 'skipped' : r.state === q.state)) && (!q.kind || r.kind === q.kind)
   && q.is.every(([k, v]) => r[k] === v) && (!q.text || inText(r, q.text));
 const newestFirst = (a, b) => (LIVE.has(b.state) - LIVE.has(a.state)) || (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0);
+// A local run in the shape of the tab, or null when this guest may not see it. That is decided by the repo the run itself carries, as
+// before T-0329; the project found for it adds its name, title and pull request, and to a guest only when it is open too.
+function localView(ci, run, see) {
+  if (see?.guest && !see.runOpen(run)) return null;
+  let facts = ci.facts?.(run.id, { mayAsk: !see?.guest }) ?? null;
+  if (see?.guest && facts?.project && !see.runOpen({ ...run, repo: facts.project })) facts = { ...facts, project: null, title: null, pr: null };
+  return viewLocal(run, facts);
+}
 // Every run of both sources in one shape, as this caller may see them. A guest's runs are left out before anything is counted
 // or hashed, and scrubbed before ?q= looks: a hit must not tell of a hidden word.
 async function viewsFor(ci, all, see, publicMode, t) {
-  const out = []; const mayAsk = !see?.guest;
-  const local = all.runs.map((r) => () => viewLocal(r, ci.facts?.(r.id, { mayAsk }))); // the runs are copies made by ci.list(): the scan's index is untouched
-  for (const make of [...local, ...(ci.github?.rows() ?? []).map((r) => () => r)]) {
+  const out = [];
+  const local = all.runs.map((r) => () => localView(ci, r, see)); // the runs are copies made by ci.list(): the scan's index is untouched
+  for (const make of [...local, ...(ci.github?.rows() ?? []).map((r) => () => (see?.guest && !see.runOpen(r) ? null : r))]) {
     if (t.due()) await t.turn();
-    let r = make(); if (see?.guest) { if (!see.runOpen(r)) continue; r = see.scrub(r); }
+    let r = make(); if (!r) continue; if (see?.guest) r = see.scrub(r);
     out.push(publicMode ? forPublic(r) : r);
   }
   return out;
@@ -293,7 +301,7 @@ async function runAnswer(ci, id, { logs, ghLogs, publicMode, see }) {
   const gh = parseGhId(id) !== null; const mayAsk = !see?.guest; await ci.github?.open?.(); if (mayAsk) ci.github?.watch();
   if (gh) await ci.scanned?.(); // a run of a hidden ticket stays hidden on the first call too
   const found = gh ? await ci.github?.get(id, { mayAsk }) : await ci.get(id); if (!found) return NOT_FOUND;
-  const r = gh ? found : viewLocal(found, ci.facts?.(id, { mayAsk })); if (see?.guest && !see.runOpen(r)) return NOT_FOUND;
+  const r = gh ? found : localView(ci, found, see); if (!r || (gh && see?.guest && !see.runOpen(r))) return NOT_FOUND;
   let twin = (r.sha && (gh ? await ci.bySha?.(r.sha) : ci.github?.bySha(r.sha))) || null; if (twin && see?.guest && !see.runOpen(twin)) twin = null;
   const timings = timingsOf(ci.config); if (gh && LIVE.has(r.state)) timings.runMs = Math.max(timings.runMs, 15000); // GitHub is asked every 30 s at most
   const body = { ...r, timings, twin: twin && { id: twin.id, origin: gh ? 'local' : 'github', state: twin.state },

@@ -193,7 +193,7 @@ export function ghCiArgs(path, { cut = null, raw = false } = {}) {
   if (typeof path !== 'string' || !CI_PATH.test(path) || path.includes('..')) throw no('bad path');
   return ['api', path, ...(cut ? ['--jq', cut] : []), ...(raw ? ['--allow-escape-sequences'] : [])];
 }
-const RUN_CUT = '{id, name, title:.display_title, number:.run_number, attempt:.run_attempt, event, status, conclusion, branch:.head_branch, sha:.head_sha, createdAt:.created_at, startedAt:.run_started_at, updatedAt:.updated_at, url:.html_url, actor:.actor.login}';
+const RUN_CUT = '{id, name, title:.display_title, number:.run_number, attempt:.run_attempt, event, status, conclusion, branch:.head_branch, sha:.head_sha, createdAt:.created_at, startedAt:.run_started_at, updatedAt:.updated_at, url:.html_url, actor:.actor.login, path, workflowId:.workflow_id}';
 const JOBS_CUT = '{total:.total_count, jobs:[.jobs[]|{id, name, status, conclusion, startedAt:.started_at, completedAt:.completed_at, url:.html_url, steps:[.steps[]?|{number, name, status, conclusion, startedAt:.started_at, completedAt:.completed_at}]}]}';
 const LIST_BYTES = 2 * 1024 * 1024;
 async function ghCi(at, gh, path, { cut = null, raw = false, s = 30, maxBytes = LIST_BYTES } = {}) {
@@ -206,13 +206,15 @@ const nat = (v) => Number.isSafeInteger(v) && v > 0, isObj = (v) => Boolean(v) &
 const cutText = (v, max) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : null), word = (v) => v == null || (typeof v === 'string' && v.length <= 40);
 const isoOf = (v) => { const n = typeof v === 'string' ? time(v) : null; return n === null || n <= 0 ? null : new Date(n).toISOString(); }; // GitHub writes year 1 for "not yet"
 const badTime = (v) => v != null && (typeof v !== 'string' || time(v) === null);
+// .github/workflows/review.yml@refs/heads/main -> review: the file that is the workflow of a run.
+const flowFile = (path) => (typeof path === 'string' ? cutText(path.split('@')[0].split('/').at(-1).replace(/\.ya?ml$/, ''), 200) : null);
 // One run as RUN_CUT gives it (and as the kept file holds it), or null when a value has a wrong shape.
 // Text is cut to its last length only after it was cleaned (src/ci-github.mjs): half a secret is no longer known as one.
 export function ciRunRow(x) {
   if (!isObj(x) || !nat(x.id) || !nat(x.attempt) || x.attempt > 999 || !SHA.test(x.sha ?? '') || typeof x.status !== 'string' || !word(x.status) || !word(x.conclusion) || !word(x.event)) return null;
   if ([x.createdAt, x.startedAt, x.updatedAt].some(badTime) || !(x.number == null || nat(x.number)) || [x.name, x.title, x.branch, x.actor, x.url].some((v) => v != null && typeof v !== 'string')) return null;
   const startedAt = isoOf(x.startedAt) ?? isoOf(x.createdAt); if (!startedAt) return null;
-  return { id: x.id, workflow: cutText(x.name, 2000), title: cutText(x.title, 2000), number: x.number ?? null, attempt: x.attempt, event: x.event || null, status: x.status, conclusion: x.conclusion || null, branch: cutText(x.branch, 2000), sha: x.sha,
+  return { id: x.id, workflow: cutText(x.name, 2000), file: flowFile(x.path), flow: nat(x.workflowId) ? x.workflowId : null, title: cutText(x.title, 2000), number: x.number ?? null, attempt: x.attempt, event: x.event || null, status: x.status, conclusion: x.conclusion || null, branch: cutText(x.branch, 2000), sha: x.sha,
     createdAt: isoOf(x.createdAt) ?? startedAt, startedAt, updatedAt: isoOf(x.updatedAt), url: x.url || null, actor: cutText(x.actor, 2000) };
 }
 const ciStep = (x) => (isObj(x) && nat(x.number) && typeof x.name === 'string' && typeof x.status === 'string' && word(x.status) && word(x.conclusion) && ![x.startedAt, x.completedAt].some(badTime)

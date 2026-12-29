@@ -69,11 +69,20 @@ export const eventOfLocal = (from, event = null) => (from === 'nightly' ? 'sched
   : from === 'replay' && typeof event === 'string' && /^[a-z_]{1,40}$/.test(event) ? event : null);
 export const actorOfLocal = (starter) => starter?.agent ?? starter?.ticket ?? (starter?.via === 'cron' ? 'cron' : null);
 
-// run = one run of ci.list() or ci.get(); facts = ci.facts(id) = { workflow, event, title, pr }, all optional.
+// The project of a local run: a run carries the name of its folder (Quay_Wall), the config may write it another way (quay wall).
+// The same without case, spaces, _ and - is the same project; two projects that then read the same = null, nobody knows which.
+const plainName = (name) => String(name ?? '').toLowerCase().replace(/[\s_-]+/g, '');
+export function projectOf(repo, projects) {
+  const want = plainName(repo), hits = want ? (projects ?? []).filter((p) => plainName(p.name) === want) : [];
+  return hits.length === 1 ? hits[0] : null;
+}
+
+// run = one run of ci.list() or ci.get(); facts = ci.facts(id) = { workflow, event, project, title, pr }, all optional.
+// repo becomes the name of the project, for the eye and the Repo menu: who may see the run is decided before, by run.repo.
 export function viewLocal(run, facts = null) {
   const jobs = (run.jobs ?? []).map((j) => ({ ...j, url: null }));
   return {
-    ...run, origin: 'local', workflow: facts?.workflow ?? run.kind ?? run.name ?? null, title: facts?.title ?? run.name ?? null,
+    ...run, origin: 'local', repo: facts?.project ?? run.repo ?? null, workflow: facts?.workflow ?? run.kind ?? run.name ?? null, title: facts?.title ?? run.name ?? null,
     number: null, attempt: 1, attempts: 1, event: facts?.event ?? null, actor: actorOfLocal(run.starter), pr: facts?.pr ?? null, url: null,
     ticketKey: run.ticketKey ?? null, jobs, stages: viewStages(jobs), total: null, jobsWhy: null,
   };
@@ -102,14 +111,33 @@ export function viewJobs(jobs, { now } = {}) {
   });
 }
 
-// row = one attempt: { id, workflow, title, number, attempt, event, status, conclusion, branch, sha, startedAt, updatedAt,
-// url, actor }. ctx = { project, attempts, now, state (in place of the one GitHub gave), pr, ticketKey, jobs (as viewJobs
+// The workflow of a GitHub run is its file, not the name on the run: with a `run-name` in the file GitHub puts that text in the name
+// and in the title of the run alike. flowOf(row) = one key for each file, null for a row that does not tell it.
+export const flowOf = (row) => row.flow ?? row.file ?? null;
+// Map(key -> name to show): the name most runs of the file carry beside another title; else one that more than half of its runs
+// carry; else the name of the file.
+export function workflowNames(rows) {
+  const flows = new Map(), names = new Map();
+  for (const r of rows) {
+    const key = flowOf(r); if (key === null) continue;
+    let x = flows.get(key); if (!x) flows.set(key, x = { file: null, n: 0, own: new Map(), any: new Map() });
+    x.n += 1; x.file ??= r.file; if (!r.workflow) continue;
+    x.any.set(r.workflow, (x.any.get(r.workflow) ?? 0) + 1);
+    if (r.title && r.title.slice(0, 100) !== r.workflow) x.own.set(r.workflow, (x.own.get(r.workflow) ?? 0) + 1);
+  }
+  const top = (by) => [...by].reduce((a, b) => (b[1] > a[1] ? b : a), [null, 0]);
+  for (const [key, x] of flows) { const [name, n] = top(x.any); names.set(key, top(x.own)[0] ?? (n > 1 && n * 2 > x.n ? name : null) ?? x.file ?? name); }
+  return names;
+}
+
+// row = one attempt: { id, workflow (its name as GitHub gives it), title, number, attempt, event, status, conclusion, branch, sha, startedAt, updatedAt,
+// url, actor }. ctx = { project, workflow (its name to show), attempts, now, state (in place of the one GitHub gave), pr, ticketKey, jobs (as viewJobs
 // takes them; null = not read), total, jobsWhy }.
 export function viewGithub(row, ctx = {}) {
   const state = ctx.state ?? stateOfGh(row.status, row.conclusion), done = row.status === 'completed';
   const jobs = viewJobs(ctx.jobs, ctx), endedAt = done ? row.updatedAt ?? null : null;
   return {
-    id: ghId(ctx.project, row.id, row.attempt), origin: 'github', source: 'github', repo: ctx.project, workflow: row.workflow ?? null,
+    id: ghId(ctx.project, row.id, row.attempt), origin: 'github', source: 'github', repo: ctx.project, workflow: ctx.workflow ?? row.workflow ?? null,
     title: row.title ?? null, number: row.number ?? null, attempt: row.attempt, attempts: Math.max(row.attempt, ctx.attempts ?? 1),
     event: row.event ?? null, branch: row.branch ?? null, sha: row.sha ?? null, actor: row.actor ?? null, pr: ctx.pr ?? null, state,
     startedAt: row.startedAt ?? null, endedAt,

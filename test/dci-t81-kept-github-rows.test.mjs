@@ -3,6 +3,7 @@
 // s1 mode 0600, no e-mail address, no commit message, no runner, no path of the machine, no name of the repository, no log, no jobs. s2 a restart with a gh that is down: the rows are there, with their time.
 // s3 a row that is not right, a row of another repository, a row from the future: left out, the others stay; a file that is no JSON: empty, and the desk goes on.
 // s4 the file is at most 2 MB. s5 (R3) nothing is read and the hub is not asked while the desk opens.
+// s6 a file written before the workflow file was kept still loads; its rows get their workflow when GitHub is read again. Mutant: an ended row without it is left as it is -> s6 red.
 // Mutant: the check of the slug hash is skipped -> s3 red.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,3 +40,8 @@ test('DCI-T81 s4 the file is at most 2 MB, and the newest rows stay', async (t) 
   const size = statSync(d.kept).size; assert.ok(size <= 2 * 1024 * 1024, `${size} bytes`); assert.ok(size > 200_000, `the case is large: ${size}`); down(d); d.open(); const l = await d.list('source=github&limit=500'); for (const r of d.repos) assert.ok(l.runs.some((x) => x.id === `gh-${r.name}-1000-1`), `the newest of ${r.name}`);
 });
 test('DCI-T81 s5 the hub is not asked while the desk opens', async (t) => { const d = await full(t); d.hubs = 0; const real = d.hub; let open = true; d.hub = () => { if (open) throw new ReferenceError('branches is not there yet'); return real(); }; d.open(); open = false; assert.equal(d.hubs, 0); assert.equal((await ids(d)).length, 3); });
+test('DCI-T81 s6 a kept file of the version before', async (t) => {
+  const d = ciDesk(t); const said = (i) => `inspect pr ${i}`; d.gh.runs['acme/harbour'] = Array.from({ length: 130 }, (_, i) => ghRun({ id: 900 - i, name: said(i), title: said(i), from: NOW - (i + 1) * MIN, path: '.github/workflows/inspect.yml', workflow_id: 11 })); await d.fill(3);
+  const j = JSON.parse(readFileSync(d.kept, 'utf8')); const rows = Object.values(j.projects)[0].rows; assert.equal(rows.length, 130); rows.forEach((r, i) => { r.workflow = said(900 - r.id); delete r.file; delete r.flow; assert.ok(i >= 0); }); writeFileSync(d.kept, JSON.stringify(j));
+  down(d); d.open(); assert.equal((await d.list('source=github')).counts.github, 130, 'the rows are there'); await d.gh.quiet(); d.gh.fail = () => null; d.open(); await d.fill(3); assert.deepEqual((await d.list()).facets.workflows, [{ value: 'inspect', n: 130 }], 'every page is read once more');
+});
