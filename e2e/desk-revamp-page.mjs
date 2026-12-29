@@ -1,4 +1,5 @@
 // FLW-T56 e2e [sev:high] Dev Desk T-0122: the revamped page on a scratch stack (own HOME and desk folder): tabs on top, System tab, Flow chip.
+// Delta 2026-12-29 (T-0333, class b): Threads and Prompts are off unless the config says tabs: {prompts, threads}; the fixture config now says so. What the steps check is unchanged.
 // Owner words (2026-12-13, verbatim): "revamp the dev dash. It need to also carry ... the system information like queue server, htop information every 30 seconds, Mac htop information every 30 seconds ... advanced mode and normal mode of how the configuration is for the graph ... explicitly specify on which mode we are right now in. We can switch back and forth."
 // Steps 02-03 re-pinned for T-0134 by the lead's ruling (B1) on the owner's 12-14 words: the QServer process table is visible, not one click away.
 // Run by hand after W1, W2 and W3 s1 are committed: node e2e/desk-revamp-page.mjs
@@ -34,7 +35,7 @@ rmSync(DESK, { recursive: true, force: true }); rmSync(HOME, { recursive: true, 
 mkdirSync(join(HOME, '.claude', 'hooks'), { recursive: true }); mkdirSync(join(DESK, 'inbox'), { recursive: true }); mkdirSync(SHOTS, { recursive: true });
 writeFileSync(FLOWFILE, 'medium\n');
 const cfg = JSON.parse(readFileSync(join(WT, 'config.example.json'), 'utf8'));
-Object.assign(cfg, { users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: HOST, allowedHosts: ALLOWED,
+Object.assign(cfg, { tabs: { prompts: true, threads: true }, users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: HOST, allowedHosts: ALLOWED,
   system: { refreshMs: 2000, topN: 10, staleMs: 90000, name: 'QServer' } });
 delete cfg.loginCommand; delete cfg.repos;
 writeFileSync(join(DESK, 'config.json'), JSON.stringify(cfg, null, 2));

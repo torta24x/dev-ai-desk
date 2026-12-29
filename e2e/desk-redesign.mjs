@@ -1,4 +1,7 @@
 // DSK-E01..E14 e2e [sev:high] Dev Desk T-0120: the redesign (dark default, one tab bar, one button system) on a scratch stack.
+// red on 14a415b: E09 (ArrowRight x5 lands on actBtn), E13 (body colours 16,20,24 and 251,252,253 against the pinned 15,17,20 and 246,247,249), E14 (a 404 on /api/prompts in the console); the same on the merged page.
+// Delta 2026-12-29 (T-0333, class b): Threads and Prompts are off unless the config says tabs: {prompts, threads}; the fixture config now says so. What the steps check is unchanged.
+// Delta 2026-12-29 (T-0324, class b): the narrow card is not shown any more (D11); the steps that pressed it press the side tab #stripL (Board) or #stripR (Activity). What they check is unchanged.
 // Run: WT=<checkout to serve> MODE=before|after node e2e/desk-redesign.mjs     (WT defaults to this script's worktree, MODE to after)
 // MODE=before: only the 8 screenshots into shots/before (stack on 5121). MODE=after: 8 + the light shot into shots/after, then 14 steps (stack on 5120).
 // Never reads or writes the real ~/.claude, never touches the live desk (4780 / 4800). The after stack is left running.
@@ -33,7 +36,7 @@ rmSync(DESK, { recursive: true, force: true }); rmSync(HOME, { recursive: true, 
 mkdirSync(dirname(FLOWFILE), { recursive: true }); mkdirSync(DESK, { recursive: true }); mkdirSync(SHOTS, { recursive: true });
 writeFileSync(FLOWFILE, 'medium\n');
 const cfg = JSON.parse(readFileSync(join(WT, 'config.example.json'), 'utf8'));
-Object.assign(cfg, { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], host: '0.0.0.0', allowedHosts: ['192.168.1.50'] });
+Object.assign(cfg, { tabs: { prompts: true, threads: true }, users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], host: '0.0.0.0', allowedHosts: ['192.168.1.50'] });
 delete cfg.repos; cfg.loginCommand = ['/bin/true']; // a fake command only switches the Accounts page on (it is never run; no sign-in file exists under the fake HOME)
 writeFileSync(join(DESK, 'config.json'), JSON.stringify(cfg, null, 2));
 const store = openStore(join(DESK, 'desk.sqlite'), cfg);
@@ -139,7 +142,7 @@ const PROBE = () => {
 const R = {}; // per screen probe results
 const M2 = { colTop: {}, misc: {} };
 const closeAll = async (p) => { for (let i = 0; i < 3; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(150); } await p.evaluate(() => { const d = document.getElementById('dlg'); if (d?.open) d.close(); }); await p.waitForTimeout(200); };
-const showDesk = async (p) => { if (await p.$('[data-card="board"].narrow')) await p.click('[data-card="board"]'); await p.waitForSelector('#board .col'); await p.waitForTimeout(500); };
+const showDesk = async (p) => { if (await p.$('[data-card="board"].narrow')) await p.click('#stripL'); await p.waitForSelector('#board .col'); await p.waitForTimeout(500); };
 const topOf = (p, sel) => p.evaluate((s) => document.querySelector(s)?.getBoundingClientRect().top ?? null, sel);
 async function screen(p, name, fn, { probe = true, dir = SHOTS } = {}) {
   try {
@@ -186,7 +189,7 @@ if (MODE === 'after') { // the Pause sheet text, from a building ticket's move t
 }
 await screen(page, '02-activity-flow', async () => {
   await closeAll(page);
-  if (await page.$('[data-card="activity"].narrow')) await page.click('[data-card="activity"]');
+  if (await page.$('[data-card="activity"].narrow')) await page.click('#stripR');
   await page.waitForSelector('.fstage'); await page.waitForTimeout(1800);
   M2.colTop.activity = await topOf(page, '.fstage');
 });
@@ -207,7 +210,7 @@ const L = {};
   const lctx = await mk({ colorScheme: 'light' }); const lp = await openPage(lctx);
   try {
     L.bodyBg = await lp.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    if (await lp.$('[data-card="activity"].narrow')) await lp.click('[data-card="activity"]');
+    if (await lp.$('[data-card="activity"].narrow')) await lp.click('#stripR');
     await lp.waitForSelector('.fstage'); await lp.waitForSelector('[data-show="all"]'); await lp.click('[data-show="all"]'); await lp.waitForSelector('.mbadge', { timeout: 15000 });
     L.mbadge = await lp.evaluate(() => getComputedStyle(document.querySelector('.mbadge')).color);
     await showDesk(lp);
@@ -310,7 +313,7 @@ await step('E09 keyboard', async () => {
   await p.keyboard.press('Escape'); await p.waitForTimeout(400); if (await sheet()) bad.push('Esc left the filter sheet open');
   await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('/'); await p.waitForTimeout(400); if (!(await sheet())) bad.push('/ on Board did not open the filter sheet');
   await closeAll(p);
-  await p.click('[data-card="activity"]'); await p.waitForSelector('.fsearch'); await p.waitForTimeout(600); await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('/'); await p.waitForTimeout(300);
+  await p.click('#stripR'); await p.waitForSelector('.fsearch'); await p.waitForTimeout(600); await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('/'); await p.waitForTimeout(300);
   if (!(await p.evaluate(() => document.activeElement?.classList?.contains('fsearch')))) bad.push(`/ on Activity focused ${await act()}`);
   await p.context().close(); must(bad, 'keyboard');
 });
@@ -327,7 +330,7 @@ await step('E10 empty states', async () => {
   await closeAll(p); await p.click('#accBtn'); await p.waitForSelector('dialog[open] #accLive'); await p.waitForTimeout(400);
   if (!(await p.evaluate(() => /No accounts saved/.test(document.querySelector('dialog[open]').innerText)))) bad.push('Accounts: no "No accounts saved"');
   await closeAll(p); await p.click('#usageTab'); await p.waitForSelector('.ugrid'); await p.waitForTimeout(400); if (!(await seeUnder('.ugrid .empty'))) bad.push('Usage: no .empty');
-  await p.click('#deskTab'); await p.waitForTimeout(300); await p.click('[data-card="activity"]'); await p.waitForSelector('.fagents'); await p.waitForTimeout(1200);
+  await p.click('#deskTab'); await p.waitForTimeout(300); await p.click('#stripR'); await p.waitForSelector('.fagents'); await p.waitForTimeout(1200);
   if (!(await seeUnder('.fagents .fnone'))) bad.push('Activity: no .fnone on Active');
   await ectx.close(); must(bad, 'empty states');
 });

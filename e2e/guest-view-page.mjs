@@ -1,4 +1,5 @@
 // GVW pictures [sev:high] Dev Desk T-0256: what a guest and an owner see on the pages, in a real browser at 1920x1080, on the marked scratch desk of the tests.
+// Delta 2026-12-29 (T-0333, class b): Threads is off unless the config says tabs: {threads: true}; the three desks of this script now say so. What the steps check is unchanged.
 // Lead (not owner words): "a guest gets nothing of private projects and no folder path, command or machine address, in any answer."
 // 01 to 04 board, ticket panel, activity (Threads) and flow of a guest on the public address: signed in by typing, no mark in the page, the open project is there.
 // 05 the page of a guest: no error, no answer of 500, no private read; a guest with no open session reads one line, not a table of nothing.
@@ -22,7 +23,7 @@ if (!OLD || !existsSync(join(OLD, 'src/server.mjs')) || !existsSync(join(OLD, 'p
 if (!E.DESK_E2E_OUT && (!BRANCH || BRANCH === 'HEAD')) stop('DESK_E2E_BRANCH or DESK_E2E_OUT is needed: no branch is checked out');
 const OUT = E.DESK_E2E_OUT || join(ROOT, 'docs/before-after', ...BRANCH.split('/')); mkdirSync(OUT, { recursive: true });
 const SIZE = { width: 1920, height: 1080 }, PAGES = ['board', 'ticket', 'activity', 'flow'], WANT = 10; let passed = 0, total = 0;
-const must = (ok, why) => { if (!ok) throw new Error(why); };
+const TABS = { tabs: { threads: true } }; const must = (ok, why) => { if (!ok) throw new Error(why); };
 const ends = [], t = { after: (fn) => ends.unshift(fn) }; // the fixture asks for a test only to clean up after itself
 const browser = await chromium.launch(); const errors = [], bad = [], outside = [];
 const step = async (what, fn) => { total++; try { await fn(); passed++; console.log(`ok   ${what}`); } catch (e) { console.log(`FAIL ${what}: ${String(e.message).split('\n').slice(0, 3).join(' ').slice(0, 700)}`); } };
@@ -54,7 +55,7 @@ async function pair(file, left, right) {
 }
 
 try {
-  const before = await guestDesk(t, { root: OLD }), after = await guestDesk(t), at = (d, door = 'public') => `http://127.0.0.1:${d.port[door]}`;
+  const before = await guestDesk(t, { root: OLD, over: TABS }), after = await guestDesk(t, { over: TABS }), at = (d, door = 'public') => `http://127.0.0.1:${d.port[door]}`;
   const guest = { before: await walk(at(before), 'viewer1', 'guest before').catch((e) => stop(`the base desk could not be walked: ${e.message}`)), after: await walk(at(after), 'viewer1', 'guest after').catch((e) => ({ fault: e.message })) };
   for (const [i, name] of PAGES.entries()) await step(`0${i + 1} ${name} of a guest: no mark, the open project is there`, async () => {
     must(guest.after[name], `not reached: ${guest.after.fault}`); await pair(`${name}-guest-before-after.png`, guest.before[name].png, guest.after[name].png);
@@ -67,7 +68,7 @@ try {
     const [a, b] = [noTimes(owner.before[name].text), noTimes(owner.after[name].text)]; let k = 0; while (k < a.length && a[k] === b[k]) k++; must(a === b, `differs at "${a.slice(Math.max(0, k - 40), k + 60)}" / "${b.slice(Math.max(0, k - 40), k + 60)}"`); must(found(owner.after[name].html).length > 0, 'the owner lost the private things');
   });
   await step('10 a view user at the local address, sign-in on: no mark on the four pages, no New button', async () => {
-    const d = await guestDesk(t, { signIn: true }); const view = await walk(at(d, 'local'), 'viewer1', 'view user'); for (const name of PAGES) { const now = found(view[name].html); must(now.length === 0, `${name} holds ${now.slice(0, 8).join(', ')}`); must(view[name].text.includes(OPENS[name]), `"${OPENS[name]}" is not on ${name}`); }
+    const d = await guestDesk(t, { signIn: true, over: TABS }); const view = await walk(at(d, 'local'), 'viewer1', 'view user'); for (const name of PAGES) { const now = found(view[name].html); must(now.length === 0, `${name} holds ${now.slice(0, 8).join(', ')}`); must(view[name].text.includes(OPENS[name]), `"${OPENS[name]}" is not on ${name}`); }
     must(view.newButton === false, 'the New button is shown to a view user'); must(![...errors, ...bad, ...outside].some((x) => x.startsWith('view user')), [...errors, ...bad, ...outside].join('; '));
   });
 } catch (e) { console.log(`FAIL the run stopped: ${e.stack}`); passed = -1; } finally {

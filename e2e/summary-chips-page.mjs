@@ -1,4 +1,6 @@
 // TBR-T3 e2e [sev:high] Dev Desk T-0127 T-0135: summary chips and one-sided header at 1280 and 1920
+// red on 14a415b: steps H1 (1920 and 1280) and H2 (1280): the header controls of the right group overlap or leave the row the step wants (LABEL, #me, newBtn); the merged page differs in the cause, not in the result.
+// Delta 2026-12-29 (T-0324, class b): the Activity card is not shown beside the Board any more; the step reaches Activity by the side tab #stripR (D11). What it checks is unchanged.
 // Owner words (T-0127, verbatim): "at 1280 the summary chips scroll inside their own scrollbar and the last visible one is cut; need you (the chip asking the owner to act) is the hidden one. Fix: move need you first and let the row wrap at narrow widths." Lead ruling F1=A: wrap only, need you stays LAST.
 // Owner words (T-0135, 2026-12-14, verbatim): "It need to be on one side only, so it doesn't bother. We can have the I am the user Heyman to the right side. Everything else can be on the left side, and ticket can be on the right side again."
 // Run: PLAYWRIGHT_DIR=... DESK_E2E_SCRATCH=... DESK_E2E_PORT=4790-4799 [DESK_E2E_SHOTS=...] node e2e/summary-chips-page.mjs
@@ -121,7 +123,7 @@ async function headerSteps(W) {
 async function chipSteps(W) {
   await page.setViewportSize({ width: W, height: 1080 }); await page.waitForTimeout(500);
   await step(`C1 Activity opens without a Summary part at ${W}`, async () => {
-    if (await page.$('[data-card="activity"].narrow')) await page.click('[data-card="activity"]'); else await page.click('#flowTab');
+    if (await page.$('[data-card="activity"].narrow')) await page.click('#stripR'); else await page.click('#flowTab');
     await page.waitForSelector('[data-show="all"]', { timeout: 15000 }); await page.click('[data-show="all"]');
     await page.waitForSelector('.fnode', { timeout: 20000 }); await page.waitForTimeout(2500);
     if (await page.locator('.fwin').count()) throw new Error('the Summary part is back'); // Δ 2026-12-22 (T-0211): removed by the owner
