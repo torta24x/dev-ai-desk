@@ -46,8 +46,12 @@
   // Activity threads: one block per feature, the conversation about it. Rows are each ticket (its key) and its
   // sub-asks (key.n). A block is open while any row is not done; finished blocks go to the Done list, never deleted.
   const STATUS_LABEL = { inbox: 'Inbox', ready: 'Ready', building: 'Building', paused: 'Paused', review: 'Testing', waiting_owner: 'Waiting on you', done: 'Done', duplicate: 'Repeat' };
+  // T-0391: an open ticket whose test loop is stuck (round 4 or more without a full match) counts as blocked: here, in the small board (dual.js) and on the tile
+  // (DeskPanel.testingOf, which also reads the lines). TSL-T7 s10 holds them together.
+  const stuckTest = (t) => { const f = t.fields ?? {}; return !['done', 'duplicate'].includes(t.status) && Array.isArray(f.expectedSheet) && (f.testRuns === undefined || Array.isArray(f.testRuns)) && f.testVerdict?.stuck === true && f.testVerdict.state !== 'matched'; };
   const ticketRow = (t) => {
-    const b = t.fields?.blocker; const closed = t.status === 'done' || t.status === 'duplicate';
+    const closed = t.status === 'done' || t.status === 'duplicate'; const f = t.fields ?? {};
+    const stuck = stuckTest(t); const b = f.blocker || (stuck ? { word: '' } : undefined);
     return { id: t.key, key: t.key, item: t.name,
       who: !closed && (b || t.status === 'waiting_owner') ? 'owner' : ['inbox', 'ready', 'paused'].includes(t.status) ? 'manager' : 'agent',
       state: closed ? 'done' : b ? 'stuck' : ['building', 'review'].includes(t.status) ? 'doing' : 'next',
@@ -76,5 +80,5 @@
     return { open: blocks.filter((b) => b.open), done: blocks.filter((b) => !b.open) };
   }
 
-  root.DeskFilters = { SECTIONS, facets, visible, toggle, all, none, load, save, threads };
+  root.DeskFilters = { SECTIONS, facets, visible, toggle, all, none, load, save, threads, stuckTest };
 })(globalThis);

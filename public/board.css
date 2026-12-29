@@ -209,3 +209,28 @@ label.pick input[hidden]{display:none}
   .panel .pcard.cat .fl{padding-bottom:0}
   .panel > .phead :is(.pill,.x),.panel button.more,.panel .addrow button{min-height:44px;min-width:44px}
 }
+
+/* Delta 2026-12-29 (T-0391): the Testing block, first in Result. Light: the badge and a closed fold when all match; only the lines that do not match otherwise.
+   Icon and word say the state, never the colour alone. Theme tokens only; one column under 640 px. */
+.panel .tl{--tone:var(--text-muted);display:flex;flex-direction:column;gap:var(--sp-1);padding:var(--sp-2) var(--sp-3);border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:inset 3px 0 0 var(--tone)}
+.panel .tl[data-tone="good"]{--tone:var(--status-good)} .panel .tl[data-tone="warn"]{--tone:var(--status-warn)}
+.panel .tl-head{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
+.panel .tl-title{font-weight:600;color:var(--tone)} .panel .tl[data-tone=""] .tl-title{color:var(--text-muted)}
+.panel .tl-badge{display:inline-flex;align-items:center;padding:0 var(--sp-2);border:1px solid var(--status-good);border-radius:999px;color:var(--status-good);font-weight:600}
+.panel .tl-side{margin-left:auto;color:var(--text-muted);font-size:var(--fs-xs)}
+.panel .tl-note{color:var(--status-warn);font-size:var(--fs-xs)}
+.panel .tl-ic{flex:none;display:inline-block;width:12px;height:12px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat;vertical-align:-2px;margin-right:var(--sp-1)}
+.panel .tl-head .tl-ic{margin-right:0;color:var(--tone)}
+.panel .tl-ic.match{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")}
+.panel .tl-ic.nomatch{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E")}
+.panel .tl-ic.notrun{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9' stroke-dasharray='3 4'/%3E%3C/svg%3E")}
+.panel .tl-ic.warn{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01'/%3E%3C/svg%3E")}
+.panel .tl-row{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:var(--sp-1) var(--sp-2);align-items:start;font-size:var(--fs-xs)}
+.panel .tl-row > .tl-pic,.panel .tl-row > details{grid-column:1 / -1}
+.panel .tl-mark{display:inline-flex;align-items:center;white-space:nowrap;font-weight:600}
+.panel .tl-row[data-mark="match"] .tl-mark{color:var(--status-good)} .panel .tl-row[data-mark="nomatch"] .tl-mark{color:var(--status-critical)} .panel .tl-row[data-mark="notrun"] .tl-mark{color:var(--text-muted)}
+.panel .tl-exp,.panel .tl-act,.panel .tl-old{white-space:pre-wrap;overflow-wrap:anywhere} .panel .tl-act{color:var(--text-muted)}
+.panel .tl-miss{color:var(--status-warn);font-size:var(--fs-xs)}
+.panel .tl details > summary{cursor:pointer;color:var(--text-muted);font-size:var(--fs-xs)}
+.panel .tl .pic img,.panel .tl .tl-pic img{max-width:100%;height:auto}
+@media (max-width:640px){.panel .tl-row{grid-template-columns:minmax(0,1fr)}}

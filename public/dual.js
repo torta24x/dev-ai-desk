@@ -22,7 +22,7 @@ export function nextFocus({ focused, ids }) {
 export function miniBoard(tickets, statuses) {
   return statuses.map(([status, label]) => {
     const here = tickets.filter((t) => t.status === status);
-    return { status, label, count: here.length, blocked: here.some((t) => Boolean(t.fields?.blocker)) };
+    return { status, label, count: here.length, blocked: here.some((t) => Boolean(t.fields?.blocker) || globalThis.DeskFilters?.stuckTest(t) === true) };
   });
 }
 

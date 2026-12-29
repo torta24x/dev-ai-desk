@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { posix, join as joinPath, dirname as dirOf } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { checkSheet, checkRun, openRound, verdictOf, shotsKept } from './test-loop.mjs';
+import { checkSheet, checkRun, openRound, verdictOf, shotsKept, OPEN_MAX } from './test-loop.mjs';
 
 // Who may move a ticket where. Blocked is a flag on a ticket, not a column.
 export const STATUSES = ['inbox', 'ready', 'building', 'paused', 'review', 'waiting_owner', 'done', 'duplicate'];
@@ -418,7 +418,7 @@ export function openStore(file, config) {
       const line = sheet.find((l) => l.n === r.item); if (!line) bad(`item ${r.item} is not a line of the sheet`);
       if (r.shot !== undefined && !shotFileOk(r.shot)) bad(`no picture file ${posix.basename(r.shot)}`, 'Picture not found');
       const open = openRound(sheet, all, rev);
-      if (open > 10) fail('bad_round', 'at most 10 rounds; split the work into a new ticket');
+      if (open > OPEN_MAX) fail('bad_round', `at most ${OPEN_MAX} rounds; split the work into a new ticket`);
       if (r.round !== open) fail('bad_round', `round ${r.round} is not open; round ${open} is`);
       const made = { round: r.round, item: r.item, sheetRev: r.sheetRev, expected: line.expected, actual: r.actual, match: r.match, ...(r.shot !== undefined ? { shot: r.shot } : {}), by: who, at };
       all.push(made); accepted.push(made);

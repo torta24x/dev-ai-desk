@@ -19,6 +19,8 @@ test('CRD-T1 s2 every key of the map has its one category, and no key of the map
   need(P, 'catOf');
   for (const [where, key, cat] of EVERY) assert.deepEqual(plain(P.catOf(key, where)), { cat, other: false }, `${where}.${key}`);
   assert.deepEqual(plain(P.catOf('running', 'top')), { cat: 'status', other: false }, 'running has one home');
+  // Delta 2026-12-29 (T-0391): grown, nothing loosened: the 3 keys of the test loop are in the map, each with its home under Result
+  for (const k of ['expectedSheet', 'testRuns', 'testVerdict']) { assert.ok(EVERY.some(([where, key]) => where === 'fields' && key === k), `${k} is in the map`); assert.deepEqual(plain(P.catOf(k, 'fields')), { cat: 'result', other: false }, `fields.${k}`); }
   for (const f of P.FIELDS) assert.equal(P.catOf(f.key, f.inFields ? 'fields' : 'top').other, false, `the grid field ${f.key} is in the map`);
 });
 test('CRD-T1 s3 a key nobody planned, and a shadow key, land in History, Other fields', () => {

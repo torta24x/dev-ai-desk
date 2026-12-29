@@ -109,3 +109,49 @@ test('TSL-T9 s5 a ticket with no sheet: board, ticket, flow and guest answers ar
   assert.deepEqual(Object.keys(got).sort(), Object.keys(want).sort());
   assert.equal(JSON.stringify(got).includes('"testing"'), false); assert.equal(JSON.stringify(got).includes('testVerdict'), false);
 });
+
+// ---- PAGE PART (T-0391, test writer B): the drawer, tile and quick look ----
+// TSL-T9 s6 (mutant: a Testing block made for a ticket with no sheet) a ticket with no sheet: the drawer, the tile and the quick look equal what the page of the base commit drew.
+// TSL-T9 s7 (mutant: the Testing block drawn for a guest) a guest or a view user: no block, no Needs you item, no mark, no sheet text; the drawer equals that of the ticket without the 3 keys.
+// TSL-T9 s8 the owner and an agent do get the block on the same ticket (so s7 is not an empty proof).
+import { drawn, panelJs, plain, pub, SHAPES, NOW, mk } from './helpers/crd-fixture.mjs';
+import { STUCK, baseSources, drawerWith, headSources, made, miss, full } from './helpers/tsl-page.mjs';
+
+const sources = () => headSources(pub);
+const hasLoop = (el) => { const out = []; const walk = (n) => { if (n.dataset?.role === 'testing') out.push(n); for (const c of n.children ?? []) walk(c); }; walk(el); return out.length; };
+const bare = (t) => { const x = plain(t); for (const k of ['expectedSheet', 'testRuns', 'testVerdict']) delete x.fields[k]; return x; };
+
+test('TSL-T9 s6 a ticket with no sheet: the drawer, the tile and the quick look are those of the base page, on every shape', async () => {
+  const extra = { typed: () => mk({ status: 'building' }, { tests: 'Testing successful: 12 pass', checks: 'gate: 12 pass', testOutput: 'Testing successful' }), words: () => mk({ status: 'review' }, { whatIDid: 'All lines match. Testing successful.', result: 'Round 4, 2 of 3 match' }) };
+  const HEAD = panelJs(); void HEAD; const base = baseSources();
+  // The shape `every` is left out on purpose: since T-0391 its map carries a full matched sheet (the 3 grown keys of crd-fixture), so its drawer rightly draws a Testing block the base page never had.
+  const { every: _every, ...OLD_SHAPES } = SHAPES; void _every;
+  for (const [name, make] of Object.entries({ ...OLD_SHAPES, ...extra })) {
+    for (const on of [false, true]) {
+      const a = drawerWith(base, make(), { on }), b = drawerWith(sources(), make(), { on }); await a.open(); await b.open();
+      assert.deepEqual(drawn(b.p.el), drawn(a.p.el), `${name} (pictures ${on ? 'on' : 'off'}): the drawer`);
+    }
+    const A = drawerWith(base, make()), B = drawerWith(sources(), make());
+    assert.deepEqual(drawn(B.P.tile(B.document, plain(make()), { now: NOW })), drawn(A.P.tile(A.document, plain(make()), { now: NOW })), `${name}: the tile`);
+    assert.deepEqual(drawn(B.P.quickLook(B.document, plain(make()))), drawn(A.P.quickLook(A.document, plain(make()))), `${name}: the quick look`);
+    assert.equal(hasLoop(B.document.body), 0);
+  }
+});
+
+test('TSL-T9 s7 a guest and a view user get no Testing block, no Needs you item, no mark and no sheet text; their drawer equals that of the ticket without the keys', async (t) => {
+  const m = made(t, { rounds: STUCK }); const x = m.now(); const words = ['Round 4, 2 of 3', 'r1 line 2 not as expected', 'r4 line 2', ...x.fields.expectedSheet.map((l) => l.expected), 'Testing successful'];
+  for (const [who, o] of [['a guest', { guest: true, owner: false }], ['a view user', { guest: true, owner: false, readOnly: true }]]) {
+    const d = drawerWith(sources(), x, o); const el = await d.open(); const plainOne = drawerWith(sources(), bare(x), o); await plainOne.open();
+    assert.equal(hasLoop(el), 0, `${who}: no block`); assert.deepEqual(words.filter((w) => el.textContent.includes(w)), [], `${who}: text of the loop`); assert.equal([...(function* w(n) { yield n; for (const c of n.children ?? []) yield* w(c); })(el)].filter((n) => n.dataset?.cat === 'needs').length, 0, `${who}: no Needs you`);
+    assert.deepEqual(drawn(el), drawn(plainOne.p.el), `${who}: the drawer is the one of the ticket without the 3 keys`);
+    const tile = d.P.tile(d.document, plain(x), { now: NOW, guest: true }); assert.deepEqual(drawn(tile), drawn(d.P.tile(d.document, bare(x), { now: NOW, guest: true })), `${who}: the tile`);
+    assert.deepEqual(drawn(d.P.quickLook(d.document, plain(x), { guest: true })), drawn(d.P.quickLook(d.document, bare(x), { guest: true })), `${who}: the quick look`);
+    assert.equal(d.P.needsOf(plain(x), true)?.items?.some((i) => i.k === 'testVerdict') ?? false, false);
+  }
+  const matched = made(t, { rounds: [miss(3, 2), full(3)] }).now(); const g = drawerWith(sources(), matched, { guest: true, owner: false }); const el = await g.open(); assert.ok(!/Testing successful/.test(el.textContent), 'no badge for a guest');
+});
+
+test('TSL-T9 s8 the owner and an agent get the block on the same ticket', async (t) => {
+  const x = made(t, { rounds: STUCK }).now();
+  for (const o of [{ owner: true }, { owner: false, guest: false }]) { const d = drawerWith(sources(), x, o); const el = await d.open(); assert.ok(hasLoop(el) > 0, `the block for ${JSON.stringify(o)}`); }
+});
