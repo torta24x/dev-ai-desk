@@ -4,6 +4,8 @@
 // s3 every filter alone and all together; `noskip`; no state = all; the old `kind` still answers; the search looks at title and workflow. s4 the values to choose from, with their numbers, before the filters.
 // s5 a word that is not known is 400. s6 live runs first, then the newest, the sources mixed; one row for each run (R7). s7 (R20) a new GitHub row is never hidden by a 304.
 // s8 (R2) a CI reader that knows none of the new parts still answers.
+// s10 the workflow of a GitHub run is its workflow file: a run-name (GitHub then gives that text as the name of the run) makes no workflow of its own, and stays the title. Mutant: the name of the run is the workflow again -> s10 red.
+// s9 a project is one choice in the Repo menu, however its local runs write the name, and the choice finds both sources. Mutant: the row keeps the name of the local run -> s9 red.
 // Mutant: the limit is used on the mixed list -> s1 red.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,4 +53,15 @@ test('DCI-T82 s7 a new GitHub row moves the tag', async (t) => {
 test('DCI-T82 s8 a reader with only today\'s parts', async (t) => {
   const d = ciDesk(t); const run = { id: 'r-one', source: 'local', kind: 'replay', name: 'run one', repo: 'harbour', branch: 'dev', sha: shaOf(1), starter: null, state: 'passed', startedAt: new Date(NOW - H).toISOString(), endedAt: null, seconds: 5, jobs: [], stamps: null, note: null };
   d.ci = { config: { days: 14, limit: 200 }, now: () => NOW, list: async () => ({ runs: [structuredClone(run)], skipped: 0 }), get: async () => structuredClone(run), load: () => ({ load: [1, 1, 1], threads: 2, loadLimit: 18 }) }; const l = await d.list(); assert.deepEqual(l.runs.map((r) => [r.id, r.origin, r.title, r.workflow]), [['r-one', 'local', 'run one', 'replay']]); assert.equal((await d.json('/api/ci/runs/r-one')).title, 'run one');
+});
+test('DCI-T82 s9 one project is one repo in the menu, the rows and the filter', async (t) => {
+  const d = ciDesk(t, { projects: [{ name: 'Quay Wall', github: 'acme/quay' }] }); d.gh.runs['acme/quay'] = [ghRun({ id: 5, slug: 'acme/quay', from: NOW - H })]; const a = d.record({ id: 'gate-20261228-070000-1', repo: 'Quay_Wall', from: NOW - 2 * H }); const other = d.record({ id: 'gate-20261228-060000-1', repo: 'lantern', from: NOW - 3 * H }); await d.watch(); const l = await d.list();
+  assert.deepEqual(l.facets.repos, [{ value: 'Quay Wall', n: 2 }, { value: 'lantern', n: 1 }]); assert.deepEqual(l.runs.map((r) => [r.id, r.repo]), [['gh-quay-wall-5-1', 'Quay Wall'], [a, 'Quay Wall'], [other, 'lantern']]);
+  const f = await d.list('repo=Quay%20Wall'); assert.deepEqual(ids(f), ['gh-quay-wall-5-1', a]); assert.deepEqual(f.counts, { all: 2, local: 1, github: 1 });
+});
+test('DCI-T82 s10 one workflow file is one workflow', async (t) => {
+  const d = ciDesk(t); const file = (name, id) => ({ path: `.github/workflows/${name}`, workflow_id: id }); const said = (i) => `inspect pr ${300 + (i >> 1)} head ${shaOf(i >> 1).slice(-6)}`; // two runs may carry the same run-name
+  d.gh.runs['acme/harbour'] = [...Array.from({ length: 19 }, (_, i) => ghRun({ id: 100 + i, name: said(i), title: said(i), from: NOW - (i + 1) * MIN, ...file('inspect.yml', 11) })),
+    ghRun({ id: 5, name: 'Night watch', title: 'Work of one night', from: NOW - H, ...file('watch-01.yml@refs/heads/main', 12) }), ghRun({ id: 4, name: 'tide by hand', title: 'tide by hand', from: NOW - 2 * H, ...file('tide.yaml', 13) }), ghRun({ id: 3, name: 'tide by hand', title: 'tide by hand', from: NOW - 3 * H, ...file('tide.yaml', 13) })]; await d.watch(); const l = await d.list();
+  assert.deepEqual(l.facets.workflows, [{ value: 'inspect', n: 19 }, { value: 'tide by hand', n: 2 }, { value: 'Night watch', n: 1 }]); const f = await d.list('workflow=inspect'); assert.equal(f.counts.github, 19); assert.deepEqual(f.runs.map((r) => r.title), Array.from({ length: 19 }, (_, i) => said(i))); assert.equal((await d.run('gh-harbour-100-1')).workflow, 'inspect');
 });

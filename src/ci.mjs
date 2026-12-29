@@ -15,7 +15,7 @@ import { scrubRecord, redactText } from './ci-redact.mjs';
 import { masked } from './branches-api.mjs';
 import { SHA } from './branch-read.mjs';
 import { openCiGithub, turns } from './ci-github.mjs'; // Delta 2026-12-29 (T-0329): the GitHub runs of the same tab
-import { SUMMARY_KEY, eventOfLocal, parseGhId, workflowOfLocal } from './ci-view.mjs';
+import { SUMMARY_KEY, eventOfLocal, parseGhId, projectOf, workflowOfLocal } from './ci-view.mjs';
 
 export const CI_DEFAULTS = Object.freeze({
   publicLogs: false, runsDir: '~/code/my-ops/ci-runs',
@@ -174,8 +174,9 @@ export function openCi(config = {}, {
   function askTitles(x) {
     if (titleScan === x.at) return; titleScan = x.at; // once a scan
     let h = null; try { h = hub(); } catch { return; }
-    for (const repo of h?.repos ?? []) {
-      const runs = [...x.byId.values()].map((e) => e.record).filter((r) => r.repo === repo.name && SHA.test(r.sha ?? '') && !asked.has(r.sha));
+    const repos = h?.repos ?? [];
+    for (const repo of repos) {
+      const runs = [...x.byId.values()].map((e) => e.record).filter((r) => projectOf(r.repo, repos) === repo && SHA.test(r.sha ?? '') && !asked.has(r.sha));
       const shas = [...new Set(runs.sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)).map((r) => r.sha))].slice(0, TITLES); if (!shas.length) continue;
       for (const sha of shas) asked.add(sha);
       const args = ['log', '--no-walk', '--ignore-missing', '--format=%H%x00%s', ...shas, '--'];
@@ -191,8 +192,10 @@ export function openCi(config = {}, {
   function facts(id, { mayAsk = true } = {}) {
     const e = index?.byId.get(id); if (!e) return null;
     if (mayAsk) askTitles(index);
-    const r = e.record; let pr = null; try { pr = hub()?.prOf?.(r.repo, r.branch, r.sha) ?? null; } catch { /* not known */ }
-    return { workflow: workflowOfLocal(e.source, { workflow: redactText(e.workflow), kind: r.kind }), event: eventOfLocal(e.source, e.report?.event), title: titles.get(r.sha) ?? null, pr };
+    const r = e.record; let project = null; let pr = null;
+    try { const h = hub(); project = projectOf(r.repo, h?.repos)?.name ?? null; pr = (project && h.prOf?.(project, r.branch, r.sha)) || null; } catch { /* not known */ }
+    return { workflow: workflowOfLocal(e.source, { workflow: redactText(e.workflow), kind: r.kind }), event: eventOfLocal(e.source, e.report?.event),
+      project, title: (project && titles.get(r.sha)) || null, pr };
   }
 
   return {

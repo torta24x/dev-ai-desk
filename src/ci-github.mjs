@@ -13,7 +13,7 @@ import { masked } from './branches-api.mjs';
 import { readSmall } from './ci-files.mjs';
 import { redactText } from './ci-redact.mjs';
 import { LIVE } from './ci-schema.mjs';
-import { ghId, linkOf, parseGhId, projectPart, stateOfGh, viewGithub } from './ci-view.mjs';
+import { flowOf, ghId, linkOf, parseGhId, projectPart, stateOfGh, viewGithub, workflowNames } from './ci-view.mjs';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const FLOOR = 1000, SLOW = 2000, LIMIT_MS = 5 * MIN; // calls left on the login: stop, slow down; how long that number is believed
@@ -37,7 +37,7 @@ export function turns(onStep = null, maxMs = 20) {
 // Text of GitHub is free text of anybody: tokens, folders of a machine and e-mail addresses go before it is kept.
 const clean = (v, max, key = '') => (v === null ? null
   : masked(redactText(v.replace(/\s+/g, ' ')), true, key).trim().slice(0, max) || null);
-const cleanRow = (r, slug) => ({ ...r, workflow: clean(r.workflow, 100), title: clean(r.title, 300), branch: clean(r.branch, 300, 'branch'),
+const cleanRow = (r, slug) => ({ ...r, workflow: clean(r.workflow, 100), file: clean(r.file, 100), title: clean(r.title, 300), branch: clean(r.branch, 300, 'branch'),
   actor: clean(r.actor, 100), event: /^[a-z_]{1,40}$/.test(r.event ?? '') ? r.event : null, url: linkOf(r.url, slug) });
 const cleanJob = (j, slug) => ({ ...j, name: clean(j.name, 300) ?? `job ${j.id}`, url: linkOf(j.url, slug),
   steps: j.steps.map((s) => ({ ...s, name: clean(s.name, 500) ?? `step ${s.number}` })) });
@@ -96,7 +96,7 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
       const part = projectPart(r.name); if (parts.has(part)) { tell(part, 'two projects with one short name, the second is off'); continue; }
       parts.add(part);
       projects.push({ name: r.name, part, slug: r.github, at: { run: h.run, dir: r.dir, env: h.env }, rows: new Map(), page: new Set(), readAt: null, askedAt: 0,
-        fails: 0, waitUntil: 0, why: null, filled: false, next: null });
+        fails: 0, waitUntil: 0, why: null, filled: false, next: null, names: null });
     }
     return true;
   }
@@ -112,9 +112,10 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
       p.filled = x.filled === true; p.readAt = Number.isFinite(x.readAt) && x.readAt > 0 && x.readAt <= now() ? x.readAt : null;
       for (const k of x.rows.slice(0, MAX_ROWS)) {
         if (t.due()) await t.turn();
-        const row = rd.ciRunRow(k && { ...k, name: k.workflow, url: k.link === true ? pageOf(p.slug, k.id) : null });
+        const row = rd.ciRunRow(k && { ...k, name: k.workflow, path: k.file, workflowId: k.flow, url: k.link === true ? pageOf(p.slug, k.id) : null });
         if (row && [row.startedAt, row.createdAt].every((v) => Date.parse(v) <= now())) p.rows.set(row.id, cleanRow(row, p.slug));
       }
+      if ([...p.rows.values()].some((r) => flowOf(r) === null)) p.filled = false; // a file of the version before: read every page once more
       trim(p);
     }
   }
@@ -138,6 +139,7 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
     return LIVE.has(s) && !p.page.has(row.id) && now() - Date.parse(row.startedAt) > DAY ? 'unknown' : s;
   }
   function trim(p) {
+    p.names = null;
     const old = now() - days * DAY;
     for (const [id, r] of p.rows) if (Date.parse(r.startedAt) < old && !LIVE.has(stateNow(p, r))) p.rows.delete(id);
     if (p.rows.size > MAX_ROWS) for (const r of newest(p).slice(MAX_ROWS)) p.rows.delete(r.id);
@@ -146,13 +148,15 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
   const put = (map, key, v, max) => { map.delete(key); map.set(key, v); while (map.size > max) map.delete(map.keys().next().value); };
   function merge(p, row) {
     const had = p.rows.get(row.id);
-    if (had && (row.attempt < had.attempt || (row.attempt === had.attempt && ended(had)))) return; // an ended attempt never changes
+    if (had && (row.attempt < had.attempt || (row.attempt === had.attempt && ended(had) && flowOf(had) !== null))) return; // an ended attempt never changes
     if (had && row.attempt > had.attempt && ended(had)) put(older, keyOf(p, had.id, had.attempt), had, RUNS_KEPT);
-    p.rows.set(row.id, cleanRow(row, p.slug));
+    p.rows.set(row.id, cleanRow(row, p.slug)); p.names = null;
   }
   const viewed = (p, row, top = row) => {
     const key = keyOf(p, row.id, row.attempt), got = jobs.get(key); let pr = null; try { pr = tools.prOf?.(p.name, row.branch, row.sha) ?? null; } catch { /* not known */ }
-    return viewGithub(row, { project: p.name, attempts: top.attempt, now: now(), state: row === top ? stateNow(p, row) : undefined, pr, ticketKey: row.branch ? ticketOf(row.branch) : null,
+    p.names ??= workflowNames(p.rows.values());
+    return viewGithub(row, { project: p.name, workflow: p.names.get(flowOf(row)),
+      attempts: top.attempt, now: now(), state: row === top ? stateNow(p, row) : undefined, pr, ticketKey: row.branch ? ticketOf(row.branch) : null,
       jobs: got?.jobs ?? null, total: got?.total ?? null, jobsWhy: got ? null : failed.get(key)?.why ?? null });
   };
   // { p, top, attempt } of an id this store has, or null: an unknown id never asks GitHub.
