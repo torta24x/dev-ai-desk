@@ -1,4 +1,6 @@
 // Seam: the board page's own script, run against a real desk with just enough of a browser around it.
+// Re-pinned 2026-12-29 (T-0324): the page is read with the card hunks of test/helpers/crd-hunks.mjs (nothing changes once index.html holds them); a card says whose move is next
+//   in one word ("Manager", was "Next: manager"), and the auto badges of T-0033 ("fields the manager filled") are shown in the side panel only, which still takes one off after an owner edit.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync } from 'node:fs';
@@ -9,9 +11,10 @@ import vm from 'node:vm';
 import { openStore } from '../src/store.mjs';
 import { createDeskServer } from '../src/server.mjs';
 import { openPasscodes } from '../src/auth.mjs';
+import { withCardHunks } from './helpers/crd-hunks.mjs';
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const HTML = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
+const HTML = withCardHunks(readFileSync(join(PUBLIC, 'index.html'), 'utf8'));
 const SCRIPT = /<script>([\s\S]*?)<\/script>/.exec(HTML)[1];
 const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
 
@@ -113,7 +116,7 @@ test('cards read plainly, and Space on a card shows a quick look without opening
   store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'Look at me', ownerWords: 'first line here\nsecond line', repo: 'AC_ERP' }, 'owner');
   const p = await runPage(t, createDeskServer(store));
   const card = walk(p.byId.get('board'), (n) => /\bcard\b/.test(n.className ?? ''))[0];
-  assert.match(textOf(card), /T-0001.*Look at me.*Next: manager/);
+  assert.match(textOf(card), /T-0001.*Look at me.*Manager/);
   let prevented = false; await card.onkeydown({ key: ' ', preventDefault: () => { prevented = true; } }); await new Promise((r) => setTimeout(r, 50));
   assert.ok(prevented, 'Space must not also click the card');
   const look = walk(p.page.document.body, (n) => /\bquick\b/.test(n.className ?? ''))[0];
@@ -388,21 +391,20 @@ test('T-0033: More options remembers open or closed per viewer', async (t) => {
   assert.deepEqual([...saved.keys()].filter((k) => k.includes('more')), ['desk-newmore:owner']);
 });
 
-test('T-0033: a card and the side panel show an auto badge on fields the manager filled; an owner edit takes it off', async (t) => {
+test('T-0033: the side panel shows an auto badge on fields the manager filled, the card shows none; an owner edit takes it off', async (t) => {
   const store = openStore(':memory:', { ...CONFIG });
   const made = store.createTicket({ ownerWords: 'Simpler form' }, 'owner');
   store.autofill(made.key, { repo: 'dev-desk', feature: 'Board' }, 'manager');
   const p = await runPage(t, createDeskServer(store));
   const card = walk(p.byId.get('board'), (n) => /\bcard\b/.test(n.className ?? ''))[0];
   const badges = (n) => walk(n, (x) => /\babadge\b/.test(x.className ?? '')).map((x) => x.dataset.field);
-  assert.deepEqual(badges(card).sort(), ['feature', 'name', 'repo']);
-  assert.match(textOf(card), /auto/); assert.match(textOf(card), /not set/);
+  assert.deepEqual(badges(card), []); assert.doesNotMatch(textOf(card), /auto|not set/);
   await card.onclick(); await new Promise((r) => setTimeout(r, 50));
   const panel = walk(p.page.document.body, (n) => /\bpanel\b/.test(n.className ?? ''))[0];
-  assert.deepEqual(badges(panel).sort(), ['feature', 'name', 'repo']);
+  assert.deepEqual(badges(panel).sort(), ['feature', 'name', 'repo']); assert.match(textOf(panel), /auto/); assert.match(textOf(panel), /not set/i);
   store.update(made.key, { repo: 'qserver' }, 'owner'); await p.page.load();
-  const again = walk(p.byId.get('board'), (n) => /\bcard\b/.test(n.className ?? ''))[0];
-  assert.deepEqual(badges(again).sort(), ['feature', 'name']);
+  const again = walk(p.byId.get('board'), (n) => /\bcard\b/.test(n.className ?? ''))[0]; await p.page.openTicket(made.key); await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(badges(again), []); assert.deepEqual(badges(panel).sort(), ['feature', 'name']);
 });
 
 test('T-0033 adversarial: a double press of File ticket (or two Ctrl+Enter) files one ticket', async (t) => {

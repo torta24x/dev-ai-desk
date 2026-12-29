@@ -1,4 +1,7 @@
 // Seam: public/panel.js, the left side panel, driven through a small stand-in for the page's DOM.
+// Re-pinned 2026-12-29 (T-0324): structure only. The fields stand in six categories, most important first (owner: "The hierarchy in which we follow top to down has to be most important to
+//   least important"); an owner field that is empty is not shown to others; the blocker of the quick look stands before the owner line; proof and cost, the pause file and the prompts of
+//   moves are each in their category. A ticket with no asks opens the new-ask box by "+ Ask" (one press added in "asks review"). Every other edit, ask, refusal, move and pause test is as it was.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -56,10 +59,10 @@ const field = (el, key) => one(el, (n) => n.dataset?.field === key);
 
 test('the panel shows the ticket as a header, a fields grid and cards, read-only where the viewer may not edit', async () => {
   const { p, el } = panel();
-  p.open(TICKET);
+  p.open({ ...TICKET, finalBranch: 'dev', fields: { ...TICKET.fields, pr: 'none yet' } });
   assert.match(el.className, /open/);
   const text = el.textContent;
-  for (const s of ['T-0007', 'Slab pieces', 'Testing, review', 'Owner words', 'read slabs', 'Prompt', 'Acceptance', 'needs DWG sample', 'Say: sample sent', 'gate 57 pass', 'src/a.js', 'manager', 'Building to Testing, review'])
+  for (const s of ['T-0007', 'Slab pieces', 'Testing, review', 'Needs you', 'Status', 'What', 'Result', 'Work', 'History', 'read slabs', 'Prompt', 'Acceptance', 'needs DWG sample', 'Say: sample sent', 'gate 57 pass', 'src/a.js', 'manager', 'Building to Testing, review'])
     assert.ok(text.includes(s), `missing ${s}`);
   for (const k of ['version', 'category', 'feature', 'repo', 'agent', 'model', 'branch']) assert.equal(field(el, k).dataset.editable, 'yes', k);
   for (const k of ['finalBranch', 'pr']) assert.equal(field(el, k).dataset.editable, 'no', k);
@@ -133,7 +136,7 @@ test('the quick look shows the first line of the owner words, a short prompt, th
   const text = look.textContent;
   assert.ok(text.includes('read slabs') && !text.includes('from the drawing'), 'owner words: first line only');
   assert.ok(text.includes('x'.repeat(150)) && !text.includes('x'.repeat(200)), 'prompt: a summary');
-  assert.ok(text.includes('needs DWG sample'));
+  assert.ok(text.includes('needs DWG sample') && text.indexOf('needs DWG sample') < text.indexOf('read slabs'), 'the blocker comes before the owner line');
   assert.ok(text.includes('Building to Testing, review') && text.includes('claimed') && text.includes('updated') && !text.includes('created'));
 });
 
@@ -178,6 +181,8 @@ test('the panel shows the proof and cost the owner decides on', () => {
   for (const s of ['Repeats T-0002', 'owner', 'phone', 'QServer', 'work', 'opus: 1200', 'https://claude.ai/artifact/abc', 'Retries', '2', 'second checker'])
     assert.ok(text.includes(s), `missing ${s}`);
   assert.ok(all(el, (n) => n.tagName === 'IMG' && n.src === 'https://x.example/a.png').length === 1, 'screenshot not shown');
+  const cat = (id) => one(el, (n) => n.dataset?.cat === id).textContent;
+  for (const [id, words] of Object.entries({ status: ['Repeats T-0002', 'second checker'], work: ['QServer', 'work', 'opus: 1200', 'Retries'], result: ['https://claude.ai/artifact/abc', 'gate 57 pass'], history: ['owner', 'phone'] })) for (const s of words) assert.ok(cat(id).includes(s), `${s} is not under ${id}`);
 });
 
 test('a paused card and a card waiting to pause say so plainly', () => {
@@ -215,6 +220,7 @@ test('the panel shows the pause file link, a pending pause, and each move\'s act
     history: [{ at: '2026-11-20T11:05:00Z', who: 'manager', action: 'moved', detail: { from: 'building', to: 'paused', action: 'Pause', prompt: 'Pause T-0007 now. Save to data/pause/...' } }] });
   const text = el.textContent;
   for (const s of ['Pause file', 'data/pause/T-0007-20261120.md', 'Pause requested by owner', 'Pause:', 'Building to Paused', 'Pause T-0007 now.']) assert.ok(text.includes(s), `missing ${s}`);
+  const cat = (id) => one(el, (n) => n.dataset?.cat === id).textContent; assert.ok(cat('status').includes('data/pause/T-0007-20261120.md') && cat('status').includes('Pause requested by owner')); assert.ok(cat('history').includes('Pause T-0007 now.'));
 });
 
 test('Paused in the status menu asks for a pause through the sheet instead of moving', async () => {
@@ -282,6 +288,7 @@ test('asks review: quick edits build on each other, a late answer never lands on
   assert.equal(p.p.ticket.key, 'T-0009'); assert.doesNotMatch(p.el.textContent, /Late T-0007/);
 
   p.setAnswer('PATCH /api/tickets/T-0009', new Error('fields.asks item must be some text, at most 200 characters'));
+  await p.fire(one(p.el, (n) => n.tagName === 'BUTTON' && n.textContent === '+ Ask'), 'click'); // T-0324: this ticket has no asks, so the box opens by a press; what the test holds is unchanged
   one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.dataset?.part === 'new-item').value = ' ';
   await p.fire(one(one(p.el, (n) => n.dataset?.role === 'asks'), (n) => n.textContent === 'Add ask' && n.tagName === 'BUTTON'), 'click');
   await p.fire(p.document.body, 'keydown', { key: 'Escape' });

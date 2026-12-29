@@ -1,0 +1,145 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 182e830..a2c26af 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,10 @@
+ 
+ ## Unreleased
+ 
++- Board tile and ticket panel in six parts (T-0324): Needs you, Status, What, Result, Work, History, always in that order, most important first. A tile has three
++  lines: number and title; state, who is next, blocker, running agents; branch and age. In the panel an empty part is not drawn, a long text is cut with
++  a More button, and every other stored field is under History, Other fields. A picture that a ticket lists by its path shows under Result when
++  `tickets.shots.roots` names its folder, for owners and users only. Off by default, see `docs/config.md`.
+ - Branches dial, outer ring (T-0297): one ring outside the rim says from where each branch was pulled: a dot for dev or main, a triangle with an arc for a feature,
+   "?" when it is not known, hollow and dashed for a guess. The card and the name say it in words. The answer has a new key `origin` on each row.
+ - Branches, small points (T-0246): a window opened by its name shows its local proof and GitHub CI runs as lines that keys can open. A proof
+diff --git a/config.example.json b/config.example.json
+index b868830..ff07719 100644
+--- a/config.example.json
++++ b/config.example.json
+@@ -145,6 +145,7 @@
+     "shots": { "roots": [], "dirs": [".playwright-mcp", ".cache"], "maxBytes": 4194304 },
+     "repos": []
+   },
++  "tickets": { "shots": { "roots": [], "maxBytes": 4194304 } },
+   "autoMove": { "mode": "off", "user": "auto", "since": null, "maxPerRound": 20, "budgetMs": 2000, "mergeLookMs": 600000, "repeatAt": 0.6, "skipRepos": [] },
+   "docs": {
+     "enabled": false,
+diff --git a/docs/config.md b/docs/config.md
+index 428b38a..6e3fb32 100644
+--- a/docs/config.md
++++ b/docs/config.md
+@@ -424,6 +424,21 @@ a branch moved, and no path is sent to the page or kept.
+ 
+ The desk counts while the page is watched and keeps a count for 5 minutes.
+ 
++## tickets
++
++The pictures that a ticket lists by their full path, for the Result section of its panel. Off by default.
++
++| Key | Type | Default | What it does | Example |
++|---|---|---|---|---|
++| shots.roots | string[] | [] | Folders whose pictures a ticket may show; [] = off, the panel shows file names. A leading ~ expands to the home folder. | ["/path/to/pictures"] |
++| shots.maxBytes | integer | 4194304 | Largest picture served. Never over 16777216. | 4194304 |
++
++- Any 1920 PNG under a root can be shown by a ticket to owners and users. Choose a root with that in mind.
++- A guest or view user gets no picture and no file name of one.
++- The page sends a ticket number and a picture number (0 to 59), never a path. A picture is a PNG at least 1920 pixels wide and 500 high.
++  A link that leads out of the roots, a file with a second hard link and any other file are refused, all with the same answer.
++- Restart the desk after a change.
++
+ ## autoMove
+ 
+ The Board follows the running agents (off by default). Keys sit under `autoMove` in config.json. After each collection the
+diff --git a/src/guest-view.mjs b/src/guest-view.mjs
+index f3bb0df..6353ee1 100644
+--- a/src/guest-view.mjs
++++ b/src/guest-view.mjs
+@@ -167,6 +167,7 @@ export const GUEST_ROUTES = Object.freeze([
+   row('GET', /^\/api\/tickets\/T-\d+$/, readTicket, { gone: NO_KEY }),
+   row('PATCH', /^\/api\/tickets\/T-\d+$/, writtenTicket, { keep: ['key'] }),
+   row('GET', /^\/api\/tickets\/T-\d+\/moves$/, 'scrub'),
++  own('GET', /^\/api\/tickets\/T-\d+\/shot$/, 'crd-t6-ticket-shot-route'), // Delta 2026-12-29 (T-0324)
+   row('POST', /^\/api\/tickets\/T-\d+\/(?:move|autofill)$/, writtenTicket, { keep: ['key'] }),
+   row('POST', /^\/api\/tickets\/T-\d+\/claim$/, 'refuse'), // claims are made by agents, and a clash names the files of hidden tickets
+   row('POST', /^\/api\/tickets$/, writtenTicket, { keep: ['key'] }),
+diff --git a/src/server.mjs b/src/server.mjs
+index 00688ec..4e213d4 100644
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -31,6 +31,7 @@ import { checkEmails } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email
+ import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-22 (T-0208): the Branches page API
+ import { REPORTS_FILE, readReports } from './reports.mjs'; // Δ 2026-12-22 (T-0205): the Reports tab
+ import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
++import { ticketShot } from './ticket-shots.mjs'; // Delta 2026-12-29 (T-0324): the pictures a ticket lists
+ import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
+ import { configReader, openAutoMove } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the Board follows the running agents
+ import { EVENTS_PATH, RUN_PATH, branchEventsRoute, branchRunRoute, openBranchEvents } from './branch-events.mjs'; // Δ 2026-12-22 (T-0208): what happened on one branch
+@@ -199,6 +200,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
+   const layouts = arguments[1]?.layouts ?? null; // Δ 2026-12-22 (T-0218): openLayouts(...) or null (sizes are not kept)
+   const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
+   const branchShots = branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null; // Δ 2026-12-22 (T-0208)
++  const ticketShots = shotSettings(store.config.tickets?.shots, { home: process.env.HOME, warn: (m) => console.warn(m.replace('branches.', 'tickets.')) }); // Delta 2026-12-29 (T-0324): no root = off
+   const branchEvents = branches ? openBranchEvents({ branches, config: store.config }) : null; // Δ 2026-12-22 (T-0208)
+   const reportsFile = arguments[1]?.reportsFile ?? (flow?.inboxDir ? join(flow.inboxDir, REPORTS_FILE) : null); // Δ 2026-12-22 (T-0205): read only, never written here
+   const fromOwnPage = originCheck(store.config); // Δ 2026-12-22 (T-0171 review r2)
+@@ -466,6 +468,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
+         return send(res, 404, { error: 'not_found' });
+       }
+ 
++      const shotOf = req.method === 'GET' ? /^\/api\/tickets\/(T-\d+)\/shot$/.exec(path) : null; // Delta 2026-12-29 (T-0324): it refuses a guest itself, before it reads the ticket
++      if (shotOf) return writeBranches(res, await ticketShot({ key: shotOf[1], query: url.searchParams, guest: see.guest, store, shots: ticketShots }));
+       const m = /^\/api\/tickets\/(T-\d+)(?:\/(move|moves|claim|autofill))?$/.exec(path);
+       if (m) {
+         const [, key, verb] = m;
+diff --git a/src/signin-roles.mjs b/src/signin-roles.mjs
+index 3054167..bcf9f18 100644
+--- a/src/signin-roles.mjs
++++ b/src/signin-roles.mjs
+@@ -37,6 +37,7 @@ export const RULES = Object.freeze([
+   row('board', 'GET', /^\/api\/board$/, ALL),
+   row('ticket', 'GET', /^\/api\/tickets\/T-\d+$/, ALL),
+   row('ticket-moves', 'GET', /^\/api\/tickets\/T-\d+\/moves$/, ALL),
++  row('ticket-shot', 'GET', /^\/api\/tickets\/T-\d+\/shot$/, PEOPLE), // Delta 2026-12-29 (T-0324): as branch-shot; the route itself refuses a view user
+   row('similar', 'GET', /^\/api\/similar$/, ALL),
+   row('activity', 'GET', /^\/api\/activity$/, ALL),
+   row('reports', 'GET', /^\/api\/reports$/, ALL),
+diff --git a/test/gvw-t3-answer.test.mjs b/test/gvw-t3-answer.test.mjs
+index 8c3464f..f25fcc3 100644
+--- a/test/gvw-t3-answer.test.mjs
++++ b/test/gvw-t3-answer.test.mjs
+@@ -27,7 +27,7 @@ const FILTERED = [['GET', '/api/board'], ['GET', '/api/tickets/T-0001'], ['PATCH
+   ['POST', '/api/tickets/T-0001/autofill'], ['POST', '/api/tickets'], ['GET', '/api/similar'], ['GET', '/api/activity'],
+   ['GET', '/api/flow'], ['GET', '/api/flow/agents'], ['GET', '/api/flow/tasks'], ['GET', '/api/flow/agents/zz-agent-1'], ['GET', '/api/flow/usage'],
+   ['GET', '/api/system'], ['GET', '/api/system/usage'], ['GET', '/api/pipeline'], ['GET', '/api/reports'], ['GET', '/api/chainflow'], ['GET', '/api/usage'], ['GET', '/api/limits'], ['GET', '/api/accounts']];
+-const OWN = [['GET', '/api/branches'], ['GET', '/api/branches/shot'], ['GET', '/api/branches/events'], ['GET', '/api/branches/run'], ['GET', '/api/chat'], ['GET', '/api/chat/sessions'], ['POST', '/api/chat/send'],
++const OWN = [['GET', '/api/tickets/T-1/shot'], ['GET', '/api/branches'], ['GET', '/api/branches/shot'], ['GET', '/api/branches/events'], ['GET', '/api/branches/run'], ['GET', '/api/chat'], ['GET', '/api/chat/sessions'], ['POST', '/api/chat/send'],
+   ['GET', '/api/docs'], ['GET', '/api/docs/map'], ['GET', '/api/layout'], ['POST', '/api/layout'], ['GET', '/api/prompts'], ['GET', '/api/prompts/P-0001/messages'], ['POST', '/api/prompts'],
+   ['GET', '/api/accounts/live'], ['GET', '/api/accounts/sessions'], ['POST', '/api/chainflow'], ['GET', '/api/auto-move'], ['GET', '/api/people'],
+   ['GET', '/api/chat/rows'], ['GET', '/api/chat/history'], ['GET', '/api/chat/audit'], ['POST', '/api/chat/pick'], ['POST', '/api/chat/stop'], ['POST', '/api/chat/switch'], ['POST', '/api/chat/cancel'],
+diff --git a/test/gvw-t9-ratchet.test.mjs b/test/gvw-t9-ratchet.test.mjs
+index 856598c..186b78d 100644
+--- a/test/gvw-t9-ratchet.test.mjs
++++ b/test/gvw-t9-ratchet.test.mjs
+@@ -30,7 +30,8 @@ const THROUGH = [['send', 'deskSee.closed(req.method, path)|see.closed(req.metho
+ // call | words of its line | why it may go past the door | the test that holds its guard
+ const NOT_THROUGH_SEND = [['docs.write', 'docs.route(', 'the docs are open to an owner on this machine only', 'doc-t3-privacy'],
+   ['writeCi', 'enabled: false, runs: []', 'a fixed answer: CI is off', 'ci-api'], ['writeCi', 'ciRoute(ci, req, url', 'filtered in ciapi.mjs before its counts and tag are made (K5)', 'gvw-t8-guest-etag-and-ci'],
+-  ['writeBranches', 'branchEventsRoute(', 'forViewer: open projects only', 'brn-t28-hidden-and-guests'], ['writeBranches', 'branchRunRoute(', 'as events', 'brn-t69-run-route'], ['writeBranches', 'branchesRoute(', 'as events; no screenshot for a guest', 'brn-t4-branches-api']];
++  ['writeBranches', 'branchEventsRoute(', 'forViewer: open projects only', 'brn-t28-hidden-and-guests'], ['writeBranches', 'branchRunRoute(', 'as events', 'brn-t69-run-route'], ['writeBranches', 'branchesRoute(', 'as events; no screenshot for a guest', 'brn-t4-branches-api'],
++  ['writeBranches', 'ticketShot(', 'a guest gets 403 before the ticket is read', 'crd-t6-ticket-shot-route']]; // Delta 2026-12-29 (T-0324)
+ function unlisted(server) {
+   const left = [...THROUGH, ...NOT_THROUGH_SEND].map(([call, words]) => ({ call, words: words.split('|') })), out = [];
+   for (const s of statements(server)) { const i = left.findIndex((l) => l.call === s.call && l.words.some((w) => s.line.includes(w))); if (i < 0) out.push(`${s.call}: ${s.line.slice(0, 200)}`); else left.splice(i, 1); }
+diff --git a/test/sgn-t2-routes.mjs b/test/sgn-t2-routes.mjs
+index 33431c3..8617a2e 100644
+--- a/test/sgn-t2-routes.mjs
++++ b/test/sgn-t2-routes.mjs
+@@ -24,6 +24,7 @@ export const ROUTES = T(`
+   GET   /api/board                              both   avg
+   GET   /api/tickets/T-1                        both   avg
+   GET   /api/tickets/T-1/moves                  both   avg
++  GET   /api/tickets/T-1/shot                   both   av
+   GET   /api/similar                            both   avg
+   GET   /api/activity                           both   avg
+   GET   /api/reports                            both   avg

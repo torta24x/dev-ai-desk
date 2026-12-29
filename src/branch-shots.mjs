@@ -155,6 +155,15 @@ async function pick({ cache = null, key = null, n = 0, now = Date.now, ...ask } 
   if (cache) { cache.delete(key); if (cache.size >= MAX_KEPT) cache.delete(cache.keys().next().value); cache.set(key, { ...got, since, picked: now() }); }
   return read(got);
 }
+
+// Delta 2026-12-29 (T-0324): one picture that a ticket lists by its full path: { buf, type, at, name }, or null = refused, with no word why.
+// Links are resolved first and the root is judged on the real path, so a link that leaves the roots gives nothing.
+export const listedShot = (file, { roots = [], maxBytes = DEFAULT_MAX } = {}) => inLine(async () => {
+  if (typeof file !== 'string' || !isAbsolute(file) || !/\.png$/i.test(file)) return null;
+  const real = await realOrNull(file); if (!real || !(await insideOne(real, roots))) return null;
+  const st = await lstat(real).catch(() => null), buf = st?.isFile() ? await readShot(real, st, maxBytes, true) : null;
+  return buf ? { buf, type: 'image/png', at: st.mtimeMs, name: safeName(file) } : null; // the name on the ticket, not the one a link leads to
+});
 async function insideOne(tree, roots) {
   for (const r of roots) if (typeof r === 'string' && isAbsolute(r) && inside(tree, await realOrNull(r))) return true;
   return false;
