@@ -1,4 +1,6 @@
 // FLW-T22 e2e [sev:high] Dev Desk T-0119: the chain flow switch and graph on a scratch stack (port 5003, own HOME and desk folder).
+// red on 14a415b: step 03 (mismatch nodes) counts 1 mismatch node where the step wants 2; it is the same on the merged page.
+// Delta 2026-12-29 (T-0324, class b): the Activity card is not shown beside the Board any more; the step reaches Activity by the side tab #stripR (D11). What it checks is unchanged.
 // Owner words (2026-12-12, verbatim): "two versions, the existing version, new version ... the advanced and medium flow graph. And we'll follow the medium right now. If required, we'll switch back to advanced."
 // Run by hand after B1, B2, B3 are committed: node e2e/chainflow-page.mjs
 // Never reads or writes the real ~/.claude, never touches a live port. Leaves the stack running on 5003 (pid in scratch/t0119/stack.pid).
@@ -81,7 +83,7 @@ await step('01 header flow medium', async () => {
   await shot(page, '01-header-flow-medium.png');
 });
 await step('02 graph ticket flows', async () => {
-  if (await page.$('[data-card="activity"].narrow')) await page.click('[data-card="activity"]');
+  if (await page.$('[data-card="activity"].narrow')) await page.click('#stripR');
   await page.waitForSelector('[data-show="all"]'); await page.click('[data-show="all"]'); // seeded agents are all ended: Active now shows none
   await page.waitForSelector('.fnode', { timeout: 20000 }); await page.waitForTimeout(2500);
   const t = (await page.$$eval('.fgraph text', (a) => a.map((x) => x.textContent))).join('|').toUpperCase();

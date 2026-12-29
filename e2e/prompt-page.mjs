@@ -1,4 +1,5 @@
 // PRM-T11 e2e [sev:high] Dev Desk T-0128: the Prompts tab on a scratch stack: public listener behind a fake Access token, passcode, send, deliver, reply, limits.
+// Delta 2026-12-29 (T-0333, class b): Prompts and Threads are off unless the config says tabs: {prompts, threads}; the fixture config now says so. What the steps check is unchanged.
 // Owner words (2026-12-13, verbatim): "deploy dev dash onto public URL ... We should be able to give prompt for this particular window from there."
 // Run by hand after W1 and W2 are committed: node e2e/prompt-page.mjs
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (local listener port), DESK_E2E_PORT2 (public listener port).
@@ -34,7 +35,7 @@ const { fakeExec, SCREENS } = await import(join(WT, 'test/fixtures/fake-pane.mjs
 
 const PANE = 'desk-pane-1';
 const cfg = JSON.parse(readFileSync(join(WT, 'config.example.json'), 'utf8'));
-Object.assign(cfg, { users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: '127.0.0.1', allowedHosts: [],
+Object.assign(cfg, { tabs: { prompts: true, threads: true }, users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: '127.0.0.1', allowedHosts: [],
   system: { refreshMs: 60000, topN: 10, staleMs: 90000, name: 'QServer' },
   access: { enabled: true, teamDomain: TEAM, aud: AUD, emails: { 'owner1@example.test': 'owner1' } },
   prompt: { ...cfg.prompt, enabled: true, publicOn: true, perMinute: 3, pollMs: 1000, targets: { manager: PANE } } });

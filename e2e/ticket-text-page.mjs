@@ -1,4 +1,6 @@
 // FLW-T57 e2e [sev:high] Dev Desk T-0122: ticket text (folded panel, one-line summary on cards) and the Activity graph top, on a scratch stack (own HOME and desk folder).
+// red on 14a415b: step 04 (graph top: legend shows 0 items while More is visible) and step 06 (at 1280 the WINDOW box ends past the bar); the same on the merged page.
+// Delta 2026-12-29 (T-0324, class b): the Activity card is not shown beside the Board any more; the step reaches Activity by the side tab #stripR or #stripL (D11). What it checks is unchanged.
 // Owner words (2026-12-13, verbatim): "Also reduce the text overall in the tickets"
 // Design words (owner 12-12): "put chunks in front of the user, not everything ... the 70% is where the person should be working ... the tab has to be on top"
 // Re-pinned 2026-12-29 (T-0324), steps 01 to 03: the ask of 13 Dec in its new shape. A card is three lines and has no summary; the summary of the ticket and the owner words are open
@@ -80,7 +82,7 @@ await page.waitForSelector('#me option', { state: 'attached' });
 await page.evaluate(() => { const me = document.getElementById('me'); me.value = 'owner1'; me.dispatchEvent(new Event('change')); });
 await page.waitForTimeout(1200);
 const shot = (f) => page.screenshot({ path: join(SHOTS, f) });
-const focus = async (id) => { if (await page.$(`[data-card="${id}"].narrow`)) await page.click(`[data-card="${id}"]`); await page.waitForTimeout(600); };
+const focus = async (id) => { if (await page.$(`[data-card="${id}"].narrow`)) await page.click(id === 'activity' ? '#stripR' : '#stripL'); await page.waitForTimeout(600); };
 const longCard = () => page.locator('.card').filter({ hasText: 'Long ticket' }).first();
 
 const line1 = () => page.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(); const tb = r('.ftoolbar'), tm = r('.fts-time'), fs = document.querySelector('.fsearch');

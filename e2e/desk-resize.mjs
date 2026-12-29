@@ -1,4 +1,7 @@
 // DSK-E15..E23 e2e [sev:high] Dev Desk T-0120 addendum "same for dev desk": resizable panes, sortable and resizable tables, sun/moon theme pair, 20 shots, work area under 15%.
+// Delta 2026-12-29 (T-0333, class b): Threads and Prompts are off unless the config says tabs: {prompts, threads}; the fixture config now says so. What the steps check is unchanged.
+// Delta 2026-12-29 (T-0324, class b): the narrow card is not shown any more (D11); the steps that pressed it press the side tab #stripL (Board) or #stripR (Activity). What they check is unchanged.
+// Delta 2026-12-29 (T-0324, class b): the address holds the open ticket (C6), so after a reload the panel is already open; the drawer step presses the card only when no panel is open. The hairline probe of E22 hovers the first handle that is there, as the dual edge between the cards is gone (12-29). What they check is unchanged.
 // Run: WT=<checkout to serve> node e2e/desk-resize.mjs     (WT defaults to this script's worktree)
 // Own stack on port 5122, fake HOME and fake desk folder; never touches the live desk (4780 / 4800 / 4805 / 4806 / 4820). The stack is left running at the end.
 import { createRequire } from 'node:module';
@@ -31,7 +34,7 @@ rmSync(DESK, { recursive: true, force: true }); rmSync(HOME, { recursive: true, 
 mkdirSync(dirname(FLOWFILE), { recursive: true }); mkdirSync(DESK, { recursive: true }); mkdirSync(SHOTS, { recursive: true });
 writeFileSync(FLOWFILE, 'medium\n');
 const cfg = JSON.parse(readFileSync(join(WT, 'config.example.json'), 'utf8'));
-Object.assign(cfg, { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], host: '0.0.0.0', allowedHosts: ['192.168.1.50'] });
+Object.assign(cfg, { tabs: { prompts: true, threads: true }, users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], host: '0.0.0.0', allowedHosts: ['192.168.1.50'] });
 delete cfg.repos; cfg.loginCommand = ['/bin/true']; // a fake command only switches the Accounts page on (never run)
 writeFileSync(join(DESK, 'config.json'), JSON.stringify(cfg, null, 2));
 const store = openStore(join(DESK, 'desk.sqlite'), cfg);
@@ -155,8 +158,8 @@ const HAIR = () => { // contrast of a handle's hairline (::before, hovered) agai
 
 const R = {}; // per screen probe results
 const closeAll = async (p) => { for (let i = 0; i < 3; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(150); } await p.evaluate(() => { const d = document.getElementById('dlg'); if (d?.open) d.close(); }); await p.waitForTimeout(200); };
-const showDesk = async (p) => { if (await p.$('[data-card="board"].narrow')) await p.click('[data-card="board"]'); await p.waitForSelector('#board .col'); await p.waitForTimeout(500); };
-const showActivity = async (p) => { if (await p.$('[data-card="activity"].narrow')) await p.click('[data-card="activity"]'); await p.waitForSelector('.fstage'); await p.waitForTimeout(900); };
+const showDesk = async (p) => { if (await p.$('[data-card="board"].narrow')) await p.click('#stripL'); await p.waitForSelector('#board .col'); await p.waitForTimeout(500); };
+const showActivity = async (p) => { if (await p.$('[data-card="activity"].narrow')) await p.click('#stripR'); await p.waitForSelector('.fstage'); await p.waitForTimeout(900); };
 const err = (e) => String(e?.message ?? e).split('\n')[0].slice(0, 160);
 
 // ---- E15 / E16 / E22: the 20 screens ----
@@ -180,7 +183,7 @@ for (const [W, H] of SIZES) for (const scheme of SCHEMES) {
       WA[name] = await p.evaluate(([s]) => ({ top: document.querySelector(s)?.getBoundingClientRect().top ?? null, sw: document.documentElement.scrollWidth, hh: document.querySelector('body > header')?.getBoundingClientRect().height ?? null }), [sel]);
       WA[name].H = H;
       R[name] = await p.evaluate(PROBE);
-      if (W === 1920 && view === '01-desk') { await p.hover('[data-pane="dual"]', { timeout: 3000 }).catch(() => {}); await p.waitForTimeout(350); hair[scheme] = await p.evaluate(HAIR); await p.mouse.move(5, 600); await p.waitForTimeout(250); }
+      if (W === 1920 && view === '01-desk') { await p.hover('[data-pane="dual"], .pane-handle', { timeout: 3000 }).catch(() => {}); await p.waitForTimeout(350); hair[scheme] = await p.evaluate(HAIR); await p.mouse.move(5, 600); await p.waitForTimeout(250); }
       await p.screenshot({ path: join(SHOTS, name + '.png') });
     } catch (e) { (R.errors ??= []).push(`${name}: ${err(e)}`); await p.screenshot({ path: join(SHOTS, name + '.png') }).catch(() => {}); }
     await closeAll(p).catch(() => {});
@@ -204,7 +207,7 @@ const PANES = [
   { id: 'agents', tab: 'desk', v: '--pane-agents', axis: 'x', min: 20, max: 80, tolV: 0.6, tolS: 2, shot: 'resized-02-graph-agents',
     open: async (p) => { await showActivity(p); }, measure: (p) => p.evaluate(() => document.querySelector('.fagents').getBoundingClientRect().width), alive: '.fagents' },
   { id: 'drawer', tab: 'desk', v: '--pane-drawer', axis: 'x', min: 400, max: 900, sizeMax: 900, tolV: 1.5, tolS: 2, shot: 'resized-06-drawer',
-    open: async (p) => { await showDesk(p); await p.click('#board .card'); await p.waitForSelector('.panel.open'); await p.waitForTimeout(500); }, measure: (p) => p.evaluate(() => document.querySelector('.panel.open').getBoundingClientRect().width), alive: '.panel.open', sel: '.panel.open > [data-pane="drawer"]' },
+    open: async (p) => { await showDesk(p); if (!(await p.$('.panel.open'))) await p.click('#board .card'); await p.waitForSelector('.panel.open'); await p.waitForTimeout(500); }, measure: (p) => p.evaluate(() => document.querySelector('.panel.open').getBoundingClientRect().width), alive: '.panel.open', sel: '.panel.open > [data-pane="drawer"]' },
   { id: 'threads', tab: 'threads', v: '--pane-threads', axis: 'y', min: 160, max: 0.7 * H0, sizeMax: 0.7 * H0, tolV: 1.5, tolS: 2, shot: 'resized-03-threads',
     open: openDlg('#actBtn', 'dialog[open] .threadsholder'), measure: (p) => p.evaluate(() => document.querySelector('.threadsholder').getBoundingClientRect().height), alive: 'dialog[open]' },
   { id: 'dlg-threads', tab: 'threads', v: '--pane-dlg-threads', axis: 'x', min: 560, max: 0.94 * W0, sizeMax: 0.94 * W0, tolV: 2, tolS: 4, scale: 2, dlgTall: true,

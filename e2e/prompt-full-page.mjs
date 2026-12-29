@@ -1,4 +1,5 @@
 // DDN-T44 e2e [sev:high] Dev Desk T-0105 r14: a 1,222-character Mac prompt on the agent page at 1920, and a first-part-only row.
+// Delta 2026-12-29 (T-0324, class b): the Activity card is not shown beside the Board any more; the step reaches Activity by the side tab #stripR (D11). What it checks is unchanged.
 // Owner words (2026-12-06, verbatim): "prompts in dev desk nodes are not visibale , if they are ther but not visible then make them suraface to UI else identify the gap and fix this post that run /retro"
 // Run by hand: node e2e/prompt-full-page.mjs   Never gives the live desk folder to the server: it runs on a copy in the scratch folder.
 import { createRequire } from 'node:module';
@@ -63,7 +64,7 @@ try {
   await page.goto(BASE + '/', { waitUntil: 'load' }); await page.waitForSelector('#me option', { state: 'attached' });
   await page.evaluate(() => { const me = document.getElementById('me'); me.value = 'owner'; me.dispatchEvent(new Event('change')); });
   await page.waitForTimeout(1200);
-  if (await page.$('[data-card="activity"].narrow')) await page.click('[data-card="activity"]');
+  if (await page.$('[data-card="activity"].narrow')) await page.click('#stripR');
   await page.waitForSelector('[data-show="all"]'); await page.click('[data-show="all"]');
   await page.waitForSelector('.fnode', { timeout: 20000 }); await page.waitForTimeout(2500);
   const open = async (id, title) => { // the Agents list row (the graph is crowded by the copied live data)

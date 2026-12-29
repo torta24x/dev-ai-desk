@@ -1,4 +1,6 @@
 // REP-T5 e2e [sev:high] Dev Desk T-0205: the Reports tab in a real browser at 1920x1080 and 1366x768, on a scratch stack.
+// Delta 2026-12-29 (T-0324, class b): addresses are paths, so steps 02, 04 and 07 read /reports and /branches at the end of the address, not #reports and #branches. What they check is unchanged; old # links are still opened on purpose.
+// Delta 2026-12-29 (T-0333, class b): Threads and Prompts are off unless the config says tabs: {prompts, threads}; the fixture config now says so. What the steps check is unchanged.
 // Owner words (2026-12-22, verbatim): "add thsi URL to dev desk , with other report based cron jobn URL in repot section on dev desk"
 // Δ 2026-12-29 (T-0332): these steps read the list view, so the browser keeps the list for owner1; the cards are REP-T8 (e2e/reports-cards-page.mjs).
 // REP-T5 s01 the count is in the tab before any click; reports.json is not a machine.
@@ -45,7 +47,7 @@ try {
   const put = (reports) => writeFileSync(FILE, JSON.stringify({ updatedAt: '2026-12-22', reports }));
   put([report('daily', 'Daily report', { what: LONG }), report('weekly', 'Weekly <b>bold</b> report', { schedule: 'Monday 06:30', share: 'public' }), report('usage', 'Usage report', { schedule: 'every 3 hours', lastPublished: null, share: null }), report('bad', 'Report with a bad link', { url: 'javascript:alert(1)' }), { ...report('noname', 'x'), name: undefined }]);
   const cfg = JSON.parse(readFileSync(join(WT, 'config.example.json'), 'utf8'));
-  Object.assign(cfg, { users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: '127.0.0.1', allowedHosts: [], system: { ...cfg.system, name: 'QServer', claudeUsage: false }, prompt: { ...cfg.prompt, enabled: true, publicOn: false },
+  Object.assign(cfg, { tabs: { prompts: true, threads: true }, users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: '127.0.0.1', allowedHosts: [], system: { ...cfg.system, name: 'QServer', claudeUsage: false }, prompt: { ...cfg.prompt, enabled: true, publicOn: false },
     ci: { ...cfg.ci, enabled: true, runsDir: join(TOP, 'runs'), replayRoots: [], replayHome: join(TOP, 'replay'), nightlyDir: join(TOP, 'nightly') }, branches: { ...cfg.branches, enabled: true, gh: join(TOP, 'no-gh'), replayHome: join(TOP, 'replay'), repos: [{ name: 'alpha', dir: join(TOP, 'alpha'), main: 'main' }] } });
   delete cfg.loginCommand; delete cfg.repos; writeFileSync(join(DESK, 'config.json'), JSON.stringify(cfg, null, 2));
   const store = openStore(join(DESK, 'desk.sqlite'), cfg); store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'Plain ticket', ownerWords: 'plain', repo: 'alpha' }, 'owner1'); store.close();
@@ -72,7 +74,7 @@ try {
     await tab.click(); await rows.first().waitFor(); eq(await page.locator(`${M} th`).allTextContents(), ['Name', 'What', 'Schedule', 'Last published', 'Shared'], 'head'); eq(await rows.count(), 4, 'rows'); await shown('reportsMain');
     const r = await page.evaluate(() => { const top = (s) => document.querySelector(s).getBoundingClientRect(); const d = document.documentElement; return { main: top('#reportsMain').top, table: top('#reportsMain table').top, h: d.scrollHeight, w: d.scrollWidth, rows: [...document.querySelectorAll('#reportsMain tr[data-report]')].map((x) => x.getBoundingClientRect().height), cut: [...document.querySelectorAll('#reportsMain td')].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; });
     console.log(`     page top ${r.main}, table top ${r.table}, row heights ${r.rows.map((x) => x.toFixed(0))}, cut cells ${r.cut}`); must(r.main <= 162 && r.table <= 162, 'the list starts below the top 15 percent'); must(r.h <= 1080 && r.w <= 1920, `the page scrolls: ${r.w}x${r.h}`); must(Math.max(...r.rows) - Math.min(...r.rows) < 2 && r.rows[0] < 60, 'each report on one line');
-    must(/#reports$/.test(page.url()), `the address ${page.url()}`); await shot('list-night');
+    must(/\/reports$/.test(page.url()), `the address ${page.url()}`); await shot('list-night');
   });
   await step('03 links', async () => {
     const links = await page.locator(`${M} a`).evaluateAll((a) => a.map((x) => [x.textContent, x.href, x.target, x.rel])); const L = (n, id) => [n, `https://example.test/${id}`, '_blank', 'noopener noreferrer']; eq(links, [L('Daily report', 'daily'), L('Weekly <b>bold</b> report', 'weekly'), L('Usage report', 'usage')], 'links');
@@ -80,7 +82,7 @@ try {
     const [pop] = await Promise.all([ctx.waitForEvent('page', { timeout: 10_000 }), page.locator(`${M} a`).first().click()]); eq(await pop.evaluate(() => window.opener === null).catch(() => true), true, 'no way back to the desk'); await pop.close(); await shown('reportsMain');
     must(outside.length === 1 && outside[0] === 'https://example.test/daily', `the click asked for ${outside}`); outside.length = 0; await page.locator(`${M} a`).first().hover(); await shot('links');
   });
-  await step('04 changed-file', async () => { put([report('one', 'First new report'), report('two', 'Second new report')]); await open('#deskTab'); await shown('cards'); must(!/#reports/.test(page.url()), 'the address still says reports'); await tab.click(); await page.waitForFunction(() => document.querySelectorAll('#reportsMain tr[data-report]').length === 2, null, { timeout: 10_000 }); await label('Reports 2'); await shot('changed-file'); });
+  await step('04 changed-file', async () => { put([report('one', 'First new report'), report('two', 'Second new report')]); await open('#deskTab'); await shown('cards'); must(!/\/reports/.test(page.url()), 'the address still says reports'); await tab.click(); await page.waitForFunction(() => document.querySelectorAll('#reportsMain tr[data-report]').length === 2, null, { timeout: 10_000 }); await label('Reports 2'); await shot('changed-file'); });
   await step('05 no-reports', async () => { rmSync(FILE); await open('#deskTab'); await tab.click(); await page.waitForFunction(() => document.getElementById('reportsMain').textContent === 'No reports yet', null, { timeout: 10_000 }); await label('Reports 0'); await shot('no-reports'); });
   put([report('daily', 'Daily report', { what: LONG }), report('weekly', 'Weekly report', { schedule: 'Monday 06:30', share: 'public' }), report('usage', 'Usage report', { schedule: 'every 3 hours' })]);
   await step('06 tabs', async () => {
@@ -91,8 +93,8 @@ try {
   });
   await step('07 address', async () => {
     const store = (v) => page.evaluate((x) => localStorage.setItem('desk-tab', x), v);
-    for (const v of ['deploy', 'prompt', 'system', 'desk']) { await store(v); await load('#reports'); await shown('reportsMain'); must(/#reports$/.test(page.url()), `${v}: the address ${page.url()}`); }
-    await store('reports'); await load('#branches'); await shown('branchesMain'); must(/#branches$/.test(page.url()), 'the address of Branches');
+    for (const v of ['deploy', 'prompt', 'system', 'desk']) { await store(v); await load('#reports'); await shown('reportsMain'); must(/\/reports$/.test(page.url()), `${v}: the address ${page.url()}`); }
+    await store('reports'); await load('#branches'); await shown('branchesMain'); must(/\/branches$/.test(page.url()), 'the address of Branches');
     await page.evaluate(() => { location.hash = '#reports'; }); await shown('reportsMain'); await page.evaluate(() => { location.hash = '#branches'; }); await shown('branchesMain'); await page.evaluate(() => { location.hash = '#reports'; }); await shown('reportsMain'); await shot('address');
   });
   await step('08 day', async () => { eq(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'night first'); await open('#themeDay'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light'); await page.mouse.move(900, 900); await page.waitForTimeout(300); await shot('list-day'); });

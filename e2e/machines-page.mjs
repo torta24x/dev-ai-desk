@@ -1,4 +1,5 @@
 // SYS-T11 e2e [sev:high] Dev Desk T-0158: the Machines page at 1920x1080 on a scratch stack (own HOME and desk folder).
+// Delta 2026-12-29 (T-0324, class b): addresses are paths, so step 01 reads /machines at the end of the address, not #machines. What it checks is unchanged.
 // Owner words (2026-12-21, verbatim): "dev desk upgrade for mac , qserver status like htop , btop , pending"
 // Owner words (2026-12-21, verbatim): "refresh rate should be 10s only when someone is watching the page also disaply current accpunt usage (claude)and details what has consume max token ,every 10s"
 // SYS-T11 s1 #machines opens the tab; label "Machines 2"; two panes side by side; core bars; first pane top <= 162.
@@ -161,7 +162,7 @@ try {
     eq(await page.locator('#systemMain').isVisible(), true, '#systemMain visible');
     await page.waitForSelector('#systemMain [data-machine] .syscore');
     eq(await panes().count(), 2, 'panes');
-    if (!/#machines$/.test(page.url())) throw new Error(`url ${page.url()} lost #machines`);
+    if (!/\/machines$/.test(page.url())) throw new Error(`url ${page.url()} lost #machines`);
   });
   await step('02 side by side, core bars, first pane in the top 15 percent', async () => {
     const r = await page.evaluate(() => { const a = document.querySelectorAll('#systemMain [data-machine]'); const b = (i) => a[i].getBoundingClientRect(); return { t0: b(0).top, t1: b(1).top, l0: b(0).left, l1: b(1).left }; });

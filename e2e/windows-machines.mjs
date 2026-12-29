@@ -1,4 +1,5 @@
 // WIN-E1 e2e [sev:critical] Dev Desk T-0218: a person moves and sizes the cards of the Machines page with the mouse, at 1920x1080.
+// red on 14a415b: step 12 (the public address, signed in as person2): the Machines page never draws #systemMain [data-machine=mac] .syscore after the sign-in; the same on the merged page.
 // Owner words (2026-12-22, verbatim): "in the system information, I should be able to control the width and the height of the modules created. It should be more dynamic, should be placeable anywhere."
 // 01 nothing saved: the compact start layout of T-0171 (Δ 2026-12-22: was "where they stood before T-0218", compared with the desk of e00aa75) · 02 a card dropped on another pushes it down; the first drag moves no other card over 32 px · 03 reload: same places, from the first paint
 // 04 a corner drag sizes a card · 05 free space stays free · 06 a drag that goes on over two refreshes · 07 another person has the first look; back = the own one · 08 another browser of the same person

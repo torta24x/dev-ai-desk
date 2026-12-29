@@ -1,4 +1,5 @@
 // ORD-T7 e2e [sev:high] Dev Desk T-0065: the Activity chain list keeps its order until reload, on a scratch stack (own HOME and desk folder).
+// Delta 2026-12-29 (T-0324, class b): the Activity card is not shown beside the Board any more; the step reaches Activity by the side tab #stripR (D11). What it checks is unchanged.
 // Owner words (T-0065, verbatim): "Also the dev dash, we need to keep the active task chain on top and dont shuffel untill reload, other wise it wiuld become jittery"
 // Run by hand: node e2e/stable-order-page.mjs. Never reads or writes the real ~/.claude or the live desk; its own server is killed at the end.
 import { createRequire } from 'node:module';
@@ -50,7 +51,7 @@ try {
   await page.route((u) => u.pathname === '/api/flow', (r) => r.fulfill({ json: current }));
   const bands = () => page.$$eval('[data-node^="ask:"]', (a) => a.map((g) => [g.getBoundingClientRect().top, g.dataset.node.replace('ask:session:', '')]).sort((x, y) => x[0] - y[0]).map((x) => x[1]));
   const toAll = async () => {
-    if (await page.$('[data-card="activity"].narrow')) await page.click('[data-card="activity"]');
+    if (await page.$('[data-card="activity"].narrow')) await page.click('#stripR');
     await page.waitForSelector('[data-show="all"]'); await page.click('[data-show="all"]');
   };
   const shot = async (f, dir = SHOTS) => { await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().iterations === Infinity)); await page.screenshot({ path: join(dir, f) }); }; // Δ T-0065 r1: shots after fade-in ends
