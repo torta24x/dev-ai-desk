@@ -1,0 +1,1693 @@
+{
+ "board": {
+  "status": 200,
+  "body": {
+   "tickets": [
+    {
+     "key": "T-0001",
+     "version": "V",
+     "category": "C",
+     "feature": "F",
+     "name": "Lamp list gets an Add button",
+     "status": "inbox",
+     "priority": "normal",
+     "repo": "zzopen",
+     "ownerWords": "Lamp list gets an Add button words",
+     "prompt": "Do Lamp list gets an Add button",
+     "acceptance": null,
+     "receivedFrom": "zz-owner",
+     "receivedVia": null,
+     "agent": null,
+     "model": null,
+     "branch": null,
+     "finalBranch": null,
+     "duplicateOf": null,
+     "startedAt": null,
+     "endedAt": null,
+     "fields": {
+      "autoPending": [
+       "priority"
+      ],
+      "blocker": {
+       "what": "waiting for a key"
+      },
+      "beforeAfter": [
+       "Before: the old lamp list",
+       "/home/zz/shots/zz-a.png"
+      ],
+      "tests": "Testing successful: 12 pass",
+      "checks": "gate: 12 pass"
+     },
+     "createdBy": "zz-owner",
+     "createdAt": "TIME",
+     "updatedAt": "TIME",
+     "tokensSpent": 0,
+     "running": 0
+    },
+    {
+     "key": "T-0002",
+     "version": "V",
+     "category": "C",
+     "feature": "F",
+     "name": "Second made up ticket",
+     "status": "inbox",
+     "priority": "high",
+     "repo": "zzopen",
+     "ownerWords": "Second made up ticket words",
+     "prompt": "Do Second made up ticket",
+     "acceptance": null,
+     "receivedFrom": "zz-owner",
+     "receivedVia": null,
+     "agent": null,
+     "model": null,
+     "branch": null,
+     "finalBranch": null,
+     "duplicateOf": null,
+     "startedAt": null,
+     "endedAt": null,
+     "fields": {
+      "screenshots": [
+       "/home/zz/shots/zz-b.png"
+      ]
+     },
+     "createdBy": "zz-owner",
+     "createdAt": "TIME",
+     "updatedAt": "TIME",
+     "tokensSpent": 0,
+     "running": 0
+    },
+    {
+     "key": "T-0003",
+     "version": "V",
+     "category": "C",
+     "feature": "F",
+     "name": "Third made up ticket",
+     "status": "inbox",
+     "priority": "normal",
+     "repo": "zzopen",
+     "ownerWords": "Third made up ticket words",
+     "prompt": "Do Third made up ticket",
+     "acceptance": null,
+     "receivedFrom": "zz-owner",
+     "receivedVia": null,
+     "agent": null,
+     "model": null,
+     "branch": null,
+     "finalBranch": null,
+     "duplicateOf": null,
+     "startedAt": null,
+     "endedAt": null,
+     "fields": {
+      "autoPending": [
+       "priority"
+      ]
+     },
+     "createdBy": "zz-owner",
+     "createdAt": "TIME",
+     "updatedAt": "TIME",
+     "tokensSpent": 0,
+     "running": 0
+    }
+   ],
+   "levels": [
+    {
+     "id": 2,
+     "kind": "category",
+     "name": "C",
+     "parentId": 1
+    },
+    {
+     "id": 3,
+     "kind": "feature",
+     "name": "F",
+     "parentId": 2
+    },
+    {
+     "id": 1,
+     "kind": "version",
+     "name": "V",
+     "parentId": null
+    }
+   ],
+   "statuses": [
+    "inbox",
+    "ready",
+    "building",
+    "paused",
+    "review",
+    "waiting_owner",
+    "done",
+    "duplicate"
+   ],
+   "moves": {
+    "inbox": [
+     "ready",
+     "duplicate"
+    ],
+    "ready": [
+     "building",
+     "inbox"
+    ],
+    "building": [
+     "review",
+     "ready",
+     "paused"
+    ],
+    "paused": [
+     "building",
+     "ready"
+    ],
+    "review": [
+     "building",
+     "waiting_owner"
+    ],
+    "waiting_owner": [
+     "done",
+     "building"
+    ],
+    "done": [],
+    "duplicate": []
+   },
+   "config": {
+    "maxBuilding": 8,
+    "owners": [
+     "zz-owner"
+    ],
+    "users": [
+     "zz-owner",
+     "zz-agent1",
+     "zz-viewer"
+    ]
+   },
+   "activity": {
+    "sessions": 0,
+    "agentsRunning": 0,
+    "byRepo": {},
+    "byModel": {},
+    "cacheRead": 0,
+    "total": 0,
+    "figure": {
+     "agents": 0,
+     "tickets": 0,
+     "none": 0,
+     "byTicket": {},
+     "text": "0 agents on 0 tickets, 0 with no ticket",
+     "at": null
+    }
+   },
+   "me": null,
+   "prompt": {
+    "on": false
+   },
+   "chat": {
+    "on": false,
+    "send": false
+   }
+  }
+ },
+ "ticket": {
+  "status": 200,
+  "body": {
+   "key": "T-0001",
+   "version": "V",
+   "category": "C",
+   "feature": "F",
+   "name": "Lamp list gets an Add button",
+   "status": "inbox",
+   "priority": "normal",
+   "repo": "zzopen",
+   "ownerWords": "Lamp list gets an Add button words",
+   "prompt": "Do Lamp list gets an Add button",
+   "acceptance": null,
+   "receivedFrom": "zz-owner",
+   "receivedVia": null,
+   "agent": null,
+   "model": null,
+   "branch": null,
+   "finalBranch": null,
+   "duplicateOf": null,
+   "startedAt": null,
+   "endedAt": null,
+   "fields": {
+    "autoPending": [
+     "priority"
+    ],
+    "blocker": {
+     "what": "waiting for a key"
+    },
+    "beforeAfter": [
+     "Before: the old lamp list",
+     "/home/zz/shots/zz-a.png"
+    ],
+    "tests": "Testing successful: 12 pass",
+    "checks": "gate: 12 pass"
+   },
+   "createdBy": "zz-owner",
+   "createdAt": "TIME",
+   "updatedAt": "TIME",
+   "history": [
+    {
+     "at": "TIME",
+     "who": "zz-owner",
+     "action": "created",
+     "detail": {
+      "name": "Lamp list gets an Add button"
+     }
+    },
+    {
+     "at": "TIME",
+     "who": "zz-agent1",
+     "action": "updated",
+     "detail": {
+      "fields": [
+       "blocker",
+       "beforeAfter",
+       "tests",
+       "checks"
+      ]
+     }
+    }
+   ],
+   "claims": []
+  }
+ },
+ "flow": {
+  "status": 200,
+  "nodes": [
+   {
+    "id": "ask:T-0001",
+    "kind": "ask",
+    "ticket": "T-0001",
+    "blocked": false,
+    "colour": null,
+    "label": "Lamp list gets an Add button words",
+    "repo": "zzopen"
+   },
+   {
+    "id": "ticket:T-0001",
+    "kind": "ticket",
+    "ticket": "T-0001",
+    "label": "T-0001 Lamp list gets an Add button",
+    "blocked": false,
+    "colour": null,
+    "repo": "zzopen"
+   },
+   {
+    "id": "plan-T-0001-r1-x",
+    "kind": "lead",
+    "ticket": "T-0001",
+    "agentId": "plan-T-0001-r1-x",
+    "label": "plan T-0001 r1: x",
+    "doing": null,
+    "model": "claude-sonnet-5-5",
+    "colour": "blue",
+    "blocked": false,
+    "state": "ended",
+    "loop": {
+     "role": "plan",
+     "round": 1
+    },
+    "repo": "zzopen"
+   },
+   {
+    "id": "build-T-0001-W1",
+    "kind": "lead",
+    "ticket": "T-0001",
+    "agentId": "build-T-0001-W1",
+    "label": "build T-0001: W1",
+    "doing": null,
+    "model": "claude-sonnet-5-5",
+    "colour": "blue",
+    "blocked": false,
+    "state": "ended",
+    "loop": {
+     "role": "build",
+     "round": null,
+     "module": "W1"
+    },
+    "repo": "zzopen"
+   },
+   {
+    "id": "test-T-0001-W1",
+    "kind": "lead",
+    "ticket": "T-0001",
+    "agentId": "test-T-0001-W1",
+    "label": "test T-0001: W1",
+    "doing": null,
+    "model": "claude-sonnet-5-5",
+    "colour": "blue",
+    "blocked": false,
+    "state": "ended",
+    "loop": {
+     "role": "test",
+     "round": null,
+     "module": "W1"
+    },
+    "repo": "zzopen"
+   },
+   {
+    "id": "run-T-0001-r1-a",
+    "kind": "lead",
+    "ticket": "T-0001",
+    "agentId": "run-T-0001-r1-a",
+    "label": "run T-0001 r1: a",
+    "doing": null,
+    "model": "claude-sonnet-5-5",
+    "colour": "blue",
+    "blocked": false,
+    "state": "ended",
+    "loop": {
+     "role": "run",
+     "round": 1
+    },
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0001:rewrite",
+    "kind": "stage",
+    "ticket": "T-0001",
+    "loop": {
+     "role": "rewrite",
+     "round": null
+    },
+    "stage": {
+     "state": "skipped",
+     "by": "lead"
+    },
+    "label": "rewrite: skipped by lead",
+    "colour": "green",
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0001:check",
+    "kind": "stage",
+    "ticket": "T-0001",
+    "loop": {
+     "role": "check",
+     "round": 1
+    },
+    "stage": {
+     "state": "skipped",
+     "by": "lead"
+    },
+    "label": "check: skipped by lead",
+    "colour": "orange",
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0001:review",
+    "kind": "stage",
+    "ticket": "T-0001",
+    "loop": {
+     "role": "review",
+     "round": null
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "review: pending",
+    "colour": "green",
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0001:final",
+    "kind": "stage",
+    "ticket": "T-0001",
+    "loop": {
+     "role": "final",
+     "round": null
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "final: pending",
+    "colour": "green",
+    "model": null,
+    "blocked": false,
+    "reviews": [
+     "code-review"
+    ],
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0001:run:W1",
+    "kind": "stage",
+    "ticket": "T-0001",
+    "loop": {
+     "role": "run",
+     "round": null,
+     "module": "W1"
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "run W1: pending",
+    "colour": "blue",
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "done:T-0001",
+    "kind": "stage",
+    "ticket": "T-0001",
+    "loop": {
+     "role": "done",
+     "round": null
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "done: pending",
+    "colour": null,
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "next:T-0001",
+    "kind": "next",
+    "ticket": "T-0001",
+    "blocked": false,
+    "colour": null,
+    "label": "ended: owner review",
+    "stage": {
+     "role": "handoff",
+     "state": "pending"
+    },
+    "repo": "zzopen"
+   },
+   {
+    "id": "ask:T-0002",
+    "kind": "ask",
+    "ticket": "T-0002",
+    "blocked": false,
+    "colour": null,
+    "label": "Second made up ticket words",
+    "repo": "zzopen"
+   },
+   {
+    "id": "ticket:T-0002",
+    "kind": "ticket",
+    "ticket": "T-0002",
+    "label": "T-0002 Second made up ticket",
+    "blocked": false,
+    "colour": null,
+    "repo": "zzopen"
+   },
+   {
+    "id": "build-T-0002-W1",
+    "kind": "lead",
+    "ticket": "T-0002",
+    "agentId": "build-T-0002-W1",
+    "label": "build T-0002: W1",
+    "doing": null,
+    "model": "claude-sonnet-5-5",
+    "colour": "blue",
+    "blocked": false,
+    "state": "ended",
+    "loop": {
+     "role": "build",
+     "round": null,
+     "module": "W1"
+    },
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0002:rewrite",
+    "kind": "stage",
+    "ticket": "T-0002",
+    "loop": {
+     "role": "rewrite",
+     "round": null
+    },
+    "stage": {
+     "state": "skipped",
+     "by": "lead"
+    },
+    "label": "rewrite: skipped by lead",
+    "colour": "green",
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0002:plan",
+    "kind": "stage",
+    "ticket": "T-0002",
+    "loop": {
+     "role": "plan",
+     "round": 1
+    },
+    "stage": {
+     "state": "skipped",
+     "by": "lead"
+    },
+    "label": "plan: skipped by lead",
+    "colour": "orange",
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0002:check",
+    "kind": "stage",
+    "ticket": "T-0002",
+    "loop": {
+     "role": "check",
+     "round": 1
+    },
+    "stage": {
+     "state": "skipped",
+     "by": "lead"
+    },
+    "label": "check: skipped by lead",
+    "colour": "orange",
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0002:review",
+    "kind": "stage",
+    "ticket": "T-0002",
+    "loop": {
+     "role": "review",
+     "round": null
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "review: pending",
+    "colour": "green",
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0002:final",
+    "kind": "stage",
+    "ticket": "T-0002",
+    "loop": {
+     "role": "final",
+     "round": null
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "final: pending",
+    "colour": "green",
+    "model": null,
+    "blocked": false,
+    "reviews": [
+     "code-review"
+    ],
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0002:test:W1",
+    "kind": "stage",
+    "ticket": "T-0002",
+    "loop": {
+     "role": "test",
+     "round": null,
+     "module": "W1"
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "test W1: pending",
+    "colour": "green",
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "stage:T-0002:run:W1",
+    "kind": "stage",
+    "ticket": "T-0002",
+    "loop": {
+     "role": "run",
+     "round": null,
+     "module": "W1"
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "run W1: pending",
+    "colour": "blue",
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "done:T-0002",
+    "kind": "stage",
+    "ticket": "T-0002",
+    "loop": {
+     "role": "done",
+     "round": null
+    },
+    "stage": {
+     "state": "pending"
+    },
+    "label": "done: pending",
+    "colour": null,
+    "model": null,
+    "blocked": false,
+    "repo": "zzopen"
+   },
+   {
+    "id": "next:T-0002",
+    "kind": "next",
+    "ticket": "T-0002",
+    "blocked": false,
+    "colour": null,
+    "label": "ended: owner review",
+    "stage": {
+     "role": "handoff",
+     "state": "pending"
+    },
+    "repo": "zzopen"
+   }
+  ],
+  "edges": [
+   {
+    "from": "ask:T-0001",
+    "to": "ticket:T-0001"
+   },
+   {
+    "from": "ticket:T-0001",
+    "to": "stage:T-0001:rewrite"
+   },
+   {
+    "from": "done:T-0001",
+    "to": "next:T-0001"
+   },
+   {
+    "from": "build-T-0001-W1",
+    "to": "test-T-0001-W1",
+    "loop": "forward"
+   },
+   {
+    "from": "test-T-0001-W1",
+    "to": "run-T-0001-r1-a",
+    "loop": "forward"
+   },
+   {
+    "from": "stage:T-0001:rewrite",
+    "to": "plan-T-0001-r1-x",
+    "loop": "forward",
+    "stage": "skipped"
+   },
+   {
+    "from": "plan-T-0001-r1-x",
+    "to": "stage:T-0001:check",
+    "loop": "forward",
+    "stage": "skipped"
+   },
+   {
+    "from": "stage:T-0001:check",
+    "to": "build-T-0001-W1",
+    "loop": "forward",
+    "stage": "skipped"
+   },
+   {
+    "from": "stage:T-0001:check",
+    "to": "test-T-0001-W1",
+    "loop": "forward",
+    "stage": "skipped"
+   },
+   {
+    "from": "run-T-0001-r1-a",
+    "to": "stage:T-0001:review",
+    "loop": "forward",
+    "stage": "pending"
+   },
+   {
+    "from": "stage:T-0001:review",
+    "to": "stage:T-0001:final",
+    "loop": "forward",
+    "stage": "pending"
+   },
+   {
+    "from": "test-T-0001-W1",
+    "to": "stage:T-0001:run:W1",
+    "loop": "forward",
+    "stage": "pending"
+   },
+   {
+    "from": "stage:T-0001:run:W1",
+    "to": "stage:T-0001:review",
+    "loop": "forward",
+    "stage": "pending"
+   },
+   {
+    "from": "stage:T-0001:final",
+    "to": "done:T-0001",
+    "loop": "forward",
+    "stage": "pending"
+   },
+   {
+    "from": "ask:T-0002",
+    "to": "ticket:T-0002"
+   },
+   {
+    "from": "ticket:T-0002",
+    "to": "stage:T-0002:rewrite"
+   },
+   {
+    "from": "done:T-0002",
+    "to": "next:T-0002"
+   },
+   {
+    "from": "stage:T-0002:rewrite",
+    "to": "stage:T-0002:plan",
+    "loop": "forward",
+    "stage": "skipped"
+   },
+   {
+    "from": "stage:T-0002:plan",
+    "to": "stage:T-0002:check",
+    "loop": "forward",
+    "stage": "skipped"
+   },
+   {
+    "from": "stage:T-0002:check",
+    "to": "build-T-0002-W1",
+    "loop": "forward",
+    "stage": "skipped"
+   },
+   {
+    "from": "stage:T-0002:review",
+    "to": "stage:T-0002:final",
+    "loop": "forward",
+    "stage": "pending"
+   },
+   {
+    "from": "build-T-0002-W1",
+    "to": "stage:T-0002:test:W1",
+    "loop": "forward",
+    "stage": "pending"
+   },
+   {
+    "from": "stage:T-0002:test:W1",
+    "to": "stage:T-0002:run:W1",
+    "loop": "forward",
+    "stage": "pending"
+   },
+   {
+    "from": "stage:T-0002:run:W1",
+    "to": "stage:T-0002:review",
+    "loop": "forward",
+    "stage": "pending"
+   },
+   {
+    "from": "stage:T-0002:final",
+    "to": "done:T-0002",
+    "loop": "forward",
+    "stage": "pending"
+   }
+  ],
+  "summary": {
+   "active": 0,
+   "chains": 2,
+   "blocked": 0,
+   "models": [],
+   "needYou": 1,
+   "ids": {
+    "active": [],
+    "blocked": [],
+    "models": {},
+    "chains": [
+     "ask:T-0001",
+     "ask:T-0002"
+    ],
+    "needYou": [
+     "T-0001"
+    ]
+   },
+   "counts": {
+    "active": 0,
+    "ended": 5,
+    "all": 5
+   },
+   "figure": {
+    "agents": 0,
+    "tickets": 0,
+    "none": 0,
+    "byTicket": {},
+    "text": "0 agents on 0 tickets, 0 with no ticket",
+    "at": null
+   }
+  }
+ },
+ "guest": {
+  "board": {
+   "status": 200,
+   "body": {
+    "tickets": [
+     {
+      "key": "T-0001",
+      "version": "V",
+      "category": "C",
+      "feature": "F",
+      "name": "Lamp list gets an Add button",
+      "status": "inbox",
+      "priority": "normal",
+      "repo": "zzopen",
+      "ownerWords": "Lamp list gets an Add button words",
+      "prompt": "Do Lamp list gets an Add button",
+      "acceptance": null,
+      "receivedFrom": "zz-owner",
+      "receivedVia": null,
+      "agent": null,
+      "model": null,
+      "branch": null,
+      "finalBranch": null,
+      "duplicateOf": null,
+      "startedAt": null,
+      "endedAt": null,
+      "fields": {
+       "autoPending": [
+        "priority"
+       ],
+       "blocker": {
+        "what": "waiting for a key"
+       },
+       "beforeAfter": [
+        "Before: the old lamp list",
+        "[path]"
+       ],
+       "tests": "Testing successful: 12 pass",
+       "checks": "gate: 12 pass"
+      },
+      "createdBy": "zz-owner",
+      "createdAt": "TIME",
+      "updatedAt": "TIME",
+      "tokensSpent": null,
+      "running": 0
+     },
+     {
+      "key": "T-0002",
+      "version": "V",
+      "category": "C",
+      "feature": "F",
+      "name": "Second made up ticket",
+      "status": "inbox",
+      "priority": "high",
+      "repo": "zzopen",
+      "ownerWords": "Second made up ticket words",
+      "prompt": "Do Second made up ticket",
+      "acceptance": null,
+      "receivedFrom": "zz-owner",
+      "receivedVia": null,
+      "agent": null,
+      "model": null,
+      "branch": null,
+      "finalBranch": null,
+      "duplicateOf": null,
+      "startedAt": null,
+      "endedAt": null,
+      "fields": {
+       "screenshots": [
+        "[path]"
+       ]
+      },
+      "createdBy": "zz-owner",
+      "createdAt": "TIME",
+      "updatedAt": "TIME",
+      "tokensSpent": null,
+      "running": 0
+     },
+     {
+      "key": "T-0003",
+      "version": "V",
+      "category": "C",
+      "feature": "F",
+      "name": "Third made up ticket",
+      "status": "inbox",
+      "priority": "normal",
+      "repo": "zzopen",
+      "ownerWords": "Third made up ticket words",
+      "prompt": "Do Third made up ticket",
+      "acceptance": null,
+      "receivedFrom": "zz-owner",
+      "receivedVia": null,
+      "agent": null,
+      "model": null,
+      "branch": null,
+      "finalBranch": null,
+      "duplicateOf": null,
+      "startedAt": null,
+      "endedAt": null,
+      "fields": {
+       "autoPending": [
+        "priority"
+       ]
+      },
+      "createdBy": "zz-owner",
+      "createdAt": "TIME",
+      "updatedAt": "TIME",
+      "tokensSpent": null,
+      "running": 0
+     }
+    ],
+    "config": {
+     "maxBuilding": 8,
+     "owners": [
+      "zz-owner"
+     ],
+     "users": [
+      "zz-owner",
+      "zz-agent1",
+      "zz-viewer"
+     ]
+    },
+    "me": null,
+    "statuses": [
+     "inbox",
+     "ready",
+     "building",
+     "paused",
+     "review",
+     "waiting_owner",
+     "done",
+     "duplicate"
+    ],
+    "moves": {
+     "inbox": [
+      "ready",
+      "duplicate"
+     ],
+     "ready": [
+      "building",
+      "inbox"
+     ],
+     "building": [
+      "review",
+      "ready",
+      "paused"
+     ],
+     "paused": [
+      "building",
+      "ready"
+     ],
+     "review": [
+      "building",
+      "waiting_owner"
+     ],
+     "waiting_owner": [
+      "done",
+      "building"
+     ],
+     "done": [],
+     "duplicate": []
+    },
+    "prompt": {
+     "on": false
+    },
+    "chat": {
+     "on": false,
+     "send": false
+    },
+    "levels": [
+     {
+      "id": 2,
+      "kind": "category",
+      "name": "C",
+      "parentId": 1
+     },
+     {
+      "id": 3,
+      "kind": "feature",
+      "name": "F",
+      "parentId": 2
+     },
+     {
+      "id": 1,
+      "kind": "version",
+      "name": "V",
+      "parentId": null
+     }
+    ],
+    "activity": {
+     "agentsRunning": 0,
+     "figure": {
+      "agents": 0,
+      "tickets": 0,
+      "none": 0,
+      "byTicket": {},
+      "text": "0 agents on 0 tickets",
+      "at": null
+     }
+    }
+   }
+  },
+  "ticket": {
+   "status": 200,
+   "body": {
+    "key": "T-0001",
+    "version": "V",
+    "category": "C",
+    "feature": "F",
+    "name": "Lamp list gets an Add button",
+    "status": "inbox",
+    "priority": "normal",
+    "repo": "zzopen",
+    "ownerWords": "Lamp list gets an Add button words",
+    "prompt": "Do Lamp list gets an Add button",
+    "acceptance": null,
+    "receivedFrom": "zz-owner",
+    "receivedVia": null,
+    "agent": null,
+    "model": null,
+    "branch": null,
+    "finalBranch": null,
+    "duplicateOf": null,
+    "startedAt": null,
+    "endedAt": null,
+    "fields": {
+     "autoPending": [
+      "priority"
+     ],
+     "blocker": {
+      "what": "waiting for a key"
+     },
+     "beforeAfter": [
+      "Before: the old lamp list",
+      "[path]"
+     ],
+     "tests": "Testing successful: 12 pass",
+     "checks": "gate: 12 pass"
+    },
+    "createdBy": "zz-owner",
+    "createdAt": "TIME",
+    "updatedAt": "TIME",
+    "history": [
+     {
+      "at": "TIME",
+      "who": "zz-owner",
+      "action": "created",
+      "detail": {
+       "name": "Lamp list gets an Add button"
+      }
+     },
+     {
+      "at": "TIME",
+      "who": "zz-agent1",
+      "action": "updated",
+      "detail": {
+       "fields": [
+        "blocker",
+        "beforeAfter",
+        "tests",
+        "checks"
+       ]
+      }
+     }
+    ],
+    "claims": []
+   }
+  },
+  "flow": {
+   "status": 200,
+   "body": {
+    "nodes": [
+     {
+      "id": "ask:T-0001",
+      "kind": "ask",
+      "ticket": "T-0001",
+      "label": "Lamp list gets an Add button words",
+      "colour": null,
+      "blocked": false,
+      "repo": "zzopen"
+     },
+     {
+      "id": "ticket:T-0001",
+      "kind": "ticket",
+      "ticket": "T-0001",
+      "label": "T-0001 Lamp list gets an Add button",
+      "colour": null,
+      "blocked": false,
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0001:rewrite",
+      "kind": "stage",
+      "ticket": "T-0001",
+      "label": "rewrite: skipped by lead",
+      "model": null,
+      "colour": "green",
+      "blocked": false,
+      "loop": {
+       "role": "rewrite",
+       "round": null
+      },
+      "stage": {
+       "state": "skipped",
+       "by": "lead"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0001:check",
+      "kind": "stage",
+      "ticket": "T-0001",
+      "label": "check: skipped by lead",
+      "model": null,
+      "colour": "orange",
+      "blocked": false,
+      "loop": {
+       "role": "check",
+       "round": 1
+      },
+      "stage": {
+       "state": "skipped",
+       "by": "lead"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0001:review",
+      "kind": "stage",
+      "ticket": "T-0001",
+      "label": "review: pending",
+      "model": null,
+      "colour": "green",
+      "blocked": false,
+      "loop": {
+       "role": "review",
+       "round": null
+      },
+      "stage": {
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0001:final",
+      "kind": "stage",
+      "ticket": "T-0001",
+      "label": "final: pending",
+      "model": null,
+      "colour": "green",
+      "blocked": false,
+      "loop": {
+       "role": "final",
+       "round": null
+      },
+      "reviews": [
+       "code-review"
+      ],
+      "stage": {
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0001:run:W1",
+      "kind": "stage",
+      "ticket": "T-0001",
+      "label": "run W1: pending",
+      "model": null,
+      "colour": "blue",
+      "blocked": false,
+      "loop": {
+       "role": "run",
+       "round": null,
+       "module": "W1"
+      },
+      "stage": {
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "done:T-0001",
+      "kind": "stage",
+      "ticket": "T-0001",
+      "label": "done: pending",
+      "model": null,
+      "colour": null,
+      "blocked": false,
+      "loop": {
+       "role": "done",
+       "round": null
+      },
+      "stage": {
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "next:T-0001",
+      "kind": "next",
+      "ticket": "T-0001",
+      "label": "ended: owner review",
+      "colour": null,
+      "blocked": false,
+      "stage": {
+       "role": "handoff",
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "ask:T-0002",
+      "kind": "ask",
+      "ticket": "T-0002",
+      "label": "Second made up ticket words",
+      "colour": null,
+      "blocked": false,
+      "repo": "zzopen"
+     },
+     {
+      "id": "ticket:T-0002",
+      "kind": "ticket",
+      "ticket": "T-0002",
+      "label": "T-0002 Second made up ticket",
+      "colour": null,
+      "blocked": false,
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0002:rewrite",
+      "kind": "stage",
+      "ticket": "T-0002",
+      "label": "rewrite: skipped by lead",
+      "model": null,
+      "colour": "green",
+      "blocked": false,
+      "loop": {
+       "role": "rewrite",
+       "round": null
+      },
+      "stage": {
+       "state": "skipped",
+       "by": "lead"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0002:plan",
+      "kind": "stage",
+      "ticket": "T-0002",
+      "label": "plan: skipped by lead",
+      "model": null,
+      "colour": "orange",
+      "blocked": false,
+      "loop": {
+       "role": "plan",
+       "round": 1
+      },
+      "stage": {
+       "state": "skipped",
+       "by": "lead"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0002:check",
+      "kind": "stage",
+      "ticket": "T-0002",
+      "label": "check: skipped by lead",
+      "model": null,
+      "colour": "orange",
+      "blocked": false,
+      "loop": {
+       "role": "check",
+       "round": 1
+      },
+      "stage": {
+       "state": "skipped",
+       "by": "lead"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0002:review",
+      "kind": "stage",
+      "ticket": "T-0002",
+      "label": "review: pending",
+      "model": null,
+      "colour": "green",
+      "blocked": false,
+      "loop": {
+       "role": "review",
+       "round": null
+      },
+      "stage": {
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0002:final",
+      "kind": "stage",
+      "ticket": "T-0002",
+      "label": "final: pending",
+      "model": null,
+      "colour": "green",
+      "blocked": false,
+      "loop": {
+       "role": "final",
+       "round": null
+      },
+      "reviews": [
+       "code-review"
+      ],
+      "stage": {
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0002:test:W1",
+      "kind": "stage",
+      "ticket": "T-0002",
+      "label": "test W1: pending",
+      "model": null,
+      "colour": "green",
+      "blocked": false,
+      "loop": {
+       "role": "test",
+       "round": null,
+       "module": "W1"
+      },
+      "stage": {
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "stage:T-0002:run:W1",
+      "kind": "stage",
+      "ticket": "T-0002",
+      "label": "run W1: pending",
+      "model": null,
+      "colour": "blue",
+      "blocked": false,
+      "loop": {
+       "role": "run",
+       "round": null,
+       "module": "W1"
+      },
+      "stage": {
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "done:T-0002",
+      "kind": "stage",
+      "ticket": "T-0002",
+      "label": "done: pending",
+      "model": null,
+      "colour": null,
+      "blocked": false,
+      "loop": {
+       "role": "done",
+       "round": null
+      },
+      "stage": {
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     },
+     {
+      "id": "next:T-0002",
+      "kind": "next",
+      "ticket": "T-0002",
+      "label": "ended: owner review",
+      "colour": null,
+      "blocked": false,
+      "stage": {
+       "role": "handoff",
+       "state": "pending"
+      },
+      "repo": "zzopen"
+     }
+    ],
+    "edges": [
+     {
+      "from": "ask:T-0001",
+      "to": "ticket:T-0001"
+     },
+     {
+      "from": "ticket:T-0001",
+      "to": "stage:T-0001:rewrite"
+     },
+     {
+      "from": "done:T-0001",
+      "to": "next:T-0001"
+     },
+     {
+      "from": "stage:T-0001:review",
+      "to": "stage:T-0001:final",
+      "loop": "forward",
+      "stage": "pending"
+     },
+     {
+      "from": "stage:T-0001:run:W1",
+      "to": "stage:T-0001:review",
+      "loop": "forward",
+      "stage": "pending"
+     },
+     {
+      "from": "stage:T-0001:final",
+      "to": "done:T-0001",
+      "loop": "forward",
+      "stage": "pending"
+     },
+     {
+      "from": "ask:T-0002",
+      "to": "ticket:T-0002"
+     },
+     {
+      "from": "ticket:T-0002",
+      "to": "stage:T-0002:rewrite"
+     },
+     {
+      "from": "done:T-0002",
+      "to": "next:T-0002"
+     },
+     {
+      "from": "stage:T-0002:rewrite",
+      "to": "stage:T-0002:plan",
+      "loop": "forward",
+      "stage": "skipped"
+     },
+     {
+      "from": "stage:T-0002:plan",
+      "to": "stage:T-0002:check",
+      "loop": "forward",
+      "stage": "skipped"
+     },
+     {
+      "from": "stage:T-0002:review",
+      "to": "stage:T-0002:final",
+      "loop": "forward",
+      "stage": "pending"
+     },
+     {
+      "from": "stage:T-0002:test:W1",
+      "to": "stage:T-0002:run:W1",
+      "loop": "forward",
+      "stage": "pending"
+     },
+     {
+      "from": "stage:T-0002:run:W1",
+      "to": "stage:T-0002:review",
+      "loop": "forward",
+      "stage": "pending"
+     },
+     {
+      "from": "stage:T-0002:final",
+      "to": "done:T-0002",
+      "loop": "forward",
+      "stage": "pending"
+     }
+    ],
+    "matches": [],
+    "summary": {
+     "active": 0,
+     "chains": 2,
+     "blocked": 0,
+     "tokens": null,
+     "models": [],
+     "needYou": 1,
+     "ids": {
+      "active": [],
+      "blocked": [],
+      "models": {},
+      "chains": [
+       "ask:T-0001",
+       "ask:T-0002"
+      ],
+      "needYou": [
+       "T-0001"
+      ]
+     },
+     "counts": {
+      "active": 0,
+      "ended": 0,
+      "all": 0
+     },
+     "figure": {
+      "agents": 0,
+      "tickets": 0,
+      "none": 0,
+      "byTicket": {},
+      "text": "0 agents on 0 tickets",
+      "at": null
+     }
+    },
+    "legend": [
+     {
+      "colour": "orange",
+      "models": [
+       "fable"
+      ]
+     },
+     {
+      "colour": "green",
+      "models": [
+       "opus"
+      ]
+     },
+     {
+      "colour": "blue",
+      "models": [
+       "sonnet"
+      ]
+     },
+     {
+      "colour": "purple",
+      "models": [
+       "haiku"
+      ]
+     }
+    ],
+    "window": "48h",
+    "windows": [
+     {
+      "key": "5m",
+      "label": "Last 5 min"
+     },
+     {
+      "key": "30m",
+      "label": "Last 30 min"
+     },
+     {
+      "key": "2h",
+      "label": "Last 2 h"
+     },
+     {
+      "key": "6h",
+      "label": "Last 6 h"
+     },
+     {
+      "key": "12h",
+      "label": "Last 12 h"
+     },
+     {
+      "key": "24h",
+      "label": "Last 24 h"
+     },
+     {
+      "key": "48h",
+      "label": "Last 48 h"
+     }
+    ],
+    "at": "EPOCH",
+    "repos": [
+     {
+      "name": "zzopen",
+      "agents": 0,
+      "tickets": 3
+     }
+    ],
+    "newest": null,
+    "windowSummary": {
+     "chains": {
+      "total": 2,
+      "started": null,
+      "done": null,
+      "failed": null,
+      "running": null
+     },
+     "models": [],
+     "tasksDone": null,
+     "failures": []
+    },
+    "collector": {},
+    "machines": [],
+    "detail": {}
+   }
+  },
+  "patch": {
+   "status": 200,
+   "body": {
+    "key": "T-0002",
+    "version": "V",
+    "category": "C",
+    "feature": "F",
+    "name": "Second made up ticket",
+    "status": "inbox",
+    "priority": "high",
+    "repo": "zzopen",
+    "ownerWords": "Second made up ticket words",
+    "prompt": "Do Second made up ticket",
+    "acceptance": null,
+    "receivedFrom": "zz-owner",
+    "receivedVia": null,
+    "agent": null,
+    "model": null,
+    "branch": null,
+    "finalBranch": null,
+    "duplicateOf": null,
+    "startedAt": null,
+    "endedAt": null,
+    "fields": {
+     "screenshots": [
+      "[path]"
+     ],
+     "checks": "gate: 3 pass"
+    },
+    "createdBy": "zz-owner",
+    "createdAt": "TIME",
+    "updatedAt": "TIME"
+   }
+  }
+ },
+ "history": [
+  {
+   "at": "TIME",
+   "who": "zz-owner",
+   "action": "created",
+   "detail": {
+    "name": "Lamp list gets an Add button"
+   }
+  },
+  {
+   "at": "TIME",
+   "who": "zz-agent1",
+   "action": "updated",
+   "detail": {
+    "fields": [
+     "blocker",
+     "beforeAfter",
+     "tests",
+     "checks"
+    ]
+   }
+  }
+ ]
+}

@@ -5,6 +5,7 @@
 //   desk similar "<the ask in words>"       earlier tickets that may be the same ask
 //   desk new '<json>'                       file a ticket (version, category, feature, name, ownerWords ...)
 //   desk set T-0001 '<json>'                change fields (prompt, agent, model, branch, fields: {...})
+//                                           desk set T-0001 -  reads the JSON from stdin (a sheet write or a run write: no quoting trouble)
 //   desk move T-0001 <status> [T-original]  move a column; a repeat names its original
 //   desk claim T-0001 <path> [path ...]     claim the files this ticket will edit
 //   desk autofill T-0001 '<json>'           fill a prompt-only ticket's empty fields (version, category, feature,
@@ -63,7 +64,8 @@ switch (cmd) {
   case 'show': await call('GET', `/api/tickets/${a[0]}`); break;
   case 'similar': await call('GET', '/api/similar?q=' + encodeURIComponent(a.join(' '))); break;
   case 'new': await call('POST', '/api/tickets', json(a[0])); break;
-  case 'set': await call('PATCH', `/api/tickets/${a[0]}`, json(a[1])); break;
+  case 'set': { let body = a[1]; if (body === '-') { body = ''; for await (const c of process.stdin) body += c; } // Delta 2026-12-29 (T-0391)
+    await call('PATCH', `/api/tickets/${a[0]}`, json(body)); break; }
   case 'autofill': await call('POST', `/api/tickets/${a[0]}/autofill`, json(a[1])); break;
   case 'move': await call('POST', `/api/tickets/${a[0]}/move`, { to: a[1], duplicateOf: a[2] }); break;
   case 'claim': if (a.length < 2) { console.error('usage: desk claim T-n <path> [path ...]'); process.exit(2); }

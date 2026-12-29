@@ -845,6 +845,11 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
       if (!(seq && role && hasIn.has(r.id) && r.id !== firstCard)) edge(head, r.id);
       visit(r, seq && !role && r.kind === 'helper' ? 'helper' : 'lead');
     }
+    if (t?.testing) { // Delta 2026-12-29 (T-0391): the test loop's short summary, on the test and run cards of this ticket and the newest run agent; nothing else of the answer changes
+      for (const n of st.nodes) if (n.loop?.role === 'test' || n.loop?.role === 'run') n.testing = t.testing;
+      const newestRun = roleAgents.filter((a) => a.role === 'run').sort((x, y) => (y.started ?? 0) - (x.started ?? 0))[0];
+      const card = newestRun && nodes.find((n) => n.id === newestRun.id); if (card) card.testing = t.testing;
+    }
     nodes.push(...st.nodes);
     if (st.nodes.some((n) => n.id === firstCard)) edge(head, firstCard);
     if (st.nodes.some((n) => n.id === `done:${g}`)) edge(`done:${g}`, next); // Done is the one way into NEXT

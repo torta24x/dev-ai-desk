@@ -120,14 +120,24 @@ function clean(v, rules, key = '') {
 // ---- the ticket answers -------------------------------------------------------------------------------------------
 const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 const PAUSE_FILES = ['pauseFile', 'pauseFiles', 'lastPauseFile', 'pauseLine'];
+const LOOP_FIELDS = ['expectedSheet', 'testRuns', 'testVerdict']; // Delta 2026-12-29 (T-0391)
+const LOOP_ACTIONS = ['sheet', 'runs'];
 const bareTicket = (t) => {
   const out = { ...t };
-  if (isObject(t.fields)) out.fields = without(t.fields, PAUSE_FILES);
+  if (isObject(t.fields)) {
+    // Delta 2026-12-29 (T-0391): the run pictures are taken out of beforeAfter BEFORE testRuns goes, then the 3 fields of the test loop.
+    const runShots = new Set(list(t.fields.testRuns).map((r) => r?.shot).filter((s) => typeof s === 'string'));
+    out.fields = without(t.fields, [...PAUSE_FILES, ...LOOP_FIELDS]);
+    if (Array.isArray(t.fields.beforeAfter) && runShots.size) {
+      const kept = t.fields.beforeAfter.filter((x) => !(typeof x === 'string' && runShots.has(x)));
+      if (kept.length) out.fields.beforeAfter = kept; else delete out.fields.beforeAfter;
+    }
+  }
   if (isObject(t.action)) out.action = without(t.action, ['prompt']);
   if (Array.isArray(t.history)) {
     // What was written before the ticket came to its project belongs to the project it was in.
     const from = t.history.findLastIndex((h) => isObject(h?.detail) && Object.hasOwn(h.detail, 'repo'));
-    out.history = t.history.slice(Math.max(from, 0)).map((h) => (isObject(h?.detail) ? { ...h, detail: without(h.detail, ['prompt', ...PAUSE_FILES]) } : h));
+    out.history = t.history.slice(Math.max(from, 0)).filter((h) => !LOOP_ACTIONS.includes(h?.action)).map((h) => (isObject(h?.detail) ? { ...h, detail: without(h.detail, ['prompt', ...PAUSE_FILES]) } : h));
   }
   return out;
 };

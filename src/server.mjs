@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { DeskError, STATUSES, MOVES, openStore, isPerson, withTransitions } from './store.mjs';
+import { testingSummary, stuckOf } from './test-loop.mjs'; // Delta 2026-12-29 (T-0391)
 import { openAccounts } from './accounts.mjs';
 import { accountsRoute } from './accounts-api.mjs';
 import { openRestarter, realExec } from './sessions.mjs';
@@ -501,7 +502,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
 }
 
 // What the Flow card needs of a ticket: its labels, and whether it waits on the owner.
-const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, repo: t.repo ?? null, name: t.name, ownerWords: t.ownerWords, status: t.status, blocker: Boolean(t.fields?.blocker),
+const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, repo: t.repo ?? null, name: t.name, ownerWords: t.ownerWords, status: t.status, blocker: Boolean(t.fields?.blocker) || stuckOf(t.fields), ...(testingSummary(t.fields) ? { testing: testingSummary(t.fields) } : {}), // Delta 2026-12-29 (T-0391): a stuck test loop needs the owner; testing only with a sheet
   promptLoop: Array.isArray(t.fields?.promptLoop) ? t.fields.promptLoop : null, // Δ 2026-12-04 (Dev Desk prompt loop): verdicts for the graph
   createdAt: t.createdAt ?? null, chainSkips: Array.isArray(t.fields?.chainSkips) ? t.fields.chainSkips : null, chainFlow: t.fields?.chainFlow ?? null }); // Δ 2026-12-05 (T-0094): every chain step drawn; Δ 2026-12-12 (T-0119): ticket flow word
 
