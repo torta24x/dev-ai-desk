@@ -126,7 +126,10 @@ const maker = (document) => {
   return { el, mark };
 };
 
-export function mountBranches({ document, root, tab, count, api, shot, watching = () => true, storage, win = globalThis, openTicket, side = null, firstView = 'dial' }) {
+export function mountBranches({ document, root, tab, count, api, shot, watching = () => true, storage, win = globalThis, openTicket, side = null, firstView = 'dial', address = null }) {
+  // Delta 2026-12-29 (T-0326): address = the tab's part of the address (nav.for('branches'), public/address.js); null in unit tests. A person's press writes it;
+  // NAV's own opening and shutting (byNav) and hide(), a redraw and a poll write nothing. The id is the row id, never the name.
+  let byNav = 0; let first = null; // first: the read that show() gave
   const { el, mark } = maker(document);
   const button = (cls, text, key) => { const b = el('button', cls, text); b.setAttribute('type', 'button'); if (key) b.dataset.key = key; return b; };
   const later = (f, ms) => { const t = (win?.setTimeout ?? globalThis.setTimeout).call(win ?? globalThis, f, ms); t?.unref?.(); return t; };
@@ -366,7 +369,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     const a = document.activeElement; const focusKey = a && (body.contains(a) && !open?.detail.el.contains(a) && !slot.contains(a) || top.contains(a) || cats.contains(a) || more.contains(a)) ? a.dataset?.key : null;
     hideCard(); drawBody();
     if (focusKey) focusBack(byKey(focusKey) ?? (/^[fr]:/.test(focusKey) ? byKey(`b:${focusKey.split(':')[1]}`) : null)); // a mark that is not drawn any more leaves the focus to the name of its branch
-    if (open) { if (findRow(open.id)) { fillDetail(); fillSide(); } else { note = 'The open branch left the list'; closePanel(false); } }
+    if (open) { if (findRow(open.id)) { fillDetail(); fillSide(); } else { note = 'The open branch left the list'; closePanel(false, 'replace'); } }
     if (!inRows() && zoom.first()) zoom.reveal(byKey(/^b:/.test(focusKey ?? '') ? focusKey : open ? `b:${open.id}` : ''), false); // a first view starts in the middle: the branch in hand stays in sight
     drawBar();
   };
@@ -491,6 +494,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   const readRun = (id, key) => api('GET', `/api/branches/run?id=${encodeURIComponent(id)}&key=${encodeURIComponent(key)}`);
   // run: { band, key } when a tick opened it (key null: the list of its runs), else null.
   const openPanel = (id, stage, from, run = null) => {
+    const changed = open?.id !== id;
     if (open?.id === id) { open.stage = stage; open.from = from; fillDetail(stage ? { at: stage } : {}); open.detail.showRun?.(run); }
     else {
       const { row, repo } = findRow(id); note = '';
@@ -504,13 +508,16 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     }
     hideCard(); markOpen(); drawBar(); refit(); reveal(id); const box = open.detail.el; (box.querySelector('[tabindex="-1"]') ?? box.querySelector('button') ?? box).focus({ preventScroll: true });
     if (stage) box.querySelector('[data-at]')?.scrollIntoView?.({ block: 'nearest' });
+    if (changed && !byNav) address?.set([id]); // another stage or run of the same branch is no new place
   };
   const openTick = (id, q) => openPanel(id, null, tickKey(id, q.el), q.fold ? { band: q.fold, key: null } : { band: q.run.split(':')[0], key: q.run });
   // The window goes out of view first, then the dial takes the space. The keys are back on the name at once. leaving(settle) ends
   // a way out early: another branch opens, or the page goes.
   let leaving = null;
-  function closePanel(back = true) {
+  // write: what the address hears. 'push' = shut by hand (Esc, X, the background, a second press); 'replace' = the row left the list, or Done went off; null = hide().
+  function closePanel(back = true, write = back ? 'push' : null) {
     if (!open) { if (!back) leaving?.(false); return; } const { from, id, detail } = open; open = null; lastEvents.tidy(); markOpen(); hideCard();
+    if (write && !byNav) address?.set([], write === 'replace' ? { replace: true } : {});
     const focus = () => focusBack(byKey(from) ?? byKey(`b:${id}`) ?? byKey(chosen() ? `t:${chosen().name}` : 't')); if (back) focus();
     let guard = null; const end = (settle = true) => {
       if (leaving !== end) return; leaving = null; if (guard != null) cancel(guard); detail.destroy(); detail.el.remove(); closeSide(); delete root.dataset.panel; if (!settle) return;
@@ -574,14 +581,14 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     const b = ev.target.closest?.('[data-key]'); if (b?.dataset.count) { only = only === b.dataset.count ? null : b.dataset.count; asked('top'); draw(); }
     else if (b?.dataset.key === 'x:done') {
       if (only) return; kept.done = !kept.done; writeStore(storage, kept); toEnd = kept.done; if (grouped()) asked(kept.done ? 'finished' : null);
-      if (!kept.done && open && ['merged', 'closed'].includes(findRow(open.id)?.row.state) && !picked().some((x) => x.id === open.id)) closePanel(false); /* only when it is not drawn any more */ draw(); focusBack(byKey('x:done'));
+      if (!kept.done && open && ['merged', 'closed'].includes(findRow(open.id)?.row.state) && !picked().some((x) => x.id === open.id)) closePanel(false, 'replace'); /* only when it is not drawn any more */ draw(); focusBack(byKey('x:done'));
     }
     else if (b?.dataset.key === 'x:idle') { idle = !idle; drawTop(); }
     else if (b?.dataset.key === 'x:by') { kept.by = kept.by === 'project' ? 'action' : 'project'; writeStore(storage, kept); draw(); }
   };
   doneBtn.addEventListener('click', () => {
     if (only) return; kept.done48 = !kept.done48; writeStore(storage, kept); const row = !kept.done48 && open ? findRow(open.id)?.row : null;
-    if (row && isComplete(row)) closePanel(false); draw(); focusBack(doneBtn);
+    if (row && isComplete(row)) closePanel(false, 'replace'); draw(); focusBack(doneBtn);
   });
   top.addEventListener('click', press); moreBox.addEventListener('click', press);
   // Esc and a press outside close More, and only More.
@@ -664,7 +671,16 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     show() {
       if (shown) return inflight ?? Promise.resolve();
       shown = true; paused = !watching(); still(paused); fit(); drawnKey = null; draw();
-      return paused ? Promise.resolve() : refresh();
+      first = paused ? Promise.resolve() : refresh(); return first;
+    },
+    // NAV asks for a place. [] = the list, the window shut. [id] = that branch's window once the first list is in; false when the row is not in the list for this person.
+    async open(parts) {
+      if (!parts.length) { if (open) { byNav += 1; try { closePanel(true, null); } finally { byNav -= 1; } } return true; }
+      const id = parts[0]; if (!view?.repos) await (first ?? inflight ?? refresh()); else if (!findRow(id) && !inflight && paused) await refresh();
+      else if (inflight && !findRow(id)) await inflight;
+      if (!findRow(id)) { note = 'That branch is no longer in the list'; if (open) { byNav += 1; try { closePanel(false, null); } finally { byNav -= 1; } } drawBar(); return false; }
+      if (open?.id === id) return true;
+      byNav += 1; try { openPanel(id, null, `b:${id}`); } finally { byNav -= 1; } return true;
     },
     hide() { shown = false; paused = false; stop(); hideCard(); more.open = false; closePanel(false); },
     // One look at the kept answer at page load: is the page on, and the number for the tab. It never starts a read.
