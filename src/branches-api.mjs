@@ -46,6 +46,7 @@ export async function branchesRoute({ method, path, query, branches = null, publ
   if (path === '/api/branches/shot') return shotAnswer({ query, branches: on ? branches : null, viewer, shots });
   if (!on) return answer(200, { enabled: false, repos: [] });
 
+  await branches.fresh?.(); // T-0237: the agent steps, read in portions before the answer is made
   const repo = query.get('repo');
   if (repo !== null && !forViewer(branches.view(), viewer).repos.some((r) => r.name === repo)) return badQuery();
   const cached = query.get('peek') === '1' ? branches.view() : await branches.watch();

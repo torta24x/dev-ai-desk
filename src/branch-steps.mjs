@@ -13,7 +13,7 @@
 import { loopRole, whoOf } from './flow-chain.mjs';
 import { rowId, ticketIndex, ticketOf } from './branch-stages.mjs';
 
-const KEPT_MS = 15_000, MAX_READ = 5000, MAX_STEPS = 60;
+const KEPT_MS = 15_000, MAX_READ = 5000, MAX_STEPS = 60, PORTION = 300;
 const ANY_KEY = { byBranch: new Map(), byKey: { get: (key) => ({ key }) } }; // ticketOf by the name alone, for a ticket of any board
 const plain = (repo) => String(repo ?? '').toLowerCase().replace(/[\s_-]+/g, ''); // one project, however it is spelled
 const shortModel = (m) => (/^[\w.:-]{1,60}$/.test(m ?? '') ? m.replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/-(?=\d)/, ' ').replace(/(\d)-(?=\d)/g, '$1.') : null);
@@ -26,23 +26,33 @@ export function openBranchSteps({ db, tickets = () => [], repos = [], now = Date
     if (!homes.has(r.id)) homes.set(r.id, plain(repos.find((name) => rowId(name, r.branch) === r.id)));
     return homes.get(r.id);
   };
-  let kept = null, readAt = null, said = false;
-  function read() {
-    if (kept && now() - readAt < KEPT_MS) return kept;
-    readAt = now();
-    try {
-      const named = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='flow_name'").get() != null;
-      const who = named ? ", (SELECT letter || ':' || n || ':' || ticket FROM flow_name f WHERE f.id = flow_agent.id) AS who" : '';
-      const all = db.prepare(`SELECT name, description, branch, model, state, blocked, started, last${who} FROM flow_agent WHERE kind = 'helper' AND started > 0 ORDER BY started DESC LIMIT ?`).all(MAX_READ), byKey = new Map();
-      for (const a of all.reverse()) {
-        const r = loopRole(a.description) ?? loopRole(a.name); if (!r) continue;
-        const going = a.state === 'active', list = byKey.get(r.ticket) ?? []; byKey.set(r.ticket, list);
-        const [letter, n, ticket] = String(a.who ?? '').split(':'), w = a.who ? whoOf({ letter, n: Number(n), ticket }, a)?.long : null;
-        list.push({ branch: a.branch, step: [r.role, Math.floor(a.started / 1000), going || !(a.last >= a.started) ? null : a.last - a.started, going ? 'running' : a.blocked ? 'failed' : 'done', shortModel(a.model), ...(w ? [w] : [])] });
-      }
-      kept = byKey; said = false;
-    } catch (e) { if (!said) console.error(`branches: agent steps: ${e.code ?? 'not read'}`); said = true; kept ??= new Map(); }
-    return kept;
+  let kept = null, readAt = null, said = false, busy = null;
+  const stale = () => !kept || now() - readAt >= KEPT_MS;
+  // The agents after `id`, by id: a portion for fresh(), or all of them (limit -1) for the first answer.
+  function portion(id, limit) {
+    const named = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='flow_name'").get() != null;
+    const who = named ? ", (SELECT letter || ':' || n || ':' || ticket FROM flow_name f WHERE f.id = flow_agent.id) AS who" : '';
+    return db.prepare(`SELECT id, name, description, branch, model, state, blocked, started, last${who} FROM flow_agent WHERE id > ? AND kind = 'helper' AND started > 0 ORDER BY id LIMIT ?`).all(id, limit);
+  }
+  const stepOf = (a) => {
+    const r = loopRole(a.description) ?? loopRole(a.name); if (!r) return { started: a.started };
+    const going = a.state === 'active', [letter, n, ticket] = String(a.who ?? '').split(':'), w = a.who ? whoOf({ letter, n: Number(n), ticket }, a)?.long : null;
+    return { started: a.started, ticket: r.ticket, branch: a.branch, step: [r.role, Math.floor(a.started / 1000), going || !(a.last >= a.started) ? null : a.last - a.started, going ? 'running' : a.blocked ? 'failed' : 'done', shortModel(a.model), ...(w ? [w] : [])] };
+  };
+  // The newest MAX_READ agents, oldest first, under their tickets.
+  function keep(all) {
+    const byKey = new Map(); for (const { ticket, branch, step } of all.sort((x, y) => x.started - y.started).slice(-MAX_READ)) if (step) { const list = byKey.get(ticket); if (list) list.push({ branch, step }); else byKey.set(ticket, [{ branch, step }]); }
+    kept = byKey; said = false;
+  }
+  const failed = (e) => { if (!said) console.error(`branches: agent steps: ${e.code ?? 'not read'}`); said = true; kept ??= new Map(); };
+  function read() { if (stale()) { readAt = now(); try { keep(portion('', -1).map(stepOf)); } catch (e) { failed(e); } } return kept; }
+  // Delta 2026-12-29 (T-0237): the same read in portions, with a turn for the others between two. The route waits for it, so forRows() finds the steps fresh.
+  function fresh() {
+    if (busy || !stale()) return busy ?? Promise.resolve();
+    busy = (async () => {
+      const all = []; try { for (let id = ''; ;) { const some = portion(id, PORTION); for (const a of some) all.push(stepOf(a)); if (some.length < PORTION) break; id = some.at(-1).id; await new Promise((r) => { setImmediate(r); }); } readAt = now(); keep(all); } catch (e) { readAt = now(); failed(e); }
+    })().finally(() => { busy = null; });
+    return busy;
   }
   // rows = every row of every project, hidden and completed ones too: a step belongs to one branch, so all must be known.
   function forRows(rows) {
@@ -72,5 +82,5 @@ export function openBranchSteps({ db, tickets = () => [], repos = [], now = Date
       return [id, { steps: all.filter((x) => keep.has(x)), more: over }];
     }));
   }
-  return { forRows };
+  return { forRows, fresh };
 }

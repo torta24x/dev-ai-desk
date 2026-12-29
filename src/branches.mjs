@@ -701,5 +701,5 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     return pr && typeof pr.url === 'string' && pr.url.startsWith(`https://github.com/${p.repo.github}/`) ? { number: pr.number, url: pr.url } : null;
   }
   const hub = () => (enabled ? { repos: projects.filter(({ repo }) => !repo.bad).map(({ repo }) => ({ name: repo.name, github: repo.github, dir: repo.dir })), run, gh, env: { ...kidEnv }, prOf: prKnown } : null);
-  return { merged, worktrees, look, enabled, watch, view, calls: () => calls, hub, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
+  return { merged, worktrees, look, enabled, watch, view, fresh: async () => { await steps?.fresh?.(); }, calls: () => calls, hub, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
 }
