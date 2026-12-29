@@ -12,6 +12,10 @@ import { runs as nightlyRuns, NIGHTLY_FILE } from './ci-nightly.mjs';
 import { runs as recordRuns } from './ci-records.mjs';
 export { parsePidStart } from './ci-files.mjs';
 import { scrubRecord, redactText } from './ci-redact.mjs';
+import { masked } from './branches-api.mjs';
+import { SHA } from './branch-read.mjs';
+import { openCiGithub, turns } from './ci-github.mjs'; // Delta 2026-12-29 (T-0329): the GitHub runs of the same tab
+import { SUMMARY_KEY, eventOfLocal, parseGhId, workflowOfLocal } from './ci-view.mjs';
 
 export const CI_DEFAULTS = Object.freeze({
   publicLogs: false, runsDir: '~/code/my-ops/ci-runs',
@@ -19,11 +23,14 @@ export const CI_DEFAULTS = Object.freeze({
   replayHome: '~/.cache/ag-ci-replay', nightlyDir: '~/code/my-ops/dev-nightly/logs',
   days: 14, limit: 200, loadLimit: 18, listMs: 10000, runMs: 5000, tailMs: 2000,
   tailBytes: 262144, downloadMaxBytes: 209715200, rescanMs: 5000,
+  // GitHub runs (src/ci-github.mjs): counted calls an hour, how often the list is read (slowed), an open live run, logs in memory.
+  github: Object.freeze({ enabled: true, perHour: 300, everyMs: 120000, slowMs: 300000, jobsMs: 30000, logs: 8, logBytes: 8388608 }),
 });
 export function openCi(config = {}, {
   home = os.homedir(), now = Date.now, procRoot = '/proc', statFile = statSync, tickets = () => [], loadavg = os.loadavg, threads = os.availableParallelism,
+  hub = () => null, dataDir = null, onStep = null, // hub() = the GitHub and git tools of the Branches reader, or null; asked by a route only
 } = {}) {
-  const cfg = { ...CI_DEFAULTS, ...(config ?? {}) };
+  const cfg = { ...CI_DEFAULTS, ...(config ?? {}), github: { ...CI_DEFAULTS.github, ...(config?.github ?? {}) } };
   const tilde = (p) => (typeof p === 'string' && (p === '~' || p.startsWith('~/')) ? join(home, p.slice(1)) : p);
   // A root may hold `*` as a whole path segment (every worktree): expanded one level, sorted, capped.
   const expand = (p) => {
@@ -37,11 +44,14 @@ export function openCi(config = {}, {
     return found;
   };
   const caches = { report: new Map(), nightly: new Map(), record: new Map(), joblog: new Map() };
-  let index = null; let scanning = null;
+  let index = null; let scanning = null; let ticketAt = new Map(); // branch -> ticket key, from the last scan
+  const github = cfg.github.enabled === false ? null
+    : openCiGithub({ hub, config: cfg, dataDir, now, ticketOf: (branch) => ticketAt.get(branch) ?? null, onStep });
 
   // ---- the index: every source, merged (3.4), starters and tickets filled in (D9)
   async function scan() {
-    const ctx = { cfg, now, tilde, expand, caches, procRoot, statFile, skipped: 0 };
+    const t = turns(onStep); // a long scan is cut in turns: between two files, and between two runs
+    const ctx = { cfg, now, tilde, expand, caches, procRoot, statFile: async (p) => { if (t.due()) await t.turn(); return statFile(p); }, skipped: 0 };
     const replays = await replayRuns(ctx);
     ctx.runningShas = new Set(replays.filter((r) => r.record.state === 'running' && r.record.sha).map((r) => r.record.sha));
     const nightlies = await nightlyRuns(ctx);
@@ -66,14 +76,15 @@ export function openCi(config = {}, {
         x.record.starter = { via: 'cron', user: null, session: null, agent: 'dev-nightly', ticket: null };
     }
     let board = []; try { board = (await tickets()) ?? []; } catch { board = []; }
-    const byId = new Map();
+    const tickets1 = new Map(); // the first ticket of a branch, as below
+    for (const k of Array.isArray(board) ? board : []) if (k && typeof k.branch === 'string' && TICKET_RE.test(k.key) && !tickets1.has(k.branch)) tickets1.set(k.branch, k.key);
+    ticketAt = tickets1; const byId = new Map();
     for (const e of [...replays, ...nightlies, ...kept]) {
-      if (byId.has(e.record.id)) { ctx.skipped += 1; continue; }
+      if (t.due()) await t.turn();
+      // An id of the GitHub form belongs to a GitHub run.
+      if (byId.has(e.record.id) || parseGhId(e.record.id)) { ctx.skipped += 1; continue; }
       const r = e.record;
-      if (!r.starter.ticket && r.branch && Array.isArray(board)) {
-        const t = board.find((k) => k && typeof k.branch === 'string' && k.branch === r.branch && TICKET_RE.test(k.key));
-        if (t) r.starter.ticket = t.key;
-      }
+      if (!r.starter.ticket && r.branch && tickets1.has(r.branch)) r.starter.ticket = tickets1.get(r.branch);
       r.ticketKey = r.starter.ticket ?? null;
       hideKeys(e);
       // B4: a session id is shown short (8 characters, enough to tell sessions apart), never whole.
@@ -97,7 +108,7 @@ export function openCi(config = {}, {
   // download's file name): such a key is rebuilt from the filtered name. The log's file name on disk is kept apart in
   // entry.logs (the record's own `log` field is filtered for the answers like any other text).
   function hideKeys(entry) {
-    entry.logs = new Map(); const used = new Set();
+    entry.logs = new Map(); const used = new Set([SUMMARY_KEY]); // the Summary page has that key
     for (const j of entry.record.jobs) {
       const words = (s) => s.replace(/[-.]+/g, ' '); // N4: `_` stays, it is part of token shapes (ghp_, API_KEY)
       let key = j.key;
@@ -157,9 +168,47 @@ export function openCi(config = {}, {
     }
   }
 
+  // ---- Delta 2026-12-29 (T-0329): what GitHub also says of a run, for a local one: workflow, event, title, pull request
+  const titles = new Map(); const asked = new Set(); let titleScan = null; // sha -> the subject of the commit, kept; a sha is asked once
+  const TITLES = 50;
+  function askTitles(x) {
+    if (titleScan === x.at) return; titleScan = x.at; // once a scan
+    let h = null; try { h = hub(); } catch { return; }
+    for (const repo of h?.repos ?? []) {
+      const runs = [...x.byId.values()].map((e) => e.record).filter((r) => r.repo === repo.name && SHA.test(r.sha ?? '') && !asked.has(r.sha));
+      const shas = [...new Set(runs.sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)).map((r) => r.sha))].slice(0, TITLES); if (!shas.length) continue;
+      for (const sha of shas) asked.add(sha);
+      const args = ['log', '--no-walk', '--ignore-missing', '--format=%H%x00%s', ...shas, '--'];
+      Promise.resolve().then(() => h.run('git', args, { cwd: repo.dir, env: h.env, timeoutMs: 15_000 })).then((out) => {
+        for (const line of String(out).split('\n')) {
+          const [sha, subject] = line.split('\0'); if (!shas.includes(sha) || !subject) continue;
+          const title = masked(redactText(subject), true).trim().slice(0, 300); if (title) titles.set(sha, title);
+        }
+      }).catch(() => { /* the run keeps its own name */ });
+    }
+  }
+  // The facts of one listed run, from memory: the answer never waits for git. mayAsk false = git is not asked either.
+  function facts(id, { mayAsk = true } = {}) {
+    const e = index?.byId.get(id); if (!e) return null;
+    if (mayAsk) askTitles(index);
+    const r = e.record; let pr = null; try { pr = hub()?.prOf?.(r.repo, r.branch, r.sha) ?? null; } catch { /* not known */ }
+    return { workflow: workflowOfLocal(e.source, { workflow: redactText(e.workflow), kind: r.kind }), event: eventOfLocal(e.source, e.report?.event), title: titles.get(r.sha) ?? null, pr };
+  }
+
   return {
-    config: cfg, now,
-    async list() { const x = await current(); return { runs: [...x.byId.values()].map(live), skipped: x.skipped }; },
+    config: cfg, now, github, facts,
+    // The tickets of the branches come from a scan: a GitHub run is shown, or hidden from a guest, only after one.
+    async scanned() { await current(); },
+    // The newest run of a commit, for the link between the two sources: { id, repo, state, ticketKey, starter } or null.
+    async bySha(sha) {
+      const all = sha ? [...(await current()).byId.values()].map((e) => e.record).filter((r) => r.sha === sha) : [];
+      const r = all.sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))[0]; return r ? { id: r.id, repo: r.repo, state: r.state, ticketKey: r.ticketKey, starter: { ...r.starter } } : null;
+    },
+    async list() {
+      const x = await current(); const t = turns(onStep); const runs = [];
+      for (const e of [...x.byId.values()]) { if (t.due()) await t.turn(); runs.push(live(e)); }
+      return { runs, skipped: x.skipped };
+    },
     async get(id) {
       if (typeof id !== 'string' || !ID_RE.test(id)) return null;
       const e = (await current()).byId.get(id); return e ? live(e) : null;

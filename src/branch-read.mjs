@@ -186,6 +186,69 @@ export async function ghPrs(at, { gh, github }) {
   const [owner, name] = github.split('/');
   return parsePrs(await at.run(gh, ['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${PR_QUERY}`], { cwd: at.dir, env: at.env, timeoutMs: 25 * SEC }));
 }
+// Delta 2026-12-29 (T-0329): what the CI tab asks GitHub Actions, for src/ci-github.mjs. One builder makes every argument list: a GET of one of
+// five kinds of path, and nothing else can come out of it. The --jq cuts keep e-mail addresses, runner names and labels inside `gh`.
+const CI_PATH = /^(?:rate_limit|repos\/[A-Za-z0-9_][A-Za-z0-9._-]{0,59}\/[A-Za-z0-9._-]{1,60}\/actions\/(?:runs\?per_page=100(?:&page=[2-5])?|runs\/[1-9]\d{0,14}\/attempts\/[1-9]\d{0,2}(?:\/jobs\?per_page=100)?|jobs\/[1-9]\d{0,14}\/logs))$/;
+export function ghCiArgs(path, { cut = null, raw = false } = {}) {
+  if (typeof path !== 'string' || !CI_PATH.test(path) || path.includes('..')) throw no('bad path');
+  return ['api', path, ...(cut ? ['--jq', cut] : []), ...(raw ? ['--allow-escape-sequences'] : [])];
+}
+const RUN_CUT = '{id, name, title:.display_title, number:.run_number, attempt:.run_attempt, event, status, conclusion, branch:.head_branch, sha:.head_sha, createdAt:.created_at, startedAt:.run_started_at, updatedAt:.updated_at, url:.html_url, actor:.actor.login}';
+const JOBS_CUT = '{total:.total_count, jobs:[.jobs[]|{id, name, status, conclusion, startedAt:.started_at, completedAt:.completed_at, url:.html_url, steps:[.steps[]?|{number, name, status, conclusion, startedAt:.started_at, completedAt:.completed_at}]}]}';
+const LIST_BYTES = 2 * 1024 * 1024;
+async function ghCi(at, gh, path, { cut = null, raw = false, s = 30, maxBytes = LIST_BYTES } = {}) {
+  const args = ghCiArgs(path, { cut, raw });
+  let out; try { out = text(await at.run(gh, args, { cwd: at.dir, env: at.env, timeoutMs: s * SEC, maxBytes })); } catch (e) { throw e?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? no('too_big') : e; }
+  if (raw) return out;
+  try { return JSON.parse(out); } catch { throw no('bad answer'); }
+}
+const nat = (v) => Number.isSafeInteger(v) && v > 0, isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const cutText = (v, max) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : null), word = (v) => v == null || (typeof v === 'string' && v.length <= 40);
+const isoOf = (v) => { const n = typeof v === 'string' ? time(v) : null; return n === null || n <= 0 ? null : new Date(n).toISOString(); }; // GitHub writes year 1 for "not yet"
+const badTime = (v) => v != null && (typeof v !== 'string' || time(v) === null);
+// One run as RUN_CUT gives it (and as the kept file holds it), or null when a value has a wrong shape.
+// Text is cut to its last length only after it was cleaned (src/ci-github.mjs): half a secret is no longer known as one.
+export function ciRunRow(x) {
+  if (!isObj(x) || !nat(x.id) || !nat(x.attempt) || x.attempt > 999 || !SHA.test(x.sha ?? '') || typeof x.status !== 'string' || !word(x.status) || !word(x.conclusion) || !word(x.event)) return null;
+  if ([x.createdAt, x.startedAt, x.updatedAt].some(badTime) || !(x.number == null || nat(x.number)) || [x.name, x.title, x.branch, x.actor, x.url].some((v) => v != null && typeof v !== 'string')) return null;
+  const startedAt = isoOf(x.startedAt) ?? isoOf(x.createdAt); if (!startedAt) return null;
+  return { id: x.id, workflow: cutText(x.name, 2000), title: cutText(x.title, 2000), number: x.number ?? null, attempt: x.attempt, event: x.event || null, status: x.status, conclusion: x.conclusion || null, branch: cutText(x.branch, 2000), sha: x.sha,
+    createdAt: isoOf(x.createdAt) ?? startedAt, startedAt, updatedAt: isoOf(x.updatedAt), url: x.url || null, actor: cutText(x.actor, 2000) };
+}
+const ciStep = (x) => (isObj(x) && nat(x.number) && typeof x.name === 'string' && typeof x.status === 'string' && word(x.status) && word(x.conclusion) && ![x.startedAt, x.completedAt].some(badTime)
+  ? { number: x.number, name: cutText(x.name, 2000) ?? `step ${x.number}`, status: x.status, conclusion: x.conclusion || null, startedAt: isoOf(x.startedAt), completedAt: isoOf(x.completedAt) } : null);
+export function parseCiJobs(v) {
+  if (!isObj(v) || !Array.isArray(v.jobs)) throw no('bad answer');
+  const jobs = v.jobs.slice(0, 100).map((x) => (isObj(x) && nat(x.id) && typeof x.name === 'string' && typeof x.status === 'string' && word(x.status) && word(x.conclusion) && ![x.startedAt, x.completedAt].some(badTime)
+    ? { id: x.id, name: cutText(x.name, 2000) ?? `job ${x.id}`, status: x.status, conclusion: x.conclusion || null, startedAt: isoOf(x.startedAt), completedAt: isoOf(x.completedAt), url: typeof x.url === 'string' ? x.url : null,
+      steps: (Array.isArray(x.steps) ? x.steps : []).slice(0, 500).map(ciStep).filter(Boolean).sort((a, b) => a.number - b.number) } : null));
+  return { total: Math.max(jobs.length, nat(v.total) ? v.total : 0), jobs: jobs.filter(Boolean), skipped: jobs.filter((x) => !x).length };
+}
+// { left, resetAt } of the hour's REST calls. This question is free on GitHub.
+export async function ghRate(at, { gh }) {
+  const v = await ghCi(at, gh, 'rate_limit', { cut: '.resources.core|{left:.remaining,reset:.reset}' });
+  if (!isObj(v) || !Number.isSafeInteger(v.left) || v.left < 0) throw no('bad answer');
+  return { left: v.left, resetAt: nat(v.reset) ? v.reset * 1000 : null };
+}
+// One page of all runs, newest first: { rows, skipped, full }.
+export async function ghRunsPage(at, { gh, github, page = 1 }) {
+  const v = await ghCi(at, gh, `repos/${github}/actions/runs?per_page=100${page > 1 ? `&page=${page}` : ''}`, { cut: `[.workflow_runs[]|${RUN_CUT}]` });
+  if (!Array.isArray(v)) throw no('bad answer');
+  const rows = v.slice(0, 100).map(ciRunRow).filter(Boolean);
+  return { rows, skipped: Math.min(v.length, 100) - rows.length, full: v.length >= 100 };
+}
+export async function ghRunAttempt(at, { gh, github, id, attempt }) {
+  const row = ciRunRow(await ghCi(at, gh, `repos/${github}/actions/runs/${id}/attempts/${attempt}`, { cut: RUN_CUT }));
+  if (!row || row.id !== id || row.attempt !== attempt) throw no('bad answer');
+  return row;
+}
+export const ghRunJobs = async (at, { gh, github, id, attempt }) => parseCiJobs(await ghCi(at, gh, `repos/${github}/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100`, { cut: JOBS_CUT }));
+// The log of one ended job as text; over maxBytes = 'too_big'.
+export async function ghJobLog(at, { gh, github, job, maxBytes }) {
+  const out = await ghCi(at, gh, `repos/${github}/actions/jobs/${job}/logs`, { raw: true, s: 60, maxBytes: maxBytes + 1 });
+  if (Buffer.byteLength(out) > maxBytes) throw no('too_big');
+  return out;
+}
 // A cron or tmux PATH may miss the folder gh sits in.
 export function findGh(name, { env, home }) {
   if (isAbsolute(name)) return name;

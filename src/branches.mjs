@@ -693,5 +693,13 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     return { dir: repo.dir, name: repo.name, base: repo[baseCol(repo)] ?? null, baseCol: baseCol(repo), main: repo.main, remote: repo.remote, github: repo.github, live: p.liveSha ?? null, liveFrom: p.read.deploy.source,
       run: counted, env: kidEnv, gh, now, ci: repo.ci, ...p.facts.get(id) };
   }
-  return { merged, worktrees, look, enabled, watch, view, calls: () => calls, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
+  // Delta 2026-12-29 (T-0329): the tools the CI tab reads GitHub and git with: this reader's own runner (not `counted`: CI counts its own calls), the
+  // checked projects, and the pull request of a commit from what is known now. It starts nothing and changes nothing here.
+  function prKnown(name, branch, sha) {
+    const p = projects.find((x) => x.repo.name === name); if (!p?.prs || !p.repo.github || !branch || !sha) return null;
+    const pr = [...p.prs.open, ...p.prs.done].find((x) => x.branch === branch && x.head === sha && x.state !== 'closed');
+    return pr && typeof pr.url === 'string' && pr.url.startsWith(`https://github.com/${p.repo.github}/`) ? { number: pr.number, url: pr.url } : null;
+  }
+  const hub = () => (enabled ? { repos: projects.filter(({ repo }) => !repo.bad).map(({ repo }) => ({ name: repo.name, github: repo.github, dir: repo.dir })), run, gh, env: { ...kidEnv }, prOf: prKnown } : null);
+  return { merged, worktrees, look, enabled, watch, view, calls: () => calls, hub, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
 }

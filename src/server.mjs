@@ -54,7 +54,7 @@ const ASSETS = { '/filters.js': 'text/javascript', '/overlay.js': 'text/javascri
 const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only: 403, agent_only: 403, not_found: 404, bad_key: 404, no_account: 404, no_login: 404 }; // every other rule refusal is a 409
 // T-0112 (CI tab): its four page files and its one refusal, as statements of their own so the branches that rewrite
 // the ASSETS and HTTP_FOR entries above (T-0040, T-0043 r2, T-0099, T-0113) merge without touching these.
-Object.assign(ASSETS, { '/tabs.js': 'text/javascript', '/ci.js': 'text/javascript', '/ci-log.js': 'text/javascript', '/ci.css': 'text/css' });
+Object.assign(ASSETS, { '/tabs.js': 'text/javascript', '/ci.js': 'text/javascript', '/ci-log.js': 'text/javascript', '/ci-list.js': 'text/javascript', '/ci.css': 'text/css' });
 Object.assign(HTTP_FOR, { local_only: 403 });
 // The CI tab is opt in per board: only `"ci": { "enabled": true }` in its own config turns it on (plan D1b).
 export const ciEnabled = (config) => config?.ci?.enabled === true;
@@ -413,7 +413,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       }
       // Δ 2026-12-16 (ship, lead "ci probe A"): CI off answers the tab probe 200 { enabled: false, runs: [] }, not a 404 the console logs
       if (!ci && path === '/api/ci/runs' && req.method === 'GET') return await writeCi(req, res, { status: 200, body: { enabled: false, runs: [] } });
-      if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode: outside, see }) : null);
+      if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode: outside, see, isOwner: store.config.owners.includes(who) }) : null);
       if (req.method === 'GET' && path === '/api/board') {
         const { summary, byBranch, sessions: _sessions, ...read } = activity(); // Δ 2026-12-22 (T-0215): read = reading, failed, stale, at
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
@@ -549,7 +549,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const usage = usageEnv && existsSync(usageEnv) ? createUsage({ run: dockerPsql({ envFile: usageEnv }), intervalMs: usageIntervalMs(config) }) : null;
   usage?.refresh();
   // T-0112: the CI tab reads QServer's CI files (read-only); off unless this board's config says ci.enabled true.
-  const ci = ciEnabled(config) ? openCi({ ...(example.ci ?? {}), ...config.ci }, { home, tickets: () => store.list() }) : null;
+  const ci = ciEnabled(config) ? openCi({ ...(example.ci ?? {}), ...config.ci }, { home, tickets: () => store.list(), hub: () => branches?.hub?.() ?? null, dataDir: H ?? join(ROOT, 'data') }) : null;
   // Δ 2026-12-21 (T-0158): owner "refresh rate should be 10s only when someone is watching the page": no timer; a viewer
   // call samples when the cache is older than config.system.refreshMs. Pending = queued CI runs + open load-blocked tickets.
   const system = openSystem({ config, inboxDir, pending: createPending({ ci, tickets: () => store.list() }) });

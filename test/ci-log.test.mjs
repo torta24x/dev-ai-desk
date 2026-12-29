@@ -1,7 +1,8 @@
 // Seam: public/ci-log.js, the pure helpers of the CI tab (no DOM, imports nothing, runs under node).
-// DCI-T14: isErrorLine table (plan section 5, hits and the `0 failed` misses), duration and time formats, state labels,
-// stage summary squares. Mutation tried (y): NOT_ERROR guard emptied in isErrorLine -> the miss test goes red (1 fail).
+// DCI-T14: isErrorLine table (plan section 5, hits and the `0 failed` misses), duration and time formats, state labels.
+// Mutation tried (y): NOT_ERROR guard emptied in isErrorLine -> the miss test goes red (1 fail).
 // fmtWhen on getUTCHours -> 1 fail (zone cases).
+// Changed 12-29 (T-0329, owner: "This CI view need to be exactly like GitHub view"): the stageSquares test is taken out with the function: a row of the list has no stage squares any more and no page uses it. The stages stay on the run page (DCI-T17, DCI-T90 s1).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -86,18 +87,6 @@ test('DCI-T14 fmtWhen: local hh:mm:ss today, D Mon hh:mm another day, in the zon
 test('DCI-T14 stateLabel names every run, job and step state in words', () => {
   const want = { passed: 'Passed', failed: 'Failed', cancelled: 'Cancelled', running: 'Running', queued: 'Queued', pending: 'Pending', skipped: 'Skipped', warned: 'Warned' };
   for (const [s, label] of Object.entries(want)) assert.equal(L.stateLabel(s), label);
-});
-
-test('DCI-T14 stageSquares: one square per stage in order, with its state and a title naming group and state', () => {
-  const sq = L.stageSquares([
-    { group: 'checks', state: 'passed', seconds: 60, shards: 0 },
-    { group: 'test', state: 'failed', seconds: 300, shards: 4 },
-    { group: 'e2e', state: 'pending', seconds: null, shards: 4 },
-  ]);
-  assert.deepEqual(sq.map((s) => [s.group, s.state]), [['checks', 'passed'], ['test', 'failed'], ['e2e', 'pending']]);
-  assert.match(sq[1].title, /test/); assert.match(sq[1].title, /Failed/);
-  assert.deepEqual(L.stageSquares([]), []);
-  assert.deepEqual(L.stageSquares(undefined), []);
 });
 
 test('DCI-T14 ci-log.js imports nothing (it runs under node and in the page alike)', () => {
