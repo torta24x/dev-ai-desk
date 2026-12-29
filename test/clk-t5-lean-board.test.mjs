@@ -40,11 +40,11 @@ test('CLK-T5 §2 no stretch over 100 ms: full, 304, and the answer with 8 MB of 
   const got = { full: await cost(() => get('/api/board', zip)), 'no change': await cost(() => get('/api/board', { ...zip, 'if-none-match': tag })), pictures: await cost(() => get('/api/board?pictures=1', zip)) };
   for (const [k, v] of Object.entries(got)) t.diagnostic(`${k}: ${v.toFixed(1)} ms`); assert.deepEqual(Object.entries(got).filter(([, v]) => v > MAX), []);
 });
-test('CLK-T5 §3 nothing is lost: what the board leaves out is in the ticket, whole keys only', async () => {
+test('CLK-T5 §3 nothing is lost: what the board leaves out is in the ticket, only the picture values are cut (FXR rework: a key keeps its other parts)', async () => {
   const text = (await get()).text();
-  for (const key of keys) { const whole = JSON.parse((await get(`/api/tickets/${key}`)).text()).fields, lean = fieldsOf(text, key); for (const [k, v] of Object.entries(lean)) assert.deepEqual(v, whole[k], `${key} ${k}: whole or not there`);
-    const gone = Object.keys(whole).filter((k) => !(k in lean)).sort(); assert.deepEqual(gone, key === keys[0] ? ['designOptions', 'screenshots'] : key === keys[1] ? [] : ['screenshots'], key); }
-  const one = fieldsOf(text, keys[0]), two = fieldsOf(text, keys[1]); assert.equal(one.note, 'data: a word that starts so'); assert.equal(one.blocker.what, 'made-up blocker'); assert.deepEqual(two.screenshots, ['https://example.test/shot.png']); assert.equal(two.icon, 'data:image/png;base64,AAAA');
+  for (const key of keys) { const whole = JSON.parse((await get(`/api/tickets/${key}`)).text()).fields, lean = fieldsOf(text, key); for (const [k, v] of Object.entries(lean)) { if (k !== 'designOptions') assert.deepEqual(v, whole[k], `${key} ${k}: whole or not there`); }
+    const gone = Object.keys(whole).filter((k) => !(k in lean)).sort(); assert.deepEqual(gone, key === keys[0] ? ['screenshots'] : key === keys[1] ? [] : ['screenshots'], key); }
+  assert.deepEqual(fieldsOf(text, keys[0]).designOptions, [{ name: 'A' }]); const one = fieldsOf(text, keys[0]), two = fieldsOf(text, keys[1]); assert.equal(one.note, 'data: a word that starts so'); assert.equal(one.blocker.what, 'made-up blocker'); assert.deepEqual(two.screenshots, ['https://example.test/shot.png']); assert.equal(two.icon, 'data:image/png;base64,AAAA');
 });
 test('CLK-T5 §4 ?pictures=1 is the answer of before, and each answer has a tag of its own', async () => {
   const lean = await get(), full = await get('/api/board?pictures=1'); assert.ok(full.size > 8_000_000); const body = JSON.parse(full.text());

@@ -54,7 +54,7 @@ The server reads `config.json`. Copy `config.example.json` to start. File order:
 
 ## tabs
 
-Both are off without a key. One word switches one on: set it to true and start the desk again.
+Both are off without a key (default false for each; the example file has no `tabs` key, which means both off). One word switches one on: set it to true and start the desk again.
 Only the page reads them; no route, table or timer changes.
 
 Threads off (tabs.threads):
@@ -141,8 +141,8 @@ An open CI tab reads GitHub; the Branches reader is separate.
 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
-| github.enabled | boolean | true | false turns the GitHub runs off. Local runs stay. | false |
-| github.perHour | number | 300 | Most calls in any 60 minutes, for all projects and all kinds. | 200 |
+| github.enabled | boolean | true | false turns the GitHub runs off: no call. Local runs stay. The word "false" counts as false. ci.github false does the same. | false |
+| github.perHour | number | 300 | Most calls in any 60 minutes, for all projects and all kinds. 0 or less = off: no call. | 200 |
 | github.everyMs | number | 120000 | How often the run list is read while somebody looks. | 120000 |
 | github.slowMs | number | 300000 | The same when the reads are slowed. | 300000 |
 | github.jobsMs | number | 30000 | How often the jobs of an open live run are read. Slowed: two times this. | 30000 |
@@ -165,7 +165,8 @@ An open CI tab reads GitHub; the Branches reader is separate.
 | `gh api rate_limit` | at most once in 5 minutes; it costs nothing | no |
 
 Job, attempt and log calls together stop at 170 an hour, so the list always has 130.
-Nobody on the CI tab = no call. A guest starts no call.
+Each load of the CI tab page by an owner asks GitHub once; the list is then read again by the rounds above while somebody looks. A guest starts no call.
+Off switch: `ci.github` set to false, `github.enabled` false (or the word "false"), or `github.perHour` 0 or less = no call to GitHub, ever. A missing key stays on.
 The list rows are kept in `ci-github.json` in the data folder, with the times of the calls of the last hour, so a restart does not start a new hour. Jobs and logs are only in memory.
 
 ## system

@@ -45,7 +45,9 @@ export function openCi(config = {}, {
   };
   const caches = { report: new Map(), nightly: new Map(), record: new Map(), joblog: new Map() };
   let index = null; let scanning = null; let ticketAt = new Map(); // branch -> ticket key, from the last scan
-  const github = cfg.github.enabled === false ? null
+  // Delta 2026-12-29 (T-0329 rework): off means off. ci.github false, enabled false or "false" (also "off", "0", 0, null), perHour 0 or less: no call. A missing key stays on.
+  const off = config?.github === false || [false, 'false', 'off', '0', 0, null].includes(cfg.github.enabled) || (config?.github && 'perHour' in config.github && !(Number(config.github.perHour) > 0));
+  const github = off ? null
     : openCiGithub({ hub, config: cfg, dataDir, now, ticketOf: (branch) => ticketAt.get(branch) ?? null, onStep });
 
   // ---- the index: every source, merged (3.4), starters and tickets filled in (D9)

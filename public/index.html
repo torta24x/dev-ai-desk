@@ -137,7 +137,6 @@ const isGuest = () => Boolean(data.me) && !(data.config.owners || []).includes(d
 const cond = globalThis.DeskCondGet ? DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) }) : { fetch: (path, opts) => fetch(path, opts) };
 // Delta 2026-12-29 (T-0326): the sign-in page brings the person back to the place that was asked for (the server checks the list).
 const loginHref = () => ((location.pathname || '/') === '/' ? '/login' : '/login?next=' + encodeURIComponent(location.pathname + location.search));
-const toLogin = () => { location.href = loginHref(); };
 // Delta 2026-12-29 (T-0328, owner: "the whole dashboard need to refresh at a specific rate"): the one clock (clock.js). Board and Activity are read on
 // its beat and drawn together. No clock.js: every part keeps the timer it had. signedOut(): the one place that decides where a lost sign-in goes.
 const signIn = () => (typeof loginHref === 'function' ? loginHref() : '/login');
@@ -527,7 +526,7 @@ globalThis.DeskBoard = { clock, signedOut, acc: { el, api, $, showDlg, leaveActi
     openTicket: openFromActivity, allTickets: () => data.tickets,
     bases: () => data.bases ?? [], isView: viewOnly, isGuest, clock } }; // Delta 2026-12-24 (T-0240): me is a name on the public listener only; a guest's card text is masked
 globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
-Object.assign(globalThis.DeskBoard, { toLogin, ticket: { open: (key) => showTicket(key), close: () => panel.close(), current: () => panel.ticket?.key ?? null } }); // Delta 2026-12-29 (T-0326): what the address needs of the ticket panel
+Object.assign(globalThis.DeskBoard, { ticket: { open: (key) => showTicket(key), close: () => panel.close(), current: () => panel.ticket?.key ?? null } }); // Delta 2026-12-29 (T-0326): what the address needs of the ticket panel
 globalThis.DeskBoard.openTicket = (key) => openTicket(key); // Δ 2026-12-16 (T-0072): a ticket in the deploy panel opens here
 </script>
 <script type="module">

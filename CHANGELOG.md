@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Addresses (T-0326): each tab, and each opened ticket, branch, agent, CI run and report, has an address of its own. A shared link opens the same view,
+  and back and forward work. A guest sees no more than before.
+- Margins (T-0327): the whole view has gutters at the left and right, taken from the frame of AC ERP. A page adds none of its own.
+- One clock (T-0328): Board, Activity and Machines are drawn together from one snapshot, at one rate. `/api/board` no longer sends pictures; `?pictures=1`
+  sends them as before. A ticket opened on its own still has its pictures. A picture inside a field is cut out; the rest of that field stays.
+- CI like GitHub (T-0329): the CI tab shows the local runs and the GitHub runs of a project in one list, with jobs, steps, durations and status icons, a Source column and a filter for Local or GitHub.
+  GitHub reads are on by default. `ci.github` false, `ci.github.enabled` false or `ci.github.perHour` 0 turns them off: no call to GitHub. A missing key stays on.
+- Chain levels (T-0330): Docs shows the chain flow levels (Medium, Advanced L1, L2, L3) as a graph with light animation: which model does which role. It is written for a newcomer.
+- Prompts off (T-0331): the Prompts tab is off by default. `tabs.prompts` true brings it back. The commands and the delivery of prompts work as before.
+- Reports as cards (T-0332): the Reports tab shows cards by default. A switch gives the list view.
+- Threads off (T-0333): the Threads button and the Latest sessions table are off by default. `tabs.threads` true brings them back.
+- Two accounts (T-0334): `accounts.only` lists the only account names the desk shows, signs in to and switches to. A bad list stops the start of the desk.
+  "Sign in again" renews an account in place. A switch no longer brings back an older sign-in.
+- Filters in their tab (T-0335): Board and Activity each have their own filter. Filter is no longer a tab at the top.
+- Narrow side tabs (T-0336): Board, Activity, Branches and CI are edge tabs, half as big as before, with the name only and no counts.
+- Branches circle (T-0392): every project says its name on the circle, and a thick ring says what each branch was pulled from.
 - Test loop on the ticket (T-0391): a ticket can hold an expected sheet (`fields.expectedSheet`, 1 to 20 lines). Testers add one result row for each line in
   each round with `desk set T-n -` (`{"addRuns": [...]}`, a seen text, y or n, and a before-and-after picture for y). The desk keeps the verdict
   (`fields.testVerdict`): all lines y in one round is matched. The runs and the verdict cannot be typed. A round 4 or later with a mismatch is stuck: it counts as a blocker.
