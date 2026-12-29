@@ -18,6 +18,15 @@ SQLite through `node:sqlite`. Tickets, their history and the move rules (`transi
 
 Two listeners. The local one trusts the `x-desk-user` header and must stay on loopback (see [SECURITY.md](../SECURITY.md)). The public one is optional, ignores the header and needs sign-in. Both serve the same pages and API.
 
+The answers that a page compares carry a stamp, so numbers of two collector rounds are never drawn as one.
+
+| Word | Where | What it says |
+|---|---|---|
+| `round` | `activity.round` of `/api/board`, `round` of `/api/flow`, and the two lists with `?stamp=1` | When the list of agents was put in place, in ms. The same number is the same list. `null`: there is no list. A desk with no collector and a guest get no `round`. |
+| `settled` | `/api/flow/agents?stamp=1` and `/api/flow/tasks?stamp=1`, which answer `{ round, settled, rows }` | `false` while a round runs: the lists read the tables, and these are being written. |
+
+`/api/board` leaves out each key of a ticket's `fields` that holds a picture as text (`src/board-lean.mjs`). `/api/tickets/<key>` has them all. `/api/board?pictures=1` is the whole answer.
+
 A Claude sign-in of the Accounts page runs in a temporary folder with a mark file (process, start time, pid namespace, hash of the accounts folder). A stop by signal removes these folders; the start removes the ones whose desk has ended, and leaves any folder it is not sure of.
 
 Two limits of the stop. After a plain Ctrl-C the sign-in command can end before the desk looks; a child of it in a session of its own is then not found and lives on; the folder is gone, unless that child makes it again. A browser that the sign-in command starts itself is ended together with the command.
@@ -72,3 +81,5 @@ Runs on another machine, reads that machine's transcripts with the same parser a
 ## Pages
 
 Static modules under `public/`: board, ticket panel, activity, flow graph, accounts and usage. Each page calls the JSON API and holds no business rules; the server is the authority.
+
+One clock (`public/clock.js`) starts the regular reads of an open page, each `clock.rateMs`. Board and Activity are read on the same beat and drawn together, when their `round` is the same. A hidden tab asks nothing.

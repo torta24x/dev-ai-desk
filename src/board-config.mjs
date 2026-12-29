@@ -26,6 +26,7 @@ const BOARD_KEYS = {
   owners: names,
   users: names, // no page reads it; kept by the ruling on T-0194
   transitions: rows(only({ from: leaf, to: leaf, shows: leaf })), // label and prompt stay on the server
+  clock: only({ rateMs: leaf }), // Delta 2026-12-29 (T-0328): how often the page asks
   dual: only({ focused: leaf, refreshMs: leaf, animateMs: leaf }),
   tabs: only({ prompts: onOff, threads: onOff }), // Delta 2026-12-29 (T-0331, T-0333): true shows the tab or button; no key = off, and no key goes out
 };

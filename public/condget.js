@@ -11,7 +11,7 @@
       if ((opts.method ?? 'GET').toUpperCase() !== 'GET') return fetch(url, opts);
       const key = `${opts.headers?.['x-desk-user'] ?? ''}\n${url}`; const had = kept.get(key);
       const headers = had ? { ...opts.headers, 'if-none-match': had.etag } : opts.headers;
-      let res; try { res = await fetch(url, { ...opts, headers }); } catch (e) { kept.delete(key); throw e; }
+      let res; try { res = await fetch(url, { ...opts, headers }); } catch (e) { if (!opts.signal?.aborted) kept.delete(key); throw e; } // Delta 2026-12-29 (T-0328): a read the page gave up itself says nothing about the kept answer
       if (res.status === 304 && had) { await res.text().catch(() => {}); return answer(res, had.text); }
       const etag = res.status === 200 ? res.headers.get('etag') : null;
       if (!etag) { kept.delete(key); return res; } // a refusal, a sign-out or an untagged answer keeps nothing

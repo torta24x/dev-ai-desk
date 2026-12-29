@@ -183,6 +183,9 @@ test('PSE-T6 §7 sixteen answers are kept, the oldest goes first', async () => {
   ask(16); assert.equal(r.builds(), b + 17); ask(16); ask(15); assert.equal(r.builds(), b + 17); ask(0); assert.equal(r.builds(), b + 18, 'the seventeenth took the place of the first');
 });
 
+// Delta 2026-12-29 (T-0328, owner "the whole dashboard need to refresh at a specific rate ... bot h of them have to be in sync"): the graph carries one new
+// key, round. It is taken out here and checked on its own; all else is compared with the old answer as before (the ask of T-0237).
+const noRound = (d, path, body) => { if (!/^\/api\/flow(\?|$)/.test(path)) return body; assert.ok('round' in body, `${path}: says its round`); const { round, ...x } = body; assert.equal(round, d.cache.round(), path); assert.ok(round === null || Number.isInteger(round), `${path}: round ${round}`); return x; };
 // The real routes of a desk over HTTP, with the board's own tickets.
 async function desk(t) {
   const r = await rig(); const store = openStore(':memory:', CONFIG); const keys = ['Cards', 'Invoices'].map((name) => store.createTicket({ version: 'zz', category: 'zz', feature: 'zz', name, ownerWords: name }, 'manager').key);
@@ -198,7 +201,7 @@ async function desk(t) {
 test('PSE-T6 §8 a GET that names the last answer gets a 304 with no body, no build and no hash', async (t) => {
   const d = await desk(t);
   for (const path of ['/api/flow', '/api/flow?window=48h&q=pelican', '/api/flow/usage']) {
-    const first = await d.get(path); assert.equal(first.status, 200); assert.ok(first.tag); assert.deepEqual(shown(first.body), shown(d.want(path)));
+    const first = await d.get(path); assert.equal(first.status, 200); assert.ok(first.tag); assert.deepEqual(shown(noRound(d, path, first.body)), shown(d.want(path)));
     const s = { ...d.cache.stats() };
     for (let i = 0; i < 4; i++) { d.state.runs++; d.state.lastMs = i; const again = await d.get(path, first.tag); assert.equal(again.status, 304, path); assert.equal(again.text, ''); assert.equal(again.tag, first.tag); }
     const e = d.cache.stats(); assert.equal(e.builds, s.builds, path); assert.equal(e.usageBuilds, s.usageBuilds, path); if (path !== '/api/flow/usage') assert.equal(e.tagHashes, s.tagHashes, 'no hash either');
@@ -212,7 +215,7 @@ test('PSE-T6 §8 an old tag gets a 304 exactly when the old answer did not chang
   const board = (b) => ({ figure: b.activity.figure, live: b.activity.agentsRunning, running: Object.fromEntries(b.tickets.map((x) => [x.key, x.running])) });
   const wantBoard = () => { const s = d.want('/api/flow').summary; return { figure: s.figure, live: s.active, running: Object.fromEntries(d.store.list().map((x) => [x.key, s.figure.byTicket[x.key] ?? 0])) }; };
   const look = async (what) => { let moved = 0; for (const p of paths) { const now = await d.get(p); // no tag: the whole answer
-    if (p === '/api/board') assert.deepEqual(board(now.body), wantBoard(), `${what}: the board's number`); else assert.deepEqual(shown({ ...now.body, collector: 0 }), shown({ ...d.want(p), collector: 0 }), `${what}: ${p}`);
+    if (p === '/api/board') assert.deepEqual(board(now.body), wantBoard(), `${what}: the board's number`); else assert.deepEqual(shown({ ...noRound(d, p, now.body), collector: 0 }), shown({ ...d.want(p), collector: 0 }), `${what}: ${p}`);
     const text = p === '/api/board' ? now.text : core(p); const kept = last[p]; const second = kept ? await d.get(p, kept.tag) : null;
     if (kept) { const same = kept.text === text; if (!same) moved++; assert.equal(second.status, same ? 304 : 200, `${what}: ${p} with the tag of before`); } last[p] = { tag: now.tag, text }; } return moved; };
   await look('start'); const patch = (p) => () => d.store.update(d.keys[0], p, 'manager');
@@ -221,10 +224,15 @@ test('PSE-T6 §8 an old tag gets a 304 exactly when the old answer did not chang
   for (const [what, step] of Object.entries(steps)) { await step(); const moved = await look(what); if (what === 'nothing') assert.equal(moved, 0); else assert.ok(moved, `"${what}" changes an old answer`); }
 });
 
+test('PSE-T6 §8 after a failed list read the round is null and the answer is the old one', async (t) => { // T-0328
+  const d = await desk(t); assert.ok(Number.isInteger((await d.get('/api/flow')).body.round)); const own = d.db.prepare; d.db.prepare = () => { throw new Error('made-up disk fault'); }; try { await assert.rejects(d.cache.refresh(), /made-up/); } finally { d.db.prepare = own; }
+  const a = await d.get('/api/flow'); assert.equal(a.body.round, null); assert.deepEqual(shown(noRound(d, '/api/flow', a.body)), shown(d.want('/api/flow')));
+});
+
 test('PSE-T6 §8 many pages at the same time each get their own window, and the board costs no build of its own', async (t) => {
   const d = await desk(t); const b = d.cache.stats().builds; await d.get('/api/flow'); for (let i = 0; i < 3; i++) await d.get('/api/board'); assert.equal(d.cache.stats().builds, b + 1, 'the board reads the kept answer of the default window');
   const asks = [...WINDOWS, ...WINDOWS, ...WINDOWS].map((w, i) => `/api/flow?window=${w}${i % 2 ? '&q=pelican' : ''}`); const got = await Promise.all(asks.map((p) => d.get(p)));
-  asks.forEach((p, i) => { assert.equal(got[i].body.window, /window=(\w+)/.exec(p)[1]); assert.deepEqual(shown(got[i].body), shown(d.want(p)), p); });
+  asks.forEach((p, i) => { assert.equal(got[i].body.window, /window=(\w+)/.exec(p)[1]); assert.deepEqual(shown(noRound(d, p, got[i].body)), shown(d.want(p)), p); });
   const tags = new Map(asks.map((p, i) => [p, got[i].tag])); for (const [p, tag] of tags) for (const q of ['/api/flow?window=5m', '/api/flow?window=48h']) { const same = JSON.stringify({ ...shown(d.want(p)) }) === JSON.stringify({ ...shown(d.want(q)) }); assert.equal((await d.get(q, tag)).status, same ? 304 : 200, `the tag of ${p} on ${q}`); }
 });
 

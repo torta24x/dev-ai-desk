@@ -89,6 +89,9 @@
   "activity": {
     "workerMaxMb": 1536
   },
+  "clock": {
+    "rateMs": 10000
+  },
   "dual": {
     "focused": 0.9,
     "refreshMs": 30000,
