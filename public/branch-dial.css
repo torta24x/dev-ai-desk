@@ -23,6 +23,12 @@
   --bh5:light-dark(oklch(.52 0.17 275),oklch(.74 0.13 275));
   --bh6:light-dark(oklch(.52 0.09 50),oklch(.74 0.08 50));
   --bh7:light-dark(oklch(.52 0.17 322),oklch(.74 0.13 322));
+  /* Delta 2026-12-29 (T-0392): the source of a branch. Owner 12-29: "what branch have been just pulled from ... Main, dev, any other feature branch, that should be clearly highlighted". Tiers of lightness of their own: no free hue is left. */
+  --bo-main:var(--text);
+  --bo-dev:light-dark(oklch(.44 .075 215),oklch(.64 .10 210));
+  --bo-t1:light-dark(oklch(.40 .06 270),oklch(.86 .06 270)); --bo-t2:light-dark(oklch(.45 .06 310),oklch(.84 .08 310));
+  --bo-t3:light-dark(oklch(.40 .07 345),oklch(.88 .07 345)); --bo-t4:light-dark(oklch(.45 .05 20),oklch(.84 .08 20));
+  --bo-t5:light-dark(oklch(.40 .04 55),oklch(.88 .07 55)); --bo-t6:light-dark(oklch(.45 .04 90),oklch(.84 .06 90));
 }
 
 /* The zoom places and scales the box, from its top left corner */
@@ -39,9 +45,11 @@
 .brwedges [data-pale]{opacity:.5}
 .brmeshline{fill:none;stroke:var(--bc-mesh)}
 .brmile{fill:none;stroke:var(--bc-ring);stroke-width:1}
-.brrim{fill:none;stroke:color-mix(in srgb,var(--p) 46%,var(--g-pg));stroke-width:17}
+.brrim{fill:none;stroke:var(--p);stroke-width:17} /* Delta 2026-12-29 (T-0392): the full colour of the project, as its tag; owner 12-29: "highlight the name of the repo" */
 .brguide{fill:none;stroke:none}
-.brdialsvg .brbandname{font-size:11.5px;font-weight:600;fill:var(--text)}
+.brdialsvg .brbandname{font-size:13px;font-weight:700;fill:var(--g-pg)}
+.brrepochip{display:inline-block;flex:none;box-sizing:border-box;height:16px;padding:0 5px;border-radius:3px;background:var(--p);color:var(--g-pg);font-size:13px;font-weight:700;line-height:16px}
+.brdialsvg .brhubrepo{font-size:13px;font-weight:700;fill:var(--text);pointer-events:none}
 .brdialsvg .brringname{font-size:11.5px;font-weight:500;fill:var(--text);paint-order:stroke;stroke:var(--g-pg);stroke-width:5px;stroke-linejoin:round;pointer-events:none}
 /* The category of a sector, once, in words, inside its wedges */
 .brcatwords{pointer-events:none}
@@ -123,6 +131,7 @@ button.brbranch:focus-visible{outline-offset:0}
 .brpre{font-size:11px;font-weight:400;color:var(--text-muted)}
 .brcam{display:inline-block;width:14px;height:14px;margin:0 4px;vertical-align:-3px;color:var(--status-warn)}
 .brcam svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.brdial[data-small] .brdialsvg .brbandname{font-size:14px} /* after the 12px list above; the repo name reads 10.5 at fit 0.75 otherwise (T-0392) */
 .brsay{margin:0 3px;font-weight:500;color:var(--text-muted)}
 .brsay[data-done]{color:color-mix(in oklab,var(--status-good) 78%,var(--text))}
 .bralarm{font-weight:600;color:var(--status-warn)}
@@ -149,15 +158,23 @@ button.brbranch:focus-visible{outline-offset:0}
 /* T-0208 clarity 1: a ring name answers the pointer, its title says what the step means */
 .brdialsvg .brringword > .brringname{pointer-events:auto}
 
-/* T-0297: the outer ring of where each branch was pulled from. No animation. */
+/* T-0297, T-0392: the band of where each branch was pulled from, one segment per source with its word. No animation. */
 .brorigins{pointer-events:none}
-.brorgring{fill:none;stroke:var(--bc-line);stroke-width:1.5}
+.brorigins *{pointer-events:none}
+.brdialsvg .brorghits path{fill:transparent;stroke:none;pointer-events:fill}
+.brorgseg,.brorgkey .brorgseg{fill:var(--bo);stroke:none}
+.brorgseg[data-src="main"]{--bo:var(--bo-main)}
+.brorgseg[data-src="dev"]{--bo:var(--bo-dev)}
+.brorgseg[data-src="branch"]{--bo:var(--bo-t)}
+.brorgseg[data-sure="guessed"]{fill:var(--g-pg);stroke:var(--bo);stroke-width:1.5;stroke-dasharray:4 3}
+.brorgseg[data-src="none"]{fill:var(--g-pg);stroke:var(--border-strong);stroke-width:1;stroke-dasharray:1 3;stroke-linecap:round}
+.brdialsvg .brorgword{font-size:12px;font-weight:700;fill:var(--g-pg);stroke:none}
+.brdialsvg .brorgword[data-src="main"]{--bo:var(--bo-main)}
+.brdialsvg .brorgword[data-src="dev"]{--bo:var(--bo-dev)}
+.brdialsvg .brorgword[data-src="branch"]{--bo:var(--bo-t)}
+.brdialsvg .brorgword[data-sure="guessed"]{fill:var(--bo)}
+.brdialsvg .brorgword[data-src="none"]{font-size:11px;font-weight:500;fill:var(--text-muted)}
 .brorgarc{fill:none;stroke:var(--bc-line);stroke-width:1.25}
-.brorg{fill:var(--bc-line);stroke:none}
-.brorg[data-sure="guessed"]{fill:var(--g-pg,var(--surface));stroke:var(--bc-line);stroke-width:1.2}
-.brorigins text.brorgask,.brorgkey .brorgask{font-size:9px;font-weight:600;fill:var(--text);stroke:none}
-.brorigins .brorgword{font-size:10px;font-weight:500;fill:var(--text-muted)}
 .brorgkey{width:14px;height:14px;overflow:visible}
 .brorigins [data-rest="0"]{display:none}
 .brorigins .hot[data-rest="0"]{display:inline}
-.hv .brorigins [data-origin]:not(.hot){opacity:.2}

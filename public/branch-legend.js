@@ -52,7 +52,8 @@ export function drawLegend({ folded = false } = {}, { document = globalThis.docu
   const box = el('div', 'brlegend'); const button = el('button', 'brlegendbtn', 'Legend'); const list = el('div', 'brlegendlist');
   button.setAttribute('type', 'button'); list.id = 'brlegendlist'; button.setAttribute('aria-controls', list.id);
   const columns = columnsFor(items.length); list.style.setProperty('--rows', String(Math.ceil(items.length / columns))); list.style.setProperty('--cols', String(columns)); box.style.setProperty('--wide', `${wideOf(items.length)}px`);
-  for (const [tone, word] of items) { const key = el('span', 'brkey'); const seat = el('span', 'brkeymark'); seat.append(mark(tone)); key.append(seat, el('span', '', word)); list.append(key); }
+  for (const [tone, word, , title] of items) { const key = el('span', 'brkey'); if (title) key.title = title; const seat = el('span', 'brkeymark'); seat.append(mark(tone)); const text = el('span', 'brkeyword'); const m = /^(from .*?)( \d+)$/.exec(word); if (m) { text.append(el('span', 'brkeycut', m[1]), el('span', 'brkeynum', m[2])); } else if (/^from /.test(word)) text.append(el('span', 'brkeycut', word)); else text.textContent = word; // T-0392: the number of a source stays outside the part that is cut
+    key.append(seat, text); list.append(key); }
   box.append(button, list);
   let shut = null;
   const fold = (on) => { shut = Boolean(on); box.dataset.folded = String(shut); list.hidden = shut; button.setAttribute('aria-expanded', String(!shut)); };

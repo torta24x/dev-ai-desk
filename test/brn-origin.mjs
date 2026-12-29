@@ -1,5 +1,8 @@
+// Changed 12-29 (T-0392), owner: "what branch have been just pulled from, right? Main, dev, any other feature branch, that should be clearly highlighted, and it's hard to have its own slightly thicker ring."
+//   The hairline, the dots, the triangles and the question marks are gone: this reader no longer reads a ring or marks. It reads arcs (hot on hover only), lanes and the look of a node;
+//   the band (segments, words, hit layer) is read by test/brn-band.mjs. Earlier ask that it still holds: T-0297 (12-26) "one outer circle ... which branch from where it has been pulled".
 // Shared by BRN-T100 and BRN-T101 (T-0297): made-up rows with an `origin`, and a reader that measures the outer ring of the dial from the drawing alone. No test in here.
-// Nothing is read back from public/branch-origin.js: the numbers (RING = outer + 7, lanes, stubs, the three signs) are those of the plan with the corrections of the check (C1 to C5).
+// Nothing is read back from public/branch-origin.js: the numbers (band outer + 2 to outer + 18, hot lane outer + 21.5, thin form outer + 2 to outer + 8 and lane outer + 11) are those of dial-plan-r1.md with dial-check-r1.md.
 // origin of a row, as the server sends it: { branch: string | null, sure: 'exact' | 'guessed' | 'unknown', base: boolean, row: id of the parent's row | null }.
 import { readFileSync } from 'node:fs';
 import * as D from '../public/branch-dial.js';
@@ -34,10 +37,10 @@ export function sixty() {
 
 // ---- the layout the plan works from ----
 export const layOf = (rows, opts = {}) => D.dialLayout(rows.map((r) => ({ ...r })), { width: opts.width ?? 1888, height: opts.height ?? 960, now: NOW, by: opts.zoom ? 'kind' : 'repo' });
-// RING and the lanes; K = how many lanes there are; quiet = marks only at rest.
+// The band and the lane of the hot arc: thin form = the `quiet` test of before (small, shrunk, or the names less than 20 px away).
 export function ringOfLay(lay) {
-  const away = lay.nameR - lay.outer, tight = away < 20, K = Math.max(1, Math.min(6, Math.floor((away - 17) / 4) + 1));
-  return { away, tight, ring: lay.outer + (tight ? 6 : 7), lane: (k) => lay.outer + (tight ? 11 : 13) + 4 * k, K, quiet: Boolean(lay.small) || (lay.fit != null && lay.fit < 1) || tight };
+  const away = lay.nameR - lay.outer; const thin = Boolean(lay.small) || (lay.fit != null && lay.fit < 1) || away < 20;
+  return { away, thin, quiet: thin, band: [lay.outer + 2, lay.outer + (thin ? 8 : 18)], lane: lay.outer + (thin ? 11 : 21.5) };
 }
 
 // ---- reading the drawing ----
@@ -69,21 +72,11 @@ export function geoOf(box) {
   const cx = Number(box.dataset.cx); const cy = Number(box.dataset.cy); const outer = Number(box.dataset.r);
   return { cx, cy, outer, far: ([x, y]) => Math.hypot(x - cx, y - cy), deg: ([x, y]) => (Math.atan2(x - cx, cy - y) / RAD + 360) % 360, at: (deg, r) => [cx + Math.sin(deg * RAD) * r, cy - Math.cos(deg * RAD) * r] };
 }
-// Marks, arcs, words and ring pieces of the group.
-export const marksOf = (box) => walk(originsOf(box)).filter((n) => n.dataset.origin !== undefined && n.dataset.from === undefined);
+// Arcs (child to parent, hot on hover only) and the words of the band.
 export const arcsOf = (box) => walk(originsOf(box)).filter((n) => n.dataset.from !== undefined);
-export const markOf = (box, id) => marksOf(box).find((n) => n.dataset.origin === id);
 export const arcOf = (box, id) => arcsOf(box).find((n) => n.dataset.origin === id);
 export const wordsOf = (box) => walk(originsOf(box)).filter((n) => n.tagName.toLowerCase() === 'text' && n.classList.contains('brorgword'));
-// Ring pieces: paths of the group that are no mark, no arc and no guide of a word (a guide has an id).
-export function ringPieces(box) {
-  const g = geoOf(box); return walk(originsOf(box)).filter((n) => n.tagName.toLowerCase() === 'path' && n.dataset.origin === undefined && n.dataset.from === undefined && !n.getAttribute('id')).map((n) => {
-    const s = steps(n.getAttribute('d')).filter((q) => q.x != null); const a = g.deg([s[0].x, s[0].y]); const b = g.deg([s.at(-1).x, s.at(-1).y]); return { n, r: g.far([s[0].x, s[0].y]), from: Math.min(a, b), to: Math.max(a, b) };
-  });
-}
-// Is the ring drawn at this angle? insideOf: one answer for each of n samples inside (from, to).
-export const ringAt = (box, deg, ring) => ringPieces(box).some((p) => Math.abs(p.r - ring) < 1.5 && deg >= p.from - 0.01 && deg <= p.to + 0.01);
-export const insideOf = (box, from, to, ring, n = 12) => Array.from({ length: n }, (_, i) => ringAt(box, from + ((i + 1) / (n + 1)) * (to - from), ring));
+
 // A path as the points it runs over, about one for each degree of a circle about the middle of the dial.
 export function trace(box, d) {
   const g = geoOf(box); const s = steps(d).filter((q) => q.x != null); const out = [];
@@ -93,18 +86,14 @@ export function trace(box, d) {
   }
   return out;
 }
-// The two ends of an arc: the child end is the one nearer the centre (RING + 2.5), the parent end the other (RING + 4); the lane is the radius of the part between them.
+// The two ends of an arc (stubs at outer + 19 on the full form) and the radius of the part between them (the lane): angles and radii of both ends, the lane, the flags of the arc.
 export function armOf(box, n) {
-  const g = geoOf(box); const s = steps(n.getAttribute('d')).filter((q) => q.x != null); const a = s[0]; const z = s.at(-1); const ra = g.far([a.x, a.y]); const rz = g.far([z.x, z.y]); const firstIsChild = ra <= rz; const [c, p] = firstIsChild ? [a, z] : [z, a];
-  const top = Math.max(ra, rz); const lane = s.find((q) => g.far([q.x, q.y]) > top + 0.5); const arc = s.find((q) => q.c === 'A');
-  return { child: g.deg([c.x, c.y]), parent: g.deg([p.x, p.y]), rChild: g.far([c.x, c.y]), rParent: g.far([p.x, p.y]), rLane: lane ? g.far([lane.x, lane.y]) : null, large: arc?.large, sweep: arc?.sweep, firstIsChild };
+  const g = geoOf(box); const s = steps(n.getAttribute('d')).filter((q) => q.x != null); const a = s[0]; const z = s.at(-1); const arc = s.find((q) => q.c === 'A'); const top = Math.max(g.far([a.x, a.y]), g.far([z.x, z.y]));
+  const lane = s.find((q) => g.far([q.x, q.y]) > top + 0.5);
+  return { ends: [g.deg([a.x, a.y]), g.deg([z.x, z.y])], rEnds: [g.far([a.x, a.y]), g.far([z.x, z.y])], rLane: arc?.r ?? (lane ? g.far([lane.x, lane.y]) : null), large: arc?.large, sweep: arc?.sweep };
 }
-// The count of crossings, worked out here: for every pair of resting arcs e, f with lane(e) > lane(f), the stubs of e whose angle lies inside (f.lo, f.hi).
-export function crossingsOf(box) {
-  const resting = arcsOf(box).filter((n) => n.dataset.rest !== '0').map((n) => { const a = armOf(box, n); return { lane: Number(n.dataset.lane), ends: [a.child, a.parent], lo: Math.min(a.child, a.parent), hi: Math.max(a.child, a.parent) }; }); let count = 0;
-  for (const e of resting) for (const f of resting) if (e.lane > f.lane) for (const t of e.ends) if (t > f.lo && t < f.hi) count++;
-  return count;
-}
+// Crossings of resting arcs: none rests any more, so the count is 0 (the group says data-crossings "0").
+export const crossingsOf = (box) => arcsOf(box).filter((n) => n.dataset.rest !== '0').length;
 
 // ---- the look of a mark: its attributes and the css that applies to it ----
 // The bodies of the rules whose last compound selector the node matches (classes, tag and data-x="v"; a rule with :not is left out).

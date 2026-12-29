@@ -16,7 +16,7 @@ import { drawCats, KIND_WORDS } from './branch-cats.js';
 import { EVENT_KINDS, keyOf, point as pointMark, roundWord, STEP_ROLES, stepCount } from './branch-graph.js';
 import { countWords, drawLegend, foldTitle, legendBox, RUN_NAMES, runCount, runMark, runTitle, SHAPE_WORDS } from './branch-legend.js';
 import { drawDetail } from './branch-detail.js';
-import { originMark, wordsFor } from './branch-origin.js'; // Delta 2026-12-26 (T-0297): the ring of where each branch was pulled from
+import { originLegend, wordsFor } from './branch-origin.js'; // Delta 2026-12-26 (T-0297): the ring of where each branch was pulled from; 12-29 (T-0392): the legend has one line per source
 
 const KEY = 'desk-branches';
 const READING_MS = 5000;
@@ -174,12 +174,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     if (legend) legend.remove(); legend = next; scroller.append(legend);
   };
   // The ring of origins (branch-origin.js): only the signs that are on the dial now.
-  const originKeys = (rows, dial) => {
-    if (!dial.dataset.origins) return []; const signs = [...dial.querySelectorAll('[data-sign]')]; const on = (sign, sure) => signs.some((n) => n.dataset.sign === sign && ((n.dataset.sure === 'guessed') === sure));
-    const lacks = new Set((view?.repos ?? []).filter((q) => q.na?.includes('dev')).map((q) => q.name)); const base = [...new Set(rows.filter((r) => r.origin?.base && r.origin.sure === 'exact').map((r) => (lacks.has(r.repo) ? 'main' : 'dev')))].sort().join(' or '); // the word of a project that has no dev is main
-    return [...(on('base', false) ? [['o:base', `from ${base || 'dev'}`, () => originMark(document, 'base')]] : []), ...(signs.some((n) => n.dataset.sign === 'branch') ? [['o:branch', 'from a branch', () => originMark(document, 'branch')]] : []),
-      ...(signs.some((n) => n.dataset.sure === 'guessed') ? [['o:guess', 'probably', () => originMark(document, 'base', true)]] : []), ...(on('none', false) || signs.some((n) => n.dataset.sign === 'none') ? [['o:none', 'origin not known', () => originMark(document, 'none')]] : [])];
-  };
+  const originKeys = (rows, dial) => originLegend(document, dial); // Delta 2026-12-29 (T-0392): one line per source on the circle, with its swatch
   const keysOf = (rows, dial) => {
     // Only what is drawn has a line: the kinds of the points, and the runs by the shape of their marks.
     const has = new Set([...dial.querySelectorAll('[data-kind]')].filter((n) => !n.classList.contains('brtick') || n.dataset.kind !== 'ci').map((n) => n.dataset.kind)); const shapes = new Set([...dial.querySelectorAll('.brtick')].map((n) => n.dataset.shape));
