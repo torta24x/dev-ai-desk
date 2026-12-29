@@ -105,7 +105,7 @@ export function createLimits({ dir, exec, restarter = null, accounts = null, usa
 
   // ---- what a page may see
   const accountNames = () => {
-    try { const l = accounts?.list?.() ?? []; return { slots: l.map((a) => a?.name).filter((n) => /^[A-Za-z0-9_-]{1,40}$/.test(n ?? '')), current: l.find((a) => a?.active)?.name ?? null }; }
+    try { const l = accounts?.list?.() ?? []; return { slots: l.map((a) => a?.name).filter((n) => /^[A-Za-z0-9_-]{1,40}$/.test(n ?? '')), current: accounts?.currentName?.() ?? l.find((a) => a?.active)?.name ?? null }; } // Δ 2026-12-29 (T-0334): the live one can have a hidden name
     catch { return { slots: [], current: null }; }
   };
   const figures = () => { try { return usageFigures(usageView?.() ?? null, machine); } catch { return null; } };

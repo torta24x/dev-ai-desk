@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openAccounts } from './accounts.mjs';
+import { onlyOf, openAccounts } from './accounts.mjs';
 import { openPasscodes } from './auth.mjs';
 import { readFlowWord } from './chain-flow.mjs';
 import { openDeskChainFlow } from './chainflow-api.mjs';
@@ -31,7 +31,9 @@ export async function openFromEnv({ env: raw = process.env, exec = realExec, onL
   const config = { ...example.handover, ...desk.handover, inputLine: part('prompt', 'inputLine'), inputFrame: part('chat', 'inputFrame'), lockDir: part('chat', 'lockDir') };
   const home = env.HOME ?? homedir(), box = realBox({ home, config, exec }), slotsDir = join(home, '.claude-accounts');
   // A folder that cannot be read is no reason to break: the checks then say that there is no account, and a real run does not begin.
-  let accounts = null; if (existsSync(slotsDir)) try { accounts = openAccounts({ slotsDir, liveFile: join(box.claudeDir, '.credentials.json'), profileUrl: 'https://api.anthropic.com/api/oauth/profile' }); } catch { /* said by the checks */ }
+  // Δ 2026-12-29 (T-0334): a bad list of names (accounts.only) stops a new run only: one that is open must be able to end.
+  let only = null, badList = null; try { only = onlyOf(desk); } catch (e) { badList = e; }
+  let accounts = null; if (existsSync(slotsDir)) try { accounts = openAccounts({ slotsDir, only, liveFile: join(box.claudeDir, '.credentials.json'), profileUrl: 'https://api.anthropic.com/api/oauth/profile' }); } catch { /* said by the checks */ }
   const { scan } = openRestarter({ exec, projectsDir: join(box.claudeDir, 'projects'), sessionsDir: join(box.claudeDir, 'sessions') });
   const flowFile = desk.chainFlowFile ?? desk.paths?.chainFlowFile ?? join(box.claudeDir, 'hooks', 'chain-flow');
   const sha = async () => (await exec('git', ['-C', ROOT, 'rev-parse', 'HEAD'])).stdout.trim() || null; // asked by a run only
@@ -39,7 +41,7 @@ export async function openFromEnv({ env: raw = process.env, exec = realExec, onL
   const engine = openHandover({ file, config, box, accounts, scan, env, sha, onLine, setFlow, flowWord: () => { const w = readFlowWord(flowFile); return w.found ? w.flow : null; },
     page: config.enabled === true ? `http://${desk.host ?? '127.0.0.1'}:${desk.port ?? 4780}/ (tab Handover)` : null }); // no tab, no address on the card
   const owners = Array.isArray(desk.owners) ? desk.owners : [], triesFile = join(data, 'handover-tries.log'); // one count of wrong passcodes for the page and the shell
-  return Object.assign(engine, { real: config.send === true && config.park === true, owners, triesFile,
+  return Object.assign(engine, { ...(badList ? { begin: () => { throw badList; } } : {}), real: config.send === true && config.park === true, owners, triesFile,
     door: openDoor({ passcodes: openPasscodes(join(data, 'passcodes.json')), owners, file: triesFile }),
     held: engine.held ?? openHolds({ runsDir: box.runsDir }).heldBy });
 }

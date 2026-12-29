@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { DeskError, STATUSES, MOVES, openStore, isPerson, withTransitions } from './store.mjs';
-import { openAccounts } from './accounts.mjs';
+import { onlyOf, openAccounts } from './accounts.mjs';
 import { accountsRoute } from './accounts-api.mjs';
 import { openRestarter, realExec } from './sessions.mjs';
 import { openAccess, httpsJson } from './access.mjs'; // Δ 2026-12-13 (T-0128): Cloudflare Access gate
@@ -458,11 +458,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const r = await accountsRoute({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who), accounts, restarter, readBody: () => readBody(req), ...(held ? { held } : {}) }); if (r) return send(res, r.status, r.body);
         if (req.method === 'GET' && path === '/api/accounts') return send(res, 200, accounts.list());
         ownerOnly(who);
-        if (req.method === 'POST' && path === '/api/accounts/login') return send(res, 200, await accounts.startLogin((await readBody(req)).name));
-        const lg = /^\/api\/accounts\/login\/([0-9a-f-]{36})\/code$/.exec(path);
-        if (req.method === 'POST' && lg) return send(res, 200, await accounts.finishLogin(lg[1], (await readBody(req)).code));
-        const us = /^\/api\/accounts\/([A-Za-z0-9_-]+)\/use$/.exec(path);
-        if (req.method === 'POST' && us) return send(res, 200, await accounts.use(us[1]));
+        if (req.method === 'POST' && path === '/api/accounts/login') { const b = await readBody(req); return send(res, 200, await accounts.startLogin(b.name, { instead: b.instead })); } // Δ 2026-12-29 (T-0334): instead = the waiting sign-in it takes the place of
         return send(res, 404, { error: 'not_found' });
       }
 
@@ -502,6 +498,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-21 (T-0193): this start never runs validateConfig, so the email map is checked here, before any folder,
   // database or listener: a bad map stops the start with "config key emails must ...".
   checkEmails(config);
+  const only = onlyOf(config); // Δ 2026-12-29 (T-0334): the account names of this desk; a bad list stops the start here too
   console.log(`Dev Desk transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
   // Pause files (data/pause/<key>-<time>.md) sit in the board's own data folder; the store checks a linked file is there.
   config.pauseDir = join(H ?? join(ROOT, 'data'), 'pause'); mkdirSync(config.pauseDir, { recursive: true, mode: 0o700 });
@@ -515,7 +512,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const home = process.env.HOME;
   const slotsDir = join(home, '.claude-accounts');
   let opened = null; // Δ 2026-12-25 (T-0258): the accounts themselves, not the stand-in: the stop and the sweep do nothing when there are none
-  const accounts = config.loginCommand && accountsOrWords(() => opened = openAccounts({ slotsDir,
+  const accounts = config.loginCommand && accountsOrWords(() => opened = openAccounts({ slotsDir, only, // Δ 2026-12-29 (T-0334)
     liveFile: join(home, '.claude', '.credentials.json'), loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' }), { dir: slotsDir });
   stopBySignal(() => opened);
   try { const n = opened?.sweepLogins(); if (n?.removed + n?.failed > 0) console.log(`Dev Desk removed ${n.removed} sign-in folders of an ended desk (${n.failed} could not be removed)`); } catch { /* the desk starts all the same */ }
