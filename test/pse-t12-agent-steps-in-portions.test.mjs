@@ -14,7 +14,7 @@ function table() {
   const db = new DatabaseSync(':memory:'); db.exec(`CREATE TABLE flow_agent (id TEXT PRIMARY KEY, kind TEXT, name TEXT, description TEXT, branch TEXT, model TEXT, state TEXT, blocked TEXT, started INTEGER, last INTEGER);
     CREATE TABLE flow_name (id TEXT PRIMARY KEY, ticket TEXT NOT NULL, letter TEXT NOT NULL, n INTEGER NOT NULL, role TEXT NOT NULL, at INTEGER NOT NULL)`);
   const put = db.prepare('INSERT INTO flow_agent VALUES (?,?,?,?,?,?,?,?,?,?)'); db.exec('BEGIN');
-  for (let i = 0; i < N; i++) { const key = `T-${String(1 + (i % 40)).padStart(4, '0')}`; const at = 1_700_000_000_000 + Math.floor(i / 3) * 60_000; put.run(`zz${(i * 7919) % N}`, i % 11 ? 'helper' : 'lead', `a${i}`, `${ROLES[i % 6]} ${key}${[0, 1, 4].includes(i % 6) ? ' r1' : ''}: made-up work`, `work/${key.toLowerCase()}-lamp`, 'claude-opus-5-5', i % 97 ? 'ended' : 'active', i % 50 ? null : 'api', at, at + 5000 + i); }
+  for (let i = 0; i < N; i++) { const key = `T-${String(1 + (i % 40)).padStart(4, '0')}`; const at = 1_700_000_000_000 + (i < 2000 ? i : Math.floor(i / 3) * 3) * 20_000; /* equal start times, but not where the 5,000 end */ put.run(`zz${(i * 7919) % N}`, i % 11 ? 'helper' : 'lead', `a${i}`, `${ROLES[i % 6]} ${key}${[0, 1, 4].includes(i % 6) ? ' r1' : ''}: made-up work`, `work/${key.toLowerCase()}-lamp`, 'claude-opus-5-5', i % 97 ? 'ended' : 'active', i % 50 ? null : 'api', at, at + 5000 + i); }
   db.exec('COMMIT'); return db;
 }
 const rows = Array.from({ length: 40 }, (_, i) => ({ id: `r${i}`, repo: 'lamp', branch: `work/t-${String(i + 1).padStart(4, '0')}-lamp`, tipAt: i, cells: {} }));
