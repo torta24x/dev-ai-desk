@@ -35,7 +35,9 @@ export function keepChainOrder(graph, order) {
 export function createActivity({ document: doc, api, openPanel, openTicket = () => {}, tickets = () => [], isFocused = () => true, now = () => Date.now(), schedule = every, refreshMs = 30000, overlay = globalThis.DeskOverlay, debounceMs = 250, browser = globalThis,
   // Delta 2026-12-29 (T-0328): the page clock (clock.js). land(draw, round): the clock says when the numbers go on the screen; beatAt(), roundAt():
   // the time and the round of what the page shows; flight(): gives a slow read up; why(words): why a read failed. Without a clock all is as before.
-  land = (draw) => draw(), beatAt = null, roundAt = () => null, flight = () => (p) => p, why = () => {}, later = (f, ms) => setTimeout(f, ms), waitMs = 500 }) {
+  land = (draw) => draw(), beatAt = null, roundAt = () => null, flight = () => (p) => p, why = () => {}, later = (f, ms) => setTimeout(f, ms), waitMs = 500,
+  // Delta 2026-12-29 (T-0326): the address of the tab (public/address.js, nav.for('activity')); null before it lands and in unit tests.
+  address = null }) {
   const h = (tag, props = {}, ...kids) => {
     const n = doc.createElement(tag);
     const { className, text, data, attrs, on, ...rest } = props;
@@ -438,14 +440,18 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
 
   // ---- the side panel for one agent or done task ----
   let openSeq = 0; // the newest open wins: a slower answer to an earlier click is dropped
+  // Delta 2026-12-29 (T-0326): the address. A person's press writes it (push). NAV's own opening, a swap to another agent and a shut that NAV asks for
+  // write nothing here: quiet. panelId = the agent whose panel is on screen. Answers true when the panel is on screen, false when the agent is not there.
+  let panelId = null; let quiet = 0;
+  const hushed = async (fn) => { quiet += 1; try { return await fn(); } finally { quiet -= 1; } };
   async function openAgent(id, task = null, { toPrompt = false } = {}) {
-    const mine = ++openSeq;
+    const mine = ++openSeq; const already = panelId === id && Boolean(S.panel) && Boolean(overlay?.isOpen(S.panel)); // the same agent again is no new place
     let a = null; try { a = await api(`/api/flow/agents/${encodeURIComponent(id)}`); } catch { a = null; }
-    if (mine !== openSeq) return;
+    if (mine !== openSeq) return true; // a later press took over: its panel is the one that comes
     if (!a && task) a = { id, name: task.agent, model: task.model, colour: task.colour, ticket: task.ticket, result: task.result, prompt: null, state: 'ended', tokens: task.tokens };
-    if (!a) { err.textContent = 'That agent is no longer in the collector.'; return; }
-    if (S.panel && overlay?.isOpen(S.panel)) { if (!(await overlay.close(S.panel))) return; }
-    if (mine !== openSeq) return;
+    if (!a) { err.textContent = 'That agent is no longer in the collector.'; return false; }
+    if (S.panel && overlay?.isOpen(S.panel)) { if (!(await hushed(() => overlay.close(S.panel)))) return false; }
+    if (mine !== openSeq) return true;
     const panel = h('aside', { className: 'panel apanel', attrs: { role: 'dialog', 'aria-label': `Agent ${a.who?.name ?? a.name ?? a.id}` } });
     const copy = h('button', { className: 'link', text: 'Copy', attrs: { type: 'button' }, on: { click: async () => {
       try { await globalThis.navigator?.clipboard?.writeText(a.prompt ?? ''); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; } } } });
@@ -479,10 +485,22 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
         a.files === undefined && guestHere(browser) ? '' : sec(`Files (${(a.files ?? []).length})`, (a.files ?? []).length ? h('ul', { className: 'afiles' }, ...a.files.slice(0, 200).map((f) => h('li', { text: f }))) : h('div', { className: 'fnone', text: 'No files touched.' })),
         a.result ? sec('Result', h('pre', { className: 'fprompt', text: a.result })) : ''));
     S.panel = panel;
-    const opened = await openPanel(panel, { close: () => { panel.remove(); if (S.panel === panel) S.panel = null; } });
-    if (!opened) { if (S.panel === panel) S.panel = null; return; }
+    const opened = await openPanel(panel, { close: () => { panel.remove(); if (S.panel === panel) { S.panel = null; panelId = null; if (!quiet) address?.set([]); } } }); // shut by hand (Close, Esc, a press outside): the list, one push
+    if (!opened) { if (S.panel === panel) S.panel = null; return false; }
+    panelId = id; if (!quiet && !already) address?.set([id]);
     const show = () => { panel.classList.add('open'); if (toPrompt) promptSec.scrollIntoView?.({ block: 'nearest' }); };
     if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
+    return true;
+  }
+  // NAV asks for a place: [] = the first screen, the panel shut; [id] = that agent, the done task of that id as the fallback. False = not there for this person.
+  async function openPlace(parts) {
+    const shutNow = async () => { if (S.panel && overlay?.isOpen(S.panel)) await hushed(() => overlay.close(S.panel)); };
+    if (!parts.length) { await shutNow(); return true; }
+    const id = parts[0]; if (panelId === id && S.panel && overlay?.isOpen(S.panel)) return true;
+    if (S.at === null && inflight) await inflight.catch(() => {}); // a link at load: the done tasks come with the first read
+    const ok = await hushed(() => openAgent(id, S.tasks.find((t) => t.id === id) ?? null));
+    if (!ok) await shutNow(); // the place is the first screen: no panel of another agent stays
+    return ok;
   }
 
   // ---- data ----
@@ -567,6 +585,8 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       if (!mounted || !beatAt) return;
       if (veiled) { if (s.failed && isFocused() && !inflight) unveil(); } else if (!isFocused() && stale()) veil(); else drawStamp();
     },
+    open: openPlace, // Delta 2026-12-29 (T-0326): the address asks for a place
+    place: () => (panelId && S.panel ? [panelId] : []), // the agent whose panel is open, for the address
     openAgent, // Δ 2026-12-21 (T-0158): owner 12-21 "details what has consume max token": the Machines Top token use list opens a session here
     destroy() { cancel(); revokeKept(); revokeKept = () => {}; clearTimeout(clickTimer); clearTimeout(wheelEnd); clearTimeout(typing); resized?.disconnect(); barSized?.disconnect(); },
   };
