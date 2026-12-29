@@ -50,7 +50,8 @@ export function savePane(storage, tab, id, value) {
 }
 
 export const PANES = [
-  { id: 'dual', tab: 'desk', label: 'Board and Activity split', orientation: 'vertical', unit: 'fraction', min: 0.75, max: 0.95, vars: ['--pane-dual', '--pane-dual-narrow'], scale: 1 },
+  // Delta 2026-12-29 (T-0336): off = no handle, no variable, no mark; a value kept from before is read, never shown and never deleted by itself
+  { id: 'dual', off: true, tab: 'desk', label: 'Board and Activity split', orientation: 'vertical', unit: 'fraction', min: 0.75, max: 0.95, vars: ['--pane-dual', '--pane-dual-narrow'], scale: 1 },
   { id: 'filters', tab: 'desk', label: 'Filters height', orientation: 'horizontal', unit: 'px', min: 160, max: (W, H) => 0.8 * H, vars: ['--pane-filters'], scale: 1 },
   { id: 'stage', tab: 'desk', label: 'Graph height', orientation: 'horizontal', unit: 'px', min: 240, max: (W, H) => H - 160, vars: ['--pane-stage'], scale: 1 },
   { id: 'agents', tab: 'desk', label: 'Agents and tasks split', orientation: 'vertical', unit: '%', min: 20, max: 80, vars: ['--pane-agents'], scale: 1 },
@@ -338,14 +339,14 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
     let max = lim(p.max ?? (p.axis === 'w' ? 0.94 * W() : room), el);
     if (p.axis === 'w' && d.group && el) {
       const docked = (x, e = stands(x)) => Boolean(e) && (x.docked?.(e, W()) ?? true); const here = docked(d, el);
-      const line = el.parentNode; const inner = clamp(rect(line).width || W(), W() - 80, W()); // the width between the page's own edges
+      const line = el.parentNode; const inner = clamp(rect(line).width || W(), W() - 200, W()); // the width between the page's own edges; Delta 2026-12-29 (T-0336): 200 = two margins and two side tabs (was 80)
       const mates = windows.filter((x) => x.group === d.group && x.w && stands(x) && (x === d || docked(x))); const seat = mates.indexOf(d);
       const taken = mates.reduce((sum, x, i) => (x === d ? sum : sum + (!dragging && i > seat && open(x) && `${x.id}-w` in saved ? lim(x.w.min) : wideOf(x))), 0) + n(styleOf(line)?.columnGap) * mates.length;
       // beside the main area: that keeps 40% of the window. Over it (a small screen): only the other window stays free.
       // A window over the main area leaves the edge of the other one free (12 px). One with a saved width gives way to a drag.
       const above = windows.filter((x) => x.group === d.group && x !== d && x.w && stands(x) && docked(x) !== here);
       const lap = above.reduce((sum, x) => sum + (here && open(x) && `${x.id}-w` in saved ? lim(x.w.min) : wideOf(x)) + n(styleOf(line)?.columnGap) + 12, 0);
-      max = Math.min(max, Math.max(SIDE_MIN, inner - (here ? (1 - SIDE_SHARE) * W() : 0) - taken), Math.max(SIDE_MIN, inner - lap));
+      max = Math.floor(Math.min(max, Math.max(SIDE_MIN, inner - (here ? (1 - SIDE_SHARE) * W() : 0) - taken), Math.max(SIDE_MIN, inner - lap))); // whole px, down: a size is written in whole px
     }
     return { min, max: Math.max(min, max) };
   };
@@ -388,7 +389,7 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
   const showSizes = () => {
     let news = false;
     for (const p of all) {
-      const v = narrow ? undefined : live[p.id] ?? saved[p.id];
+      const v = narrow || p.off ? undefined : live[p.id] ?? saved[p.id];
       let moved = false;
       if (v === undefined) { delete shown[p.id]; for (const k of p.vars) moved = setVar(body, k, '') || moved; } else {
         const b = bound(p, p.id in live); shown[p.id] = clamp(v, b.min, b.max); moved = setVar(body, p.vars[0], fmt(p, shown[p.id]));
@@ -495,7 +496,7 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
   const addPanes = () => {
     const add = (id, putIn) => { const p = byId[id]; putIn(makeHandle(id, p.label, p.orientation)); };
     const cards = cardsEl();
-    if (cards && !has(cards, 'dual')) {
+    if (cards && !byId.dual.off && !has(cards, 'dual')) {
       const dc = kidsOf(cards).filter((c) => hasClass(c, 'dcard'));
       if (dc.length >= 2) add('dual', (h) => cards.insertBefore(h, dc[1]));
     }
@@ -733,10 +734,10 @@ export function mountPanes({ document, storage, win = globalThis, observe = defa
 
   // ---------- api ----------
   const shownPane = (p) => { if (p.win) return Boolean(open(p.win)); return [...document.querySelectorAll('.pane-handle')].some((h) => h.dataset.pane === p.id && active(p) && visible(target(p, h))); };
-  const inScope = (scope) => ({ sizes: all.filter((p) => (scope === 'all' ? true : scope === 'page' ? shownPane(p) : p.id === scope || p.win?.id === scope)),
+  const inScope = (scope) => ({ sizes: all.filter((p) => (scope === 'all' ? true : p.off ? false : scope === 'page' ? shownPane(p) : p.id === scope || p.win?.id === scope)),
     cards: gs.filter((g) => scope === 'all' || (scope === 'page' ? visible(boxOf(g)) : g.def.id === scope)) });
   /** Is something in this scope not at its default? For the mark on the reset button. */
-  const changed = (scope = 'page') => { const s = inScope(scope); return s.sizes.some((p) => p.id in saved) || s.cards.some((g) => Object.keys(cellsOf(g)).length > 0); };
+  const changed = (scope = 'page') => { const s = inScope(scope); return s.sizes.some((p) => !p.off && p.id in saved) || s.cards.some((g) => Object.keys(cellsOf(g)).length > 0); };
   const reset = (scope) => {
     if (drag) cancelDrag(); entry = null; const s = inScope(scope);
     if (scope === 'page') s.sizes = all.filter((p) => s.sizes.includes(p) || pressed.includes(p.id));

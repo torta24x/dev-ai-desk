@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { DeskError } from './store.mjs';
 import { decide, personKind } from './signin-roles.mjs';
 import { ownPage } from './signin-origin.mjs';
+import { loginFor, safeNext } from '../public/address.js'; // Delta 2026-12-29 (T-0326): the closed list of page addresses
 import { checkTokenNames, openTokens, tokenNameFault } from './signin-tokens.mjs';
 import { nameOf, openDiskSessions } from './signin-sessions.mjs';
 
@@ -80,7 +81,7 @@ export function openSignIn({ config, publicMode, passcodes, tokens, sessions, lo
     const got = await readBody(); const b = got !== null && typeof got === 'object' ? got : {};
     const ip = req.socket.remoteAddress ?? ''; let name;
     try { name = person(b.user, b.passcode); } catch (e) { sayOnce(e.message); return refuse(503, e.message); }
-    if (name) return { answer: { status: 200, body: { user: name } }, cookie: sessions.cookies(sessions.start(name, ip)) };
+    if (name) return { answer: { status: 200, body: { user: name, ...('next' in b ? { next: safeNext(b.next) } : {}) } }, cookie: sessions.cookies(sessions.start(name, ip)) };
     // Never a lock here: every program of this machine has the same address, so a lock could be held shut against the owner.
     // wait() counts the answers that are held and gives 0 once there are enough of them.
     sessions.failed(ip); const ms = sessions.wait(ip); if (ms > 0) await hold(ms);
@@ -102,8 +103,9 @@ export function openSignIn({ config, publicMode, passcodes, tokens, sessions, lo
     login(user, passcode) {
       try { return person(user, passcode); } catch (e) { sayOnce(e.message); throw new DeskError(e.message, SAYS[e.message] ?? 'refused'); }
     },
-    // The local listener only: a finished answer, or who is calling.
-    async enter(req, { path, method, readBody }) {
+    // The local listener only: a finished answer, or who is calling. page: the server found the raw path on the list of addresses;
+    // only then does the way to the sign-in name it (T-0326).
+    async enter(req, { path, page: listed = false, search = '', method, readBody }) {
       if (path === '/api/health' && isRead(method)) { alive?.(); return { answer: { status: 200, body: { ok: true } } }; } // alive() throws when the store is broken: a 500
       if (path === '/login' && isRead(method)) return { answer: { status: 200, html: await page() } };
       if (path === '/login' && method === 'POST') return signIn(req, readBody);
@@ -115,7 +117,7 @@ export function openSignIn({ config, publicMode, passcodes, tokens, sessions, lo
       if (/^bearer\b/i.test(req.headers.authorization ?? '')) return byToken(req); // a token that fails never falls back to the cookie
       const who = whoOf(req.headers.cookie); const kind = who ? personKind(config, who) : null;
       if (kind) return { who, kind };
-      return path.startsWith('/api/') ? refuse(401, 'not_signed_in') : { answer: { redirect: '/login' } };
+      return path.startsWith('/api/') ? refuse(401, 'not_signed_in') : { answer: { redirect: method === 'GET' && listed ? loginFor(path, search) : '/login' } };
     },
     // Both listeners, before any route. It only adds a refusal: each route keeps its own checks.
     gate({ kind, method, path, req }) {

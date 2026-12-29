@@ -105,30 +105,20 @@ test('BU-T6b: dual.js marks its root with the card in front and tells the page o
   dual.destroy();
 });
 
-test('BU-T6b: the header Filters button controls the card in front; switching cards moves aria-controls and aria-expanded', async (t) => {
+// Delta 2026-12-29 (T-0335, owner 12-29 "board need to have its own filter. Activity need to have its own filter rather than filter as a top tab"): was "the header Filters button controls the card in
+// front" (T-0043). The Board half of that ask lives on here and in NAV-T8 s1, s2; the bar of Activity is always there (NAV-T8 s3).
+test('BU-T6b: the Board\'s Filters button opens and shuts the Board\'s sheet, whatever card is in front', async (t) => {
   const cards = node('div'); const factbar = node('div', { id: 'factbar' }); const filters = node('section', { id: 'filters' });
   const p = await runPage(t, createDeskServer(oneTicket()), { nodes: { cards, factbar, filters } });
-  const btn = p.byId.get('filtBtn'); const swapTo = (front) => { cards.dataset.front = front; for (const fn of cards.listeners['dual:front'] ?? []) fn(); };
-  const state = () => [btn.getAttribute('aria-controls'), btn.getAttribute('aria-expanded'), filters.hidden, factbar.hidden];
-  assert.ok(String(btn.title).startsWith('Filters:'), 'the button names what it does in its hint');
-  assert.deepEqual(state(), ['filters', 'true', false, false], 'Board in front at first');
-  btn.onclick();
-  assert.deepEqual(state(), ['filters', 'false', true, false]);
-  swapTo('activity');
-  assert.deepEqual(state(), ['factbar', 'true', true, false], 'the button follows the Activity card');
-  btn.onclick();
-  assert.deepEqual(state(), ['factbar', 'false', true, true], 'only the options bar flips');
-  btn.onclick();
-  assert.deepEqual(state(), ['factbar', 'true', true, false]);
-  swapTo('board');
-  assert.deepEqual(state(), ['filters', 'false', true, false], 'back on Board: the chips, still hidden');
-  btn.onclick();
-  assert.deepEqual(state(), ['filters', 'true', false, false]);
+  const btn = p.byId.get('filtBtn'); const state = () => [btn.getAttribute('aria-expanded'), filters.hidden, factbar.hidden];
+  assert.ok(String(btn.title).startsWith('Filters'), 'the button names what it does in its hint');
+  btn.onclick(); assert.deepEqual(state(), ['false', true, false]); btn.onclick(); assert.deepEqual(state(), ['true', false, false]);
+  cards.dataset.front = 'activity'; for (const fn of cards.listeners['dual:front'] ?? []) fn(); btn.onclick(); assert.deepEqual(state(), ['false', true, false], 'never the bar of Activity');
 });
 
 const THREADS = 'Threads: open asks and the sessions on this machine';
 test('BU-T7: the Threads button, its dialog title and its hint say the same thing', async (t) => {
-  assert.match(HTML, new RegExp(`<button id="actBtn" title="${THREADS}">Threads</button>`));
+  assert.match(HTML, new RegExp(`<button id="actBtn" hidden title="${THREADS}">Threads</button>`)); // Delta 2026-12-29 (T-0333, owner 12-29 "We don't need threads for now"): hidden until tabs.threads; the names hold (T-0043)
   const p = await runPage(t, createDeskServer(oneTicket()));
   await p.byId.get('actBtn').onclick(); await new Promise((r) => setTimeout(r, 80));
   const h3 = walk(p.byId.get('dlgBody'), (n) => n.tag === 'h3')[0];

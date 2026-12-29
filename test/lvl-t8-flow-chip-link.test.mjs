@@ -1,0 +1,19 @@
+// LVL-T8 [sev:mid] Dev Desk T-0330: the Flow chip in the header opens the page that explains the levels (public/flowswitch.js, hunk N2 of docs-plan-r1).
+// Owner words (2026-12-29, verbatim): "I think documentation needs an update. So we have the advanced L1, L2, L3 versions of things that is not reflected anywhere ... Think it from a customer user perspective, it is very difficult."
+// LVL-T8 s1 a press, Enter and Space each open the levels once. s2 where Docs is closed the chip is no link and does nothing. s3 without onLevels the chip is as before. s4 the level buttons switch, the chip never does. s5 the page hands it the move to /docs/flows, not a #.
+// Mutant: onLevels without the canLevels test (s2).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { makeDocument } from './fake-dom.mjs';
+import { mountFlowSwitch } from '../public/flowswitch.js';
+
+const settle = () => new Promise((r) => setTimeout(r, 10));
+async function mount(more = {}) { const document = makeDocument(), el = document.createElement('span'); document.body.append(el); const calls = [], opened = []; let flow = 'medium'; const call = async (method, path, body) => { calls.push(`${method} ${path}`); if (body) flow = body.flow; return { flow, canSwitch: true, pinned: false, mac: { flow: null } }; }; const sw = mountFlowSwitch({ document, el, call, schedule: () => () => {}, ...(more.no ? {} : { onLevels: () => opened.push(1) }), ...(more.can ? { canLevels: more.can } : {}) }); await settle(); return { document, el, sw, calls, opened, chip: el.querySelector('.fswchip'), key: (k) => document.fire(el.querySelector('.fswchip'), 'keydown', { key: k }) }; }
+const posts = (m) => m.calls.filter((c) => c.startsWith('POST')).length;
+
+test('LVL-T8 s1 a press, Enter and Space on the chip each open the levels once', async () => { const m = await mount({ can: () => true }); assert.deepEqual([m.chip.getAttribute('role'), m.chip.getAttribute('tabindex')], ['link', '0']); await m.chip.click(); assert.equal(m.opened.length, 1); const ev = await m.key('Enter'); assert.equal(ev.defaultPrevented, true); await m.key(' '); assert.equal(m.opened.length, 3); await m.key('a'); assert.equal(m.opened.length, 3); assert.equal(m.chip.textContent, 'Flow: Medium'); });
+test('LVL-T8 s2 where Docs is closed the chip is no link, and it follows the tab at each refresh', async () => { let open = false; const m = await mount({ can: () => open }); assert.deepEqual([m.chip.getAttribute('role'), m.chip.getAttribute('tabindex')], [null, null]); await m.chip.click(); await m.key('Enter'); assert.equal(m.opened.length, 0); open = true; await m.sw.refresh(); assert.equal(m.chip.getAttribute('role'), 'link'); open = false; await m.sw.refresh(); assert.equal(m.chip.getAttribute('role'), null); });
+test('LVL-T8 s3 without onLevels the chip is as before', async () => { const m = await mount({ no: true }); assert.equal(m.chip.getAttribute('role'), null); await m.chip.click(); assert.equal(posts(m), 0); });
+test('LVL-T8 s4 a level button switches once; the chip never does', async () => { const m = await mount({ can: () => true }); await m.chip.click(); assert.equal(posts(m), 0); await m.el.querySelector('[data-flow="advanced"]').click(); await settle(); assert.equal(posts(m), 1); assert.equal(m.opened.length, 1); assert.equal(m.chip.textContent, 'Flow: Advanced L1'); });
+test('LVL-T8 s5 the page opens /docs/flows from the chip, only where Docs is there', () => { const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'); const call = /mountFlowSwitch\(\{[^\n]*/.exec(html)?.[0] ?? ''; assert.match(call, /onLevels: \(\) => [\w.?]*nav\??\.go\('docs', \['flows'\]\)/); assert.match(call, /canLevels: \(\) => !docsTab\.hidden/); assert.ok(!/location/.test(call), 'no #'); });

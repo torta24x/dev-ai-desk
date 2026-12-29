@@ -59,8 +59,9 @@ const every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearIn
 // cards: [{ id, title, render(el, { narrow }), mini(el) }, ...] in the order they sit, left to right.
 // storage: localStorage or alike (may be missing or throw); viewer: who looks, so each viewer keeps their own focus.
 // schedule(fn, ms) -> cancel: the refresh timer, injectable for tests.
+// mini: false = the card that is not in front is not drawn and no timer runs; keys: false = the page owns [ and ] (Delta 2026-12-29, T-0336).
 // busy() -> true while the page has a panel, menu or dialog of its own open, so [ and ] leave it alone.
-export function mountDual({ root, cards, config = {}, storage = null, viewer = '', schedule = every, busy = () => false, overlay = globalThis.DeskOverlay, document = root.ownerDocument }) {
+export function mountDual({ root, cards, config = {}, storage = null, viewer = '', schedule = every, mini = true, keys = true, busy = () => false, overlay = globalThis.DeskOverlay, document = root.ownerDocument }) {
   const ids = cards.map((c) => c.id);
   const who = () => (typeof viewer === 'function' ? viewer() : viewer) || '';
   const key = () => `desk-dual:${who()}`;
@@ -106,7 +107,7 @@ export function mountDual({ root, cards, config = {}, storage = null, viewer = '
     if (typeof Event === 'function') root.dispatchEvent?.(new Event('dual:front'));
   }
   const narrowId = () => ids.find((id) => id !== focused);
-  const drawMini = () => { const p = parts.get(narrowId()); if (p) p.def.mini(p.mini); };
+  const drawMini = () => { if (!mini) return; const p = parts.get(narrowId()); if (p) p.def.mini(p.mini); };
   const drawFocused = () => { const p = parts.get(focused); p.def.render(p.body, { narrow: false }); };
 
   // A panel never outlives its card going narrow; one that will not close (unsaved edits kept) keeps the swap from happening.
@@ -129,8 +130,8 @@ export function mountDual({ root, cards, config = {}, storage = null, viewer = '
     if (ev.ctrlKey || ev.metaKey || ev.altKey || typing(ev.target) || panelOpen() || busy()) return;
     ev.preventDefault?.(); swap();
   };
-  document.addEventListener('keydown', onKey);
-  const cancel = schedule(() => drawMini(), refreshMs);
+  if (keys) document.addEventListener('keydown', onKey);
+  const cancel = mini ? schedule(() => drawMini(), refreshMs) : () => {};
 
   paint(); drawFocused(); drawMini();
   onFocus?.(focused); // T-0112
@@ -139,6 +140,7 @@ export function mountDual({ root, cards, config = {}, storage = null, viewer = '
     focused: () => focused,
     focus,
     swap,
+    panelOpen,
     // Redraw both now (the page's own live update): the focused card in full, the narrow one as its mini view.
     refresh: () => { drawFocused(); drawMini(); },
     // A side panel or quick look inside a card: it lives in that card, and outside click or Esc closes it.

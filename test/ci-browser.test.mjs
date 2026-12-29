@@ -16,7 +16,7 @@
 //   T19: public/ci.js poll() drops the append of new text -> the live-tail step goes red (probe line never on screen).
 //   T20: public/ci.js h() sets `text` with innerHTML instead of textContent -> window.__y is set, red.
 // Skips with a reason when Playwright is not found; fails instead when DD_SHOTS=1 (same rule as DDI-T9).
-// Ports: first free of 4972-4975 on 127.0.0.1 only (plan section 9); never a 47xx or 48xx port.
+// Ports: any free one over 48100 on 127.0.0.1 only; never a 47xx or 48xx port. Delta 2026-12-29 (T-0326, lead): was the first free of 4972-4975, which other stacks of this machine hold.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -67,7 +67,8 @@ function ciHome(pid) {
 }
 
 async function listenFree(server) {
-  for (let port = 4972; port <= 4975; port++) {
+  for (let i = 0; i < 40; i++) {
+    const port = 48101 + Math.floor(Math.random() * 16000);
     const ok = await new Promise((r) => {
       const no = () => r(false);
       server.once('error', no);
@@ -75,7 +76,7 @@ async function listenFree(server) {
     });
     if (ok) return port;
   }
-  throw new Error('no free port in 4972-4975');
+  throw new Error('no free port over 48100');
 }
 
 // One stack for both tests: server, child, browser; all closed in after() even when a test fails.
@@ -146,7 +147,7 @@ test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file
       assert.equal(await ciTab.getAttribute('aria-selected'), 'true');
       assert.equal(await page.$eval('#cards', (e) => e.hidden), true, '#cards hidden');
       assert.equal(await page.$eval('#ciMain', (e) => e.hidden), false, '#ciMain shown');
-      assert.equal(await page.evaluate(() => location.hash), '#ci');
+      assert.equal(await page.evaluate(() => location.pathname + location.hash), '/ci'); // Delta 2026-12-29 (T-0326, owner 12-29 "almost every tab every card need to have its own URL"): was #ci; the tab and its run (T-0112) keep an address
       const rows = await page.$$eval('#ciMain tr.cirow', (r) => r.map((x) => ({ id: x.dataset.run, state: x.dataset.state })));
       assert.equal(rows.find((r) => r.id === LIVE)?.state, 'running', 'the replay with a live pid runs');
       assert.equal(rows.find((r) => r.id === RED)?.state, 'failed');
@@ -159,7 +160,7 @@ test('DCI-T19: CI tab, runs list, failed run with marked error lines, whole-file
     await t.test('the failed run opens with its failed step open and its error lines marked', async () => {
       await page.click(`#ciMain tr.cirow[data-run="${RED}"]`);
       await page.waitForSelector('#ciMain .cistep.failed .cilogbox .cil.lerr', { timeout: 15_000 });
-      assert.equal(await page.evaluate(() => location.hash), `#ci/${RED}`);
+      assert.match(await page.evaluate(() => location.pathname + location.hash), new RegExp(`^/ci/${RED}(/[A-Za-z0-9._-]+)?$`));
       assert.match(await page.textContent('#ciMain .cicrumb'), /CI \/ ci:replay/);
       assert.equal(await page.$eval('#ciMain .cijobbtn[aria-current="true"]', (b) => b.dataset.state), 'failed', 'the failed job is selected');
       assert.equal(await page.$eval('#ciMain .cistep.failed .cisteph', (b) => b.getAttribute('aria-expanded')), 'true');

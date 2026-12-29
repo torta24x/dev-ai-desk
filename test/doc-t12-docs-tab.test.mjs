@@ -12,6 +12,7 @@
 // Delta 2026-12-25 (T-0252): s6 counts one style more, docs-graphs.css: the third view, Diagrams, has a style file of its own.
 // Delta 2026-12-25 (T-0251, the map): the map is drawn by docs-box.js, so docs-map.css, docs-map.js and docs-map-layout.js are gone (s2, s6) and docs-map-place.js and docs-menu.js are there;
 // s11, s14, s15: boxes are uml-box and map/p_.. opens one folder, not a whole home.
+// Delta 2026-12-29 (T-0326, owner 12-29 "almost every tab every card need to have its own URL"): s3 the address is /docs and its tails /docs/<view>/<id>, read and written by address.js; old #docs= links: NAV-T1 s5, NAV-T5 s2. The ask of 12-24 "add doc section in dev desk" holds. s5, s11 and s12 stay until docs.js takes onAddress.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -37,10 +38,9 @@ test('DOC-T12 s2 index.html: the pane, the styles, the import and the mount', ()
   for (const part of ["root: document.getElementById('docsMain')", "tab: document.getElementById('docsTab')", "count: document.getElementById('docsN')", 'api: deskApi', 'watching', 'storage', 'win: window']) assert.ok(call.includes(part), `mountDocs gets ${part}`);
 });
 
-test('DOC-T12 s3 index.html: the address rule with its tails, and the page rule', () => {
-  const src = /^const DOCS_HASH = \/(.+)\/;/m.exec(HTML)?.[1]; assert.ok(src, 'DOCS_HASH'); const re = new RegExp(src);
-  assert.deepEqual(['#docs', '#docs=flows', `#docs=file/${HUB}`].map((h) => re.exec(h)?.[1] ?? null), [null, 'flows', `file/${HUB}`]); assert.ok(!re.test('#docsx') && !re.test('#reports') && !re.test('#a#docs'));
-  assert.match(/^const onPage = .*/m.exec(HTML)?.[0] ?? '', /'docs'/); assert.match(HTML, /hashchange'[^\n]*DOCS_HASH/);
+test('DOC-T12 s3 index.html: the address with its tails, and the page rule', () => {
+  assert.ok(!/DOCS_HASH/.test(HTML), 'no # rule of its own'); assert.match(HTML, /docs: \{[^\n]*docs\.open\(parts\.join\('\/'\)\)/, 'the address hands Docs its tail'); assert.match(HTML, /onAddress: \(tail, o\) =>/, 'and Docs says where it goes');
+  assert.match(/^const onPage = .*/m.exec(HTML)?.[0] ?? '', /'docs'/);
 });
 
 test('DOC-T12 s4 index.html: prime before the first pages.add; the person switch primes again', () => {
@@ -48,9 +48,8 @@ test('DOC-T12 s4 index.html: prime before the first pages.add; the person switch
   assert.match(HTML, /^\s*pages\.add\('docs', \{ tab: 'docsTab', main: 'docsMain', page: docs \}\)/m); assert.match(HTML, /getElementById\('me'\)\.addEventListener\('change', \(\) => (?:\{ )?docs\.prime\(\)/);
 });
 
-test('DOC-T12 s5 index.html: the shared onShow line stays as it is and the wrap follows it', () => {
-  const start = HTML.indexOf('pages.onShow = (view) => { tabs.leave(view);'); assert.ok(start > 0, 'the shared line'); const end = HTML.indexOf('\n', HTML.indexOf("if (view === 'system')", start)); assert.ok(!/docs/i.test(HTML.slice(start, end)), 'no word of this tab in it');
-  const wrap = HTML.indexOf('const shown0 = pages.onShow;'); assert.ok(wrap > end, 'the wrap stands after it'); assert.match(HTML.slice(wrap, wrap + 200), /^const shown0 = pages\.onShow; pages\.onShow = \(view\) => \{ shown0\(view\); docs\.shown\(view\); \};/);
+test('DOC-T12 s5 index.html: one shared onShow line for every tab, with no word of Docs in it', () => { // Delta 2026-12-29 (T-0326): the wrap that wrote #docs is gone, the address is written for all tabs by note()
+  const start = HTML.indexOf('pages.onShow = (view) => {'); assert.ok(start > 0 && HTML.indexOf('pages.onShow =', start + 9) < 0, 'the one shared line'); const line = HTML.slice(start, HTML.indexOf('\n', start)); assert.ok(!/docs/i.test(line), 'no word of this tab in it'); assert.match(line, /tabs\.leave\(view\)/); assert.match(line, /note\(/); assert.ok(!/docs\.shown|shown0/.test(HTML), 'no wrap');
 });
 
 test('DOC-T12 s6 every file that the tab loads exists and is on the list of the server; a missing one leaves the whole desk empty', () => {

@@ -179,9 +179,12 @@ export function mountShell({ document, storage, root = document.documentElement,
     try { tickets = board?.tickets?.() ?? []; } catch { tickets = []; }
     // Δ 2026-12-16 (ship, SHIP-T01): r14 (T-0122) owns the Board count in #boardN; never wipe it
     if (!$('boardN')) setCount('deskTab', labels.deskTab, tickets.length);
-    let open = 0;
-    try { open = filters?.threads?.(tickets)?.open?.length ?? 0; } catch { open = 0; }
-    setCount('actBtn', labels.actBtn, open);
+    const act = $('actBtn');
+    if (act && !act.hidden) { // Delta 2026-12-29 (T-0333): no count for a button that is off
+      let open = 0;
+      try { open = filters?.threads?.(tickets)?.open?.length ?? 0; } catch { open = 0; }
+      setCount('actBtn', labels.actBtn, open);
+    }
     const fb = $('filtBtn');
     if (fb) {
       const n = Array.from(filtersEl()?.querySelectorAll('.fchip') ?? []).filter((c) => c.getAttribute('aria-pressed') === 'false').length;

@@ -3,7 +3,7 @@
 // §1 one icon button right before the theme group; a click opens a menu with "This page" and "All pages"; each row calls reset with its scope.
 // §2 keys: arrows go round, Enter picks, Esc and Tab close, focus goes back to the button; Shift+click is not a hidden second action.
 // §3 the mark: on when the open page has a changed layout, off for another page, off after a reset.
-// §5 the header gives back the room the button takes.
+// §5 the header gives back the room the button takes; Filters is not in it (T-0335).
 // §4 ui.css: handle at least 8 px, corner 14 px, touch-action none, a visible focus, nothing under 800 px.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -77,11 +77,15 @@ test('WIN-T13 §3 the mark is the answer of panes for the open page, and only th
   assert.equal('pageChanged' in shellModule, false, 'one owner of the question: panes.js');
 });
 
-test('WIN-T13 §5 ui.css: the header gives room back for the button: title, spacer, tabs, Filters and Sign out', () => {
+test('WIN-T13 §5 ui.css: the header gives room back for the button: title, spacer, tabs and Sign out; Filters stands in the Board', () => {
   const css = readFileSync(new URL('../public/ui.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const has = (sel, decl) => assert.ok([...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].some((m) => m[1].split(',').some((x) => x.trim() === sel) && m[2].includes(decl)), `${sel} ${decl}`);
   has('body > header h1', 'margin:0;'); has('body > header .spacer', 'margin-left:calc(-1 * var(--sp-2))'); has('body > header .tabs button', 'padding:0 var(--sp-2)');
-  has('body > header #filtBtn', 'padding:0 var(--sp-2)'); has('body > header #outBtn', 'padding:0 var(--sp-2)');
+  has('body > header #outBtn', 'padding:0 var(--sp-2)');
+  // Delta 2026-12-29 (T-0335, owner 12-29 "board need to have its own filter ... rather than filter as a top tab"): Filters left the header, so its room is given back whole. It stands in the first line of the Board.
+  const all = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => m[1].split(',').map((x) => [x.trim(), m[2]])); assert.deepEqual(all.filter(([sel]) => /header.*#filtBtn/.test(sel)).map(([sel]) => sel), [], 'a rule for Filters in the header is left');
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'); assert.match(html, /<div class="bbar"><button id="filtBtn"/); assert.ok(!/<header>[\s\S]*id="filtBtn"[\s\S]*<\/header>/.test(html));
+  const pad = all.filter(([sel, body]) => ['button', '#filtBtn', '.bbar button', '.bbar #filtBtn', '.bbar > #filtBtn', '.bbar > button'].includes(sel) && /(^|;)\s*padding:/.test(body)).map(([, body]) => /(?:^|;)\s*padding:([^;]+)/.exec(body)[1].trim()); assert.ok(pad.length, 'Filters has a padding'); for (const v of pad) assert.match(v, /^0 var\(--sp-\d\)$/, `its padding ${v}`);
 });
 
 test('WIN-T13 §4 ui.css: sizes, touch, focus, small screens', () => {

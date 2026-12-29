@@ -30,7 +30,8 @@ export function hashFor({ tab, id, job } = {}) {
 // window: where 'hashchange' fires (the browser's window by default). storage: unused, the saved focus lives in dual.js.
 // document and storage are accepted from callers and not used here.
 // keys: false = the nav is a shared row whose arrow keys and tabindex another module owns (Δ 2026-12-16 ship: one tab bar).
-export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, location = null, api = null, onSelect = null, keys = true, window: win = globalThis.window ?? null }) {
+// move(fn): the page's frame for one view change (public/address.js); without it fn just runs (Delta 2026-12-29, T-0326).
+export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, location = null, api = null, onSelect = null, keys = true, move = (fn) => fn(), window: win = globalThis.window ?? null }) {
   const buttons = new Map(TABS.map((t) => [t, nav.querySelector(`[data-tab="${t}"]`)]));
   const ciBtn = buttons.get('ci');
   if (ciBtn) ciBtn.hidden = true;
@@ -59,13 +60,14 @@ export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, locat
   }
 
   // Select a tab; route = { id?, job? } for CI. Board and Activity also focus that card.
-  async function select(tab, route = {}, { hash = true } = {}) {
+  const select = (tab, route = {}, opts = {}) => move(() => selectNow(tab, route, opts));
+  async function selectNow(tab, route, { hash = true } = {}) {
     if (!TABS.includes(tab)) return false;
     if (tab === 'ci') {
       if (!ciOn) { pending = route; return false; }
       active = 'ci'; paint(); showCi(route);
       if (hash) setHash(hashFor({ tab: 'ci', ...route }));
-      onSelect?.('ci');
+      onSelect?.('ci', route);
       return true;
     }
     active = tab; paint(); showCards();
@@ -152,7 +154,8 @@ export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, locat
 
 // Δ 2026-12-13 (T-0122): the tab row on top: Board, Activity, System, Trial usage. One selected at a time.
 // Board and Activity are the two cards (dual.js); System and Trial usage take the page under the tabs.
-export function mountTabs({ document, storage, dual, usage, system, Observer = globalThis.MutationObserver }) {
+// restore: false = the address names a place, so the kept tab is not opened. move(fn): the page's frame for one view change (Delta 2026-12-29, T-0326).
+export function mountTabs({ document, storage, dual, usage, system, Observer = globalThis.MutationObserver, restore = true, move = (fn) => fn() }) {
   const $ = (id) => document.getElementById(id);
   const TAB = { board: 'deskTab', activity: 'flowTab', system: 'sysTab', usage: 'usageTab' };
   let cur = null;
@@ -161,7 +164,13 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
   const handle = { onShow: null }; // onShow(view): set by the page so the CI tab row hears every show() (r14 integrate)
   const mark = (view) => { for (const [v, id] of Object.entries(TAB)) { const b = $(id); if (!b) continue; const on = v === view; b.setAttribute('aria-selected', String(on)); b.setAttribute('aria-pressed', String(on)); } };
   const save = (v) => { try { storage?.setItem('desk-tab', isPage(v) ? v : 'desk'); } catch { /* storage may be blocked */ } };
+  // The frame ends when the view is on the screen; what a page still reads after that is no part of the move.
   async function show(view) {
+    let reads = null;
+    await move(async () => { reads = swap(view); if (!isPage(view)) await reads; });
+    await reads;
+  }
+  async function swap(view) {
     const leaving = cur; cur = view;
     if (leaving === 'system' && view !== 'system') system.hide();
     if (leaving === 'usage' && view !== 'usage') usage.hide();
@@ -174,7 +183,7 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
     if (cur === view && (view === 'board' || view === 'activity')) mark(view);
   }
   for (const [v, id] of Object.entries(TAB)) { const b = $(id); if (b) b.onclick = () => show(v); }
-  let stored = null; try { stored = storage?.getItem('desk-tab') ?? null; } catch { /* ignore */ }
+  let stored = null; if (restore) try { stored = storage?.getItem('desk-tab') ?? null; } catch { /* ignore */ }
   if (stored === 'usage' || stored === 'system') show(stored);
   else { cur = dual.focused(); mark(cur); }
   if (Observer) {
@@ -198,3 +207,42 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
   }
   return Object.assign(handle, { show, current: () => cur, leave, add });
 }
+
+// Delta 2026-12-29 (T-0336): the side tabs. Owner 12-29 "once I click on activity, activity shows up, and then there should be another
+// tab on the right side saying, let's say, branches ... It just need to be saying activity". Left = the tab before the open one in the
+// ring, right = the one after; none at an end and none on a view outside the ring. The name only: no count, no title.
+// ring(): the names of the tabs that are on, in order ('board' or { view, label }); current(): the open view; go(view); busy(): the page has a window of its own open.
+const LABELS = { board: 'Board', activity: 'Activity', branches: 'Branches', ci: 'CI' };
+const writes = (t) => Boolean(t) && (/^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName ?? '') || t.isContentEditable === true);
+export function mountStrips({ document, ring, current, go, busy = () => false, Resize = globalThis.ResizeObserver }) {
+  const body = document.body, head = document.querySelector('header');
+  const make = (id, side) => { const b = document.createElement('button'); b.setAttribute('id', id); b.setAttribute('type', 'button'); b.className = 'sidetab'; b.hidden = true; b.addEventListener('click', () => step(side)); return b; };
+  const left = make('stripL', -1), right = make('stripR', 1);
+  const all = [...body.children], next = all[all.indexOf(head) + 1] ?? null; // right after the header
+  body.insertBefore(left, next); body.insertBefore(right, next);
+  const list = () => (typeof ring === 'function' ? ring() : ring).map((x) => (typeof x === 'string' ? { view: x, label: LABELS[x] ?? x } : { label: LABELS[x.view] ?? x.view, ...x }));
+  const beside = (side) => { const all = list(), i = all.findIndex((x) => x.view === current()); return i < 0 ? null : all[i + side] ?? null; };
+  function step(side) { const to = beside(side); return to ? go(to.view) : undefined; }
+  function draw() {
+    for (const [b, side, mark] of [[left, -1, 'data-strip-l'], [right, 1, 'data-strip-r']]) {
+      const to = beside(side), held = document.activeElement === b;
+      b.hidden = !to;
+      if (!to && held) head?.querySelector('[aria-selected="true"]')?.focus?.(); // the ring ends here: the keyboard goes on from the top tab of the open view
+      if (to) { if (b.textContent !== to.label) b.textContent = to.label; b.dataset.view = to.view; body.setAttribute(mark, ''); } else { delete b.dataset.view; body.removeAttribute(mark); }
+    }
+  }
+  // A window over the page keeps the keys to itself; so does the box of a CI log.
+  const covered = () => [...document.querySelectorAll('dialog')].some((d) => d.open) || [...document.querySelectorAll('.menu')].some((m) => m.classList.contains('floating')) || shown(document.getElementById('brPanel')) || Boolean(document.activeElement?.closest?.('.cilog, .cilogbox'));
+  const onKey = (ev) => {
+    const side = ev.key === '[' ? -1 : ev.key === ']' ? 1 : 0;
+    if (!side || ev.ctrlKey || ev.metaKey || ev.altKey || writes(ev.target) || busy() || covered()) return;
+    ev.preventDefault?.(); return step(side);
+  };
+  document.addEventListener('keydown', onKey);
+  const measure = () => { const h = head?.getBoundingClientRect?.().height; if (h > 0) document.documentElement?.style?.setProperty?.('--head-h', `${Math.round(h)}px`); };
+  const sizes = Resize && head ? new Resize(measure) : null; sizes?.observe(head);
+  measure(); draw();
+  return { draw, destroy() { sizes?.disconnect(); document.removeEventListener('keydown', onKey); left.remove(); right.remove(); for (const m of ['data-strip-l', 'data-strip-r']) body.removeAttribute(m); } };
+}
+// On the screen: in the page, and neither it nor a box around it hidden.
+function shown(el) { if (!el) return false; for (let n = el; n; n = n.parentNode) if (n.hidden === true) return false; return true; }

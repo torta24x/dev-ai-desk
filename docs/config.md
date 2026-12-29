@@ -27,11 +27,14 @@ The server reads `config.json`. Copy `config.example.json` to start. File order:
 | pauseDir | string | data/pause | Set by the server at start (not read from the file). Where pause notes are saved. | "data/pause" |
 | title | string | "Dev Desk" | Name shown on the sign-in page and the header. | "My Desk" |
 | tagline | string | "Tickets, agents and activity." | One line under the title. | "Tickets, agents and activity." |
-| dual | object | see example | Dual view tuning: focused, refreshMs, animateMs. | {"focused": 0.9} |
+| dual | object | see example | Dual view tuning: focused, refreshMs, animateMs. focused no longer sets a width: one card fills the page and its neighbours are side tabs. | {"focused": 0.9} |
+| tabs | object | none = both off | Two tabs that are off unless the word here is true; see [tabs](#tabs). | {"prompts": true} |
+| tabs.prompts | boolean | false | true = the Prompts tab. It also needs prompt.enabled. | true |
+| tabs.threads | boolean | false | true = the Threads button in the header. | true |
 
 ## What the board answer sends
 
-`GET /api/board` sends six keys of this file, to every signed-in person, on the local and the public listener alike:
+`GET /api/board` sends seven keys of this file, to every signed-in person, on the local and the public listener alike:
 
 | Key | What goes out |
 |---|---|
@@ -39,10 +42,27 @@ The server reads `config.json`. Copy `config.example.json` to start. File order:
 | owners, users | the names |
 | transitions | of each row only from, to and shows |
 | dual | only focused, refreshMs and animateMs |
+| tabs | only prompts and threads; no key is sent when the file has none |
 
 - Every other key stays on the server; to show a new key on a page, add it to `src/board-config.mjs`.
 - A value of the wrong type is left out.
 - title, every row's shows, and the names in users and owners reach every signed-in person, guests on the public listener too: put no private text, path or address in them.
+
+## tabs
+
+Both are off without a key. One word switches one on: set it to true and start the desk again.
+Only the page reads them; no route, table or timer changes.
+
+Threads off (tabs.threads):
+
+- The "Latest sessions" table (15 rows) and the Threads count in the header are shown nowhere else.
+- Tokens by repo and by model are on Machines. Open asks are in the Needs you part of each ticket.
+
+Prompts off (tabs.prompts):
+
+- `desk prompts`, `desk prompt`, `desk reply`, the delivery of a waiting prompt and the chat on Branches work as before.
+- A reply to a thread that was not sent from the Branches chat is read with `desk prompt P-n` only.
+- With the tab on, it has no address of its own: the address shows `/`.
 
 ## flow
 

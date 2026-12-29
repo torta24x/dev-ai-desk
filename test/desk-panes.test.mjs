@@ -183,14 +183,13 @@ test('DSK-T13 ensure inserts exactly one handle per target in the right place', 
   const p = page();
   mount(p);
   assert.equal(handles(p.doc, 'stage').length, 1);
-  for (const id of ['dual', 'filters', 'stage', 'agents', 'threads', 'dlg-threads', 'dlg-accounts', 'ucard', 'drawer']) one(p.doc, id);
-  assert.equal(panes9(p.doc).length, 9);
+  for (const id of ['filters', 'stage', 'agents', 'threads', 'dlg-threads', 'dlg-accounts', 'ucard', 'drawer']) one(p.doc, id);
+  assert.equal(panes9(p.doc).length, 8);
   const stage = one(p.doc, 'stage');
   const act = kids(p.act);
   assert.equal(act[act.indexOf(p.fstage) + 1], stage, 'stage handle is the next sibling of .fstage');
   const cards = kids(p.cards).filter((k) => !k.dataset.edge);
-  assert.equal(cards.length, 3);
-  assert.equal(cards[1], one(p.doc, 'dual'), 'dual handle sits between the cards');
+  assert.equal(cards.length, 2, 'no edge between the cards');
   const grid = kids(p.fgrid2);
   assert.equal(grid[grid.indexOf(p.ftasks) - 1], one(p.doc, 'agents'), 'agents handle sits before .ftasks');
   const f = kids(p.filters);
@@ -209,7 +208,7 @@ test('DSK-T13 ensure inserts exactly one handle per target in the right place', 
 test('DSK-T13 every handle has role, tabindex, orientation and aria values; identity is dataset.pane', () => {
   const p = page();
   mount(p);
-  for (const spec of PANES) {
+  for (const spec of PANES.filter((x) => !x.off)) {
     const h = one(p.doc, spec.id);
     assert.equal(h.dataset.pane, spec.id);
     assert.equal(h.getAttribute('role'), 'separator');
@@ -235,7 +234,7 @@ test('DSK-T13 a second ensure adds nothing and calls no append or insertBefore',
   api.ensure();
   api.ensure();
   assert.equal(calls, 0);
-  assert.equal(panes9(p.doc).length, 9);
+  assert.equal(panes9(p.doc).length, 8);
 });
 
 test('DSK-T13 after #filters.replaceChildren the next ensure re-adds its handle', () => {
@@ -328,34 +327,10 @@ test('DSK-T13 pointercancel saves once and clears resizing; non-primary button d
   assert.equal(p.doc.body.classList.contains('resizing'), false);
 });
 
-test('DSK-T13 dual: ArrowRight with the first card focused raises --pane-dual and sets narrow = 1 - v', async () => {
-  const p = page({ focusedFirst: true });
-  const { storage } = mount(p);
-  await key(p.doc, one(p.doc, 'dual'), 'ArrowRight');
-  const v = Number(p.doc.body.style.getPropertyValue('--pane-dual'));
-  near(v, 0.9 + 16 / 1800, 'dual', 1e-4);
-  near(Number(p.doc.body.style.getPropertyValue('--pane-dual-narrow')), 1 - v);
-  near(saved(storage, 'desk').dual, v, 'saved', 1e-4);
-});
-
-test('DSK-T13 dual: with the second card focused the sign flips', async () => {
-  const p = page({ focusedFirst: false });
-  mount(p);
-  await key(p.doc, one(p.doc, 'dual'), 'ArrowRight');
-  near(Number(p.doc.body.style.getPropertyValue('--pane-dual')), 0.9 - 16 / 1800, 'dual', 1e-4);
-});
-
-test('DSK-T13 dual values are clamped to 0.75 - 0.95', async () => {
-  const p = page();
-  mount(p);
-  const h = one(p.doc, 'dual');
-  await key(p.doc, h, 'End');
-  near(Number(p.doc.body.style.getPropertyValue('--pane-dual')), 0.95);
-  await key(p.doc, h, 'ArrowRight');
-  near(Number(p.doc.body.style.getPropertyValue('--pane-dual')), 0.95);
-  await key(p.doc, h, 'Home');
-  near(Number(p.doc.body.style.getPropertyValue('--pane-dual')), 0.75);
-  near(Number(p.doc.body.style.getPropertyValue('--pane-dual-narrow')), 0.25);
+// Delta 2026-12-29 (T-0336, owner 12-29 "they need to be half the current size ... smaller just to click enough"): the drag edge between Board and Activity is given up: the side tabs have one size. Four tests of
+// its keys and its limits went with it. Every other edge of the ask of 12-22 "each section window ... should be adjustable" is held here and in WIN-T11; what a kept split does: NAV-T7 s4.
+test('DSK-T13 the split of the two cards is an off row: only that one, with no edge', () => {
+  assert.deepEqual(PANES.filter((x) => x.off).map((x) => x.id), ['dual']); const p = page(); mount(p); assert.equal(handles(p.doc, 'dual').length, 0); assert.equal(p.doc.body.style.getPropertyValue('--pane-dual'), '');
 });
 
 test('DSK-T13 agents: ArrowRight with .fgrid2 width 1000 adds 1.6 percent', async () => {
@@ -417,8 +392,7 @@ test('DSK-T13 saved values of every tab are applied on mount and clamped', () =>
   }));
   const v = (n) => p.doc.body.style.getPropertyValue(n);
   assert.ok(parseFloat(v('--pane-stage')) <= H - 160, v('--pane-stage'));
-  near(Number(v('--pane-dual')), 0.8);
-  near(Number(v('--pane-dual-narrow')), 0.2);
+  assert.equal(v('--pane-dual') + v('--pane-dual-narrow'), '', 'a kept split is not applied');
   near(parseFloat(v('--pane-agents')), 35);
   assert.equal(v('--pane-drawer'), '650px');
   assert.equal(v('--pane-filters'), '300px');
@@ -447,11 +421,3 @@ test('DSK-T13 destroy removes the handles and listeners, keeps the vars', async 
   assert.equal(p.doc.listeners.filter((l) => ['pointermove', 'pointerup', 'pointercancel'].includes(l.type)).length, 0);
 });
 
-test('DSK-T13 dual: one arrow step is 16 px of card width, the unit is content width minus padding and gap', async () => {
-  const p = page({ focusedFirst: true });
-  const w = { ...win, getComputedStyle: () => ({ paddingLeft: '12px', paddingRight: '12px', columnGap: '12px' }) };
-  mountPanes({ document: p.doc, storage: mapStorage(), win: w, observe: null });
-  await key(p.doc, one(p.doc, 'dual'), 'ArrowRight');
-  const space = 1812 - 36;
-  near(Number(p.doc.body.style.getPropertyValue('--pane-dual')), 1620 / space + 16 / space, 'dual', 1e-4);
-});

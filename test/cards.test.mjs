@@ -58,15 +58,12 @@ test('the page becomes two cards, Board then Activity, the split from config.dua
   p.done();
 });
 
-test('the narrow cards show live mini views: board column counts with a blocked mark, activity dots per running agent', async () => {
-  const p = setup(); await settle();
-  const mini = (id) => [...p.card(id).children].find((c) => c.className === 'dmini');
-  assert.match(mini('activity').textContent, /2 running/); assert.match(mini('activity').textContent, /1 blocked/);
-  assert.deepEqual(mini('activity').querySelectorAll('.dmdot').map((d) => d.className), ['dmdot m-opus', 'dmdot m-fable']);
-  await p.cards.dual.focus('activity'); await settle();
-  assert.deepEqual(mini('board').querySelectorAll('.dmrow').map((r) => [r.textContent, r.classList.contains('blocked')]), [['Inbox1', false], ['Building1', true]]);
-  assert.ok(p.timers.some((t) => t.ms === 30000), 'narrow card refreshes every 30 s');
-  p.done();
+// Delta 2026-12-29 (T-0336, owner 12-29 "The information display doesn't need to be there ... It just need to be saying activity"): was "the narrow cards show live mini views". The mini view and its timer are gone from
+// the page; the swap of the two cards (T-0034) holds. dual.js by itself still draws them (dual.test).
+test('one card stands in front and the other is not drawn: no mini view, no timer for it, before and after a swap', async () => {
+  const p = setup(); await settle(); const mini = (id) => [...p.card(id).children].find((c) => c.className === 'dmini')?.textContent ?? '';
+  assert.deepEqual([mini('board'), mini('activity')], ['', '']); assert.equal(p.card('activity').classList.contains('narrow'), true);
+  await p.cards.dual.focus('activity'); await settle(); assert.deepEqual([mini('board'), mini('activity')], ['', '']); assert.equal(p.card('board').classList.contains('narrow'), true); assert.equal(p.timers.length, 1, 'only the refresh of Activity itself'); p.done();
 });
 
 test('the Activity card holds one options bar, no summary row, the graph, the agents list, done tasks and usage: no second chain or agent section, no help text (owner 12-04)', async () => {
@@ -250,10 +247,11 @@ test('review: two quick opens show one agent panel, the later one', async () => 
   p.done();
 });
 
-test('review: the legend follows the colours the server sends, and the narrow card asks only for running agents', async () => {
+// Delta 2026-12-29 (T-0336, owner 12-29 "The information display doesn't need to be there ... It just need to be saying activity"; lead ruling): was "... and the narrow card asks only for running agents" (T-0007 review:
+// the small view must stay light). The small view is gone, so a card behind asks for nothing at all; its count stands in the top tab (#flowN, NAV-T6 s2), the name on the side tab (NAV-T6 s1, s3).
+test('review: the legend follows the colours the server sends, and the card behind asks for no agents', async () => {
   const p = setup(); await settle();
-  assert.ok(p.asked.includes('/api/flow/agents?state=active'), 'mini asks for running agents only');
-  assert.ok(!p.asked.includes('/api/flow/agents?state=all'), 'nothing heavy while narrow');
+  assert.deepEqual(p.asked.filter((x) => x.startsWith('/api/flow/agents')), [], 'nothing is asked for a card that is not in front');
   FLOW.legend = [{ colour: 'orange', models: ['sonnet'] }, { colour: 'green', models: ['opus'] }, { colour: 'blue', models: [] }];
   await p.cards.dual.focus('activity'); await settle();
   assert.match(p.find('.flegend')[0].textContent, /^Sonnet.*Opus.*Other models.*Blocked$/);

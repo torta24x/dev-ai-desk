@@ -209,14 +209,14 @@ test('FLW-T15 a server legend is followed as sent (blue reads Other models); the
   } finally { p.done(); }
 });
 
-test('FLW-T15 the narrow Activity card draws a purple running agent as an m-haiku mini dot', async () => {
+// Delta 2026-12-29 (T-0336, owner 12-29 "The information display doesn't need to be there ... It just need to be saying activity"; lead ruling): was "the narrow Activity card draws a purple running agent as an m-haiku
+// mini dot" (T-0119: Haiku has its colour everywhere). The dots are gone from the page. The Haiku colour lives on in the legend, the graph (FLW-T11, FLW-T15 above) and the row of the agent, checked here; the
+// count stands in the top tab, the side tab holds the name only and opens its tab (NAV-T6 s1 to s3).
+test('FLW-T15 the Activity card behind draws no dot; in front, its purple running agent has the m-haiku colour', async () => {
   const agent = { id: 'H1', session: 's1', kind: 'helper', name: 'runner', model: 'claude-haiku-4-5', colour: 'purple', state: 'active', doing: 'x', started: NOW - 6e5, last: NOW - 2e3, cwd: '/x', ticket: 'T-1' };
   const p = await mount({}, [agent]);
   try {
-    await settle();
-    const card = [...p.root.children].find((c) => c.dataset.card === 'activity');
-    const mini = [...card.children].find((c) => c.className === 'dmini');
-    assert.ok(mini, 'mini view');
-    assert.deepEqual(mini.querySelectorAll('.dmdot').map((d) => d.className), ['dmdot m-haiku']);
+    await settle(); const card = [...p.root.children].find((c) => c.dataset.card === 'activity'); assert.equal(card.querySelectorAll('.dmdot').length, 0);
+    await p.cards.dual.focus('activity'); await settle(); assert.equal(card.querySelectorAll('.dmdot').length, 0); const row = card.querySelectorAll('[data-agent-row]')[0]; assert.ok(row, 'the row of the agent'); assert.ok([...row.querySelectorAll('.mdot'), ...row.querySelectorAll('.mbadge')].some((n) => n.classList.contains('m-haiku')), 'its colour');
   } finally { p.done(); }
 });

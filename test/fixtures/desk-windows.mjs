@@ -76,11 +76,13 @@ export function deskPage({ W = 1920, H = 1080, saved = {}, user = 'p1' } = {}) {
 export async function openDesk(t, opts, ...build) { const p = deskPage(opts); p.doc.body.append(...build.flatMap((f) => f(p))); await p.open(); t.after(p.close); return p; }
 
 /** The Branches page with a branch open: details on the left, the chat on the right, 16 px at the sides, 12 px between the parts. graph = what is left for the dial. */
-export const graph = (p, W = 1920, chat = true) => W - 32 - 12 - p.details.getBoundingClientRect().width - (chat ? 12 + p.side.getBoundingClientRect().width : 0);
+// inset (Delta 2026-12-29, T-0336): px at each side of the page, 16 as before; with the side tabs 88 at 1920 and 72 at 1366. branchPageIn(88) builds that page.
+export const graph = (p, W = 1920, chat = true) => W - 2 * (p.inset ?? 16) - 12 - p.details.getBoundingClientRect().width - (chat ? 12 + p.side.getBoundingClientRect().width : 0);
+export const branchPageIn = (inset) => (p) => { p.inset = inset; return branchPage(p); };
 export const branchPage = (p) => {
-  const { el } = p; const TOP = 120; const high = (_, H) => H - TOP;
-  const frame = el('div.bdframe', { l: 32, t: 300, w: 240, h: 270, H: 'bdframe-h' }, el('div.bdpic')); const details = el('aside.bdwin#brPanel[role=dialog]', { l: 16, t: TOP, w: 518, h: high, W: 'bdwin-w', H: 'bdwin-h' }, el('div.bdscroll', null, frame));
-  const chat = el('section.cht', { r: 16, t: TOP, w: 456, h: high, W: 'chat-w', H: 'chat-h' }, el('div.chtlist')); const side = el('div.brside', { r: 16, t: TOP, w: 456, h: high, W: 'chat-w', H: 'chat-h' }, chat);
-  Object.assign(p, { details, chat, side, frameEl: frame }); return [el('main#branchesMain', null, el('section.branches[data-panel=open]', null, el('div.brbody', { l: 16, t: TOP, w: (W) => W - 32, h: high }, details, el('div.brscroll[data-testid=scrollport]'), side)))];
+  const { el, inset = 16 } = p; const TOP = 120; const high = (_, H) => H - TOP;
+  const frame = el('div.bdframe', { l: inset + 16, t: 300, w: 240, h: 270, H: 'bdframe-h' }, el('div.bdpic')); const details = el('aside.bdwin#brPanel[role=dialog]', { l: inset, t: TOP, w: 518, h: high, W: 'bdwin-w', H: 'bdwin-h' }, el('div.bdscroll', null, frame));
+  const chat = el('section.cht', { r: inset, t: TOP, w: 456, h: high, W: 'chat-w', H: 'chat-h' }, el('div.chtlist')); const side = el('div.brside', { r: inset, t: TOP, w: 456, h: high, W: 'chat-w', H: 'chat-h' }, chat);
+  Object.assign(p, { details, chat, side, frameEl: frame }); return [el('main#branchesMain', null, el('section.branches[data-panel=open]', null, el('div.brbody', { l: inset, t: TOP, w: (W) => W - 2 * inset, h: high }, details, el('div.brscroll[data-testid=scrollport]'), side)))];
 };
 export const foldChat = (p, yes) => { if (yes) { p.chat.setAttribute('data-folded', '1'); p.chat.box = p.side.box = { ...p.chat.box, w: 36, W: null }; } else { p.chat.removeAttribute('data-folded'); p.chat.box = p.side.box = { ...p.chat.box, w: 456, W: 'chat-w' }; } p.win.dispatchEvent({ type: 'resize' }); p.events.pop(); };

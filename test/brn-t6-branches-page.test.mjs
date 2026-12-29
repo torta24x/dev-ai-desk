@@ -12,6 +12,7 @@
 // BRN-T6 s9 the Mac notice and sources that were not read.
 // BRN-T6 s10 index.html, and the two page files served with their types.
 // BRN-T6 s11 motion of the page around the dial.
+// Delta 2026-12-29 (T-0326, owner 12-29 "almost every tab every card need to have its own URL"): s10 the address is /branches (an old #branches link: NAV-T1 s5, NAV-T5 s2). The order Machines, Branches, CI and the ask of 12-22 "where the branches are and what state they are in" hold.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -76,7 +77,7 @@ test('BRN-T6 s9 the Mac says it does not report; the page says for which project
 });
 test('BRN-T6 s10 index.html: the tab after Machines and before CI, hidden at first; the page asks before a stored tab is restored', async (t) => {
   const at = (s) => { const i = HTML.indexOf(s); assert.ok(i >= 0, s); return i; }; const tab = /<button id="brTab"[^>]*>/.exec(HTML)?.[0] ?? ''; assert.match(tab, /\shidden[\s>]/); assert.match(HTML, /id="brTab"[^>]*>Branches <span class="tabn" id="brN"><\/span><\/button>/); assert.ok(at('id="sysTab"') < at('id="brTab"') && at('id="brTab"') < at('id="ciTab"')); assert.match(HTML, /<main class="g-page" id="branchesMain" hidden/); at('href="/branches.css"'); assert.match(HTML, /import \{ mountBranches \} from '\/branches\.js'/);
-  assert.ok(at('await brPage.prime()') < at('pages = mountTabs(') && at('pages = mountTabs(') < at("pages.add('branches', { tab: 'brTab', main: 'branchesMain', page: brPage })"), 'a stored view is restored only after the first look'); assert.match(HTML, /const onPage = [^\n]*'branches'/); assert.match(HTML, /#branches/); const ui = text('public/ui.css').replace(/\s+/g, ''); assert.match(ui, /@media\(max-width:1499px\)\{(?:[^{}]*\{[^{}]*\})*[^{}]*h1\{display:none\}/, 'the title gives its room to the flow switch under 1500 px');
+  assert.ok(at('await brPage.prime()') < at('pages = mountTabs(') && at('pages = mountTabs(') < at("pages.add('branches', { tab: 'brTab', main: 'branchesMain', page: brPage })"), 'a stored view is restored only after the first look'); assert.match(HTML, /const onPage = [^\n]*'branches'/); assert.match(HTML, /branches: page\('branches', 'brTab'/, 'the address /branches'); const ui = text('public/ui.css').replace(/\s+/g, ''); assert.match(ui, /@media\(max-width:1499px\)\{(?:[^{}]*\{[^{}]*\})*[^{}]*h1\{display:none\}/, 'the title gives its room to the flow switch under 1500 px');
   const server = createDeskServer(openStore(':memory:', { users: ['owner1'], owners: ['owner1'], agents: [], maxBuilding: 8, similarAt: 0.5, models: {} })); await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); }); for (const [f, type] of [['/branches.js', 'text/javascript'], ['/branches.css', 'text/css']]) { const res = await fetch(`http://127.0.0.1:${server.address().port}${f}`, { headers: { 'x-desk-user': 'owner1' } }); assert.equal(res.status, 200, f); assert.ok(res.headers.get('content-type').startsWith(type), f); }
 });
 test('BRN-T6 s11 motion: only transform, opacity and dash offset move; all of it stops under reduced motion; no script per frame', () => {

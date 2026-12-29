@@ -124,10 +124,18 @@
 .branches[data-narrow] .brhead{display:flex;align-items:center;gap:var(--sp-3);min-height:36px;white-space:nowrap;font-size:var(--fs-xs);color:var(--text-muted)}
 .branches[data-narrow] :is(.brtop,.brbar){display:contents}
 .branches[data-narrow] .brviews{align-self:center;margin-top:0}
-.branches[data-narrow] .brtagrow{flex:0 1 auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.branches[data-narrow] .brtagrow{flex:0 100000 auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .branches[data-narrow] .brtagrow :is(.brtags,.brtag,.brdone){flex:none;flex-wrap:nowrap}
 .branches[data-narrow] .brpicks{order:1;margin-left:0}
 .branches[data-narrow] .brmore{order:2;margin-left:0}
+/* Delta 2026-12-29 (T-0336): the head row ends where the page's own padding ends (ui.css --page-l, --page-r), so no button lies under a side tab: the tags
+   give way first, then the words of the last read. On a phone (the width where --page-x changes) the tags have a line of their own. */
+.branches[data-narrow] .brupdated{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:640px){
+  .branches[data-narrow] .brhead{flex-wrap:wrap;row-gap:0}
+  .branches[data-narrow] .brtagrow{order:3;flex:1 0 100%}
+  .branches[data-narrow] .brupdated{flex:1 1 0}
+}
 .branches[data-narrow] .brmorebox{max-height:calc(100vh - var(--br-top, 44px) - 60px);overflow-y:auto}
 .branches[data-narrow] .brmorebox .brcatrow{padding-bottom:var(--sp-1);margin-bottom:var(--sp-1);border-bottom:1px solid var(--border)}
 .branches[data-narrow] .brmorebox .brcatrow > *{flex-direction:column;gap:0}
