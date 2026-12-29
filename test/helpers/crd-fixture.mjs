@@ -116,7 +116,11 @@ export const EVERY = [
   F('sensitive', 'status', true, 'second checker'), ...['state', 'hold', 'waitsFor', 'waitingOn', 'dependsOn', 'deployed', 'live', 'mergeSha', 'mergedSha', 'mergedPR'].map((k) => F(k, 'status')),
   T('key', 'what', 'T-0901'), T('name', 'what'), T('ownerWords', 'what'), T('version', 'what'), T('category', 'what'), T('feature', 'what'), T('prompt', 'what'), T('acceptance', 'what'),
   ...['summary', 'goal', 'objective', 'branchDescription', 'scope', 'taskType', 'relatedTo'].map((k) => F(k, 'what')), F('asks', 'what', [ask(1, { item: 'zz-f-asks' })], 'zz-f-asks'), F('promptFrom', 'what', { agent: 'zz-f-promptFrom', by: 'auto' }, 'zz-f-promptFrom'),
-  ...['whatIDid', 'result', 'tryLink', 'url', 'artifact', 'checks', 'tests', 'testOutput', 'review', 'handoff'].map((k) => F(k, 'result')), ...['screenshots', 'liveShots', 'screenshotFiles', 'shots', 'designShots', 'beforeAfter'].map((k) => F(k, 'result', [`zz-f-${k}_`], `zz-f-${k}_`)),
+  ...['whatIDid', 'result', 'tryLink', 'url', 'artifact', 'checks', 'tests', 'testOutput', 'review', 'handoff'].map((k) => F(k, 'result')),
+  // Delta 2026-12-29 (T-0391): the 3 keys of the test loop, under Result. The sentinels add up (one line, one y row with its picture, a verdict that says matched), so the drawer draws them.
+  F('expectedSheet', 'result', [{ n: 1, expected: 'zz-f-expectedSheet' }], 'zz-f-expectedSheet'),
+  F('testRuns', 'result', [{ round: 1, item: 1, sheetRev: 1, expected: 'zz-f-expectedSheet', actual: 'zz-f-testRuns', match: 'y', shot: '/made-up/scratch/zz-run-1.png', by: 'agent1', at: iso(2) }], 'zz-f-testRuns'),
+  F('testVerdict', 'result', { state: 'matched', round: 1, matched: 1, of: 1, sheetRev: 1, stuck: false, cleared: 1, open: 2, at: iso(2) }, 'Testing successful'), ...['screenshots', 'liveShots', 'screenshotFiles', 'shots', 'designShots', 'beforeAfter'].map((k) => F(k, 'result', [`zz-f-${k}_`], `zz-f-${k}_`)),
   T('repo', 'work'), T('agent', 'work'), T('model', 'work'), T('branch', 'work'), T('finalBranch', 'work'), T('claims', 'work', ['zz-top-claims'], 'zz-top-claims'), T('tokensSpent', 'work', 4321, /4[,.]?321|4\.3k|4k/),
   ...['pr', 'prLink', 'worktree', 'base', 'sha', 'team', 'parent', 'related', 'machine', 'account', 'tokens', 'retries', 'commits', 'snippet'].map((k) => F(k, 'work')),
   T('receivedFrom', 'history'), T('receivedVia', 'history'), T('createdAt', 'history', iso(80), local(iso(80))), T('createdBy', 'history'), T('history', 'history', [{ at: iso(6), who: 'zz-top-history', action: 'moved', detail: { from: 'ready', to: 'building' } }], 'zz-top-history'),
@@ -131,7 +135,7 @@ export function every() {
 // What main (14a415b) draws of fields and columns in the drawer. A guest gets these and no more (plan r2, section 7).
 export const GUEST_NEW = ['ownerNeeds', 'ownerQuestion', 'openQuestion', 'question', 'state', 'hold', 'waitsFor', 'waitingOn', 'dependsOn', 'deployed', 'live', 'mergeSha', 'mergedSha', 'mergedPR',
   'goal', 'objective', 'branchDescription', 'scope', 'whatIDid', 'result', 'tryLink', 'url', 'tests', 'handoff', 'liveShots', 'screenshotFiles', 'shots', 'designShots', 'beforeAfter',
-  'prLink', 'worktree', 'base', 'sha', 'team', 'parent', 'related', 'note', 'reviewR2', 'sweep2', 'round4', 'progress1', 'ownerRulingA', 'ownerWords1b', 'decision7'];
+  'expectedSheet', 'testRuns', 'testVerdict', 'prLink', 'worktree', 'base', 'sha', 'team', 'parent', 'related', 'note', 'reviewR2', 'sweep2', 'round4', 'progress1', 'ownerRulingA', 'ownerWords1b', 'decision7'];
 
 // ---- 4. panel.js and the drawer ----
 export function panelJs(extra = {}) {

@@ -28,7 +28,15 @@
     : !Array.isArray(v) && typeof v === 'object' && Object.values(v).every(scalar) ? Object.entries(v).map(([k, x]) => `${k}: ${x}`).join('\n') // a small table, one line each
     : JSON.stringify(v, null, 1));
 
-  const historyLine = (h) => (h.detail?.to ? `${h.detail.action ? h.detail.action + ': ' : ''}${LABEL[h.detail.from] ?? h.detail.from ?? ''} to ${LABEL[h.detail.to] ?? h.detail.to}`
+  // Delta 2026-12-29 (T-0391): the desk's two test-loop entries, in words (no free text is in them).
+  const plainObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+  const loopLine = (h) => {
+    const d = plainObj(h.detail) ? h.detail : {};
+    if (h.action === 'sheet') return `Expected sheet, revision ${d.rev ?? 0}, ${d.lines ?? 0} line${d.lines === 1 ? '' : 's'}`;
+    const rows = Array.isArray(d.rows) ? d.rows : []; const by = new Map(); for (const r of rows) by.set(r?.round, [...(by.get(r?.round) ?? []), r]);
+    return [...by].map(([round, rs]) => `Round ${round}: ${rs.length} result${rs.length === 1 ? '' : 's'}, ${rs.filter((r) => r?.match === 'y').length} match`).join('; ');
+  };
+  const historyLine = (h) => (h.action === 'sheet' || h.action === 'runs' ? loopLine(h) : h.detail?.to ? `${h.detail.action ? h.detail.action + ': ' : ''}${LABEL[h.detail.from] ?? h.detail.from ?? ''} to ${LABEL[h.detail.to] ?? h.detail.to}`
     : `${h.action}${h.detail && Object.keys(h.detail).length ? ': ' + Object.keys(h.detail).join(', ') : ''}`);
 
   // Where a ticket lives, one part per level; a level nobody has picked yet reads "not set".
@@ -77,7 +85,7 @@
     needs: 'blocker ownerNeeds ownerQuestion openQuestion question',
     status: 'pauseRequested pauseFile autoMove eta sensitive state hold waitsFor waitingOn dependsOn deployed live mergeSha mergedSha mergedPR',
     what: 'summary goal objective branchDescription scope taskType relatedTo asks promptFrom',
-    result: 'whatIDid result tryLink url artifact checks tests testOutput review handoff screenshots liveShots screenshotFiles shots designShots beforeAfter',
+    result: 'expectedSheet testRuns testVerdict whatIDid result tryLink url artifact checks tests testOutput review handoff screenshots liveShots screenshotFiles shots designShots beforeAfter', // Delta 2026-12-29 (T-0391): the test loop keys
     work: 'pr prLink worktree base sha team parent related machine account tokens retries commits snippet',
     history: 'lastPauseFile promptLoop note',
   });
@@ -106,6 +114,9 @@
       else if (isObj(f.blocker)) { const { what, evidence, solution, word } = f.blocker; item('blocker', 'critical', 'Blocked', { what, evidence, solution, word }, ['what', 'word', 'solution', 'evidence']); }
     }
     if (guest) return out;
+    const tt = isClosed(t) ? null : testingOf(t); // Delta 2026-12-29 (T-0391, R6): at most 3 failed lines, then "and n more"
+    if (tt?.stuck) { item('testVerdict', 'critical', 'Testing', { what: tt.stuckLine }, KNOWN);
+      out.at(-1).lines = [...(tt.note ? [tt.note] : []), ...tt.failed.slice(0, 3), ...(tt.failed.length > 3 ? [`and ${tt.failed.length - 3} more`] : [])]; }
     for (const v of Array.isArray(f.ownerNeeds) ? f.ownerNeeds : [f.ownerNeeds]) if (some(v)) item('ownerNeeds', 'warn', 'Needs you', v, [...KNOWN, 'probedAt']);
     for (const k of QUESTIONS) if (some(f[k])) item(k, 'warn', 'Question', f[k], KNOWN);
     return out;
@@ -115,6 +126,35 @@
     const items = needsItems(t, guest); const waiting = t.status === 'waiting_owner' && !items.length;
     const asks = [].concat(t.fields?.asks ?? []).filter((a) => a?.who === 'owner' && a.state !== 'done').length;
     return items.length || waiting || asks ? { tone: items.some((x) => x.tone === 'critical') ? 'critical' : 'warn', items, asks, waiting } : null;
+  }
+
+  // Delta 2026-12-29 (T-0391, check R1): the badge is counted again where it is drawn: the stored verdict says matched AND every sheet
+  // line has, in the verdict's round and sheet revision, a y row with its picture, its seen text and the line's text of now.
+  // The desk's rule (src/test-loop.mjs blankText), word for word: a mark such as a check sign is text, a line of invisible characters is not.
+  const blankLine = (x) => typeof x !== 'string' || !/[\p{L}\p{N}\p{P}\p{S}\p{Co}]/u.test(x.replace(/[\p{Default_Ignorable_Code_Point}⠀\u{1d159}]/gu, ''));
+  const adds = (sheet, runs, v) => v.state === 'matched' && sheet.length > 0 && sheet.every((l) => runs.some((r) => r.round === v.round && r.sheetRev === v.sheetRev && r.item === l.n
+    && r.match === 'y' && typeof r.shot === 'string' && r.shot !== '' && !blankLine(r.actual) && r.expected === l.expected));
+  const markOf = (r) => (!r ? 'Not run' : r.match === 'y' ? 'Match' : r.match === 'n' ? 'No match' : 'Not run');
+  // What the ticket shows of its test loop, or null when it has none (a sheet and a verdict of the right form are both needed).
+  function testingOf(t) {
+    const f = t?.fields ?? {}; const sheet = f.expectedSheet; const v = f.testVerdict; const runs = f.testRuns === undefined ? [] : f.testRuns;
+    if (!Array.isArray(sheet) || !isObj(v) || !Array.isArray(runs) || !sheet.every((l) => isObj(l) && Number.isInteger(l.n) && typeof l.expected === 'string')) return null;
+    const ok = runs.filter(isObj); const of = sheet.length; const round = Number.isInteger(v.round) ? v.round : 0; const rev = v.sheetRev;
+    const cur = ok.filter((r) => r.round === round && r.sheetRev === rev);
+    const rows = sheet.map((l) => { const r = cur.findLast((x) => x.item === l.n);
+      return { n: l.n, expected: l.expected, mark: markOf(r), round: r ? r.round : null, actual: r ? String(r.actual ?? '') : '', shot: typeof r?.shot === 'string' ? r.shot : '' }; });
+    const m = rows.filter((r) => r.mark === 'Match').length; const n = rows.filter((r) => r.mark === 'No match').length; const tested = m + n;
+    const badge = adds(sheet, ok, v); const state = badge ? 'matched' : v.state === 'mismatch' ? 'mismatch' : 'open';
+    const changedAfter = ok.filter((r) => r.sheetRev < rev).reduce((x, r) => Math.max(x, r.round), 0);
+    const note = rev >= 2 && changedAfter ? `Sheet changed after round ${changedAfter}` : '';
+    const lines = `${of} line${of === 1 ? '' : 's'}`;
+    const head = badge ? 'Testing successful' : v.state === 'matched' ? 'Record does not add up, run one more round' : !tested ? `${lines}, not tested yet`
+      : n ? `Round ${round}: ${m} of ${of} match` : `Round ${round}: ${tested} of ${of} tested so far`;
+    const side = badge ? `${of} of ${of}, round ${round}${note ? `, ${note.charAt(0).toLowerCase()}${note.slice(1)}` : ''}` : '';
+    const out = ok.filter((r) => !(r.round === round && r.sheetRev === rev)); const stuck = v.stuck === true && !badge && v.state !== 'matched';
+    return { state, stuck, badge, tone: badge ? 'good' : state === 'mismatch' || stuck || v.state === 'matched' ? 'warn' : '', head, side, note, rows,
+      earlier: { rounds: new Set(out.map((r) => r.round)).size, lines: out.map((r) => `Round ${r.round}, line ${r.item}: ${markOf(r)}. Expected: ${r.expected ?? ''}. Seen: ${r.actual ?? ''}.${r.shot ? ` ${baseName(String(r.shot))}` : ''}`) },
+      stuckLine: `Round ${round}, ${m} of ${of} match`, failed: rows.filter((r) => r.mark === 'No match').map((r) => r.expected) };
   }
 
   // The tile: three lines, and nothing that is not in here.
@@ -131,14 +171,14 @@
   }
   const whoOf = (next) => (!next ? '' : next.startsWith('Next: you') ? 'You' : next.startsWith('Next: manager') ? 'Manager' : 'Agent');
   function tileView(t, now = Date.now(), guest = false) {
-    const v = cardView(t, now); const b = t.fields?.blocker; const blocked = !isClosed(t) && Boolean(b);
-    const blockTitle = !blocked ? '' : isObj(b) ? `Blocked: ${some(b.what) ? say(b.what) : 'yes'}` : guest ? 'Blocked' : `Blocked: ${say(b)}`;
+    const v = cardView(t, now); const b = t.fields?.blocker; const stuck = !guest && !isClosed(t) && Boolean(testingOf(t)?.stuck); const blocked = !isClosed(t) && (Boolean(b) || stuck);
+    const blockTitle = stuck && !b ? `Testing: ${testingOf(t).stuckLine.replace(/^R/, 'r')}` : !blocked ? '' : isObj(b) ? `Blocked: ${some(b.what) ? say(b.what) : 'yes'}` : guest ? 'Blocked' : `Blocked: ${say(b)}`;
     const inner = !guest && typeof t.fields?.branch === 'string' ? t.fields.branch : ''; const full = String(t.branch || inner).trim();
     const age = guest ? { text: v.age, title: '' } : { text: agoOf(t.updatedAt, now), title: `Last change ${when(t.updatedAt)}` };
-    const title = t.name == null ? '' : String(t.name); const who = whoOf(v.next); const whoTitle = v.next.replace(/^Next: /, ''); const running = t.running > 0 ? t.running : 0;
+    const title = t.name == null ? '' : String(t.name); const lone = stuck && !b; const who = lone ? 'You' : whoOf(v.next); const whoTitle = lone ? 'testing needs you' : v.next.replace(/^Next: /, ''); const running = t.running > 0 ? t.running : 0;
     return { key: t.key, title, state: v.status, pause: Boolean(v.pause), who, whoTitle, blocked, blockTitle, running, auto: autoOf(t, now),
       branch: full ? { short: full.replace(/^(feature|work)\//, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || full, full } : null, age: age.text ? age : null,
-      label: [t.key, title, v.status, v.pause ? 'pause requested' : '', whoTitle ? `next: ${whoTitle}` : '', blocked ? blockTitle.replace(/^Blocked/, 'blocked') : '', running ? `${running} running` : ''].filter(Boolean).join(', ') };
+      label: [t.key, title, v.status, v.pause ? 'pause requested' : '', whoTitle ? `next: ${whoTitle}` : '', blocked ? (lone ? blockTitle.replace(/^T/, 't') : blockTitle.replace(/^Blocked/, 'blocked')) : '', running ? `${running} running` : ''].filter(Boolean).join(', ') };
   }
   // branchNames(full) -> the names the page knows; only a branch that is exactly one of them gets the hover mark.
   function tile(document, t, { now = Date.now(), guest = false, branchNames = () => [], branchHover = false } = {}) {
@@ -188,7 +228,7 @@
     const el = mk(document); const v = tileView(t, Date.now(), guest); const needs = needsOf(t, guest);
     const first = String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? ''; const prompt = String(t.prompt ?? '');
     const top = needs?.items.find((x) => x.tone === 'critical') ?? needs?.items[0];
-    const line = top ? `${top.tone === 'critical' ? 'Blocked' : 'Needs you'}: ${top.what}${top.word ? `. Say: ${top.word}` : ''}` : needs?.waiting ? NO_WORD : needs?.asks ? asksLine(needs.asks) : '';
+    const line = top?.k === 'testVerdict' ? `Testing: ${top.what.replace(/^R/, 'r')}` : top ? `${top.tone === 'critical' ? 'Blocked' : 'Needs you'}: ${top.what}${top.word ? `. Say: ${top.word}` : ''}` : needs?.waiting ? NO_WORD : needs?.asks ? asksLine(needs.asks) : '';
     const block = line ? el('div', { className: 'qblock', textContent: line }) : ''; if (block) block.dataset.tone = needs.tone;
     return el('div', { className: 'quick' },
       el('div', { className: 'qhead' }, el('span', { className: 'key', textContent: t.key }), ' ', el('b', { textContent: t.name ?? '' })), block,
@@ -510,9 +550,31 @@
     // An <img> cannot say who asks, so a picture is read with shot() when its place comes on the screen, and shown from memory.
     // slots: the places on screen, kept over a redraw so nothing is read twice; a place that goes away gives its memory back.
     let shotsOn = false; let probe = ''; let shotBox = null; const failed = new Set(); const slots = new Map(); const waiting = []; let reading = 0; let eye = null;
+    // Delta 2026-12-29 (T-0391): used = the places drawn in this redraw, by Testing and Pictures together, so freeSlots never frees one of them.
+    const used = new Set(); let loopFill = null; let loopShots = new Set();
+    const shotName = (x) => el('div', { className: 'text', textContent: x.name, title: x.text, dataset: { k: `f.${x.k}` } });
+    // One listed picture: its place (read when on screen) or, when it cannot be shown, its file name. bad: called when the route refuses it.
+    // at: the place that shows it (a Testing row), so one file named by several lines has a place of its own under each.
+    function one(x, bad = null, at = '') {
+      if (!shotsOn || failed.has(x.text)) return shotName(x); const key = ticket.key; const id = `${key} ${x.n} ${x.text} ${at}`; used.add(id); if (slots.has(id)) { const old = slots.get(id); old.bad = bad; return old.node; }
+      const alt = `${key} picture ${x.n + 1}`; const s = { key, n: x.n, text: x.text, alt, url: null, gone: false, bad };
+      s.fail = () => { if (s.gone) return; failed.add(x.text); s.node.replaceChildren(shotName(x)); s.gone = true; slots.delete(id); release(s); shotBox?.fillRest(); s.bad?.(); };
+      s.node = el('div', { className: 'shotslot' }, shot ? shotName(x) : imgOf(alt, `/api/tickets/${key}/shot?n=${x.n}`, s.fail)); slots.set(id, s); if (shot) look(s); return s.node;
+    }
+    const refill = () => { loopFill?.(); shotBox?.fill(); freeSlots(used); };
     const imgOf = (alt, src, onerror) => el('img', { className: 'shot', loading: 'lazy', alt, onerror, src });
     function freeSlots(keep = new Set()) {
-      for (const [id, x] of slots) if (!keep.has(id)) { slots.delete(id); x.gone = true; eye?.unobserve(x.node); if (x.url) root.URL.revokeObjectURL(x.url); x.url = null; }
+      for (const [id, x] of slots) if (!keep.has(id)) { slots.delete(id); x.gone = true; eye?.unobserve(x.node); release(x); }
+    }
+    // One file read once for every place that shows it (a joined picture may be named by several lines): the first place on screen reads it,
+    // the others use the same address; it is given back when the last place goes.
+    const blobs = new Map();
+    function release(x) { const b = blobs.get(x.text); x.url = null; if (!b) return; b.refs.delete(x); if (!b.refs.size) { if (b.url) root.URL.revokeObjectURL(b.url); blobs.delete(x.text); } }
+    function blobFor(x) {
+      let b = blobs.get(x.text);
+      if (!b) { b = { url: null, refs: new Set(), wait: null }; blobs.set(x.text, b);
+        b.wait = (async () => { const res = await shot(x.key, x.n); const blob = res?.ok ? await res.blob() : null; if (blob) { const url = root.URL.createObjectURL(blob); if (blobs.get(x.text) === b && b.refs.size) b.url = url; else root.URL.revokeObjectURL(url); } return b.url; })().catch(() => null); }
+      b.refs.add(x); return b;
     }
     function look(x) { // read it when it is on the screen
       if (!root.IntersectionObserver) { waiting.push(x); readNext(); return; }
@@ -524,34 +586,58 @@
     }
     async function readShot(x) {
       try {
-        const res = await shot(x.key, x.n); const blob = res?.ok ? await res.blob() : null; if (x.gone) return; if (!blob) { x.fail(); return; }
-        x.url = root.URL.createObjectURL(blob); x.node.replaceChildren(imgOf(x.alt, x.url, x.fail));
+        const b = blobFor(x); const url = b.url ?? await b.wait; if (x.gone) return; if (!url) { x.fail(); return; }
+        x.url = url; x.node.replaceChildren(imgOf(x.alt, url, x.fail));
       } catch { if (!x.gone) x.fail(); }
     }
     function askShots(key) {
       if (probe) return; probe = 'asked'; // 'asked' stays after an answer; 'failed': the next opening of a ticket asks again
-      api('GET', `/api/tickets/${key}/shot`).then((r) => { shotsOn = r?.on === true; if (shotsOn && ticket && shotBox) shotBox.fill(); }, () => { probe = 'failed'; });
+      api('GET', `/api/tickets/${key}/shot`).then((r) => { shotsOn = r?.on === true; if (shotsOn && ticket) refill(); }, () => { probe = 'failed'; });
     }
     function pictures(t, onlyOld) {
-      const all = shotRows(t); const { served, inline, named } = onlyOld ? { served: [], inline: all.inline.filter((x) => x.k === 'screenshots'), named: [] } : all; if (!served.length && !inline.length && !named.length) return null;
+      const all = shotRows(t); const { served, inline, named } = onlyOld ? { served: [], inline: all.inline.filter((x) => x.k === 'screenshots'), named: [] } : { ...all, served: all.served.filter((x) => !loopShots.has(x.text)) }; if (!served.length && !inline.length && !named.length) return null; // a picture drawn in Testing is not drawn here
       const name = (x) => el('div', { className: 'text', textContent: x.name, title: x.text, dataset: { k: `f.${x.k}` } });
       const box = el('div', { className: 'shots' });
       const rest = el('div', {}); // what cannot be shown; filled by itself, so a late failure touches nothing else
       const fillRest = () => { const lost = [...named, ...(shotsOn ? served.filter((x) => failed.has(x.text)) : [])];
         rest.replaceChildren(lost.length ? fold('notshown', `Not shown (${lost.length})`, ...lost.map((x) => el('div', { className: 'text', textContent: x.text, dataset: { k: `f.${x.k}` } }))) : ''); };
       const fill = () => {
-        const used = new Set();
-        const one = (x) => {
-          if (!shotsOn || failed.has(x.text)) return name(x); const id = `${t.key} ${x.n} ${x.text}`; used.add(id); if (slots.has(id)) return slots.get(id).node;
-          const alt = `${t.key} picture ${x.n + 1}`; const s = { key: t.key, n: x.n, alt, url: null, gone: false };
-          s.fail = () => { if (s.gone) return; failed.add(x.text); s.node.replaceChildren(name(x)); s.gone = true; slots.delete(id); if (s.url) root.URL.revokeObjectURL(s.url); shotBox?.fillRest(); };
-          s.node = el('div', { className: 'shotslot' }, shot ? name(x) : imgOf(alt, `/api/tickets/${t.key}/shot?n=${x.n}`, s.fail)); slots.set(id, s); if (shot) look(s); return s.node;
-        };
-        box.replaceChildren(...served.slice(0, 2).map(one), served.length > 2 ? fold('shots', `All pictures (${served.length})`, ...served.slice(2).map(one)) : '',
+        box.replaceChildren(...served.slice(0, 2).map((x) => one(x)), served.length > 2 ? fold('shots', `All pictures (${served.length})`, ...served.slice(2).map((x) => one(x))) : '',
           ...inline.map((x) => el('img', { className: 'shot', src: x.src, alt: `screenshot for ${t.key}`, dataset: { k: `f.${x.k}` } })), ...named.map(name), rest);
         fillRest(); freeSlots(used);
       };
       shotBox = { fill, fillRest }; if (served.length) askShots(t.key); fill(); return row('Pictures', box);
+    }
+
+    // ---- Testing: the first block of Result (T-0391) ----
+    // Light by design: all match = the badge and a closed fold; a mismatch = only the lines that do not match. Text of a test is text, never HTML.
+    function testingBlock(t) {
+      loopShots = new Set(); loopFill = null; if (guest()) return null;
+      const x = testingOf(t); if (!x) return null; const listed = shotRows(t).served; const holders = [];
+      const icon = (cls) => el('span', { className: `tl-ic ${cls}` });
+      const rowEl = (r) => {
+        const kind = r.mark === 'Match' ? 'match' : r.mark === 'No match' ? 'nomatch' : 'notrun'; let pic = '';
+        if (r.shot) { const hit = listed.find((y) => y.text === r.shot); const holder = el('div', { className: 'tl-pic' }); loopShots.add(r.shot); holders.push({ holder, hit, r }); pic = fold(`tl:${r.n}`, 'Before and after', holder); }
+        return el('div', { className: 'tl-row', dataset: { n: String(r.n), mark: kind } }, el('span', { className: 'tl-mark' }, icon(kind), r.mark),
+          el('div', { className: 'tl-exp', textContent: r.expected, dataset: { k: `f.expectedSheet.${r.n}` } }),
+          r.mark === 'Not run' ? '' : el('div', { className: 'tl-act', textContent: r.actual, dataset: { k: `f.testRuns.${r.round}.${r.n}` } }), pic);
+      };
+      const kind = x.badge ? 'good' : x.tone;
+      const headEl = el('div', { className: 'tl-head' }, icon(x.badge ? 'match' : x.tone === 'warn' ? 'warn' : 'notrun'),
+        x.badge ? el('span', { className: 'tl-badge', textContent: x.head }) : el('span', { className: 'tl-title', textContent: x.head }), x.side ? el('span', { className: 'tl-side', textContent: x.side }) : '');
+      // R5: 5 lines or fewer: every row shown, in the sheet's order, no fold. More: matched = all rows in one closed fold "Lines (n)"; else the
+      // No match and Not run rows stand open and the Match rows are in a closed fold "Match (n)".
+      const many = x.rows.length > 5; const shownRows = !many ? x.rows : x.badge ? [] : x.rows.filter((r) => r.mark !== 'Match');
+      const kept = !many ? [] : x.badge ? x.rows : x.rows.filter((r) => r.mark === 'Match');
+      const block = el('div', { className: 'tl', dataset: { role: 'testing', state: x.state, tone: kind } }, headEl, !x.badge && x.note ? el('div', { className: 'tl-note', textContent: x.note }) : '',
+        ...shownRows.map(rowEl), kept.length ? fold(x.badge ? 'tl:lines' : 'tl:match', `${x.badge ? 'Lines' : 'Match'} (${kept.length})`, ...kept.map(rowEl)) : '',
+        x.earlier.rounds ? fold('tl:earlier', `Earlier rounds (${x.earlier.rounds})`, ...x.earlier.lines.map((l) => el('div', { className: 'tl-old text', textContent: l }))) : '');
+      const miss = ({ holder, r }) => { const row = holder.parentNode?.parentNode; if (row?.dataset) row.dataset.shot = 'missing'; holder.append(el('div', { className: 'tl-miss', textContent: 'Picture not shown' })); void r; };
+      loopFill = () => { for (const h of holders) {
+        const row = h.holder.parentNode?.parentNode; if (row?.dataset) delete row.dataset.shot;
+        h.holder.replaceChildren(h.hit ? one(h.hit, () => miss(h), `tl${h.r.n}`) : el('div', { className: 'text', textContent: baseName(h.r.shot) }));
+        if (h.hit && shotsOn && failed.has(h.hit.text)) miss(h); } };
+      if (holders.some((h) => h.hit)) askShots(t.key); loopFill(); return block;
     }
 
     // ---- the six sections ----
@@ -562,6 +648,7 @@
       return el('div', { className: 'need', dataset: { k } },
         el('div', { className: 'nkind' }, el('b', { textContent: x.label }), x.kind ? ' ' : '', x.kind ? el('span', { className: 'muted', textContent: x.kind, dataset: { k: `${k}.kind` } }) : ''),
         ...(x.what ? (() => { const text = el('b', { textContent: x.what }); const n = el('div', { className: 'text', dataset: { k: `${k}.what` } }, text); return [n, cut(`${k}.what.${i}`, n, x.what)]; })() : []),
+        ...(x.lines ?? []).map((l, j) => el('div', { className: 'text', textContent: l, dataset: { k: `${k}.line${j}` } })),
         x.word ? el('div', { className: 'word', textContent: `Say: ${x.word}`, dataset: { k: `${k}.word` } }) : '',
         ...part('Fix', x.fix ? 'fix' : 'solution', x.fix || x.solution), ...(both ? part('Solution', 'solution', x.solution) : []), ...part('Evidence', 'evidence', x.evidence), ...part('Checked', 'probedAt', x.checked && day(x.checked)),
         x.more.length ? fold(`sub:${x.k}:${i}`, 'More', ...x.more.flatMap(([key, v]) => part(key, key, v))) : '');
@@ -606,7 +693,7 @@
           [F.version, F.category, F.feature, F.taskType, F.relatedTo].map(field),
           mine(...[['Scope', 'scope'], ['Goal', 'goal'], ['Objective', 'objective'], ['About the branch', 'branchDescription']].filter(([, k]) => k !== goalKey).map(([label, k]) => line(label, `f.${k}`, f[k]))),
           asks, text('prompt', 'Prompt', promptFrom(t)), text('acceptance', 'Acceptance'), addRow([F.taskType, F.relatedTo], asks || readOnly() ? null : plusAsk())),
-        section('result', mine(line('Built', 'f.whatIDid', f.whatIDid), line('Result', 'f.result', f.result), line('Try', 'f.tryLink', f.tryLink), line('Address', 'f.url', f.url)), line('Artifact', 'f.artifact', f.artifact), pictures(t, old),
+        section('result', testingBlock(t), mine(line('Built', 'f.whatIDid', f.whatIDid), line('Result', 'f.result', f.result), line('Try', 'f.tryLink', f.tryLink), line('Address', 'f.url', f.url)), line('Artifact', 'f.artifact', f.artifact), pictures(t, old),
           line('Checks', 'f.checks', f.checks), mine(line('Tests', 'f.tests', f.tests)), line('Test output', 'f.testOutput', f.testOutput, { cls: 'code' }), line('Review', 'f.review', f.review), mine(line('Handoff', 'f.handoff', f.handoff))),
         section('work', [F.repo, F.agent, F.model, F.branch, F.finalBranch, F.pr].map(field),
           mine(...[['Worktree', 'worktree'], ['Base', 'base'], ['Commit', 'sha'], ['Pull request link', 'prLink'], ['Team', 'team'], ['Parent', 'parent'], ['Related', 'related']].map(([label, k]) => line(label, `f.${k}`, f[k]))),
@@ -636,8 +723,8 @@
       const at = focusKey; const was = at && controls.get(at); const sel = was && typeof was.selectionStart === 'number' ? [was.selectionStart, was.selectionEnd] : null; const top = fresh ? 0 : body.scrollTop ?? 0;
       drawing = true;
       try {
-        boxes.clear(); controls.clear(); shotBox = null; drawnLive = JSON.stringify(liveOf(t.key)); const status = statusPill();
-        const parts = sections(t).filter(Boolean); if (!shotBox) freeSlots();
+        boxes.clear(); controls.clear(); shotBox = null; used.clear(); drawnLive = JSON.stringify(liveOf(t.key)); const status = statusPill();
+        const parts = sections(t).filter(Boolean); freeSlots(used);
         head.replaceChildren(
           el('div', { className: 'prow' }, el('span', { className: 'key', textContent: t.key, dataset: { k: 'key' } }), status[0],
             ctl('close', el('button', { className: 'x', textContent: 'Close', ariaLabel: 'Close panel', onclick: () => root.DeskOverlay.close(panel) }))),
@@ -690,5 +777,5 @@
       get ticket() { return ticket; },
     };
   }
-  root.DeskPanel = { CATS, catOf, isClosed, needsOf, tileView, tile, shotList, create, cardView, summaryOf, quickLook, moveMenu, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
+  root.DeskPanel = { CATS, catOf, isClosed, needsOf, testingOf, tileView, tile, shotList, create, cardView, summaryOf, quickLook, moveMenu, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
 })(globalThis);

@@ -403,11 +403,22 @@ export const GROUP_MIN = 2;
 const ANCHOR = new Set(['ask', 'ticket', 'next']);
 const MEMBER = new Set(['lead', 'helper', 'stage']);
 
+// Delta 2026-12-29 (T-0391): the test loop on the graph. The desk sends only a short `testing` summary on the test and run cards; the words
+// and the closed look are drawn here. matched: "TESTING SUCCESSFUL 3 OF 3"; mismatch: "ROUND 1: 2 OF 3 MATCH"; open or none: no word.
+export function testingWord(x) {
+  if (!x || typeof x !== 'object') return null;
+  if (x.state === 'matched') return `TESTING SUCCESSFUL ${x.matched} OF ${x.of}`;
+  if (x.state === 'mismatch') return `ROUND ${x.round}: ${x.matched} OF ${x.of} MATCH`;
+  return null;
+}
+// A test or run placeholder of a ticket whose test loop has fully matched reads closed (done), in words. Every node stays drawn.
+export const closedByTest = (n) => Boolean(n && n.kind === 'stage' && n.testing?.state === 'matched' && (n.loop?.role === 'test' || n.loop?.role === 'run'));
+
 // 'done' | 'planned' | null. live: the node's chain (cards joined by edges) holds a running agent or a blocked card.
 export function quietKind(node, live) {
   if (!node || node.blocked) return null;
   if (AGENT.has(node.kind)) return node.state === 'active' ? null : 'done';
-  if (node.kind === 'stage') return node.stage?.state === 'pending' ? 'planned' : 'done';
+  if (node.kind === 'stage') return node.stage?.state === 'pending' && !closedByTest(node) ? 'planned' : 'done';
   if (node.kind === 'fold') return 'done';
   if (ANCHOR.has(node.kind)) return live ? null : 'done';
   return null;
@@ -485,10 +496,12 @@ export function groupRuns(graph, { shown = new Set(), reveal = new Set(), off = 
     for (const x of ids) (open ? openOf : groupOf).set(x, id);
   }
 
+  const carry = (gr) => gr.ids.map((x) => byId.get(x)?.testing).filter((t) => testingWord(t)).at(-1);
   const groupNode = (gr) => {
     const first = byId.get(gr.ids[0]);
     return { id: gr.id, kind: 'group', q: gr.kind, ticket: first.ticket, repo: first.repo, label: groupLabel(gr.kind, gr.count),
       group: { kind: gr.kind, count: gr.count, ids: gr.ids, as: first.kind, summary: summaryOf(gr.ids.map((x) => byId.get(x))) },
+      ...(carry(gr) ? { testing: carry(gr) } : {}), // Delta 2026-12-29 (T-0391): the folded card shows the test word of the card it holds
       ...(first.loop ? { loop: { ...first.loop } } : {}) };
   };
   const firstOf = new Map(groups.filter((gr) => !gr.open).map((gr) => [gr.ids[0], gr]));
@@ -580,7 +593,7 @@ function nodeClass(n) {
   if (n.kind === 'group') return `fnode k-group q-${n.q}`; // Δ 2026-12-15 (T-0132): a folded run
   const agent = n.kind === 'lead' || n.kind === 'helper';
   return ['fnode', `k-${n.kind}`, n.loop || n.kind === 'stage' ? 'k-loop' : '', agent ? colourClass(n.colour) : '', n.state === 'active' ? 'active' : agent ? 'ended' : '', n.blocked ? 'blocked' : '', n.newest ? 'newest' : '',
-    n.stage?.state ? `s-${n.stage.state}` : '', n.mismatch ? 'mismatch' : '', n.q ? `q-${n.q}` : ''].filter(Boolean).join(' ');
+    n.stage?.state ? `s-${closedByTest(n) ? 'done' : n.stage.state}` : '', n.mismatch ? 'mismatch' : '', n.q ? `q-${n.q}` : ''].filter(Boolean).join(' ');
 }
 // Δ 2026-12-06 (T-0105, owner: "prompts in dev desk nodes are not visibale"): an agent card whose payload says it has a
 // prompt (promptChars > 0) carries a PROMPT pill in its top right corner (a click on it opens the prompt at once) and the
@@ -628,7 +641,7 @@ function groupBody(doc, n) {
   return [mk(doc, 'rect', { class: 'fstack', x: 8, y: 8, width: n.w, height: n.h, rx: 10 }), mk(doc, 'rect', { class: 'fstack', x: 4, y: 4, width: n.w, height: n.h, rx: 10 }),
     mk(doc, 'rect', { class: 'fbox', width: n.w, height: n.h, rx: 10 }),
     mk(doc, 'text', { class: 'ft1 fgcount', x: 14, y: 32 }, n.label), mk(doc, 'text', { class: 'ft2 fgsum', x: 14, y: 54 }, fit(n.group?.summary, n.w - 4, 8.2)),
-    mk(doc, 'path', { class: 'fgchev', d: `M${n.w - 30} ${r1(n.h / 2 - 3)} l6 6 l6 -6` })];
+    mk(doc, 'path', { class: 'fgchev', d: `M${n.w - 30} ${r1(n.h / 2 - 3)} l6 6 l6 -6` }), ...(testingWord(n.testing) ? [mk(doc, 'text', { class: 'ft3 ftest', x: 14, y: r1(n.h * 0.9) }, testingWord(n.testing))] : [])];
 }
 const groupAria = (n) => `Group: ${n.label}, folded. ${n.group?.summary ? n.group.summary + '. ' : ''}Show them.`;
 // an open group: a dashed frame round its cards and a tab with the count (layout.groups, from frameGroups)
@@ -669,7 +682,7 @@ function nodeBody(doc, n, ctx = {}) {
     const label = modelLabel(n.model); const bw = Math.max(52, label.length * 8 + 16);
     const bx = R - bw; // the badge's left edge
     const title = n.loop ? String(n.label ?? '').replace(/^[^:]*:\s*/, '') : n.label; // the role and round are on the bottom row
-    const doing = n.doing || (n.state === 'active' ? 'working' : 'ended');
+    const doing = testingWord(n.testing) || n.doing || (n.state === 'active' ? 'working' : 'ended'); // Delta 2026-12-29 (T-0391): the test word, never the name
     const reviews = reviewsOf(n);
     const hasPrompt = n.promptChars > 0;
     const roomPill = hasPrompt ? PILL_W + 8 : 0; // the title and top lines stop short of the pill
@@ -696,6 +709,7 @@ function nodeBody(doc, n, ctx = {}) {
       if (tip && hasPrompt) kids.push(mk(doc, 'title', {}, tip));
     }
     if (hasPrompt) kids.push(promptPill(doc, n, R));
+    const tword = testingWord(n.testing); if (tword && (story || reviews)) kids.push(mk(doc, 'text', { class: 'ft3 ftest', x: L, y: 54 }, tword)); // Delta 2026-12-29 (T-0391): the story look draws no doing line, so the word has its own row
     kids.push(mk(doc, 'rect', { class: 'badge', x: bx, y: n.h - 25, width: bw, height: 20, rx: 10 }));
     kids.push(mk(doc, 'text', { class: 'badgetext', x: R - bw / 2, y: n.h - 11, 'text-anchor': 'middle' }, label));
     if (n.state === 'active') kids.push(mk(doc, 'circle', { class: 'flive', cx: bx - 11, cy: n.h - 15, r: 5 }));
@@ -883,11 +897,12 @@ function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = nul
     mk(doc, 'text', { class: 'fbandlabel', x: 12, y: b.y + b.h - 6 }, '')]));
   heads.replaceChildren(...layout.columns.map((c) => mk(doc, 'text', { class: 'fcolhead', x: c.x + 2, y: 20 }, c.label)));
   const quiet = new Set(layout.nodes.filter((n) => n.q).map((n) => n.id)); // Δ 2026-12-15 (T-0132): an edge between two quiet cards fades too
+  const closed = new Set(layout.nodes.filter(closedByTest).map((n) => n.id)); // Delta 2026-12-29 (T-0391): an edge at a closed test step is not dashed
   edges.replaceChildren(...layout.edges.flatMap((e) => {
     // Δ 2026-12-06 (T-0097 rework r1, final review 3): a rework edge (into or out of an Opus rework) is known by edge.loop
     // alone, never by its label; it is drawn Opus green (.rework), not as a Fable orange back arrow
     const rework = e.loop === 'rework';
-    const kind = (e.loop === 'back' || e.loop === 'ready' || e.loop === 'clear' || rework ? ' ' + e.loop : '') + (e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '') + (quiet.has(e.from) && quiet.has(e.to) ? ' qfade' : '');
+    const kind = (e.loop === 'back' || e.loop === 'ready' || e.loop === 'clear' || rework ? ' ' + e.loop : '') + (closed.has(e.from) || closed.has(e.to) ? '' : e.stage === 'pending' ? ' pend' : e.stage === 'skipped' ? ' skip' : '') + (quiet.has(e.from) && quiet.has(e.to) ? ' qfade' : '');
     const marker = rework ? 'url(#flow-rework)' : e.loop === 'back' ? 'url(#flow-back)' : 'url(#flow-arrow)';
     const p = mk(doc, 'path', { class: 'fedge' + (e.live ? ' live' : '') + kind, d: e.d, 'marker-end': marker }); p.dataset.edge = `${e.from}>${e.to}`;
     if (e.note) p.append(mk(doc, 'title', {}, e.note));
@@ -901,13 +916,13 @@ function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = nul
     g.setAttribute('class', nodeClass(n) + (sk ? ` sh-${sk}` : '') + (focus === n.id ? ' focus' : '') + (matches ? (matches.has(n.id) ? ' match' : ' dim') : ''));
     // Δ 2026-12-07 (T-0043, end-output-no-keyboard): the next box also reads its hand-off state in words
     const hand = n.kind === 'next' && n.stage?.role === 'handoff' && !n.blocked ? (n.stage.state === 'done' ? ', handed off' : ', handoff pending') : '';
-    g.setAttribute('aria-label', n.kind === 'group' ? groupAria(n) : `${n.who ? n.who.long : KIND_LABEL[n.kind] ?? n.kind}: ${n.label ?? ''}${hand}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${CF.flowWord(n.flow)} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch. Δ 2026-12-22 (T-0206): the level in words
+    g.setAttribute('aria-label', n.kind === 'group' ? groupAria(n) : `${n.who ? n.who.long : KIND_LABEL[n.kind] ?? n.kind}: ${n.kind === 'stage' && CF.testWords(n) ? `${n.loop?.role}: ${CF.testWords(n)}` : n.label ?? ''}${hand}${n.blocked ? ', blocked' : ''}${CF.mismatchLabel(n)}${n.kind === 'ticket' && n.flow ? `, ${CF.flowWord(n.flow)} flow` : ''}`); // Δ 2026-12-12 (T-0119): say flow and mismatch. Δ 2026-12-22 (T-0206): the level in words
     if (n.kind === 'group') { g.setAttribute('aria-expanded', 'false'); g.dataset.group = n.id; } else { g.removeAttribute('aria-expanded'); delete g.dataset.group; } // Δ 2026-12-15 (T-0132)
     g.setAttribute('transform', `translate(${n.x} ${n.y})`);
     g.style.transform = `translate(${n.x}px, ${n.y}px)`;
     // rebuilt only when what it shows changed, so a click or focus never swaps the element under the pointer
     const sig = JSON.stringify([n.kind, n.label, n.doing, n.model, n.state, Boolean(n.blocked), n.w, n.h, n.loop?.role, n.loop?.round, n.stage?.state, n.stage?.by,
-      kindOf(n), n.loop?.module, n.reviews, n.stage?.note, n.ask, n.promptChars, n.q, n.group?.count, n.group?.summary, ...CF.sigOf(n), look, look ? CF.storyOf(n, graph) : null, n.who?.fit.join(), n.who?.long]); // Δ 2026-12-12 (T-0119): redraw on flow change
+      kindOf(n), n.loop?.module, n.reviews, n.stage?.note, n.ask, n.promptChars, n.q, n.group?.count, n.group?.summary, ...CF.sigOf(n), look, look ? CF.storyOf(n, graph) : null, n.who?.fit.join(), n.who?.long, n.testing?.state, n.testing?.round, n.testing?.matched, n.testing?.of]); // Δ 2026-12-12 (T-0119): redraw on flow change
     if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.replaceChildren(...(n.kind === 'group' ? groupBody(doc, n) : n.kind === 'stage' ? stageBody(doc, n, ctx) : nodeBody(doc, n, ctx)), ...stageMarks(doc, n)); }
     return g;
   });
@@ -940,10 +955,11 @@ function stageBody(doc, n, ctx = {}) {
   const state = n.stage?.state; const skipped = state === 'skipped';
   const by = String(n.stage?.by ?? 'lead').toUpperCase();
   const top = role === 'done' ? 'DONE' : `${role.toUpperCase()}${round}${mod}${CF.stageModelWord(n, STAGE_MODEL[role]) ? ` (${CF.stageModelWord(n, STAGE_MODEL[role])})` : ''}`; // Δ 2026-12-12 (T-0119): expected model per flow
-  const [mid, low] = role === 'done' ? DONE_WORDS[state] ?? DONE_WORDS.pending : [skipped ? 'no agent ran' : 'not started', 'PENDING'];
+  const word = testingWord(n.testing); const shut = closedByTest(n); // Delta 2026-12-29 (T-0391)
+  const tw = CF.testWords(n); const [mid, low] = role === 'done' ? DONE_WORDS[state] ?? DONE_WORDS.pending : shut ? [tw, word] : [skipped ? word ?? 'no agent ran' : tw ?? 'not started', word ?? 'PENDING'];
   const sx = r1(Math.max(n.w * 0.055, textBox(kindOf(n), n.w, n.h).x)); // Δ 2026-12-15 (T-0133): inside the shape's text box
   const story = ctx.look && iconOf(n) ? CF.storyOf(n, ctx.graph) : null;
-  const lowEl = mk(doc, 'text', { class: 'ft3 fsword', x: sx, y: r1(n.h * 0.86) }, skipped ? `SKIPPED BY ${by}` : low);
+  const lowEl = mk(doc, 'text', { class: 'ft3 fsword', x: sx, y: r1(n.h * 0.86) }, skipped && !shut && !(story && word) ? `SKIPPED BY ${by}` : low);
   const kids = story
     ? [boxOf(doc, n, ctx.look), ...markEls(doc, n), iconEl(doc, n, sx, 9), ...storyEls(doc, story, sx + 22, room(n).R, 0), lowEl]
     : [boxOf(doc, n, ctx.look), ...markEls(doc, n),

@@ -13,10 +13,13 @@ const shown = async (t, o) => { const d = drawer(o); need(d.P, 'CATS'); await d.
 const reads = (n) => [n.textContent, ...all(n, (x) => x.tagName === 'INPUT' || x.tagName === 'SELECT').map((x) => x.value)].join('\n');
 const holds = (n, seen) => (seen instanceof RegExp ? seen.test(reads(n)) : reads(n).includes(String(seen)));
 const catOf = (n) => up(n, (x) => x.dataset?.cat)?.dataset.cat ?? null;
-const PICTURES = new Set(['screenshots', 'liveShots', 'screenshotFiles', 'shots', 'designShots', 'beforeAfter']); // one row for six keys: held by its words in Result
+const PICTURES = new Set(['screenshots', 'liveShots', 'screenshotFiles', 'shots', 'designShots', 'beforeAfter', 'testVerdict']); // one row for six keys: held by its words in Result; (T-0391) the verdict is read as the head and badge of the Testing block
 
 test('CRD-T4 s1 every key of the map has a node of its own that shows its value, in the section of its category', async () => {
   const t = every(); const live = () => ({ running: t.running, tokensSpent: t.tokensSpent }); const d = await shown(t, { live }); const lost = [];
+  // Delta 2026-12-29 (T-0391): grown, nothing loosened: the 3 keys of the test loop are in the map and each is reached under Result
+  for (const k of ['expectedSheet', 'testRuns', 'testVerdict']) assert.ok(EVERY.some(([where, key]) => where === 'fields' && key === k), `${k} is in the map`);
+  assert.ok(byK(d.sec('result'), 'f.expectedSheet.1').length > 0 && byK(d.sec('result'), 'f.testRuns.1.1').length > 0, 'the line and the row have nodes of their own under Result'); assert.ok(d.sec('result').textContent.includes('Testing successful'), 'the verdict is read under Result');
   for (const [where, key, cat, , seen] of EVERY) {
     if (PICTURES.has(key)) { if (!holds(d.sec('result'), seen)) lost.push(`${key}: not under Result`); continue; }
     const k = where === 'top' ? key : `f.${key}`; const nodes = all(d.el, (n) => n.dataset?.k === k || String(n.dataset?.k ?? '').startsWith(`${k}.`)).filter((n) => holds(n, seen));

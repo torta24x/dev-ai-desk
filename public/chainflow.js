@@ -151,12 +151,19 @@ function verdictOf(n, g, withCounts = true) {
   }
   return null;
 }
+// Delta 2026-12-29 (T-0391): the test words of a step that carries the desk's `testing` summary, one place for the story, the hover and the aria label.
+// matched: "all lines match"; a round was run and not all match (a mismatch, or some line matches): "not all lines match yet"; else null (the words as before).
+export function testWords(n) {
+  const t = n?.testing; if (!t || typeof t !== 'object') return null;
+  return t.state === 'matched' ? 'all lines match' : t.round > 0 && (t.state === 'mismatch' || t.matched > 0) ? 'not all lines match yet' : null; // a reworded sheet (open, nothing matched) reads as before
+}
 function rawStory(n, g, withNow) {
   if (!n || !(n.kind === 'lead' || n.kind === 'helper' || n.kind === 'stage')) return null;
   if (n.kind === 'stage') {
     const r = roleOf(n); const st = n.stage?.state; const name = stepName(n);
     if (r === 'done') return st === 'done' ? 'All done, final review clear' : st === 'skipped' ? 'Closed without a final review' : 'Done waits for the final review';
     if (!name) return null;
+    const tw = testWords(n); if (tw) return st === 'skipped' ? `${name} skipped by ${n.stage.by || 'lead'}, ${tw}` : tw;
     if (st === 'accepted') return `${name} accepted as is`;
     if (st === 'skipped') return `${name} skipped by ${n.stage.by || 'lead'}, no agent ran`;
     const ins = insOf(n, g).map((e) => nodeOf(g, e.from)).filter((x) => roleOf(x));

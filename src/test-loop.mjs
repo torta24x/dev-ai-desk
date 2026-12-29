@@ -3,7 +3,7 @@
 // no clock. A refusal is thrown as plain data { code, message, reason }; the store turns it into its DeskError.
 
 const blankText = (s) => !/[\p{L}\p{N}\p{P}\p{S}\p{Co}]/u.test(String(s ?? '').replace(/[\p{Default_Ignorable_Code_Point}⠀\u{1d159}]/gu, ''));
-const OPEN_MAX = 10; // rounds a ticket may hold
+export const OPEN_MAX = 10; // rounds a ticket may hold (store.mjs refuses a round above it)
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const whole = (v) => Number.isInteger(v);
 const throwing = (code, message, reason) => { throw { code, message, reason }; };
@@ -11,7 +11,6 @@ const throwing = (code, message, reason) => { throw { code, message, reason }; }
 const PLAIN = /\p{Cc}|\p{Zl}|\p{Zp}|(?![‌‍])\p{Cf}/u;
 const line = (v) => typeof v === 'string' && !blankText(v) && v.length <= 200 && !PLAIN.test(v);
 
-export const SHEET_KEYS = ['expectedSheet', 'testRuns', 'testVerdict'];
 export const RUN_KEYS = ['round', 'item', 'sheetRev', 'actual', 'match', 'shot'];
 
 export function checkSheet(list) {
