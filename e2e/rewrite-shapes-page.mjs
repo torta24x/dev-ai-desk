@@ -2,6 +2,7 @@
 // Owner words (2026-12-13, verbatim): "build the prompt rewrite step first with opus medium ... one of the nodes before the planning ... visible in the graph ... a smaller circular disk with rewrite kind of a remark ... different shapes for different kind of operations. So reviewing ... building ... testing ... test cases ... planning ... input ... reprompting will be separate ... a set of catalog for these, and then represent that in dev desk accordingly."
 // Run by hand after W2 and W3 are committed: node e2e/rewrite-shapes-page.mjs
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (free port); optional DESK_E2E_HOST (default 127.0.0.1), DESK_E2E_ALLOWED_HOSTS (comma list).
+// Re-pin 12-29 (T-0389): step 03 reads the Shapes key as .fshapekey:not(.fnamekey): the page now has a second closed key (Names) with the same class, and a strict locator would stop. Earlier ask (12-13, the shapes legend) holds, same check.
 // Never reads or writes the real ~/.claude, never touches a live port. Leaves the stack running (pid in <scratch>/stack.pid); stops only its own earlier pid.
 import { createRequire } from 'node:module';
 import { rmSync, mkdirSync, writeFileSync, readFileSync, openSync } from 'node:fs';
@@ -96,7 +97,7 @@ await step('02 all shapes', async () => {
   await shot('02-all-shapes.png');
 });
 await step('03 legend shapes', async () => {
-  const key = page.locator('.fshapekey'); const t = await key.textContent();
+  const key = page.locator('.fshapekey:not(.fnamekey)'); const t = await key.textContent();
   for (const w of ['Input', 'Rewrite', 'Plan', 'Re-prompt', 'Check', 'Context', 'Build', 'Test cases', 'Test run', 'Review', 'Final', 'Rework']) if (!t.includes(w)) throw new Error(`legend lacks ${w}`);
   if ((await page.locator('.fshapekey svg').count()) !== 0) throw new Error('svg inside .fshapekey');
   const clips = await page.locator('.fshapekey .fshapeicon').evaluateAll((a) => a.map((x) => getComputedStyle(x).clipPath)); if (clips.length !== 12 || clips.some((c) => !c || c === 'none')) throw new Error(`fshapeicon clip-path: ${clips.length} icons, ${clips.filter((c) => c === 'none' || !c).length} unclipped`);

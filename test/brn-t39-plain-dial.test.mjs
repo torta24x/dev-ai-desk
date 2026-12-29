@@ -3,6 +3,7 @@
 // BRN-T39 s1 the five rings carry their number, their whole name and a title. s2 a word without room leaves its number, never nothing; nothing lies over another word or a point.
 // BRN-T39 s3 the window opens with the sentence of the branch, "Next" stronger, what the desk cannot know as the title; the old state chip is gone.
 // BRN-T39 s4 the steps have plain words; a step line has no model, its title has. s5 one time form: "22 Dec 14:05", no "4 h ago". s6 the short state beside a name. s7 "failed at step A3", "5 not pushed".
+// Changed 12-29 (T-0389): s4 the letters of the steps are the letters of the agents (PCXWDTTRRD), their words stay.
 // Changed 12-23 (T-0223, owner 09:25: "no need for main , as most will be merged to dev"): s4 a project with dev ends at "In use".
 // Changed 12-22 (T-0208 clarity round 2): s4 "work step" is "agent step", "next: Pull request, ..." is "Not yet: ...".
 // Changed 12-24 (T-0235), owner: "the representation seems the other way around ... we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying to AWS": s1, s2 the five rings from the rim inward.
@@ -56,7 +57,8 @@ test('BRN-T39 s3 the sentence follows the row', async () => { const s = SHAPES()
 
 test('BRN-T39 s4 plain words for the steps, their letters stay', () => {
   assert.deepEqual(Object.fromEntries(Object.entries(G.STEP_ROLES).map(([k, r]) => [k, r.word])), { plan: 'Plan', check: 'Plan check', context: 'Code read', rewrite: 'Task brief', build: 'Build', test: 'Tests written', run: 'Tests run', review: 'Review', final: 'Final check', rework: 'Fixes' });
-  assert.equal(Object.values(G.STEP_ROLES).map((r) => r.letter).join(''), 'PCXEBTRVFW');
+  // Re-pin 12-29 (T-0389, owner: "R is for review, D for development, T is for testing ... agent"): the letters are the desk's one table of agent letters; the 12-22 ask ("more confusion": plain words) holds, the plain-words assert above is unchanged.
+  assert.equal(Object.values(G.STEP_ROLES).map((r) => r.letter).join(''), 'PCXWDTTRRD');
 });
 const LIFE = () => ({ ...SHAPES().pushedOnly, trail: { git: [['cut', S(30)], ['commit', S(20)], ['push', S(10)]], steps: [['test', S(18), 120_000, 'done', 'haiku 5.5'], ['rework', S(17), null, 'running', 'opus 5.5']], more: { git: 0, steps: 0 } } });
 test('BRN-T39 s4 a step line says no model; the title of the line does, and so does its detail', async () => {
