@@ -167,7 +167,7 @@ export async function openPage(t, { at = ist('08:37:05'), front = 'board', desk 
     await net.after?.(path, res); const ms = net.delay?.(path, method) ?? 0; if (ms) await wheel.sleep(ms); return res;
   };
   const inPage = (k, v) => Object.defineProperty(globalThis, k, { value: v, writable: true, configurable: true, enumerable: false });
-  for (const [k, v] of Object.entries({ ...wheel.timers, document: doc, window: win, location, localStorage: store, fetch, Date: wheel.Date, history: { replaceState(_a, _b, u) { location.hash = String(u).includes('#') ? String(u).slice(String(u).indexOf('#')) : ''; } }, confirm: () => true, MutationObserver: NoObserver, ResizeObserver: b.ResizeObserver, IntersectionObserver: NoObserver,
+  for (const [k, v] of Object.entries({ ...wheel.timers, document: doc, window: win, location, localStorage: store, fetch, Date: wheel.Date, history: { state: null, pushState(s, a, u) { this.replaceState(s, a, u); }, replaceState(_a, _b, u) { location.hash = String(u).includes('#') ? String(u).slice(String(u).indexOf('#')) : ''; } }, confirm: () => true, MutationObserver: NoObserver, ResizeObserver: b.ResizeObserver, IntersectionObserver: NoObserver,
     getComputedStyle: win.getComputedStyle, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) })) inPage(k, v);
   for (const k of ['DeskBoard', 'DeskClock', 'DeskCondGet', 'DeskFilters', 'DeskOverlay', 'DeskPanel', 'DeskDeploy']) delete globalThis[k];
   Object.assign(win, wheel.timers, { localStorage: store, location, fetch, scrollY: 0, history: globalThis.history });

@@ -586,13 +586,14 @@ const ciGet = async (path, { etag = null } = {}) => {
   let body = null; if (res.status !== 304) { try { body = await res.json(); } catch {} }
   return { status: res.status, etag: res.headers.get('etag'), body };
 };
-// The CI view speaks the address of old (#ci/<run>/<job>); here it becomes /ci/<run>/<job>. The first job of a run is picked by the page: no new entry.
-const ciNote = (parts) => { if (onScreen() !== 'ci') return; const at = nav.here(); note('ci', parts, { replace: at?.view === 'ci' && parts.length === 2 && at.parts.length === 1 && at.parts[0] === parts[0] }); };
+// The CI view speaks the address of old (#ci/<run>/<job>); here it becomes /ci/<run>/<job>. It writes only for a person's press (T-0329), so each one is an entry
+// of its own: Back leads from a job to the run as it was opened.
+const ciNote = (parts) => { if (onScreen() === 'ci') note('ci', parts); };
 const ciLoc = { get hash() { const h = nav.here(); return h?.view === 'ci' ? hashFor({ tab: 'ci', id: h.parts[0], job: h.parts[1] }) : ''; },
   set hash(v) { const r = parseHash(v); if (r.tab === 'ci') ciNote([r.id, r.job].filter(Boolean)); } };
 const navigate = ({ id, job }) => ciNote([id, job].filter(Boolean));
 // A download link cannot carry the header: on the local listener it names the person in ?user=; the public one uses its cookie.
-ci = createCi({ document, api: ciGet, storage, location: ciLoc, navigate, user: () => (meSel().disabled ? null : meSel().value || null), schedule: beatSchedule });
+ci = createCi({ document, api: ciGet, storage, location: ciLoc, navigate, user: () => (meSel().disabled ? null : meSel().value || null), schedule: beatSchedule, clock: B.clock });
 // Δ 2026-12-10 (T-0117): the Trial usage tab. Δ 2026-12-13 (T-0122): tabs.js owns the four tabs; System joins them.
 import { mountUsage } from '/usage.js';
 import { mountSystem } from '/system.js';
