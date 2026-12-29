@@ -122,7 +122,7 @@ const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) =
 const PAUSE_FILES = ['pauseFile', 'pauseFiles', 'lastPauseFile', 'pauseLine'];
 const bareTicket = (t) => {
   const out = { ...t };
-  if (isObject(t.fields)) out.fields = without(t.fields, PAUSE_FILES);
+  if (isObject(t.fields)) out.fields = without(t.fields, [...PAUSE_FILES, 'closedBy', 'closedAt']); // Δ 2026-12-29 (T-0393)
   if (isObject(t.action)) out.action = without(t.action, ['prompt']);
   if (Array.isArray(t.history)) {
     // What was written before the ticket came to its project belongs to the project it was in.

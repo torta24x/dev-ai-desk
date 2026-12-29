@@ -11,6 +11,7 @@ The server reads `config.json`. Copy `config.example.json` to start. File order:
 | port | integer 1-65535 | 4780 | Port of the local listener. | 4780 |
 | users | string[] | [] | Names that may appear as the signed-in person. | ["owner", "manager"] |
 | owners | string[] | [] | Users who may approve and move tickets freely. | ["owner"] |
+| closers | string[] | [] | People who are not owners and may close and reopen an answered junior issue. Nothing else. Never an agent. | ["lead"] |
 | emails | object | {} | Sign-in email to person name; keys lower-case; value a user that is not an agent. | {"owner@example.com": "owner"} |
 | maxBuilding | integer | 8 | Most tickets allowed in the building column at once. | 8 |
 | similarAt | number 0-1 | 0.25 | Similarity above which a new ticket is flagged as a likely duplicate. | 0.25 |

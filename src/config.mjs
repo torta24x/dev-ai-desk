@@ -53,6 +53,19 @@ export function checkEmails(cfg) {
   return cfg;
 }
 
+// Delta 2026-12-29 (T-0393): config.closers, people who are not owners and may close an answered junior issue.
+// Absent = none. Each name is a user, not an agent, not the auto-move user.
+export function checkClosers(cfg) {
+  const closers = cfg?.closers;
+  if (closers === undefined) return cfg;
+  const bad = (what) => { throw fail('bad_config', `config key closers must ${what}`); };
+  if (!Array.isArray(closers) || closers.some((x) => typeof x !== 'string')) bad('be a list of names');
+  const users = Array.isArray(cfg.users) ? cfg.users : []; const agents = Array.isArray(cfg.agents) ? cfg.agents : [];
+  const auto = cfg.autoMove?.user ?? 'auto';
+  for (const n of closers) if (!users.includes(n) || agents.includes(n) || n === auto) bad(`name a person, not an agent: ${n}`);
+  return cfg;
+}
+
 export function validateConfig(cfg) {
   const bad = (key, what) => { throw fail('bad_config', `config key ${key} must ${what}`); };
   if (typeof cfg.title !== 'string') bad('title', 'be text');
@@ -76,6 +89,7 @@ export function validateConfig(cfg) {
   if (!isObj(cfg.paths)) bad('paths', 'be an object');
   for (const k of ['claudeDir', 'accountsDir', 'chainFlowFile']) if (typeof cfg.paths[k] !== 'string') bad(`paths.${k}`, 'be text');
   checkEmails(cfg); // Δ 2026-12-21 (T-0193): the sign-in email map
+  checkClosers(cfg); // Δ 2026-12-29 (T-0393)
   return cfg;
 }
 

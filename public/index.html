@@ -323,15 +323,16 @@ function endDrag() {
 }
 async function dropOn(to) {
   const d = drag; if (!d || !dropOk(to)) return; endDrag();
-  return requestMove(d.t, to);
+  return requestMove(d.t, to, d.where); // Delta 2026-12-29 (T-0393): the entry may be a close door
 }
-async function requestMove(t, to) {
+async function requestMove(t, to, where) {
   if (to === 'paused' && t.status === 'building') return pauseSheetFor(t);
-  try { await api('POST', `/api/tickets/${t.key}/move`, { to }); await load(); } catch (e) { toast(e.reason || e.message); }
+  const door = where?.[to]?.door; if (door && !confirm(DeskPanel.doorLine(t, where[to]))) return; // Delta 2026-12-29 (T-0393)
+  try { await api('POST', `/api/tickets/${t.key}/move`, door ? { to, door } : { to }); await load(); } catch (e) { toast(e.reason || e.message); }
 }
 async function moveMenuFor(t, card) {
   let where; try { where = await whereFor(t); } catch (e) { return toast(e.message); }
-  const menu = DeskPanel.moveMenu(document, t, where, (to) => { DeskOverlay.close(menu); return requestMove(t, to); });
+  const menu = DeskPanel.moveMenu(document, t, where, (to) => { DeskOverlay.close(menu); return requestMove(t, to, where); });
   menu.className += ' floating'; document.body.append(menu);
   const r = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
   if (r) { menu.style.left = Math.min(r.left, window.innerWidth - 260) + 'px'; menu.style.top = Math.min(r.bottom + 4, window.innerHeight - 280) + 'px'; }
