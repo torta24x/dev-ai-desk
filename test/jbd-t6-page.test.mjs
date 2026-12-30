@@ -117,3 +117,17 @@ test('JBD-T6 s12 a POST that never answers: after 20 s the card is at full stren
   mode = 'slow'; const [, b] = d.keys; d.store.update(b, { prompt: 'Made-up prompt', fields: { repeatCheck: 'clear' } }, 'manager'); const jobsBefore = new Set(p.wheel.jobs.keys()); await drop(b);  const moveTimers = [...p.wheel.jobs].filter(([id, j]) => !jobsBefore.has(id) && !j.every && j.at - p.wheel.now >= 15_000).map(([id]) => id); /* the timer of the move: the only new one that is far ahead (my own sleep for the slow answer is 3 s) */ await p.pass(3500); await p.pass(500); assert.ok(!has(p.tile(b), 'sent'), 'answered: full strength'); assert.equal(p.tile(b).closest('.col').dataset.status, 'ready');
   assert.deepEqual(moveTimers.filter((id) => p.wheel.jobs.has(id)), [], `the timer of the move (${moveTimers}, 20 s) is still in the wheel after the answer`); assert.ok(moveTimers.length <= 1, 'one timer for one move');
 });
+
+// JBD-T6 s13 the focus after an M move (final review 12-30): a late answer never takes the focus from a second move menu; a normal move still ends on the moved card
+test('JBD-T6 s13 a slow move answer leaves the focus in a second M menu; a normal move ends with the focus on the moved card', async (t) => {
+  const keyEv = (key) => ({ key, preventDefault() {}, stopPropagation() {}, target: {} });
+  for (const mode of ['slow', 'fast']) {
+    const d = openDesk(t, { tickets: 3 }); const [a, b] = d.keys; for (const k of [a, b]) d.store.update(k, { prompt: 'Made-up prompt', fields: { repeatCheck: 'clear' } }, 'manager'); let wheel = null;
+    const p = await openPage(t, { desk: d, net: { answer: (path, m, o) => (m === 'POST' && /\/move$/.test(path) && mode === 'slow' ? (async () => { await wheel.sleep(5000); const { signal: _s, ...rest } = o; return d.ask(path, rest); })() : null) } }); wheel = p.wheel;
+    const menus = () => (p.doc.body.kids ?? []).filter((n) => /movemenu/.test(String(n.className))); const buttons = (m) => (function w(n) { return [...(n.tagName === 'BUTTON' || n.tag === 'button' ? [n] : []), ...(n.kids ?? []).flatMap(w)]; })(m);
+    const open = async (key) => { const before = menus().length; await p.tile(key).onkeydown(keyEv('M')); await p.pass(200); assert.ok(menus().length > before, 'a move menu opened'); return menus().at(-1); };
+    const m1 = await open(a); const pick = buttons(m1).find((x) => !x.disabled && x.onclick); assert.ok(pick, 'a column to move to'); pick.onclick(); await p.pass(300);
+    if (mode === 'slow') { const m2 = await open(b); assert.ok(m2.contains(p.doc.activeElement), 'the second menu has the focus'); await p.pass(8000); assert.ok(m2.contains(p.doc.activeElement), 'the late answer left the focus in the second menu'); }
+    else { await p.pass(1500); assert.equal(p.doc.activeElement?.dataset?.key, a, 'the focus is on the moved card'); }
+  }
+});

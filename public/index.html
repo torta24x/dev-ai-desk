@@ -360,9 +360,9 @@ async function requestMove(t, to, where) {
 }
 async function moveMenuFor(t, card) {
   let where; try { where = await whereFor(t); } catch (e) { return toast(e.message); }
-  // Delta 2026-12-30 (T-0396): the menu takes the focus (it sits at the end of the page, so Tab from the card never reached it); after the move or Esc the focus is on the moved card again.
+  // Delta 2026-12-30 (T-0396): the menu takes the focus (it sits at the end of the page, so Tab from the card never reached it); after the move or Esc the focus goes back to the moved card, but only when it is nowhere (a late answer never takes it from another menu or ticket).
   const home = () => { const c = $('board').querySelector?.(`.card[data-key="${String(t.key).replace(/"/g, '')}"]`); if (c) c.focus({ preventScroll: true }); };
-  const menu = DeskPanel.moveMenu(document, t, where, (to) => { DeskOverlay.close(menu); return Promise.resolve(requestMove(t, to, where)).finally(home); });
+  const menu = DeskPanel.moveMenu(document, t, where, (to) => { DeskOverlay.close(menu); return Promise.resolve(requestMove(t, to, where)).finally(() => { const a = document.activeElement; if (!a || a === document.body) home(); }); });
   menu.className += ' floating'; document.body.append(menu);
   const r = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
   if (r) { menu.style.left = Math.min(r.left, window.innerWidth - 260) + 'px'; menu.style.top = Math.min(r.bottom + 4, window.innerHeight - 280) + 'px'; }
