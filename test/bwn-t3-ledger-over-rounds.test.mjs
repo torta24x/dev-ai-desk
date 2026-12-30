@@ -152,7 +152,7 @@ test('BWN-T3 s11 a tag seen after the baseline is archived at that read; one tha
 for (const when of ['before', 'after']) test(`BWN-T3 s12 a branch tagged (${when} the deletion) and deleted between two reads is deleted, not archived only`, async (t) => {
   const { x, d, drop } = world(t); await d.read(); const tip = x.git('alpha', ['rev-parse', 'work/doomed']).trim(), tag = () => x.git('alpha', ['tag', 'archive/work/doomed', tip]);
   if (when === 'before') tag(); drop(); await d.read(); if (when === 'after') tag(); await d.read();
-  const a = await d.window('7'), rows = byBranch(a, 'work/doomed'); assert.equal(rows.length, 1); assert.deepEqual(rows[0].when, { at: R(2), kind: 'deleted', since: R(1) });
+  const a = await d.window('7'), rows = byBranch(a, 'work/doomed'); assert.equal(rows.length, 1); assert.deepEqual(rows[0].when, { at: R(2), kind: 'deleted', since: R(1) }); assert.equal(rows[0].gone, 'deleted', 'the word beside the date says the same');
   const w = a.repos.find((r) => r.name === 'alpha').counts.window; assert.equal(w.archived, 0, 'not in the closed group'); assert.equal(w.total, allRows(a).length, 'it counts');
 });
 

@@ -724,7 +724,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       const gone = p.gone.has(r.id) && p.headsKnown && !L.has(r.branch), led1 = !guest && gone ? led?.gone[r.branch] : null, tag = !guest && gone ? tagBy.get(r.branch) : null;
       const facts = { live: !gone, merged: r.doneAt ?? null, commit: gone ? null : r.tipAt, deleted: led1 ? { at: led1.at, since: led1.since } : null, archived: tag?.archived ?? null, archivedCommit: gone ? tag?.archivedCommit ?? null : null, ...(gone ? {} : reflogFacts(p, r.branch)) };
       const waiting = r.complete === false;
-      add(r.id, waiting ? 2 : 1, facts, (when) => ({ row: { ...r, recent: isRecent(r, t, mergedHours) }, when, gone: gone ? (tag ? 'archived' : 'deleted') : null, side: waiting ? 'rows' : 'done' }));
+      add(r.id, waiting ? 2 : 1, facts, (when) => ({ row: { ...r, recent: isRecent(r, t, mergedHours) }, when, gone: gone ? (tag && when.kind !== 'deleted' ? 'archived' : 'deleted') : null, side: waiting ? 'rows' : 'done' }));
     }
     for (const r of p.rows) {
       await tick();
@@ -751,7 +751,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
         const tk = ticketOf(branch, board, foreign), title = cleanText(pr?.title, 120) || cleanText(tk?.name, 120) || cleanText(branch, 120), known1 = { proof: repo.proof ? 'files' : 'off', ci: hasCi(p) ? 'kept' : 'off' };
         const row = { id, branch, machines: [], tip, tipAt, by: '', subject: cleanText(pr?.title, 100), title, ticket: tk ? { key: tk.key, by: tk.by } : null, about: { text: null, missing: null }, kind: kindOf(branch, tk, false),
           features: [], shots: null, ahead: null, worktree: 'none', pr: null, state: 'gone', at: 'local', movedAt: when.at, stuck: null, cells: Object.fromEntries(STAGES.map((s) => [s.id, NA()])), runs: rn.rowRuns({ proof: [], ci: [] }, known1), trail: null };
-        return { row, when, gone: g.tag ? 'archived' : 'deleted', side: 'done', built: true };
+        return { row, when, gone: g.tag && when.kind !== 'deleted' ? 'archived' : 'deleted', side: 'done', built: true };
       }, g.tag ? 'archived' : 'deleted');
     }
     return out;
