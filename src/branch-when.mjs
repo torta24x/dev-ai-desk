@@ -8,7 +8,7 @@ export const WINDOW_IDS = ['today', '7', '30', 'all'];
 export const DEFAULT_ZONE = 'Asia/Kolkata';
 export const WHEN_KINDS = ['merged', 'closed', 'deleted', 'archived', 'archived-commit', 'pushed', 'commit', 'created'];
 // Equal times: the earlier in this list wins (R5).
-export const PRIORITY = ['archived', 'deleted', 'merged', 'closed', 'pushed', 'commit', 'created'];
+export const PRIORITY = ['deleted', 'archived', 'merged', 'closed', 'pushed', 'commit', 'created'];
 const DAY = 86_400_000;
 
 export const isWindowId = (id) => typeof id === 'string' && WINDOW_IDS.includes(id);
@@ -43,7 +43,7 @@ export function whenOf(f = {}) {
     add('created', f.created); if (!events.length) add('commit', f.commit);
   } else {
     add('merged', f.merged); add('closed', f.closed); add('pushed', f.pushed); add('commit', f.commit); add('created', f.created);
-    if (!f.live) { if (f.deleted && ok(f.deleted.at)) add('deleted', f.deleted.at, ok(f.deleted.since) ? { since: f.deleted.since } : {}); add('archived', f.archived); }
+    if (!f.live) { if (f.deleted && ok(f.deleted.at)) add('deleted', f.deleted.at, ok(f.deleted.since) ? { since: f.deleted.since } : {}); else add('archived', f.archived); } // F1: a deletion the desk saw dates the branch, whatever tag it got: tag and delete are one clean-up
   }
   if (!events.length && !f.live && !f.nocommits) add('archived-commit', f.archivedCommit);
   if (!events.length) return { at: null, kind: null };

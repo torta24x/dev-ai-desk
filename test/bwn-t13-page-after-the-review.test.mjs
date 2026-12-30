@@ -4,7 +4,7 @@
 // BWN-T13 s4 M4 an opening with an unknown id goes with hide(); an id in no window says so and reads the kept window. s5 C1 an archived or deleted branch in the address: a note, false.
 // BWN-T13 s6 C2 no hand cursor on a row that cannot be opened. s7 C3 "Reading" until the pressed window is in. s8 C4 finished rows go by their newest event.
 // BWN-T13 s9 C5 the number of Archived only is the desk's. s10 C6 the open branch is on the Dial. s11 C8 a capital on the Dial. s12 C9 dead code is out.
-// BWN-T13 s13 R31 the mark in the tab stands only while the page is not in sight. s14 C7 rows opened by "more" stand where the next drawing puts them.
+// BWN-T13 s13 R31 the mark in the tab stands only while the page is not in sight. s16 F2, s17 F3 of the final review. s14 C7 rows opened by "more" stand where the next drawing puts them.
 // Delta 2026-12-30 (T-0397): new.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -102,4 +102,16 @@ test('BWN-T13 s15 the line above the Dial names the rings when a ring shows only
   const say = (g) => { const n = g.root.querySelector('.brhowrings'); return n && g.seen(n) ? g.text(n) : null; }; const bare = (g) => g.root.querySelectorAll('.brringname').some((n) => /^\d$/.test(g.text(n)));
   const full = await rig({ stored: { view: 'dial' }, answer: withDone(Array.from({ length: 88 }, (_, i) => merged(i))) }); assert.ok(bare(full), 'a full Dial: at least one ring is only a number');
   assert.equal(say(full), 'Rings: 1 Feature branch, 2 Local proof, 3 GitHub CI, 4 Merged'); await full.press(full.radio('Stages')); assert.equal(say(full), null, 'not in Stages');
+});
+test('BWN-T13 s16 F2 with a category picked the number of Archived only is the number of its rows', async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => goneRow(OPEN_NAME, `${i % 2 ? 'fix' : 'feature'}/tag-${i}`, { gone: 'archived', n: 800 + i, kind: i % 2 ? 'fix' : 'feature', tipAt: NOW - i * 3600_000, when: { at: NOW - i * 3600_000, kind: 'archived-commit' } }));
+  for (const by of ['action', 'project']) {
+    const g = await rig({ stored: { by, cat: 'fix' }, answer: withDone(rows, { archived: 45 }) }); const head = () => g.root.querySelectorAll('button').find((b) => b.dataset.group === 'archived');
+    assert.ok(head(), `${by}: the group`); const said = Number(/(\d+)$/.exec(g.text(head()))[1]); const before = g.lanes().length; await head().click(); await g.wait(); assert.equal(g.lanes().length - before, said, `${by}: the head says ${said}`); assert.ok(said >= 3 && said < 45);
+  }
+});
+test('BWN-T13 s17 F3 (R33) a press on the window switch closes every "more" again; another redraw does not', async () => {
+  const rows = Array.from({ length: 40 }, (_, i) => goneRow(OPEN_NAME, `feature/h-${String(i).padStart(3, '0')}`, { gone: 'deleted', n: 900 + i, tipAt: NOW - i * 3600_000, when: { at: NOW - i * 3600_000, kind: 'deleted' } }));
+  const g = await rig({ stored: { by: 'action' }, answer: withDone(rows) }); const more = () => g.root.querySelectorAll('button').find((b) => /^\d+ more finished$/.test(g.text(b))); assert.ok(more()); await more().click(); await g.wait(); assert.ok(!more(), 'open');
+  await g.tick(); assert.ok(!more(), 'open after a new read of the same window'); await g.press(g.radio('30 days')); await g.until(() => more()); assert.ok(more(), '30 days: closed again'); await g.press(g.radio('7 days')); await g.wait(); assert.ok(more(), 'and closed when the person comes back');
 });

@@ -58,7 +58,10 @@ function walk() {
   }
   walked = { faults, unjudged, cases, groups, n }; return walked;
 }
-test('BRN-T41 s1 every branch the desk can make has one sentence, and no phrase in it is false', () => { const { faults, cases, groups, n } = walk(); console.log(`${n} branches, ${cases.size} cases`); assert.ok(n > 50_000, `${n} branches`); assert.deepEqual([...faults.values()], [], `${faults.size} kinds of fault in ${n} branches`); assert.deepEqual([...groups].sort(), [...IDS].sort(), 'all six groups were met'); assert.ok(cases.size >= 30, `${cases.size} cases met`); });
+test('BRN-T41 s1 every branch the desk can make has one sentence, and no phrase in it is false', () => { const { faults, cases, groups, n } = walk(); console.log(`${n} branches, ${cases.size} cases`); assert.ok(n > 50_000, `${n} branches`); assert.deepEqual([...faults.values()], [], `${faults.size} kinds of fault in ${n} branches`); 
+  // 2026-12-30 (T-0397, R25): an archive-tag row comes from no branch facts, so the walk cannot make one; it is asked for here, and the walk must never land in its group.
+  const tag = sentenceOf({ branch: 'feature/x', state: 'gone', gone: 'archived', when: { at: NOW - 3600e3, kind: 'archived' }, cells: {} }, NOW); assert.equal(tag.group, 'archived'); assert.equal(tag.next ?? null, null); assert.match(tag.text, /^archived/i);
+  assert.deepEqual([...groups, tag.group].sort(), [...IDS].sort(), 'every group was met, each made-up branch in one of the first seven'); assert.ok(cases.size >= 30, `${cases.size} cases met`); });
 test('BRN-T41 s2 every sentence was judged by at least one phrase', () => { assert.deepEqual([...walk().unjudged.values()], []); });
 test('BRN-T41 s3 the longest numbers, spans, steps and dates still fit in 60 characters', () => {
   const rows = []; const year = new Date(2025, 11, 22, 9, 59).getTime(); for (const repo of Object.values(REPOS)) for (const hub of [{}, { remoteSha: TIP }, { remoteSha: OLD, remoteAhead: 999 }, { remoteSha: OLD, remoteAhead: null }]) for (const kind of ['failed', 'running', 'unfinished', 'passed', null]) for (const live of [true, false, null]) for (const age of [47.9, 999 * 24]) {

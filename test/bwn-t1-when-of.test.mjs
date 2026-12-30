@@ -61,7 +61,9 @@ test('BWN-T1 s6 a gone branch: the latest event, the order for equal times, sinc
   assert.deepEqual(whenOf({ live: false, closed: D(5) }), { at: D(5), kind: 'closed' });
   assert.deepEqual(whenOf({ live: false, deleted: { at: D(5) } }), { at: D(5), kind: 'deleted' }, 'no since: none in the answer');
   const same = { live: false, archived: D(3), deleted: { at: D(3), since: D(1) }, merged: D(3), closed: D(3) };
-  assert.equal(whenOf(same).kind, 'archived');
+  // Delta 2026-12-30 (T-0397, final review F1): a deletion the desk saw dates the branch, whatever tag it got: tag and deletion are one clean-up step.
+  assert.equal(whenOf(same).kind, 'deleted'); assert.deepEqual(whenOf({ live: false, archived: D(8), deleted: { at: D(6), since: D(4) } }), { at: D(6), kind: 'deleted', since: D(4) }, 'tagged after the deletion');
+  assert.equal(whenOf({ live: false, archived: D(3), merged: D(3) }).kind, 'archived', 'a tag with no deletion: as before');
   const { archived, ...noArchive } = same; assert.equal(whenOf(noArchive).kind, 'deleted');
   const { deleted, ...noDeleted } = noArchive; assert.equal(whenOf(noDeleted).kind, 'merged');
   const { merged, ...noMerged } = noDeleted; assert.equal(whenOf(noMerged).kind, 'closed');

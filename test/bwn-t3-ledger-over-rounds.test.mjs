@@ -148,6 +148,14 @@ test('BWN-T3 s11 a tag seen after the baseline is archived at that read; one tha
   assert.deepEqual(byBranch(a, 'work/second-tag')[0].when, { at: R(2), kind: 'archived' }, 'seen first in round 2');
 });
 
+// Delta 2026-12-30 (T-0397, final review F1): tag, then delete is the usual clean-up; between two reads both get the same time.
+for (const when of ['before', 'after']) test(`BWN-T3 s12 a branch tagged (${when} the deletion) and deleted between two reads is deleted, not archived only`, async (t) => {
+  const { x, d, drop } = world(t); await d.read(); const tip = x.git('alpha', ['rev-parse', 'work/doomed']).trim(), tag = () => x.git('alpha', ['tag', 'archive/work/doomed', tip]);
+  if (when === 'before') tag(); drop(); await d.read(); if (when === 'after') tag(); await d.read();
+  const a = await d.window('7'), rows = byBranch(a, 'work/doomed'); assert.equal(rows.length, 1); assert.deepEqual(rows[0].when, { at: R(2), kind: 'deleted', since: R(1) });
+  const w = a.repos.find((r) => r.name === 'alpha').counts.window; assert.equal(w.archived, 0, 'not in the closed group'); assert.equal(w.total, allRows(a).length, 'it counts');
+});
+
 // A project with no remote has no head list to guard it: the failed and the empty read must be refused by the local read alone.
 function solo(t) {
   const x = box(t, 'bwn-t3-solo-'); x.init('alpha');

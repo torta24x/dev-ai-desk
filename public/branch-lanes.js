@@ -92,7 +92,7 @@ export function groupsOf(rows, now = Date.now()) {
 // Gives the box, which scrolls by itself; box.mark(id) says which branch the window shows. The name of a row has data-key "b:<id>".
 export function drawLanes(view, rows, opts = {}) {
   const document = opts.document ?? globalThis.document; const open = opts.open ?? new Set(); const byAction = opts.groupBy === 'action'; const folded = opts.folded ?? new Set(FOLDED); const stages = view.stages ?? []; const now = view.now ?? Date.now();
-  const kept = KEPT.get(open) ?? { wide: new Set(), top: 0, left: 0, rest: new Set(), clubs: new Map(), answers: new Map(), asked: new Map(), landed: new Map(), tops: new Map(), stop: null }; KEPT.set(open, kept);
+  const kept = KEPT.get(open) ?? { wide: new Set(), top: 0, left: 0, rest: new Set(), clubs: new Map(), answers: new Map(), asked: new Map(), landed: new Map(), tops: new Map(), stop: null }; KEPT.set(open, kept); if (kept.span !== opts.span) { kept.span = opts.span; kept.wide.clear(); } // R33: another window closes every "more"
   const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter((k) => k != null && k !== '')); return n; };
   const role = (n, name, attrs = {}) => { n.setAttribute('role', name); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); return n; };
   const svg = (cls, box, ...ds) => { const s = document.createElementNS(SVG, 'svg'); s.setAttribute('class', cls); s.setAttribute('viewBox', box); s.setAttribute('aria-hidden', 'true'); for (const d of ds) { const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); s.append(p); } return s; };
