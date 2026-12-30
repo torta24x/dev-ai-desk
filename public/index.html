@@ -88,9 +88,11 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <script src="/filters.js"></script>
 <script src="/overlay.js"></script>
 <script src="/panel.js"></script>
+<script src="/board-card.js"></script><!-- Delta 2026-12-30 (T-0396): DeskCard, the roomy card -->
 <script src="/deploy.js"></script><!-- Δ 2026-12-16 (T-0072): DeskDeploy -->
 <script src="/condget.js"></script>
 <script src="/clock.js"></script><!-- Delta 2026-12-29 (T-0328): DeskClock -->
+<script src="/board-move.js"></script><!-- Delta 2026-12-30 (T-0396): DeskMove, the slide of a card -->
 </head>
 <body class="g-page">
 <header>
@@ -119,7 +121,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <main class="g-page" id="docsMain" hidden data-testid="docs-main"></main><!-- Δ 2026-12-24 (T-0241) -->
 <main class="g-page" id="handoverMain" hidden data-testid="handover-main"></main><!-- Δ 2026-12-24 (T-0247) -->
 <section class="filters" id="filters" aria-label="Filters" hidden></section><!-- Δ 2026-12-16 (ship T-0120): filters open as a sheet from #filtBtn, in the Board -->
-<main class="g-page" id="boardMain"><div class="bbar"><button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button><div class="figure" id="figure"></div></div><!-- Δ 2026-12-22 (T-0214); Delta 2026-12-29 (T-0335): the Board has its own Filters button --><div class="board" id="board"></div></main>
+<main class="g-page" id="boardMain"><div class="bbar"><button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button><button id="fieldsBtn" aria-haspopup="menu" aria-expanded="false" hidden>Card fields</button><span id="densSeg" role="group" aria-label="Density" hidden><button data-density="comfortable">Comfortable</button><button data-density="compact">Compact</button></span><div class="figure" id="figure"></div></div><!-- Δ 2026-12-22 (T-0214); Delta 2026-12-29 (T-0335): the Board has its own Filters button --><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 <script>
 // All ticket text is placed with textContent, never as markup.
@@ -172,11 +174,19 @@ let off = {}; let offFor = null;
 // from '' to the signed-in name), and never awaited: the board draws first and the chips join when the answer lands.
 const AGENT_REPOS_MS = 30000;
 let agentRepos = []; let agentReposAt = -Infinity; let agentReposOut = false; let boardDrawn = false;
+// Delta 2026-12-30 (T-0396): the roomy card (DeskCard) and the slide (DeskMove). Either may be missing: then today's tile and today's redraw.
+const D = globalThis.DeskCard; const mover = globalThis.DeskMove ? DeskMove.create({ win: window, document }) : null;
+let look = null; let lookWho = null; let lookGuest = null; let agentsBy = new Map(); let letGo = null; let grab = null; const moving = new Map(); // key -> { to, at }: a move sent and not yet answered
+ let bar = null;
+const stoneOf = () => { try { return localStorage; } catch { return null; } };
+const lookNow = () => { if (D && (lookWho !== viewer() || lookGuest !== isGuest() || !look)) { lookWho = viewer(); lookGuest = isGuest(); look = D.load(stoneOf(), lookWho, { guest: lookGuest }); } return look; }; // read again when the person or the guest state changes
 function loadAgentRepos() {
   if (!me() || agentReposOut || Date.now() - agentReposAt < AGENT_REPOS_MS) return;
   agentReposOut = true;
   api('GET', '/api/flow').then((f) => {
     agentReposAt = Date.now();
+    // Delta 2026-12-30 (T-0396): the agent ids of the cards: the answer's nodes, patched into one small slot, never a draw
+    try { if (D?.agentsOf && Array.isArray(f?.nodes)) { agentsBy = D.agentsOf(f); if (boardDrawn && $('board').dataset.density === 'comfortable') D.patchAgents($('board'), data.tickets, agentsBy, { guest: isGuest() }); } } catch { /* the ids join at the next draw */ }
     const next = (Array.isArray(f?.repos) ? f.repos : []).filter((r) => r && r.agents > 0 && !r.tickets).map((r) => r.name ?? '');
     if (JSON.stringify(next) === JSON.stringify(agentRepos)) return;
     agentRepos = next; if (boardDrawn && !drag) render();
@@ -200,6 +210,10 @@ function renderFilters() {
 const KNOWN = new Set(COLS.map((c) => c[0]));
 const colOf = (t) => (KNOWN.has(t.status) ? t.status : t.status === 'duplicate' ? null : 'inbox');
 function render() {
+  mover?.cancel(); // Delta 2026-12-30 (T-0396): any draw ends a slide
+  lookNow();
+  const roomy = Boolean(D?.card && look && look.density === 'comfortable');
+  $('board').dataset.density = roomy ? 'comfortable' : 'compact';
   if (offFor !== viewer()) { offFor = viewer(); try { off = DeskFilters.load(localStorage, offFor); } catch { off = {}; } }
   renderFilters();
   const shown = DeskFilters.visible(data.tickets, off);
@@ -214,11 +228,13 @@ function render() {
     const cap = status === 'building' ? mine.length + ' of ' + data.config.maxBuilding : String(mine.length);
     const col = el('section', { className: 'col' }, el('h2', {}, title, el('span', { textContent: cap })));
     col.dataset.status = status;
-    col.ondragover = (e) => { if (dropOk(status)) e.preventDefault(); };          // only an allowed column takes the drop
-    col.ondrop = (e) => { e.preventDefault(); return dropOn(status); };
+    col.ondragover = (e) => { if (!dropOk(status)) return; e.preventDefault(); if (!/(^| )over( |$)/.test(col.className)) col.className += ' over'; }; // only an allowed column takes the drop; Delta 2026-12-30 (T-0396): it lights once
+    col.ondragleave = (e) => { if (e.relatedTarget && col.contains?.(e.relatedTarget)) return; if (typeof col.className === 'string') col.className = col.className.split(' ').filter((c) => c !== 'over').join(' '); };
+    col.ondrop = (e) => { e.preventDefault(); if (drag && grab?.key === drag.t.key && dropOk(status) && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) letGo = { key: drag.t.key, left: e.clientX - grab.dx, top: e.clientY - grab.dy, at: Date.now() }; return dropOn(status); };
     if (!mine.length) col.append(el('div', { className: 'empty', textContent: 'Nothing here.' }));
     for (const t of mine) {
-      const card = DeskPanel.tile(document, t, { guest: isGuest(), branchHover: true, branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [] }); // Delta 2026-12-29 (T-0324): three lines, built in panel.js
+      const card = roomy ? D.card(document, t, { guest: isGuest(), column: status, agents: agentsBy, fields: look.fields, branchHover: true, branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [] }) : DeskPanel.tile(document, t, { guest: isGuest(), branchHover: true, branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [] }); // Delta 2026-12-29 (T-0324): three lines, built in panel.js
+      { const m = moving.get(t.key); if (m && t.status !== m.to && Date.now() - m.at < 20000 && typeof card.className === 'string') card.className += ' sent'; } // its move is under way: faint, also after a draw
       card.onclick = () => openTicket(t.key);
       card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); }
         if ((e.key === 'm' || e.key === 'M') && !viewOnly()) { e.preventDefault(); return moveMenuFor(t, card); }
@@ -226,11 +242,14 @@ function render() {
       card.dataset.key = t.key; // Delta 2026-12-29 (T-0328): keepPlace finds the focused card again by it
       if (t.status !== status) card.dataset.status = t.status; // the word itself is on the tile's first chip
       card.draggable = !viewOnly();
-      card.ondragstart = (e) => { if (viewOnly()) return e.preventDefault(); e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move'; return startDrag(t); };
+      card.ondragstart = (e) => { if (viewOnly()) return e.preventDefault(); e.dataTransfer.setData('text/plain', t.key); e.dataTransfer.effectAllowed = 'move';
+        const r = card.getBoundingClientRect?.(); grab = r && Number.isFinite(e.clientX) && Number.isFinite(e.clientY) ? { key: t.key, dx: e.clientX - r.left, dy: e.clientY - r.top } : null;
+        if (typeof card.className === 'string') { card.className += ' lift'; setTimeout(() => { if (drag?.t === t && typeof card.className === 'string') card.className = card.className.split(' ').filter((c) => c !== 'lift').concat('dragging').join(' '); }, 0); } // Delta 2026-12-30 (T-0396): lifted for the picture, then faint
+        return startDrag(t); };
       card.ondragend = () => endDrag();
       // Delta 2026-12-29 (T-0324): on a branch name the branch card shows, never the quick look with it
       let onName = false;
-      const lookSoon = () => { clearTimeout(hover); hover = setTimeout(() => { if (!drag && !onName) quickLook(t.key, card, true); }, 450); };
+      const lookSoon = () => { clearTimeout(hover); hover = setTimeout(() => { if (!drag && !onName && panel.ticket?.key !== t.key) quickLook(t.key, card, true); }, 450); }; // T-0396: no look at the ticket that is open: Esc closes it at once
       card.onmouseenter = lookSoon;
       card.onmouseover = (e) => { const was = onName; onName = Boolean(e.target?.closest?.('[data-branch]'));
         if (onName) { clearTimeout(hover); if (lookBox.hidden) lookFor = null; else if (lookFor === t.key && !lookHover) DeskOverlay.close(lookBox); }
@@ -241,6 +260,7 @@ function render() {
     }
     return col;
   }));
+  bar?.sync?.();
 }
 // Delta 2026-12-29 (T-0328): the Board's part of a beat. One read at a time: a call during a read shares it, and one more read follows. Resolves
 // false when there is no new board (the clock then draws nothing of this beat). The same answer again draws nothing: no card is made new.
@@ -275,7 +295,11 @@ async function readBoard() {
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); location.href = '/login'; }; }
   $('actBtn').hidden = data.config.tabs?.threads !== true; // Delta 2026-12-29 (T-0333): Threads only when the config says so
-  const keep = clock && DeskClock.keepPlace($('board'), document); render(); keep?.();
+  // Delta 2026-12-30 (T-0396): the cards that change column slide; the first draw, a new person and a plain redraw do not
+  const cols = new Map(); for (const t of data.tickets) { const c = colOf(t); if (c !== null) cols.set(t.key, c); }
+  const mv = clock && boardDrawn ? mover?.plan($('board'), cols, letGo && Date.now() - letGo.at < 15000 ? letGo : null) : null;
+  if (letGo && (mv?.movers?.has(letGo.key) || !moving.has(letGo.key) || Date.now() - letGo.at >= 15000)) letGo = null; // kept while its own move is still on the way
+  const keep = clock && DeskClock.keepPlace($('board'), document); render(); keep?.(); mover?.play($('board'), mv);
   drawnBoard = me() + '\n' + text; clock?.setRate(DeskClock.rateOf(data.config.clock?.rateMs)); syncPanel();
   boardDrawn = true; boardIn(); loadAgentRepos(); // the door knows the person only from this answer
   }, next.activity?.round ?? null);
@@ -317,7 +341,8 @@ async function startDrag(t) {
   }
 }
 function endDrag() {
-  drag = null;
+  drag = null; grab = null;
+  const up = $('board').querySelector?.('.card.lift, .card.dragging'); if (up && typeof up.className === 'string') up.className = up.className.split(' ').filter((c) => c !== 'lift' && c !== 'dragging').join(' ');
   for (const col of $('board').children) { col.className = 'col'; for (const s of [...(col.children || [])]) if (s.className === 'stop') s.remove(); }
 }
 async function dropOn(to) {
@@ -325,9 +350,12 @@ async function dropOn(to) {
   return requestMove(d.t, to, d.where); // Delta 2026-12-29 (T-0393): the entry may be a close door
 }
 async function requestMove(t, to, where) {
-  if (to === 'paused' && t.status === 'building') return pauseSheetFor(t);
-  const door = where?.[to]?.door; if (door && !confirm(DeskPanel.doorLine(t, where[to]))) return; // Delta 2026-12-29 (T-0393)
-  try { await api('POST', `/api/tickets/${t.key}/move`, door ? { to, door } : { to }); await load(); } catch (e) { toast(e.reason || e.message); }
+  if (to === 'paused' && t.status === 'building') { letGo = null; return pauseSheetFor(t); }
+  const door = where?.[to]?.door; if (door && !confirm(DeskPanel.doorLine(t, where[to]))) { letGo = null; return; } // Delta 2026-12-29 (T-0393)
+  moving.set(t.key, { to, at: Date.now() }); const fade = (on) => { const el = $('board').querySelector?.(`.card[data-key="${String(t.key).replace(/"/g, '')}"]`); if (el && typeof el.className === 'string') el.className = el.className.split(' ').filter((c) => c !== 'sent').concat(on ? ['sent'] : []).join(' '); };
+  fade(true); // Delta 2026-12-30 (T-0396): faint until the new board comes; render() puts it back while the move is on its way
+  try { await api('POST', `/api/tickets/${t.key}/move`, door ? { to, door } : { to }); await load(); } catch (e) { if (letGo?.key === t.key) letGo = null; toast(e.reason || e.message); }
+  finally { moving.delete(t.key); fade(false); }
 }
 async function moveMenuFor(t, card) {
   let where; try { where = await whereFor(t); } catch (e) { return toast(e.message); }
@@ -508,6 +536,8 @@ async function refreshActivity() {
 if (clock) clock.schedule(refreshActivity, 30000); else setInterval(refreshActivity, 30000);
 // Delta 2026-12-29 (T-0335): Filters stands in the Board and opens the Board's own sheet; the Activity bar is always there.
 $('filtBtn').title = 'Filters';
+// Delta 2026-12-30 (T-0396): Card fields and the density pick; they show only when DeskCard is there
+if (D?.mountBar) { bar = D.mountBar(document, document.querySelector('.bbar'), { get: lookNow, set: (v) => { look = v; D.save(stoneOf(), lookWho, v); }, guest: isGuest, redraw: () => { if (boardDrawn && !drag) render(); } }); $('fieldsBtn').hidden = false; $('densSeg').hidden = false; }
 $('filtBtn').onclick = () => { const f = $('filters'); f.hidden = !f.hidden; $('filtBtn').setAttribute('aria-expanded', String(!f.hidden)); };
 // Δ 2026-12-15 (T-0124 F1): boot on the remembered name (the public listener ignores it and answers by its cookie);
 // never ask /api/people here, the public listener answers it 404. A name the desk no longer knows is dropped in load().

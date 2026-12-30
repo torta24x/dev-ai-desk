@@ -237,3 +237,130 @@ label.pick input[hidden]{display:none}
 .panel .tl details > summary{cursor:pointer;color:var(--text-muted);font-size:var(--fs-xs)}
 .panel .tl .pic img,.panel .tl .tl-pic img{max-width:100%;height:auto}
 @media (max-width:640px){.panel .tl-row{grid-template-columns:minmax(0,1fr)}}
+
+/* Delta 2026-12-30 (T-0396, owner 12-30 "slightly more spacious, isolated, so that things are readable"): the Comfortable card, the column box, the bar.
+   Compact is today's tile and gets nothing from here but four shared rules (lift, dragging, sent, over). Every other look rule stands under
+   .board[data-density="comfortable"], so Compact does not move by one pixel. Longer selectors beat ui.css, which loads after this file.
+   Tokens only; px stays for borders, icons drawn by a mask and the 44 px phone height. A state is told by an icon and a word, never by colour alone. */
+
+/* ---- shared by both densities: the lifted card, the card in flight, the card sent and not yet answered, the column under the pointer ---- */
+.board .card.lift{box-shadow:var(--elev-2);border-color:var(--brand)}
+.board .card.dragging{opacity:.45}
+.board .card.sent{opacity:.4}
+.board .col.over{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 14%,transparent)}
+
+/* ---- the bar: Card fields and the density buttons (both densities; Compact disables Card fields) ---- */
+.bbar{flex-wrap:wrap}
+#fieldsBtn[aria-expanded="true"]{background:var(--sel-tint);color:var(--text)}
+#fieldsBtn:disabled{opacity:.55;cursor:not-allowed}
+#densSeg{display:inline-flex;align-items:stretch;border:1px solid var(--border-strong);border-radius:var(--radius);overflow:hidden}
+#densSeg button{height:calc(var(--ctl) - 2px);border:0;border-radius:0;background:transparent;color:var(--text-muted);font-size:var(--fs-row);font-weight:500}
+#densSeg button[aria-pressed="true"]{background:var(--brand);color:var(--brand-ink);font-weight:600}
+.menu.jmenu{min-width:calc(var(--sp-8) * 6);gap:calc(var(--sp-1) / 2)}
+.menu.jmenu button{position:relative;height:var(--ctl);padding:0 var(--sp-2) 0 calc(var(--sp-6) + var(--sp-2));font-size:var(--fs-row);color:var(--text)}
+.menu.jmenu button:focus-visible{background:var(--hover-tint)}
+.menu.jmenu button::before{content:"";position:absolute;left:var(--sp-2);top:50%;width:calc(var(--sp-3) + 2px);height:calc(var(--sp-3) + 2px);margin-top:calc(-1 * (var(--sp-3) + 2px) / 2);box-sizing:border-box;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:transparent}
+.menu.jmenu button[aria-checked="true"]::before{background:var(--brand);border-color:var(--brand)}
+.menu.jmenu button[aria-checked="true"]::after{content:"";position:absolute;left:calc(var(--sp-2) + 2px);top:50%;width:calc(var(--sp-3) - 2px);height:calc(var(--sp-3) - 2px);margin-top:calc(-1 * (var(--sp-3) - 2px) / 2);background:var(--brand-ink);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat}
+@media (max-width:640px){
+  #fieldsBtn,#densSeg button,.menu.jmenu button{min-height:44px}
+  .dbody > .filters{top:calc(var(--sp-3) + 44px + var(--sp-1))}
+}
+
+/* ---- Comfortable: the board, its columns ---- */
+#boardMain:has(> .board[data-density="comfortable"]){overflow:visible}
+.board[data-density="comfortable"]{--board-col:clamp(calc(var(--sp-8) * 5.5), 11.5vw, calc(var(--sp-8) * 9));--board-head:calc(var(--sp-6) + var(--sp-1));
+  grid-template-columns:var(--board-cols, repeat(7, minmax(var(--board-col), 1fr)));gap:var(--sp-3);min-width:0;align-items:stretch}
+.board[data-density="comfortable"] .col{box-sizing:border-box;min-width:0;padding:var(--sp-2);gap:var(--sp-3);border:1px solid transparent;border-radius:var(--radius-lg);background:var(--surface-2)}
+.board[data-density="comfortable"] .col h2{position:sticky;top:var(--board-stick, 0);z-index:1;order:-2;box-sizing:border-box;min-height:var(--board-head);align-items:center;padding:0 var(--sp-1);margin:0 calc(-1 * var(--sp-1));
+  background:var(--surface-2);border-radius:var(--radius);color:var(--text);font-size:var(--fs-sm);font-weight:600}
+.board[data-density="comfortable"] .col h2 span{color:var(--text-muted);font-size:var(--fs-xs);font-weight:500}
+.board[data-density="comfortable"] .col .stop{position:sticky;inset:auto;top:calc(var(--board-stick, 0px) + var(--board-head));z-index:1;order:-1;margin:0;background:var(--surface-raised)}
+.board[data-density="comfortable"] .col .empty{padding:var(--sp-2) var(--sp-1);color:var(--text-muted)}
+.board[data-density="comfortable"] .col.droppable{border-color:var(--brand);border-style:dashed;border-radius:var(--radius-lg);background:color-mix(in srgb,var(--brand) 8%,var(--surface-2))}
+.board[data-density="comfortable"] .col.over{border-style:solid;border-color:var(--brand);background:color-mix(in srgb,var(--brand) 16%,var(--surface-2));box-shadow:inset 0 0 0 1px var(--brand)}
+.board[data-density="comfortable"] .col.nodrop{opacity:.55}
+
+/* ---- Comfortable: the card, five rows: title, chips, branch, status, foot ---- */
+.board[data-density="comfortable"] .card{display:flex;flex-direction:column;gap:var(--sp-2);box-sizing:border-box;width:auto;min-width:0;padding:var(--sp-3);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:var(--elev-1);overflow-wrap:anywhere;white-space:normal;font-size:var(--fs-row);color:var(--text)}
+.board[data-density="comfortable"] .card:hover{border-color:var(--border-strong);box-shadow:var(--elev-2)}
+.board[data-density="comfortable"] .card.blocked{border-color:var(--status-critical);box-shadow:inset 3px 0 0 var(--status-critical),var(--elev-1)}
+.board[data-density="comfortable"] .card.you{border-color:var(--status-warn);box-shadow:inset 3px 0 0 var(--status-warn),var(--elev-1)}
+.board[data-density="comfortable"] .card.blocked:hover{box-shadow:inset 3px 0 0 var(--status-critical),var(--elev-2)}
+.board[data-density="comfortable"] .card.you:hover{box-shadow:inset 3px 0 0 var(--status-warn),var(--elev-2)}
+.board[data-density="comfortable"] .card.lift{box-shadow:var(--elev-3);border-color:var(--brand)}
+.board[data-density="comfortable"] .card .jrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2);min-width:0}
+.board[data-density="comfortable"] .card .jhead{display:block}
+.board[data-density="comfortable"] .card .jtitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;white-space:normal;text-overflow:clip;min-width:0;flex:none;
+  font-size:var(--fs-base);line-height:var(--sp-5);font-weight:600;color:var(--text);overflow-wrap:anywhere}
+
+/* chips: a word and an icon each; the repo has a dot and a light tint of the dot's colour */
+.board[data-density="comfortable"] .card .jchip{display:inline-block;box-sizing:border-box;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 var(--sp-2);
+  border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--text-muted);font-size:var(--fs-xs);line-height:var(--sp-4);font-weight:500}
+.board[data-density="comfortable"] .card .jchip::before{content:"";display:inline-block;width:var(--sp-3);height:var(--sp-3);margin-right:var(--sp-1);vertical-align:-2px;background:currentColor;
+  -webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.board[data-density="comfortable"] .card .jchip:not([data-type],[data-level],.jpause,.jtest,.jshots)::before{display:none}
+.board[data-density="comfortable"] .card .jforeign{min-width:0;border:1px dashed var(--border-strong);padding:0 var(--sp-2)}
+.board[data-density="comfortable"] .card .jpause{color:var(--violet);border-color:var(--violet);--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M8 5v14M16 5v14'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jtype{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jtype[data-type="bug"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 8h8v8a4 4 0 0 1-8 0zM9 4l2 3M15 4l-2 3M4 12h4M16 12h4M5 19l3-2M19 19l-3-2'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jtype[data-type="docs"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jtype[data-type="chore"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a4 4 0 0 0 5 5L10 21a2.8 2.8 0 0 1-4-4z'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jprio[data-level]{color:var(--text)}
+.board[data-density="comfortable"] .card .jprio[data-level="highest"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 11 6-6 6 6M6 19l6-6 6 6'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jprio[data-level="high"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 15 6-6 6 6'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jprio[data-level="medium"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M5 9h14M5 15h14'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jprio[data-level="low"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jtest{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jtest[data-tone="good"]{color:var(--status-good);border-color:var(--status-good)}
+.board[data-density="comfortable"] .card .jtest[data-tone="warn"]{color:var(--status-warn);border-color:var(--status-warn)}
+.board[data-density="comfortable"] .card .jshots{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Ccircle cx='9' cy='10' r='2'/%3E%3Cpath d='m21 16-5-5-9 9'/%3E%3C/svg%3E")}
+.board[data-density="comfortable"] .card .jrepo{--jc:var(--brand);color:var(--text);border-color:color-mix(in srgb,var(--jc) 45%,transparent);background:color-mix(in srgb,var(--jc) 14%,transparent)}
+.board[data-density="comfortable"] .card .jrepo::before{display:inline-block;width:var(--sp-2);height:var(--sp-2);margin-right:var(--sp-1);border-radius:50%;vertical-align:1px;background:var(--jc);-webkit-mask:none;mask:none}
+.board[data-density="comfortable"] .card .jrepo[data-tone="1"]{--jc:var(--violet)}
+.board[data-density="comfortable"] .card .jrepo[data-tone="2"]{--jc:var(--status-good)}
+.board[data-density="comfortable"] .card .jrepo[data-tone="3"]{--jc:var(--m-fable, var(--violet))}
+.board[data-density="comfortable"] .card .jrepo[data-tone="4"]{--jc:var(--m-opus, var(--status-good))}
+.board[data-density="comfortable"] .card .jrepo[data-tone="5"]{--jc:var(--m-other, var(--brand))}
+
+/* the branch row, one muted line */
+.board[data-density="comfortable"] .card .jbranch .cbranch{display:block;flex:1 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-muted)}
+
+/* the status rows: blocked (3 lines, the whole text in the tooltip), waiting, the reason of an auto-move (whole; a person's hold is one muted line) */
+.board[data-density="comfortable"] .card .jstatus{flex-direction:column;align-items:stretch;gap:var(--sp-1)}
+.board[data-density="comfortable"] .card .jstat{display:flex;align-items:flex-start;gap:var(--sp-1);min-width:0;font-size:var(--fs-sm);line-height:calc(var(--sp-4) + var(--sp-1) / 2)}
+.board[data-density="comfortable"] .card .jblocked{color:var(--status-critical);font-weight:600}
+.board[data-density="comfortable"] .card .jblocked .jtext{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;min-width:0;overflow-wrap:anywhere}
+.board[data-density="comfortable"] .card .jblocked .cmark{margin-top:var(--sp-1)}
+.board[data-density="comfortable"] .card .jwait{color:var(--status-warn);font-weight:600}
+.board[data-density="comfortable"] .card .jwaiticon{flex:none;display:inline-block;width:var(--sp-3);height:var(--sp-3);margin-top:var(--sp-1);background:currentColor;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 7v6M12 17h.01'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 7v6M12 17h.01'/%3E%3C/svg%3E") center/contain no-repeat}
+.board[data-density="comfortable"] .card .jauto .cauto{display:block;flex:1 1 auto;min-width:0;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;font-size:var(--fs-sm);line-height:calc(var(--sp-4) + var(--sp-1) / 2)}
+.board[data-density="comfortable"] .card .jauto .cauto.hold{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* the foot: the key at the left; running, the agent or you, and the age at the right */
+.board[data-density="comfortable"] .card .jfoot{justify-content:space-between;gap:var(--sp-1) var(--sp-2);font-size:var(--fs-xs)}
+.board[data-density="comfortable"] .card .jfoot .id{flex:none}
+.board[data-density="comfortable"] .card .jright{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--sp-1) var(--sp-2);min-width:0;margin-left:auto}
+.board[data-density="comfortable"] .card .crun{display:inline-flex;align-items:center;flex:none;white-space:nowrap;font-size:var(--fs-xs);font-weight:500}
+.board[data-density="comfortable"] .card .cage{margin-left:0}
+.board[data-density="comfortable"] .card .jwho{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:var(--sp-6);height:var(--sp-6);padding:0 var(--sp-1);border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--brand) 45%,transparent);background:color-mix(in srgb,var(--brand) 16%,transparent);color:var(--text);font-size:var(--fs-xs);font-weight:600;white-space:nowrap}
+.board[data-density="comfortable"] .card .jwho.you{border-color:var(--status-warn);background:color-mix(in srgb,var(--status-warn) 14%,transparent)}
+.board[data-density="comfortable"] .card .jwho[hidden]{display:none}
+@media (prefers-reduced-motion:no-preference){.board[data-density="comfortable"] .card .crun::before{animation:jpulse 1.6s ease-in-out infinite}}
+@keyframes jpulse{50%{opacity:.35}}
+
+/* Type and priority stand plain (icon and word, no frame); the repo, the state word and the pause keep their chips. Highest and High: the word in --text, the icon warmer. */
+.board[data-density="comfortable"] .card .jchip:is(.jtype,.jprio){padding:0;border:0;background:transparent}
+.board[data-density="comfortable"] .card .jprio[data-level="highest"]::before{background:var(--status-critical)}
+.board[data-density="comfortable"] .card .jprio[data-level="high"]::before{background:var(--status-warn)}
+
+/* Short columns reach the end of the longest (the grid stretches them); the old thin line right of a head's count stays out, the drag grip still shows on hover. */
+.board[data-density="comfortable"] .col .col-grip::before{background:transparent}
+.board[data-density="comfortable"] .col h2:hover .col-grip::before,.board[data-density="comfortable"] .col .col-grip:focus-visible::before{background:var(--border-strong)}
+.board[data-density="comfortable"] .col .col-grip:is(:hover,:focus-visible)::before{background:var(--brand)}

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Roomy Board (T-0396): each card is its own box with the title (two lines), type, repo and priority, the ticket key, the agent and the age; a blocked or waiting card says so on a status line. A Card fields menu picks what a card shows, and Comfortable or Compact (today's look) sets the density; both are kept for each person. A card you drop, or that an agent moves, slides to its new column in under a quarter of a second, and the cards around it close up or make room; it stays faint until the desk answers. Nothing slides with reduced motion, in a hidden tab, or for more than 12 cards at once. A move the desk refuses leaves the card where it was. One Esc closes an open ticket, and no quick look opens on the ticket that is open, also in Compact.
 - Shorter pauses (T-0237): the desk reads a ticket again only when it changed. Before, each answer of Branches, the Board and the graph read all tickets with
   their pictures. A stop of several waiting sign-ins no longer looks for processes more often than needed. The steps of the agents for
   Branches are read in portions, so nobody waits for all of them.

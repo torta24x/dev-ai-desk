@@ -60,6 +60,7 @@ const HTTP_FOR = { bad_query: 400, bad_host: 403, unknown_user: 403, owner_only:
 // the ASSETS and HTTP_FOR entries above (T-0040, T-0043 r2, T-0099, T-0113) merge without touching these.
 Object.assign(ASSETS, { '/tabs.js': 'text/javascript', '/ci.js': 'text/javascript', '/ci-log.js': 'text/javascript', '/ci-list.js': 'text/javascript', '/ci.css': 'text/css' });
 Object.assign(ASSETS, { '/clock.js': 'text/javascript' }); // Delta 2026-12-29 (T-0328): the one refresh clock of the page
+Object.assign(ASSETS, { '/board-card.js': 'text/javascript', '/board-move.js': 'text/javascript' }); // Delta 2026-12-30 (T-0396): the roomy card and the slide of a card
 Object.assign(HTTP_FOR, { local_only: 403 });
 // The CI tab is opt in per board: only `"ci": { "enabled": true }` in its own config turns it on (plan D1b).
 export const ciEnabled = (config) => config?.ci?.enabled === true;
