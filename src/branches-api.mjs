@@ -1,6 +1,7 @@
 // Delta 2026-12-22 (T-0208): GET /api/branches and GET /api/branches/shot. Who sees what is decided here; the facts
 // come from src/branches.mjs and the image from src/branch-shots.mjs. There is no write route.
 import { pickShot } from './branch-shots.mjs';
+import { isWindowId } from './branch-when.mjs';
 
 export const BRANCH_PATHS = new Set(['/api/branches', '/api/branches/shot']);
 const MAX_ROWS = 800;
@@ -47,10 +48,34 @@ export async function branchesRoute({ method, path, query, branches = null, publ
   if (!on) return answer(200, { enabled: false, repos: [] });
 
   await branches.fresh?.(); // T-0237: the agent steps, read in portions before the answer is made
+  // Delta 2026-12-30 (T-0397, D19): ?window=today|7|30|all[&peek=1] answers the branches that had an event in that window. Alone: no repo, no all, no other word.
+  if (query.has('window')) return windowAnswer({ query, branches, viewer });
   const repo = query.get('repo');
   if (repo !== null && !forViewer(branches.view(), viewer).repos.some((r) => r.name === repo)) return badQuery();
   const cached = query.get('peek') === '1' ? branches.view() : await branches.watch();
   return answer(200, forViewer(repo !== null && query.get('all') === '1' ? branches.view({ repo, all: true }) : cached, viewer));
+}
+const WINDOW_KEYS = new Set(['window', 'peek']);
+async function windowAnswer({ query, branches, viewer }) {
+  const id = query.get('window'), peek = query.get('peek');
+  if (![...query.keys()].every((k) => WINDOW_KEYS.has(k)) || query.getAll('window').length !== 1 || query.getAll('peek').length > 1 || !isWindowId(id) || (peek !== null && peek !== '1') || typeof branches.windowed !== 'function') return badQuery();
+  const guest = isGuest(viewer), view = await branches.windowed(id, { peek: peek === '1', guest, ownersOnly: viewer.ownersOnly });
+  return answer(200, await forViewerLater(view, viewer));
+}
+// forViewer for a window answer: the same filters and masks, the masking of the rows in turns of 50 so no stretch holds the desk (check-r1 R3).
+const turn = () => new Promise((r) => { setImmediate(r); });
+async function maskedRows(rows, guest) { const out = []; for (let i = 0; i < rows.length; i += 50) { out.push(...rows.slice(i, i + 50).map((r) => masked(r, guest))); if (i + 50 < rows.length) await turn(); } return out; }
+export async function forViewerLater(view, { publicMode = false, isOwner = false, ownersOnly = true } = {}) {
+  const guest = isGuest({ publicMode, isOwner }), closed = guest && ownersOnly;
+  const shell = masked({ ...view, ...(closed ? { shots: false } : {}), repos: [] }, guest), repos = [];
+  for (const r of (view.repos ?? []).filter((x) => !closed || x.private === false)) {
+    const one = guest ? unnamed(r) : r; // the window cap (1,000, R26) is applied in src/branches.mjs; MAX_ROWS is for the plain answer
+    const side = (list) => (closed ? bare(list) : guest ? noSteps(list) : list);
+    const { rows, done, ...rest } = one;
+    repos.push({ ...masked(rest, guest), rows: await maskedRows(side(rows), guest), ...(done ? { done: await maskedRows(side(done), guest) } : {}) });
+    await turn();
+  }
+  return { ...shell, repos };
 }
 
 const picks = new WeakMap(); // per reader: row id -> the screenshots found in the last minute

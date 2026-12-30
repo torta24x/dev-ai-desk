@@ -9,10 +9,11 @@
 import { KIND_WORDS } from './branch-cats.js';
 import { kindMark, kindOf, lastAt, shotWords } from './branch-dial.js';
 import { graphRows, plainWord, point, roundWord, stamp, stepCount } from './branch-graph.js';
-import { GROUPS, isBaseMerge, markerOf, milestonesOf, missedOf, sentenceOf, STAGE_NAMES, stagesOf, STEPS } from './branch-progress.js';
+import { archivedOnly, endedOf, GROUPS, isBaseMerge, markerOf, milestonesOf, missedOf, sentenceOf, STAGE_NAMES, stagesOf, STEPS, whenWords } from './branch-progress.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 export const MOST = 10; // lines under one stage before "n more"
+export const FINISHED = 30; // Delta 2026-12-30 (T-0397, R19): finished rows of a group before "n more finished" (the newest first)
 const SCROLLS = 19; // lines of a list that scrolls: 400 px, see branch-lanes.css
 const WIDE = 3; // so many columns a line may take where the lists after it have none
 const KIND_AT = { push: 'pushed', pr: 'pr', ci: 'ci', deploy: 'deployed' }; const STEP_AT = { run: 'proof', review: 'review', final: 'review' }; // all else is Local
@@ -74,7 +75,7 @@ const SAYS = { done: 'done', here: 'is here', early: 'done, out of order', skipp
 const EMPTY = { ahead: 'not yet', unread: 'not read', skipped: 'left out' }; // under the name of a stage without a line
 const COLS = Object.keys(STEPS); // build, pr, ci, merged, live
 export const plainOf = plainWord; // the words of the cells, in plain words
-const FOLDED = ['quiet', 'base']; // on a first visit
+const FOLDED = ['base', 'archived']; // on a first visit; Delta 2026-12-30 (T-0397, R15): Quiet is in sight, the window limits it
 const TONES = { bad: 'bad', stuck: 'stuck', run: 'run', good: 'check' }; // the sign before the sentence
 
 // The rows in groups by what they need. A row that is in twice (still listed and finished) counts once, the finished copy.
@@ -91,7 +92,7 @@ export function groupsOf(rows, now = Date.now()) {
 // Gives the box, which scrolls by itself; box.mark(id) says which branch the window shows. The name of a row has data-key "b:<id>".
 export function drawLanes(view, rows, opts = {}) {
   const document = opts.document ?? globalThis.document; const open = opts.open ?? new Set(); const byAction = opts.groupBy === 'action'; const folded = opts.folded ?? new Set(FOLDED); const stages = view.stages ?? []; const now = view.now ?? Date.now();
-  const kept = KEPT.get(open) ?? { top: 0, left: 0, rest: new Set(), clubs: new Map(), answers: new Map(), asked: new Map(), landed: new Map(), tops: new Map(), stop: null }; KEPT.set(open, kept);
+  const kept = KEPT.get(open) ?? { wide: new Set(), top: 0, left: 0, rest: new Set(), clubs: new Map(), answers: new Map(), asked: new Map(), landed: new Map(), tops: new Map(), stop: null }; KEPT.set(open, kept);
   const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter((k) => k != null && k !== '')); return n; };
   const role = (n, name, attrs = {}) => { n.setAttribute('role', name); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); return n; };
   const svg = (cls, box, ...ds) => { const s = document.createElementNS(SVG, 'svg'); s.setAttribute('class', cls); s.setAttribute('viewBox', box); s.setAttribute('aria-hidden', 'true'); for (const d of ds) { const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); s.append(p); } return s; };
@@ -127,15 +128,18 @@ export function drawLanes(view, rows, opts = {}) {
   const drawRow = (row) => {
     const m = milestonesOf(row, now); const mk = markerOf(row, now); const say = sentenceOf(row, now); const kind = kindOf(row); const sign = el('span', 'blkind', kindMark(document, kind, `--bc-${kind}`)); sign.title = KIND_WORDS[kind];
     const name = button('blname', `b:${row.id}`, svg('blchevron', '0 0 24 24', 'M9 6l6 6-6 6'), sign, el('span', 'blbranch', ...parts(row.branch)));
-    const missing = row.shots?.state === 'missing' && !m.landed; const under = el('div', 'blunder', byAction ? el('span', 'blproj', square(row.repo), row.repo) : null);
+    const missing = row.shots?.state === 'missing' && !m.landed; const under = el('div', 'blunder', byAction || archivedOnly(row) ? el('span', 'blproj', square(row.repo), row.repo) : null);
     // Delta 2026-12-25 (T-0246): a branch with no screen change says which picture is missing, in the words of the circle, the card and the window.
     const pictures = !missing ? '' : row.shots.want === 'logic' && row.shots.lack?.length ? shotWords(row.shots) : (row.shots.have > 0 ? `${row.shots.have} of ${row.shots.need} screenshots` : 'no screenshot yet');
     if (missing) { const w = el('span', 'blshots', svg('blcam', '0 0 24 24', 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z', 'M12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'), el('span', 'blshotw', pictures)); w.title = capital(pictures); under.append(w); }
     const go = button('blopen', `w:${row.id}`, svg('blicon', '0 0 24 24', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 3v18', 'M14 9l3 3-3 3')); go.dataset.window = '1'; go.title = 'Open'; go.setAttribute('aria-label', `Open ${row.branch}`);
     name.setAttribute('aria-label', [row.branch, say.text, byAction ? row.repo : '', pictures].filter(Boolean).join(', '));
-    const head = role(el('div', 'blhead', name, byAction || missing ? under : null), 'rowheader', { 'aria-colindex': 1 });
-    const n = role(el('div', 'blrow', head, sentence(say), ...COLS.map((id, i) => cell(row, m, mk, id, i)), role(el('div', 'blend', go), 'cell', { 'aria-colindex': 8 })), 'row'); n.dataset.laneRow = row.id; n.dataset.cat = kind; n.dataset.group = say.group; if (m.done) n.dataset.done = '1'; else if (row.state === 'quiet' || row.pale) n.dataset.pale = '1'; if (m.trunk) n.dataset.trunk = '1';
+    // Delta 2026-12-30 (T-0397, R18): the date of the newest known event, in the line under the name: "last commit 29 Dec", "merged 26 Dec, deleted 30 Dec", "date not known".
+    const said = row.state === 'gone' ? '' : whenWords(row); const ended = endedOf(row); const gone = row.state === 'gone'; if (said) { const w = el('span', 'blwhen', said); w.title = said; under.append(w); }
+    const head = role(el('div', 'blhead', name, byAction || archivedOnly(row) || missing || said ? under : null), 'rowheader', { 'aria-colindex': 1 });
+    const n = role(el('div', 'blrow', head, sentence(say), ...COLS.map((id, i) => cell(row, m, mk, id, i)), role(el('div', 'blend', go), 'cell', { 'aria-colindex': 8 })), 'row'); n.dataset.laneRow = row.id; n.dataset.cat = kind; if (ended) n.dataset.ended = ended; if (gone) n.dataset.gone = '1'; n.dataset.group = say.group; if (m.done) n.dataset.done = '1'; else if (row.state === 'quiet' || row.pale) n.dataset.pale = '1'; if (m.trunk) n.dataset.trunk = '1';
     const d = { row, m, n, name, go, more: null }; byId.set(row.id, d);
+    if (gone) { go.hidden = true; go.setAttribute('tabindex', '-1'); name.removeAttribute('aria-expanded'); n.addEventListener('click', (ev) => ev.stopPropagation()); return d; } // R10: a deleted or archived row has nothing to open
     n.addEventListener('click', (ev) => { ev.stopPropagation(); if (go.contains(ev.target)) { opts.onOpen?.(row, null); return; } toggle(d, true); });
     if (open.has(row.id)) unfold(d, false); else name.setAttribute('aria-expanded', 'false'); return d;
   };
@@ -201,21 +205,30 @@ export function drawLanes(view, rows, opts = {}) {
   // The heads, with how many branches stand there now; then the groups
   const box = el('div', 'bllanes'); box.dataset.testid = 'stages-view'; box.dataset.by = byAction ? 'action' : 'project'; const table = role(el('div', 'bltable'), 'table', { 'aria-label': 'Branches by step', 'aria-colcount': 8 }); box.append(table); kept.box = box;
   const branches = (n) => (n === 1 ? '1 branch' : `${n} branches`); const groups = [];
-  if (byAction) groups.push(...groupsOf(rows, now)); else for (const row of rows) { const last = groups.at(-1); if (last?.label === row.repo) last.rows.push(row); else groups.push({ label: row.repo, rows: [row] }); }
-  const shut = (g) => byAction && folded.has(g.id); const heads = COLS.map((id, i) => { const n = role(el('div', 'blcol', STEPS[id].name), 'columnheader', { 'aria-colindex': i + 3 }); n.title = STEPS[id].tip; return n; });
+  if (byAction) groups.push(...groupsOf(rows, now)); else { for (const row of rows.filter((x) => !archivedOnly(x))) { const last = groups.at(-1); if (last?.label === row.repo) last.rows.push(row); else groups.push({ label: row.repo, rows: [row] }); } const tags = rows.filter(archivedOnly); if (tags.length) groups.push({ id: 'archived', label: 'Archived only', tip: 'Branches that exist only as an archive tag', tags: true, rows: tags }); } // R25: by project the archive-tag rows stand once, at the end (not per project)
+  // Delta 2026-12-30 (T-0397, R19): a group shows its newest FINISHED rows (30); the rest stands behind "n more finished", which opens them in place and stays open over a new drawing.
+  for (const g of groups) {
+    g.total = g.tags || g.id === 'archived' ? opts.archived ?? g.rows.length : g.rows.length; g.all = g.rows; g.key = g.id ?? g.label; const done = g.rows.filter((r) => endedOf(r) != null); // C5: the number of Archived only is the desk's, when no pick cuts the rows
+    if (done.length > FINISHED && !kept.wide.has(g.key) && (!byAction || g.id === 'finished' || g.id === 'archived')) { const keep = new Set([...done].sort((a, b) => lastAt(b) - lastAt(a)).slice(0, FINISHED)); g.rest = done.filter((r) => !keep.has(r)); g.rows = g.rows.filter((r) => endedOf(r) == null || keep.has(r)); }
+  }
+  /* by project only the last group, Archived only, has a fold: the same head and the same kept key as in the rows by action */
+  const shut = (g) => Boolean(g.id) && folded.has(g.id); const heads = COLS.map((id, i) => { const n = role(el('div', 'blcol', STEPS[id].name), 'columnheader', { 'aria-colindex': i + 3 }); n.title = STEPS[id].tip; return n; });
   const inSight = () => { drawn = groups.flatMap((g) => (shut(g) ? [] : g.ds)); };
   // The rows of a folded group are drawn when it opens.
-  const fill = (g) => { g.ds ??= g.rows.map(drawRow); for (const d of g.ds) { g.body.append(d.n); if (d.more) g.body.append(d.more); } };
+  const fill = (g) => { g.ds ??= g.rows.map(drawRow); for (const d of g.ds) { g.body.append(d.n); if (d.more) g.body.append(d.more); } if (g.restLine) g.body.append(g.restLine); };
+  const openRest = (g) => { kept.wide.add(g.key); const extra = g.rest; g.rest = []; g.rows = [...g.rows, ...extra]; g.restLine?.remove(); g.restLine = null; if (g.ds) { const more = extra.map(drawRow); g.ds.push(...more); const at = (d) => g.all.indexOf(d.row); g.ds.sort((a, b) => at(a) - at(b)); for (const d of g.ds) { g.body.append(d.n); if (d.more) g.body.append(d.more); } inSight(); more[0]?.name.focus({ preventScroll: true }); } }; // C7: the rows opened by "more" stand where the next drawing puts them
   for (const g of groups) {
-    const count = el('span', 'blcount', String(g.rows.length)); let line;
-    if (byAction) {
+    const count = el('span', 'blcount', String(g.total)); let line;
+    if (g.id) {
       line = button('blgroup', `g:${g.id}`, svg('blchevron', '0 0 24 24', 'M9 6l6 6-6 6'), el('span', 'bllabel', g.label), ' ', count); line.dataset.group = g.id; line.title = g.tip; line.setAttribute('aria-expanded', String(!shut(g))); g.head = line;
       line.addEventListener('click', () => {
-        const on = !shut(g); if (on) folded.add(g.id); else folded.delete(g.id); line.setAttribute('aria-expanded', String(!on)); if (on) for (const d of g.ds ?? []) { d.n.remove(); d.more?.remove(); } else { fill(g); for (const d of g.ds) standLists(d); }
+        const on = !shut(g); if (on) folded.add(g.id); else folded.delete(g.id); line.setAttribute('aria-expanded', String(!on)); if (on) { for (const d of g.ds ?? []) { d.n.remove(); d.more?.remove(); } g.restLine?.remove(); } else { fill(g); for (const d of g.ds) standLists(d); }
         inSight(); if (!drawn.some((d) => d.row.id === kept.stop)) stopAt(drawn[0]); else stopAt(byId.get(kept.stop)); box.mark(box.shown ?? null); opts.onFold?.(g.id, on);
       });
     } else line = el('div', 'blgroup', square(g.label), el('span', 'bllabel', g.label), ' ', count);
-    g.body = role(el('div', 'blbody', role(el('div', 'blgroupline', role(el('div', '', line), 'rowheader', { 'aria-colspan': 8 })), 'row')), 'rowgroup', { 'aria-label': `${g.label}, ${branches(g.rows.length)}` }); if (!shut(g)) fill(g);
+    g.body = role(el('div', 'blbody', role(el('div', 'blgroupline', role(el('div', '', line), 'rowheader', { 'aria-colspan': 8 })), 'row')), 'rowgroup', { 'aria-label': `${g.label}, ${branches(g.total)}` });
+    if (g.rest?.length) { const b = button('blmorefin', `m:${g.key}`, g.id === 'archived' ? `${g.rest.length} more` : `${g.rest.length} more finished`); b.addEventListener('click', () => openRest(g)); g.restLine = role(el('div', 'blgroupline blmorefinline', role(el('div', '', b), 'rowheader', { 'aria-colspan': 8 })), 'row'); }
+    if (!shut(g)) fill(g);
   }
   inSight();
   table.append(role(el('div', 'blheads', role(el('div', 'blcorner', 'Branch'), 'columnheader', { 'aria-colindex': 1 }), role(el('div', 'blwhere', 'Where it is and what is next'), 'columnheader', { 'aria-colindex': 2 }), ...heads, role(el('div', 'blend', el('span', 'blsaid', 'Open')), 'columnheader', { 'aria-colindex': 8 })), 'row'), ...groups.map((g) => g.body));
@@ -234,7 +247,7 @@ export function drawLanes(view, rows, opts = {}) {
       if (ev.key === 'ArrowUp' && !y) { stopAt(d); go(d.name); return; }
       const to = { ArrowDown: lists[x][y + 1], ArrowUp: lists[x][y - 1], ArrowRight: near(lists[x + 1]), ArrowLeft: near(lists[x - 1]), Home: lists[x][0], End: lists[x].at(-1) }[ev.key]; if (to) { hold(to, d.more); go(to); } else if (ev.key.startsWith('Arrow')) eat(); return;
     }
-    const i = drawn.indexOf(d); if (ev.key === 'ArrowRight') { if (!d.more) { eat(); unfold(d, true); } else go(d.more.querySelector('[data-step]')); return; } if (ev.key === 'ArrowLeft') { if (d.more) { eat(); fold(d); } return; }
+    const i = drawn.indexOf(d); if (ev.key === 'ArrowRight') { if (d.row.state === 'gone') return; if (!d.more) { eat(); unfold(d, true); } else go(d.more.querySelector('[data-step]')); return; } if (ev.key === 'ArrowLeft') { if (d.more) { eat(); fold(d); } return; }
     const to = { ArrowDown: drawn[i + 1], ArrowUp: drawn[i - 1], Home: drawn[0], End: drawn.at(-1) }[ev.key]; if (to) { stopAt(to); go(to.name); }
   });
 

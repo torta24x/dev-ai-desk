@@ -26,7 +26,7 @@ async function page({ stored = {}, firstView = 'stages', rows = all() } = {}) {
   const p = mountBranches({ document, root, tab: document.createElement('button'), count: document.createElement('span'), win, watching: () => true, storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { writes.push(v); kept[k] = v; } }, openTicket() {}, api: async () => structuredClone(view), shot: async () => new Response('{}', { status: 404 }), ...(firstView ? { firstView } : {}) }); await p.show(); await wait();
   const visible = (n) => { for (let x = n; x && x !== document; x = x.parentNode) if (x.hidden) return false; return true; }; const g = { document, root, kept, wait, writes };
   g.key = (k) => root.querySelectorAll('[data-key]').find((x) => x.dataset.key === k && visible(x)) ?? null; g.press = async (k) => { const b = g.key(k); assert.ok(b, `the button ${k}`); b.focus(); await b.click(); await wait(); };
-  g.radios = () => root.querySelectorAll('[role="radio"]'); g.checked = () => g.radios().filter((b) => b.getAttribute('aria-checked') === 'true').map(clean); g.seen = () => root.dataset.view; g.store = () => JSON.parse(kept[KEY] ?? '{}'); return g;
+  g.radios = () => root.querySelectorAll('[role="radio"]').filter((b) => /^v:/.test(b.dataset.key ?? '') /* Delta 2026-12-30 (T-0397): the window switch (w:) is a radiogroup too; this file is about the views (v:) */); g.checked = () => g.radios().filter((b) => b.getAttribute('aria-checked') === 'true').map(clean); g.seen = () => root.dataset.view; g.store = () => JSON.parse(kept[KEY] ?? '{}'); return g;
 }
 const text = (s) => ({ [KEY]: JSON.stringify(s) });
 
@@ -39,10 +39,11 @@ test('BRN-T90 s1 the switch says Stages, Dial and no more; the arrows go round t
 });
 
 const KEPT = { v: 1, fav: ['x'], view: OLD, viewPicked: true, folds: { finished: true }, done: true }; // what a reader who chose the deleted view has in the browser
-const KEYS = ['by', 'cat', 'done', 'done48', 'fav', 'fold', 'folds', 'tag', 'v', 'view', 'viewPicked']; // the keys the page of 29641aa wrote, and no other
+// Delta 2026-12-30 (T-0397, owner D19, verbatim: "on dev desk I need to abeable to see the last 7 days branche s", R22): done and done48 are gone from the store, win (the window) is new. Replaces: 'done', 'done48' (the switches of the finished ones, BWN-T8 s1) by 'win'. Nothing else of this file changes.
+const KEYS = ['by', 'cat', 'fav', 'fold', 'folds', 'tag', 'v', 'view', 'viewPicked', 'win']; // the keys the page writes, and no other
 test('BRN-T90 s2 a kept choice of the deleted view opens the Dial, and the store says so before any press', async () => {
   const g = await page({ stored: text(KEPT) }); assert.deepEqual(g.checked(), ['Dial']); assert.equal(g.seen(), 'dial'); assert.equal(g.root.querySelectorAll('.brdial').length, 1, 'the circle is drawn'); assert.equal(g.root.querySelectorAll('[data-lane-row]').length, 0, 'and no rows of Stages');
-  assert.ok(g.writes.length >= 1, 'written at once, with no press'); const s = g.store(); assert.equal(s.view, 'dial'); assert.equal(s.viewPicked, true); assert.deepEqual(s.fav, ['x']); assert.deepEqual(s.folds, { finished: true }); assert.equal(s.done, true);
+  assert.ok(g.writes.length >= 1, 'written at once, with no press'); const s = g.store(); assert.equal(s.view, 'dial'); assert.equal(s.viewPicked, true); assert.deepEqual(s.fav, ['x']); assert.deepEqual(s.folds, { finished: true }); assert.equal('done' in s, false, 'the key of the removed switch is not written back'); // Delta 2026-12-30 (T-0397): was assert.equal(s.done, true)
   assert.deepEqual(Object.keys(s).sort(), KEYS, 'no key beyond those of before'); assert.doesNotMatch(g.kept[KEY], new RegExp(OLD), 'the old name is out of the browser');
   const again = await page({ stored: g.kept }); assert.deepEqual(again.checked(), ['Dial']); assert.equal(again.writes.length, 0, 'the next visit writes nothing');
 });

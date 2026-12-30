@@ -4,11 +4,13 @@
 // Delta 2026-12-24 (T-0235): each local proof run and each CI attempt of a branch, in row.runs; the rules and the file reader stand in src/branch-runs.mjs.
 import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { STAGES, ROW_STATES, baseCol, branchPrefixes, bucketOf, byOrder, completeOf, concludeCol, doneRow, isHidden, isRecent, mergeOf, refName, rowOf, shotsOf, ticketIndex } from './branch-stages.mjs';
+import { STAGES, ROW_STATES, baseCol, branchPrefixes, bucketOf, byOrder, cleanText, completeOf, concludeCol, doneRow, isHidden, isRecent, kindOf, mergeOf, refName, rowId, rowOf, shotsOf, ticketIndex, ticketOf } from './branch-stages.mjs';
+import { foreignTo, isBase } from '../public/branch-about.js';
+import { dayStart, isWindowId, tagTarget, whenOf, windowStart, zoneOf } from './branch-when.mjs'; // Delta 2026-12-30 (T-0397)
 import * as rd from './branch-read.mjs';
-import { askMemory, history, lifeOf, projectRuns, trailOf } from './branch-events.mjs';
+import { askMemory, history, lifeOf, projectRuns, readReflog, trailOf } from './branch-events.mjs';
 import * as rn from './branch-runs.mjs';
-import { KEPT_MS, cleanAnswers, cleanComplete, cleanLooks, cleanMerged, cleanRunlog, fromKept, toKeep } from './branch-kept.mjs';
+import { KEPT_MS, LEDGER_GONE_MAX, cleanAnswers, cleanComplete, cleanLedger, cleanLooks, cleanMerged, cleanRunlog, fromKept, ledgerKey, toKeep } from './branch-kept.mjs';
 import { countShots, shotSettings } from './branch-shots.mjs';
 import { step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { cleanNote, offOf, readCiState } from './branch-ci-state.mjs'; // Delta (T-0276): is the CI of a project off, and why
@@ -79,7 +81,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     names.add(r.name);
     const repo = checkRepo(r, home);
     if (repo.bad) complain(repo.name, 'a config value is not allowed');
-    projects.push({ repo, hue: place % HUES, at: { run: counted, dir: repo.dir, env: kidEnv }, keep: new Map(), headOf: new Map(), proofOf: new Map(), late: false, hubAt: 0, rows: [], finished: [], gone: new Set(), lastLook: null, fresh: false, heardRemote: false, fallback: false, asked: new Set(), shallow: null, notIn: new Set(), facts: new Map(), trails: new Map(), lives: new Map(), runs: { at: null, list: null, askedAt: null }, listed: new Set(), turn: 0, skipped: 0, dirs: new Map(),
+    projects.push({ repo, hue: place % HUES, at: { run: counted, dir: repo.dir, env: kidEnv }, keep: new Map(), tags: null, whens: new Map(), liveNow: new Set(), headOf: new Map(), proofOf: new Map(), late: false, hubAt: 0, rows: [], finished: [], gone: new Set(), lastLook: null, fresh: false, heardRemote: false, fallback: false, asked: new Set(), shallow: null, notIn: new Set(), facts: new Map(), trails: new Map(), lives: new Map(), runs: { at: null, list: null, askedAt: null }, listed: new Set(), turn: 0, skipped: 0, dirs: new Map(),
       git: null, heads: null, prs: null, live: null, hold: {}, got: new Set(), said: {}, ssh: { askedAt: null, good: null, why: null, fails: 0 }, logs: new Map(), ci: { askedAt: null, at: null, state: null },
       read: { git: { ok: false, at: null, why: 'not read yet' }, remote: unread(repo.remote), gh: unread(repo.github),
         base: { ref: repo[baseCol(repo)] ?? null, sha: null, fetchedAt: null, behindRemote: null }, deploy: { ...unread(repo.deploy.kind !== 'none'), sha: null, source: null }, proof: { ok: true, at: null } } });
@@ -98,7 +100,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       state = s; saved = JSON.stringify(s);
     } catch { complain('state file', 'not readable, starting empty'); }
   }
-  state.merged = cleanMerged(state.merged); state.answers = cleanAnswers(state.answers); state.complete = cleanComplete(state.complete); state.looks = cleanLooks(state.looks); state.runlog = cleanRunlog(state.runlog);
+  state.merged = cleanMerged(state.merged); state.answers = cleanAnswers(state.answers); state.complete = cleanComplete(state.complete); state.looks = cleanLooks(state.looks); state.runlog = cleanRunlog(state.runlog); state.ledger = cleanLedger(state.ledger);
   // Without a prototype, so a branch named __proto__ is a key like any other.
   const plain = (x) => Object.assign(Object.create(null), x);
   state.complete = plain(Object.fromEntries(Object.entries(state.complete).map(([name, x]) => [name, plain(x)])));
@@ -114,10 +116,11 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   // A good answer is kept for the next start; the file is written at the end of the round.
   const keep = (p, key, v) => { (state.answers[p.repo.name] ??= {})[key] = toKeep(key, p.repo, v, now()); };
   function save() {
+    updateLedger();
     const known = new Set(projects.flatMap((p) => [...p.rows, ...p.finished].map((r) => `${p.repo.name}\n${r.branch}`)));
     const unsure = new Set(projects.filter((p) => !p.git).map((p) => p.repo.name)); // never read since the start: keep its times
     for (const k of Object.keys(state.seen)) if (!known.has(k) && !unsure.has(k.split('\n')[0])) delete state.seen[k];
-    for (const of of [state.answers, state.complete, state.looks]) for (const k of Object.keys(of)) if (!names.has(k)) delete of[k];
+    for (const of of [state.answers, state.complete, state.looks, state.ledger]) for (const k of Object.keys(of)) if (!names.has(k)) delete of[k];
     for (const [name, of] of Object.entries(state.runlog)) { if (!names.has(name)) delete state.runlog[name]; else if (!unsure.has(name)) for (const branch of Object.keys(of)) if (!known.has(`${name}\n${branch}`)) delete of[branch]; }
     const cut = rn.cutRunlog(state.runlog, { drawn: new Set(projects.flatMap((p) => (p.git ? drawnRows(p).map((r) => r.branch) : Object.keys(state.runlog[p.repo.name] ?? {})).map((b) => `${p.repo.name}\n${b}`))) }); if (cut) console.error(`branches: kept runs: ${cut} cut, the log was too large`);
     for (const p of projects) if (p.fresh) p.lastLook = state.looks[p.repo.name] = now();
@@ -155,6 +158,11 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   }
   const resolve = (refs, ref) => (ref ? (refs.get(`refs/heads/${ref}`) ?? refs.get(`refs/remotes/${ref}`))?.sha ?? null : null);
 
+  // Delta 2026-12-30 (T-0397): the archive tags, once a round. A failed read keeps the last tags, says so once, and never fails the git read of the project.
+  async function readTags(p) {
+    try { p.tags = await rd.gitTags(p.at); delete p.said.tags; }
+    catch (e) { const why = rd.whyOf(e); if (p.said.tags !== why) { p.said.tags = why; complain(`${p.repo.name} tags`, why, e); } }
+  }
   async function readGit(p) {
     const { repo, at } = p, goodAt = p.read.git.at; p.subWhy = null; p.gitNow = false; p.fresh = false; p.heardRemote = false; p.asked = new Set();
     const got = await source(p, 'git', 'git', async () => {
@@ -163,6 +171,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     });
     if (!got) return;
     const { raw, refs } = got, base = resolve(refs, repo[baseCol(repo)]);
+    await readTags(p);
     const inRef = (col) => (resolve(refs, repo[col]) ? kept(p, `in ${col}`, raw, () => rd.gitMerged(at, { ref: repo[col], remote: repo.remote })) : null);
     const git = { raw, refs, base, dev: await inRef('dev'), main: await inRef('main') };
     const end = resolve(refs, repo[concludeCol(repo)]);
@@ -354,6 +363,8 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       list.push({ branch, ref, tip, info: info?.sha === tip ? info : null, local: false });
     }
     const rows = [], finished = [], gone = new Set(), endCol = concludeCol(repo), tips = new Map(), far = `refs/remotes/${repo.remote}/`; // tips: sha -> the branches that end there, here or on GitHub
+    if (!p.built) { p.built = true; winCache.clear(); } p.headsKnown = Boolean(heads); // N2: from now on liveNow is true; an earlier window answer is dropped
+     p.liveNow = new Set(list.map((x) => x.branch)); if (!heads && repo.remote) for (const k of git.refs.keys()) if (k.startsWith(far)) p.liveNow.add(k.slice(far.length)); // Delta (T-0397): what is live; unknown heads = the tracking refs count too
     for (const x of git.refs.values()) {
       const name = x.ref.startsWith(far) ? x.ref.slice(far.length) : x.ref.slice(11);
       if (!helpers.some((h) => name.startsWith(h))) tips.set(x.sha, [...(tips.get(x.sha) ?? []), name]);
@@ -622,6 +633,190 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     step('branches save', save);
   }
 
+  // ---- Delta 2026-12-30 (T-0397, D19): the ledger and the window answer ----
+  // The ledger of a project (check-r1 R11): what its git held at the last complete read, so a deleted branch has a date. Called once a round, from save().
+  // Complete = this round read the refs, the remote heads (where there is a remote) and no part failed. A first miss notes the time; the second one records the deletion.
+  const LEDGER_EVERY_MS = 10 * MIN, trunksOf = (p) => new Set(['dev', 'main'].filter((k) => p.repo[k]).map((k) => refName(p.repo[k], p.repo.remote)));
+  // W1: the address of the remote, from the git config file (no git call); another address is another GitHub, so a new baseline.
+  function remoteUrl(repo) {
+    const common = repo.remote ? rd.commonDir(repo.dir) : null; if (!common) return '';
+    try { return new RegExp(`\\[remote "${repo.remote.replace(/[.]/g, '\\.')}"\\][^\\[]*?\\burl\\s*=\\s*([^\\n]*)`).exec(readFileSync(join(common, 'config'), 'utf8'))?.[1]?.trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, '$1').replace(/^[^@/:]+@(?=[^/]*:)/, '') ?? ''; } catch { return ''; } // N4: no user or token in the key
+  }
+  const okName = (b) => b.length <= 200 && !MARKED.test(b);
+  function liveNow(p) { // branch -> [tip, tipAt] of the local and remote heads, without a base, a hidden or a bad name
+    const { git, repo } = p, trunks = trunksOf(p), out = new Map(), far = `refs/remotes/${repo.remote}/`;
+    const skip = (b) => !okName(b) || trunks.has(b) || isBase(b) || isHidden(b, hide, trunks);
+    for (const x of git.refs.values()) if (x.ref.startsWith('refs/heads/') && !skip(x.ref.slice(11))) out.set(x.ref.slice(11), [x.sha, x.at ?? null]);
+    if (p.heardRemote && p.heads) for (const [b, sha] of p.heads) if (!out.has(b) && !skip(b)) { const info = git.refs.get(`${far}${b}`); out.set(b, [sha, info?.sha === sha ? info.at ?? null : null]); }
+    return out;
+  }
+  function updateLedger() {
+    for (const p of projects) {
+      const { repo } = p; if (repo.bad || !p.git || !p.gitNow || !p.read.git.ok) continue;
+      if (![...p.git.refs.keys()].some((k) => k.startsWith('refs/heads/')) || (repo.remote && !(p.heardRemote && p.heads?.size > 0))) continue; // not a complete read: nothing changes
+      const t = now(), of = ledgerKey(repo, remoteUrl(repo)), name = repo.name; let led = state.ledger[name], changed = false, base = false;
+      if (!led || led.of !== of) { led = state.ledger[name] = { of, at: t, refs: Object.create(null), gone: Object.create(null), tags: null }; changed = base = true; } // N1: another folder or remote: its tags start from null
+      const live = liveNow(p);
+      for (const [b, [tip, tipAt]] of live) { const had = led.refs[b]; if (!had || had[0] !== tip || had[1] !== tipAt || had.length > 2) { led.refs[b] = [tip, tipAt]; changed = true; } if (led.gone[b]) { delete led.gone[b]; changed = true; } }
+      if (!base) for (const [b, a] of Object.entries(led.refs)) {
+        if (live.has(b)) continue;
+        if (a.length < 3) { led.refs[b] = [a[0], a[1], t, led.at]; changed = true; continue; } // the first miss
+        led.gone[b] = { at: a[2], since: a[3] ?? null, tip: a[0], tipAt: a[1] }; delete led.refs[b]; changed = true; // the second miss: deleted
+      }
+      if (p.tags && led.tags === null) { led.tags = Object.create(null); for (const n of p.tags.keys()) led.tags[n] = 0; changed = true; } // R27: the first good tag read is the baseline of the tags
+      else if (p.tags) {
+        for (const n of p.tags.keys()) if (!Object.hasOwn(led.tags, n)) { led.tags[n] = t; changed = true; }
+        for (const n of Object.keys(led.tags)) if (!p.tags.has(n)) { delete led.tags[n]; changed = true; }
+      }
+      const old = Object.entries(led.gone); if (old.length > LEDGER_GONE_MAX) { for (const [b] of old.sort((a, b) => b[1].at - a[1].at).slice(LEDGER_GONE_MAX)) delete led.gone[b]; changed = true; }
+      if (changed || t - led.at >= LEDGER_EVERY_MS) led.at = t;
+    }
+  }
+
+  // The window answer. windowed(id, { peek, guest, ownersOnly }) never builds the plain view. The part that costs (the repos) is kept per window, viewer class and day start.
+  const WIN_CAP = 1000, PORTION = 50, WIN_KEEP_MS = 15_000, WIN_BUSY_MS = 5000, DAY_ZONE = zoneOf(c.dayZone);
+  const turn = () => new Promise((ok) => { setImmediate(ok); });
+  const winCache = new Map(), ZERO = '0'.repeat(40), NA = () => ({ s: 'na', word: '-', tone: 'na', at: null, note: '' });
+  // pushed (the last "update by push" of the remote reflog) and created (the first line of the branch's reflog, when it starts at nothing); read again only when a reflog file changed.
+  function reflogFacts(p, branch) {
+    const common = p.repo.bad ? null : rd.commonDir(p.repo.dir); if (!common) return { pushed: null, created: null };
+    const a = `refs/heads/${branch}`, b = p.repo.remote ? `refs/remotes/${p.repo.remote}/${branch}` : null;
+    const key = `${rd.reflogStamp(common, a)} ${b ? rd.reflogStamp(common, b) : ''}`, had = p.whens.get(branch); if (had?.key === key) return had;
+    const near = readReflog(common, a), far = b ? readReflog(common, b) : { lines: [] }, pushes = far.lines.filter((x) => x.msg === 'update by push' && x.to !== ZERO).map((x) => x.at);
+    const v = { key, created: !near.cut && near.lines[0]?.from === ZERO ? near.lines[0].at : null, pushed: pushes.length ? Math.max(...pushes) : null };
+    if (p.whens.size > 5000) p.whens.clear();
+    p.whens.set(branch, v); return v;
+  }
+  // The tags of a project by the branch they stand for: { archived (a real tagging time), archivedCommit, sha, commitAt }. A live ref wins: its tags are left out.
+  async function tagFacts(p, known, led, hidden, base) {
+    const out = new Map(); if (!p.tags?.size) return out;
+    const L = p.liveNow, tips = new Set([...(p.git?.refs.values() ?? [])].filter((x) => x.ref.startsWith('refs/heads/')).map((x) => x.sha).concat(p.headsKnown && p.heads ? [...p.heads.values()] : [])), heads = new Set([...Object.keys(state.merged[p.repo.name] ?? {}), ...(p.prs ? [...p.prs.open, ...p.prs.done].map((x) => x.head) : [])]);
+    const seenAt = (tag) => (tag.annotated ? tag.taggerAt : null) ?? (led?.tags?.[tag.name] > 0 ? led.tags[tag.name] : null), newer = (a, b) => (seenAt(b) ?? b.commitAt) - (seenAt(a) ?? a.commitAt) || (a.name < b.name ? -1 : 1);
+    const loose = new Map();
+    let work = 0;
+    for (const tag of p.tags.values()) {
+      if (++work % PORTION === 0) await turn();
+      const to = tagTarget(tag.name, { known, hidden, base }); if (to.hidden || !okName(to.branch)) continue;
+      if (to.matched) { if (L.has(to.branch)) continue; } else if (tips.has(tag.sha) || heads.has(tag.sha)) continue; // a copy of a branch that stands
+      if (!to.matched) { const had = loose.get(tag.sha); if (had && newer(had.tag, tag) >= 0) continue; loose.set(tag.sha, { to, tag }); continue; }
+      const x = out.get(to.branch) ?? { archived: null, archivedCommit: null, sha: tag.sha, commitAt: 0 }, at = seenAt(tag);
+      if (at !== null) x.archived = Math.max(x.archived ?? 0, at);
+      if (tag.commitAt >= x.commitAt) { x.commitAt = tag.commitAt; x.sha = tag.sha; } x.archivedCommit = Math.max(x.archivedCommit ?? 0, tag.commitAt); out.set(to.branch, x);
+    }
+    const val = (v) => v.archived ?? v.archivedCommit;
+    for (const { to, tag } of loose.values()) { const at = seenAt(tag), had = out.get(to.branch), mine = { archived: at, archivedCommit: tag.commitAt, sha: tag.sha, commitAt: tag.commitAt }; if (!had || val(mine) >= val(had)) out.set(to.branch, mine); } // W4: two tags, one shown name: the newer
+    return out;
+  }
+  // Every row of a project that has a date, as { id, tier, at, when, make }. tier: 0 gone, 1 finished, 2 unfinished (cut order, R12). make() builds the row.
+  async function poolOf(p, guest, at) {
+    const { repo } = p, out = [], seen = new Set(), t = at; let work = 0;
+    const tick = async () => { if (++work % PORTION === 0) await turn(); };
+    if (!p.git || !p.built || repo.bad || !isDir(repo.dir)) return out; // R28: no row for anybody before a good git read of the project
+    const trunks = trunksOf(p), hidden = (b) => isHidden(b, hide, trunks), base = (b) => trunks.has(b) || isBase(b), L = p.liveNow, led = guest ? null : state.ledger[repo.name], end = refName(repo[concludeCol(repo)], repo.remote);
+    const finishedBy = new Map(p.finished.map((r) => [r.branch, r]));
+    const known = new Set([...L, ...finishedBy.keys(), ...Object.values(guest ? {} : state.merged[repo.name] ?? {}).map((k) => k.branch), ...(!guest && p.prs ? [...p.prs.open, ...p.prs.done].map((x) => x.branch) : []), ...Object.keys(led?.refs ?? {}), ...Object.keys(led?.gone ?? {})]);
+    const tagBy = guest ? new Map() : await tagFacts(p, known, led, hidden, base);
+    const add = (id, tier, facts, make, goneVal = null) => { if (seen.has(id)) return; seen.add(id); const when = whenOf({ ...facts, now: t }), arch = goneVal === 'archived' && ['archived', 'archived-commit'].includes(when.kind); out.push({ p, id, tier: arch ? 0 : tier, arch, when, at: when.at, make: () => make(when) }); }; // R25: arch = archived only
+    // the plain forms: finished (complete or waiting) and the live rows
+    const finished = guest ? [...doneOf(p, t), ...goneRows(p, t)] : p.finished;
+    for (const r of finished) {
+      await tick();
+      const gone = p.gone.has(r.id) && p.headsKnown && !L.has(r.branch), led1 = !guest && gone ? led?.gone[r.branch] : null, tag = !guest && gone ? tagBy.get(r.branch) : null;
+      const facts = { live: !gone, merged: r.doneAt ?? null, commit: gone ? null : r.tipAt, deleted: led1 ? { at: led1.at, since: led1.since } : null, archived: tag?.archived ?? null, archivedCommit: gone ? tag?.archivedCommit ?? null : null, ...(gone ? {} : reflogFacts(p, r.branch)) };
+      const waiting = r.complete === false;
+      add(r.id, waiting ? 2 : 1, facts, (when) => ({ row: { ...r, recent: isRecent(r, t, mergedHours) }, when, gone: gone ? (tag ? 'archived' : 'deleted') : null, side: waiting ? 'rows' : 'done' }));
+    }
+    for (const r of p.rows) {
+      await tick();
+      if (r.state === 'merged' && (!guest || seen.has(r.id))) continue; // the owner's finished ones come from p.finished; a guest's complete ones are here too (W6)
+      const f = p.facts.get(r.id), merged = r.state === 'merged', done = r.state === 'closed' || (merged && r.complete !== false), lg = reflogFacts(p, r.branch);
+      const facts = { live: true, nocommits: r.state === 'nocommits', merged: merged ? r.doneAt ?? null : null, closed: r.state === 'closed' ? f?.pr?.closedAt ?? null : null, pushed: lg.pushed, commit: r.tipAt, created: lg.created };
+      const { bucket, ...row } = r;
+      add(r.id, done ? 1 : 2, facts, (when) => ({ row: merged ? { ...row, recent: isRecent(r, t, mergedHours) } : row, when, gone: null, side: done ? 'done' : 'rows' }));
+    }
+    if (guest) return out;
+    // branches with no ref: a merged pull request into another base, a closed one, the ledger, the tags
+    const gones = new Map(), at1 = (b) => { if (!gones.has(b)) gones.set(b, {}); return gones.get(b); }, ok1 = (b) => !L.has(b) && !finishedBy.has(b) && !hidden(b) && okName(b) && !base(b);
+    if (repo.github && p.headsKnown) { // N3: with the heads unknown a branch may still be there
+      for (const [head, k] of Object.entries(state.merged[repo.name] ?? {})) if (k.base !== end && ok1(k.branch) && !(at1(k.branch).mergedAt >= k.mergedAt)) Object.assign(at1(k.branch), { mergedAt: k.mergedAt, head, pr: mergedPr(p, head, p.prs?.done ?? []) });
+      for (const x of p.prs?.done ?? []) if (x.state === 'closed' && ok1(x.branch) && !(at1(x.branch).closedAt >= (x.closedAt ?? 0))) Object.assign(at1(x.branch), { closedAt: x.closedAt, head: at1(x.branch).head ?? x.head, pr: at1(x.branch).pr ?? x });
+    }
+    for (const [b, g] of Object.entries(led?.gone ?? {})) if (ok1(b)) Object.assign(at1(b), { ledger: g });
+    for (const [b, tg] of tagBy) if (ok1(b)) Object.assign(at1(b), { tag: tg });
+    const names = [repo.name, repo.github, repo.dir], foreign = foreignTo(names, allNames);
+    for (const [branch, g] of gones) {
+      const id = rowId(repo.name, branch), pr = g.pr ?? null, tip = g.ledger?.tip ?? g.tag?.sha ?? g.head ?? ZERO, tipAt = g.ledger?.tipAt ?? g.tag?.commitAt ?? null;
+      const facts = { live: false, merged: g.mergedAt ?? null, closed: g.closedAt ?? null, deleted: g.ledger ? { at: g.ledger.at, since: g.ledger.since } : null, archived: g.tag?.archived ?? null, archivedCommit: g.tag?.archivedCommit ?? null };
+      add(id, 1, facts, (when) => {
+        const tk = ticketOf(branch, board, foreign), title = cleanText(pr?.title, 120) || cleanText(tk?.name, 120) || cleanText(branch, 120), known1 = { proof: repo.proof ? 'files' : 'off', ci: hasCi(p) ? 'kept' : 'off' };
+        const row = { id, branch, machines: [], tip, tipAt, by: '', subject: cleanText(pr?.title, 100), title, ticket: tk ? { key: tk.key, by: tk.by } : null, about: { text: null, missing: null }, kind: kindOf(branch, tk, false),
+          features: [], shots: null, ahead: null, worktree: 'none', pr: null, state: 'gone', at: 'local', movedAt: when.at, stuck: null, cells: Object.fromEntries(STAGES.map((s) => [s.id, NA()])), runs: rn.rowRuns({ proof: [], ci: [] }, known1), trail: null };
+        return { row, when, gone: g.tag ? 'archived' : 'deleted', side: 'done', built: true };
+      }, g.tag ? 'archived' : 'deleted');
+    }
+    return out;
+  }
+  function plainCounts(p, at) { // the counts of the plain answer, unchanged in value and meaning
+    const waiting = p.finished.filter((r) => !r.complete).length;
+    const mine = p.rows.map((r) => (r.state === 'merged' ? { ...r, bucket: bucketOf(r, { now: at, mergedHours }) } : r)), hidden = (b) => mine.filter((r) => r.bucket === b).length;
+    const extra = goneRows(p, at).map((r) => ({ ...r, bucket: 'shown' })), shown = [...mine.filter((r) => r.bucket === 'shown'), ...extra];
+    const local = p.rows.filter((r) => r.machines[0] !== 'github').length;
+    return { total: mine.length + extra.length, local: local + p.skipped, githubOnly: mine.length - local, skipped: p.skipped, shown: shown.length,
+      ...Object.fromEntries(ROW_STATES.filter((s) => s !== 'nocommits').map((s) => [s, shown.filter((r) => r.state === s).length])),
+      waiting, done: p.finished.length - waiting, hidden: { merged: hidden('merged'), old: hidden('old'), nocommits: hidden('nocommits') } };
+  }
+  async function windowRepos(id, { guest, ownersOnly, at }) {
+    const start = windowStart(id, at, DAY_ZONE), list = projects.filter((p) => !(guest && ownersOnly && p.repo.private !== false));
+    let stepsOf = null; try { stepsOf = steps?.forRows(projects.flatMap(everyRow)); } catch (e) { complain('steps', e?.message ?? 'failed'); }
+    // 1. pick and date: small facts only
+    const picked = []; let n = 0;
+    for (const p of list) for (const e of await poolOf(p, guest, at)) { if (start === null || (e.at !== null && e.at >= start)) picked.push(e); if (++n % PORTION === 0) await turn(); }
+    // 2. cut at 1,000: archived-only rows first, then the other finished ones, unfinished last; the oldest first inside each (R26)
+    const totals = new Map(list.map((p) => [p, 0])), more = new Map(list.map((p) => [p, 0])), archived = new Map(list.map((p) => [p, 0])); // R25: archived-only rows are counted apart
+    for (const e of picked) { if (e.arch) archived.set(e.p, archived.get(e.p) + 1); else totals.set(e.p, totals.get(e.p) + 1); }
+    let kept = picked;
+    if (picked.length > WIN_CAP) {
+      const order = picked.toSorted((a, b) => a.tier - b.tier || (a.at ?? -Infinity) - (b.at ?? -Infinity) || (a.id < b.id ? -1 : 1)), cut = new Set(order.slice(0, picked.length - WIN_CAP));
+      for (const e of cut) if (!e.arch) more.set(e.p, more.get(e.p) + 1); kept = picked.filter((e) => !cut.has(e));
+    }
+    await turn();
+    // 3. build the rows in portions
+    const by = new Map(list.map((p) => [p, { rows: [], done: [] }])); let built = 0;
+    for (const e of kept) {
+      const p = e.p, m = e.make(), mark = by.get(p), side = m.side === 'rows' ? mark.rows : mark.done;
+      if (m.built) side.push({ ...m.row, when: m.when, gone: m.gone });
+      else { const { row } = m, known = { proof: p.repo.proof ? 'files' : 'off', ci: hasCi(p) ? 'kept' : 'off' }, t = p.trails.get(row.id), s = stepsOf?.get(row.id), old = row.state === 'merged' && s;
+        const trail = t || s ? { git: t?.git ?? [], steps: old ? [] : s?.steps ?? [], more: { git: t?.more ?? 0, steps: (s?.more ?? 0) + (old ? s.steps.length : 0) } } : null;
+        side.push({ ...row, runs: rn.rowRuns(runsOf(p, row), known), trail, shots: row.shots && shotsOf(row.shots, p.dirs.has(row.id) ? counts.get(row.id) : null), when: m.when, gone: m.gone }); }
+      if (++built % PORTION === 0) await turn();
+    }
+    const newest = (p) => p.rows.reduce((mx, r) => Math.max(mx, r.movedAt ?? 0), 0), pat = now();
+    return list.toSorted((a, b) => newest(b) - newest(a)).map((p) => {
+      const { proof, ...health } = p.read, { rows, done } = by.get(p), names = new Map(); for (const r of [...rows, ...done]) if (!names.has(r.branch)) names.set(r.branch, r.id);
+      const origin = (r) => { const o = p.trails.get(r.id)?.origin; return o ? { ...r, origin: { branch: o.branch, sure: o.sure, base: o.base, row: !o.base && o.branch !== null && o.branch !== r.branch ? names.get(o.branch) ?? null : null } } : r; };
+      return { name: p.repo.name, hue: p.hue, private: p.repo.private, na: naOf(p.repo), read: structuredClone(health), counts: { ...plainCounts(p, pat), window: { total: totals.get(p), more: more.get(p), archived: archived.get(p) } },
+        rows: rows.sort(byOrder).map(origin), done: done.sort((a, b) => (b.when.at ?? -Infinity) - (a.when.at ?? -Infinity) || (a.branch < b.branch ? -1 : 1)).map(origin) };
+    });
+  }
+  async function windowed(id, { peek = false, guest = false, ownersOnly = true } = {}) {
+    if (!isWindowId(id)) throw new Error('bad window');
+    if (!peek) await kick();
+    const at = now(), key = `${id}|${guest ? 1 : 0}|${guest && ownersOnly ? 1 : 0}|${dayStart(at, DAY_ZONE)}`, hit = winCache.get(key);
+    let flight = null; if (hit) flight = !hit.settled || at - hit.at < (busy ? WIN_BUSY_MS : WIN_KEEP_MS) ? hit.flight : null;
+    if (!flight) {
+      const entry = { at, settled: false, flight: null }; entry.flight = flight = windowRepos(id, { guest, ownersOnly, at }).finally(() => { entry.settled = true; });
+      winCache.set(key, entry); flight.catch(() => { if (winCache.get(key) === entry) winCache.delete(key); });
+    }
+    const repos = await flight;
+    return { ...topOf(), window: { id }, repos };
+  }
+
+  // Delta 2026-12-30 (T-0397): the top of every answer, made fresh each time (now, reading, refreshMs, machines).
+  function topOf() {
+    const gitAt = projects.reduce((m, p) => Math.max(m, p.read.git.at ?? 0), 0) || null;
+    return { enabled, now: now(), refreshMs: everyMs(), stuckMs, windowDays, doneHours, reading: busy !== null, shots, stages: STAGES.map((s) => ({ ...s })),
+      machines: [{ name: machine.id, label: machine.label, state: 'live', at: gitAt }, { name: 'mac', label: 'Mac', state: 'not_reporting', at: null, note: 'Mac: not reporting branches yet' }] };
+  }
   // ---- what the page gets ----
   function view(want) { return step('branches view', () => viewNow(want)); }
   function viewNow({ repo = null, all = false } = {}) {
@@ -629,10 +824,8 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const newest = (p) => p.rows.reduce((m, r) => Math.max(m, r.movedAt ?? 0), 0);
     let stepsOf = null; // the agent steps of each row; all rows are asked for, so a step finds its own branch
     try { stepsOf = steps?.forRows(projects.flatMap(everyRow)); } catch (e) { complain('steps', e?.message ?? 'failed'); }
-    const gitAt = projects.reduce((m, p) => Math.max(m, p.read.git.at ?? 0), 0) || null;
     return {
-      enabled, now: now(), refreshMs: everyMs(), stuckMs, windowDays, doneHours, reading: busy !== null, shots, stages: STAGES.map((s) => ({ ...s })),
-      machines: [{ name: machine.id, label: machine.label, state: 'live', at: gitAt }, { name: 'mac', label: 'Mac', state: 'not_reporting', at: null, note: 'Mac: not reporting branches yet' }],
+      ...topOf(),
       repos: projects.toSorted((a, b) => newest(b) - newest(a)).map((p) => {
         const at = now(), done = doneOf(p, at), waiting = p.finished.filter((r) => !r.complete).length; // the 24 h run on this clock alone
         const mine = p.rows.map((r) => (r.state === 'merged' ? { ...r, bucket: bucketOf(r, { now: at, mergedHours }) } : r)), hidden = (b) => mine.filter((r) => r.bucket === b).length;
@@ -658,18 +851,18 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       }),
     };
   }
-  async function watch(want) {
+  async function kick() {
     const due = startedAt === null || now() - startedAt >= everyMs() - slackOf(everyMs());
     if (enabled && !busy && due && (endedAt === null || now() - endedAt >= MIN_GAP_MS)) {
       startedAt = now();
-      busy = read().catch((e) => complain('read', e?.message ?? 'failed')).finally(() => { busy = null; endedAt = now(); });
+      busy = read().catch((e) => complain('read', e?.message ?? 'failed')).finally(() => { busy = null; endedAt = now(); winCache.clear(); });
       if (first) { // the first viewer of this process waits a little, so the page does not open empty
         first = false; let timer;
         await Promise.race([busy, new Promise((r) => { timer = setTimeout(r, FIRST_WAIT_MS); })]); clearTimeout(timer);
       }
     }
-    return view(want);
   }
+  async function watch(want) { await kick(); return view(want); }
   // Δ 2026-12-22 (T-0214): for the auto-move. merged(): the merged PRs known now; look(): one read when one is due, with no viewer.
   const merged = () => projects.flatMap(({ repo }) => Object.entries(state.merged[repo.name] ?? {}).map(([head, x]) =>
     ({ repo: repo.name, branch: x.branch, head, base: x.base, mergedAt: x.mergedAt, number: x.number, repoBase: refName(repo[baseCol(repo)], repo.remote) })));
@@ -684,7 +877,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   });
   function look() {
     if (!enabled || busy || (startedAt !== null && now() - startedAt < everyMs() - slackOf(everyMs())) || (endedAt !== null && now() - endedAt < MIN_GAP_MS)) return;
-    startedAt = now(); busy = read().catch((e) => complain('read', e?.message ?? 'failed')).finally(() => { busy = null; endedAt = now(); });
+    startedAt = now(); busy = read().catch((e) => complain('read', e?.message ?? 'failed')).finally(() => { busy = null; endedAt = now(); winCache.clear(); });
   }
   // What src/branch-events.mjs needs to tell the story of one row, or null for a row this desk does not have.
   function eventSource(id) {
@@ -701,5 +894,5 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     return pr && typeof pr.url === 'string' && pr.url.startsWith(`https://github.com/${p.repo.github}/`) ? { number: pr.number, url: pr.url } : null;
   }
   const hub = () => (enabled ? { repos: projects.filter(({ repo }) => !repo.bad).map(({ repo }) => ({ name: repo.name, github: repo.github, dir: repo.dir })), run, gh, env: { ...kidEnv }, prOf: prKnown } : null);
-  return { merged, worktrees, look, enabled, watch, view, fresh: async () => { await steps?.fresh?.(); }, calls: () => calls, hub, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
+  return { merged, worktrees, look, enabled, watch, view, windowed, fresh: async () => { await steps?.fresh?.(); }, calls: () => calls, hub, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
 }

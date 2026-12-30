@@ -27,6 +27,8 @@
 /* A row: the name, the sentence, then five steps */
 .blrow{position:relative;min-height:44px;border-bottom:1px solid var(--border);cursor:pointer}
 .blrow:hover{background:var(--hover-tint)}
+.blrow[data-gone]{cursor:default}
+.blrow[data-gone]:hover{background:none}
 .blrow[data-current]{box-shadow:inset 3px 0 0 var(--brand)}
 .blhead{position:sticky;z-index:2;left:0;display:grid;align-content:center;gap:1px;padding:3px var(--sp-2) 3px var(--sp-1)}
 .bllanes[data-aside] .blhead{background:var(--g-pg);box-shadow:1px 0 0 var(--border)}
@@ -144,3 +146,13 @@
 .bllines[data-all]:not([data-wide]) .bltext{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
 .bllanes button.blrest{display:flex;height:22px;margin:0;padding:0 var(--sp-1) 0 24px;border:0;background:none;box-shadow:none;color:var(--brand);font-size:var(--fs-xs)}
 @media (prefers-reduced-motion:reduce){.blmore[data-fresh],.blhere[data-here="run"]::after{animation:none}.blchevron{transition:none}}
+/* Delta 2026-12-30 (T-0397): the date of the newest event under a name; a finished row is pale, a deleted or archived one has nothing to open; "n more finished". */
+.blunder .blwhen{color:var(--text-muted);white-space:nowrap}
+.blrow[data-ended] .blcell > :not(.blword,.blsaid),.blrow[data-ended] .blcell::before,.blrow[data-ended] .blcell::after{opacity:.6}
+.blrow[data-ended] .blbranch{color:var(--text-muted)}
+.blrow[data-gone] .blopen{display:none}
+.blrow[data-gone] .blchevron{visibility:hidden}
+.bllanes button.blmorefin{height:28px;margin:0 0 0 var(--sp-2);padding:0 var(--sp-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text-muted);font:400 var(--fs-row)/1 var(--font-sans);cursor:pointer}
+.bllanes button.blmorefin:hover{background:var(--hover-tint);color:var(--text)}
+.bllanes button.blmorefin:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.blmorefinline{border-top:1px solid var(--border)}

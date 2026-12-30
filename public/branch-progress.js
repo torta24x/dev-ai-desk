@@ -42,7 +42,8 @@ const CHECKS = new Set(['run', 'review', 'final']); const WORKS = new Set(['rewr
 const toneOf = (row, id) => row.cells?.[id]?.tone ?? 'na';
 const reached = (row, id) => REACHED.has(toneOf(row, id));
 const hasDev = (row) => !row.noDev && toneOf(row, 'dev') !== 'na';
-const isTrunk = (row) => ['local', 'dev', 'main'].some((id) => row.cells?.[id]?.s === 'trunk');
+// Delta 2026-12-30 (T-0397, R17): a gone row (a deleted or archived branch, state 'gone') has nine na cells and no stage: it is drawn as a plain line, like a base branch.
+const isTrunk = (row) => row.state === 'gone' || ['local', 'dev', 'main'].some((id) => row.cells?.[id]?.s === 'trunk');
 const orderOf = (row) => (hasDev(row) ? NINE : [...NINE.slice(0, 6), 'main', 'deployed', 'dev']); // without dev the merge into main comes before the deploy
 // The stages this branch has, in the order it takes them (ids of the cells).
 export const stagesOf = (row) => orderOf(row).filter((id) => tellsOf(row, id) !== 'na');
@@ -69,6 +70,27 @@ function doneOn(at, now) { // " 22 Dec 09:59", or nothing when the desk has no d
   if (at == null) return ''; const d = new Date(at); const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`;
   return ` ${d.getDate()} ${MONTH[d.getMonth()]}${year} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
+
+// Delta 2026-12-30 (T-0397, R18): the date of the newest known event of a branch, in words; one function for Stages and the Dial.
+// row.when = { at: ms | null, kind, since? } (GET /api/branches?window=); an older desk sends none: then nothing is said.
+const day = (at) => `${new Date(at).getDate()} ${MONTH[new Date(at).getMonth()]}`; // the browser's day, like every date on this page
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+export const whenKinds = Object.freeze(['merged', 'closed', 'deleted', 'archived', 'archived-commit', 'pushed', 'commit', 'created']);
+export function eventWords(when) {
+  if (!when || when.at == null || !whenKinds.includes(when.kind)) return 'date not known';
+  const d = day(when.at);
+  return { merged: `merged ${d}`, closed: `closed ${d}`, deleted: when.since != null && !sameDay(when.since, when.at) ? `deleted by ${d}` : `deleted ${d}`, archived: `archived ${d}`, 'archived-commit': `archived, last commit ${d}`, pushed: `pushed ${d}`, commit: `last commit ${d}`, created: `created ${d}` }[when.kind];
+}
+// A finished row says its own end first and a later event after it: "merged 26 Dec, deleted 30 Dec".
+export function whenWords(row) {
+  if (!row?.when) return ''; const w = row.when; const later = ['deleted', 'archived', 'archived-commit'].includes(w.kind);
+  if (later && row.state === 'merged' && row.doneAt != null) return `merged ${day(row.doneAt)}, ${eventWords(w)}`;
+  return eventWords(w);
+}
+// The state of a finished row for data-ended: merged, closed, deleted or archived; null for a branch that is not finished.
+// Delta 2026-12-30 (T-0397, R25): a row that exists only as an archive tag: the same rule as the server's counts.window.archived.
+export const archivedOnly = (row) => row?.state === 'gone' && row.gone === 'archived' && ['archived', 'archived-commit'].includes(row.when?.kind);
+export const endedOf = (row) => (row.state === 'gone' ? (row.gone === 'archived' ? 'archived' : 'deleted') : row.state === 'closed' ? 'closed' : isComplete(row) ? 'merged' : null);
 
 // What did not happen, in plain words, by the cell that would tell of it. missedOf(item of list) or missedOf({ stage, real }) = such a word, or null when it did happen.
 const MISSED = { local: 'no commits', proof: 'no local check', pushed: 'not pushed', pr: 'no pull request', ci: 'no run', review: 'no review', dev: 'not in dev', deployed: 'not in use', main: 'not in main' };
@@ -161,6 +183,7 @@ export const GROUPS = [ // in the order of the page
   { id: 'landed', label: 'Merged, waiting for the deploy', tip: 'Merged already. It goes live with the next deploy. Nothing to do' },
   { id: 'inuse', label: 'In use, merge still to do', tip: 'Runs on the live copy already; the base branch does not have it' },
   { id: 'finished', label: 'Finished', tip: 'Merged and in use, or closed' },
+  { id: 'archived', label: 'Archived only', tip: 'Branches that exist only as an archive tag' }, // Delta 2026-12-30 (T-0397, R25)
   { id: 'quiet', label: 'Quiet', tip: 'No change for over 2 hours, and the branch is not pushed' },
   { id: 'base', label: 'Base branches', tip: 'The branches all work is merged into' },
 ];
@@ -205,6 +228,7 @@ export function sentenceOf(row, now = Date.now()) {
   const ahead = numberIn(cell('pushed').word, /^(\d+) unpushed/); const newer = ahead == null ? 'the newer commits' : count(ahead, 'newer commit');
   const span = / (\d+ [hd])$/.exec(row.stuck?.word ?? '')?.[1]; const long = waits && span ? ` for ${span}` : null;
 
+  if (row.state === 'gone') return say('gone', archivedOnly(row) ? 'archived' : 'finished', 'none', whenWords(row) || 'date not known'); // Delta 2026-12-30 (T-0397, R17)
   if (isTrunk(row)) {
     // It names its project, when the sentence stays within 60 characters.
     const of = (rest, next = '') => { const named = `Base branch of ${row.repo}. ${rest}`; return row.repo && named.length + (next ? `. Next: ${next}`.length : 0) <= 60 ? named : `Base branch. ${rest}`; };
@@ -299,9 +323,10 @@ const SHORT = {
   'local-ok': 'Not pushed', 'local-running': 'Local check running', 'local-stopped': 'Local check stopped', building: 'Being built',
 };
 export function shortOf(row, now = Date.now()) {
-  const s = sentenceOf(row, now); const { id, state, group, tone } = s; const out = (text) => ({ id, text, group, tone });
+  const s = sentenceOf(row, now); const { id, state, group, tone } = s; const out = (text) => ({ id, text: text.replace(/^./, (c) => c.toUpperCase()), group, tone }); // C8: a capital first letter on the Dial
   if (group === 'landed') return out(id === 'merged-waits' ? 'Merged, not deployed' : 'Merged, use not known');
-  if (id.startsWith('merged')) return out(`Merged${/^Merged(?: into \w+)?( \d+ \w{3}(?: \d{4})?)/.exec(state)?.[1] ?? ''}`);
+  if (id.startsWith('merged')) { const later = ['deleted', 'archived', 'archived-commit'].includes(row.when?.kind) && row.doneAt != null ? `, ${eventWords(row.when)}` : ''; return out(`Merged${/^Merged(?: into \w+)?( \d+ \w{3}(?: \d{4})?)/.exec(state)?.[1] ?? ''}${later}`); }
+  if (id === 'closed' && row.when?.kind === 'closed') return out(`Closed${row.when.at == null ? '' : ` ${eventWords(row.when).replace(/^closed /, '')}`}`); // Delta 2026-12-30 (T-0397): the date of the close, beside the name
   if (id === 'pr-plain') return out(`Pull request ${/(approved|draft)$/.exec(state)?.[1] ?? 'open'}`);
   const long = id === 'ci-and-local' ? agoOf(row.cells?.ci?.at, now).replace(/ ago$| just now$/, '') : / (\d+ [mhd])(?: ago$|$|\.)/.exec(state)?.[1]; const timed = id === 'quiet' || /^CI tests (failed|cancelled|running|queued)$/.test(SHORT[id] ?? '');
   return out(`${SHORT[id] ?? state}${timed && long ? ` ${long.trim()}` : ''}`);

@@ -150,6 +150,7 @@
     "windowDays": 7,
     "mergedHours": 24,
     "doneHours": 48,
+    "dayZone": "Asia/Kolkata",
     "helperPrefixes": ["backup/", "ci-try/", "e2e-try/", "tmp/"],
     "hidePrefixes": ["ci-try/", "e2e-try/"],
     "gh": "gh",

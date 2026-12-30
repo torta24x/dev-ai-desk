@@ -9,6 +9,9 @@
 // Changed 12-24 (T-0235), owner: "the representation seems the other way around ... As of now, it is not clear" and "whatever has been done branches, right, for the past 48 hours or 28 hours, I should be able to toggle see and unsee them":
 //   the key line of the Dial says the new direction (s3); its switch is the chip "Done (48 h) n" with a choice of its own, "Finished n" stays in Stages (s1, s2). The rule of the counts is the same.
 // Changed 12-25 (T-0277, owner: 'Simply delete the 3D version of branches. That doesn't make a lot of sense. What we have in Radial is much more sensible.'): s2 presses Stages and the Dial only, s3 has two key lines; these words of 25 December replace the earlier ones on the third view.
+// Delta 2026-12-30 (T-0397, owner D19, verbatim: "on dev desk I need to abeable to see the last 7 days branche s"): the rule of the counts changes. A tag counts every branch of the window, the finished ones too (BWN-T9 s2); "Finished n", the chip "Done (48 h)" and "Show quiet" are gone (BWN-T8 s5). s1 and s2 follow; s3 and s4 hold unchanged.
+//   s1 same numbers in both views -> same, over all the rows, with no switch; the titles read "n branches" (was "n branches, not finished"); a project or a category with only finished branches always has its tag (was: while they were drawn)
+//   s2 "Finished n" / "Done (48 h) n" in the scope of All -> the group Finished of Stages carries the count; no switch in either view (BWN-T8 s5, BWN-T11 s3 for its 30 rows and the line "n more finished"); the fold of the person stays kept; with the filter on, no switch is there to disable.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -34,38 +37,33 @@ async function page(rows, { wide = true, stored = {} } = {}) {
 }
 const sum = (list) => list.reduce((a, [, n]) => a + n, 0); const holds = (t, what) => { assert.equal(sum(t.projects), t.all, `${what}: the projects`); assert.equal(sum(t.kinds), t.all, `${what}: the categories`); assert.equal(t.cats, t.all, `${what}: both All`); };
 
-// T-0235 (12-24), owner: "whatever has been done branches, right, for the past 48 hours or 28 hours, I should be able to toggle see and unsee them. Right now there's no option to unsee them, so I'm not able to see exactly which branches are actually pending."
-test('BRN-T47 s1 the same numbers in both views, with Finished shown or hidden', async () => {
-  const rows = all(); const g = await page(rows); const first = g.tags(); holds(first, 'Stages'); assert.equal(first.all, rows.filter((r) => !over(r) && r.state !== 'quiet').length); assert.ok(g.drawn().length > first.all, 'the finished ones are drawn too');
-  await g.press('v:dial'); assert.deepEqual(g.tags(), first, 'Dial'); assert.equal(g.drawn().length, first.all, 'the Dial draws only what is counted'); await g.press('x:done48'); assert.deepEqual(g.tags(), first, 'Dial with the finished ones'); assert.equal(g.drawn().length, first.all + rows.filter((r) => over(r) && r.state !== 'closed').length); await g.press('v:stages'); await g.press('x:by'); assert.deepEqual(g.tags(), first, 'by project'); await g.press('x:done'); assert.deepEqual(g.tags(), first, 'by project, without them');
+test('BRN-T47 s1 the same numbers in both views, by action and by project; no switch to change them', async () => {
+  const rows = all(); const g = await page(rows, { stored: { folds: { base: false } } }); const first = g.tags(); holds(first, 'Stages'); assert.equal(first.all, rows.length, 'every branch of the window'); assert.equal(g.drawn().length, first.all, 'and all of them drawn'); for (const k of ['x:done', 'x:done48', 'x:quiet']) assert.equal(g.key(k), null, k);
+  await g.press('v:dial'); assert.deepEqual(g.tags(), first, 'Dial'); assert.equal(g.drawn().length, first.all, 'the Dial draws what is counted'); await g.press('v:stages'); await g.press('x:by'); assert.deepEqual(g.tags(), first, 'by project');
 });
-test('BRN-T47 s1 the quiet ones and the filter: the parts still make All, and the titles say what is counted', async () => {
-  const rows = all(); const g = await page(rows); const n = g.tags().all; for (const k of ['t', 'k']) assert.equal(g.key(k).title, `${n} branches, not finished`); await g.press('x:quiet'); const more = g.tags(); holds(more, 'quiet'); assert.equal(more.all, rows.filter((r) => !over(r)).length); assert.ok(more.all > n);
+test('BRN-T47 s1 the filter: the parts still make All, and the titles say what is counted', async () => {
+  const rows = all(); const g = await page(rows); const n = g.tags().all; for (const k of ['t', 'k']) assert.equal(g.key(k).title, `${n} branches`);
   await g.press('c:action'); const need = g.tags(); holds(need, 'the filter'); assert.equal(need.all, rows.filter((r) => sentenceOf(r, NOW).group === 'action').length); for (const k of ['t', 'k']) assert.equal(g.key(k).title, `${need.all} shown`); await g.press('v:dial'); assert.deepEqual(g.tags(), need); assert.equal(g.drawn().length, need.all);
-  const one = await page([shapes().find(([, r]) => r.state === 'red')[1]]); assert.equal(one.key('t').title, '1 branch, not finished');
+  const one = await page([shapes().find(([, r]) => r.state === 'red')[1]]); assert.equal(one.key('t').title, '1 branch');
 });
-// T-0235 (12-24), owner: "whatever has been done branches, right, for the past 48 hours or 28 hours, I should be able to toggle see and unsee them. Right now there's no option to unsee them, so I'm not able to see exactly which branches are actually pending."
-test('BRN-T47 s1 a project and a category with only finished branches keep their tag while those are drawn', async () => {
-  const day = 25 * 3600_000; const g = await page(all().filter((r) => r.kind !== 'design' || r.repo === 'attic').map((r) => (r.repo === 'attic' ? { ...r, doneAt: NOW - day, completeAt: NOW - day, usedAt: NOW - day, recent: false } : r))); const there = () => [g.key('t:attic'), g.key('k:design')].map((b) => (b ? clean(b) : null)); assert.deepEqual(there(), [null, null], 'it left after a day'); await g.press('x:done'); assert.deepEqual(there(), ['attic 0', 'Design or UI 0'], 'Stages'); await g.press('t:attic'); assert.equal(g.drawn().length, 1); await g.press('t');
-  await g.press('v:dial'); assert.deepEqual(there(), [null, null], 'the switch of Stages does nothing here'); await g.press('x:done48'); assert.deepEqual(there(), ['attic 0', 'Design or UI 0']); await g.press('x:done48'); assert.deepEqual(there(), [null, null], 'nothing of them is drawn');
+test('BRN-T47 s1 a project and a category with only finished branches have their tag, with their count', async () => {
+  const g = await page(all().filter((r) => r.kind !== 'design' || r.repo === 'attic')); const there = () => [g.key('t:attic'), g.key('k:design')].map((b) => (b ? clean(b) : null)); assert.deepEqual(there(), ['attic 1', 'Design or UI 1'], 'Stages'); await g.press('t:attic'); assert.equal(g.drawn().length, 1); await g.press('t');
+  await g.press('v:dial'); assert.deepEqual(there(), ['attic 1', 'Design or UI 1'], 'Dial');
 });
 
-// T-0235 (12-24), owner: "whatever has been done branches, right, for the past 48 hours or 28 hours, I should be able to toggle see and unsee them. Right now there's no option to unsee them, so I'm not able to see exactly which branches are actually pending."
-test('BRN-T47 s2 "Finished n" in Stages, "Done (48 h) n" on the Dial, in the scope of All', async () => {
-  const rows = all(); const done = Math.min(10, rows.filter(over).length); const lately = (r) => over(r) && r.state !== 'closed'; const g = await page(rows); assert.equal(clean(g.key('x:done')), `Finished ${done}`); assert.ok(!g.key('x:done48') || !g.seen(g.key('x:done48'))); await g.press('v:dial'); assert.equal(clean(g.key('x:done48')), `Done (48 h) ${rows.filter(lately).length}`); assert.equal(g.key('x:done'), null, 'one switch in a view');
-  const own = {}; for (const v of ['v:dial', 'v:stages']) { await g.press(v); await g.press('t:library'); own[v] = clean(g.key(v === 'v:dial' ? 'x:done48' : 'x:done')); assert.equal(own[v], v === 'v:dial' ? `Done (48 h) ${rows.filter((r) => lately(r) && r.repo === 'library').length}` : `Finished ${rows.filter((r) => over(r) && r.repo === 'library').length}`, v); await g.press('t'); } await g.press('t:attic'); assert.equal(clean(g.key('x:done')), 'Finished 1');
+test('BRN-T47 s2 the group Finished says its count; no "Finished n" and no "Done (48 h) n" in either view, in the scope of All or of a project', async () => {
+  const rows = all(); const g = await page(rows); assert.equal(g.key('x:done'), null); assert.equal(Number(g.head('finished').querySelector('.blcount').textContent), rows.filter((r) => r.state !== 'quiet' && sentenceOf(r, NOW).group === 'finished').length, 'the count of the group is the finished rows of the window');
+  for (const v of ['v:dial', 'v:stages']) { await g.press(v); for (const k of ['x:done', 'x:done48']) assert.equal(g.key(k), null, `${v} ${k}`); await g.press('t:library'); assert.equal(g.key('x:done48'), null); await g.press('t'); }
 });
-test('BRN-T47 s2 Stages by action: a press opens the group, a fold of the person stays kept', async () => {
-  const g = await page(all(), { stored: { folds: { finished: true } } }); const b = () => g.key('x:done'); assert.equal(g.open('finished'), 'false'); assert.equal(b().getAttribute('aria-pressed'), 'false', 'a switch, as on the Dial'); assert.match(b().title, /^Show the last \d+ finished branches$/);
-  await g.press('x:done'); assert.equal(g.open('finished'), 'true'); assert.equal(g.store().folds.finished, true); assert.equal(g.store().done, true, 'one choice for both views'); await g.press(g.head('finished')); assert.equal(g.open('finished'), 'false', 'the person may fold it'); await g.press('x:done'); assert.equal(g.open('finished'), 'false', 'the older ones are hidden, the fold stays'); await g.press('x:done'); assert.equal(g.open('finished'), 'true', 'a new press asks again');
+test('BRN-T47 s2 Stages by action: the fold of the person stays kept, a press on the head opens it', async () => {
+  const g = await page(all(), { stored: { folds: { finished: true } } }); assert.equal(g.open('finished'), 'false'); await g.press(g.head('finished')); assert.equal(g.open('finished'), 'true'); assert.equal(g.store().folds.finished, false); await g.press(g.head('finished')); assert.equal(g.open('finished'), 'false', 'the person may fold it'); assert.equal(g.store().folds.finished, true);
 });
-test('BRN-T47 s2 a Finished group that was folded by hand stays folded after another press', async () => {
-  const g = await page(all()); await g.press('x:done'); await g.press(g.head('finished')); assert.equal(g.open('finished'), 'false'); await g.press('c:action'); await g.press('c:action'); assert.equal(g.open('finished'), 'false'); await g.press('x:done'); assert.equal(g.open('finished'), 'false', 'hidden'); await g.press('x:done'); assert.equal(g.open('finished'), 'true');
+test('BRN-T47 s2 a Finished group that was folded by hand stays folded after a pick and its release', async () => {
+  const g = await page(all()); await g.press(g.head('finished')); assert.equal(g.open('finished'), 'false'); await g.press('c:action'); await g.press('c:action'); assert.equal(g.open('finished'), 'false');
 });
-// T-0235 (12-24), owner: "whatever has been done branches, right, for the past 48 hours or 28 hours, I should be able to toggle see and unsee them. Right now there's no option to unsee them, so I'm not able to see exactly which branches are actually pending."
-test('BRN-T47 s2 with the filter on it is off, in both views, and says why', async () => {
-  const g = await page(all()); await g.press('c:action'); for (const v of ['v:stages', 'v:dial']) { await g.press(v); const b = g.key(v === 'v:dial' ? 'x:done48' : 'x:done'); assert.ok(b.hasAttribute('disabled'), v); assert.equal(b.title, 'Clear the filter first'); const was = g.drawn(); await g.press(b); assert.deepEqual(g.drawn(), was); assert.equal(g.key('c:action').getAttribute('aria-pressed'), 'true'); }
-  await g.press('c:action'); assert.ok(!g.key('x:done48').hasAttribute('disabled')); await g.press('v:stages'); assert.ok(!g.key('x:done').hasAttribute('disabled'));
+test('BRN-T47 s2 with the filter on there is no switch to disable in either view; the pick holds in both', async () => {
+  const g = await page(all()); await g.press('c:action'); for (const v of ['v:stages', 'v:dial']) { await g.press(v); assert.equal(g.key('x:done'), null, v); assert.equal(g.key('x:done48'), null, v); assert.equal(g.key('c:action').getAttribute('aria-pressed'), 'true'); }
+  await g.press('c:action'); assert.equal(g.key('c:action').getAttribute('aria-pressed'), 'false');
 });
 
 // T-0235 (12-24), owner: "the representation seems the other way around ... we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying to AWS ... As of now, it is not clear."

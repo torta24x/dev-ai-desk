@@ -7,6 +7,7 @@
 // BRN-T84 s6 the middle of a ring name never leaves its band, however many branches; up to 30 branches the five ring names are words, also when the line beside 12 o'clock is a thin one; a name lies over no line, no mark and no other name, and stands in its band.
 // BRN-T84 s7 a mark that stands for many runs names its stage, in its title and in its card: two bands of one line can each have one.
 // BRN-T84 s8 the focus comes back to the mark that opened the window, also when the circle beside the open window had no such mark; and a refresh does not lose it.
+// Delta 2026-12-30 (T-0397, owner D19, verbatim: "on dev desk I need to abeable to see the last 7 days branche s"): the chip Done (48 h) is gone and its store key done48 is not read (BWN-T8 s1, s5); the rigs of this file no longer set it, the Dial draws the complete ones at once (BWN-T9 s2). No assertion of the file changes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ticksOf } from '../public/branch-rings.js';
@@ -77,11 +78,11 @@ const NINE = ['failed', 'failed', 'passed', 'failed', 'passed', 'failed', 'passe
 const beside = (n) => { if (n.dataset?.testid !== 'scrollport') return null; const width = n.ownerDocument.querySelectorAll('[role="dialog"]').length ? 1442 : 1890; return { left: 0, top: 0, right: width, bottom: 945, width, height: 945 }; };
 const mark = (g, id, k) => g.root.querySelectorAll('[data-spoke]').find((x) => x.dataset.spoke === id)?.querySelectorAll('[data-fold]').find((x) => x.dataset.fold === k) ?? null; const key = async (g, n, k) => { await g.document.fire(n, 'keydown', { key: k }); await g.wait(40); };
 test('BRN-T84 s8 Enter on a clubbed mark, Esc: the focus is back on it, though the circle beside the window had none', async () => {
-  const rows = ninety(); const g = await pageWith(rows, { stored: { done48: true }, rects: beside }); const n = mark(g, rows[0].id, 'ci'); assert.ok(n, 'the mark that stands for all runs'); n.focus(); await key(g, n, 'Enter'); assert.ok(g.panel(), 'open'); assert.equal(mark(g, rows[0].id, 'ci'), null, 'beside the window each run has its mark'); await key(g, g.document.activeElement, 'Escape'); await g.gone(); await g.wait(60);
+  const rows = ninety(); const g = await pageWith(rows, { rects: beside }); const n = mark(g, rows[0].id, 'ci'); assert.ok(n, 'the mark that stands for all runs'); n.focus(); await key(g, n, 'Enter'); assert.ok(g.panel(), 'open'); assert.equal(mark(g, rows[0].id, 'ci'), null, 'beside the window each run has its mark'); await key(g, g.document.activeElement, 'Escape'); await g.gone(); await g.wait(60);
   assert.ok(mark(g, rows[0].id, 'ci')); assert.ok(g.document.activeElement === mark(g, rows[0].id, 'ci'), `the focus is on ${g.document.activeElement?.dataset?.key}`);
 });
 test('BRN-T84 s8 who moved on to another name while the window closed keeps it', async () => {
-  const rows = ninety(); const g = await pageWith(rows, { stored: { done48: true }, rects: beside }); const n = mark(g, rows[0].id, 'ci'); n.focus(); await key(g, n, 'Enter'); const shut = g.document.fire(g.document.activeElement, 'keydown', { key: 'Escape' }); g.name(rows[4].id).focus(); await shut; await g.gone(); await g.wait(60); assert.equal(g.document.activeElement?.dataset.row, rows[4].id);
+  const rows = ninety(); const g = await pageWith(rows, { rects: beside }); const n = mark(g, rows[0].id, 'ci'); n.focus(); await key(g, n, 'Enter'); const shut = g.document.fire(g.document.activeElement, 'keydown', { key: 'Escape' }); g.name(rows[4].id).focus(); await shut; await g.gone(); await g.wait(60); assert.equal(g.document.activeElement?.dataset.row, rows[4].id);
 });
 test('BRN-T84 s8 a refresh takes the mark away that has the focus: it goes to the name of its branch, not to nothing', async () => {
   const row = withRuns('red', { ci: attempts(Array(12).fill('failed')) }); const g = await pageWith([row]); const n = mark(g, row.id, 'ci'); assert.ok(n); n.focus(); g.view = structuredClone(g.view); for (const r of g.view.repos.flatMap((p) => p.rows)) r.runs.ci = r.runs.ci.slice(-2); await g.tick(); assert.equal(mark(g, row.id, 'ci'), null); assert.equal(g.document.activeElement?.dataset.row, row.id);

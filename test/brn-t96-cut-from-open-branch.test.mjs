@@ -4,6 +4,8 @@
 // BRN-T96 s2 the lower branch is deleted: nobody else owes its commits, so the answer is the one of before (lead ruling 26 Dec).
 // BRN-T96 s3 pin: with no reflog the cut is not known, and the answer is the one of before.
 // BRN-T96 s4 pin: a second round in which nothing moved makes no more git calls and reads the reflog file no more; a new commit is read.
+//   Delta 2026-12-30 (T-0397, D19; owner words verbatim: "on dev desk I need to abeable to see the last 7 days branche s"): a quiet round makes one call more, the read of the archive tags
+//   (git for-each-ref refs/tags/archive, one for each project and round, check-r1 R23); the assertion that names the calls says it, and nothing else of s4 moved.
 // BRN-T96 s5 pin: a branch made again from its own copy on GitHub was not cut there: its older commits stay its own.
 // BRN-T96 s6 pin: a reflog too large to be read whole does not tell the cut: the answer of before.
 // BRN-T96 s7 pin: made again here at a commit its copy on GitHub already had, whatever it was made from: as before.
@@ -52,7 +54,7 @@ test('BRN-T96 s4 pin: nothing moved, so no more git calls and no more reads of t
   t.after(() => { mock.restoreAll(); syncBuiltinESMExports(); });
   const r = open(); await r.read(); assert.ok(reads > 0, 'the count sees the first read'); const was = says(r.row(HIGH));
   r.calls.length = 0; reads = 0; r.skip(5 * MIN); await r.read();
-  assert.deepEqual(r.calls.map((c) => c.replace(/^git (?:-\S+ |-c \S+ )*/, '').split(' ')[0]), ['for-each-ref', 'worktree'], 'a quiet round: the refs and the worktrees');
+  assert.deepEqual(r.calls.map((c) => c.replace(/^git (?:-\S+ |-c \S+ )*/, '').split(' ')[0]), ['for-each-ref', 'for-each-ref', 'worktree'], 'a quiet round: the refs, the archive tags (D19) and the worktrees');
   assert.equal(reads, 0, 'the reflog of a branch that did not move'); assert.deepEqual(says(r.row(HIGH)), was);
   x.git('alpha', ['checkout', '-q', HIGH]); x.commit('alpha', 'T-0904 one more', 'src/more.mjs'); x.leave('alpha');
   r.skip(5 * MIN); await r.read(); assert.ok(reads > 0, 'a changed file is read'); assert.equal(r.row(HIGH).features[0], 'T-0904');

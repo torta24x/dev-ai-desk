@@ -96,8 +96,9 @@ test('BRN-T70 s4 no runs, half of the runs, runs of nothing: rings with no ticks
 
 // ---- what Stages reads ----
 const print = (x) => createHash('sha256').update(x).digest('hex').slice(0, 16);
-const CODE = { milestonesOf: '7f69d8ecf04ac6f6', clubbed: 'dbdb9052808c8f3b', sentenceOf: '199ffa96ed3be75e', shortOf: 'db2f39d494381d11', markerOf: '7fcd116a7621427b', pointsOf: 'f90ebb18bf07581a', missedOf: '4cfa5205981db0c6', isComplete: '2fb769727a9285b3', stagesOf: '0cb0740b54aa2d0e', signOf: '01df1a09047a0c35' };
-const LISTS = { STEPS: '03aca7beb9fd2c3a', STAGE_NAMES: 'cf0e0a7004988abf', KEY_SIGNS: 'b07c80bdb076a61e', GROUPS: 'bc8b58d98e8960e8', MILESTONES: 'cce8933315a70517' };
+// Delta 2026-12-30 (T-0397, D19 "see the last 7 days branches"): new prints for sentenceOf, shortOf, GROUPS only: a deleted or archived branch has its own words and group (R17, R18, R25)
+const CODE = { milestonesOf: '7f69d8ecf04ac6f6', clubbed: 'dbdb9052808c8f3b', sentenceOf: '353b6f4fc5e4d048', shortOf: '45ec6b194dc94904', markerOf: '7fcd116a7621427b', pointsOf: 'f90ebb18bf07581a', missedOf: '4cfa5205981db0c6', isComplete: '2fb769727a9285b3', stagesOf: '0cb0740b54aa2d0e', signOf: '01df1a09047a0c35' };
+const LISTS = { STEPS: '03aca7beb9fd2c3a', STAGE_NAMES: 'cf0e0a7004988abf', KEY_SIGNS: 'b07c80bdb076a61e', GROUPS: 'e307734dab60f2ee', MILESTONES: 'cce8933315a70517' };
 test('BRN-T70 s5 the sentence, the milestones, the marker and the names of the steps are the same text as before', () => { for (const [k, v] of Object.entries(CODE)) assert.equal(print(P[k].toString()), v, k); for (const [k, v] of Object.entries(LISTS)) assert.equal(print(JSON.stringify(P[k])), v, k); });
 test('BRN-T70 s5 the key lines: only that of the dial is new', () => assert.deepEqual({ ...P.KEY_LINES }, { dial: 'One line = one branch. It starts at the rim and moves in. The centre = deployed.', stages: 'One row = one branch. Further right = further along.' }));
 test('BRN-T70 s5 runs in a row change no word, no step and no marker of the Stages view', () => { for (const [name, r] of Object.entries(SHAPES())) { const q = { ...r, runs: withRuns('local', { proof: [proof(1, 'failed')], ci: attempts(['failed', 'passed']) }).runs }; for (const f of ['milestonesOf', 'sentenceOf', 'markerOf', 'shortOf']) assert.deepEqual(P[f](q, NOW), P[f](r, NOW), `${name} ${f}`); } });

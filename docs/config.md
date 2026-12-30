@@ -212,9 +212,10 @@ A leading ~ in a folder expands to the home folder.
 | ownersOnly | boolean | true | On the public address: true = people who are not owners see only projects with `private` false and no screenshots; false = every signed-in person sees all projects and screenshots, but not the agent steps: those are for owners only. Sign-in is needed in both cases. Only the value false turns it off. | true |
 | refreshMs | integer | 60000 | Least time between two reads. Minimum 30000. | 60000 |
 | stuckMs | integer | 7200000 | A branch that waits longer than this at one stage is stuck. | 7200000 |
-| windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. | 7 |
-| mergedHours | number | 24 | A complete branch stays in sight this many hours after it turned complete. | 24 |
-| doneHours | number | 48 | The page gets every branch that turned complete in this many hours, at most 200 for each project, for the Done switch on the dial. Stages still uses mergedHours. | 48 |
+| windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. Shapes the answer without `window` only; `?window=` has its own rule (see dayZone). | 7 |
+| mergedHours | number | 24 | A complete branch stays in sight this many hours after it turned complete. Shapes the answer without `window` only. | 24 |
+| doneHours | number | 48 | The page gets every branch that turned complete in this many hours, at most 200 for each project, for the Done switch on the dial. Stages still uses mergedHours. Shapes the answer without `window` only. | 48 |
+| dayZone | string | "Asia/Kolkata" | The time zone whose midnight starts the Today window of Branches (D19, T-0397). A name that is not a time zone falls back to the default. 7 days and 30 days are rolling. | "Asia/Kolkata" |
 | helperPrefixes | string[] | ["backup/", "ci-try/", "e2e-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none; the names of hidePrefixes always count here too. | ["backup/"] |
 | hidePrefixes | string[] | ["ci-try/", "e2e-try/"] | Branches whose name starts so make no row and no count, before and after their merge. A proof of the same commit still counts for the real branch. The start is compared as written, with case; an entry without "/" hides every name that begins so. A value that is no text is left out. [] = none. dev, main, master, develop and the project's own base branches are never hidden. | ["ci-try/"] |
 | gh | string | "gh" | GitHub command: a name on PATH or a full path. | "gh" |
@@ -376,6 +377,10 @@ deployed commit; with no `deploy` source, merged is complete. Until then it wait
 A branch turns complete when the desk first reads its merge in the deployed commit. That time is kept over a restart; one that
 was deployed before the desk looked takes its merge date. After `mergedHours` it leaves the list. An old answer of the server
 and the `fallback` keep a complete branch complete, but never make one complete. Finished: all still in sight, the last 10, and the last 10 of each kind.
+(That is the answer without `window`.) `GET /api/branches?window=today|7|30|all` (D19, T-0397) sends every branch with a dated event in the window: its last push,
+commit, merge, closing, deletion or archive tag, whichever is newest; `when` says which, and `gone` marks a branch whose ref is gone (`deleted` or `archived`). A date
+is never a read time. A branch that has no date is only in `all`. At most 1,000 rows go out; rows that exist only as an archive tag are cut first. `counts.window` is `{ total, more, archived }`: `total` and `more` leave the archived-only rows out, `archived` counts them before the cut. Deletions
+and new archive tags have a real date from the day the desk first read the project (its ledger in branches-state.json); before that a tag dates by its commit.
 The desk never fetches: a merge without a pull request from another machine shows only after the checkout's next fetch.
 
 The graph of one branch (`GET /api/branches/events?id=<row id>`) is read when the branch is opened: commits and merges from

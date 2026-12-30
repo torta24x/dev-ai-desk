@@ -7,6 +7,7 @@
 // BRN-T64 s9 the rows as the desk itself makes them (rowOf, so cellsFor, and doneRow): after a pull request CI and the review are not read, after a delete there is no local and no pushed cell. Five green checks all the same.
 // Changed 12-24 (T-0235), owner: "once the branch is completed, it should be green" and "the representation seems the other way around ... So the center part would be, let's say, deployed": on the Dial a complete branch is one green line from the rim to the centre
 //   with one check there, no longer a check on each ring (s7, s9); the waiting one ends in the band Merged. It is there while its chip is on (s8, s9). Stages and the words are as they were.
+// Delta 2026-12-30 (T-0397, owner D19, verbatim: "on dev desk I need to abeable to see the last 7 days branche s"): the chip Done (48 h) is gone and its store key done48 is not read (BWN-T8 s1, s5); the rigs of this file no longer set it, the Dial draws the complete ones at once (BWN-T9 s2). No assertion of the file changes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as P from '../public/branch-progress.js';
@@ -14,6 +15,7 @@ import { doneRow, rowOf } from '../src/branch-stages.mjs';
 import { dialOf, H, IDS, lanesOf, make, spokeOf } from './brn-shapes.mjs';
 import { bandOf, discOf, pageWith, paint, spanOf } from './brn-turned.mjs';
 
+// Delta 2026-12-30 (T-0397, R25, owner D19 "on dev desk I need to abeable to see the last 7 days branche s"): the group Archived only stands between Finished and Quiet
 // T-0235 (12-24), owner: "once the branch is completed, it should be green": one green line from the rim to the centre takes the place of a check on each ring.
 function greenLine(box, r) { // the whole line of a complete branch: solid and green from the rim to the centre, nothing dashed, no alarm, one check at the end
   const R = Number(box.dataset.r) - 22; const g = spokeOf(box, r.id); const [end, start] = spanOf(box, r.id, '.brway'); assert.ok(Math.abs(start - R) < 1.5 && Math.abs(end - discOf(R)) < 1.5, `${r.branch}: from ${start.toFixed(0)} to ${end.toFixed(0)}, R ${R}`); for (const p of g.querySelectorAll('.brway')) assert.match(paint(p, 'stroke') ?? '', /--status-good\b/, `${r.branch}: green`);
@@ -71,9 +73,9 @@ test('BRN-T64 s4 the stations: with dev, main with a live copy, main alone', () 
   assert.deepEqual(stagesOf(open('shelf', { ...nine, proof: na, dev: na })), ['local', 'pushed', 'pr', 'ci', 'review', 'main', 'deployed'], 'the merge comes before the deploy'); assert.deepEqual(stagesOf(open('lamp', { ...nine, proof: na, dev: na, deployed: na })), ['local', 'pushed', 'pr', 'ci', 'review', 'main']);
   assert.deepEqual(milestonesOf(shelf, NOW).list.map((q) => q.id).slice(-2), ['merged', 'live']); assert.equal(milestonesOf(lamp, NOW).list.at(-1).id, 'merged');
 });
-test('BRN-T64 s5 the groups: the new one between "Being built" and "In use"', () => { assert.deepEqual(GROUPS.map((g) => g.id), ['action', 'building', 'landed', 'inuse', 'finished', 'quiet', 'base']); const g = GROUPS[2]; assert.equal(g.label, 'Merged, waiting for the deploy'); assert.match(g.tip, /goes live with the next deploy.*Nothing to do/i); });
+test('BRN-T64 s5 the groups: the new one between "Being built" and "In use"', () => { assert.deepEqual(GROUPS.map((g) => g.id), ['action', 'building', 'landed', 'inuse', 'finished', 'archived', 'quiet', 'base']); const g = GROUPS[2]; assert.equal(g.label, 'Merged, waiting for the deploy'); assert.match(g.tip, /goes live with the next deploy.*Nothing to do/i); });
 
-const pageAt = (rows) => pageWith(rows, { stored: { done48: true }, view: (v) => { v.now = NOW; }, events: () => ({}) }); // the Dial with its chip on, at the time of these rows: the 48 h run by the clock of the desk
+const pageAt = (rows) => pageWith(rows, { view: (v) => { v.now = NOW; }, events: () => ({}) }); // the Dial with its chip on, at the time of these rows: the 48 h run by the clock of the desk
 const words = (n) => (n?.textContent ?? '').replace(/\s+/g, ' ').trim(); const rowIn = (box, r) => box.querySelectorAll('[data-lane-row]').find((x) => x.dataset.laneRow === r.id); const step = (n, id) => n.querySelectorAll('.blcell').find((x) => x.dataset.step === id);
 test('BRN-T64 s6 Stages: the waiting one stands at Merged, the complete one is done to the end', async () => {
   const box = await lanesOf(all, { groupBy: 'action' }); const heads = box.querySelectorAll('.blgroup').map((x) => [x.dataset.group, x.querySelector('.blcount').textContent, x.getAttribute('aria-expanded')]); assert.deepEqual(heads, [['landed', '3', 'true'], ['finished', '6', 'true']], 'both are open');

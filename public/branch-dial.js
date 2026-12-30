@@ -8,7 +8,7 @@
 
 import { drawPoint, EVENT_KINDS, STEP_ROLES } from './branch-graph.js';
 import { foldTitle, runCount, runTitle } from './branch-legend.js';
-import { ciOffWords, clubbed, dialOf, isComplete, markerOf, milestonesOf, sentenceOf, shortOf } from './branch-progress.js';
+import { ciOffWords, clubbed, dialOf, endedOf, isComplete, markerOf, milestonesOf, sentenceOf, shortOf, whenWords } from './branch-progress.js';
 import { drawOriginHits, drawOrigins, originPlan, tipWords, wordsFor } from './branch-origin.js'; // Delta 2026-12-26 (T-0297): the outer ring of where each branch was pulled from; 12-29 (T-0392): a thick band of sources
 import { bandOf, DIAL_RINGS, discOf, endAt, fitAt, gateOf, GUARD, HERE, holdsLines, scaleOf, seatOf, sizeOf, slotOf, ticksOf, waitAt } from './branch-rings.js';
 
@@ -69,7 +69,7 @@ function saysOf(row, now, d) {
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; const two = (n) => String(n).padStart(2, '0');
 export const doneWords = (row, now = Date.now()) => { if (row.doneAt == null) return ''; const d = new Date(row.doneAt); const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`; return `merged ${d.getDate()} ${MONTH[d.getMonth()]}${year} ${two(d.getHours())}:${two(d.getMinutes())}`; };
 export const doneInto = (row, now) => [doneWords(row, now), row.doneAt != null && row.doneIn && `into ${row.doneIn}`].filter(Boolean).join(' ');
-export const lastAt = (row) => row.completeAt ?? row.doneAt ?? row.movedAt ?? 0; // what "newest first" goes by
+export const lastAt = (row) => ((row.state === 'gone' || row.state === 'closed' || isComplete(row)) && row.when?.at != null ? row.when.at : null) ?? row.completeAt ?? row.doneAt ?? row.movedAt ?? 0; // C4: a finished row goes by its newest event // what "newest first" goes by; Delta 2026-12-30 (T-0397): a gone row has no movedAt, its newest event is its date
 // The type and the date in front of a name are the pale part, the rest is strong.
 const nameParts = (name) => { const [, pale = '', rest] = /^((?:[\w.-]+\/)?(?:\d{4}-\d{2}-\d{2}-)?)(.*)$/s.exec(name) ?? []; return rest ? [pale, rest] : ['', name]; };
 // What is said about the screenshots of a branch; nothing when they were not counted.
@@ -380,7 +380,7 @@ export function drawDial(view, given, opts = {}) {
   const names = el('div', 'brnames');
   for (const [i, p] of lay.spokes.entries()) {
     const r = row.get(p.id); const running = p.d.sign === 'run';
-    const g = svg('g', { class: 'brspoke', style: `--t:var(${catColour(p.kind)})` }); g.dataset.spoke = p.id; g.dataset.here = p.d.done ? 'done' : p.d.ring ?? 'base'; if (p.d.done) g.dataset.done = '1'; g.dataset.state = r.state; if (r.pale) g.dataset.pale = '1'; if (opts.open === p.id) g.dataset.open = '1';
+    const g = svg('g', { class: 'brspoke', style: `--t:var(${catColour(p.kind)})` }); g.dataset.spoke = p.id; g.dataset.here = p.d.done ? 'done' : p.d.ring ?? 'base'; if (p.d.done) g.dataset.done = '1'; g.dataset.state = r.state; { const ended = endedOf(r); if (ended) g.dataset.ended = ended; } if (r.pale) g.dataset.pale = '1'; if (opts.open === p.id) g.dataset.open = '1'; // Delta 2026-12-30 (T-0397): a finished row is drawn pale
     if (p.wide) g.dataset.wide = '1'; g.append(svg('path', { class: 'brglow', d: slice(p.from, p.to, lay.hub, R) }));
     for (const q of p.paths) { const way = q.cls === 'brway'; const l = svg('path', { class: `${q.cls}${way && opts.animate?.(r) && !running ? ' brgrow' : ''}`, d: q.d, pathLength: way ? '1' : null }); if (q.lane) l.dataset.lane = q.lane; g.append(l); }
     if (['bad', 'stuck'].includes(p.d.sign)) { const l = svg('path', { class: 'brstate', d: arc(p.from + 0.15, p.to - 0.15, R + 5) }); l.dataset.tone = p.d.sign; g.append(l); }
@@ -399,10 +399,10 @@ export function drawDial(view, given, opts = {}) {
     for (const [name, d] of [['wedge', slice(...reach(p, i), p.base, lay.outer)], ['lead', `M${p.line[0].join(' ')}L${p.line[1].join(' ')}`]]) { const h = svg('path', { class: 'brhit', d }); h.dataset.hit = name; g.append(h); }
     g.append(...ticks); art.append(g);
 
-    const left = p.side < 0; const b = el('button', 'brbranch'); b.setAttribute('type', 'button'); b.dataset.row = p.id; b.dataset.key = `b:${p.id}`; b.dataset.state = r.state; if (left) b.dataset.left = '1'; if (r.pale) b.dataset.pale = '1'; if (opts.open === p.id) b.dataset.open = '1';
+    const left = p.side < 0; const b = el('button', 'brbranch'); b.setAttribute('type', 'button'); b.dataset.row = p.id; b.dataset.key = `b:${p.id}`; b.dataset.state = r.state; if (endedOf(r)) b.dataset.ended = endedOf(r); if (left) b.dataset.left = '1'; if (r.pale) b.dataset.pale = '1'; if (opts.open === p.id) b.dataset.open = '1';
     // left and top: the point where its line ends; the css puts the name beside it, on the left half with its end there.
     for (const [k, v] of [['left', `${p.name.x}px`], ['top', `${p.name.y}px`], ['max-width', `${Math.floor(p.name.room)}px`]]) b.style.setProperty(k, v);
-    b.title = origins.any && !p.m?.trunk ? `${r.branch}\n${tipWords(r)}` : r.branch; b.setAttribute('aria-expanded', String(opts.open === p.id)); b.setAttribute('aria-label', [r.branch, p.repo, p.kind, r.doneAt != null && isComplete(r) ? doneInto(r, view.now) : sentenceOf(r, view.now).text, r.runs && p.says.map((q) => q.text).join(''), lacksShots(r) ? shotWords(r.shots) : null, wordsFor(r, { any: origins.any, trunk: Boolean(p.m?.trunk) })].filter(Boolean).join(', '));
+    b.title = origins.any && !p.m?.trunk ? `${r.branch}\n${tipWords(r)}` : r.branch; b.setAttribute('aria-expanded', String(opts.open === p.id)); b.setAttribute('aria-label', [r.branch, p.repo, p.kind, r.state === 'gone' ? whenWords(r) : r.doneAt != null && isComplete(r) ? doneInto(r, view.now) : sentenceOf(r, view.now).text, r.runs && p.says.map((q) => q.text).join(''), lacksShots(r) ? shotWords(r.shots) : null, wordsFor(r, { any: origins.any, trunk: Boolean(p.m?.trunk) })].filter(Boolean).join(', '));
     // The whole name in its lines; the camera, the alarm word or the date beside the last one, on the left half before the first one.
     const name = el('span', 'brname'); p.name.lines.forEach(([pale, strong], i) => { if (i) name.append(el('br')); const l = el('span', 'brline'); if (pale) l.append(el('span', 'brpre', pale)); if (strong) l.append(el('span', '', strong)); name.append(l); });
     const more = []; let cam = null; if (lacksShots(r)) { const c = el('span', 'brcam'); c.title = shotWords(r.shots); c.append(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z' }), svg('circle', { cx: 12, cy: 13, r: 3 }))); cam = c; }

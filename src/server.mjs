@@ -294,7 +294,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     return send(res, answer.status, answer.body);
   };
   // Δ 2026-12-22 (T-0208): a Branches answer is JSON, or image bytes that a browser may only show, never run or keep.
+  // Delta 2026-12-30 (T-0397, D19): a window answer goes out in turns, as the board does: the guest step, text, tag and gzip with a turn between.
   const writeBranches = (res, { status, body, image }) => {
+    if (!image && status === 200 && body?.window) return sendBoard(res, body);
     if (!image) return send(res, status, body);
     res.writeHead(status, { 'content-type': image.type, 'content-length': image.buf.length, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store',
       'content-security-policy': "default-src 'none'", 'content-disposition': 'inline', 'x-shot-at': new Date(image.at).toISOString(), 'x-shot-name': image.name, 'x-shot-total': String(image.total) });

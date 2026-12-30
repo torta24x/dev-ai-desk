@@ -75,3 +75,16 @@ export const cleanRunlog = (all) => pick(all, (name, of) => (obj(of) ? pick(of, 
   const open = pick(x.open, (sha8, of1) => { const got = /^[0-9a-f]{8}$/.test(sha8) && pick(of1, (k, v) => (/^[1-9]\d{0,11}$/.test(k) && Array.isArray(v) ? v.filter((y) => text(y) && y.length <= 60).slice(0, 32) : undefined)); if (!got || !Object.keys(got).length) return undefined; last[sha8] = Math.max(last[sha8] ?? 0, ...Object.keys(got).map(Number)); return got; });
   return { at: x.at, ci: pick(x.ci, cleanCi), last, proof, ...(Object.keys(held).length ? { held } : {}), ...(Object.keys(open).length ? { open } : {}) };
 }) : undefined));
+
+// Delta 2026-12-30 (T-0397): the ledger of what each project's git held, so a deletion has a date: ledger[project] = { of, at, refs, gone, tags }.
+//   of = hash of folder and remote (another value = a new baseline); at = the last complete read; refs[branch] = [tip, tipAt, missAt?, since?];
+//   gone[branch] = { at, since, tip, tipAt }; tags[name] = 0 at the baseline, else when it was first seen. What has a wrong shape goes; the rest stays.
+export const LEDGER_GONE_MAX = 1000;
+const goodRef = (a) => Array.isArray(a) && SHA.test(a[0]) && time(a[1]) && (a[2] === undefined || Number.isFinite(a[2])) && (a[3] === undefined || time(a[3])) && a.length <= 4;
+const goodGone = (g) => obj(g) && SHA.test(g.tip) && Number.isFinite(g.at) && time(g.since) && time(g.tipAt);
+export const cleanLedger = (all) => pick(all, (name, x) => {
+  if (!obj(x) || !text(x.of) || !Number.isFinite(x.at)) return undefined;
+  const gone = Object.entries(pick(x.gone, (b, g) => (goodGone(g) ? { at: g.at, since: g.since, tip: g.tip, tipAt: g.tipAt } : undefined))).sort((a, b) => b[1].at - a[1].at).slice(0, LEDGER_GONE_MAX);
+  return { of: x.of, at: x.at, refs: pick(x.refs, (b, a) => (goodRef(a) ? a : undefined)), gone: Object.assign(Object.create(null), Object.fromEntries(gone)), tags: obj(x.tags) ? pick(x.tags, (n, v) => (Number.isFinite(v) && v >= 0 ? v : undefined)) : null }; // tags null = no good tag read yet (R27)
+});
+export const ledgerKey = (repo, url = '') => createHash('sha1').update(`${repo.dir}\n${repo.remote ?? ''}\n${url}`).digest('hex'); // W1: the address of the remote is part of the key

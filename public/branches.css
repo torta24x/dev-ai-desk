@@ -22,10 +22,6 @@
 .brtop{flex:none;display:flex;align-items:center;gap:var(--sp-3);padding-top:4px;font-size:var(--fs-sm)}
 .brtagrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2);min-width:0}
 .brtagrow > .link{height:28px;font-size:var(--fs-xs)}
-.brtagrow button.brdone{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 var(--sp-2);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:var(--fs-row);font-weight:400;white-space:nowrap}
-.brtagrow button.brdone:hover{border-color:var(--border-strong)}
-.brtagrow button.brdone:disabled{border-color:var(--border);color:var(--text-muted);cursor:default}
-.brtagrow button.brdone[aria-pressed="true"]{border-color:var(--brand);background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface);font-weight:600}
 .brviews{flex:none;align-self:flex-start;display:inline-flex;height:28px;margin-top:2px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);overflow:clip}
 .brviews button.brview{height:26px;min-width:0;min-height:0;margin:0;padding:0 var(--sp-3);border:0;border-radius:0;background:none;box-shadow:none;color:var(--text-muted);font:400 var(--fs-row)/1 var(--font-sans);cursor:pointer}
 .brviews button.brview + button.brview{border-left:1px solid var(--border)}
@@ -116,7 +112,7 @@
 .brhow > *,.brhowcat{display:inline-flex;align-items:center;gap:6px;height:22px}
 .brhow > .brhowcats{display:contents}
 .brhow > .brhowcats[hidden]{display:none}
-.brhowline{color:var(--text)}
+.brhowline,.brhowrings{color:var(--text)}
 .brcardsay b{font-weight:600}
 .brcardh > .brg{align-self:flex-start;margin-top:2px}
 /* Under 1500 px: one head row. Both rows give their parts to the line; the tags scroll sideways when there are many. */
@@ -125,7 +121,7 @@
 .branches[data-narrow] :is(.brtop,.brbar){display:contents}
 .branches[data-narrow] .brviews{align-self:center;margin-top:0}
 .branches[data-narrow] .brtagrow{flex:0 100000 auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
-.branches[data-narrow] .brtagrow :is(.brtags,.brtag,.brdone){flex:none;flex-wrap:nowrap}
+.branches[data-narrow] .brtagrow :is(.brtags,.brtag){flex:none;flex-wrap:nowrap}
 .branches[data-narrow] .brpicks{order:1;margin-left:0}
 .branches[data-narrow] .brmore{order:2;margin-left:0}
 /* Delta 2026-12-29 (T-0336): the head row ends where the page's own padding ends (ui.css --page-l, --page-r), so no button lies under a side tab: the tags
@@ -144,3 +140,15 @@
 /* Stages: the chat stands beside the list, not over it; in a narrow list the sentence takes two lines, so its end is always seen. */
 @media (max-width:1699px){.branches[data-view="stages"] .brside{position:relative;box-shadow:none}}
 @container (max-width:690px){.brrows .bltable{--name:200px;--say:calc(100cqw - 200px)}.brrows .blsay,.brrows .blsay *{white-space:normal}}
+/* Delta 2026-12-30 (T-0397): the window switch beside the views, the cut line, the mark in the tab and the card line of a date. Tokens only. */
+.brwins{margin-left:0}
+.brcut{flex:none;color:var(--text-muted);font-size:var(--fs-sm);white-space:nowrap}
+.brcut[hidden]{display:none}
+.brcardwhen{color:var(--text-muted)}
+.brattn{display:inline-block;margin-left:var(--sp-1);vertical-align:middle}
+.brattn[hidden]{display:none}
+.brattn::after{content:attr(data-n);display:inline-block;min-width:16px;height:16px;padding:0 var(--sp-1);border-radius:8px;background:var(--status-warn);color:var(--surface);font-size:11px;line-height:16px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}
+button.brmorechip{flex:none;height:24px;padding:0 var(--sp-2);border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);color:var(--text);font:400 var(--fs-xs)/1 var(--font-sans);cursor:pointer;white-space:nowrap}
+button.brmorechip[hidden]{display:none}
+button.brmorechip:hover{background:var(--hover-tint)}
+button.brmorechip:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}

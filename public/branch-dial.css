@@ -178,3 +178,7 @@ button.brbranch:focus-visible{outline-offset:0}
 .brorgkey{width:14px;height:14px;overflow:visible}
 .brorigins [data-rest="0"]{display:none}
 .brorigins .hot[data-rest="0"]{display:inline}
+/* Delta 2026-12-30 (T-0397): a finished row (merged, closed, deleted, archived) is pale: the line keeps its colour, its name is muted. Day and night read the same tokens. */
+.brspoke[data-ended]{opacity:.62}
+.brbranch[data-ended] .brname,.brbranch[data-ended] .brsay{font-weight:400;color:var(--text-muted)}
+.brspoke[data-ended="deleted"] .brtrunk,.brspoke[data-ended="archived"] .brtrunk{stroke-dasharray:3 4}

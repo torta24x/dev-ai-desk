@@ -53,6 +53,24 @@ export async function gitRefs(at, { remote }) {
   const raw = text(await git(at, ['for-each-ref', `--format=${REF_FORMAT}`, ...refPlaces(remote)]));
   return { raw, refs: parseRefs(raw) };
 }
+// Delta 2026-12-30 (T-0397): the archive tags of a project, in one call. Only refs/tags/archive/ counts. An annotated tag has a tagger date;
+// a lightweight one has only the date of its commit. A tag of a blob or a tree, or one with no commit date, is left out.
+const TAG_FORMAT = '%(refname)%00%(objecttype)%00%(objectname)%00%(*objectname)%00%(taggerdate:unix)%00%(*committerdate:unix)%00%(committerdate:unix)';
+export function parseTags(out) {
+  const tags = new Map();
+  for (const line of lines(out)) {
+    const [ref, type, sha, peeled, tagger, peeledAt, commitAt] = line.split('\0');
+    if (!ref?.startsWith('refs/tags/archive/')) continue;
+    const name = ref.slice('refs/tags/'.length), annotated = type === 'tag', at = Number(annotated ? peeledAt : commitAt) * 1000;
+    if (!(annotated ? SHA.test(peeled ?? '') : type === 'commit' && SHA.test(sha ?? '')) || !Number.isFinite(at) || at <= 0 || name.length > 200 || /[\u0000-\u001f\u007f-\u009f]/.test(name)) continue;
+    const taggerAt = annotated && Number(tagger) > 0 ? Number(tagger) * 1000 : null;
+    tags.set(name, { name, sha: annotated ? peeled : sha, annotated, taggerAt, commitAt: at });
+  }
+  return tags;
+}
+export async function gitTags(at) {
+  return parseTags(await git(at, ['for-each-ref', `--format=${TAG_FORMAT}`, 'refs/tags/archive']));
+}
 // Full ref names whose tip is in `ref` (a configured ref, or a full sha).
 export async function gitMerged(at, { ref, remote }) {
   return new Set(lines(await git(at, ['for-each-ref', '--merged', ref, '--format=%(refname)', ...refPlaces(remote)])));
