@@ -3,7 +3,7 @@
 // no class. plan() reads the old boxes before a draw; play() reads the new ones after it and starts Web Animations (fill none: each one
 // ends by itself). A browser without animate or matchMedia, reduced motion, a hidden tab, or a board not on screen gives null: a plain draw.
 (function (root) {
-  const EASE = 'cubic-bezier(.2,.8,.4,1)', FADE_MS = 150, NEAR = 16;
+  const EASE = 'cubic-bezier(.2,.8,.4,1)', FADE_MS = 150, NEAR = 32;
   const finite = (n) => Number.isFinite(n);
   const box = (r) => (r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null);
   const meets = (b, w) => b.left < w.right && b.left + b.width > w.left && b.top < w.bottom && b.top + b.height > w.top;
@@ -33,16 +33,16 @@
         for (const c of cols) for (const el of c.list) { const to = nextCols.get(el.dataset.key); if (to !== undefined && to !== c.status) { movers.push(el); touched.add(c.status); touched.add(to); } }
         if (!movers.length || movers.length > cap) return null;
         const keys = new Set(movers.map((m) => m.dataset.key));
-        const boxes = new Map(); const rd = (el) => { const k = el.dataset.key; if (!boxes.has(k)) boxes.set(k, box(el.getBoundingClientRect())); };
+        const boxes = new Map(); const rd = (el) => { const k = el.dataset.key; if (!boxes.has(k)) boxes.set(k, box(el.getBoundingClientRect())); return boxes.get(k); };
         for (const m of movers) rd(m);
         if (![...boxes.values()].some((b) => b && (b.width > 0 || b.height > 0))) return null; // Activity is in front: all boxes are 0
-        // the neighbours: the cards of a touched column that are in the window, from the mover down. A column a card goes to is searched for
-        // its first card in sight (about log2 reads); a column a card leaves starts at its first mover. Forward until the window ends.
+        // the neighbours: the cards of a touched column that are in the window, from the mover down. Both kinds of column are searched for
+        // their first card in sight (about log2 reads), one card before it; a column a card only leaves starts no higher than its first mover. Forward until the window ends.
         const win = windowOf(board); const to = new Set(movers.map((m) => nextCols.get(m.dataset.key)));
         for (const c of cols) {
-          if (!touched.has(c.status)) continue; let i = 0;
-          if (to.has(c.status)) { let lo = 0, hi = c.list.length; while (lo < hi) { const mid = (lo + hi) >> 1; const b = rd(c.list[mid]); if (b && b.top + b.height <= win.top) lo = mid + 1; else hi = mid; } i = lo; }
-          else i = Math.max(0, c.list.findIndex((el) => keys.has(el.dataset.key)));
+          if (!touched.has(c.status)) continue;
+          let lo = 0, hi = c.list.length; while (lo < hi) { const mid = (lo + hi) >> 1; const b = rd(c.list[mid]); if (b && b.top + b.height <= win.top) lo = mid + 1; else hi = mid; }
+          let i = Math.max(0, lo - 1); if (!to.has(c.status)) i = Math.max(i, c.list.findIndex((el) => keys.has(el.dataset.key))); // cards above a mover that leaves do not move
           let n = 0; for (; i < c.list.length && n < NEAR; i++) { const el = c.list[i]; if (keys.has(el.dataset.key)) continue; const had = boxes.has(el.dataset.key); const b = rd(el); if (!had) n++; if (b && b.top >= win.bottom) break; }
         }
         if (letGo && keys.has(letGo.key) && finite(letGo.left) && finite(letGo.top)) { const b = boxes.get(letGo.key); if (b) boxes.set(letGo.key, { ...b, left: letGo.left, top: letGo.top }); }

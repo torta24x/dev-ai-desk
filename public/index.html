@@ -352,10 +352,11 @@ async function dropOn(to) {
 async function requestMove(t, to, where) {
   if (to === 'paused' && t.status === 'building') { letGo = null; return pauseSheetFor(t); }
   const door = where?.[to]?.door; if (door && !confirm(DeskPanel.doorLine(t, where[to]))) { letGo = null; return; } // Delta 2026-12-29 (T-0393)
-  moving.set(t.key, { to, at: Date.now() }); const fade = (on) => { const el = $('board').querySelector?.(`.card[data-key="${String(t.key).replace(/"/g, '')}"]`); if (el && typeof el.className === 'string') el.className = el.className.split(' ').filter((c) => c !== 'sent').concat(on ? ['sent'] : []).join(' '); };
+  const mine = { to, at: Date.now(), timer: 0 }; moving.set(t.key, mine); const fade = (on) => { const el = $('board').querySelector?.(`.card[data-key="${String(t.key).replace(/"/g, '')}"]`); if (el && typeof el.className === 'string') el.className = el.className.split(' ').filter((c) => c !== 'sent').concat(on ? ['sent'] : []).join(' '); };
   fade(true); // Delta 2026-12-30 (T-0396): faint until the new board comes; render() puts it back while the move is on its way
+  mine.timer = setTimeout(() => { if (moving.get(t.key) === mine) { moving.delete(t.key); fade(false); } }, 20000); // no answer in 20 s: full strength again, never faint for ever
   try { await api('POST', `/api/tickets/${t.key}/move`, door ? { to, door } : { to }); await load(); } catch (e) { if (letGo?.key === t.key) letGo = null; toast(e.reason || e.message); }
-  finally { moving.delete(t.key); fade(false); }
+  finally { clearTimeout(mine.timer); if (moving.get(t.key) === mine) moving.delete(t.key); fade(false); }
 }
 async function moveMenuFor(t, card) {
   let where; try { where = await whereFor(t); } catch (e) { return toast(e.message); }

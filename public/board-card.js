@@ -76,11 +76,16 @@
   // ---- the node ----
   const mk = (document) => (tag, props = {}, ...kids) => { const n = document.createElement(tag); Object.assign(n, props); for (const k of kids) if (k !== '' && k != null) n.append(k); return n; };
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const SAID = new Set();
   // One bad ticket never takes the Board down: a card that cannot be built is a plain one with the key and the name as text.
   function card(document, t, opts = {}) {
-    try { return build(document, t, opts); } catch {
-      const el = mk(document); const n = el('div', { className: 'card', tabIndex: 0, role: 'button' }, el('div', { className: 'jrow jhead' }, el('span', { className: 'ctitle jtitle', textContent: typeof t?.name === 'string' ? t.name : '' })), el('div', { className: 'jrow jfoot' }, el('span', { className: 'id', textContent: String(t?.key ?? '') })));
-      n.dataset.key = String(t?.key ?? ''); n.setAttribute('aria-label', String(t?.key ?? '')); return n;
+    try { return build(document, t, opts); } catch (e) {
+      const key = String(t?.key ?? ''); if (!SAID.has(key)) { SAID.add(key); try { console.error(`board card ${key}: ${e?.message ?? e}`); } catch { /* no console */ } } // once per ticket; the ticket's text is never logged
+      const read = (f) => { try { return f(); } catch { return undefined; } };
+      const blocked = Boolean(read(() => t.fields.blocker)); const you = !blocked && read(() => t.status) === 'waiting_owner';
+      const el = mk(document); const n = el('div', { className: 'card' + (blocked ? ' blocked' : you ? ' you' : ''), tabIndex: 0, role: 'button', title: 'Not all details could be drawn' },
+        el('div', { className: 'jrow jhead' }, el('span', { className: 'ctitle jtitle', textContent: read(() => (typeof t.name === 'string' ? t.name : '')) ?? '' })), el('div', { className: 'jrow jfoot' }, el('span', { className: 'id', textContent: key })));
+      n.dataset.key = key; n.setAttribute('aria-label', key); return n;
     }
   }
   function build(document, t, opts = {}) {
