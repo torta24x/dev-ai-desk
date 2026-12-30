@@ -80,7 +80,7 @@
   // One bad ticket never takes the Board down: a card that cannot be built is a plain one with the key and the name as text.
   function card(document, t, opts = {}) {
     try { return build(document, t, opts); } catch (e) {
-      const key = String(t?.key ?? ''); if (!SAID.has(key)) { SAID.add(key); try { console.error(`board card ${key}: ${e?.message ?? e}`); } catch { /* no console */ } } // once per ticket; the ticket's text is never logged
+      const key = String(t?.key ?? ''); if (!SAID.has(key)) { SAID.add(key); try { console.error(`board card ${key}`); } catch { /* no console */ } } // once per ticket; the ticket's text is never logged
       const read = (f) => { try { return f(); } catch { return undefined; } };
       const blocked = Boolean(read(() => t.fields.blocker)); const you = !blocked && read(() => t.status) === 'waiting_owner';
       const el = mk(document); const n = el('div', { className: 'card' + (blocked ? ' blocked' : you ? ' you' : ''), tabIndex: 0, role: 'button', title: 'Not all details could be drawn' },

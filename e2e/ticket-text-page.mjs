@@ -1,4 +1,5 @@
 // FLW-T57 e2e [sev:high] Dev Desk T-0122: ticket text (folded panel, one-line summary on cards) and the Activity graph top, on a scratch stack (own HOME and desk folder).
+// Re-pinned 2026-12-30 (T-0396): the Board has the roomy Comfortable card by default now; this script looks at today's three-line tile, so an init script sets the density Compact for each person (key desk-board:<name>).
 // red on 14a415b: step 04 (graph top: legend shows 0 items while More is visible) and step 06 (at 1280 the WINDOW box ends past the bar); the same on the merged page.
 // Delta 2026-12-29 (T-0324, class b): the Activity card is not shown beside the Board any more; the step reaches Activity by the side tab #stripR or #stripL (D11). What it checks is unchanged.
 // Owner words (2026-12-13, verbatim): "Also reduce the text overall in the tickets"
@@ -77,6 +78,7 @@ const browser = await chromium.launch();
 let passed = 0, total = 0;
 async function step(name, fn) { total++; try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); } }
 const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+await ctx.addInitScript(() => { try { for (const n of ['owner1', 'guest1', 'agent1', 'viewer1', 'manager']) localStorage.setItem('desk-board:' + n, JSON.stringify({ density: 'compact', fields: [] })); } catch { /* blocked storage: defaults */ } }); // T-0396 re-pin
 const page = await ctx.newPage(); await page.goto(BASE + '/', { waitUntil: 'load' });
 await page.waitForSelector('#me option', { state: 'attached' });
 await page.evaluate(() => { const me = document.getElementById('me'); me.value = 'owner1'; me.dispatchEvent(new Event('change')); });

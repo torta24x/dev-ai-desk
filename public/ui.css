@@ -106,6 +106,7 @@ main{padding:var(--sp-3)}
    sides. Docs and Handover have no side padding on the box: their bars read --page-x. A side tab (T-0336) takes its width and a gap on its side. */
 :root{--page-x:var(--sp-6);--strip-w:clamp(var(--sp-8),2.92vw,calc(var(--sp-8) * 1.75));--strip-gap:var(--sp-2)}
 @media (max-width:640px){:root{--page-x:var(--sp-3)}}
+@media (max-width:640px){#filtBtn{min-height:44px}} /* Delta 2026-12-30 (T-0396): a touch target of 44 px on the phone; the desktop height stays */
 body{--page-l:var(--page-x);--page-r:var(--page-x)}
 body[data-strip-l]{--page-l:calc(var(--page-x) + var(--strip-w) + var(--strip-gap))}
 body[data-strip-r]{--page-r:calc(var(--page-x) + var(--strip-w) + var(--strip-gap))}

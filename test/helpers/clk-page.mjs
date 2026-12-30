@@ -147,7 +147,7 @@ export const mapStorage = (seed = {}) => { const m = new Map(Object.entries(seed
 // ---- one open page ----
 // at: the wall time of the desk at which it opens. skew: how far the clock of the page's machine is ahead of it. front: the card in front. cards: mounts the two cards as the page's module script does.
 // modules: runs the module scripts too (the whole page). net: delay(path) ms, fail(path), status(path), answer(path), after(path): all optional, all changeable.
-const GLOBALS = ['document', 'window', 'location', 'localStorage', 'fetch', 'Date', 'history', 'confirm', 'MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'getComputedStyle', 'matchMedia', 'DeskBoard', 'DeskClock', 'DeskCondGet', 'DeskFilters', 'DeskOverlay', 'DeskPanel', 'DeskDeploy',
+const GLOBALS = ['document', 'window', 'location', 'localStorage', 'fetch', 'Date', 'history', 'confirm', 'MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'getComputedStyle', 'matchMedia', 'DeskBoard', 'DeskClock', 'DeskCondGet', 'DeskFilters', 'DeskOverlay', 'DeskPanel', 'DeskDeploy', 'DeskCard', 'DeskMove', // Delta 2026-12-30 (T-0396): the two plain scripts of the roomy card
   'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', '__clkImport'];
 class NoObserver { observe() {} disconnect() {} unobserve() {} takeRecords() { return []; } }
 export async function openPage(t, { at = ist('08:37:05'), front = 'board', desk = null, cards = true, modules = false, base = undefined, storage = {}, viewer = null, net = {}, before = async () => {}, loaded = () => {}, hash = '', skew = 0 } = {}) {
@@ -169,7 +169,7 @@ export async function openPage(t, { at = ist('08:37:05'), front = 'board', desk 
   const inPage = (k, v) => Object.defineProperty(globalThis, k, { value: v, writable: true, configurable: true, enumerable: false });
   for (const [k, v] of Object.entries({ ...wheel.timers, document: doc, window: win, location, localStorage: store, fetch, Date: wheel.Date, history: { state: null, pushState(s, a, u) { this.replaceState(s, a, u); }, replaceState(_a, _b, u) { location.hash = String(u).includes('#') ? String(u).slice(String(u).indexOf('#')) : ''; } }, confirm: () => true, MutationObserver: NoObserver, ResizeObserver: b.ResizeObserver, IntersectionObserver: NoObserver,
     getComputedStyle: win.getComputedStyle, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) })) inPage(k, v);
-  for (const k of ['DeskBoard', 'DeskClock', 'DeskCondGet', 'DeskFilters', 'DeskOverlay', 'DeskPanel', 'DeskDeploy']) delete globalThis[k];
+  for (const k of ['DeskBoard', 'DeskClock', 'DeskCondGet', 'DeskFilters', 'DeskOverlay', 'DeskPanel', 'DeskDeploy', 'DeskCard', 'DeskMove']) delete globalThis[k];
   Object.assign(win, wheel.timers, { localStorage: store, location, fetch, scrollY: 0, history: globalThis.history });
   inPage('__clkImport', (name) => wheel.hold(moduleUrl(name, base).then((u) => import(u))));
   wheel.frames.add(b.frame);

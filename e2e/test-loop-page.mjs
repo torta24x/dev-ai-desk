@@ -1,4 +1,5 @@
 // TSL-T10 e2e [sev:high] Dev Desk T-0391: the test loop on the ticket, in a real browser at 1920x1080.
+// Re-pinned 2026-12-30 (T-0396): the Board has the roomy Comfortable card by default now; this script looks at today's three-line tile, so an init script sets the density Compact for each person (key desk-board:<name>).
 // Owner words (2026-12-29, verbatim): "make a documentation of before and after implementation. If they match of what is expected as an output,
 // we close saying the testing has been successful. If not, then we continue iterating until the expected output has been matched in that case."
 // 01 a ticket with no sheet: no Testing block · 02 a sheet of 3 lines: "3 lines, not tested yet", 3 Not run · 03 round 1 from 3 pages at once: "Round 1: 2 of 3 match", the fold of line 2 opens on a press and its picture loads, no request holds a path
@@ -67,6 +68,7 @@ const step = async (name, fn) => { total++; try { await fn(); passed++; console.
 const errors = [];
 async function open(base, { width = 1920, height = 1080, who = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }); const asked = [];
+  await ctx.addInitScript(() => { try { for (const n of ['owner1', 'guest1', 'agent1', 'viewer1', 'manager']) localStorage.setItem('desk-board:' + n, JSON.stringify({ density: 'compact', fields: [] })); } catch { /* blocked storage: defaults */ } }); // T-0396 re-pin
   await ctx.route((u) => u.protocol.startsWith('http') && u.hostname !== '127.0.0.1', (r) => r.abort());
   const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message)); page.on('request', (q) => asked.push(q.url()));
   if (who) { await page.goto(`${base}/login`); await page.fill('#u', who); await page.fill('#p', PASS); await page.click('#b'); await page.waitForURL((u) => u.pathname === '/'); }

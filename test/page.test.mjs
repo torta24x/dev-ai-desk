@@ -290,7 +290,8 @@ test('every filter group is one wrapping row: head (label, All, None) then the c
 });
 
 test('every text size on the board page is driven by the one --fs-bump token', () => {
-  for (const f of ['index.html', 'board.css', 'overlay.js', 'panel.js', 'filters.js', 'dual.css', 'dual.js', 'flow.css', 'flow.js', 'activity.js', 'cards.js', 'flowexport.js']) {
+  // Delta 2026-12-30 (T-0396): the two new files of the roomy card are read too
+  for (const f of ['index.html', 'board.css', 'overlay.js', 'panel.js', 'filters.js', 'dual.css', 'dual.js', 'flow.css', 'flow.js', 'activity.js', 'cards.js', 'flowexport.js', 'board-card.js', 'board-move.js']) {
     const src = readFileSync(join(PUBLIC, f), 'utf8');
     if (f === 'index.html') assert.match(src, /:root\{[^}]*--fs-bump:2px/);
     const raw = [...src.matchAll(/font(?:-size)?\s*:\s*([^;}'"]+)/g)].map((m) => m[1].trim()).filter((v) => /^[\d.]+(px|em|rem)\b/.test(v));

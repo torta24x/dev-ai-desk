@@ -293,6 +293,9 @@ label.pick input[hidden]{display:none}
 .board[data-density="comfortable"] .card.you:hover{box-shadow:inset 3px 0 0 var(--status-warn),var(--elev-2)}
 .board[data-density="comfortable"] .card.lift{box-shadow:var(--elev-3);border-color:var(--brand)}
 .board[data-density="comfortable"] .card .jrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2);min-width:0}
+/* the chips stay on one line: the longest one shrinks with an ellipsis (its full text is in its title) */
+.board[data-density="comfortable"] .card .jchips{flex-wrap:nowrap}
+.board[data-density="comfortable"] .card .jchips .jchip{flex:0 1 auto}
 .board[data-density="comfortable"] .card .jhead{display:block}
 .board[data-density="comfortable"] .card .jtitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;white-space:normal;text-overflow:clip;min-width:0;flex:none;
   font-size:var(--fs-base);line-height:var(--sp-5);font-weight:600;color:var(--text);overflow-wrap:anywhere}

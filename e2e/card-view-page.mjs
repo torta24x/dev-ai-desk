@@ -1,4 +1,5 @@
 // CRD-T10 e2e [sev:high] Dev Desk T-0324: the Board tile, the quick look and the ticket drawer in a real browser at 1920x1080.
+// Re-pinned 2026-12-30 (T-0396): the Board has the roomy Comfortable card by default now; this script looks at today's three-line tile, so an init script sets the density Compact for each person (key desk-board:<name>).
 // Owner words (2026-12-29, verbatim): "dev desk, board view, and more importantly the card view inside of it. This is too much of text. We need to make
 // categories of text, what category each is, and that goes across all of them, and then the details should be very
 // well laid out. As of now it's very confusing. The hierarchy in which we follow top to down has to be most important
@@ -61,6 +62,7 @@ const step = async (name, fn) => { total++; try { await fn(); passed++; console.
 const errors = [];
 async function open(base, { width = 1920, height = 1080, who = null, pass = PASS } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }); const asked = [];
+  await ctx.addInitScript(() => { try { for (const n of ['owner1', 'guest1', 'agent1', 'viewer1', 'manager']) localStorage.setItem('desk-board:' + n, JSON.stringify({ density: 'compact', fields: [] })); } catch { /* blocked storage: defaults */ } }); // T-0396 re-pin
   await ctx.route((u) => u.protocol.startsWith('http') && u.hostname !== '127.0.0.1', (r) => r.abort());
   // the number of running agents comes from the flow collector, which this desk has not: it is put into the board answer
   await ctx.route((u) => u.pathname === '/api/board', async (r) => { const a = await r.fetch(); if (!a.ok() || a.status() === 304) return r.fulfill({ response: a }); const b = await a.json(); for (const t of b.tickets) t.running = RUNNING[t.key] ?? 0; return r.fulfill({ response: a, json: b }); });
