@@ -34,8 +34,8 @@ try {
   for (const d of ['home/.claude/hooks', 'home/.claude/projects', 'desk/inbox']) mkdirSync(join(TOP, d), { recursive: true });
   writeFileSync(join(HOME, '.claude', 'hooks', 'chain-flow'), 'advanced\n'); writeFileSync(join(INBOX, 'mac.json'), JSON.stringify({ machine: 'mac', at: Date.now(), agents: [], chainFlow: 'advanced' }));
   const report = (id, name, more = {}) => ({ id, name, what: `What ${id} shows, in one line`, url: `https://example.test/${id}`, schedule: 'every day 07:00', lastPublished: '2026-12-22', share: 'owner', job: `job-${id}`, ...more });
-  writeFileSync(FILE, JSON.stringify({ updatedAt: '2026-12-22', reports: [report('daily', 'Daily report'), report('weekly', 'Weekly report', { schedule: 'Monday 06:30' }), report('usage', 'Usage report', { schedule: 'every 3 hours' }), { ...report('linkonly', 'Link report', { schedule: null }), job: undefined }] }));
-  const at = Date.now(); writeFileSync(RUNS, JSON.stringify({ daily: { at, result: 'ok' }, weekly: { at, result: 'failed', note: 'Disk full' } }));
+  writeFileSync(FILE, JSON.stringify({ updatedAt: '2026-12-22', reports: [report('daily', 'Daily report', { cron: '0 7 * * *', build: 'true' }), report('weekly', 'Weekly report', { schedule: 'Monday 06:30', cron: '30 6 * * 1', build: 'true' }), report('usage', 'Usage report', { schedule: 'every 3 hours', cron: '0 */3 * * *', build: 'true' }), { ...report('linkonly', 'Link report', { schedule: null }), job: undefined }] }));
+  const at = Date.now(); writeFileSync(RUNS, JSON.stringify({ daily: { lastRun: at, lastResult: 'ok', version: 'v1' }, weekly: { lastRun: at, lastResult: 'failed', note: 'Disk full' } }));
   const cfg = JSON.parse(readFileSync(join(WT, 'config.example.json'), 'utf8'));
   Object.assign(cfg, { users: ['owner1', 'person2', 'viewer3'], owners: ['owner1', 'person2'], agents: [], host: '127.0.0.1', allowedHosts: [], system: { ...cfg.system, name: 'QServer', claudeUsage: false }, prompt: { ...cfg.prompt, enabled: true, publicOn: false }, ci: { ...cfg.ci, enabled: false }, branches: { ...cfg.branches, enabled: false } });
   delete cfg.loginCommand; delete cfg.repos; writeFileSync(join(DESK, 'config.json'), JSON.stringify(cfg, null, 2));
@@ -77,7 +77,7 @@ try {
   await step('05 run-now', async () => {
     await act('usage', 'run').click(); await page.waitForFunction(() => document.querySelector('#reportsMain .repcard[data-report="usage"] button[data-act="run"]')?.disabled === false || true); await sleep(500);
     must(JSON.stringify(switchFile()).includes('runNow'), 'reports-switch.json holds a runNow');
-    writeFileSync(RUNS, JSON.stringify({ daily: { at, result: 'ok' }, weekly: { at, result: 'failed', note: 'Disk full' }, usage: { running: true, at: Date.now() } }));
+    writeFileSync(RUNS, JSON.stringify({ daily: { lastRun: at, lastResult: 'ok', version: 'v1' }, weekly: { lastRun: at, lastResult: 'failed', note: 'Disk full' }, usage: { running: Date.now() } }));
     await page.waitForFunction(() => document.querySelector('#reportsMain .repcard[data-report="usage"] .repstate')?.textContent === 'Running', null, { timeout: 40_000 });
     eq(await act('usage', 'run').isDisabled(), true, 'Run now while running'); let posts = 0; page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/api/reports/switch')) posts++; }); await act('usage', 'run').click({ force: true }).catch(() => {}); await sleep(500); eq(posts, 0, 'requests from a second click'); await page.mouse.move(900, 900); await shot('running');
   });

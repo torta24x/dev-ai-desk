@@ -266,7 +266,7 @@ function render() {
 }
 // Delta 2026-12-29 (T-0328): the Board's part of a beat. One read at a time: a call during a read shares it, and one more read follows. Resolves
 // false when there is no new board (the clock then draws nothing of this beat). The same answer again draws nothing: no card is made new.
-let boardRead = null; let boardMore = false; let drawnBoard = null; let boardSent = null; // boardSent: when the desk sent the last answer, by its own clock
+let ghAsked = false; let boardRead = null; let boardMore = false; let drawnBoard = null; let boardSent = null; // boardSent: when the desk sent the last answer, by its own clock
 function load() {
   if (drag) return Promise.resolve(true); // never redraw the board under a card being dragged
   if (boardRead) { boardMore = true; return boardRead; }
@@ -293,6 +293,7 @@ async function readBoard() {
   // Delta 2026-12-25 (T-0269): only a board answer with `viewer` (sign-in on) asks for this file; a view user's buttons and private tabs go away
   if (data.viewer) { $('me').parentNode.hidden = true; $('outBtn').title = data.viewer.name; } // the sign-in says who: no picker, the name on Sign out
   if (V) { V.applyViewer(data.viewer, document); globalThis.DeskBoard.closed = (path) => V.closedTo(data.viewer, path); }
+  if (!ghAsked && globalThis.DeskGh) { ghAsked = true; queueMicrotask(() => globalThis.DeskGh.poll()); } // the first board says who the owners are
   if (data.config.title) { $('title').textContent = data.config.title; document.title = data.config.title; }
   if (data.me) { $('me').replaceChildren(el('option', { value: data.me, textContent: data.me })); $('me').disabled = true;
     $('outBtn').hidden = false; $('outBtn').onclick = async () => { await fetch('/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); location.href = '/login'; }; }
@@ -562,6 +563,7 @@ globalThis.DeskBoard = { clock, signedOut, acc: { el, api, $, showDlg, leaveActi
     busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')],
     openTicket: openFromActivity, allTickets: () => data.tickets,
     bases: () => data.bases ?? [], isView: viewOnly, isGuest, clock } }; // Delta 2026-12-24 (T-0240): me is a name on the public listener only; a guest's card text is masked
+globalThis.DeskBoard.isOwner = () => (data.config.owners || []).includes(me()); // T-0406: the person of now is an owner
 globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
 Object.assign(globalThis.DeskBoard, { ticket: { open: (key) => showTicket(key), close: () => panel.close(), current: () => panel.ticket?.key ?? null } }); // Delta 2026-12-29 (T-0326): what the address needs of the ticket panel
 globalThis.DeskBoard.openTicket = (key) => openTicket(key); // Δ 2026-12-16 (T-0072): a ticket in the deploy panel opens here
@@ -689,7 +691,7 @@ brPage = mountBranches({ address: addressOf('branches'), document, root: documen
 const reports = mountReports({ document, root: document.getElementById('reportsMain'), count: document.getElementById('repN'), api: deskApi, storage, who: () => meSel().value, schedule: beatSchedule }); // Δ 2026-12-31 (T-0412): schedule: the clock of the page, for the state of a run; // Δ 2026-12-22 (T-0205); Δ 2026-12-29 (T-0332): the view each person chose
 document.getElementById('me').addEventListener('change', () => reports.person?.()); // Δ 2026-12-29 (T-0332): another person, their own view
 // T-0406: the GitHub button of the Board, asked for each minute; owners only, and hidden while the sync is off
-globalThis.DeskGh = mountGhSync({ document, bar: document.querySelector('#boardMain .bbar'), api: deskApi, openTicket: (key) => openTicket(key), schedule: B.clock?.schedule }); DeskGh.poll();
+globalThis.DeskGh = mountGhSync({ document, bar: document.querySelector('#boardMain .bbar'), api: deskApi, openTicket: (key) => openTicket(key), schedule: B.clock?.schedule, mayAsk: () => B.isOwner?.() === true }); DeskGh.poll(); document.getElementById('me').addEventListener('change', () => DeskGh.poll());
 docs = mountDocs({ document, root: document.getElementById('docsMain'), tab: document.getElementById('docsTab'), count: document.getElementById('docsN'), api: deskApi, watching, storage, win: window, onAddress: (tail, o) => addressOf('docs').set(tail.split('/').filter(Boolean), { replace: o?.replace === true }) }); // Δ 2026-12-24 (T-0241); Delta 2026-12-29 (T-0326)
 // Δ 2026-12-24 (T-0247): the board says if the tab is there, so no other address or person asks for a route that is closed to them
 const handover = mountHandover({ document, root: document.getElementById('handoverMain'), tab: document.getElementById('hoTab'), api: deskApi, watching, win: window, there: asks.watch(async () => (await B.get('/api/board')).handover?.on === true, () => true) });

@@ -1,7 +1,7 @@
 // T-0406 (2026-12-31): the GitHub button of the Board: how many tickets are in step, what waits for the owner, which account needs a sign-in.
 //   mountGhSync({ document, bar, api, openTicket, now }) -> { poll(), of(key) -> { number, url, ask } or null }
 const STATES = { 'signed out': 'needs a sign-in', 'no board permission': 'has no permission for boards', 'no repo permission': 'has no permission for repos', 'another account is signed in': 'has another account signed in', 'could not be read': 'could not be read', 'not read': 'is not read yet' };
-export function mountGhSync({ document, bar, api, openTicket = () => {}, schedule = null, now = Date.now }) { // schedule: the clock of the page
+export function mountGhSync({ document, bar, api, openTicket = () => {}, schedule = null, mayAsk = () => true, now = Date.now }) { // mayAsk: owners only, others are not asked for; schedule: the clock of the page
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const wrap = el('span', 'ghwrap'), btn = el('button', 'ghbtn'), box = el('div', 'ghbox'); btn.setAttribute('type', 'button'); btn.setAttribute('aria-expanded', 'false'); btn.hidden = true; box.dataset.testid = 'gh-box'; box.hidden = true; wrap.append(btn, box); bar.append(wrap); let s = null;
   const show = (on) => { box.hidden = !on; btn.setAttribute('aria-expanded', String(on)); if (on) fill(); }; btn.addEventListener('click', () => show(box.hidden));
@@ -18,6 +18,6 @@ export function mountGhSync({ document, bar, api, openTicket = () => {}, schedul
     const on = s && !s.off; btn.hidden = !on; if (!on) { show(false); return; } const out = s.accounts.filter((a) => a.state !== 'ok').length;
     btn.textContent = `GitHub ${s.linked}${s.asks.length ? `, ${s.asks.length} waits` : ''}${out ? ', sign-in needed' : ''}`; btn.dataset.tone = s.asks.length || out || s.lost.length ? 'warn' : s.ok ? 'ok' : 'warn'; if (!box.hidden) fill();
   }
-  const poll = async () => { try { s = await api('GET', '/api/gh-sync'); } catch { return; } draw(); }; schedule?.(poll, 60_000);
+  const poll = async () => { if (!mayAsk()) { s = null; draw(); return; } try { s = await api('GET', '/api/gh-sync'); } catch { return; } draw(); }; schedule?.(poll, 60_000);
   return { poll, of: (key) => { const l = s?.links?.[key]; return l ? { ...l, ask: s.asks.includes(key) } : null; } };
 }

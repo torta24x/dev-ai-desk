@@ -2074,6 +2074,30 @@
      "message": "only an owner reads the GitHub sync",
      "reason": "Owner only"
     }
+   },
+   {
+    "status": 400,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "bad_input"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only",
+     "message": "only an owner changes a report",
+     "reason": "Owner only"
+    }
    }
   ],
   "calls": {
@@ -3117,7 +3141,17 @@
    "public person POST /api/docs/save": 3,
    "public agent POST /api/docs/save": 72,
    "public unknown POST /api/docs/save": 72,
-   "public nobody POST /api/docs/save": 72
+   "public nobody POST /api/docs/save": 72,
+   "local owner POST /api/reports/switch": 79,
+   "local person POST /api/reports/switch": 80,
+   "local agent POST /api/reports/switch": 80,
+   "local unknown POST /api/reports/switch": 61,
+   "local nobody POST /api/reports/switch": 62,
+   "public owner POST /api/reports/switch": 79,
+   "public person POST /api/reports/switch": 3,
+   "public agent POST /api/reports/switch": 72,
+   "public unknown POST /api/reports/switch": 72,
+   "public nobody POST /api/reports/switch": 72
   }
  },
  "start": {
