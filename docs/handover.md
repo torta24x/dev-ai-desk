@@ -157,10 +157,10 @@ and fails when a file is missing here. "asks" = it looks for `HOLD` right before
 
 | File | What it does | Rule | Why |
 |---|---|---|---|
-| `src/prompts.mjs` | types the line of a queued prompt | asks | It would wake a session that has just been told to stop. |
+| `src/prompts.mjs` | types the line of a queued prompt; looks at the pane mode before each key | asks | It would wake a session that has just been told to stop. |
 | `src/chat-api.mjs` | opens the pane for the chat | asks | It hands the question on to the sender of the chat. |
 | `src/chat-pane.mjs` | pastes a chat prompt, presses Enter or Escape | asks | Stop asks here; a prompt is asked for by the sender, src/chat-send.mjs, before its first byte. |
-| `src/sessions.mjs` | Restart sessions; types the line of a prompt for src/prompts.mjs | asks | Asked before the first key of each window. After `/exit` it goes on to the start, so no session is left without its Claude. |
+| `src/sessions.mjs` | Restart sessions; types the line of a prompt for src/prompts.mjs | asks | Asked before the first key of each window; looks at the pane mode before each key. After `/exit` it goes on to the start, so no session is left without its Claude. |
 | `src/accounts.mjs` | starts and ends the program of a sign-in | no need | It is no session and has a folder of its own. The run itself may ask you for a sign-in. The change of the live account does ask. |
 | `src/handover.mjs` | gives you the start line of a session | no need | Text for a person; the keys are pressed by src/handover-keys.mjs. |
 | `src/handover-keys.mjs` | presses the keys of the run | the run itself | It holds the sessions, and looks at the window before each key. |

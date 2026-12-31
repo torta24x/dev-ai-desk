@@ -61,6 +61,7 @@ function world() {
         return { code: 0, stdout: [...panes.values()].map((p) => [p.id, p.session, p.window, p.pid, p.cmd].join('\t')).join('\n') + '\n', stderr: '' };
       }
       if (sub === 'capture-pane') return { code: 0, stdout: panes.get(r[r.indexOf('-t') + 1])?.text ?? '', stderr: '' };
+      if (sub === 'display-message') { const pane = panes.get(r[r.indexOf('-t') + 1]); return pane ? { code: 0, stdout: `${pane.dead ?? 0}|${pane.mode ?? 0}|0\n`, stderr: '' } : { code: 1, stdout: '', stderr: "can't find pane" }; } // Δ 2026-12-31 (T-0212)
       if (sub === 'send-keys') {
         const pane = panes.get(r[1]); const keys = r.slice(2);
         if (keys[0] === '-l') { pane.typed += keys[1]; return { code: 0, stdout: '', stderr: '' }; }

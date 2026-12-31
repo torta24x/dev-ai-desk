@@ -45,11 +45,29 @@ export async function paneState(exec, target, inputLine) {
   return 'draft';
 }
 // One fixed line of safe characters, typed literally, then Enter. Owner text never goes through here.
+// Δ 2026-12-31 (T-0212): returns false, and sends nothing more, when the pane is in a mode, dead or unknown before the text or before Enter.
 export async function typeLine(exec, target, line) {
   if (typeof line !== 'string' || !/^[A-Za-z0-9 :",.-]{1,200}$/.test(line)) throw new Error('typeLine: line refused');
+  if (!(await paneTakesKeys(exec, target))) return false;
   await exec('tmux', ['send-keys', '-t', target, '-l', line]);
+  if (!(await paneTakesKeys(exec, target))) return false; // the text stays in the draft; the prompt stays queued
   await exec('tmux', ['send-keys', '-t', target, 'Enter']);
+  return true;
 }
+
+// Δ 2026-12-31 (T-0212): a key to a pane in a mode (scroll) or a dead pane ends the whole tmux server on tmux 3.0a when no client is attached.
+// null = the pane takes keys; else the why: pane_dead, pane_copy_mode, pane_unknown (any failed or odd answer, or input off).
+// Gap left: the look and the key are two tmux calls, some ms apart; a mode that starts inside that gap is not seen.
+export async function paneLook(exec, target) {
+  let r; try { r = await exec('tmux', ['display-message', '-p', '-t', target, '#{pane_dead}|#{pane_in_mode}|#{pane_input_off}']); } catch { return 'pane_unknown'; }
+  if (r?.code !== 0) return 'pane_unknown';
+  const a = String(r.stdout ?? '').trim();
+  if (a === '0|0|0') return null;
+  if (/^1\|[01]\|0$/.test(a)) return 'pane_dead';
+  if (/^0\|[1-9]\d*\|0$/.test(a)) return 'pane_copy_mode';
+  return 'pane_unknown';
+}
+export async function paneTakesKeys(exec, target) { return (await paneLook(exec, target)) === null; }
 
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
 const quote = (a) => ` '${String(a).replaceAll("'", "'\\''")}'`;
@@ -209,11 +227,14 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, held = ()
     const row = (result, why = null) => ({ session: p.session, pane: p.pane, sessionId: p.sessionId, result, why });
     if (p.why) return row('failed', p.why);
     if (dryRun) return row(p.busy && !force ? 'skipped_busy' : 'restarted');
+    // Δ 2026-12-31 (T-0212): look at the pane right before each key; a mode, a dead pane or an unknown look stops the row. The sender is the one place that does it.
+    const SAID = Symbol('pane look');
+    const key = async (...args) => { const why = await paneLook(exec, p.pane); if (why) throw Object.assign(new Error(why), { [SAID]: why }); return tmux(...args); };
     try {
       if (p.busy) {
         if (!force) return row('skipped_busy');
         if (held()) return row('failed', 'handover_open');
-        await tmux('send-keys', '-t', p.pane, 'Escape');
+        await key('send-keys', '-t', p.pane, 'Escape');
         let still = true;
         for (let i = 0; i < steps(busyWaitMs); i++) {
           if (!(await paneBusy(p.pane, p.claudePid))) { still = false; break; }
@@ -224,9 +245,9 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, held = ()
       if (held()) return row('failed', 'handover_open');
       const typed = `claude --resume ${p.sessionId}` + p.args.map(quote).join('');
       if (!p.rootIsClaude) {
-        await tmux('send-keys', '-t', p.pane, 'C-u');
-        await tmux('send-keys', '-t', p.pane, '-l', '/exit');
-        await tmux('send-keys', '-t', p.pane, 'Enter');
+        await key('send-keys', '-t', p.pane, 'C-u');
+        await key('send-keys', '-t', p.pane, '-l', '/exit');
+        await key('send-keys', '-t', p.pane, 'Enter');
         let gone = false; let sent = false;
         for (let i = 0; i < steps(exitWaitMs); i++) {
           const procs = await readPs();
@@ -236,18 +257,18 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, held = ()
             if (cap) {
               const d = /^\W*(\d)[.)]/.exec(cap)?.[1];
               if (!d) return row('failed', 'exit_prompt');
-              await tmux('send-keys', '-t', p.pane, '-l', d);
-              await tmux('send-keys', '-t', p.pane, 'Enter');
+              await key('send-keys', '-t', p.pane, '-l', d);
+              await key('send-keys', '-t', p.pane, 'Enter');
               sent = true;
             }
           }
           await sleep(pollMs);
         }
         if (!gone) return row('failed', 'exit_timeout');
-        await tmux('send-keys', '-t', p.pane, '-l', typed);
-        await tmux('send-keys', '-t', p.pane, 'Enter');
+        await key('send-keys', '-t', p.pane, '-l', typed);
+        await key('send-keys', '-t', p.pane, 'Enter');
       } else {
-        const rp = await tmux('respawn-pane', '-k', '-t', p.pane, ...(p.cwd ? ['-c', p.cwd] : []), `bash -lc '${typed.replaceAll("'", "'\\''")}; exec bash -l'`);
+        const rp = await key('respawn-pane', '-k', '-t', p.pane, ...(p.cwd ? ['-c', p.cwd] : []), `bash -lc '${typed.replaceAll("'", "'\\''")}; exec bash -l'`);
         if (rp.code !== 0) return row('failed', 'respawn_failed');
         // The respawned pane has a new pid; poll under that one.
         const lp = await tmux('list-panes', '-a', '-F', '#{pane_id}\t#{session_name}\t#{window_index}.#{pane_index}\t#{pane_pid}\t#{pane_current_command}');
@@ -264,7 +285,7 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, held = ()
         await sleep(pollMs);
       }
       return row('failed', 'not_started');
-    } catch (e) { return row('failed', String(e?.message ?? e).slice(0, 80)); }
+    } catch (e) { return row('failed', e?.[SAID] ?? String(e?.message ?? e).slice(0, 80)); }
   }
 
   async function restart({ force = false, dryRun = false, panes = null } = {}) {

@@ -164,7 +164,7 @@ export function openPrompts({ file, config, store, exec, passcodes = null, now =
       if ((await paneState(exec, pane, pc.inputLine)) !== 'idle') return;
       if (takesKeys && (await takesKeys(pane)) !== true) return;
       if (held()) return;
-      await typeLine(exec, pane, `Desk prompt ${t.id}: run "desk prompt ${t.id}", answer with "desk reply ${t.id}"`);
+      if (!(await typeLine(exec, pane, `Desk prompt ${t.id}: run "desk prompt ${t.id}", answer with "desk reply ${t.id}"`))) return; // Δ 2026-12-31 (T-0212): a pane in a mode got no Enter; stays queued
       db.prepare("UPDATE prompt_messages SET state='delivered' WHERE thread=? AND state='queued'").run(t.id);
       audit(null, 'delivered', { thread: t.id, target: t.target, delivered: true });
     } catch { /* a failed nudge stays queued; the pull fallback and the next tick cover it */ }

@@ -70,7 +70,7 @@ test('PRM-T7 §2 an idle pane: two captures, then send-keys -l with the one fixe
 test('PRM-T7 §2 nothing but capture-pane and send-keys is ever run: no C-u, no Escape, no kill, respawn or restart', async (t) => {
   const d = await promptDesk(t); const me = await d.as('owner'); await post(me, 'one'); await post(me, 'two');
   await d.prompts.deliver(); await d.prompts.deliver();
-  for (const c of d.exec.calls) { assert.equal(c.cmd, 'tmux'); assert.ok(['capture-pane', 'send-keys'].includes(c.args[0]), c.args.join(' ')); }
+  for (const c of d.exec.calls) { assert.equal(c.cmd, 'tmux'); assert.ok(['capture-pane', 'send-keys', 'display-message'].includes(c.args[0]), c.args.join(' ')); }
   assert.ok(!d.exec.calls.some((c) => c.args.some((a) => a === 'C-u' || a === 'Escape' || a === 'C-c')));
 });
 
@@ -179,7 +179,8 @@ test('PRM-T7 §6 paneState looks at the last 15 non-blank lines: an old busy hin
 test('PRM-T7 §6 typeLine runs exactly two send-keys calls; it refuses any line outside [A-Za-z0-9 :",.-]{1,200} before running anything', async () => {
   const { typeLine } = sess(); const ok = lineFor('P-0007');
   const ex = fakeExec({}); await typeLine(ex, PANE, ok);
-  assert.deepEqual(ex.calls.map((c) => [c.cmd, c.args]), [['tmux', ['send-keys', '-t', PANE, '-l', ok]], ['tmux', ['send-keys', '-t', PANE, 'Enter']]]);
+  assert.deepEqual(ex.sent().map((c) => [c.cmd, c.args]), [['tmux', ['send-keys', '-t', PANE, '-l', ok]], ['tmux', ['send-keys', '-t', PANE, 'Enter']]]);
+  ex.calls.forEach((c, i) => { if (c.args[0] === 'send-keys') assert.equal(ex.calls[i - 1]?.args[0], 'display-message', 'a look right before each key'); }); // Δ 2026-12-31 (T-0212)
   for (const bad of ['!rm -rf x', 'two\nlines', '/exit', '#note', '', 'x'.repeat(201), 'semi;colon', "it's", 'tab\there', 'back`tick', '$HOME', 'a|b', 'café']) {
     const e2 = fakeExec({}); await assert.rejects(async () => typeLine(e2, PANE, bad), JSON.stringify(bad)); assert.equal(e2.calls.length, 0, `${JSON.stringify(bad)}: nothing run`);
   }

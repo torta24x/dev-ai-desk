@@ -3,6 +3,8 @@
 // Moved out of index.html (T-0118). DOM only through h.el and h.$; text only through textContent.
 const QUIET = new Set(['Not allowed', 'Owner only']);
 // Refusals after which the desk still has the sign-in: the same step works again.
+// Δ 2026-12-31 (T-0212): words for the restart codes of a pane that takes no key; other codes show as they are.
+const WHY = { pane_copy_mode: 'The pane is in scroll mode. Press q in it, then restart again.', pane_dead: 'The program in this pane has ended. Open a new session.', pane_unknown: 'The pane could not be checked, so no key was sent. Look at it, then restart again.' };
 const KEPT = new Set(['switch_busy', 'handover_open', 'profile_unavailable', 'bad_live', 'server_error']);
 const waiting = new WeakMap(); // for each page: its sign-in that waits for a code. The next one takes its place, also after the page was closed
 
@@ -148,7 +150,7 @@ export async function accountsPage(h, note, keep = {}) {
   const resultTable = () => {
     const t = el('table', { id: 'accRestartResult' });
     t.append(el('tr', {}, ...['Session', 'Pane', 'Result', 'Why'].map((c) => el('th', { textContent: c }))));
-    for (const r of s.result.sessions ?? []) t.append(el('tr', {}, ...[r.session, r.pane, r.result, r.why ?? ''].map((c) => el('td', { textContent: String(c) }))));
+    for (const r of s.result.sessions ?? []) t.append(el('tr', {}, ...[r.session, r.pane, r.result, WHY[r.why] ?? r.why ?? ''].map((c) => el('td', { textContent: String(c) }))));
     const wrap = el('div', {}, t);
     const skipped = (s.result.sessions ?? []).filter((r) => r.result === 'skipped_busy');
     if (skipped.length) wrap.append(el('button', { id: 'accRestartBusy', textContent: 'Restart busy too', onclick: async () => {
