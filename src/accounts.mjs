@@ -157,7 +157,7 @@ function removeLoginDir(dir, until = Infinity) {
 
 // profileUrl: Anthropic's profile endpoint, the one Claude Code itself asks. It says which account an access
 // token belongs to, so the desk never has to guess whose sign-in is live.
-export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs = 20_000, finishTimeoutMs = 90_000, pendingTtlMs = 15 * 60_000,
+export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs = 20_000, finishTimeoutMs = 90_000, whoTimeoutMs = 30_000, pendingTtlMs = 15 * 60_000,
   profileUrl, profileTimeoutMs = 10_000, liveTtlMs = 60_000, lockWaitMs = 25_000,
   loginRoot = tmpdir(), killWaitMs = 2000, procRoot = '/proc', only = null }) {
   const fix = only ? FIX_LISTED : FIX;
@@ -430,9 +430,14 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
       const cred = join(p.dir, '.credentials.json'); let keep = false; let writing = false; p.saving = (p.saving ?? 0) + 1;
       try {
         if (p.exited === null && !hasTokens(cred)) p.child.stdin.write(String(code ?? '').trim() + '\n');
-        const until = Date.now() + finishTimeoutMs;
-        while (!hasTokens(cred) && p.exited === null && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
-        if (!hasTokens(cred)) await new Promise((r) => setTimeout(r, 150)); // let a just-exited command flush its file
+        // Δ 2026-12-31 (T-0219): the command writes the tokens first and .claude.json second. Wait for both, or a sign-in is saved with no ids
+        // and filed under any name. The name gets whoTimeoutMs from the first sight of the tokens, never past finishTimeoutMs.
+        const until = Date.now() + finishTimeoutMs; const ready = () => hasTokens(cred) && accountIds(join(p.dir, '.claude.json')).length > 0; let sawTokens = null;
+        while (!ready() && p.exited === null && Date.now() < until && pending.has(id)) {
+          if (hasTokens(cred)) { sawTokens ??= Date.now(); if (Date.now() - sawTokens >= whoTimeoutMs) break; }
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        if (!ready()) await new Promise((r) => setTimeout(r, 150)); // let a just-exited command flush its files
         if (!hasTokens(cred)) fail('login_failed', 'sign-in did not complete; check the code and start again');
         return await inTurn(async () => {
           if (!pending.has(id) || !hasTokens(cred)) fail('login_failed', 'the sign-in was cancelled or ran out of time while waiting; start again');
@@ -441,7 +446,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
           // Δ 2026-12-25 (T-0247): the browser may be signed in to another account; that sign-in replaces this one only when
           // the owner has seen the refusal and says replace, with the same sign-in.
           const has = existsSync(slot(p.name)); const had = has ? idsOf(p.name) : []; const now = accountIds(join(p.dir, '.claude.json'));
-          if (had.length && !now.length) fail('login_failed', `the sign-in did not say whose it is, so it was not saved as ${p.name}; the saved sign-in is unchanged`);
+          if (!now.length) fail('login_failed', `the sign-in did not say whose it is, so it was not saved as ${p.name}; nothing was changed`);
           const taken = slotNames().find((n) => n !== p.name && (only ? only.includes(n) : !n.startsWith('before-desk-')) && sameAccount(idsOf(n), now)); // a hidden slot never blocks a listed name
           let live = null; const seen = {};
           if (had.length ? !sameAccount(had, now) : taken) {
