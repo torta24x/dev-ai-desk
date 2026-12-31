@@ -686,7 +686,7 @@ const chat = mountChat({ document, api: deskApi, board: () => B.get('/api/board'
 B.ready.then(() => chat.prime()); document.getElementById('me').addEventListener('change', () => chat.prime());
 brPage = mountBranches({ address: addressOf('branches'), document, root: document.getElementById('branchesMain'), tab: document.getElementById('brTab'), count: document.getElementById('brN'), api: deskApi, watching, storage, win: window,
   openTicket: (k) => B.openTicket(k), side: (row, element) => chat.side(row, element), firstView: 'stages', shot: (id, n = 0) => fetch(`/api/branches/shot?id=${id}&n=${n}`, { headers: { 'x-desk-user': document.getElementById('me').value } }) });
-const reports = mountReports({ document, root: document.getElementById('reportsMain'), count: document.getElementById('repN'), api: deskApi, storage, who: () => meSel().value }); // Δ 2026-12-22 (T-0205); Δ 2026-12-29 (T-0332): the view each person chose
+const reports = mountReports({ document, root: document.getElementById('reportsMain'), count: document.getElementById('repN'), api: deskApi, storage, who: () => meSel().value, schedule: beatSchedule }); // Δ 2026-12-31 (T-0412): schedule: the clock of the page, for the state of a run; // Δ 2026-12-22 (T-0205); Δ 2026-12-29 (T-0332): the view each person chose
 document.getElementById('me').addEventListener('change', () => reports.person?.()); // Δ 2026-12-29 (T-0332): another person, their own view
 // T-0406: the GitHub button of the Board, asked for each minute; owners only, and hidden while the sync is off
 globalThis.DeskGh = mountGhSync({ document, bar: document.querySelector('#boardMain .bbar'), api: deskApi, openTicket: (key) => openTicket(key), schedule: B.clock?.schedule }); DeskGh.poll();
