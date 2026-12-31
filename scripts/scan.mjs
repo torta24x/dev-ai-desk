@@ -43,7 +43,7 @@ function listFiles(dir, fromGit) {
   return out;
 }
 
-function denyRules(file) {
+export function denyRules(file) {
   if (!file) return [];
   return readFileSync(file, 'utf8')
     .split('\n')

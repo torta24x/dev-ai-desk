@@ -1,0 +1,10 @@
+#!/bin/sh
+# Dev Desk pre-push: refuses a push that carries something private. See CONTRIBUTING.md, "Public-safe check".
+if ! command -v node >/dev/null 2>&1; then
+  [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ] && . "${NVM_DIR:-$HOME/.nvm}/nvm.sh" >/dev/null 2>&1
+fi
+if ! command -v node >/dev/null 2>&1; then
+  echo "refused: node not found, the public-safe check cannot run"
+  exit 1
+fi
+exec node "$(dirname "$0")/../scripts/public-safe.mjs" --pre-push "$1" "$2"

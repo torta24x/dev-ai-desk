@@ -26,6 +26,14 @@ Thanks for helping. Dev Desk is a small Node project with no runtime dependencie
 - Run `npm run scan` before you push. It must print no hits.
 - Document any new config key in [docs/config.md](docs/config.md) and any new env name in `.env.example`.
 
+## Public-safe check
+
+- A pre-push hook reads every new commit of a push and refuses a private word, address, picture, key, code folder path or claude.ai link.
+- Turn it on once per clone: `node scripts/public-safe.mjs --install`.
+- The private words live outside the repo, in `~/.config/dev-desk/public-safe-words.txt` (or the file set by `git config publicsafe.words`). One expression a line.
+- A refusal prints one line for each hit (commit, file, line, kind) and never the value.
+- Never use `--no-verify` here. Never change files or merge on the GitHub page or by its API: the hook does not see that.
+
 ## Pull requests
 
 - One change per pull request, with its tests.
