@@ -772,8 +772,8 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const picked = []; let n = 0;
     for (const p of list) for (const e of await poolOf(p, guest, at)) { if (start === null || (e.at !== null && e.at >= start)) picked.push(e); if (++n % PORTION === 0) await turn(); }
     // 2. cut at 1,000: archived-only rows first, then the other finished ones, unfinished last; the oldest first inside each (R26)
-    const totals = new Map(list.map((p) => [p, 0])), more = new Map(list.map((p) => [p, 0])), archived = new Map(list.map((p) => [p, 0])); // R25: archived-only rows are counted apart
-    for (const e of picked) { if (e.arch) archived.set(e.p, archived.get(e.p) + 1); else totals.set(e.p, totals.get(e.p) + 1); }
+    const doneN = new Map(list.map((p) => [p, 0])), totals = new Map(list.map((p) => [p, 0])), more = new Map(list.map((p) => [p, 0])), archived = new Map(list.map((p) => [p, 0])); // R25: archived-only rows are counted apart
+    for (const e of picked) { if (e.arch) archived.set(e.p, archived.get(e.p) + 1); else { totals.set(e.p, totals.get(e.p) + 1); if (e.tier === 1) doneN.set(e.p, doneN.get(e.p) + 1); } } // Delta 2026-12-31 (T-0402, D21): done = finished and not archived-only, counted before the cut
     let kept = picked;
     if (picked.length > WIN_CAP) {
       const order = picked.toSorted((a, b) => a.tier - b.tier || (a.at ?? -Infinity) - (b.at ?? -Infinity) || (a.id < b.id ? -1 : 1)), cut = new Set(order.slice(0, picked.length - WIN_CAP));
@@ -794,7 +794,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     return list.toSorted((a, b) => newest(b) - newest(a)).map((p) => {
       const { proof, ...health } = p.read, { rows, done } = by.get(p), names = new Map(); for (const r of [...rows, ...done]) if (!names.has(r.branch)) names.set(r.branch, r.id);
       const origin = (r) => { const o = p.trails.get(r.id)?.origin; return o ? { ...r, origin: { branch: o.branch, sure: o.sure, base: o.base, row: !o.base && o.branch !== null && o.branch !== r.branch ? names.get(o.branch) ?? null : null } } : r; };
-      return { name: p.repo.name, hue: p.hue, private: p.repo.private, na: naOf(p.repo), read: structuredClone(health), counts: { ...plainCounts(p, pat), window: { total: totals.get(p), more: more.get(p), archived: archived.get(p) } },
+      return { name: p.repo.name, hue: p.hue, private: p.repo.private, na: naOf(p.repo), read: structuredClone(health), counts: { ...plainCounts(p, pat), window: { total: totals.get(p), more: more.get(p), archived: archived.get(p), done: doneN.get(p) } },
         rows: rows.sort(byOrder).map(origin), done: done.sort((a, b) => (b.when.at ?? -Infinity) - (a.when.at ?? -Infinity) || (a.branch < b.branch ? -1 : 1)).map(origin) };
     });
   }

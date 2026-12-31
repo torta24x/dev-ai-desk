@@ -48,7 +48,7 @@ export async function branchesRoute({ method, path, query, branches = null, publ
   if (!on) return answer(200, { enabled: false, repos: [] });
 
   await branches.fresh?.(); // T-0237: the agent steps, read in portions before the answer is made
-  // Delta 2026-12-30 (T-0397, D19): ?window=today|7|30|all[&peek=1] answers the branches that had an event in that window. Alone: no repo, no all, no other word.
+  // Delta 2026-12-30 (T-0397, D19): ?window=1|2|3|7|14|30|all|today[&peek=1] (T-0402: today is kept for a page left open) answers the branches that had an event in that window. Alone: no repo, no all, no other word.
   if (query.has('window')) return windowAnswer({ query, branches, viewer });
   const repo = query.get('repo');
   if (repo !== null && !forViewer(branches.view(), viewer).repos.some((r) => r.name === repo)) return badQuery();

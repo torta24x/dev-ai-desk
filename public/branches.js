@@ -6,6 +6,7 @@
 // The hover card starts with the description of the branch, and the rows of Stages have the same card. Owner 12-24: "I should be able to toggle see and unsee them".
 // Delta 2026-12-25 (T-0277): the third view is removed. Two views stay, Stages and Dial; a kept choice of the removed one opens the Dial.
 // Delta 2026-12-30 (T-0397, owner 12-30 "on dev desk I need to abeable to see the last 7 days branche s"): one window switch (Today, 7 days, 30 days, All; 7 days at first) replaces Show quiet, Show older, Finished n and Done (48 h). The page asks `?window=`; rows and done are one set (inWindow), Stages and the Dial show it; a gone row (deleted or archived) is grey with its date.
+// Delta 2026-12-31 (T-0402, D20, D21): the window is one drop-down (1, 2, 3, 7, 14, 30 days, All; a kept `today` opens as 1 day) and a toggle "Show done" (off at first, kept) hides the finished branches and their numbers; Stages and the Dial draw the same set.
 // Every text goes in with textContent. Nothing here writes to the desk; the chosen tag and category and the favourites are kept in this browser.
 
 import { doneInto, drawDial, kindMark, KINDS, kindOf, lastAt, shotWords } from './branch-dial.js';
@@ -27,7 +28,8 @@ const STATES = { here: 'here now', bad: 'failed', stuck: 'waiting 2 h+', run: 'r
 const VIEWS = [['stages', 'Stages'], ['dial', 'Dial']]; // the same branches as rows, as a circle
 const GONE = { yard: 'dial' }; // a view that is no longer there opens the circle
 const FOLDED = ['base', 'archived']; // the groups of the Stages view that start folded; Delta 2026-12-30 (T-0397, R15): Quiet is in sight, the window already limits it
-export const WINDOWS = Object.freeze([['today', 'Today'], ['7', '7 days'], ['30', '30 days'], ['all', 'All']]); // the window switch; the id is also the value of ?window=
+// Delta 2026-12-31 (T-0402, D20): the window is one drop-down: 1, 2, 3, 7, 14, 30 days and All (7 first); "1 day" is the last 24 hours. A kept `today` of the old buttons opens as 1 day.
+export const WINDOWS = Object.freeze([['1', '1 day'], ['2', '2 days'], ['3', '3 days'], ['7', '7 days'], ['14', '14 days'], ['30', '30 days'], ['all', 'All']]); // the id is also the value of ?window=
 export const DEFAULT_WINDOW = '7'; export const DIAL_UNFINISHED = 150; export const DIAL_ALL = 90; // R19: the newest unfinished on the circle, the total while finished ones are added, the finished rows of Stages before "n more finished"
 // The events in plain words, for the legend and the card; what is not here has its word in EVENT_KINDS.
 const EVENTS = { cut: 'started', pull: 'took in', pr: 'pull request', passed: 'tests passed', failed: 'tests failed', cancelled: 'tests cancelled', running: 'tests running' };
@@ -57,7 +59,7 @@ export function readStore(storage, first = 'dial') {
   try {
     const s = JSON.parse(storage?.getItem(KEY) ?? 'null');
     if (s?.v === 1) {
-      if (Array.isArray(s.fav)) out.fav = [...new Set(s.fav.filter((x) => typeof x === 'string'))]; if (typeof s.tag === 'string') out.tag = s.tag; if (KINDS.includes(s.cat)) out.cat = s.cat; out.fold = s.fold === true; if (typeof s.win === 'string' && WINDOWS.some(([id]) => id === s.win)) out.win = s.win;
+      if (Array.isArray(s.fav)) out.fav = [...new Set(s.fav.filter((x) => typeof x === 'string'))]; if (typeof s.tag === 'string') out.tag = s.tag; if (KINDS.includes(s.cat)) out.cat = s.cat; out.fold = s.fold === true; if (s.showDone === true) out.showDone = true; { const w = s.win === 'today' ? '1' : s.win; if (typeof w === 'string' && WINDOWS.some(([id]) => id === w)) out.win = w; }
       const view = s.viewPicked === true && typeof s.view === 'string' && Object.hasOwn(GONE, s.view) ? GONE[s.view] : s.view; // Delta 2026-12-25 (T-0277): a kept choice of the removed view
       if (view === 'stages' || (view === 'dial' && s.viewPicked === true)) { out.view = view; out.viewPicked = true; } if (s.by === 'project') out.by = 'project';
       for (const [id, on] of Object.entries(s.folds ?? {})) if (typeof on === 'boolean' && GROUPS.some((g) => g.id === id)) out.folds[id] = on;
@@ -152,7 +154,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
 
   // The frame stays; only its insides are drawn again.
   root.className = `${root.className} branches`.trim();
-  const views = el('div', 'brviews'); const wins = el('div', 'brviews brwins'); const tags = el('div', 'brtagrow'); const cats = el('div', 'brcatrow'); const pick = el('div', 'brpicks'); const top = el('div', 'brtop'); top.append(views, wins, tags, pick);
+  const views = el('div', 'brviews'); const wins = el('div', 'brwins'); const tags = el('div', 'brtagrow'); const cats = el('div', 'brcatrow'); const pick = el('div', 'brpicks'); const top = el('div', 'brtop'); top.append(views, wins, tags, pick);
   const bar = el('div', 'brbar'); const chips = el('div', 'brchips'); const live = el('span', 'brupdated'); live.setAttribute('aria-live', 'polite');
   const chip = button('brmorechip', null, 'x:fin'); chip.hidden = true; chip.addEventListener('click', () => { setView('stages'); }); // R19: on the circle, "n more finished" opens Stages; it stands in the bar, never over a name
   const trouble = el('span', 'brtrouble'); const cut = el('span', 'brcut'); cut.hidden = true; const attn = el('span', 'brattn'); attn.hidden = true; tab?.append(attn); // cut: "400 newest shown, n more are older"; attn: the mark in the tab, what needs a person, all dates (R14)
@@ -215,11 +217,15 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   const ofKind = (x) => !kept.cat || kindOf(x) === kept.cat;
   const grouped = () => inRows() && kept.by === 'action'; // the rows by what to do next
   // The number of a project: what the desk counted for the window (it counts the rows it cut too); a pick counts its own rows. An older desk sends no count: its rows.
-  const showing = (r) => (only ? mainOf(r).filter((x) => fits(x, r)).length : r.counts?.window?.total ?? mainOf(r).length);
-  const moreOf = (r) => r.counts?.window?.more ?? 0;
+  // Delta 2026-12-31 (T-0402, D21): done = endedOf != null. With "Show done" off the numbers leave the done rows out; T - D, since the desk counts the rows it cut too. A pick counts its own visible rows; "Closed" stays whole.
+  const isDone = (x) => endedOf(x) != null; const counted = (x) => kept.showDone === true || !isDone(x) || only === 'closed'; // counted: a row the numbers hold
+  const doneOf = (r) => r.counts?.window?.done ?? mainOf(r).filter(isDone).length; const sentDone = (r) => mainOf(r).filter(isDone).length;
+  const total = (r) => (r.counts?.window?.total == null ? mainOf(r).filter(counted).length : kept.showDone ? r.counts.window.total : Math.max(0, r.counts.window.total - doneOf(r)));
+  const showing = (r) => (only ? mainOf(r).filter((x) => fits(x, r) && counted(x)).length : total(r));
+  const moreOf = (r) => { const m = r.counts?.window?.more ?? 0; return kept.showDone ? m : Math.max(0, m - (doneOf(r) - sentDone(r))); }; // off: the desk cuts archive-only rows first, then done ones, open ones last, so the open rows cut = more - the done rows cut
   // What a drawing and a sentence need to know of the project: its name, and whether it has CI at all.
   const plain = new Map(); const whole = (row, repo) => { if (!plain.has(repo)) plain.set(repo, ciLess([...repo.rows, ...(repo.done ?? [])].filter((x) => x.state !== 'gone'))); return { ...row, repo: repo.name, ...(plain.get(repo) ? { noCi: true } : {}) }; };
-  const picked = () => scope().flatMap((r) => inOrder(listOf(r).filter((x) => fits(x, r) && ofKind(x))).map((x) => ({ ...whole(x, r), pale: x.state === 'quiet' })));
+  const picked = () => scope().flatMap((r) => inOrder(listOf(r).filter((x) => fits(x, r) && ofKind(x) && (counted(x) || x.id === open?.id))).map((x) => ({ ...whole(x, r), pale: x.state === 'quiet' })));
   const findRow = (id) => { for (const r of view?.repos ?? []) { const row = r.done?.find((x) => x.id === id) ?? r.rows.find((x) => x.id === id); if (row) return { row: whole(row, r), repo: r }; } return null; };
   const byKey = (key) => { for (const n of root.querySelectorAll('[data-key]')) if (n.dataset.key === key) return n; return null; };
 
@@ -234,12 +240,12 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     if (err) live.dataset.bad = '1'; else delete live.dataset.bad;
     if (!view?.repos) return;
     const count = (list, f) => list.reduce((k, r) => k + f(r), 0); const sc = scope(); const set = (b, text) => { if (b.textContent !== text) b.textContent = text; };
-    const cutN = count(sc, moreOf); cut.hidden = !cutN; if (cutN) set(cut, `${count(sc, (r) => mainOf(r).length)} newest shown, ${cutN} more are older`);
+    const cutN = count(sc, moreOf); cut.hidden = !cutN; if (cutN) set(cut, `${count(sc, (r) => mainOf(r).filter((x) => kept.showDone || !isDone(x)).length)} newest shown, ${cutN} more are older`);
     place(); byBtn.hidden = !inRows(); byBtn.setAttribute('aria-pressed', String(kept.by === 'project')); warn(sc);
   };
   // Delta 2026-12-30 (T-0397, R14, R16): the tab counts the branches of the window (the desk counts the rows it cut too); the mark in it is what needs a person, all dates, and does not move with the window.
   const drawCount = () => {
-    const list = view?.repos ?? []; const n = list.reduce((k, r) => k + (r.counts?.window?.total ?? mainOf(r).length), 0); const need = list.reduce((k, r) => k + (r.counts?.red ?? 0) + (r.counts?.stuck ?? 0) + (r.counts?.open ?? 0), 0);
+    const list = view?.repos ?? []; const n = list.reduce((k, r) => k + total(r), 0); const need = list.reduce((k, r) => k + (r.counts?.red ?? 0) + (r.counts?.stuck ?? 0) + (r.counts?.open ?? 0), 0);
     if (count) count.textContent = list.length ? String(n) : '';
     attn.hidden = !need || shown; if (need) { const text = `${need} open, waiting or failed, moved in the last ${view.windowDays ?? 7} days`; attn.dataset.n = String(need); attn.title = text; attn.setAttribute('aria-label', text); } else { delete attn.dataset.n; attn.removeAttribute('title'); attn.removeAttribute('aria-label'); }
   };
@@ -280,9 +286,10 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
     const now = chosen()?.name ?? null; const list = repos(); const still = (r) => !showing(r) && !kept.fav.includes(r.name) && r.name !== now; const rest = list.filter(still).length; // idle: nothing in the window
     const row = drawTags({ repos: list.filter((r) => idle || !still(r)).map((r) => ({ name: r.name, hue: hue(r.name), count: showing(r) })), total: list.reduce((k, r) => k + showing(r), 0), chosen: now, fav: kept.fav },
       { document, onPick: setTag, onFav: (names) => { kept.fav = [...names]; writeStore(storage, kept); draw(); } });
+    showN.textContent = String(scope().reduce((k, r) => k + doneOf(r), 0)); showBtn.setAttribute('aria-pressed', String(kept.showDone === true));
     idleBtn.hidden = !rest; idleBtn.textContent = idle ? 'Hide idle projects' : `Idle projects ${rest}`;
     tags.replaceChildren(row);
-    const counts = Object.fromEntries(KINDS.map((k) => [k, 0])); for (const r of scope()) for (const x of mainOf(r)) if (fits(x, r)) counts[kindOf(x)]++; // the rows sent; with a pick, the pick
+    const counts = Object.fromEntries(KINDS.map((k) => [k, 0])); for (const r of scope()) for (const x of mainOf(r)) if (fits(x, r) && counted(x)) counts[kindOf(x)]++; // the rows sent; with a pick, the pick
     cats.replaceChildren(drawCats({ counts, keep: [], chosen: kept.cat, colour: (k) => `--bc-${k}` }, { document, onPick: setCat })); // the colour of the wedge, the name and the legend
     const says = (n) => (only ? `${n} shown` : many(n, 'branch').replace(/branchs$/, 'branches')); for (const [box, key, n] of [[row, 't', list.reduce((k, r) => k + showing(r), 0)], [cats, 'k', Object.values(counts).reduce((x, y) => x + y, 0)]]) { const b = [...box.querySelectorAll('[data-key]')].find((x) => x.dataset.key === key); if (b) b.title = says(n); }
     howCats.replaceChildren(...KINDS.filter((k) => counts[k]).map((k) => keyItem('brhowcat', kindMark(document, k, `--bc-${k}`), KIND_WORDS[k])));
@@ -290,7 +297,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
 
   const space = () => { const r = scroller.getBoundingClientRect?.() ?? {}; return [Math.max(320, Math.floor((r.width || 960) - covered()) - 2), Math.max(320, Math.floor(r.height || 960) - 1)]; };
   const inRows = () => kept.view === 'stages'; const inDial = () => kept.view === 'dial'; const spread = new Set(); // the rows that are open in the Stages view
-  const say = (text) => { chip.hidden = true; empty.textContent = text; legend.hidden = true; zoom.place(null); if (inRows()) rowsBox.replaceChildren(empty); else scroller.prepend(empty); };
+  const say = (text, button2 = null) => { chip.hidden = true; if (button2) empty.replaceChildren(text, ' ', button2); else empty.textContent = text; legend.hidden = true; zoom.place(null); if (inRows()) rowsBox.replaceChildren(empty); else scroller.prepend(empty); };
   // The switch between the views. The arrows choose, like in every such row.
   const viewBtns = VIEWS.map(([id, word]) => { const b = button('brview', word, `v:${id}`); b.setAttribute('role', 'radio'); b.addEventListener('click', () => setView(id)); return b; });
   views.setAttribute('role', 'radiogroup'); views.setAttribute('aria-label', 'View'); views.append(...viewBtns);
@@ -300,10 +307,14 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   showView();
   // Delta 2026-12-30 (T-0397, R21): the window switch, built like the switch of the views (radiogroup, arrows, one tab stop). A press asks the desk again; the page keeps the last answer until the new one is in.
   const windowId = () => winOnce ?? kept.win;
-  const winBtns = WINDOWS.map(([id, word]) => { const b = button('brview', word, `w:${id}`); b.setAttribute('role', 'radio'); b.addEventListener('click', () => { setWin(id); }); return b; });
-  wins.setAttribute('role', 'radiogroup'); wins.setAttribute('aria-label', 'Window'); wins.append(...winBtns);
-  wins.addEventListener('keydown', (ev) => { const by = ['ArrowRight', 'ArrowDown'].includes(ev.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(ev.key) ? -1 : 0; const i = winBtns.indexOf(ev.target); if (!by || i < 0 || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return; ev.preventDefault(); const to = (i + by + WINDOWS.length) % WINDOWS.length; setWin(WINDOWS[to][0]); winBtns[to].focus(); });
-  const showWin = () => WINDOWS.forEach(([id], i) => { const on = windowId() === id; winBtns[i].setAttribute('aria-checked', String(on)); winBtns[i].setAttribute('tabindex', on ? '0' : '-1'); });
+  // Delta 2026-12-31 (T-0402, D20, D21): the window is a native select (as public/activity.js); "Show done" is a toggle that is kept in the browser and asks for nothing.
+  const winSel = el('select', 'brwinsel'); winSel.dataset.key = 'x:win'; winSel.setAttribute('aria-label', 'Time window'); for (const [id, word] of WINDOWS) { const o = el('option', '', word); o.value = id; winSel.append(o); }
+  winSel.addEventListener('change', () => { setWin(winSel.value); });
+  const showBtn = button('brshow', null, 'x:showdone'); const showN = el('span', 'brshown', '0'); showBtn.append('Show done ', showN); showBtn.setAttribute('aria-pressed', 'false');
+  showBtn.addEventListener('click', () => setShowDone(!kept.showDone));
+  wins.append(winSel, showBtn);
+  const showWin = () => { winSel.value = windowId(); };
+  function setShowDone(on) { if (on) kept.showDone = true; else delete kept.showDone; writeStore(storage, kept); drawCount(); draw(); }
   function setWin(id) { // M3: a press on the window that is chosen reads again when the last read failed or answered another window
     if (windowId() === id && winOnce == null && !err && (view?.window?.id == null || String(view.window.id) === id)) return undefined; winOnce = null; kept.win = id; writeStore(storage, kept); showWin(); root.dataset.window = id; pending = true; drawBar(); return refresh(); }
   showWin(); root.dataset.window = windowId();
@@ -320,7 +331,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   const tellAbout = (list) => { for (const n of list.querySelectorAll('[data-lane-row]')) { const a = findRow(n.dataset.laneRow)?.row.about; const text = a?.text || (a?.missing ? NAMELESS : ''); if (text) n.setAttribute('aria-description', text); } };
   const drawRows = (rows) => {
     said = saying(rows);
-    const list = drawLanes(view, rows, { span: windowId(), archived: only || kept.cat ? null : scope().reduce((n, r) => (n == null || r.counts?.window?.archived == null ? null : n + r.counts.window.archived), 0), document, win, hue, open: spread, current: open?.id, events, groupBy: kept.by, folded: foldsNow(), onFold: (id, on) => { onFold(id, on); tellAbout(list); }, onOpen: (row, event) => openPanel(row.id, event ?? null, document.activeElement?.dataset?.key ?? `b:${row.id}`) });
+    const list = drawLanes(view, rows, { span: windowId(), archived: only || kept.cat || !kept.showDone ? null : scope().reduce((n, r) => (n == null || r.counts?.window?.archived == null ? null : n + r.counts.window.archived), 0), document, win, hue, open: spread, current: open?.id, events, groupBy: kept.by, folded: foldsNow(), onFold: (id, on) => { onFold(id, on); tellAbout(list); }, onOpen: (row, event) => openPanel(row.id, event ?? null, document.activeElement?.dataset?.key ?? `b:${row.id}`) });
     tellAbout(list); empty.remove(); rowsBox.replaceChildren(list); lastEvents.tidy(); if (goTo) Promise.resolve().then(() => travel(list)); // after the list took its old place
   };
   // Delta 2026-12-30 (T-0397, R19): the circle holds the newest unfinished branches (up to DIAL_UNFINISHED) and the newest finished ones while the whole count stays within DIAL_ALL; the chip says how many are left out and opens Stages, which holds them all.
@@ -332,7 +343,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   const drawBody = () => {
     if (!view?.repos?.length) { for (const n of [tags, cats, pick, picks, howCats]) n.replaceChildren(); for (const n of [byBtn, idleBtn]) n.hidden = true; say(view && !view.reading && goodAt ? 'No projects are set up' : err ? 'The branches could not be read' : 'Reading the branches'); return; }
     drawTop(); const rows = picked(); const one = chosen()?.name ?? null; const [width, height] = space(); size = `${width}x${height}`;
-    if (!rows.length) { say('No active branch here'); return; }
+    if (!rows.length) { if (!kept.showDone && scope().some((r) => sentDone(r))) { const b = button('brshowhint', 'Show done', 'x:showdone2'); b.addEventListener('click', () => setShowDone(true)); say('No open branch in this time window.', b); } else say('No active branch here'); return; }
     howRings.hidden = true; if (inRows()) { chip.hidden = true; drawRows(rows); for (const x of rows) drawn.add(x.id); moved = new Set(); return; }
     const { shown: drawnRows, left, finished } = dialSet(rows.filter((x) => !archivedOnly(x)), open?.id ?? null); if (!drawnRows.length) { say('No active branch here'); return; } /* R25: the circle does not draw them, its chip does not count them */ const dial = drawDial(view, drawnRows, { document, width, height, zoom: one, hue, moved, animate: (row) => !drawn.has(row.id), open: open?.id });
     for (const x of drawnRows) drawn.add(x.id); moved = new Set(); empty.remove();
@@ -501,7 +512,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
       }
       fillSide();
     }
-    hideCard(); markOpen(); drawBar(); if (shown && inDial() && !byKey(`b:${id}`)) draw(); /* C6: the open branch stands on the circle */ refit(); reveal(id); const box = open.detail.el; (box.querySelector('[tabindex="-1"]') ?? box.querySelector('button') ?? box).focus({ preventScroll: true });
+    hideCard(); markOpen(); drawBar(); if (shown && ((inDial() && !byKey(`b:${id}`)) || (changed && isDone(findRow(id).row) && !counted(findRow(id).row)))) draw(); /* C6: the open branch stands on the circle; D21: a link to a done branch draws it while its window is open */ refit(); reveal(id); const box = open.detail.el; (box.querySelector('[tabindex="-1"]') ?? box.querySelector('button') ?? box).focus({ preventScroll: true });
     if (stage) box.querySelector('[data-at]')?.scrollIntoView?.({ block: 'nearest' });
     if (changed && !byNav) address?.set([id]); // another stage or run of the same branch is no new place
   };
@@ -511,7 +522,7 @@ export function mountBranches({ document, root, tab, count, api, shot, watching 
   let leaving = null;
   // write: what the address hears. 'push' = shut by hand (Esc, X, the background, a second press); 'replace' = the row left the list, or Done went off; null = hide().
   function closePanel(back = true, write = back ? 'push' : null) {
-    if (!open) { if (!back) leaving?.(false); return; } const { from, id, detail } = open; open = null; lastEvents.tidy(); markOpen(); hideCard();
+    if (!open) { if (!back) leaving?.(false); return; } const { from, id, detail } = open; const was = findRow(id)?.row; open = null; lastEvents.tidy(); markOpen(); hideCard(); if (shown && was && isDone(was) && !counted(was)) draw(); // D21: the done row that only its window showed leaves with it
     if (write && !byNav) address?.set([], write === 'replace' ? { replace: true } : {});
     const focus = () => focusBack(byKey(from) ?? byKey(`b:${id}`) ?? byKey(chosen() ? `t:${chosen().name}` : 't')); if (back) focus();
     let guard = null; const end = (settle = true) => {

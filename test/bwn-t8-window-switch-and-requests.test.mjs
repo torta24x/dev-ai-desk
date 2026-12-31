@@ -1,4 +1,4 @@
-// BWN-T8 [sev:high] Dev Desk T-0397: the Branches page keeps and asks for one window: Today, 7 days (first), 30 days, All; the old switches are gone.
+// BWN-T8 [sev:high] Dev Desk T-0397: the Branches page keeps and asks for one window: 1, 2, 3, 7 (first), 14, 30 days, All (a drop-down since T-0402); the old switches are gone.
 // Owner words (2026-12-30, D19, verbatim): "on dev desk I need to abeable to see the last 7 days branche s"
 // BWN-T8 s1 the store: win is today, 7, 30 or all; missing or bad = 7; done and done48 are not read or written any more.
 // BWN-T8 s2 requests: the first look asks ?peek=1&window=<kept>, every read ?window=<kept>; never all=1 or repo=.
@@ -16,8 +16,8 @@ import { makeDocument } from './fake-dom.mjs';
 import { DAY, NOW, OPEN_NAME, PRIVATE_NAME, whenRow, goneRow, windowAnswer } from './helpers/bwn-answer.mjs';
 
 process.env.TZ = 'UTC'; // the day words below are UTC days; every time of the sample is 10:00 or 08:00 or 04:00 UTC, far from a midnight
-const WORDS = ['Today', '7 days', '30 days', 'All']; const IDS = ['today', '7', '30', 'all'];
-const from = (id) => (id === 'today' ? Date.UTC(2026, 11, 30) : id === 'all' ? -Infinity : NOW - Number(id) * DAY);
+const WORDS = ['1 day', '2 days', '3 days', '7 days', '14 days', '30 days', 'All']; const IDS = ['1', '2', '3', '7', '14', '30', 'all']; // Delta 2026-12-31 (T-0402, D20): the window is a drop-down of 7 ids
+const from = (id) => (id === 'all' ? -Infinity : NOW - Number(id) * DAY);
 // The sample answer cut to a window the way the server does: a row stands when its date is in the window; no date only under All; counts.window.total counts what was cut too.
 export function answerFor(id, { more = null, plus = [] } = {}) {
   const a = structuredClone(windowAnswer({ id })); const f = from(id);
@@ -46,8 +46,7 @@ export async function rig({ stored = {}, answer = (id) => answerFor(id, { plus: 
   const seen = (n) => { for (let q = n; q && q !== document; q = q.parentNode) if (q.hidden) return false; return true; }; g.seen = seen;
   g.text = (n) => (n?.textContent ?? '').replace(/\s+/g, ' ').trim(); g.key = (k) => root.querySelectorAll('[data-key]').find((x) => x.dataset.key === k && seen(x)) ?? null;
   g.press = async (k) => { const b = typeof k === 'string' ? g.key(k) : k; if (!b) throw new Error(`no button ${k}`); await b.click(); await wait(); };
-  g.radios = () => root.querySelectorAll('[role="radio"]').filter((b) => WORDS.includes(g.text(b))); g.radio = (word) => g.radios().find((b) => g.text(b) === word);
-  g.group = () => g.radios()[0]?.parentNode ?? null; g.checked = () => g.radios().filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => g.text(b));
+  g.sel = () => root.querySelectorAll('select').find((x) => x.dataset.key === 'x:win'); g.pick = async (word) => { const x = g.sel(); x.value = IDS[WORDS.indexOf(word)]; await document.fire(x, 'change'); await wait(); }; g.radio = (word) => root.querySelectorAll('[role="radio"]').find((b) => g.text(b) === word); /* the views only */ g.checked = () => [WORDS[IDS.indexOf(g.sel().value)]];
   g.store = () => JSON.parse(kept['desk-branches']); g.paths = () => calls.filter((p) => p.startsWith('/api/branches?') || p === '/api/branches').map((p) => new URL(p, 'http://desk.test').searchParams); 
   g.lanes = () => root.querySelectorAll('[data-lane-row]').map((x) => x.dataset.laneRow).sort(); g.dial = () => root.querySelectorAll('[data-spoke]').map((x) => x.dataset.spoke).sort();
   g.tick = async () => { for (const f of timers.splice(0)) f(); await wait(); }; g.until = async (f, ms = 1500) => { for (let t = 0; t < ms; t += 10) { const v = f(); if (v) return v; await wait(10); } return f(); };
@@ -62,10 +61,10 @@ const endedOf = (n) => { if (!n) return null; if (n.dataset.ended) return n.data
 
 const store = (s) => readStore({ getItem: () => JSON.stringify({ v: 1, ...s }) });
 
-test('BWN-T8 s1 the window in the store: 7 at first, four good values kept, anything else is 7, the old keys are gone', () => {
+test('BWN-T8 s1 the window in the store: 7 at first, six good values kept, anything else is 7, the old keys are gone', () => {
   assert.equal(readStore({ getItem: () => null }).win, '7'); assert.equal(store({}).win, '7');
   for (const id of IDS) assert.equal(store({ win: id }).win, id, id);
-  for (const bad of ['week', '', null, 7, 30, ['7'], {}, 'ALL', 'Today', '1']) assert.equal(store({ win: bad }).win, '7', JSON.stringify(bad));
+  for (const bad of ['week', '', null, 7, 30, ['7'], {}, 'ALL', 'Today', '4', '01']) assert.equal(store({ win: bad }).win, '7', JSON.stringify(bad)); assert.equal(store({ win: 'today' }).win, '1', 'a kept today opens as 1 day (T-0402, D20)');
   const old = store({ done: true, done48: true }); assert.equal('done' in old, false, 'done is gone'); assert.equal('done48' in old, false, 'done48 is gone'); assert.equal(old.win, '7', 'an old store has the first window');
   const put = {}; writeStore({ setItem: (k, v) => { put[k] = v; } }, { ...store({ win: 'all', done: true }), viewPicked: true }); const saved = JSON.parse(Object.values(put)[0]); assert.equal(saved.win, 'all'); assert.equal('done' in saved || 'done48' in saved, false);
 });
@@ -75,17 +74,17 @@ test('BWN-T8 s2 the first look and every read name the window; nothing asks for 
   await g.tick(); for (const p of g.paths()) { assert.equal(p.has('all'), false); assert.equal(p.has('repo'), false); assert.ok(IDS.includes(p.get('window')), p.toString()); }
   const kept30 = await rig({ stored: { win: '30' } }); assert.deepEqual(kept30.paths().map((p) => p.get('window')), ['30', '30'], 'the kept window, both asks');
 });
-test('BWN-T8 s3 the switch stands in the first row with the views: four buttons, 7 days checked, the others not', async () => {
-  const g = await rig(); assert.deepEqual(g.radios().map(g.text), WORDS); assert.deepEqual(g.checked(), ['7 days']); const grp = g.group(); assert.equal(grp.getAttribute('role'), 'radiogroup'); assert.ok(grp.getAttribute('aria-label'), 'a name');
-  assert.ok(g.root.querySelector('.brtop').contains(grp), 'in the first row'); const views = g.root.querySelectorAll('[role="radio"]').filter((b) => ['Stages', 'Dial'].includes(g.text(b)))[0].parentNode; assert.ok(views !== grp && views.parentNode === grp.parentNode, 'beside the view switch');
-  assert.deepEqual(g.radios().map((b) => b.getAttribute('tabindex')), ['-1', '0', '-1', '-1'], 'one tab stop, on the checked one'); for (const b of g.radios()) assert.equal(b.hasAttribute('aria-pressed'), false, 'a radio, not a toggle');
+test('BWN-T8 s3 the switch stands in the first row with the views: one drop-down, 7 days chosen', async () => { // Delta 2026-12-31 (T-0402, D20): was four buttons
+  const g = await rig(); const sel = g.sel(); assert.ok(sel, 'a drop-down'); assert.equal(sel.tagName, 'SELECT'); assert.deepEqual(sel.querySelectorAll('option').map((o) => g.text(o)), WORDS); assert.deepEqual(g.checked(), ['7 days']); assert.ok(sel.getAttribute('aria-label'), 'a name');
+  assert.ok(g.root.querySelector('.brtop').contains(sel), 'in the first row'); const views = g.root.querySelectorAll('[role="radio"]').filter((b) => ['Stages', 'Dial'].includes(g.text(b)))[0].parentNode; assert.ok(views !== sel.parentNode && views.parentNode === sel.parentNode.parentNode, 'beside the view switch');
+  assert.equal(g.root.querySelectorAll('[role="radio"]').filter((b) => WORDS.includes(g.text(b))).length, 0, 'no buttons of windows');
   for (const id of IDS) { const h = await rig({ stored: { win: id } }); assert.deepEqual(h.checked(), [WORDS[IDS.indexOf(id)]], id); }
 });
 test('BWN-T8 s4 a press asks for the window, keeps it, and a new visit starts on it', async () => {
-  const g = await rig(); g.calls.length = 0; await g.press(g.radio('30 days')); assert.equal(g.paths().at(-1).get('window'), '30'); assert.deepEqual(g.checked(), ['30 days']); assert.equal(g.store().win, '30');
-  assert.ok(g.lanes().includes(idOf('feature/old-twenty-days')), '30 days holds the branch of 20 days'); await g.press(g.radio('7 days')); assert.ok(!g.lanes().includes(idOf('feature/old-twenty-days')), '7 days does not');
-  await g.press(g.radio('Today')); assert.equal(g.store().win, 'today'); assert.equal(g.lanes().length, 4, 'today: the pushed one and the one that waits for the deploy, in both projects');
-  const again = await rig({ stored: g.store() }); assert.deepEqual(again.checked(), ['Today']); assert.equal(again.paths().at(-1).get('window'), 'today');
+  const g = await rig(); g.calls.length = 0; await g.pick('30 days'); assert.equal(g.paths().at(-1).get('window'), '30'); assert.deepEqual(g.checked(), ['30 days']); assert.equal(g.store().win, '30');
+  assert.ok(g.lanes().includes(idOf('feature/old-twenty-days')), '30 days holds the branch of 20 days'); await g.pick('7 days'); assert.ok(!g.lanes().includes(idOf('feature/old-twenty-days')), '7 days does not');
+  await g.pick('1 day'); assert.equal(g.store().win, '1'); assert.equal(g.lanes().length, 4, '1 day: the pushed one and the one that waits for the deploy, in both projects (the done ones are hidden at first)');
+  const again = await rig({ stored: g.store() }); assert.deepEqual(again.checked(), ['1 day']); assert.equal(again.paths().at(-1).get('window'), '1');
 });
 test('BWN-T8 s5 no Show older, Show quiet, Finished n or Done (48 h) switch, in Stages or the Dial; Group by project and Idle projects stay', async () => {
   const g = await rig(); for (const view of ['stages', 'dial']) {
@@ -98,12 +97,12 @@ test('BWN-T8 s5 no Show older, Show quiet, Finished n or Done (48 h) switch, in 
 });
 test('BWN-T8 s6 a late answer of another window is not drawn; a press while a read runs ends with the pressed window', async () => {
   let held = null; let release = null; const g = await rig({ answer: (id) => { if (id === '7' && held) { const a = answerFor('7', { plus: OLD }); a.repos[0].rows.push(whenRow(OPEN_NAME, 'feature/late-answer-of-seven', { state: 'open', n: 50, tipAt: NOW - DAY, when: { at: NOW - DAY, kind: 'commit' } })); return held.then(() => a); } return answerFor(id, { plus: OLD }); } });
-  held = new Promise((r) => { release = r; }); await g.tick(); /* a read of 7 is out and waits */ const pressed = g.radio('30 days').click(); /* the page may hold the press until the read ends */ release(); await pressed; await g.wait(); const done = await g.until(() => g.paths().some((p) => p.get('window') === '30') && g.lanes().includes(idOf('feature/old-twenty-days')));
+  held = new Promise((r) => { release = r; }); await g.tick(); /* a read of 7 is out and waits */ const pressed = g.pick('30 days'); /* the page may hold the press until the read ends */ release(); await pressed; await g.wait(); const done = await g.until(() => g.paths().some((p) => p.get('window') === '30') && g.lanes().includes(idOf('feature/old-twenty-days')));
   assert.ok(done, 'the read of 30 days came and was drawn'); await g.wait(30); assert.ok(g.lanes().includes(idOf('feature/old-twenty-days')), 'still 30 days'); assert.deepEqual(g.checked(), ['30 days']); assert.equal(g.store().win, '30');
   assert.ok(!g.root.querySelectorAll('[data-lane-row]').some((x) => /late-answer-of-seven/.test(g.text(x))), 'the late answer of 7 days is not on the page');
 });
 test('BWN-T8 s6 an answer that says another window than the one asked for is dropped, whatever its rows', async () => {
-  const g = await rig({ answer: (id) => { const a = answerFor(id, { plus: OLD }); if (id === '30') a.window.id = '7'; return a; } }); await g.press(g.radio('30 days')); await g.wait(30);
+  const g = await rig({ answer: (id) => { const a = answerFor(id, { plus: OLD }); if (id === '30') a.window.id = '7'; return a; } }); await g.pick('30 days'); await g.wait(30);
   assert.ok(!g.lanes().includes(idOf('feature/old-twenty-days')), 'a mislabelled answer is not drawn'); assert.equal(g.store().win, '30', 'the choice itself stays');
 });
 test('BWN-T8 s7 an id that is not in the answer reads All once and is not saved; one that is in no answer says so', async () => {

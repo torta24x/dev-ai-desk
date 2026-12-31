@@ -49,7 +49,7 @@ const reachOf = (kind) => (Object.hasOwn(REACH, kind) ? REACH[kind] : Object.has
 export const mergeStage = (row) => (row.state !== 'merged' ? null : row.doneIn ?? ['dev', 'main'].find((id) => row.cells?.[id]?.s === 'merged') ?? null);
 export const kindOf = (row) => (KINDS.includes(row.kind) ? row.kind : 'other');
 // The word of a category that has room in px along an arc: the whole one, the short one, or none.
-const wordPx = (text) => text.length * RINGCHAR; export const partWord = (kind, px) => [KIND_WORDS[kind], KIND_SHORT[kind]].find((t) => px >= Math.round(wordPx(t) + 12)) ?? '';
+const wordPx = (text) => text.length * RINGCHAR; export const partWord = (kind, px) => (kind === 'done' ? ['Done'] : [KIND_WORDS[kind], KIND_SHORT[kind]]).find((t) => px >= Math.round(wordPx(t) + 12)) ?? '';
 // In development: neither merged nor closed nor quiet. Only these have a wide band.
 export const inWork = (row) => ['open', 'red', 'stuck'].includes(row.state) && row.doneAt == null && !row.pale;
 // Beside a name: the short state of its sentence, as branch-progress.js says it; in the colour of an alarm when a person must do something. It says what is true now: "2 failed" only while the newest
@@ -157,7 +157,8 @@ function layoutFrom(rows, opts, FROM) {
   const TO = 360 - FROM;
   const w0 = Math.floor((opts.width ?? 960) / 2); const h0 = Math.floor((opts.height ?? 960) / 2); const byKind = opts.by === 'kind'; const short = (opts.width ?? 960) < SHORT; // short: only the strong part of a name
    const kindsIn = (list) => KINDS.filter((k) => list.some((r) => kindOf(r) === k)); const newest = (a, b) => lastAt(b) - lastAt(a);
-  const groups = (byKind ? kindsIn(rows) : [...new Set(rows.map((r) => r.repo))]).map((key) => { const own = rows.filter((r) => (byKind ? kindOf(r) : r.repo) === key); return { key, count: own.length, parts: kindsIn(own).map((kind) => ({ kind, rows: own.filter((r) => kindOf(r) === kind).sort(newest) })) }; });
+  // Delta 2026-12-31 (T-0402, D21): the done rows of a sector form one last part "Done"; a spoke keeps its own kind for its colour and gets `part`.
+  const groups = (byKind ? kindsIn(rows) : [...new Set(rows.map((r) => r.repo))]).map((key) => { const own = rows.filter((r) => (byKind ? kindOf(r) : r.repo) === key); return { key, count: own.length, parts: [...kindsIn(own.filter((r) => endedOf(r) == null)).map((kind) => ({ kind, rows: own.filter((r) => endedOf(r) == null && kindOf(r) === kind).sort(newest) })), ...(own.some((r) => endedOf(r) != null) ? [{ kind: 'done', rows: own.filter((r) => endedOf(r) != null).sort((a, b) => KINDS.indexOf(kindOf(a)) - KINDS.indexOf(kindOf(b)) || newest(a, b)) }] : [])] }; });
   const cuts = groups.reduce((n, g) => n + g.parts.length - 1, 0); const free = TO - FROM - GAP * Math.max(0, groups.length - 1) - PART * cuts; const info = new Map(rows.map((r) => {
     const m = milestonesOf(r, opts.now); const c = clubbed(r); const d = dialOf(r, opts.now); const wide = inWork(r); const says = saysOf(r, opts.now, d); const cam = lacksShots(r) ? CAM : 0;
     return [r.id, { m, c, d, mk: markerOf(r, opts.now), wide, says, share: !wide ? 1 : (c.build?.git?.length ?? 0) + (c.build?.work?.length ?? 0) > MOST ? 3 : 2, cam }];
@@ -170,7 +171,7 @@ function layoutFrom(rows, opts, FROM) {
       const sector = { key, from: a, to: a, count, dev: groups.length > 0 && rows.some((r) => (byKind ? kindOf(r) : r.repo) === key && hasDev(r)), parts: [] };
       parts.forEach((part, i) => {
         if (i) a += PART; const from = a;
-        for (const r of part.rows) { const span = share(r) * step; const angle = a + span / 2; const side = angle > 180 ? -1 : 1; const x = info.get(r.id); spokes.push({ id: r.id, repo: r.repo, kind: part.kind, sector: key, angle, from: a, to: a + span, side, wide: x.wide, says: x.says, m: x.m, c: x.c, d: x.d, mk: x.mk, dev: hasDev(r), ways: waysOf(r.branch, x.cam, x.says, side, { short }), small: waysOf(r.branch, x.cam, x.says, side, { short, pale: CHAR }), row: r }); a += span; }
+        for (const r of part.rows) { const span = share(r) * step; const angle = a + span / 2; const side = angle > 180 ? -1 : 1; const x = info.get(r.id); spokes.push({ id: r.id, repo: r.repo, kind: kindOf(r), part: part.kind, sector: key, angle, from: a, to: a + span, side, wide: x.wide, says: x.says, m: x.m, c: x.c, d: x.d, mk: x.mk, dev: hasDev(r), ways: waysOf(r.branch, x.cam, x.says, side, { short }), small: waysOf(r.branch, x.cam, x.says, side, { short, pale: CHAR }), row: r }); a += span; }
         sector.parts.push({ kind: part.kind, from, to: a, count: part.rows.length });
       });
       sector.to = a; sectors.push(sector); a += GAP;
@@ -270,11 +271,11 @@ function at(cx, cy, deg, r) { const t = (deg - 90) * RAD; return [cx + Math.cos(
 
 // Where the word of a category part stands: { text, deg, r }, or null. said: the ring names, { x, y, half }.
 function seatWord({ spokes, cx, cy, R }, sector, part, said) {
-  const own = spokes.filter((s) => s.sector === sector.key && s.kind === part.kind); const middle = (part.from + part.to) / 2; const edges = [part.from, ...own.map((s) => s.angle), part.to];
+  const own = spokes.filter((s) => s.sector === sector.key && s.part === part.kind); const middle = (part.from + part.to) / 2; const edges = [part.from, ...own.map((s) => s.angle), part.to];
   const points = own.flatMap((s) => s.points.map((p) => ({ r: Math.hypot(p.x - cx, p.y - cy), deg: (Math.atan2(p.x - cx, cy - p.y) / RAD + 360) % 360, size: p.size })));
   const free = (deg, r, half) => !points.some((p) => Math.abs(p.r - r) < AWAY && Math.abs(p.deg - deg) * RAD * r < half + p.size + 2) && ![-1, -0.5, 0, 0.5, 1].some((k) => { const [x, y] = at(cx, cy, deg + k * half / r / RAD, r); return said.some((q) => Math.abs(q.x - x) < q.half + 8 && Math.abs(q.y - y) < 14); });
   const between = edges.slice(1).map((to, i) => ({ deg: (edges[i] + to) / 2, span: to - edges[i] })).sort((a, b) => Math.abs(a.deg - middle) - Math.abs(b.deg - middle)); const rings = [R - 12, Math.round(0.74 * R), Math.round(0.49 * R)];
-  for (const seats of [between, [{ deg: middle, span: part.to - part.from }]]) for (const whole of [true, false]) for (const r of rings) for (const { deg, span } of seats) { const px = span * RAD * r; const text = partWord(part.kind, px); if (text && (!whole || text === KIND_WORDS[part.kind]) && free(deg, r, wordPx(text) / 2)) return { text, deg, r }; }
+  for (const seats of [between, [{ deg: middle, span: part.to - part.from }]]) for (const whole of [true, false]) for (const r of rings) for (const { deg, span } of seats) { const px = span * RAD * r; const text = partWord(part.kind, px); if (text && (!whole || text === (KIND_WORDS[part.kind] ?? 'Done')) && free(deg, r, wordPx(text) / 2)) return { text, deg, r }; }
   return null;
 }
 
@@ -368,7 +369,7 @@ export function drawDial(view, given, opts = {}) {
   });
   // What is done is filled, what is ahead has a trace of the colour; the mesh and the rings of the milestones lie over the wedges and under the lines.
   const fills = svg('g', { class: 'brwedges' }); for (const p of lay.spokes) {
-    const g = svg('g', { style: wedge(p) }); g.dataset.wedge = p.id; if (row.get(p.id).pale) g.dataset.pale = '1'; const gap = Math.min(0.25, (p.to - p.from) / 12);
+    const g = svg('g', { style: wedge(p) }); g.dataset.wedge = p.id; if (row.get(p.id).pale) g.dataset.pale = '1'; if (endedOf(row.get(p.id))) g.dataset.ended = '1'; const gap = Math.min(0.25, (p.to - p.from) / 12);
     for (const [name, from, to] of [['done', p.m.trunk ? R : p.end, R], ['ahead', lay.hub, p.m.closed ? 0 : p.m.trunk ? R : p.end]]) if (to > from) { const w = svg('path', { class: 'brwedge', d: slice(p.from + gap, p.to - gap, from, to) }); w.dataset.part = name; g.append(w); } fills.append(g);
   }
   // The place that answers to the pointer is the whole wedge with its part of the band. Two of one sector meet in the middle of the gap between them, so there is no dead place.

@@ -45,7 +45,7 @@ test('BWN-T5 s1 the contract: 200 with the window id and the counts; 400 for the
   const { d } = await world(); void t;
   for (const id of ['today', '7', '30', 'all']) { const r = await d.route(`window=${id}&peek=1`); assert.equal(r.status, 200, id); assert.deepEqual(r.body.window, { id }, id); for (const p of r.body.repos) assert.ok(Number.isInteger(p.counts.window.total) && Number.isInteger(p.counts.window.more) && Number.isInteger(p.counts.window.archived), `${id} ${p.name}`); }
   const wrong = await d.route('repo=nowhere'); assert.equal(wrong.status, 400);
-  for (const q of ['window=', 'window=1', 'window=3', 'window=week', 'window=ALL', 'window=Today', 'window=7d', 'window=07', 'window=-7', 'window=7.0', 'window=%207', 'window=__proto__', 'window=7&window=30', 'window=7&window=7', 'window=7&all=1', 'window=7&repo=alpha', 'window=7&repo=alpha&all=1', 'window=all&repo=alpha&all=1']) {
+  for (const q of ['window=', 'window=4', 'window=01', 'window=week', 'window=ALL', 'window=Today', 'window=7d', 'window=07', 'window=-7', 'window=7.0', 'window=%207', 'window=__proto__', 'window=7&window=30', 'window=7&window=7', 'window=7&all=1', 'window=7&repo=alpha', 'window=7&repo=alpha&all=1', 'window=all&repo=alpha&all=1']) {
     const r = await d.route(q); assert.equal(r.status, 400, q); assert.deepEqual(r.body, wrong.body, `${q}: the same words as any other bad address`); assert.equal(r.body.error, 'bad_query', q);
   }
   assert.equal((await d.route('peek=1')).status, 200); assert.equal((await d.route('repo=alpha&all=1&peek=1')).status, 200, 'the kin read of the chat still works');
@@ -116,6 +116,6 @@ test('BWN-T5 s7 through the real server: the same contract on the wire', async (
   const server = SERVER.createDeskServer(openStore(':memory:', CFG), { branches: d.b }); await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close(); });
   const get = async (q) => { const res = await fetch(`http://127.0.0.1:${server.address().port}/api/branches${q}`, { headers: { 'x-desk-user': 'owner1' } }); const text = await res.text(); return { status: res.status, type: res.headers.get('content-type'), json: JSON.parse(text) }; };
   const a = await get('?window=7&peek=1'); assert.equal(a.status, 200); assert.match(a.type, /json/); assert.deepEqual(a.json.window, { id: '7' }); assert.ok(repoOf(a.json).counts.window.total >= 0);
-  const r = await get('?window=3'); assert.equal(r.status, 400); assert.equal(r.json.error, 'bad_query');
+  const r = await get('?window=4'); assert.equal(r.status, 400); assert.equal(r.json.error, 'bad_query');
   const plain = await get('?peek=1'); assert.equal(plain.status, 200); assert.equal('window' in plain.json, false);
 });

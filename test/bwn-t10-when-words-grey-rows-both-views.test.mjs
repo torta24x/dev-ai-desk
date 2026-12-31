@@ -1,3 +1,4 @@
+import { withDone } from './helpers/show-done.mjs'; const DONE = (o) => ({ ...o, storage: withDone(o.storage) });
 // BWN-T10 [sev:high] Dev Desk T-0397: the words of a date, the grey of a finished row, the same set in Stages and the Dial.
 // Owner words (2026-12-30, D19, verbatim): "on dev desk I need to abeable to see the last 7 days branche s"
 // BWN-T10 s1 whenWords(row): one line per kind of the plan (merged, closed, deleted, deleted by, archived, archived-commit, pushed, commit, created, null); a merge date stays after a deletion; movedAt is never the date.
@@ -13,8 +14,8 @@ import { makeDocument } from './fake-dom.mjs';
 import { DAY, NOW, OPEN_NAME, PRIVATE_NAME, whenRow, goneRow, windowAnswer } from './helpers/bwn-answer.mjs';
 
 process.env.TZ = 'UTC'; // the day words below are UTC days; every time of the sample is 10:00 or 08:00 or 04:00 UTC, far from a midnight
-const WORDS = ['Today', '7 days', '30 days', 'All']; const IDS = ['today', '7', '30', 'all'];
-const from = (id) => (id === 'today' ? Date.UTC(2026, 11, 30) : id === 'all' ? -Infinity : NOW - Number(id) * DAY);
+const WORDS = ['1 day', '2 days', '3 days', '7 days', '14 days', '30 days', 'All']; const IDS = ['1', '2', '3', '7', '14', '30', 'all']; // Delta 2026-12-31 (T-0402, D20): the window is a drop-down of 7 ids
+const from = (id) => (id === 'all' ? -Infinity : NOW - Number(id) * DAY);
 // The sample answer cut to a window the way the server does: a row stands when its date is in the window; no date only under All; counts.window.total counts what was cut too.
 export function answerFor(id, { more = null, plus = [] } = {}) {
   const a = structuredClone(windowAnswer({ id })); const f = from(id);
@@ -38,13 +39,12 @@ export async function rig({ stored = {}, answer = (id) => answerFor(id, { plus: 
   const kept = { 'desk-branches': JSON.stringify({ v: 1, fav: [], view: 'stages', viewPicked: true, ...stored }) }; const calls = []; const wait = (ms = 8) => new Promise((r) => setTimeout(r, ms)); const timers = [];
   const win = { setTimeout: (f, ms) => { if (ms >= 5000) { timers.push(f); return {}; } return setTimeout(f, ms); }, clearTimeout: (x) => { if (x && typeof x !== 'object') clearTimeout(x); }, addEventListener() {}, removeEventListener() {}, URL };
   const api = async (m, path) => { calls.push(path); const u = new URL(path, 'http://desk.test'); if (u.pathname === '/api/branches/events') return { events: [] }; if (u.pathname !== '/api/branches') return { run: null }; return structuredClone(await answer(u.searchParams.get('window') ?? 'plain', u)); };
-  const page = mountBranches({ document, root, tab, count, win, watching: () => true, storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } }, openTicket() {}, api, shot: async () => new Response('{}', { status: 404 }) });
+  const page = mountBranches(DONE({ document, root, tab, count, win, watching: () => true, storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } }, openTicket() {}, api, shot: async () => new Response('{}', { status: 404 }) }));
   const g = { document, root, tab, count, kept, calls, wait, page, answer };
   const seen = (n) => { for (let q = n; q && q !== document; q = q.parentNode) if (q.hidden) return false; return true; }; g.seen = seen;
   g.text = (n) => (n?.textContent ?? '').replace(/\s+/g, ' ').trim(); g.key = (k) => root.querySelectorAll('[data-key]').find((x) => x.dataset.key === k && seen(x)) ?? null;
   g.press = async (k) => { const b = typeof k === 'string' ? g.key(k) : k; if (!b) throw new Error(`no button ${k}`); await b.click(); await wait(); };
-  g.radios = () => root.querySelectorAll('[role="radio"]').filter((b) => WORDS.includes(g.text(b))); g.radio = (word) => g.radios().find((b) => g.text(b) === word);
-  g.group = () => g.radios()[0]?.parentNode ?? null; g.checked = () => g.radios().filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => g.text(b));
+  g.sel = () => root.querySelectorAll('select').find((x) => x.dataset.key === 'x:win'); g.pick = async (word) => { const x = g.sel(); x.value = IDS[WORDS.indexOf(word)]; await document.fire(x, 'change'); await wait(); }; g.radio = (word) => root.querySelectorAll('[role="radio"]').find((b) => g.text(b) === word); /* the views only */ g.checked = () => [WORDS[IDS.indexOf(g.sel().value)]];
   g.store = () => JSON.parse(kept['desk-branches']); g.paths = () => calls.filter((p) => p.startsWith('/api/branches?') || p === '/api/branches').map((p) => new URL(p, 'http://desk.test').searchParams); 
   g.lanes = () => root.querySelectorAll('[data-lane-row]').map((x) => x.dataset.laneRow).sort(); g.dial = () => root.querySelectorAll('[data-spoke]').map((x) => x.dataset.spoke).sort();
   g.tick = async () => { for (const f of timers.splice(0)) f(); await wait(); }; g.until = async (f, ms = 1500) => { for (let t = 0; t < ms; t += 10) { const v = f(); if (v) return v; await wait(10); } return f(); };
@@ -99,6 +99,6 @@ for (const view of ['stages', 'dial']) test(`BWN-T10 s4 ${view}: a gone row cann
   for (const branch of ['feature/pr-closed', 'feature/merged-still-live', 'feature/red-ci']) { assert.equal(await g.open(idOf(branch)), true, `${branch} has a name to press`); const p = g.panel(); assert.ok(p, `${branch} opens`); assert.ok(g.text(p).includes(branch), 'its own window'); await g.open(idOf(branch)); }
 });
 test('BWN-T10 s5 Stages and the Dial hold the same branches in every window; the row with no date only under All', async () => {
-  for (const id of IDS) { const g = await rig({ stored: { win: id, view: 'stages' } }); await openArch(g, false); const arch = new Set(answerFor('all', { plus: OLD }).repos.flatMap((q) => q.done).filter(isArch).map((x) => x.id)); /* both projects */ const inStages = g.lanes(); const rows = inStages.filter((r) => !arch.has(r)); if (id !== 'today') for (const a of arch) assert.ok(inStages.includes(a), `${id}: archived-only row in Stages`); await g.setView('dial'); assert.deepEqual(g.dial(), rows, `${id}: the same set, without the archived-only rows (R25)`); for (const a of arch) assert.ok(!g.dial().includes(a), `${id}: not on the Dial`); const nodate = g.root.querySelectorAll('[data-spoke]').filter((x) => /no-date-known/.test(g.text(x)));
+  for (const id of IDS) { const g = await rig({ stored: { win: id, view: 'stages' } }); await openArch(g, false); const arch = new Set(answerFor('all', { plus: OLD }).repos.flatMap((q) => q.done).filter(isArch).map((x) => x.id)); /* both projects */ const inStages = g.lanes(); const rows = inStages.filter((r) => !arch.has(r)); if (!['1', '2', '3'].includes(id)) for (const a of arch) assert.ok(inStages.includes(a), `${id}: archived-only row in Stages`); await g.setView('dial'); assert.deepEqual(g.dial(), rows, `${id}: the same set, without the archived-only rows (R25)`); for (const a of arch) assert.ok(!g.dial().includes(a), `${id}: not on the Dial`); const nodate = g.root.querySelectorAll('[data-spoke]').filter((x) => /no-date-known/.test(g.text(x)));
     assert.equal(rows.includes(idOf('feature/no-date-known')), id === 'all', `${id}: the row with no date`); if (id === 'all') { await g.setView('stages'); assert.ok(g.text(rowOf(g, idOf('feature/no-date-known'))).includes('date not known')); } void nodate; }
 });

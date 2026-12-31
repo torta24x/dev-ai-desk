@@ -104,7 +104,7 @@ select:hover,input:not([type=checkbox]):not([type=radio]):hover,textarea:hover{b
 main{padding:var(--sp-3)}
 /* Delta 2026-12-29 (T-0327): one margin for every view and the header: --page-x, declared here only. A view sets its own top and bottom, never its
    sides. Docs and Handover have no side padding on the box: their bars read --page-x. A side tab (T-0336) takes its width and a gap on its side. */
-:root{--page-x:var(--sp-6);--strip-w:clamp(var(--sp-8),2.92vw,calc(var(--sp-8) * 1.75));--strip-gap:var(--sp-2)}
+:root{--strip-tint:color-mix(in srgb,var(--brand) 14%,var(--surface));--strip-tint-hover:color-mix(in srgb,var(--brand) 24%,var(--surface));--page-x:var(--sp-6);--strip-w:clamp(var(--sp-8),2.92vw,calc(var(--sp-8) * 1.75));--strip-gap:var(--sp-2)}
 @media (max-width:640px){:root{--page-x:var(--sp-3)}}
 @media (max-width:640px){#filtBtn{--ctl:44px}} /* Delta 2026-12-30 (T-0396): a touch target of 44 px on the phone; the desktop height stays */
 body{--page-l:var(--page-x);--page-r:var(--page-x)}
@@ -115,9 +115,9 @@ body > :is(#usageMain,#cards,#ciMain,#systemMain,#branchesMain,#deployMain,#prom
 body > #usageMain > .usage{padding-inline:0}
 /* Delta 2026-12-29 (T-0336): the side tabs (tabs.js mountStrips): the name only, over the whole height, under every panel, sheet and dialog. */
 .sidetab{position:fixed;z-index:1;top:calc(var(--head-h,44px) + var(--sp-2));bottom:var(--sp-2);width:var(--strip-w);height:auto;padding:0;overflow:hidden;writing-mode:vertical-rl;
-  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);font-size:var(--fs-row);font-weight:600;color:var(--text-muted)}
-.sidetab:hover{background:var(--surface-raised);border-color:var(--border-strong);color:var(--text)}
-.sidetab:active{background:var(--sel-tint)}
+  background:var(--strip-tint);border:1px solid var(--border-strong);border-radius:var(--radius-lg);font-size:var(--fs-lg);font-weight:600;color:var(--text)} /* Delta 2026-12-31 (T-0402, D22): bigger text, own tint, clear edge */
+.sidetab:hover{background:var(--strip-tint-hover);border-color:var(--brand);color:var(--text)}
+.sidetab:active{background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--strip-tint)}
 #stripL{left:var(--page-x)}
 #stripR{right:var(--page-x)}
 /* Delta 2026-12-29 (T-0335): the Board's own first line: its Filters button and the figure. */

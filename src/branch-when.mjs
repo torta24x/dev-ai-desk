@@ -4,7 +4,8 @@
 // facts of whenOf: { live, nocommits, created, pushed, commit, merged, closed, deleted: { at, since? } | null, archived, archivedCommit } (each a ms or null).
 // Rules (check-r1 R5 and R8): never `now`, a file time or movedAt; a live ref is never dated by a deletion or a tag; archived-commit only when nothing else dates it.
 
-export const WINDOW_IDS = ['today', '7', '30', 'all'];
+// Delta 2026-12-31 (T-0402, D20): the day windows 1, 2, 3, 7, 14 and 30 roll; today stays for a page left open.
+export const WINDOW_IDS = ['1', '2', '3', '7', '14', '30', 'all', 'today'];
 export const DEFAULT_ZONE = 'Asia/Kolkata';
 export const WHEN_KINDS = ['merged', 'closed', 'deleted', 'archived', 'archived-commit', 'pushed', 'commit', 'created'];
 // Equal times: the earlier in this list wins (R5).
@@ -26,11 +27,10 @@ export function dayStart(now, zone = DEFAULT_ZONE) {
   t = midnight - (localMs(t, z) - t); // then the offset at that moment
   return t;
 }
-// today = since midnight in the zone (F6); 7 and 30 roll; all = null.
+// today = since midnight in the zone (F6); a number of days rolls; all = null.
 export function windowStart(id, now, zone = DEFAULT_ZONE) {
   if (id === 'today') return dayStart(now, zone);
-  if (id === '7') return now - 7 * DAY;
-  if (id === '30') return now - 30 * DAY;
+  if (/^\d+$/.test(id)) return now - Number(id) * DAY;
   return null;
 }
 

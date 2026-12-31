@@ -73,7 +73,7 @@ test('BRN-T64 s4 the stations: with dev, main with a live copy, main alone', () 
   assert.deepEqual(stagesOf(open('shelf', { ...nine, proof: na, dev: na })), ['local', 'pushed', 'pr', 'ci', 'review', 'main', 'deployed'], 'the merge comes before the deploy'); assert.deepEqual(stagesOf(open('lamp', { ...nine, proof: na, dev: na, deployed: na })), ['local', 'pushed', 'pr', 'ci', 'review', 'main']);
   assert.deepEqual(milestonesOf(shelf, NOW).list.map((q) => q.id).slice(-2), ['merged', 'live']); assert.equal(milestonesOf(lamp, NOW).list.at(-1).id, 'merged');
 });
-test('BRN-T64 s5 the groups: the new one between "Being built" and "In use"', () => { assert.deepEqual(GROUPS.map((g) => g.id), ['action', 'building', 'landed', 'inuse', 'finished', 'archived', 'quiet', 'base']); const g = GROUPS[2]; assert.equal(g.label, 'Merged, waiting for the deploy'); assert.match(g.tip, /goes live with the next deploy.*Nothing to do/i); });
+test('BRN-T64 s5 the groups: the new one between "Being built" and "In use"', () => { assert.deepEqual(GROUPS.map((g) => g.id), ['action', 'building', 'landed', 'inuse', 'quiet', 'base', 'finished', 'archived']); const g = GROUPS[2]; assert.equal(g.label, 'Merged, waiting for the deploy'); assert.match(g.tip, /goes live with the next deploy.*Nothing to do/i); });
 
 const pageAt = (rows) => pageWith(rows, { view: (v) => { v.now = NOW; }, events: () => ({}) }); // the Dial with its chip on, at the time of these rows: the 48 h run by the clock of the desk
 const words = (n) => (n?.textContent ?? '').replace(/\s+/g, ' ').trim(); const rowIn = (box, r) => box.querySelectorAll('[data-lane-row]').find((x) => x.dataset.laneRow === r.id); const step = (n, id) => n.querySelectorAll('.blcell').find((x) => x.dataset.step === id);

@@ -1,3 +1,4 @@
+import { withDone as wD } from './helpers/show-done.mjs'; const DN = (o) => ({ ...o, storage: wD(o.storage) });
 // BWN-T13 [sev:high] Dev Desk T-0397: the faults of the page review of D19 (M1 to M4, C1 to C9, R31), one section each.
 // Owner words (2026-12-30, D19, verbatim): "on dev desk I need to abeable to see the last 7 days branche s"
 // BWN-T13 s1 M1 the dial keeps data-pale and data-open after a second drawing. s2 M2 a folded group has no "n more" line. s3 M3 a press while a read fails is read again.
@@ -15,7 +16,7 @@ import { lastAt } from '../public/branch-dial.js';
 
 process.env.TZ = 'UTC';
 const src = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
-const WORDS = ['Today', '7 days', '30 days', 'All'];
+const WORDS = ['1 day', '2 days', '3 days', '7 days', '14 days', '30 days', 'All']; const IDS = ['1', '2', '3', '7', '14', '30', 'all'];
 const plain = (win = '7', mod = (a) => a) => { const a = windowAnswer({ id: win }); a.repos = a.repos.filter((r) => r.name === OPEN_NAME); return mod(a); };
 async function rig({ stored = {}, answer = (id) => plain(id), shown = true } = {}) {
   const { mountBranches } = await import('../public/branches.js'); const document = makeDocument(); globalThis.document = document;
@@ -23,12 +24,12 @@ async function rig({ stored = {}, answer = (id) => plain(id), shown = true } = {
   const kept = { 'desk-branches': JSON.stringify({ v: 1, fav: [], view: 'stages', viewPicked: true, ...stored }) }; const calls = []; const wait = (ms = 8) => new Promise((r) => setTimeout(r, ms)); const timers = [];
   const win = { setTimeout: (f, ms) => { if (ms >= 5000) { timers.push(f); return {}; } return setTimeout(f, ms); }, clearTimeout() {}, addEventListener() {}, removeEventListener() {}, URL };
   const api = async (m, path) => { calls.push(path); const u = new URL(path, 'http://desk.test'); if (u.pathname !== '/api/branches') return u.pathname.endsWith('/events') ? { events: [] } : {}; return structuredClone(await answer(u.searchParams.get('window') ?? 'plain')); };
-  const page = mountBranches({ document, root, tab, count, win, watching: () => true, storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } }, openTicket() {}, api, shot: async () => new Response('{}', { status: 404 }) });
+  const page = mountBranches(DN({ document, root, tab, count, win, watching: () => true, storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } }, openTicket() {}, api, shot: async () => new Response('{}', { status: 404 }) }));
   const g = { document, root, tab, count, kept, calls, wait, page };
   g.seen = (n) => { for (let q = n; q && q !== document; q = q.parentNode) if (q.hidden) return false; return true; };
   g.text = (n) => (n?.textContent ?? '').replace(/\s+/g, ' ').trim(); g.key = (k) => root.querySelectorAll('[data-key]').find((x) => x.dataset.key === k && g.seen(x)) ?? null;
   g.press = async (k) => { const b = typeof k === 'string' ? g.key(k) : k; if (!b) throw new Error(`no button ${k}`); await b.click(); await wait(); };
-  g.radio = (w) => root.querySelectorAll('[role="radio"]').find((b) => g.text(b) === w); g.checked = () => root.querySelectorAll('[role="radio"]').filter((b) => WORDS.includes(g.text(b)) && b.getAttribute('aria-checked') === 'true').map(g.text);
+  g.sel = () => root.querySelectorAll('select').find((x) => x.dataset.key === 'x:win'); g.pick = async (word) => { const x = g.sel(); x.value = IDS[WORDS.indexOf(word)]; await document.fire(x, 'change'); await wait(); }; g.radio = (w) => root.querySelectorAll('[role="radio"]').find((b) => g.text(b) === w); /* the views only */ g.checked = () => [WORDS[IDS.indexOf(g.sel().value)]];
   g.paths = () => calls.filter((p) => p.startsWith('/api/branches?')).map((p) => new URL(p, 'http://desk.test').searchParams); g.store = () => JSON.parse(kept['desk-branches']);
   g.tick = async () => { for (const f of timers.splice(0)) f(); await wait(); }; g.until = async (f, ms = 1500) => { for (let t = 0; t < ms; t += 10) { const v = f(); if (v) return v; await wait(10); } return f(); };
   g.panel = () => root.querySelectorAll('[role="dialog"]').find((x) => g.seen(x)) ?? null; g.lanes = () => root.querySelectorAll('[data-lane-row]').map((x) => x.dataset.laneRow);
@@ -53,8 +54,8 @@ test('BWN-T13 s2 M2 a folded Finished group has no "n more finished" line; openi
 test('BWN-T13 s3 M3 a press while a read runs and then fails is read again; a press on the chosen window after a failure reads again', async () => {
   let fail = false; let release; const held = new Promise((r) => { release = r; }); let hold = false;
   const g = await rig({ answer: async (id) => { if (hold && id === '7') { await held; throw new Error('down'); } if (fail) throw new Error('down'); return plain(id); } });
-  hold = true; await g.tick(); await g.press(g.radio('30 days')); release(); await g.until(() => g.paths().some((p) => p.get('window') === '30')); assert.ok(g.paths().some((p) => p.get('window') === '30'), 'the pressed window was read');
-  hold = false; fail = true; await g.press(g.radio('All')); await g.wait(30); const n = g.paths().length; fail = false; await g.press(g.radio('All')); assert.ok(g.paths().length > n, 'pressing the chosen window again reads again');
+  hold = true; await g.tick(); await g.pick('30 days'); release(); await g.until(() => g.paths().some((p) => p.get('window') === '30')); assert.ok(g.paths().some((p) => p.get('window') === '30'), 'the pressed window was read');
+  hold = false; fail = true; await g.pick('All'); await g.wait(30); const n = g.paths().length; fail = false; await g.pick('All'); assert.ok(g.paths().length > n, 'pressing the chosen window again reads again');
 });
 test('BWN-T13 s4 M4 hide() drops the window of an opening; an id in no window reads the kept window again and keeps its note', async () => {
   const g = await rig(); const old = plain('all').repos[0].rows[0].id; const forty = whenRow(OPEN_NAME, 'feature/forty', { state: 'open', n: 900, tipAt: NOW - 40 * DAY, when: { at: NOW - 40 * DAY, kind: 'commit' } });
@@ -70,7 +71,7 @@ test('BWN-T13 s6 C2 no hand cursor and no hover tint on a row that cannot be ope
 });
 test('BWN-T13 s7 C3 the bar says Reading until the pressed window is in', async () => {
   let release; const held = new Promise((r) => { release = r; }); let hold = false; const g = await rig({ answer: async (id) => { if (hold) await held; return plain(id); } });
-  hold = true; await g.press(g.radio('30 days')); assert.match(g.text(g.root.querySelector('.brupdated')), /^Reading/); release(); await g.until(() => /^Updated/.test(g.text(g.root.querySelector('.brupdated')))); assert.match(g.text(g.root.querySelector('.brupdated')), /^Updated/);
+  hold = true; await g.pick('30 days'); assert.match(g.text(g.root.querySelector('.brupdated')), /^Reading/); release(); await g.until(() => /^Updated/.test(g.text(g.root.querySelector('.brupdated')))); assert.match(g.text(g.root.querySelector('.brupdated')), /^Updated/);
 });
 test('BWN-T13 s8 C4 a finished row goes by its newest event, a live row as before', () => {
   assert.equal(lastAt({ state: 'closed', movedAt: 9, when: { at: 5 } }), 5); assert.equal(lastAt({ state: 'merged', complete: true, completeAt: 9, doneAt: 9, movedAt: 9, when: { at: 5, kind: 'deleted' } }), 5);
@@ -113,5 +114,5 @@ test('BWN-T13 s16 F2 with a category picked the number of Archived only is the n
 test('BWN-T13 s17 F3 (R33) a press on the window switch closes every "more" again; another redraw does not', async () => {
   const rows = Array.from({ length: 40 }, (_, i) => goneRow(OPEN_NAME, `feature/h-${String(i).padStart(3, '0')}`, { gone: 'deleted', n: 900 + i, tipAt: NOW - i * 3600_000, when: { at: NOW - i * 3600_000, kind: 'deleted' } }));
   const g = await rig({ stored: { by: 'action' }, answer: withDone(rows) }); const more = () => g.root.querySelectorAll('button').find((b) => /^\d+ more finished$/.test(g.text(b))); assert.ok(more()); await more().click(); await g.wait(); assert.ok(!more(), 'open');
-  await g.tick(); assert.ok(!more(), 'open after a new read of the same window'); await g.press(g.radio('30 days')); await g.until(() => more()); assert.ok(more(), '30 days: closed again'); await g.press(g.radio('7 days')); await g.wait(); assert.ok(more(), 'and closed when the person comes back');
+  await g.tick(); assert.ok(!more(), 'open after a new read of the same window'); await g.pick('30 days'); await g.until(() => more()); assert.ok(more(), '30 days: closed again'); await g.pick('7 days'); await g.wait(); assert.ok(more(), 'and closed when the person comes back');
 });

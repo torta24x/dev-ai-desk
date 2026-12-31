@@ -377,9 +377,9 @@ deployed commit; with no `deploy` source, merged is complete. Until then it wait
 A branch turns complete when the desk first reads its merge in the deployed commit. That time is kept over a restart; one that
 was deployed before the desk looked takes its merge date. After `mergedHours` it leaves the list. An old answer of the server
 and the `fallback` keep a complete branch complete, but never make one complete. Finished: all still in sight, the last 10, and the last 10 of each kind.
-(That is the answer without `window`.) `GET /api/branches?window=today|7|30|all` (D19, T-0397) sends every branch with a dated event in the window: its last push,
+(That is the answer without `window`.) `GET /api/branches?window=1|2|3|7|14|30|all` (`today` still answers for an old page; a number is the last n x 24 hours) (D19, T-0397) sends every branch with a dated event in the window: its last push,
 commit, merge, closing, deletion or archive tag, whichever is newest; `when` says which, and `gone` marks a branch whose ref is gone (`deleted` or `archived`). A date
-is never a read time. A branch that has no date is only in `all`. At most 1,000 rows go out; rows that exist only as an archive tag are cut first. `counts.window` is `{ total, more, archived }`: `total` and `more` leave the archived-only rows out, `archived` counts them before the cut. Deletions
+is never a read time. A branch that has no date is only in `all`. At most 1,000 rows go out; rows that exist only as an archive tag are cut first. `counts.window` is `{ total, more, archived, done }`: `total` and `more` leave the archived-only rows out, `archived` counts them before the cut, `done` counts the finished rows that are not archived-only, before the cut (T-0402). Deletions
 and new archive tags have a real date from the day the desk first read the project (its ledger in branches-state.json); before that a tag dates by its commit.
 The desk never fetches: a merge without a pull request from another machine shows only after the checkout's next fetch.
 

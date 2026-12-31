@@ -141,7 +141,16 @@
 @media (max-width:1699px){.branches[data-view="stages"] .brside{position:relative;box-shadow:none}}
 @container (max-width:690px){.brrows .bltable{--name:200px;--say:calc(100cqw - 200px)}.brrows .blsay,.brrows .blsay *{white-space:normal}}
 /* Delta 2026-12-30 (T-0397): the window switch beside the views, the cut line, the mark in the tab and the card line of a date. Tokens only. */
-.brwins{margin-left:0}
+/* Delta 2026-12-31 (T-0402, D20, D21): one drop-down for the time and the "Show done" toggle, in the place of the four buttons. Tokens only; 28 px high like .brview. */
+.brwins{flex:none;align-self:flex-start;display:inline-flex;align-items:center;gap:var(--sp-2);margin:2px 0 0}
+.brwins :is(.brwinsel,.brshow){height:28px;min-height:0;margin:0;padding:0 var(--sp-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font:400 var(--fs-row)/1 var(--font-sans);cursor:pointer}
+.brwins .brshow{display:inline-flex;align-items:center;gap:var(--sp-1);color:var(--text-muted);box-shadow:none}
+.brwins .brshow:hover,.brwins .brwinsel:hover{background:var(--hover-tint)}
+.brwins .brshow[aria-pressed="true"]{background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface);box-shadow:inset 0 -2px 0 var(--brand);color:var(--text);font-weight:600}
+.brwins :is(.brwinsel,.brshow):focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.brwins .brshown{font-variant-numeric:tabular-nums}
+.brempty .brshowhint{margin-left:var(--sp-2);height:28px;padding:0 var(--sp-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font:400 var(--fs-row)/1 var(--font-sans);cursor:pointer}
+.branches[data-narrow] .brwins{align-self:center;margin-top:0}
 .brcut{flex:none;color:var(--text-muted);font-size:var(--fs-sm);white-space:nowrap}
 .brcut[hidden]{display:none}
 .brcardwhen{color:var(--text-muted)}

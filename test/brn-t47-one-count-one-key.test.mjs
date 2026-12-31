@@ -1,3 +1,4 @@
+import { withDone } from './helpers/show-done.mjs'; const DONE = (o) => ({ ...o, storage: withDone(o.storage) });
 // BRN-T47 [sev:med] Dev Desk T-0208 clarity 2: one rule for every count, one line that explains the signs, and a filter that looks like one (public/branches.js, branches.css, branch-cats.js).
 // Owner words (2026-12-22, verbatim): 16:20 "the curretn dev desk barch UI is more confusion , use playwrite to agive acces sto a agent haiku withjout any context ... then you improvide on it 2 tmes"
 // 17:27 "use more meuted color for backround"
@@ -28,7 +29,7 @@ async function page(rows, { wide = true, stored = {} } = {}) {
   const document = makeDocument(); globalThis.document = document; const make = document.createElement; document.createElement = (t) => Object.assign(make(t), { setPointerCapture() {}, releasePointerCapture() {} }); const root = document.createElement('main'); document.body.append(root); const wait = (ms = 8) => new Promise((r) => setTimeout(r, ms)); const g = { wide }; const sized = [];
   const kept = { 'desk-branches': JSON.stringify({ v: 1, fav: [], ...stored }) }; const view = viewOf(rows); for (const r of view.repos) r.rows = r.rows ?? [];
   const win = { setTimeout: (f, ms) => (ms >= 5000 ? {} : setTimeout(f, ms)), clearTimeout: (x) => clearTimeout(x), addEventListener: (type, f) => { if (type === 'resize') sized.push(f); }, removeEventListener() {}, matchMedia: () => ({ matches: !g.wide, addEventListener() {} }) };
-  await mountBranches({ document, root, tab: null, count: null, win, storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } }, openTicket() {}, api: async () => structuredClone(view), shot: async () => new Response('{}', { status: 404 }), firstView: 'stages' }).show(); await wait();
+  await mountBranches(DONE({ document, root, tab: null, count: null, win, storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } }, openTicket() {}, api: async () => structuredClone(view), shot: async () => new Response('{}', { status: 404 }), firstView: 'stages' })).show(); await wait();
   g.key = (k) => root.querySelectorAll('[data-key]').find((x) => x.dataset.key === k) ?? null; g.press = async (k) => { const b = typeof k === 'string' ? g.key(k) : k; assert.ok(b, `the button ${k}`); await b.click(); await wait(); };
   const n = (b, cls) => Number(b.querySelector(cls).textContent); const parts = (sel, id, cls) => root.querySelectorAll(sel).filter((b) => b.dataset[id]).map((b) => [b.dataset[id], n(b, cls)]);
   g.tags = () => ({ all: n(g.key('t'), '.brtagcount'), cats: n(g.key('k'), '.brcatcount'), projects: parts('.brtagpick', 'tag', '.brtagcount').filter(([, c]) => c), kinds: parts('.brcat', 'cat', '.brcatcount').filter(([, c]) => c) });

@@ -1,3 +1,4 @@
+import { withDone as wD } from './helpers/show-done.mjs';
 // Shared by BRN-T29 to BRN-T32 (T-0208 round 9): one made-up branch for each shape that the real rows of the desk have (read 2026-12-22:
 // 93 active and 82 completed ones), with made-up names, and what the owner must be told about it. No test in here.
 // want: done, here (milestone), early (milestones reached after a gap), word (beside the name; null = not held here).
@@ -62,6 +63,6 @@ export const reachOf = (d, cx, cy) => { const out = []; for (const [, k, rest] o
 export async function pageOf(rows, stored = {}) {
   const { mountBranches } = await import('../public/branches.js'); const document = makeDocument(); globalThis.document = document; const make = document.createElement; document.createElement = (t) => Object.assign(make(t), { setPointerCapture() {}, releasePointerCapture() {} }); const root = document.createElement('main'); const tab = document.createElement('button'); document.body.append(tab, root); const kept = { ...stored }; const view = viewOf(rows); const calls = [];
   const win = { setTimeout: (f, ms) => (ms >= 5000 ? {} : setTimeout(f, ms)), clearTimeout: (x) => clearTimeout(x), addEventListener() {}, removeEventListener() {} }; const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
-  const p = mountBranches({ document, root, tab, count: document.createElement('span'), win, watching: () => true, storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } }, openTicket() {}, api: async (m, path) => { calls.push(path); return structuredClone(view); }, shot: async () => new Response('{}', { status: 404 }) }); await p.show(); await wait();
+  const p = mountBranches({ document, root, tab, count: document.createElement('span'), win, watching: () => true, storage: wD({ getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } }), openTicket() {}, api: async (m, path) => { calls.push(path); return structuredClone(view); }, shot: async () => new Response('{}', { status: 404 }) }); await p.show(); await wait();
   return { document, root, kept, calls, wait, key: (k) => root.querySelectorAll('[data-key]').find((x) => x.dataset.key === k), dial: () => root.querySelectorAll('[data-spoke]').map((x) => x.dataset.spoke).sort(), rows: () => root.querySelectorAll('[data-lane-row]').map((x) => x.dataset.laneRow).sort(), shown: (n) => root.querySelectorAll('[data-count]').find((x) => x.dataset.count === n), panel: () => root.querySelectorAll('[role="dialog"]').find((x) => !x.hidden) ?? null };
 }

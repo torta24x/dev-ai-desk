@@ -179,13 +179,14 @@ export const pointsOf = (row) => { const c = clubbed(row); return [...c.build.gi
 // ---- One sentence for each branch (T-0208 clarity 1). Owner 12-22: "still the clarity is missing". The page draws these words and adds none.
 export const GROUPS = [ // in the order of the page
   { id: 'action', label: 'Needs action', tip: 'A person must do the next step' },
+  // Delta 2026-12-31 (T-0402, D21): Finished and Archived only stand last, so the open groups read first.
   { id: 'building', label: 'Being built', tip: 'Work goes on, or a check is running' },
   { id: 'landed', label: 'Merged, waiting for the deploy', tip: 'Merged already. It goes live with the next deploy. Nothing to do' },
   { id: 'inuse', label: 'In use, merge still to do', tip: 'Runs on the live copy already; the base branch does not have it' },
-  { id: 'finished', label: 'Finished', tip: 'Merged and in use, or closed' },
-  { id: 'archived', label: 'Archived only', tip: 'Branches that exist only as an archive tag' }, // Delta 2026-12-30 (T-0397, R25)
   { id: 'quiet', label: 'Quiet', tip: 'No change for over 2 hours, and the branch is not pushed' },
   { id: 'base', label: 'Base branches', tip: 'The branches all work is merged into' },
+  { id: 'finished', label: 'Finished', tip: 'Merged and in use, or closed' },
+  { id: 'archived', label: 'Archived only', tip: 'Branches that exist only as an archive tag' }, // Delta 2026-12-30 (T-0397, R25)
 ];
 export const STEPS = {
   build: { name: 'Build', tip: 'Commits and local checks' }, pr: { name: 'Pull request', tip: 'Pushed to GitHub, pull request open' },

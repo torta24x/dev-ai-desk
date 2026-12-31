@@ -150,6 +150,8 @@
 .blunder .blwhen{color:var(--text-muted);white-space:nowrap}
 .blrow[data-ended] .blcell > :not(.blword,.blsaid),.blrow[data-ended] .blcell::before,.blrow[data-ended] .blcell::after{opacity:.6}
 .blrow[data-ended] .blbranch{color:var(--text-muted)}
+/* Delta 2026-12-31 (T-0402, D21): by project the finished rows stand in one group after the last project; a line sets it apart (by action every group head has one already). */
+.bllanes[data-by="project"] .blbody[aria-label^="Finished"]{border-top:1px solid var(--border)}
 .blrow[data-gone] .blopen{display:none}
 .blrow[data-gone] .blchevron{visibility:hidden}
 .bllanes button.blmorefin{height:28px;margin:0 0 0 var(--sp-2);padding:0 var(--sp-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text-muted);font:400 var(--fs-row)/1 var(--font-sans);cursor:pointer}
