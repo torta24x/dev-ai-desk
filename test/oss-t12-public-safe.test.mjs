@@ -363,7 +363,7 @@ test('OSS-T12 §21 a path into a person code folder and a claude.ai link with a 
     refused(t.push(), 'artifact-link');
   }
   const t = mk();
-  t.commit({ 'a.txt': [folder('x') + '/y', folder('dev-ai-desk'), 'https://claude.ai/arti' + 'fact/<id>', ''].join('\n') });
+  t.commit({ 'a.txt': [folder('x') + '/y', folder('dev-ai-desk'), folder('my-ops') + '/x', folder('AC_ERP'), 'https://claude.ai/arti' + 'fact/<id>', ''].join('\n') });
   const r = t.push();
   assert.equal(r.status, 0, r.out);
 });

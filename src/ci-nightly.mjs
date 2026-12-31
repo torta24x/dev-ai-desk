@@ -67,7 +67,7 @@ function nightlyRecord(ctx, { id, name, p, startMs, mtime, runningShas }) {
     else if (last.state !== 'failed') { last.state = 'failed'; last.why = 'no done line'; }
   }
   const iso = (ms) => (ms === null ? null : new Date(ms).toISOString());
-  const raw = { schema: 1, id, source: 'qserver', kind: 'nightly', name: 'dev-nightly', repo: 'AC_ERP', cwd: null, branch: 'dev', sha: p.sha,
+  const raw = { schema: 1, id, source: 'qserver', kind: 'nightly', name: 'dev-nightly', repo: ctx.cfg?.project ?? 'AC_ERP', cwd: null, branch: 'dev', sha: p.sha,
     command: 'dev-nightly.sh', starter: { via: 'cron' }, host: null, state, startedAt: iso(startMs), endedAt: iso(endedAt), note,
     jobs: [{ key: 'nightly', name: 'nightly', group: 'nightly', state, startedAt: iso(startMs), endedAt: iso(endedAt), log: name,
       steps: steps.map(({ at, ...x }) => ({ ...x, startedAt: iso(at) })) }] };

@@ -20,7 +20,7 @@ import { SUMMARY_KEY, eventOfLocal, parseGhId, projectOf, workflowOfLocal } from
 export const CI_DEFAULTS = Object.freeze({
   publicLogs: false, runsDir: '~/code/my-ops/ci-runs',
   replayRoots: ['~/code/AC_ERP/testing/reports/ci', '~/code/my-ops/worktrees/*/testing/reports/ci'],
-  replayHome: '~/.cache/ag-ci-replay', nightlyDir: '~/code/my-ops/dev-nightly/logs',
+  replayHome: '~/.cache/ag-ci-replay', nightlyDir: '~/code/my-ops/dev-nightly/logs', project: 'AC_ERP', // the project of a replay in a worktree and of a nightly run
   days: 14, limit: 200, loadLimit: 18, listMs: 10000, runMs: 5000, tailMs: 2000,
   tailBytes: 262144, downloadMaxBytes: 209715200, rescanMs: 5000,
   // GitHub runs (src/ci-github.mjs): counted calls an hour, how often the list is read (slowed), an open live run, logs in memory.

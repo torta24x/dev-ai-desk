@@ -461,7 +461,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         if (!fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused');
         const r = reportsSwitch(reportsFile, await readBody(req)); return send(res, r.status, r.body); // '/api/reports/switch'
       }
-      if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipelineView(readState(pipelineFile)));
+      if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipelineView(readState(pipelineFile), store.config.pipelineNames ?? null));
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         { const lists = flow?.cache && !see.guest && url.searchParams.get('stamp') === '1' && (path === '/api/flow/agents' || path === '/api/flow/tasks'); // Delta 2026-12-29 (T-0328): the lists read the tables, so settled is false while a round writes them

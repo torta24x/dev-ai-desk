@@ -34,6 +34,7 @@ The server reads `config.json`. Copy `config.example.json` to start. File order:
 | tabs | object | none = both off | Two tabs that are off unless the word here is true; see [tabs](#tabs). | {"prompts": true} |
 | tabs.prompts | boolean | false | true = the Prompts tab. It also needs prompt.enabled. | true |
 | tabs.threads | boolean | false | true = the Threads button in the header. | true |
+| pipelineNames | object | none | Words to show in place of the made-up ones in the texts of the deploy graph: `{ "AC ERP": "Shop" }`. | see left |
 
 ## What the board answer sends
 
@@ -126,6 +127,7 @@ The CI tab (off by default). Keys sit under `ci` in config.json.
 | nightlyDir | string | see example | Folder of nightly run logs. | "/path/to/nightly/logs" |
 | days | integer | 14 | How many days of runs the list shows. | 14 |
 | limit | integer | 200 | Most runs of each source (local, GitHub) the list returns. | 200 |
+| project | string | "AC_ERP" | The project name of a replay that ran in a worktree, and of a nightly run. | "shop" |
 | loadLimit | number | 18 | Load average shown as the machine's limit. | 18 |
 | listMs | integer | 10000 | How often the run list reloads. | 10000 |
 | runMs | integer | 5000 | How often an open run reloads. | 5000 |

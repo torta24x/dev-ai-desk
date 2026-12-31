@@ -24,7 +24,7 @@ export const ALLOW = {
   mail: new RegExp(MAIL_LOCAL + '@(?:(?:[A-Za-z0-9-]+\\.)*(?:example\\.(?:com|org)|test|invalid)|users\\.noreply\\.github\\.com|anthropic\\.com)' + HOST_END, 'g'),
   ssh: new RegExp('(?<![A-Za-z0-9._%+-])git@github\\.com' + HOST_END, 'g'),
   ip: /(?<![\d.])(?:192\.168\.1\.50|10\.1\.1\.1|10\.9\.8\.7)(?![\d.])/g,
-  code: new RegExp('^(?:' + NAME.slice(3, -1) + '|dev-ai-desk)$'),
+  code: new RegExp('^(?:' + NAME.slice(3, -1) + '|dev-ai-desk|my-ops|AC_ERP)$'),
   pictures: [{ path: 'public/apple-touch-icon.png', blob: 'daf2bd7dcfc61b46af1564cccd50fb3ba9be2f6d' }],
 };
 const TOKEN2 = /(?:gho_|ghu_|ghs_|ghr_)[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30}/;

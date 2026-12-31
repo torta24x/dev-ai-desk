@@ -115,8 +115,10 @@ function redPath(items) {
   return { nodes, edges };
 }
 // What the page draws: the graphs, every live item, the last 5 runs per node (newest first) and the red path.
-export function pipelineView(state) {
+// names = { "a word in these texts": "the word to show" }, from the config key pipelineNames: the texts here use a made-up product.
+export function pipelineView(state, names = null) {
+  const say = (v) => { let s = JSON.stringify(v); for (const [from, to] of Object.entries(names ?? {})) if (from) s = s.replaceAll(JSON.stringify(from).slice(1, -1), JSON.stringify(String(to)).slice(1, -1)); return JSON.parse(s); };
   const runs = {};
   for (const r of [...state.runs].reverse()) { const list = (runs[r.node] ??= []); if (list.length < 5) list.push(r); }
-  return { graphs: GRAPHS, states: STATES, items: state.items, runs, red: redPath(state.items), updatedAt: state.updatedAt, ...(state.error ? { error: state.error } : {}), ...(state.missing ? { missing: true } : {}) };
+  return { graphs: names ? say(GRAPHS) : GRAPHS, states: STATES, items: state.items, runs, red: redPath(state.items), updatedAt: state.updatedAt, ...(state.error ? { error: state.error } : {}), ...(state.missing ? { missing: true } : {}) };
 }

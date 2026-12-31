@@ -180,7 +180,7 @@ async function replayRecord(ctx, { id, file, root, rootReal, report, running, li
     }
   }
   const raw = { schema: 1, id, source: 'qserver', kind: 'replay', name: `ci:replay${workflow === '.github/workflows/ci.yml' ? '' : ` (${basename(workflow)})`}`,
-    repo: inWorktrees ? 'AC_ERP' : basename(checkout), cwd: inWorktrees ? `worktrees/${basename(checkout)}` : basename(checkout),
+    repo: inWorktrees ? ctx.cfg?.project ?? 'AC_ERP' : basename(checkout), cwd: inWorktrees ? `worktrees/${basename(checkout)}` : basename(checkout),
     branch: typeof report.branch === 'string' ? report.branch : null,
     sha: typeof report.sha === 'string' && SHA_RE.test(report.sha) ? report.sha : null, command: 'pnpm ci:replay', starter: null, host: null,
     state: runState, startedAt, endedAt: result === null ? null : report.endedAt ?? null, note: result === null && !running ? DIED : null, stamps, jobs };
