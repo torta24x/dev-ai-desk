@@ -69,10 +69,7 @@ export function realExecIn(cmd, args, input) {
 }
 
 // A tmux prompt asks this before typing (src/prompts.mjs): true only when the pane is alive and takes keys.
-export async function paneTakesKeys(exec, target) {
-  const r = await exec('tmux', ['display-message', '-p', '-t', target, '#{pane_dead}|#{pane_in_mode}|#{pane_input_off}']);
-  return r?.code === 0 && String(r.stdout).trim() === '0|0|0';
-}
+export { paneTakesKeys } from './sessions.mjs'; // Δ 2026-12-31 (T-0212): one guard, in sessions.mjs
 
 // One sender per pane on this machine: more than one desk runs here.
 function takeLock(dir, pane) {

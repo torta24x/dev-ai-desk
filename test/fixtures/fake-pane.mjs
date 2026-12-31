@@ -24,6 +24,11 @@ export function fakeExec(screens = {}) {
       if (Array.isArray(s)) { const i = seq.get(target) ?? 0; seq.set(target, i + 1); s = s[Math.min(i, s.length - 1)]; }
       return { code: 0, stdout: s, stderr: '' };
     }
+    if (cmd === 'tmux' && args[0] === 'display-message') { // T-0212: the look at the pane mode; exec.modes[target] = answer text or a list of them
+      const target = args[args.indexOf('-t') + 1]; let m = exec.modes?.[target] ?? '0|0|0';
+      if (Array.isArray(m)) { const i = seq.get('mode:' + target) ?? 0; seq.set('mode:' + target, i + 1); m = m[Math.min(i, m.length - 1)]; }
+      return { code: 0, stdout: m + '\n', stderr: '' };
+    }
     return { code: 0, stdout: '', stderr: '' };
   };
   exec.screens = screens; exec.calls = calls;
