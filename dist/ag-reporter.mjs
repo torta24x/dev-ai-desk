@@ -241,12 +241,12 @@ const letterOf = (role) => AGENT_LETTERS.find((a) => a.roles.includes(role))?.le
 const partWords = (text, module) => (module && String(text).toUpperCase().startsWith(module) ? `part ${text}` : String(text));
 const NAME_PX = 6.6; // px a character of .fwho (12 px Arial bold), a little over the widest full name measured (6.46)
 const TAIL = /^\s*\w+\s+T-\d{4,}((?:\s+r\d+)?\s*:?\s*)(.*)$/is;
-function agentWho({ letter, n, role, ticket, module = null }, { text = null, away = false } = {}) {
+function agentWho({ letter, n, role, ticket, module = null }, { text = null, away = false, team = null } = {}) { // team: the name of the team (D24), "Dax D2 Dev" in place of "D2 Dev agent"
   const a = AGENT_LETTERS.find((x) => x.letter === letter); if (!a) return null;
-  const id = `${letter}${n}`, short = `${id} ${a.word}`, name = `${short} agent`;
+  const id = `${letter}${n}`, short = `${id} ${a.word}`, name = team ? `${team} ${short}` : `${short} agent`;
   const long = name + (role === 'test' ? ', writer' : role === 'run' ? ', runner' : '');
   const m = TAIL.exec(String(text ?? ''));
-  return { id, name, long, ticket, fit: away ? [`${name} ${ticket}`, `${short} ${ticket}`, short] : [name, short],
+  return { id, name, long, ticket, fit: away ? [`${name} ${ticket}`, `${short} ${ticket}`, short] : team ? [name, `${team} ${id}`, short] : [name, short],
     row: `${long} ${ticket}${m ? `${m[1]}${partWords(m[2], module)}` : ''}`.trimEnd(), ...(away ? { away: true } : {}) };
 }
 const bottomName = (n, roomPx) => n.who.fit.find((t) => t.length * NAME_PX <= roomPx + 0.01) ?? n.who.fit.at(-1);
@@ -754,14 +754,17 @@ function chainStages(agents, edges = [], { ticket, closed = false, status = null
 
 // T-0389: the one caller of agentWho. name: a row of flow_name; a: { description, name }; group: the ticket of the chain it is drawn in, or null.
 // A name goes out only while the present words still fit it.
+let teamNames = null; // D24 (T-0405): role of a team -> its name or null
+const setTeamNames = (of) => { teamNames = of; };
+const teamOf = (letter) => { const team = { W: 'planning', P: 'planning', C: 'planning', X: 'planning', D: 'dev', T: 'test' }[letter]; try { return (team && teamNames?.(team)) || null; } catch { return null; } };
 function whoOf(name, a, group = null) {
   const fromText = loopRole(a.description), r = fromText ?? loopRole(a.name);
   if (!name || !r || r.ticket !== name.ticket || letterOf(r.role) !== name.letter) return null;
   return agentWho({ letter: name.letter, n: name.n, role: r.role, ticket: name.ticket, module: r.module ?? null },
-    { text: fromText ? a.description : a.name, away: group != null && group !== name.ticket });
+    { text: fromText ? a.description : a.name, away: group != null && group !== name.ticket, team: teamOf(name.letter) });
 }
 
-return { AGENT_LETTERS, letterOf, agentWho, loopRole, BACK, DEFAULT_LABEL, kindOf, CHAIN_EDGES, chainEdges, STAGE_MODEL, DEFAULT_COLOURS, modelColour, finalReviews, chainStages, whoOf };
+return { AGENT_LETTERS, letterOf, agentWho, loopRole, BACK, DEFAULT_LABEL, kindOf, CHAIN_EDGES, chainEdges, STAGE_MODEL, DEFAULT_COLOURS, modelColour, finalReviews, chainStages, setTeamNames, whoOf };
 })();
 
 // ---- src/repos.mjs ----

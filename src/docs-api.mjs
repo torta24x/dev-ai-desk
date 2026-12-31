@@ -6,6 +6,7 @@ import { writeAnswer } from './compress.mjs';
 import { createDocsReader } from './docs-reader.mjs';
 import { DOCS_LIMITS } from './docs-scan.mjs';
 import { DeskError } from './store.mjs';
+import { openTeamNames } from './team-names.mjs'; // D24 (T-0405)
 
 // Delta 2026-12-25 (T-0246): the four limits of the scan are no second copy here, they come from src/docs-scan.mjs (only the values: the scan still runs in the worker).
 export const DOCS_DEFAULTS = { enabled: false, refreshMs: 60_000, ...DOCS_LIMITS, homes: [], flows: { skill: null, guard: null, rules: null }, graphs: { dir: null, crontab: 'crontab' } };
@@ -87,12 +88,18 @@ const off = () => new DeskError('docs_off', 'the docs are off here'); // one wor
 export function openDocs({ config, example = {}, home = process.env.HOME, chainFlow = null, log = console.error, ...parts } = {}) {
   const docs = docsConfig(config, example, home);
   const reader = createDocsReader({ docs, home, log, inForce: () => inForceOf(chainFlow).flow, ...parts });
+  const atlas = docs.homes.find((h) => h.id === 'atlas'), names = atlas ? openTeamNames({ dir: atlas.root }) : null;
   const textOf = (r) => r.text ?? JSON.stringify(r);
   // -> { status, text } for writeDocs, or a DeskError that server.mjs turns into its status
-  async function route({ method, path, query, isOwner = false, publicMode = false }) {
+  async function route({ method, path, query, isOwner = false, publicMode = false, ownPage = false, readBody = null }) {
+    if (method === 'POST' && path === '/api/docs/names') { // the one write of the docs: a team gets another name
+      if (publicMode || isOwner !== true) throw off(); if (ownPage !== true) throw new DeskError('bad_origin', 'refused'); if (!names) throw new DeskError('not_found', 'no such team');
+      const b = await readBody?.(); return { status: 200, text: JSON.stringify(names.rename(String(b?.role ?? ''), b?.name)) };
+    }
     if (method !== 'GET') throw new DeskError('not_found', 'no such route');
     if (path === '/api/docs') return { status: 200, text: JSON.stringify(publicMode ? { on: false, why: 'address' } : isOwner !== true ? { on: false, why: 'owner' } : reader.peek()) };
     if (publicMode || isOwner !== true) throw off();
+    if (path === '/api/docs/names') return { status: 200, text: JSON.stringify({ names: names?.all() ?? {} }) };
     if (path === '/api/docs/map') return { status: 200, text: textOf(reader.map(query.get('have'))) };
     if (path === '/api/docs/flows') {
       const r = reader.flows(); if (r.text === undefined) return { status: 200, text: JSON.stringify(r) };
@@ -109,5 +116,5 @@ export function openDocs({ config, example = {}, home = process.env.HOME, chainF
     }
     throw new DeskError('not_found', 'no such route');
   }
-  return { route, write: (res, r) => writeDocs(res, r.status, r.text), reader, close: () => reader.stop() };
+  return { names, route, write: (res, r) => writeDocs(res, r.status, r.text), reader, close: () => reader.stop() };
 }

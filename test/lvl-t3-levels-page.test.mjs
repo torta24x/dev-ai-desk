@@ -17,7 +17,7 @@ const zoomed = (w) => { root(w); const c = w.seen('docs-levels-canvas')[0]; asse
 
 test('LVL-T3 s1 the bare address opens Agent levels: first in the row, the level in use, its steps', async (t) => {
   const w = await world(t); await w.open(null); assert.equal(w.view(), 'flows'); assert.equal(data(w.root, 'state'), 'ready'); assert.equal(w.seen('docs-levels').length, 1); assert.equal(w.seen('docs-step').length, 11); assert.deepEqual(on(w), ['advanced2']);
-  const seg = w.one('docs-seg-flows').parentNode; assert.deepEqual([...seg.children].map((n) => data(n, 'testid')), ['docs-seg-flows', 'docs-seg-map', 'docs-seg-graphs']); assert.equal(w.one('docs-seg-flows').textContent.trim(), 'Agent levels'); assert.equal(w.one('docs-seg-map').textContent.trim(), 'Map'); assert.deepEqual(pressed(w), ['docs-seg-flows']); assert.equal(plays(w), 1, 'the path plays once');
+  const seg = w.one('docs-seg-flows').parentNode; assert.deepEqual([...seg.children].map((n) => data(n, 'testid')), ['docs-seg-flows', 'docs-seg-map', 'docs-seg-graphs', 'docs-seg-atlas'], 'D23 (T-0404): Atlas is the last one, hidden without its home'); assert.equal(w.one('docs-seg-flows').textContent.trim(), 'Agent levels'); assert.equal(w.one('docs-seg-map').textContent.trim(), 'Map'); assert.deepEqual(pressed(w), ['docs-seg-flows']); assert.equal(plays(w), 1, 'the path plays once');
   assert.equal(w.seen('uml-box').length, 0, 'no box of the map'); assert.match(w.one('docs-live').textContent, /Agent levels|Advanced L2/);
 });
 test('LVL-T3 s1 the levels do not wait for the map, and a map that fails does not hide them', async (t) => {

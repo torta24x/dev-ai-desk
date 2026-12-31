@@ -226,12 +226,12 @@ export const letterOf = (role) => AGENT_LETTERS.find((a) => a.roles.includes(rol
 export const partWords = (text, module) => (module && String(text).toUpperCase().startsWith(module) ? `part ${text}` : String(text));
 export const NAME_PX = 6.6; // px a character of .fwho (12 px Arial bold), a little over the widest full name measured (6.46)
 const TAIL = /^\s*\w+\s+T-\d{4,}((?:\s+r\d+)?\s*:?\s*)(.*)$/is;
-export function agentWho({ letter, n, role, ticket, module = null }, { text = null, away = false } = {}) {
+export function agentWho({ letter, n, role, ticket, module = null }, { text = null, away = false, team = null } = {}) { // team: the name of the team (D24), "Dax D2 Dev" in place of "D2 Dev agent"
   const a = AGENT_LETTERS.find((x) => x.letter === letter); if (!a) return null;
-  const id = `${letter}${n}`, short = `${id} ${a.word}`, name = `${short} agent`;
+  const id = `${letter}${n}`, short = `${id} ${a.word}`, name = team ? `${team} ${short}` : `${short} agent`;
   const long = name + (role === 'test' ? ', writer' : role === 'run' ? ', runner' : '');
   const m = TAIL.exec(String(text ?? ''));
-  return { id, name, long, ticket, fit: away ? [`${name} ${ticket}`, `${short} ${ticket}`, short] : [name, short],
+  return { id, name, long, ticket, fit: away ? [`${name} ${ticket}`, `${short} ${ticket}`, short] : team ? [name, `${team} ${id}`, short] : [name, short],
     row: `${long} ${ticket}${m ? `${m[1]}${partWords(m[2], module)}` : ''}`.trimEnd(), ...(away ? { away: true } : {}) };
 }
 export const bottomName = (n, roomPx) => n.who.fit.find((t) => t.length * NAME_PX <= roomPx + 0.01) ?? n.who.fit.at(-1);

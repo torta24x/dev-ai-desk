@@ -20,7 +20,7 @@ const SHAPES = {
   ci: ['', `/(${inner(ID_RE)})`, `/(${inner(ID_RE)})/(${NOT_DOTS}${inner(KEY_RE)})`],
   deploy: ['', `/(${ITEM})`],
   reports: [''],
-  docs: ['', '/(map|uml|flows|graphs)', '/(map)/(p_[0-9a-f]{12})', '/(uml|flows)/([a-z0-9]{1,20})', '/(file|near)/(f_[0-9a-f]{12})', '/(graphs)/([a-z][a-z0-9-]{0,30})'],
+  docs: ['', '/(map|uml|flows|graphs)', '/(map)/(p_[0-9a-f]{12})', '/(uml|flows)/([a-z0-9]{1,20})', '/(file|near)/(f_[0-9a-f]{12})', '/(graphs)/([a-z][a-z0-9-]{0,30})', '/(atlas)', '/(atlas)/([a-z0-9][a-z0-9-]{0,39})'], // D23 (T-0404): the Atlas tree
   handover: [''],
   usage: [''],
   accounts: [''],

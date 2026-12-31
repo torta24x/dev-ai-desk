@@ -20,6 +20,7 @@ import { mountGraphs } from './docs-graphs.js';
 import { CAP, FILE_KINDS, hopsOf, layoutHomes, layoutNear, layoutPackage, LINK_LOOK, lookOf, readMap, ringIn, wayTo } from './docs-map-place.js';
 import { copyPath, itemsFor, openMenu } from './docs-menu.js';
 import { mountPanel } from './docs-panel.js';
+import { mountTree, TREE_HOME } from './docs-tree.js'; // D23 (T-0404, 2026-12-31): Atlas, a tree of MD files with the picked one as a page
 
 const POLL_MS = 60_000; // when the peek does not say how often
 const READING_MS = 1000, READING_MAX = 30;
@@ -31,7 +32,7 @@ const ROWS = 8; // of the search list
 const CLOSED = { address: 'Docs is at the local address of this desk.', owner: 'Docs is open to an owner of this desk only.' };
 const LEFT = { notIncluded: 'not in the patterns of the home', tooBig: 'too big, not all links read', unreadable: 'could not be read', symlinkOut: 'link that leaves its home, or a hard link', backup: 'backup copy', limit: 'over the file limit',
   skippedFolders: 'folder that is never entered', notFile: 'not a plain file', rootMissing: 'home folder not found', examples: 'path with an example mark', memoryMarkOutside: 'memory mark in a home that is not memory' };
-const TAIL = /^(?:(map)\/(p_[0-9a-f]{12})|(file|near)\/(f_[0-9a-f]{12})|flows(?:\/([a-z0-9]{1,20}))?|graphs(?:\/([a-z][a-z0-9-]{0,30}))?|map|uml(?:\/([a-z0-9]{1,20}))?)$/;
+const TAIL = /^(?:(map)\/(p_[0-9a-f]{12})|(file|near)\/(f_[0-9a-f]{12})|flows(?:\/([a-z0-9]{1,20}))?|graphs(?:\/([a-z][a-z0-9-]{0,30}))?|map|atlas(?:\/[a-z0-9][a-z0-9-]{0,39})?|uml(?:\/([a-z0-9]{1,20}))?)$/;
 const AT_ONCE = /^(?:map|(?:flows|uml)(?:\/.*)?)?$/; // a place that needs no map
 const TALL = 880; // px of window: from here the table of the levels starts open
 const W = LEVEL_WORDS;
@@ -44,12 +45,13 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   const el = (tag, cls, id, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (id) n.dataset.testid = id; if (text !== undefined) n.textContent = text; return n; };
   const button = (cls, id, text, act) => { const b = el('button', cls, id, text); b.setAttribute('type', 'button'); if (act) b.addEventListener('click', act); return b; };
 
-  const state = { view: 'flows', pkg: null, sub: null, file: null, shown: {}, off: [], kinds: [], only: null, onlySub: null, q: '', flow: null, graph: null }; // off, kinds: what the chips hide; only, onlySub: the one folder on show, or the one subfolder in it
+  const state = { view: 'flows', pkg: null, sub: null, file: null, shown: {}, off: [], kinds: [], only: null, onlySub: null, q: '', flow: null, graph: null, leaf: null }; // leaf: the page of the Atlas tree; off, kinds: what the chips hide; only, onlySub: the one folder on show, or the one subfolder in it
   const LEVELS = ['flows', 'uml'], onLevels = () => LEVELS.includes(state.view); // flows = Agent levels, uml = the full diagram of one level
-  const onMap = () => !onLevels() && state.view !== 'graphs'; // homes, package, near
+  const onMap = () => !onLevels() && !['graphs', 'atlas'].includes(state.view); // homes, package, near
   let lv = null, fresh = true; // lv = the drawing of the levels and its zoom; fresh = the view was just opened, so the path plays once
   let own = 0, chosen = false; // own > 0: the page picks the place itself; chosen: a person presses in the diagrams
   const byPage = (f) => { own++; try { return f(); } finally { own--; } };
+  let tree = null; const treeFiles = () => (map ? readMap(map).files.filter((f) => map.homes[f.home].id === TREE_HOME).map((f) => fileAt(f.id)) : []);
   let graphs = null, showing = false; // Δ 2026-12-25 (T-0252): the diagrams; showing = they were asked to show, so a new draw only fits them
   let centre = null; // the file in the middle of the neighbours view; state.file is the picked one
   let mapView = 'homes'; // the view that the Map segment goes back to
@@ -89,7 +91,8 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     const bar = el('div', 'docsbar'); const seg = el('div', 'docsseg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'View');
     const toFlows = button('', 'docs-seg-flows', W.page.view, () => { if (state.view !== 'flows') go('flows'); });
     const toMap = button('', 'docs-seg-map', W.page.map, () => { if (!onMap()) { go(mapView, { sub: state.sub }); if (state.view === 'near') known(centre); } });
-    const toGraphs = button('', 'docs-seg-graphs', W.page.graphs, () => { if (state.view !== 'graphs') go('graphs'); }); toGraphs.hidden = true; seg.append(toFlows, toMap, toGraphs);
+    const toGraphs = button('', 'docs-seg-graphs', W.page.graphs, () => { if (state.view !== 'graphs') go('graphs'); }); toGraphs.hidden = true;
+    const toAtlas = button('', 'docs-seg-atlas', 'Atlas', () => { if (state.view !== 'atlas') go('atlas'); }); toAtlas.hidden = true; seg.append(toFlows, toMap, toGraphs, toAtlas);
     const swap = button('docsswap', 'docs-diagram-toggle', '', () => go(state.view === 'uml' ? 'flows' : 'uml'));
     const crumb = el('nav', 'docscrumb', 'docs-crumb'); crumb.setAttribute('aria-label', 'Where you are');
     const chips = el('div', 'docschips'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Homes');
@@ -104,7 +107,8 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     const extra = el('span', 'docsnote'), slow = el('span', 'docsnote', 'docs-status-reading'); slow.hidden = true; for (const n of [key, files, left, slow, hops, way, lines, extra, kinds]) status.append(n, ' '); legend(key); // the spaces are for a reader of the plain text
     const live = el('div', 'docslive', 'docs-live'); live.setAttribute('aria-live', 'polite');
     root.replaceChildren(bar, body, status, live);
-    ui = { bar, toMap, toFlows, toGraphs, swap, crumb, only, chips, find, search, match, list, body, stage, levels, flow, diagrams, says, status, key, files, left, hops, way, lines, kinds, extra, slow, live };
+    const atlas = el('div', 'docstree', 'docs-tree'); atlas.hidden = true; body.append(atlas); tree = mountTree({ document, host: atlas, onAddress: (name) => { state.leaf = name; address(); }, ask: (id, alive) => ask(id, () => alive() && visible && state.view === 'atlas'), names: () => api('GET', '/api/docs/names'), rename: (role, name) => api('POST', '/api/docs/names', { role, name }) });
+    ui = { atlas, toAtlas, bar, toMap, toFlows, toGraphs, swap, crumb, only, chips, find, search, match, list, body, stage, levels, flow, diagrams, says, status, key, files, left, hops, way, lines, kinds, extra, slow, live };
     ui.panel = mountPanel({ document, host: body, overlay: overlay(), onPick: goTo, onNear: near, onReload: reload, onClose: closed });
     ui.zoom = attachZoom(stage, { document, win, covered, onMove: (why) => { if (why === 'pan' || why === 'zoom') still(); }, // the reader moves the picture: the step does not take it away
       takes: (ev) => ['Escape', 'n', 'N', '/', 'Backspace'].includes(ev.key) });
@@ -139,7 +143,8 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   const nameOf = (n) => (n?.dataset && ui.body.contains(n) ? ['testid', 'id', 'key', 'pkg', 'side', 'flow', 'role', 'variant'].map((k) => n.dataset[k] ?? '').join('|') : null);
   function draw() {
     if (!visible || !ui) return;
-    bars(); ui.stage.hidden = !onMap(); ui.levels.hidden = state.view !== 'flows'; ui.flow.hidden = state.view !== 'uml'; ui.diagrams.hidden = state.view !== 'graphs';
+    bars(); ui.stage.hidden = !onMap(); ui.levels.hidden = state.view !== 'flows'; ui.flow.hidden = state.view !== 'uml'; ui.diagrams.hidden = state.view !== 'graphs'; ui.atlas.hidden = state.view !== 'atlas';
+    if (state.view === 'atlas') { const files = treeFiles(); if (!files.length) return say(err && !map ? 'failed' : 'reading', err && !map ? `The files could not be read (${err}).` : 'Reading the files'); say('ready'); words(); if (!tree.show(files, state.leaf)) { note = 'What the address names is no longer there'; bars(); tell(note); } state.leaf = tree.name(); return; }
     if (state.view === 'graphs') { say('ready'); words(); if (showing) graphs.resized(); else { showing = true; graphs.show(state.graph); } return; }
     if (state.view === 'flows') return showLevels(); if (state.view === 'uml') return drawFlows();
     const why = err ?? peek?.failed; if (why && !map) return say('failed', `The files could not be read (${why}).`); // failed: the code of a scan that broke
@@ -217,9 +222,9 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   const canShow = (f) => flows.levels.some((l) => l.flow === f && (state.view === 'uml' || !l.retired)); // a retired level stands in the full diagram only
   const shownFlow = () => { const has = canShow; return has(state.flow) ? state.flow : has(flows.inForce?.flow) ? flows.inForce.flow : flows.levels[0]?.flow ?? null; };
   function bars() {
-    root.dataset.view = state.view; for (const [b, on] of [[ui.toMap, onMap()], [ui.toFlows, onLevels()], [ui.toGraphs, state.view === 'graphs']]) b.setAttribute('aria-pressed', String(on));
+    root.dataset.view = state.view; for (const [b, on] of [[ui.toMap, onMap()], [ui.toFlows, onLevels()], [ui.toGraphs, state.view === 'graphs'], [ui.toAtlas, state.view === 'atlas']]) b.setAttribute('aria-pressed', String(on));
     const g = graphs.state(); ui.toGraphs.hidden = !g.on && state.view !== 'graphs'; ui.toGraphs.textContent = g.count ? `Diagrams ${number(g.count)}` : 'Diagrams';
-    ui.swap.hidden = !onLevels(); ui.swap.textContent = state.view === 'uml' ? W.page.simple : W.page.full;
+    ui.toAtlas.hidden = !treeFiles().length && state.view !== 'atlas'; ui.swap.hidden = !onLevels(); ui.swap.textContent = state.view === 'uml' ? W.page.simple : W.page.full;
     for (const n of [ui.crumb, ui.chips, ui.find, ui.key, ui.kinds]) n.hidden = !onMap() || !map; ui.only.hidden = !onMap() || !map || !state.only;
     if (!map) { ui.files.textContent = ''; ui.left.hidden = true; ui.extra.textContent = note; return; }
     const step = (text, to, act, now) => { const b = button('docsstep', null, text, act); b.dataset.to = to; if (now) b.setAttribute('aria-current', 'page'); return b; }; const plain = (text) => el('span', 'docsstep', null, text);
@@ -263,11 +268,11 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   function go(view, { pkg = state.pkg, sub = null, redraw = true } = {}) { // without redraw the caller writes the address
     const lost = view === 'near' && !fileAt(centre); if (lost) view = 'package'; // it went while another view was on show
     if (view === 'package' && homeOf(pkg) < 0) view = 'homes'; still(); list_(false); if (learning) drop();
-    const was = state.view; if (was === 'graphs' && view !== was) away(); if (view === 'flows') { if (was !== view) fresh = true; if (!canSetFlow(state.flow)) state.flow = null; } // the simple graph holds no retired level: the one it shows is the one the full diagram opens
+    const was = state.view; if (was === 'graphs' && view !== was) away(); if (was === 'atlas' && view !== was) tree.hide(); if (view === 'flows') { if (was !== view) fresh = true; if (!canSetFlow(state.flow)) state.flow = null; } // the simple graph holds no retired level: the one it shows is the one the full diagram opens
     state.view = view; if (onMap()) mapView = view; note = lost ? GONE : '';
     if (view === 'homes') { state.pkg = state.sub = null; noOnly(); } else if (onMap()) { state.pkg = pkg; state.sub = sub; }
     if (view === 'package' && state.only && !(pkg === state.only && (!state.onlySub || sub === state.onlySub || sub?.startsWith(`${state.onlySub}/`)))) noOnly(); // out of the one folder: all is on show again
-    if (!onMap() || LEVELS.includes(was) || was === 'graphs' || view === 'homes') shut();
+    if (!onMap() || LEVELS.includes(was) || was === 'graphs' || was === 'atlas' || view === 'homes') shut();
     if (redraw) { address(); draw(); }
     if (lost) tell(note); else if (view === 'package' && map) tell(`${wayIn(pkg, sub).at(-1).name}, ${number(readMap(map).files.filter((f) => under(f, pkg, sub)).length)} files`); else if (view === 'uml') tell(W.page.full); else if (view === 'flows') { if (!flows) tell(W.page.view); } else tell(view === 'homes' ? 'All folders' : view === 'graphs' ? 'Diagrams' : `Neighbours of ${fileAt(centre)?.name ?? ''}`);
   }
@@ -413,6 +418,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     map = m; at = new Map(m.files.map((f, i) => [f[0], i])); state.off = state.off.filter((id) => m.homes.some((h) => h.id === id));
     const lost = state.view === 'near' && !at.has(centre); if (state.only && !readMap(m).files.some(inOnly)) noOnly(); if (state.sub && !readMap(m).files.some((f) => under(f, state.pkg, state.sub))) state.sub = null;
     if (lost) { note = GONE; if (state.file === centre) state.file = null; state.view = mapView = homeOf(state.pkg) < 0 ? 'homes' : 'package'; }
+    if (state.view === 'atlas' && !treeFiles().length) { tree.hide(); state.view = mapView = 'homes'; note = GONE; }
     if (state.view === 'package' && homeOf(state.pkg) < 0) { state.view = mapView = 'homes'; state.pkg = state.sub = null; }
     if (state.q) hits = found(state.q); if (listOpen) list_(true); const tail = pending; pending = null;
     if (tail !== null) byPage(() => apply(tail)); else { if (lost) byPage(address); draw(); if (state.view === 'near') known(centre); } matchLine(); if (lost && tail === null) tell(GONE);
@@ -470,7 +476,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   function lists(what) { if (what === 'findings') listing('Differences', flows.findings.filter((f) => state.view === 'uml' || f.kind === 'in-force-text').map((f) => FINDING[f.kind]?.(f) ?? f.kind)); else if (what === 'unsaid') listing(W.sources.missingTitle, unsaidOf(flows).map((u) => u.text)); else if (what === 'notDrawn') listing('Not drawn', flows.notDrawn); else if (what === 'notCompared') listing('Not compared', flows.notCompared); }
 
   /* ---- the address: ids only ---- */
-  const tailOf = () => (onLevels() ? `${state.view}${state.flow && (!flows || canShow(state.flow)) ? `/${state.flow}` : ''}` : state.view === 'graphs' ? `graphs${state.graph ? `/${state.graph}` : ''}` : state.view === 'near' ? `near/${centre}` : state.view === 'package' ? (state.file ? `file/${state.file}` : `map/${state.pkg}`) : 'map');
+  const tailOf = () => (state.view === 'atlas' ? `atlas${state.leaf ? `/${state.leaf}` : ''}` : onLevels() ? `${state.view}${state.flow && (!flows || canShow(state.flow)) ? `/${state.flow}` : ''}` : state.view === 'graphs' ? `graphs${state.graph ? `/${state.graph}` : ''}` : state.view === 'near' ? `near/${centre}` : state.view === 'package' ? (state.file ? `file/${state.file}` : `map/${state.pkg}`) : 'map');
   const setHash = (h) => { const L = win?.location; if (!L || (L.hash ?? '') === h) return; try { win.history.replaceState(null, '', h || L.pathname + L.search); } catch { /* the address is no part of the page */ } };
   function address() { if (!visible) return; const t = tailOf(); if (onAddress) onAddress(t, { replace: own > 0 }); else setHash(`#docs=${t}`); }
   // true, or false when the place is not there: then the Map stands there and says so.
@@ -478,6 +484,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     const m = TAIL.exec(tail), [word] = tail.split('/'); shut(); note = '';
     if (!tail || (m && LEVELS.includes(word))) { const f = m?.[5] ?? m?.[7]; state.flow = isFlow(f) ? f : null; go(state.flow && !canSetFlow(f) ? 'uml' : word || 'flows'); return true; } // a kept address of a retired level: its full diagram
     if (tail === 'map') { go('homes'); return true; }
+    if (m && word === 'atlas' && treeFiles().length) { state.leaf = tail.split('/')[1] ?? null; go('atlas'); return true; }
     const g = graphs.state(); if (m && word === 'graphs' && (g.on || g.count === null)) { state.graph = m[6] ?? null; if (state.view === 'graphs') away(); go('graphs'); return true; } // null: not known yet, the view says what it finds
     if (m?.[1] && homeOf(m[2]) >= 0) { open_(m[2]); return true; }
     if (m?.[3] === 'file' && fileAt(m[4])) { if (!onMap() || state.view === 'near') { if (state.view === 'graphs') away(); state.view = mapView = 'package'; } goTo(m[4]); return true; } if (m?.[3] === 'near' && fileAt(m[4])) { near(m[4]); return true; }
@@ -489,7 +496,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   return {
     async prime() { let p = null; try { p = await api('GET', '/api/docs?peek=1'); } catch { /* hidden */ } const on = taking(p); if (!on && visible) wipe(); else if (on && visible && !ui) await enter(); if (waits()) hurry(); },
     show() { if (visible) return busy ?? Promise.resolve(); visible = true; return enter(); },
-    hide() { visible = false; stop(); cancel(pointing); if (ui) { list_(false); putAway(); away(); } fresh = true; },
+    hide() { visible = false; tree?.hide(); stop(); cancel(pointing); if (ui) { list_(false); putAway(); away(); } fresh = true; },
     // true = there is something to show: the page, or the one line of the public address
     away: () => peek?.why === 'address', // T-0326: no tab here, but the page says where Docs is
     open(tail = '') { if (peek?.on !== true) return peek?.why === 'address'; if (visible && ui && (map || AT_ONCE.test(tail))) { pending = null; return byPage(() => apply(tail)); } if (visible && ui) waitFor(tail); else pending = tail; return true; },

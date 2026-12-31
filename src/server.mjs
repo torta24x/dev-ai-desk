@@ -47,6 +47,7 @@ import { openHolds } from './handover-holds.mjs';
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
 import { signInParts } from './signin.mjs'; // Δ 2026-12-25 (T-0269): sign-in on both addresses; off unless config.signIn.enabled is true
 import { guestSee } from './guest-view.mjs'; // Delta 2026-12-25 (T-0256): the one door for what a guest gets
+import { setTeamNames } from './flow-chain.mjs'; // D24 (T-0405)
 import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -95,6 +96,8 @@ Object.assign(HTTP_FOR, { chat_off: 404, person_only: 403, locked: 429, day_limi
 Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
 Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-menu.js': 'text/javascript', '/docs-map-place.js': 'text/javascript', '/docs-box.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-box.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files; Delta 2026-12-25 (T-0251): the box drawer, the placement and the menu in place of docs-map*
 Object.assign(ASSETS, { '/docs-graphs.js': 'text/javascript', '/docs-graphs-layout.js': 'text/javascript', '/docs-graphs.css': 'text/css' }); // Δ 2026-12-25 (T-0252): the diagrams of the Docs tab
+Object.assign(ASSETS, { '/docs-tree.js': 'text/javascript', '/docs-md.js': 'text/javascript', '/docs-chart.js': 'text/javascript', '/docs-tree.css': 'text/css' }); // D23 (T-0404): the Atlas tree
+Object.assign(HTTP_FOR, { bad_name: 400 }); // D24 (T-0405)
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503 }); // Δ 2026-12-24 (T-0241)
 Object.assign(ASSETS, { '/address.js': 'text/javascript' }); // Delta 2026-12-29 (T-0326): the list of page addresses
 Object.assign(ASSETS, { '/handover.js': 'text/javascript', '/handover-now.js': 'text/javascript', '/handover.css': 'text/css' }); // Δ 2026-12-24 (T-0247): the Handover tab
@@ -411,7 +414,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (path === '/api/docs' || path.startsWith('/api/docs/')) { // Δ 2026-12-24 (T-0241): owners on the local listener only; the peek is always 200, so no page logs an error
         res.setHeader('x-content-type-options', 'nosniff'); // on a refusal too
         const bound = req.socket.server?.address()?.address; // where this listener really stands, whatever the config says; not known = closed
-        if (docs && LOOPBACK.has(bound) && !RELAYED.some((h) => h in req.headers)) return docs.write(res, await docs.route({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who) }));
+        if (docs && LOOPBACK.has(bound) && !RELAYED.some((h) => h in req.headers)) return docs.write(res, await docs.route({ method: req.method, path, query: url.searchParams, isOwner: store.config.owners.includes(who), ownPage: fromOwnPage(req.headers), readBody: () => readBody(req) }));
         if (req.method === 'GET' && path === '/api/docs') return send(res, 200, { on: false, ...(docsThere ? { why: 'address' } : {}) });
         throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows', '/api/docs/graphs', '/api/docs/graph'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
       }
@@ -596,6 +599,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-22 (T-0210): one chat for both listeners: one reader, one sender, one switch. Loaded only when it is on; a bad key stops the start.
   const chat = chatEnabled(config) ? (await import('./chat-api.mjs')).openChat({ kindOf, config: fullConfig, example, file: dbFile, dataDir: H ?? join(ROOT, 'data'), home, projectsDir: claudeProjectsDir, sessionsDir: join(home, '.claude', 'sessions'), flowDb, branches, passcodes, exec: realExec, held }) : null;
   const docs = docsEnabled(config) ? (await import('./docs-api.mjs')).openDocs({ config, example, home, chainFlow }) : null; // Δ 2026-12-24 (T-0241): loaded only when on; a bad key stops the start; its thread starts with the first look
+  if (docs?.names) setTeamNames(docs.names.of); // D24 (T-0405): the graph names its agents by their team
   // Δ 2026-12-24 (T-0247): the engine that the CLI opens too, from the same files; opened only when on, given to the local listener only.
   const handover = handoverEnabled(config) ? await (await import('./handover-run.mjs')).openFromEnv() : null;
   const layouts = openLayouts({ file: join(H ?? join(ROOT, 'data'), 'layout.sqlite'), config, kindOf }); // Δ 2026-12-22 (T-0218): one store for both listeners

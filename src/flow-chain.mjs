@@ -362,9 +362,12 @@ export function chainStages(agents, edges = [], { ticket, closed = false, status
 
 // T-0389: the one caller of agentWho. name: a row of flow_name; a: { description, name }; group: the ticket of the chain it is drawn in, or null.
 // A name goes out only while the present words still fit it.
+let teamNames = null; // D24 (T-0405): role of a team -> its name or null
+export const setTeamNames = (of) => { teamNames = of; };
+const teamOf = (letter) => { const team = { W: 'planning', P: 'planning', C: 'planning', X: 'planning', D: 'dev', T: 'test' }[letter]; try { return (team && teamNames?.(team)) || null; } catch { return null; } };
 export function whoOf(name, a, group = null) {
   const fromText = loopRole(a.description), r = fromText ?? loopRole(a.name);
   if (!name || !r || r.ticket !== name.ticket || letterOf(r.role) !== name.letter) return null;
   return agentWho({ letter: name.letter, n: name.n, role: r.role, ticket: name.ticket, module: r.module ?? null },
-    { text: fromText ? a.description : a.name, away: group != null && group !== name.ticket });
+    { text: fromText ? a.description : a.name, away: group != null && group !== name.ticket, team: teamOf(name.letter) });
 }

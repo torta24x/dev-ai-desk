@@ -55,7 +55,7 @@ test('DOC-T12 s5 index.html: one shared onShow line for every tab, with no word 
 });
 
 test('DOC-T12 s6 every file that the tab loads exists and is on the list of the server; a missing one leaves the whole desk empty', () => {
-  const server = text('src/server.mjs'); const todo = ['/docs.js', ...[...HTML.matchAll(/href="(\/docs[^"]*\.css)"/g)].map((m) => m[1])]; const seen = new Set(); assert.equal(todo.length, 5);
+  const server = text('src/server.mjs'); const todo = ['/docs.js', ...[...HTML.matchAll(/href="(\/docs[^"]*\.css)"/g)].map((m) => m[1])]; const seen = new Set(); assert.equal(todo.length, 6); // D23 (T-0404): docs-tree.css
   while (todo.length) { const f = todo.pop(); if (seen.has(f)) continue; seen.add(f); assert.ok(existsSync(join(ROOT, 'public', f)), `public${f} exists`); assert.ok(server.includes(`'${f}': 'text/${f.endsWith('.css') ? 'css' : 'javascript'}'`), `${f} is served`);
     if (f.endsWith('js')) for (const [, to] of text(`public${f}`).matchAll(/(?:from|import)\s*\(?\s*'(?:\.)?\/([\w.-]+)'/g)) todo.push(`/${to}`); }
   for (const f of ['/docs-panel.js', '/docs-menu.js', '/docs-map-place.js', '/docs-box.js', '/docs-flow.js', '/docs-flow-layout.js', '/docs-graphs.js']) assert.ok(seen.has(f), `the page reaches ${f}`);

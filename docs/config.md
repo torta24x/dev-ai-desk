@@ -661,6 +661,7 @@ The local address counts only when `host` is a loopback address: 127.0.0.1, ::1 
 | docs.flows.skill | string or null | null | The skill file with the table of roles and models. null = "no source configured". | "~/skills/chain/SKILL.md" |
 | docs.flows.guard | string or null | null | The guard script with the order rules. | "~/hooks/guard.py" |
 | docs.flows.rules | string or null | null | The rules file that names the level in force. | "~/rules/main.md" |
+| docs.homes, id "atlas" | object | none | A home with this id also gives the Atlas view (D23): ATLAS.md on top, team-*.md on the third level, all other files between. An owner can rename a team there (D24): that writes names.json and the first heading of its file, in this folder. | { "id": "atlas", "label": "Atlas", "kind": "rule", "root": "~/.claude/atlas", "include": ["*.md"] } |
 | docs.graphs.dir | string or null | null | The folder of the diagram definitions, one JSON file for each diagram; see below. null = no diagrams. | "~/desk/docs-graphs" |
 | docs.graphs.crontab | string | "crontab" | The command that lists the timed jobs, run as `<command> -l`: the word crontab or a full path, without arguments. Used only when a diagram has a `cron` proof. | "/usr/bin/crontab" |
 

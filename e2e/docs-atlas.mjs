@@ -1,0 +1,41 @@
+// DOC-T20 e2e [sev:mid] Dev Desk D23 and D24: the Atlas tree and Rename in a real browser. Run by hand: node e2e/docs-atlas.mjs
+// Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_PORT (free), DESK_E2E_SHOTS (folder for pictures), DESK_E2E_ATLAS (a folder with ATLAS.md and team-*.md; it is copied, never written).
+// Own HOME and desk folder, removed at the end; stops its own server by the pid it started. Exit 1 on a failed step.
+// s1 the tree has three levels and each node opens its page. s2 the flowchart is drawn and no page scrolls sideways at 1920, 1366 and 400. s3 Rename: refused for a taken name, then saved; the tree, the heading and the two files say it.
+// s4 the address opens the page after a reload. s5 dark, light and warm. s6 no page error, no request leaves 127.0.0.1.
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+const ROOT = join(import.meta.dirname, '..'), PORT = Number(process.env.DESK_E2E_PORT || 48971), SHOTS = process.env.DESK_E2E_SHOTS, BASE = `http://127.0.0.1:${PORT}`;
+const { chromium } = createRequire(process.env.PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@playwright/test');
+const CODE = process.env.DESK_E2E_CODE || ROOT; // another version of the desk: only its Docs page is pictured (before)
+const TOP = mkdtempSync(join(tmpdir(), 'atlas-')), HOME = join(TOP, 'marlowe'), DESK = join(TOP, 'desk'), ATLAS = join(HOME, '.claude', 'atlas'); let child, browser, bad = 0;
+const ok = (word, is, more = '') => { console.log(`${is ? 'ok ' : 'NOT OK'} ${word}${is ? '' : ` ${more}`}`); if (!is) bad++; };
+try {
+  for (const d of [join(HOME, '.claude', 'projects'), join(DESK, 'inbox')]) mkdirSync(d, { recursive: true }); cpSync(process.env.DESK_E2E_ATLAS, ATLAS, { recursive: true }); if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  const cfg = JSON.parse(readFileSync(join(ROOT, 'config.example.json'), 'utf8')); Object.assign(cfg, { users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: '127.0.0.1', allowedHosts: [], system: { ...cfg.system, claudeUsage: false }, docs: { enabled: true, homes: [{ id: 'atlas', label: 'Atlas', kind: 'rule', root: '~/.claude/atlas', include: ['*.md'] }] } });
+  delete cfg.public; delete cfg.repos; cfg.branches = { ...cfg.branches, enabled: false }; writeFileSync(join(DESK, 'config.json'), JSON.stringify(cfg)); const { openStore } = await import('../src/store.mjs'); openStore(join(DESK, 'desk.sqlite'), cfg);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DESK_'))); const fd = openSync(join(TOP, 'log'), 'a'); child = spawn(process.execPath, ['--no-warnings', 'src/server.mjs'], { cwd: CODE, stdio: ['ignore', fd, fd], env: { ...env, HOME, DESK_HOME: DESK, DESK_PORT: String(PORT) } });
+  const get = async (p) => (await fetch(BASE + p, { headers: { 'x-desk-user': 'owner1' } })).json(); for (let i = 0; ; i++) { try { if ((await get('/api/docs?peek=1')).reading === false) break; } catch { /* not yet */ } if (i > 60 || child.exitCode !== null) throw new Error(`no answer: ${readFileSync(join(TOP, 'log'), 'utf8').slice(-600)}`); await sleep(500); }
+  browser = await chromium.launch(); const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } }); await ctx.addInitScript(() => localStorage.setItem('desk-user', 'owner1')); const p = await ctx.newPage(); const errs = [], out = [];
+  p.on('pageerror', (e) => errs.push(e.message)); p.on('request', (r) => { if (!r.url().startsWith(BASE) && !/^(data:|https:\/\/fonts\.(googleapis|gstatic)\.com\/)/.test(r.url())) /* the web font of every page is older than this */ out.push(r.url()); }); const id = (x) => p.getByTestId(x), shot = async (n) => { if (SHOTS) await p.screenshot({ path: join(SHOTS, `${n}.png`) }); };
+  await p.goto(`${BASE}/docs`); if (CODE !== ROOT) { await id('docs-seg-map').click(); await sleep(1500); await shot('before'); throw Object.assign(new Error('before'), { before: true }); } await id('docs-seg-atlas').waitFor(); await shot('docs-start'); await id('docs-seg-atlas').click(); await id('docs-md').waitFor();
+  await p.waitForFunction(() => document.querySelectorAll('.docs-tree-node .docs-tree-note').length >= 6); const nodes = await id('docs-tree-node').evaluateAll((l) => l.map((n) => [n.dataset.level, n.dataset.name])); console.log(JSON.stringify(nodes));
+  ok('s1 three levels', ['1', '2', '3'].every((v) => nodes.some((n) => n[0] === v)) && nodes[0][1] === 'atlas'); await shot('atlas-1920');
+  const wide = () => p.evaluate(() => ({ page: document.documentElement.scrollWidth - innerWidth, art: (() => { const a = document.querySelector('.docs-tree-page'); return a.scrollWidth - a.clientWidth; })() }));
+  for (const [, name] of nodes) { await p.locator(`.docs-tree-node[data-name="${name}"]`).click(); await p.locator(`.docs-tree-node[data-name="${name}"][aria-current="page"]`).waitFor(); await id('docs-md').waitFor(); const w = await wide(); ok(`s1 ${name} opens`, p.url().endsWith(`/docs/atlas/${name}`), p.url()); ok(`s2 ${name} fits at 1920`, w.page <= 0 && w.art <= 0, JSON.stringify(w)); }
+  await p.locator('.docs-tree-node[data-name="manage"]').click(); await id('docs-chart').waitFor(); await shot('manage-1920'); ok('s2 the flowchart has all its boxes', await p.locator('.docschart-box,.docschart-ask').count() === 10, String(await p.locator('.docschart-box,.docschart-ask').count()));
+  for (const [w, h] of [[1366, 768], [400, 850]]) { await p.setViewportSize({ width: w, height: h }); await sleep(300); const x = await wide(), room = await id('docs-tree-page').evaluate((n) => n.clientWidth / innerWidth); ok(`s2 manage at ${w}`, x.art <= 0 && room > (w < 500 ? 0.85 : 0.6), JSON.stringify(x)); await shot(`manage-${w}`); } await p.setViewportSize({ width: 1920, height: 1080 });
+  ok('s3 no Rename on a page without a team', await id('docs-tree-rename').count() === 0); await p.locator('.docs-tree-node[data-name="team-dev"]').click(); await id('docs-tree-rename').click(); const old = await id('docs-tree-name').inputValue();
+  const taken = (await get('/api/docs/names')).names.test; await id('docs-tree-name').fill(taken); await id('docs-tree-save').click(); await id('docs-tree-fault').waitFor(); ok('s3 a taken name is refused', /another team/.test(await id('docs-tree-fault').innerText())); await shot('rename-refused');
+  await id('docs-tree-name').fill('Dora'); await p.keyboard.press('Enter'); await p.locator('.docs-tree-node[data-name="team-dev"] b', { hasText: 'Dora' }).waitFor(); await p.locator('.docsmd h1', { hasText: 'Dora' }).waitFor(); await shot('renamed');
+  ok('s3 both files say it', /^# .*Dora/.test(readFileSync(join(ATLAS, 'team-dev.md'), 'utf8')) && JSON.parse(readFileSync(join(ATLAS, 'names.json'), 'utf8')).dev === 'Dora' && old !== 'Dora');
+  const agent = await fetch(`${BASE}/api/docs/names`, { method: 'POST', headers: { 'x-desk-user': 'agent1', 'content-type': 'application/json' }, body: '{"role":"dev","name":"Zed"}' }); ok('s3 only an owner renames', agent.status === 404 && /Dora/.test(readFileSync(join(ATLAS, 'names.json'), 'utf8')), String(agent.status));
+  await p.reload(); await p.locator('.docsmd h1', { hasText: 'Dora' }).waitFor(); ok('s4 the address opens the page again', p.url().endsWith('/docs/atlas/team-dev'));
+  for (const t of ['light', 'warm']) { await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, t); await p.locator('.docs-tree-node[data-name="manage"]').click(); await id('docs-chart').waitFor(); await shot(`manage-${t}`); }
+  ok('s6 no page error', !errs.length, errs.join(' | ')); ok('s6 nothing leaves this machine', !out.length, out.join(' '));
+} catch (e) { if (e.before) console.log('ok  the picture before'); else ok('the run', false, e.stack); } finally { await browser?.close(); if (child && child.exitCode === null) { const gone = new Promise((r) => child.once('exit', r)); child.kill('SIGTERM'); await gone; } rmSync(TOP, { recursive: true, force: true }); }
+console.log(bad ? `${bad} failed` : 'all ok'); process.exit(bad ? 1 : 0);
