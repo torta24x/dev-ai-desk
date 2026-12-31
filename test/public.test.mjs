@@ -88,13 +88,14 @@ test('each board shows its own name on the sign-in page, made safe for the page'
 test('wrong tries sent all at once are still counted, so the lockout holds', async (t) => {
   const d = await publicDesk(t); let arrived = 0; d.server.on('request', () => arrived++);
   // Every try's headers reach the desk before any body does, the way a scripted attacker would send them.
+  const body = JSON.stringify({ user: 'owner', passcode: 'nope-nope' });
   const tries = Array.from({ length: 20 }, () => {
-    const req = request({ host: '127.0.0.1', port: d.port, method: 'POST', path: '/login', headers: { 'content-type': 'application/json', 'content-length': 40 } });
+    const req = request({ host: '127.0.0.1', port: d.port, method: 'POST', path: '/login', headers: { 'content-type': 'application/json', 'content-length': body.length } });
     const done = new Promise((resolve, reject) => { req.on('response', (res) => { res.resume(); resolve(res.statusCode); }); req.on('error', reject); });
     req.flushHeaders(); return { req, done };
   });
   while (arrived < 20) await new Promise((r) => setTimeout(r, 5));
-  for (const { req } of tries) req.end(JSON.stringify({ user: 'owner', passcode: 'nope-nope' }));
+  for (const { req } of tries) req.end(body);
   const locked = (await Promise.all(tries.map((x) => x.done))).filter((s) => s === 429).length;
   assert.equal(locked, 15, `${locked} of 20 were locked out; five wrong tries are allowed`);
 });

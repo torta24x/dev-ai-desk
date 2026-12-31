@@ -264,7 +264,7 @@
     if (w?.by === 'fields.answer') parts.push(`Answer: ${w.shown}.`);
     else if (w?.by === 'fields.designPick') parts.push(w.auto ? `Design pick: ${w.shown}, picked automatically, not by the owner.` : `Design pick: ${w.shown}.`);
     else if (w?.by === 'ownerWords') parts.push(`${w.shown}.`);
-    if (w?.live) parts.push(`Fix live: ${w.live}.`); else if (w?.by !== 'owner') parts.push('Fix not live.');
+    if (w?.live) parts.push(`Fix live: ${w.live}.`); else if (t.category === 'Junior issue' || w?.by) { if (w?.by !== 'owner') parts.push('Fix not live.'); }
     if (t.running > 0) parts.push(`${t.running} ${t.running === 1 ? 'agent' : 'agents'} running on it.`);
     return parts.join(' ');
   }

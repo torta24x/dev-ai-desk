@@ -124,6 +124,8 @@ const bare = (t) => { const x = plain(t); for (const k of ['expectedSheet', 'tes
 
 // 12-29 (T-0324): a red reason has a line of its own, c2b; the base has it as the last part of line 2. Put back there, the tiles must be the same.
 const oneLine = (c) => { const i = c.kids.findIndex((k) => k.cls === 'cline c2b'); if (i < 0) return c; const kids = c.kids.filter((_, n) => n !== i); return { ...c, kids: kids.map((k) => (k.cls === 'cline c2' ? { ...k, kids: [...k.kids, ...c.kids[i].kids] } : k)) }; };
+// 31 Dec (T-0393): a ticket that waits on the owner has a Close ticket button; the base has none.
+const noDoor = (c) => (c && typeof c === 'object' && c.kids ? { ...c, kids: c.kids.filter((k) => k?.data?.role !== 'door').map(noDoor) } : c);
 test('TSL-T9 s6 a ticket with no sheet: the drawer, the tile and the quick look are those of the base page, on every shape', async () => {
   const extra = { typed: () => mk({ status: 'building' }, { tests: 'Testing successful: 12 pass', checks: 'gate: 12 pass', testOutput: 'Testing successful' }), words: () => mk({ status: 'review' }, { whatIDid: 'All lines match. Testing successful.', result: 'Round 4, 2 of 3 match' }) };
   const HEAD = panelJs(); void HEAD; const base = baseSources();
@@ -132,7 +134,7 @@ test('TSL-T9 s6 a ticket with no sheet: the drawer, the tile and the quick look 
   for (const [name, make] of Object.entries({ ...OLD_SHAPES, ...extra })) {
     for (const on of [false, true]) {
       const a = drawerWith(base, make(), { on }), b = drawerWith(sources(), make(), { on }); await a.open(); await b.open();
-      assert.deepEqual(drawn(b.p.el), drawn(a.p.el), `${name} (pictures ${on ? 'on' : 'off'}): the drawer`);
+      assert.deepEqual(noDoor(drawn(b.p.el)), drawn(a.p.el), `${name} (pictures ${on ? 'on' : 'off'}): the drawer`);
     }
     const A = drawerWith(base, make()), B = drawerWith(sources(), make());
     assert.deepEqual(oneLine(drawn(B.P.tile(B.document, plain(make()), { now: NOW }))), drawn(A.P.tile(A.document, plain(make()), { now: NOW })), `${name}: the tile`);

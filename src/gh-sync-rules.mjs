@@ -9,10 +9,10 @@ const TITLE_MAX = 250, BODY_MAX = 20_000;
 const clean = (text) => maskDoc(String(text ?? '')).replace(/@(?=[\p{L}\p{N}_-])/gu, '@​'); // no name in a ticket calls a person on GitHub
 export const shortOf = (repo) => String(repo ?? '').split('/').at(-1).toLowerCase();
 
-// list = the repos of one account. Named: always; made after the start: always, but no fork.
-export function chosen(list, { repos = [], newAfter = null }) {
-  const named = new Set(repos.map((x) => x.toLowerCase())), from = Date.parse(newAfter ?? '');
-  return list.filter((r) => !r.archived && r.issues && (named.has(r.name.toLowerCase()) || (!r.fork && Date.parse(r.at) >= from)));
+// list = the repos of one account. Named: always; made after the start: always, but no fork. notRepos: never, whatever else says yes (a public repo: tickets would go out, and issues of strangers would come in).
+export function chosen(list, { repos = [], notRepos = [], newAfter = null }) {
+  const never = new Set(notRepos.map((x) => x.toLowerCase())), named = new Set(repos.map((x) => x.toLowerCase())), from = Date.parse(newAfter ?? '');
+  return list.filter((r) => !r.archived && r.issues && !never.has(r.name.toLowerCase()) && (named.has(r.name.toLowerCase()) || (!r.fork && Date.parse(r.at) >= from)));
 }
 export const titleOf = (t) => maskDoc(String(t.name ?? '')).replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX) || t.key;
 export const deskSide = (t) => ({ title: titleOf(t), state: Object.hasOwn(WORDS, t.status) ? t.status : 'inbox' });

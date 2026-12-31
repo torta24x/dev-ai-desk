@@ -655,6 +655,7 @@ The two-way sync of the tickets with one GitHub board (off by default). Named re
 | githubSync.board | string | none | The title of the board. Each account gets its own, private, when its first ticket goes out: a personal board does not show its owner the private issues of another account. | "Dev Desk" |
 | githubSync.accounts | object[] | none | `{ login, dir }`. `dir` = the gh folder that holds the sign-in of that account; none = the usual one. | [{ "login": "ann" }, { "login": "bob", "dir": "~/.config/gh-bob" }] |
 | githubSync.repos | string[] | none | The repos that take part from the start. | ["ann/one"] |
+| githubSync.notRepos | string[] | [] | Repos that never take part, also when they are new or named above. Put each public repo here: no ticket goes out and no issue of a stranger comes in. | ["ann/open"] |
 | githubSync.newAfter | date | none | A repo or an issue made after this moment joins by itself; a fork does not. | "2026-12-31T00:00:00Z" |
 | githubSync.user | string | "manager" | The agent user that a move from GitHub acts as. | "manager" |
 | githubSync.pollSeconds | integer | 60 | The rest between two rounds. 30 to 3600. | 60 |

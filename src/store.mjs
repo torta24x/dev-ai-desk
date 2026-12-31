@@ -314,7 +314,7 @@ export function openStore(file, config) {
         set: { status: 'done', ended_at: now() } };
     } else if (to === 'done' && t.status === 'waiting_owner' && t.category !== 'Junior issue' && config.owners.includes(who) && (extra.door === 'close' || (extra.offer && !recorded(t)))) {
       // Delta 2026-12-31 (T-0393, owner "close T-0237"): the owner's own Close of a finished ticket is the record; it needs no pull request. Owners only, no closer: for all others there is no such door. A plain move keeps the proof rule, and with a branch or pull request recorded it is offered as before.
-      door = { kind: 'close', by: 'owner', shown: null, live: textOf(t.fields.live) || null, auto: false, set: { status: 'done', ended_at: now() } };
+      door = { kind: 'close', by: 'owner', shown: null, live: null, auto: false, set: { status: 'done', ended_at: now() } };
     } else if (t.status === 'done' && to === 'inbox' && (!asked || extra.door === 'reopen') && textOf(t.fields.closedBy)) {
       if (!mayClose(config, who)) fail('owner_only', `only an owner reopens a ticket, not ${who}`, 'Owner reopens tickets');
       door = { kind: 'reopen', set: { status: 'inbox', ended_at: null } };

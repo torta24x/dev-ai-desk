@@ -11,6 +11,7 @@ test('GHS-T1 s1 which repos', () => {
   assert.equal(R.missing, undefined); const repo = (name, more = {}) => ({ name: `ann/${name}`, private: true, archived: false, fork: false, issues: true, at: '2026-01-01T00:00:00Z', ...more });
   const list = [repo('one'), repo('old'), repo('fresh', { at: '2027-01-05T00:00:00Z' }), repo('forked', { at: '2027-01-05T00:00:00Z', fork: true }), repo('shut', { at: '2027-01-05T00:00:00Z', archived: true }), repo('mute', { at: '2027-01-05T00:00:00Z', issues: false })];
   assert.deepEqual(R.chosen(list, { repos: ['ann/ONE'], newAfter: '2026-12-31T00:00:00Z' }).map((r) => r.name), ['ann/one', 'ann/fresh']);
+  assert.deepEqual(R.chosen(list, { repos: ['ann/ONE'], notRepos: ['Ann/Fresh', 'ann/one'], newAfter: '2026-12-31T00:00:00Z' }), [], 'never beats named and new');
 });
 test('GHS-T1 s2 what goes out', () => {
   const body = R.bodyOf(T, { open: false }); assert.match(body, /T-0009/); assert.match(body, /All green\./); assert.doesNotMatch(body, /private prompt|private words|desk1|high/); assert.doesNotMatch(body, /@someone/, 'nobody is called'); assert.match(body, /<!-- desk:T-0009 -->/);
