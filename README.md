@@ -2,6 +2,12 @@
 
 Dev Desk: one manager agent, one ticket board, every repo.
 
+## Install and update
+
+- Install: `git clone https://github.com/torta24x/dev-ai-desk.git`, copy `config.example.json` to `config.json`, then `npm start` (Node 22).
+- Update: `git pull` on `main`, then start again. This repo is the only source; no copy of it is a source.
+- To push: run `node scripts/public-safe.mjs --install` once. Each push is then checked for private words, paths, addresses and pictures.
+
 - `src/store.mjs` ticket store and every rule (SQLite file in `data/`, built into Node 22, no packages to install)
 - `src/server.mjs` HTTP API and the board page, binds 127.0.0.1 only
 - `src/cli.mjs` the `desk` command the manager agent uses
