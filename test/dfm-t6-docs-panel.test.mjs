@@ -20,37 +20,37 @@ function world(t) {
 }
 const under = (row) => walk(row).filter((n) => n.dataset.testid === 'docs-panel-under').map((n) => n.textContent.trim());
 
-test('DFM-T6 p1 two tabs at the very top; one pane at a time; Relations carries its count', async (t) => {
-  const w = world(t); w.panel.open(F(1), detailOf(), sideMap()); const tabs = w.seen('docs-panel-tab'); assert.deepEqual(tabs.map((n) => [n.dataset.tab, n.textContent.trim(), n.getAttribute('role')]), [['links', 'Relations 4', 'tab'], ['text', 'Text', 'tab']], '3 files out and 1 in; the missing one is not counted');
-  assert.ok(w.panel.el.children[0].contains(tabs[0]) && w.panel.el.children[0].contains(tabs[1]), 'the tabs are the first row'); assert.ok(!w.panel.el.children[0].textContent.includes('harbour.md'), 'the title comes below them');
-  assert.deepEqual([w.on(), w.panes()], [['links'], ['links']]); await w.press(w.tab('text')); assert.deepEqual([w.on(), w.panes()], [['text'], ['text']]); assert.equal(w.all('docs-panel-pane').length, 2, 'both stand in the page'); await w.press(w.tab('links')); assert.deepEqual([w.on(), w.panes()], [['links'], ['links']]);
+test('DFM-T6 p1 three tabs for an MD file at the very top, Preview first; one pane at a time; Relations carries its count', async (t) => { // D26 (T-0407): was two tabs, Relations first
+  const w = world(t); w.panel.open(F(1), detailOf(), sideMap()); const tabs = w.seen('docs-panel-tab'); assert.deepEqual(tabs.map((n) => [n.dataset.tab, n.textContent.trim(), n.getAttribute('role')]), [['view', 'Preview', 'tab'], ['text', 'File', 'tab'], ['links', 'Relations 4', 'tab']], '3 files out and 1 in; the missing one is not counted');
+  assert.ok(tabs.every((n) => w.panel.el.children[0].contains(n)), 'the tabs are the first row'); assert.ok(!w.panel.el.children[0].textContent.includes('harbour.md'), 'the title comes below them');
+  assert.deepEqual([w.on(), w.panes()], [['view'], ['view']]); await w.press(w.tab('text')); assert.deepEqual([w.on(), w.panes()], [['text'], ['text']]); assert.equal(w.all('docs-panel-pane').length, 3, 'all stand in the page'); await w.press(w.tab('links')); assert.deepEqual([w.on(), w.panes()], [['links'], ['links']]);
 });
 
 test('DFM-T6 p2 the tab asked for, the tab kept, and the heading kept while the text is read', async (t) => {
   await t.test('asked for', (s) => { const w = world(s); w.panel.open(F(1), detailOf(), sideMap(), { tab: 'text' }); assert.deepEqual(w.panes(), ['text']); w.panel.open(F(1), detailOf(), sideMap(), { tab: 'links' }); assert.deepEqual(w.panes(), ['links']); });
-  await t.test('the same file keeps its tab, another one starts on Relations', async (s) => { const w = world(s); w.panel.open(F(1), detailOf(), sideMap()); await w.press(w.tab('text')); w.panel.open(F(1), detailOf({ rev: 'r_00000002' }), sideMap()); assert.deepEqual(w.panes(), ['text']); w.panel.open(F(2), null, sideMap()); assert.deepEqual(w.panes(), ['links']); });
+  await t.test('the same file keeps its tab, another one starts on the tab that was pressed', async (s) => { const w = world(s); w.panel.open(F(1), detailOf(), sideMap()); await w.press(w.tab('text')); w.panel.open(F(1), detailOf({ rev: 'r_00000002' }), sideMap()); assert.deepEqual(w.panes(), ['text']); w.panel.open(F(2), null, sideMap()); assert.deepEqual(w.panes(), ['text'], 'D26: the pressed tab goes from file to file'); });
   await t.test('a heading asked for before the text is there', (s) => { const w = world(s); w.panel.open(F(1), null, sideMap(), { tab: 'text', head: 2 }); assert.deepEqual(w.panes(), ['text']); w.panel.open(F(1), detailOf(), sideMap()); assert.deepEqual(w.panes(), ['text']); assert.deepEqual(w.marked(), ['row 40;'], 'the line of heading 2'); });
 });
 
 test('DFM-T6 p3 Out and In are open at first; a click on the count folds that list only; a row goes to its file', async (t) => {
-  const w = world(t); w.panel.open(F(1), detailOf(), sideMap()); const [out, into] = ['docs-panel-out', 'docs-panel-in'].map((x) => w.seen(x)[0]); assert.match(out.textContent, /Out\s*3/); assert.match(into.textContent, /In\s*1/); const open = () => ['docs-panel-out', 'docs-panel-in'].map((x) => w.seen(x)[0].getAttribute('aria-expanded'));
+  const w = world(t); w.panel.open(F(1), detailOf(), sideMap(), { tab: 'links' }); const [out, into] = ['docs-panel-out', 'docs-panel-in'].map((x) => w.seen(x)[0]); assert.match(out.textContent, /Out\s*3/); assert.match(into.textContent, /In\s*1/); const open = () => ['docs-panel-out', 'docs-panel-in'].map((x) => w.seen(x)[0].getAttribute('aria-expanded'));
   assert.deepEqual(open(), ['true', 'true']); const sides = () => w.seen('docs-panel-row').map((r) => r.dataset.side); assert.deepEqual(sides(), ['out', 'out', 'out', 'out', 'in'], '3 files, the missing one, then 1 in');
   await w.press(out); assert.deepEqual([open(), sides()], [['false', 'true'], ['in']]); await w.press(w.seen('docs-panel-out')[0]); assert.deepEqual(open(), ['true', 'true']); await w.press(w.row('out', F(3))); assert.deepEqual(w.did, [['pick', F(3)]]);
 });
 
 test('DFM-T6 p4 a row says under which heading the link stands, and how many times', (t) => {
-  const w = world(t); w.panel.open(F(1), detailOf(), sideMap()); const tide = w.row('out', F(2));
+  const w = world(t); w.panel.open(F(1), detailOf(), sideMap(), { tab: 'links' }); const tide = w.row('out', F(2));
   assert.deepEqual(under(tide), ['under Morning round, Knots'], 'each heading once, in the order of the file'); assert.match(tide.textContent, /\b4 times\b/, 'all kinds added up: 3 and 1');
   assert.deepEqual(under(w.row('out', F(3))), [], 'above the first heading: nothing is said'); assert.ok(!/times/.test(w.row('out', F(3)).textContent), 'once is not said'); assert.deepEqual(under(w.row('in', F(4))), ['under Wick'], 'In: the heading of the other file, not of this one');
 });
 
 test('DFM-T6 p5 a map of before, without headings, still opens', (t) => {
   const w = world(t); const map = sideMap(); delete map.heads; map.linkCols.pop(); for (const l of map.links) l.pop(); const { heads, ...detail } = detailOf(); assert.ok(heads);
-  w.panel.open(F(1), detail, map); assert.equal(w.seen('docs-panel-row').length, 5); assert.equal(w.all('docs-panel-under').length, 0); assert.equal(w.all('docs-panel-heading').length, 0); assert.match(w.tab('links').textContent, /Relations\s*4/);
+  w.panel.open(F(1), detail, map, { tab: 'links' }); assert.equal(w.seen('docs-panel-row').length, 5); assert.equal(w.all('docs-panel-under').length, 0); assert.equal(w.all('docs-panel-heading').length, 0); assert.match(w.tab('links').textContent, /Relations\s*4/);
 });
 
 test('DFM-T6 p6 a link that did not resolve goes to its line on the tab Text', async (t) => {
-  const w = world(t); w.panel.open(F(1), detailOf(), sideMap()); const row = w.seen('docs-panel-row').find((r) => r.dataset.why === 'missing'); assert.match(row.textContent, /gone\.md/); assert.match(row.textContent, /missing, line 20/);
+  const w = world(t); w.panel.open(F(1), detailOf(), sideMap(), { tab: 'links' }); const row = w.seen('docs-panel-row').find((r) => r.dataset.why === 'missing'); assert.match(row.textContent, /gone\.md/); assert.match(row.textContent, /missing, line 20/);
   await w.press(row); assert.deepEqual([w.panes(), w.on()], [['text'], ['text']]); assert.deepEqual(w.marked(), ['row 20;']); assert.deepEqual(w.did, [], 'no file is picked');
 });
 
@@ -65,21 +65,21 @@ test('DFM-T6 p7 a heading past the part that was read is listed but goes nowhere
 });
 
 test('DFM-T6 p8 a heading is text, and a hidden one says [hidden] and nothing else', (t) => {
-  const evil = '<img src=x onerror=alert(1)>'; const w = world(t); const map = sideMap(); map.heads[0][1][2] = evil; const detail = detailOf(); detail.heads[0][3] = evil; w.panel.open(F(1), detail, map);
+  const evil = '<img src=x onerror=alert(1)>'; const w = world(t); const map = sideMap(); map.heads[0][1][2] = evil; const detail = detailOf(); detail.heads[0][3] = evil; w.panel.open(F(1), detail, map, { tab: 'links' });
   assert.ok(under(w.row('out', F(2)))[0].startsWith(`under ${evil}`)); assert.equal(w.all('docs-panel-heading')[0].textContent.trim(), evil); assert.equal(walk(w.panel.el).filter((n) => n.tagName === 'IMG').length, 0); assert.deepEqual(under(w.row('out', F(4))), ['under [hidden]']);
 });
 
 test('DFM-T6 p9 the bars are seen on both tabs, each note where it is read', async (t) => {
-  const w = world(t); w.panel.open(F(1), detailOf({ cut: true, shownBytes: 262144, bytes: 301220, secretColumns: true, linksCut: true }), sideMap()); const notes = () => ['docs-panel-cut', 'docs-panel-secret', 'docs-panel-links'].map((x) => w.seen(x).length); assert.deepEqual(notes(), [0, 0, 1], 'links not all read: said beside the links');
+  const w = world(t); w.panel.open(F(1), detailOf({ cut: true, shownBytes: 262144, bytes: 301220, secretColumns: true, linksCut: true }), sideMap(), { tab: 'links' }); const notes = () => ['docs-panel-cut', 'docs-panel-secret', 'docs-panel-links'].map((x) => w.seen(x).length); assert.deepEqual(notes(), [0, 0, 1], 'links not all read: said beside the links');
   w.panel.changed(); assert.equal(w.seen('docs-panel-reload').length, 1, 'on Relations'); await w.press(w.tab('text')); assert.deepEqual(notes(), [1, 1, 0], 'cut and hidden columns: said beside the text'); assert.equal(w.seen('docs-panel-reload').length, 1, 'on Text'); await w.press(w.seen('docs-panel-reload')[0]); await w.press(w.seen('docs-panel-near')[0]); assert.deepEqual(w.did, [['reload', F(1)], ['near', F(1)]]);
-  w.panel.gone(); assert.match(w.panel.el.textContent, /no longer there/); await w.press(w.seen('docs-panel-close')[0]); assert.equal(w.panel.el.hidden, true); assert.deepEqual(w.did.at(-1), ['close']); w.panel.open(F(1), detailOf(), sideMap()); assert.deepEqual(w.panes(), ['links'], 'opened again it starts on Relations');
+  w.panel.gone(); assert.match(w.panel.el.textContent, /no longer there/); await w.press(w.seen('docs-panel-close')[0]); assert.equal(w.panel.el.hidden, true); assert.deepEqual(w.did.at(-1), ['close']); w.panel.open(F(1), detailOf(), sideMap(), { tab: 'links' }); assert.deepEqual(w.panes(), ['links'], 'opened again on Relations, as asked'); w.panel.close(); w.panel.open(F(1), detailOf(), sideMap()); assert.deepEqual(w.panes(), ['text'], 'D26: with no tab asked it starts on the tab that was pressed last');
 });
 
 test('DFM-T6 p10 the answers of the real scan and the real file reader, as the desk sends them', async (t) => {
   const w = world(t); const root = homeOf(t, { 'r/harbour.md': '# Harbour\n[lamp](lamp.md)\n## Morning round\n[tide](tide.md) and [tide](tide.md#high-water)\n### Knots\n[tide](tide.md)\n', 'r/tide.md': '# Tide\n## High water\ntext\n', 'r/lamp.md': '# Lamp\n## Wick\n[h](harbour.md)\n' });
   const got = await scan(root, [['r', 'rule', ['**/*.md']]]); const map = got.map; const id = (name) => map.files.find((f) => f[2] === name)[0];
   const { readDoc } = await load('docs-scan.mjs', 'readDoc'); const detail = JSON.parse(readDoc(got.ids.get(id('harbour.md')), { maxFileBytes: LIMITS.maxFileBytes, home: root }));
-  w.panel.open(id('harbour.md'), detail, map); assert.equal(w.tab('links').textContent.trim(), 'Relations 3'); const tide = w.row('out', id('tide.md')); assert.deepEqual(under(tide), ['under Morning round, Knots']); assert.match(tide.textContent, /\b3 times\b/); assert.deepEqual(under(w.row('out', id('lamp.md'))), [], 'under the H1 only'); assert.deepEqual(under(w.row('in', id('lamp.md'))), ['under Wick']);
+  w.panel.open(id('harbour.md'), detail, map, { tab: 'links' }); assert.equal(w.tab('links').textContent.trim(), 'Relations 3'); const tide = w.row('out', id('tide.md')); assert.deepEqual(under(tide), ['under Morning round, Knots']); assert.match(tide.textContent, /\b3 times\b/); assert.deepEqual(under(w.row('out', id('lamp.md'))), [], 'under the H1 only'); assert.deepEqual(under(w.row('in', id('lamp.md'))), ['under Wick']);
   w.panel.open(id('harbour.md'), detail, map, { tab: 'text', head: 2 }); assert.deepEqual(w.marked(), ['### Knots']); assert.deepEqual(w.seen('docs-panel-heading').map((n) => [n.dataset.level, n.textContent.trim()]), [['2', 'Morning round'], ['3', 'Knots']]);
 });
 

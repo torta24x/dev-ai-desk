@@ -96,7 +96,7 @@ Object.assign(HTTP_FOR, { chat_off: 404, person_only: 403, locked: 429, day_limi
 Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
 Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-menu.js': 'text/javascript', '/docs-map-place.js': 'text/javascript', '/docs-box.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-box.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files; Delta 2026-12-25 (T-0251): the box drawer, the placement and the menu in place of docs-map*
 Object.assign(ASSETS, { '/docs-graphs.js': 'text/javascript', '/docs-graphs-layout.js': 'text/javascript', '/docs-graphs.css': 'text/css' }); // Δ 2026-12-25 (T-0252): the diagrams of the Docs tab
-Object.assign(ASSETS, { '/docs-tree.js': 'text/javascript', '/docs-md.js': 'text/javascript', '/docs-chart.js': 'text/javascript', '/docs-tree.css': 'text/css' }); // D23 (T-0404): the Atlas tree
+Object.assign(ASSETS, { '/docs-tree.js': 'text/javascript', '/docs-md.js': 'text/javascript', '/docs-chart.js': 'text/javascript', '/docs-persona.js': 'text/javascript', '/docs-file.js': 'text/javascript', '/docs-tree.css': 'text/css' }); // D23 (T-0404): the Atlas tree
 Object.assign(HTTP_FOR, { bad_name: 400 }); // D24 (T-0405)
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503 }); // Δ 2026-12-24 (T-0241)
 Object.assign(ASSETS, { '/address.js': 'text/javascript' }); // Delta 2026-12-29 (T-0326): the list of page addresses
