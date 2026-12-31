@@ -67,7 +67,13 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
   let probe = null;
   // Δ 2026-12-16 (ship): a 200 with { enabled: false } is off too
   const isOn = (r) => r.status === 200 && r.body?.enabled !== false;
-  const available = () => (probe ??= getJson('/api/ci/runs').then((r) => { if (isOn(r)) list.warm(r.body); return isOn(r); }, () => false));
+  // Δ 2026-12-31 (T-0220): only a yes or a real no is kept (200 with enabled false, 403, 404). A failure, a 5xx or a bad answer gives null and is asked again
+  // (again = true). A null is not a no: the tab strip asks until it knows.
+  const available = (again = false) => { if (again) probe = null; return (probe ??= getJson('/api/ci/runs').then((r) => {
+    if (isOn(r)) { list.warm(r.body); return true; }
+    if (r.status === 200 || r.status === 403 || r.status === 404) return false;
+    probe = null; return null;
+  }, () => { probe = null; return null; })); };
 
   // ---- the run page ----
   const runView = h('section', { className: 'cirun', attrs: { 'aria-label': 'CI run' } }); runView.hidden = true;

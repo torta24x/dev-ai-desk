@@ -149,7 +149,7 @@ const signedOut = () => (clock ? clock.signedOut() : void (location.href = signI
 const api = async (method, path, body, { signal } = {}) => { // signal: a read that is given up is stopped (T-0328)
   const res = await cond.fetch(path, { ...(signal ? { signal } : {}), method, headers: { 'content-type': 'application/json', 'x-desk-user': me() }, body: body && JSON.stringify(body) });
   if (res.status === 401) { signedOut(); throw new Error('signed out'); }
-  const out = await res.json(); if (!res.ok) { const err = new Error(out.message || out.error); err.reason = out.reason; err.code = out.error; throw err; } return out;
+  const out = await res.json(); if (!res.ok) { const err = new Error(out.message || out.error); err.reason = out.reason; err.code = out.error; err.status = res.status; throw err; } return out;
 };
 // The local desk needs a name on every request; before one is picked, offer the people it knows (agents use the desk command).
 async function pickPerson() {
@@ -568,7 +568,7 @@ globalThis.DeskBoard.openTicket = (key) => openTicket(key); // Δ 2026-12-16 (T-
 // Two cards in one window: Board and Activity (T-0034), the Activity card being the live Flow view (T-0007).
 import { wireCards } from '/cards.js';
 // T-0112: the header's tab strip (Board, Activity, CI) and the CI view; the CI tab shows only when /api/ci/runs answers 200.
-import { wireTabs, mountStrips, parseHash, hashFor } from '/tabs.js';
+import { wireTabs, mountStrips, parseHash, hashFor, tabAsks, peeks, judgeFetch } from '/tabs.js'; // Δ 2026-12-31 (T-0220): tabAsks asks again until a tab knows
 import { mountAddress, read, fromHash } from '/address.js'; // Delta 2026-12-29 (T-0326): it alone reads and writes the address
 import { createCi } from '/ci.js';
 import { wireAccounts } from '/accounts.js';
@@ -587,15 +587,16 @@ let byNav = false; // true while NAV itself presses Accounts
 const under = { view: 'board', parts: [] }; // what Accounts lies over
 const keep = (view, parts) => { if (view !== 'accounts') Object.assign(under, { view, parts }); };
 const turnTo = (v, parts) => { const reads = pages.show(v); if (parts.length) return reads; reads.catch(() => {}); }; // a first screen does not hold the address until its data is in
-const page = (view, tab, inside = null) => ({ can: () => seen(tab), open: async (parts) => { const v = view === 'machines' ? 'system' : view; if (pages.current() !== v) await turnTo(v, parts); return inside ? inside(parts) : parts.length === 0; } });
+const page = (view, tab, inside = null) => ({ can: async () => { await asks.settled(view); return seen(tab); }, // Δ 2026-12-31 (T-0220): an address waits for the answer that shows its tab (a name with no ask ends at once)
+  open: async (parts) => { const v = view === 'machines' ? 'system' : view; if (pages.current() !== v) await turnTo(v, parts); return inside ? inside(parts) : parts.length === 0; } });
 const views = {
   board: { can: () => true, open: async (parts) => { await pages.show('board'); return parts.length === 0; } },
   activity: { can: () => seen('flowTab'), open: async (parts) => { await pages.show('activity'); return cards.activity.open ? cards.activity.open(parts) : parts.length === 0; } },
   machines: page('machines', 'sysTab'), usage: page('usage', 'usageTab'), reports: page('reports', 'repTab'), handover: page('handover', 'hoTab'),
   branches: page('branches', 'brTab', (parts) => (brPage.open ? brPage.open(parts) : parts.length === 0)),
   deploy: page('deploy', 'depTab', async (parts) => { if (parts.length) await deploySeg.show(parts[0]); return true; }),
-  docs: { can: () => seen('docsTab') || docs.away?.() === true, open: async (parts) => { const ok = docs.open(parts.join('/')); if (pages.current() !== 'docs') turnTo('docs', []); return ok; } },
-  ci: { can: () => tabs.ready.then(() => !document.getElementById('ciTab').hidden), open: (parts) => tabs.select('ci', { id: parts[0], job: parts[1] }) },
+  docs: { can: async () => { await asks.settled('docs'); return seen('docsTab') || docs.away?.() === true; }, open: async (parts) => { const ok = docs.open(parts.join('/')); if (pages.current() !== 'docs') turnTo('docs', []); return ok; } },
+  ci: { can: async () => { await asks.settled('ci'); await tabs.ready; return !document.getElementById('ciTab').hidden; }, open: (parts) => tabs.select('ci', { id: parts[0], job: parts[1] }) },
   accounts: { can: () => seen('accBtn'), open: async () => { if (!begun) await pages.show('board'); byNav = true; try { document.getElementById('accBtn').click(); } finally { byNav = false; } return true; }, shut: () => document.getElementById('dlg').close() },
 };
 for (const [view, v] of Object.entries(views)) { const open = v.open; v.open = (parts) => { keep(view, parts); return open(parts); }; }
@@ -641,6 +642,10 @@ import { mountReports } from '/reports.js'; // Δ 2026-12-22 (T-0205)
 import { mountDocs } from '/docs.js'; // Δ 2026-12-24 (T-0241)
 import { mountHandover } from '/handover.js'; // Δ 2026-12-24 (T-0247)
 import { mountChat } from '/chat.js'; // Δ 2026-12-22 (T-0210)
+// Δ 2026-12-31 (T-0220): Branches, CI, Docs and Handover ask the server whether their tab is on; each asks again until a real yes or no, none waits on another.
+const asks = tabAsks({ win: window, later: (fn, ms) => setTimeout(fn, ms), cancel: (h) => clearTimeout(h), now: () => Date.now(), out: () => B.clock?.state().signedOut === true });
+ci.available = asks.watch(ci.available, () => true);
+const fetch = asks.watch(globalThis.fetch.bind(globalThis), peeks.fetch, judgeFetch); // the two peeks (Branches, Docs) are asks, judged by status and body; every other call passes straight through
 const deskApi = async (method, path, body) => {
   if (globalThis.DeskBoard?.closed?.(path)) { const e = new Error('a view user cannot do this'); e.code = 'view_only'; e.status = 403; throw e; } // Delta 2026-12-25 (T-0269): a private read is not sent; the server would say the same
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -678,18 +683,20 @@ const chat = mountChat({ document, api: deskApi, board: () => B.get('/api/board'
 B.ready.then(() => chat.prime()); document.getElementById('me').addEventListener('change', () => chat.prime());
 brPage = mountBranches({ address: addressOf('branches'), document, root: document.getElementById('branchesMain'), tab: document.getElementById('brTab'), count: document.getElementById('brN'), api: deskApi, watching, storage, win: window,
   openTicket: (k) => B.openTicket(k), side: (row, element) => chat.side(row, element), firstView: 'stages', shot: (id, n = 0) => fetch(`/api/branches/shot?id=${id}&n=${n}`, { headers: { 'x-desk-user': document.getElementById('me').value } }) });
-document.getElementById('me').addEventListener('change', () => brPage.prime());
 const reports = mountReports({ document, root: document.getElementById('reportsMain'), count: document.getElementById('repN'), api: deskApi, storage, who: () => meSel().value }); // Δ 2026-12-22 (T-0205); Δ 2026-12-29 (T-0332): the view each person chose
 document.getElementById('me').addEventListener('change', () => reports.person?.()); // Δ 2026-12-29 (T-0332): another person, their own view
 docs = mountDocs({ document, root: document.getElementById('docsMain'), tab: document.getElementById('docsTab'), count: document.getElementById('docsN'), api: deskApi, watching, storage, win: window, onAddress: (tail, o) => addressOf('docs').set(tail.split('/').filter(Boolean), { replace: o?.replace === true }) }); // Δ 2026-12-24 (T-0241); Delta 2026-12-29 (T-0326)
-document.getElementById('me').addEventListener('change', () => docs.prime().then(() => B.flowSw?.refresh())); // Δ 2026-12-24 (T-0241): another person may not be an owner
 // Δ 2026-12-24 (T-0247): the board says if the tab is there, so no other address or person asks for a route that is closed to them
-const handover = mountHandover({ document, root: document.getElementById('handoverMain'), tab: document.getElementById('hoTab'), api: deskApi, watching, win: window, there: async () => (await B.get('/api/board')).handover?.on === true });
-document.getElementById('me').addEventListener('change', () => handover.prime());
+const handover = mountHandover({ document, root: document.getElementById('handoverMain'), tab: document.getElementById('hoTab'), api: deskApi, watching, win: window, there: asks.watch(async () => (await B.get('/api/board')).handover?.on === true, () => true) });
+// Δ 2026-12-31 (T-0220): another person: every tab answer of the old person goes, all is asked anew (the Docs answer also moves the flow chip)
+asks.add('branches', { prime: () => brPage.prime(), tab: document.getElementById('brTab'), onAnswer: (yes) => { if (yes) pages?.restore('branches'); } });
+asks.add('docs', { prime: () => docs.prime(), tab: document.getElementById('docsTab'), onAnswer: (yes) => { B.flowSw?.refresh(); if (yes) pages?.restore('docs'); } }); // Δ 2026-12-24 (T-0241): another person may not be an owner
+asks.add('handover', { prime: () => handover.prime(), tab: document.getElementById('hoTab'), onAnswer: (yes) => { if (yes) pages?.restore('handover'); } });
+let ciYes = null; // the answer of the CI ask, kept for wireTabs when it came before the tabs were wired
+asks.add('ci', { early: false, prime: () => ci.available(true), onAnswer: (yes) => { ciYes = yes; tabs?.ci(yes); } });
+document.getElementById('me').addEventListener('change', () => asks.again());
 B.ready.then(async () => { if (promptsOn()) { prompt = makePrompt(); await prompt.recheck(); }
-  await brPage.prime(); // before the first add: a hidden tab is not restored
-  await docs.prime(); B.flowSw?.refresh(); // Delta 2026-12-29 (T-0330): the flow chip is a link from the moment Docs is there
-  await handover.prime(); // Δ 2026-12-24 (T-0247): before the first add
+  asks.start(); await asks.first(1000); // Δ 2026-12-31 (T-0220): no tab waits for another; a slow answer costs 1 s here, a late yes shows its tab (and a kept view) later
   sysPage.prime(); // Δ 2026-12-21 (T-0158): one peek at load for the "Machines <n>" count
   reports.prime(); // Δ 2026-12-22 (T-0205): the count in the tab
   cards = wireCards({ address: addressOf('activity'), document, root: document.getElementById('cards'), board: B.card, api: B.get, storage,
@@ -699,6 +706,7 @@ B.ready.then(async () => { if (promptsOn()) { prompt = makePrompt(); await promp
   tabs = wireTabs({ document, nav: document.querySelector('nav.tabs[aria-label="Views"]'), keys: false, cardsRoot: document.getElementById('cards'), ciRoot: document.getElementById('ciMain'),
     dual, ci, location: null, storage, window: null, move: nav.move, // Delta 2026-12-29 (T-0326): the address is /ci/..., written by note()
     onSelect: (t, route) => { if (t === 'ci') { pages?.leave(); note('ci', [route?.id, route?.job].filter(Boolean)); } else if (onPage()) pages.show(t); } });
+  if (ciYes !== null) tabs.ci(ciYes); // an answer that came before the tabs were wired
   // Δ 2026-12-21 (T-0158): a session row in Top token use opens its agent on the Activity card (the deployOpen pattern)
   B.openAgent = async (id) => { await pages.show('activity'); return cards.activity.openAgent(id); };
   { const open0 = B.openAgent; B.openAgent = (id) => nav.move(() => open0(id)); } // Delta 2026-12-29 (T-0326): one entry for the view and the agent
@@ -738,7 +746,7 @@ B.ready.then(async () => { if (promptsOn()) { prompt = makePrompt(); await promp
   new ResizeObserver(() => { const chip = flowSw.querySelector('.fswchip'); if (chip?.offsetWidth) flowSw.style.setProperty('--flow-chip', `${Math.ceil(chip.getBoundingClientRect().width) + 6}px`); }).observe(flowSw.querySelector('.fswchip') ?? flowSw);
   flowSw.addEventListener('wheel', (e) => { if (flowSw.scrollWidth <= flowSw.clientWidth || e.deltaX) return; e.preventDefault(); flowSw.scrollLeft += e.deltaY; }, { passive: false });
   for (const t of ['pointerleave', 'focusout']) flowSw.addEventListener(t, () => { if (!flowSw.matches(':hover, :focus-within')) flowSw.scrollLeft = 0; });
-  await nav.start(); begun = true; // the last: every tab knows by now if it is on
+  begun = nav.here().view !== 'accounts'; await nav.start(); begun = true; // an address waits in can() for its tab's answer; a cold /accounts alone has the Board under it
 });
 </script>
 <script type="module">

@@ -125,7 +125,9 @@ export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, locat
 
   // Probe once: 200 shows the CI tab (and opens it when the address asked for it); 404 or any failure keeps it hidden.
   const probe = ci?.available ? ci.available() : api ? Promise.resolve(api('/api/ci/runs')).then((r) => r?.status === 200 && r?.body?.enabled !== false) : false;
-  const ready = Promise.resolve(probe).catch(() => false).then(async (ok) => {
+  // Δ 2026-12-31 (T-0220): a failed or "not yet" probe (null) is not a no: it changes nothing, and tabAsks asks again and tells ci(on).
+  const ready = Promise.resolve(probe).catch(() => null).then(async (ok) => {
+    if (ok === null || ok === undefined) return ciOn;
     ciOn = ok === true;
     if (ciBtn) ciBtn.hidden = !ciOn;
     if (ciOn && pending) { const r = pending; pending = null; await select('ci', r, { hash: false }); }
@@ -148,6 +150,8 @@ export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, locat
     current: () => active,
     sync,
     ready,
+    // Δ 2026-12-31 (T-0220): a late yes or no of the CI probe: the button only, nothing is selected.
+    ci(on) { ciOn = on === true; if (ciBtn) ciBtn.hidden = !ciOn; if (!ciOn && active === 'ci') return select(dual?.focused?.() ?? 'board', {}, { hash: false }); return undefined; },
     destroy() { nav.removeEventListener('click', onClick); nav.removeEventListener('keydown', onKey); win?.removeEventListener?.('hashchange', onHash); },
   };
 }
@@ -158,7 +162,7 @@ export function wireTabs({ nav, cardsRoot, ciRoot, dual = null, ci = null, locat
 export function mountTabs({ document, storage, dual, usage, system, Observer = globalThis.MutationObserver, restore = true, move = (fn) => fn() }) {
   const $ = (id) => document.getElementById(id);
   const TAB = { board: 'deskTab', activity: 'flowTab', system: 'sysTab', usage: 'usageTab' };
-  let cur = null;
+  let cur = null; let touched = false; // touched: a tab was shown by a press or an address since the load (T-0220)
   const extra = new Map(); // Δ 2026-12-16 (T-0072): more pages under the tabs (Deploy), added with add(view, { tab, main, page })
   const isPage = (v) => v === 'system' || v === 'usage' || extra.has(v);
   const handle = { onShow: null }; // onShow(view): set by the page so the CI tab row hears every show() (r14 integrate)
@@ -166,6 +170,7 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
   const save = (v) => { try { storage?.setItem('desk-tab', isPage(v) ? v : 'desk'); } catch { /* storage may be blocked */ } };
   // The frame ends when the view is on the screen; what a page still reads after that is no part of the move.
   async function show(view) {
+    touched = true;
     let reads = null;
     await move(async () => { reads = swap(view); if (!isPage(view)) await reads; });
     await reads;
@@ -186,6 +191,7 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
   let stored = null; if (restore) try { stored = storage?.getItem('desk-tab') ?? null; } catch { /* ignore */ }
   if (stored === 'usage' || stored === 'system') show(stored);
   else { cur = dual.focused(); mark(cur); }
+  const noted = cur; // the tab on screen when the load ended
   if (Observer) {
     const obs = new Observer(() => { if (isPage(cur)) return; const f = dual.focused(); if (f !== cur) { cur = f; mark(f); } });
     for (const c of document.querySelectorAll('#cards .dcard')) obs.observe(c, { attributes: true, attributeFilter: ['class'] });
@@ -205,7 +211,14 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
     if (stored === view && !(b && b.hidden)) return show(view);
     mark(cur); return Promise.resolve();
   }
-  return Object.assign(handle, { show, current: () => cur, leave, add });
+  // Δ 2026-12-31 (T-0220): the kept tab comes back after a late yes, only when nothing was shown or pressed since the load.
+  const first = noted;
+  async function restoreView(view) {
+    if (!restore || touched || stored !== view || !extra.has(view) || cur !== first) return false;
+    const b = $(TAB[view]); if (b && b.hidden) return false;
+    await show(view); return true;
+  }
+  return Object.assign(handle, { show, current: () => cur, leave, add, restore: restoreView });
 }
 
 // Delta 2026-12-29 (T-0336): the side tabs. Owner 12-29 "once I click on activity, activity shows up, and then there should be another
@@ -246,3 +259,85 @@ export function mountStrips({ document, ring, current, go, busy = () => false, R
 }
 // On the screen: in the page, and neither it nor a box around it hidden.
 function shown(el) { if (!el) return false; for (let n = el; n; n = n.parentNode) if (n.hidden === true) return false; return true; }
+
+// Δ 2026-12-31 (T-0220, Seen twice in December: a page opened just after a restart lacked the Branches and CI tabs, and /branches opened the Board):
+// the tabs that the server answers for each ask once, wait on nobody, and ask again until a real yes or no. One place owns the rules.
+// An answer: a result, or an error of status 403 or 404 (the server said no). Not known: a network fault, 408, 429, 5xx, bad JSON, a null result, or no word in 10 s.
+// What a fetch answer says: 408, 429 and 5xx are not known; a 200 whose body is not JSON is not known; the rest (200, 401, 403, 404 ...) is an answer.
+export const judgeFetch = async (res) => {
+  const st = res?.status; if (st === 408 || st === 429 || st >= 500) return 'unknown';
+  if (res?.ok && typeof res.clone === 'function') { try { await res.clone().json(); } catch { return 'unknown'; } }
+  return 'answer';
+};
+export const peeks = {
+  fetch: (path, o) => peeks.branches(o?.method ?? 'GET', path) || peeks.docs(o?.method ?? 'GET', path),
+  branches: (method, path) => method === 'GET' && String(path).startsWith('/api/branches?peek=1'),
+  docs: (method, path) => method === 'GET' && String(path).startsWith('/api/docs?peek=1'),
+};
+const GAPS = [1000, 2000, 4000, 8000]; const BEAT = 10_000; const LIMIT = 120_000; const SLOW = 10_000;
+// later(fn, ms) -> handle, cancel(handle), now() -> ms, out() -> true once the sign-in is lost.
+export function tabAsks({ later, cancel, now, out = () => false, win = null }) {
+  const list = new Map(); const pending = new Set(); let turn = 0; let cur = null; let startAt = 0; let started = false;
+  const known = (err) => err?.status === 403 || err?.status === 404;
+
+  // Wraps fn: a call that match(...args) accepts is one ask of the entry that is priming now. Other calls pass straight through.
+  // judge(result) may say 'answer' or 'unknown' for a result (a fetch answer is judged by its status and its body); without it a null result is not known.
+  function watch(fn, match, judge = null) {
+    return function watched(...args) {
+      const e = cur; if (!e || !match(...args)) return fn.apply(this, args);
+      const mine = turn, ask = e.ask;
+      const note = (o) => { if (mine === turn && e.ask === ask && e.outcome === null) e.outcome = o; };
+      return new Promise((resolve, reject) => {
+        let over = false; let timer = null;
+        const end = () => { over = true; cancel(timer); pending.delete(stop); };
+        function stop(err) { if (over) return; end(); note('unknown'); reject(err); }
+        pending.add(stop); timer = later(() => stop(new Error('no answer in 10 s')), SLOW);
+        let p; try { p = Promise.resolve(fn.apply(this, args)); } catch (err) { p = Promise.reject(err); }
+        p.then(async (v) => { let o = v === null || v === undefined ? 'unknown' : 'answer'; if (judge && o === 'answer') { try { o = await judge(v); } catch { o = 'unknown'; } } if (over) return; end(); note(o); resolve(v); },
+          (err) => { if (over) return; end(); note(known(err) ? 'answer' : 'unknown'); reject(err); });
+      });
+    };
+  }
+  const begin = (e) => { e.done = false; e.ended = false; e.tries = 0; e.outcome = null; e.waiters = []; cancel(e.timer); e.timer = null; e.firstP = new Promise((r) => { e.firstEnd = r; }); };
+  const finish = (e) => { e.ended = true; cancel(e.timer); e.timer = null; const w = e.waiters; e.waiters = []; for (const r of w) r(); e.firstEnd(); };
+  function retry(e, mine) {
+    e.firstEnd();
+    const gap = GAPS[e.tries] ?? BEAT; e.tries += 1;
+    if (out() || now() - startAt + gap > LIMIT) { finish(e); return; }
+    e.timer = later(() => { e.timer = null; if (mine !== turn || e.ended) return; if (out()) { finish(e); return; } run(e); }, gap);
+  }
+  async function run(e) {
+    const mine = turn; e.ask += 1; e.outcome = null; let p;
+    cur = e; try { p = e.prime(); } finally { cur = null; }
+    let ret; try { ret = await p; } catch { /* the module hides its tab itself */ }
+    if (mine !== turn || e.ended) return;
+    // A prime that made no watched ask has nothing to ask again: what it left on the tab stands.
+    if (e.outcome === 'answer' || e.outcome === null) {
+      e.done = true; const yes = typeof ret === 'boolean' ? ret : Boolean(e.tab) && e.tab.hidden === false;
+      try { e.onAnswer?.(yes); } catch { /* a late draw is not an ask */ }
+      finish(e);
+    } else retry(e, mine);
+  }
+  // A press or Back ends the wait of an address that is still waiting; the asking goes on.
+  const release = () => { for (const e of list.values()) { const w = e.waiters; e.waiters = []; for (const r of w) r(); } };
+  for (const name of ['popstate', 'hashchange']) win?.addEventListener?.(name, release);
+  const api = {
+    watch,
+    add(name, { prime, tab = null, onAnswer = null, early = true }) { const e = { name, prime, tab, onAnswer, early, ask: 0, timer: null }; begin(e); list.set(name, e); },
+    start() { started = true; startAt = now(); for (const e of list.values()) run(e); },
+    // Ends at a yes, a no, a lost sign-in, the limit, or release().
+    settled(name) { const e = list.get(name); if (!e || e.ended) return Promise.resolve(); return new Promise((r) => e.waiters.push(r)); },
+    // A press ends the waits of now. The asking goes on.
+    release,
+    // Every first ask has ended, or ms is over. A name added with early: false (CI: the tab strip waits for it by itself) is not waited on here.
+    first(ms) { return new Promise((res) => { const t = later(res, ms); Promise.all([...list.values()].filter((e) => e.early).map((e) => e.firstP)).then(() => { cancel(t); res(); }); }); },
+    // Another person: the old answers and timers go, the tabs hide, all is asked anew.
+    again() {
+      if (!started) return;
+      turn += 1; for (const stop of [...pending]) stop(new Error('another person'));
+      for (const e of list.values()) { const w = e.waiters; begin(e); for (const r of w) r(); if (e.tab) e.tab.hidden = true; }
+      startAt = now(); for (const e of list.values()) run(e);
+    },
+  };
+  return api;
+}
