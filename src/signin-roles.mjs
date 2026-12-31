@@ -74,6 +74,7 @@ export const RULES = Object.freeze([
   row('docs-flows', 'GET', /^\/api\/docs\/flows$/, ADMIN, LOCAL),
   row('docs-graphs', 'GET', /^\/api\/docs\/graphs$/, ADMIN, LOCAL),
   row('docs-graph', 'GET', /^\/api\/docs\/graph$/, ADMIN, LOCAL),
+  row('gh-sync', 'GET', /^\/api\/gh-sync$/, ADMIN), // T-0406
   row('docs-names', 'GET', /^\/api\/docs\/names$/, ADMIN, LOCAL), // D24 (T-0405): the names of the teams
   row('docs-rename', 'POST', /^\/api\/docs\/names$/, ADMIN, LOCAL),
   row('chat-sessions', 'GET', /^\/api\/chat\/sessions$/, ADMIN),

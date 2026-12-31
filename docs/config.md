@@ -643,6 +643,22 @@ A prompt to a session that was not public when it was sent is in history for own
 The desk's database holds the text of each sent prompt as it was typed, without masking, for `chat.keepDays` days: it is
 what the session gets. Answers are stored masked, and everything shown in the page is masked. Protect the data folder.
 
+## githubSync
+
+The two-way sync of the tickets with one GitHub board (off by default). Named repos and every repo made after `newAfter` take part. Title, state, key and acceptance go out; a public repo gets no acceptance. GitHub never closes a ticket: Done there waits for the owner.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| githubSync.enabled | boolean | false | Turns the sync on. Needs a restart. | true |
+| githubSync.mode | string | none | `read` only looks and counts; `write` keeps both sides in step. | "read" |
+| githubSync.board | string | none | The title of the board. Each account gets its own, private, when its first ticket goes out: a personal board does not show its owner the private issues of another account. | "Dev Desk" |
+| githubSync.accounts | object[] | none | `{ login, dir }`. `dir` = the gh folder that holds the sign-in of that account; none = the usual one. | [{ "login": "ann" }, { "login": "bob", "dir": "~/.config/gh-bob" }] |
+| githubSync.repos | string[] | none | The repos that take part from the start. | ["ann/one"] |
+| githubSync.newAfter | date | none | A repo or an issue made after this moment joins by itself; a fork does not. | "2026-12-31T00:00:00Z" |
+| githubSync.user | string | "manager" | The agent user that a move from GitHub acts as. | "manager" |
+| githubSync.pollSeconds | integer | 60 | The rest between two rounds. 30 to 3600. | 60 |
+| githubSync.perHour | integer | 400 | Most writes to GitHub in an hour. 1 to 480. | 400 |
+
 ## docs
 
 The Docs tab (off by default): a map of the MD files of the folders named here, the chain flows, and diagrams that are checked against real files. Keys sit under `docs`.

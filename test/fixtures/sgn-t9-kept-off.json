@@ -2061,6 +2061,19 @@
      "message": "no such route",
      "reason": "No such ticket"
     }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only",
+     "message": "only an owner reads the GitHub sync",
+     "reason": "Owner only"
+    }
    }
   ],
   "calls": {
@@ -3084,7 +3097,17 @@
    "public unknown GET /api/docs/names": 72,
    "public unknown POST /api/docs/names": 72,
    "public nobody GET /api/docs/names": 72,
-   "public nobody POST /api/docs/names": 72
+   "public nobody POST /api/docs/names": 72,
+   "local owner GET /api/gh-sync": 26,
+   "local person GET /api/gh-sync": 78,
+   "local agent GET /api/gh-sync": 78,
+   "local unknown GET /api/gh-sync": 61,
+   "local nobody GET /api/gh-sync": 62,
+   "public owner GET /api/gh-sync": 26,
+   "public person GET /api/gh-sync": 78,
+   "public agent GET /api/gh-sync": 72,
+   "public unknown GET /api/gh-sync": 72,
+   "public nobody GET /api/gh-sync": 72
   }
  },
  "start": {

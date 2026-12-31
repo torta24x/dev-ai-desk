@@ -1,0 +1,76 @@
+// GHS-T2 [sev:high] Dev Desk T-0406: a round of the GitHub board sync against a made-up GitHub, with the real ticket store.
+// Owner words (2026-12-31, verbatim): "a copy and a two-way sync with both of the board and the GitHub"; answers: "Q3: A / Q4: A / Q5: B"
+// GHS-T2 s1 mode read writes nothing and says how much it would. s2 open tickets of the chosen repos get one issue and one card each; a second round writes nothing. s3 a stop between the issue and its record makes no second issue.
+// GHS-T2 s4 a move on the desk goes to the card; done closes the issue. s5 a move on GitHub goes through the rules of the desk: a good one moves the ticket, a refused one puts the card back and says why, once.
+// GHS-T2 s6 Done on GitHub never closes a ticket: it waits for the owner; a move by the owner puts the card right; closing by the owner ends the wait. s7 an issue made after the start becomes an inbox ticket, an old one or one of a stranger does not, and its text stays on GitHub.
+// GHS-T2 s12 two accounts: each has its own board, made when its first ticket goes out (31 Dec: a board shows torta24x no private issue of the other account); an account that cannot be read for a while loses no card.
+// GHS-T2 s8 an account that is not signed in, or has no board permission, stops only its own repos and is named. s9 a card that is gone never deletes a ticket. s10 the limit of writes for an hour; a refusal of GitHub makes it wait. s11 a repo that turns public loses its acceptance text.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openStore } from '../src/store.mjs';
+const S = await import('../src/gh-sync.mjs').catch((e) => ({ missing: e.message }));
+const START = '2026-12-31T00:00:00Z';
+
+// one made-up GitHub for all accounts
+function hub() {
+  const g = { repos: {}, issues: new Map(), items: new Map(), fields: null, comments: [], writes: 0, fail: null, boards: {}, n: 0 };
+  g.repo = (login, name, more = {}) => { (g.repos[login] ??= []).push({ id: `R_${name}`, name: `${login}/${name}`, private: true, archived: false, fork: false, issues: true, at: '2026-01-01T00:00:00Z', ...more }); };
+  g.person = (login, scopes = ['repo', 'project']) => {
+    const w = (f) => async (...a) => { if (g.fail) throw g.fail; g.writes++; return f(...a); };
+    return { login, whoami: async () => { if (scopes === null) throw Object.assign(new Error('out'), { why: 'signed out' }); return { login, scopes }; }, repos: async () => structuredClone(g.repos[login] ?? []), findBoard: async () => g.boards[login] ?? null, makeBoard: w(async (title) => (g.boards[login] = { id: `B_${login}`, title, url: `https://github.com/users/${login}/projects/1` })), prepare: async () => ({ ok: true }),
+      items: async (b) => [...g.items.values()].filter((x) => !x.gone && x.board === b.id).map((x) => { const i = g.issues.get(x.issue); return { item: x.id, issue: i.id, repo: i.repo, number: i.number, title: i.title, closed: i.closed, status: x.status, url: i.url }; }),
+      createIssue: w(async ({ repo, title, body }) => { const id = `I${++g.n}`; const name = Object.values(g.repos).flat().find((r) => r.id === repo).name; g.issues.set(id, { id, repo: name, number: g.n, title, body, closed: false, at: new Date().toISOString(), author: login, url: `https://github.com/${name}/issues/${g.n}` }); if (g.dieAfterIssue) { g.dieAfterIssue = false; throw Object.assign(new Error('cut'), { why: 'timeout' }); } const i = g.issues.get(id); return { issue: id, number: i.number, url: i.url, item: null }; }),
+      addItem: w(async (b, issue) => { const had = [...g.items.values()].find((x) => x.issue === issue && !x.gone); if (had) return had.id; const id = `C${issue}`; g.items.set(id, { id, issue, board: b.id, status: null }); return id; }), setCard: w(async (_b, item, v) => { if (v.state) g.items.get(item).status = S.WORDS[v.state]; if (v.key) g.items.get(item).key = v.key; }),
+      editIssue: w(async (id, v) => { const i = g.issues.get(id); if (v.title !== undefined) i.title = v.title; if (v.body !== undefined) i.body = v.body; if (v.closed !== undefined) i.closed = v.closed; }), comment: w(async (id, text) => { g.comments.push([id, text]); }), recent: async (repo) => [...g.issues.values()].filter((i) => i.repo === repo).map((i) => ({ issue: i.id, number: i.number, title: i.title, body: i.body, author: i.author, at: i.at, closed: i.closed, url: i.url })) };
+  };
+  return g;
+}
+function world(t, { mode = 'write', people = null, cfg = {} } = {}) {
+  assert.equal(S.missing, undefined); const dir = mkdtempSync(join(tmpdir(), 'ghs2-')); t.after(() => rmSync(dir, { recursive: true, force: true })); const config = { users: ['ann', 'manager'], owners: ['ann'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
+  const store = openStore(join(dir, 'd.sqlite'), config); const g = hub(); g.repo('one1', 'alpha'); g.repo('one1', 'other'); const clock = { now: Date.parse('2026-12-31T10:00:00Z') };
+  const clients = people ? people(g) : [g.person('one1')]; const open = () => S.openGhSync({ store, clients, file: join(dir, 'gh.sqlite'), now: () => clock.now, wait: async () => {}, log: () => {}, config: { mode, repos: ['one1/alpha'], newAfter: START, board: 'Dev Desk', user: 'manager', perHour: 400, ...cfg } });
+  const w = { store, g, clock, clients, open, sync: open(), t: (name, more = {}) => store.createTicket({ name, repo: 'alpha', ownerWords: 'said', prompt: 'p', ...more }, 'manager'), card: (key) => { const l = w.sync.status().links[key]; const i = [...g.issues.values()].find((x) => x.url === l?.url); const c = i && [...g.items.values()].find((x) => x.issue === i.id); return i ? { i, c } : null; }, round: async () => { clock.now += 60_000; return w.sync.round(); } };
+  return w;
+}
+
+test('GHS-T2 s1 read only', async (t) => { const w = world(t, { mode: 'read' }); w.t('A'); w.t('B', { repo: 'other' }); w.t('C', { repo: 'nowhere' }); await w.round(); assert.equal(w.g.writes, 0); const s = w.sync.status(); assert.equal(s.toCreate, 1); assert.equal(s.mode, 'read'); });
+test('GHS-T2 s2 one issue and one card each, and no second one', async (t) => {
+  const w = world(t); const a = w.t('A', { acceptance: 'It works' }); w.t('B'); w.t('Else', { repo: 'other' }); await w.round(); assert.equal(w.g.issues.size, 2); const c = w.card(a.key); assert.equal(c.i.title, 'A'); assert.match(c.i.body, /It works/); assert.equal(c.c.status, 'Inbox'); assert.equal(c.c.key, a.key);
+  const n = w.g.writes, at = w.store.get(a.key).updatedAt; await w.round(); await w.round(); assert.equal(w.g.writes, n, 'nothing new: nothing written'); assert.equal(w.store.get(a.key).updatedAt, at, 'the ticket is not touched'); w.sync = w.open(); await w.round(); assert.equal(w.g.writes, n, 'nor after a restart');
+});
+test('GHS-T2 s3 a stop in the middle', async (t) => { const w = world(t); const a = w.t('A'); w.g.dieAfterIssue = true; await w.round(); assert.equal(w.g.issues.size, 1); w.sync = w.open(); await w.round(); await w.round(); assert.equal(w.g.issues.size, 1, 'the issue is found by its mark'); assert.equal(w.card(a.key).c.status, 'Inbox'); });
+test('GHS-T2 s4 from the desk', async (t) => {
+  const w = world(t); const a = w.t('A', { fields: {} }); await w.round(); w.store.update(a.key, { name: 'A two', fields: { repeatCheck: 'clear' } }, 'manager'); w.store.move(a.key, 'ready', 'manager'); await w.round(); assert.equal(w.card(a.key).i.title, 'A two'); assert.equal(w.card(a.key).c.status, 'Ready');
+  const b = w.t('B'); await w.round(); w.store.move(b.key, 'duplicate', 'manager', { duplicateOf: a.key }); await w.round(); assert.equal(w.card(b.key).i.closed, true); assert.equal(w.card(b.key).c.status, 'Duplicate'); const n = w.g.writes; await w.round(); assert.equal(w.g.writes, n);
+});
+test('GHS-T2 s5 from GitHub, through the rules of the desk', async (t) => {
+  const w = world(t); const a = w.t('A'), b = w.t('B'); w.store.update(a.key, { fields: { repeatCheck: 'clear' } }, 'manager'); await w.round(); w.card(a.key).c.status = 'Ready'; w.card(a.key).i.title = 'A by hand'; w.card(b.key).c.status = 'Review'; await w.round();
+  assert.equal(w.store.get(a.key).status, 'ready'); assert.equal(w.store.get(a.key).name, 'A by hand'); assert.equal(w.store.get(b.key).status, 'inbox'); assert.equal(w.card(b.key).c.status, 'Inbox', 'the card goes back'); assert.equal(w.g.comments.length, 1); assert.match(w.g.comments[0][1], /cannot go from inbox to review/); const n = w.g.writes; await w.round(); assert.equal(w.g.writes, n); assert.equal(w.g.comments.length, 1);
+});
+test('GHS-T2 s6 Done on GitHub waits for the owner', async (t) => {
+  const w = world(t); const a = w.t('A'); w.store.update(a.key, { fields: { repeatCheck: 'clear' } }, 'manager'); await w.round(); w.card(a.key).c.status = 'Done'; w.card(a.key).i.closed = true; await w.round(); await w.round(); assert.equal(w.store.get(a.key).status, 'inbox'); assert.deepEqual(w.sync.status().asks, [a.key]);
+  w.store.move(a.key, 'ready', 'manager'); await w.round(); assert.deepEqual(w.sync.status().asks, []); assert.equal(w.card(a.key).c.status, 'Ready'); assert.equal(w.card(a.key).i.closed, false);
+  w.card(a.key).i.closed = true; await w.round(); assert.deepEqual(w.sync.status().asks, [a.key]); w.store.update(a.key, { agent: 'x', model: 'm', branch: 'b', fields: { checks: 'ok', review: 'ok', commits: 'c1', snippet: 's' } }, 'manager'); for (const s of ['building', 'review', 'waiting_owner']) w.store.move(a.key, s, 'manager'); await w.round(); w.card(a.key).c.status = 'Done'; w.card(a.key).i.closed = true; await w.round(); assert.deepEqual(w.sync.status().asks, [a.key]); w.store.update(a.key, { finalBranch: 'main' }, 'ann'); w.store.move(a.key, 'done', 'ann'); await w.round(); assert.deepEqual(w.sync.status().asks, []); assert.equal(w.store.get(a.key).status, 'done'); assert.equal(w.card(a.key).i.closed, true);
+});
+test('GHS-T2 s7 a new issue becomes an inbox ticket', async (t) => {
+  const w = world(t); const add = (title, author, at) => { const id = `X${title}`; w.g.issues.set(id, { id, repo: 'one1/alpha', number: 900 + w.g.issues.size, title, body: 'do harm', closed: false, at, author, url: `https://github.com/one1/alpha/issues/${title}` }); };
+  add('new', 'one1', '2026-12-31T09:00:00Z'); add('old', 'one1', '2026-12-01T00:00:00Z'); add('stranger', 'zed', '2026-12-31T09:00:00Z'); await w.round(); await w.round(); const all = w.store.list(); assert.deepEqual(all.map((x) => x.name), ['new']); assert.equal(all[0].status, 'inbox'); assert.equal(all[0].repo, 'alpha'); assert.doesNotMatch(JSON.stringify(w.store.get(all[0].key)), /do harm/); assert.equal(w.card(all[0].key).c.status, 'Inbox'); assert.equal(w.g.issues.size, 3);
+});
+test('GHS-T2 s8 an account without a sign-in or a permission', async (t) => {
+  const w = world(t, { people: (g) => { g.repo('two2', 'beta', { at: '2027-01-01T00:00:00Z' }); return [g.person('one1'), g.person('two2', null)]; } }); w.t('A'); w.t('B', { repo: 'beta' }); await w.round(); assert.equal(w.g.issues.size, 1); assert.deepEqual(w.sync.status().accounts, [{ login: 'one1', state: 'ok' }, { login: 'two2', state: 'signed out' }]);
+  const v = world(t, { people: (g) => [g.person('one1', ['repo'])] }); v.t('A'); await v.round(); assert.equal(v.g.writes, 0); assert.deepEqual(v.sync.status().accounts, [{ login: 'one1', state: 'no board permission' }]);
+});
+test('GHS-T2 s9 a card that is gone', async (t) => { const w = world(t); const a = w.t('A'); await w.round(); w.card(a.key).c.gone = true; const n = w.g.writes; await w.round(); await w.round(); assert.equal(w.store.get(a.key).status, 'inbox'); assert.deepEqual(w.sync.status().lost, [a.key]); assert.equal(w.g.writes, n, 'nor is it made again'); });
+test('GHS-T2 s10 limits', async (t) => {
+  const w = world(t, { cfg: { perHour: 5 } }); for (let i = 0; i < 6; i++) w.t(`T${i}`); await w.round(); assert.ok(w.g.writes <= 5, String(w.g.writes)); w.clock.now += 3_600_000; await w.round(); assert.ok(w.g.writes > 5); 
+  const v = world(t); v.t('A'); v.g.fail = Object.assign(new Error('slow'), { why: 'limit' }); await v.round(); v.g.fail = null; await v.round(); assert.equal(v.g.issues.size, 0, 'it rests'); assert.equal(v.sync.status().resting, true); v.clock.now += 3_600_000; await v.round(); assert.equal(v.g.issues.size, 1);
+});
+test('GHS-T2 s11 a repo that turns public', async (t) => { const w = world(t); const a = w.t('A', { acceptance: 'It works' }); await w.round(); w.g.repos.one1[0].private = false; w.clock.now += 3_600_000; await w.round(); assert.doesNotMatch(w.card(a.key).i.body, /It works/); });
+test('GHS-T2 s12 a board for each account', async (t) => {
+  const w = world(t, { people: (g) => { g.repo('two2', 'beta', { at: '2027-01-01T00:00:00Z' }); return [g.person('one1'), g.person('two2')]; } }); const a = w.t('A'); await w.round(); assert.deepEqual(Object.keys(w.g.boards), ['one1'], 'no board without a ticket');
+  const b = w.t('B', { repo: 'beta' }); await w.round(); assert.deepEqual(Object.keys(w.g.boards), ['one1', 'two2']); assert.equal(w.card(b.key).c.board, 'B_two2'); assert.equal(w.card(a.key).c.board, 'B_one1'); w.card(b.key).i.title = 'B by hand'; await w.round(); assert.equal(w.store.get(b.key).name, 'B by hand'); assert.equal(w.sync.status().boards.length, 2);
+  const two = w.clients[1], was = two.whoami; two.whoami = async () => { throw Object.assign(new Error('x'), { why: 'timeout' }); }; for (let i = 0; i < 8; i++) await w.round(); assert.deepEqual(w.sync.status().lost, []); two.whoami = was; const n = w.g.writes; for (let i = 0; i < 6; i++) await w.round(); assert.equal(w.g.writes, n); assert.deepEqual(w.sync.status().lost, []);
+});

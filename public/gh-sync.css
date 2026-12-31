@@ -1,0 +1,7 @@
+/* T-0406: the GitHub button of the Board and its box. Desk tokens only. */
+.ghwrap{position:relative}
+.ghbtn[data-tone="warn"]{border-color:var(--status-warn)}
+.ghbox{position:absolute;z-index:6;top:calc(100% + var(--sp-1));left:0;width:max-content;max-width:min(92vw,calc(var(--sp-8) * 14));padding:var(--sp-3) var(--sp-4);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-raised);font-size:var(--fs-row)}
+.ghbox p{margin:0 0 var(--sp-2)}
+.ghbox a{color:var(--brand)}
+.ghask{margin:0 var(--sp-1) var(--sp-1) 0}

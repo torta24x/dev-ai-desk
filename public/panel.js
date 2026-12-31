@@ -304,7 +304,7 @@
   // onOpen(key): a ticket was put on screen; onClose(): the drawer went away. The panel never asks the desk by itself for newer data:
   // the page hands it over with update().
   function create({ document, api, moves, isOwner, readOnly = () => false, onChange = () => {}, confirm = (q) => root.confirm(q), requestPause = null, showInGraph = null, branchNames = () => [],
-    guest = () => false, live = () => null, shot = null, onOpen = () => {}, onClose = () => {} }) {
+    guest = () => false, live = () => null, github = () => null, shot = null, onOpen = () => {}, onClose = () => {} }) {
     const el = (tag, props = {}, ...kids) => {
       const n = document.createElement(tag); const { dataset, ...rest } = props; Object.assign(n, rest);
       if (dataset) Object.assign(n.dataset, dataset); for (const k of kids) if (k !== '' && k != null) n.append(k); return n;
@@ -705,6 +705,9 @@
       return `${h.round != null ? `Round ${h.round}: ` : ''}${[h.from, h.to].filter(some).map(say).join(' to ')}${some(h.verdict) ? `, ${say(h.verdict)}` : ''}${some(h.note) ? `. ${say(h.note).replace(/\s+/g, ' ')}` : ''}${rest.length ? ` (${rest.join(', ')})` : ''}${some(h.at) ? `, ${day(h.at)}` : ''}`; };
     const F = Object.fromEntries(FIELDS.map((x) => [x.key, x]));
 
+    // T-0406: the issue of the ticket on GitHub; Done there waits for the owner here
+    const githubRow = (key) => { const g = guest() ? null : github(key); return g && /^https:\/\/github\.com\//.test(g.url) ? row('GitHub', el('a', { href: g.url, target: '_blank', rel: 'noopener', textContent: `Issue ${g.number}`, dataset: { k: 'github' } }), g.ask ? ' GitHub says Done: close or move the ticket here' : '') : null; };
+
     function sections(t) {
       const f = t.fields ?? {}; const old = guest(); const now = liveOf(t.key); // old: a guest reads what the panel showed before, and no more
       const mine = (...rows) => (old ? [] : rows); const mark = (k, text) => el('span', { textContent: text, dataset: { k } });
@@ -724,7 +727,7 @@
         el('span', { className: 'who', textContent: h.who }), ' ', el('span', { className: 'muted', textContent: when(h.at) }), el('br'),
         historyLine(h), h.detail?.prompt ? el('div', { className: 'code prompt', textContent: h.detail.prompt }) : ''));
       return [top,
-        section('status', row('State', mark('status', LABEL[t.status] ?? t.status), pr ? mark('f.pauseRequested', `Pause requested by ${pr.by ?? 'someone'}${pr.at ? ', ' + when(pr.at) : ''}`) : ''),
+        section('status', githubRow(t.key), row('State', mark('status', LABEL[t.status] ?? t.status), pr ? mark('f.pauseRequested', `Pause requested by ${pr.by ?? 'someone'}${pr.at ? ', ' + when(pr.at) : ''}`) : ''),
           next ? row('Next', el('span', { textContent: next })) : null,
           mine(line('Stage', 'f.promptLoop', newest == null ? null : hop(newest), { id: 'stage' }), now.running ? row('Agents', mark('running', `${now.running} running`)) : null,
             am ? line('Auto-move', 'f.autoMove', am.reason ? `${say(am.reason)}${am.at ? `, since ${when(am.at)}` : ''}` : am) : null,
