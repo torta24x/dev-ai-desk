@@ -1186,7 +1186,7 @@ const REMOTE_STALE_MS = 3 * 60_000;
 const MACHINE = /^[a-z0-9-]{1,20}$/, BATCH = /^([a-z0-9-]{1,20})\.bf-\d{1,15}-\d{1,4}\.json$/, RID = /^[A-Za-z0-9_-]{1,60}$/, TITLE_MAX = 100;
 const num = (v) => (Number.isFinite(v) ? v : null);
 // Δ 2026-12-22 (T-0205): inbox files that are not a machine's snapshot. reports.json is the list for the Reports tab (src/reports.mjs).
-const NOT_MACHINES = new Set(['reports']);
+const NOT_MACHINES = new Set(['reports', 'reports-switch', 'reports-runs']); // Δ 2026-12-31 (T-0412): the desk's switches and the runner's runs sit in the same folder
 // Δ 2026-12-24 (T-0237): a machine's file that did not change is not parsed or masked again; of one that did, a text is masked again only
 // when it is not the very text kept for that agent. Batch files are read once and removed: never kept. Whether an agent is
 // active comes from the clock each time. inboxSteps stops every INBOX_SLICE agents, so collect can let the event loop turn there.

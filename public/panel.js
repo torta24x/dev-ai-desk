@@ -252,6 +252,7 @@
   function doorHint(t) {
     const f = t?.fields ?? {};
     if (t?.status === 'done') return hasText(f.closedBy) ? 'reopen' : null;
+    if (t?.status === 'waiting_owner' && t.category !== 'Junior issue') return 'close'; // the owner's Close of a finished ticket (31 Dec)
     if (t?.category !== 'Junior issue' || isClosed(t) || !hasText(f.objective) || !hasText(f.blocker)) return null;
     const answered = hasText(f.answer) || hasText(f.designPick) || String(t.ownerWords ?? '').match(ANSWER_LINE) || hexId(f.live) || hexId(f.deployed);
     return answered ? 'close' : null;
@@ -263,7 +264,7 @@
     if (w?.by === 'fields.answer') parts.push(`Answer: ${w.shown}.`);
     else if (w?.by === 'fields.designPick') parts.push(w.auto ? `Design pick: ${w.shown}, picked automatically, not by the owner.` : `Design pick: ${w.shown}.`);
     else if (w?.by === 'ownerWords') parts.push(`${w.shown}.`);
-    parts.push(w?.live ? `Fix live: ${w.live}.` : 'Fix not live.');
+    if (w?.live) parts.push(`Fix live: ${w.live}.`); else if (w?.by !== 'owner') parts.push('Fix not live.');
     if (t.running > 0) parts.push(`${t.running} ${t.running === 1 ? 'agent' : 'agents'} running on it.`);
     return parts.join(' ');
   }
@@ -275,7 +276,7 @@
       ...ORDER.filter((to) => to !== t.status).map((to) => {
         const w = where[to] ?? { ok: false, reason: 'Not a next step' }; const ask = pauseAsk(t, to, w); const ok = w.ok || ask;
         return el('button', { className: ok ? 'mok' : 'mno', disabled: !ok, title: ok ? '' : w.reason,
-          textContent: ask ? 'Paused: ask the manager to pause' : w.door ? (w.door === 'close' ? 'Done: close the issue' : 'Inbox: reopen') : ok ? LABEL[to] : `${LABEL[to]}: ${w.reason}`, onclick: ok ? () => onPick(to) : null });
+          textContent: ask ? 'Paused: ask the manager to pause' : w.door ? (w.door === 'close' ? `Done: close the ${w.by === 'owner' ? 'ticket' : 'issue'}` : 'Inbox: reopen') : ok ? LABEL[to] : `${LABEL[to]}: ${w.reason}`, onclick: ok ? () => onPick(to) : null });
       }));
   }
 
@@ -431,7 +432,7 @@
           ...(next.length ? next.map((to) => el('button', { textContent: LABEL[to] ?? to, onclick: async (ev) => {
             dropMenu(); const forKey = ticket.key;
             if (to === 'paused' && ticket.status === 'building' && requestPause) return requestPause(ticket); // through the Pause sheet
-            if (to === 'done' && doorHint(ticket) === 'close') return pressDoor('close', ev); // Delta 2026-12-29 (T-0393): the same question as the button
+            if (to === 'done' && doorHint(ticket) === 'close' && (ticket.category === 'Junior issue' || !(hasText(ticket.finalBranch) || ticket.fields?.pr))) return pressDoor('close', ev); // Delta 2026-12-29 (T-0393): the same question as the button
             try {
               const moved = await api('POST', `/api/tickets/${forKey}/move`, { to }); if (ticket?.key !== forKey) return;
               ticket = mergeNewer(ticket, moved); moveMsg = ''; notice = null; onChange(ticket); flush(true);
@@ -446,17 +447,17 @@
     let doorRunning = false;
     function doorButton() {
       const kind = readOnly() ? null : doorHint(ticket); if (!kind) return null;
-      return ctl('door', el('button', { textContent: kind === 'close' ? 'Close issue' : 'Reopen', dataset: { role: 'door' }, onclick: (ev) => pressDoor(kind, ev) }));
+      return ctl('door', el('button', { textContent: kind !== 'close' ? 'Reopen' : ticket.category === 'Junior issue' ? 'Close issue' : 'Close ticket', dataset: { role: 'door' }, onclick: (ev) => pressDoor(kind, ev) }));
     }
     async function pressDoor(kind, ev) {
       if (doorRunning) return; doorRunning = true; const forKey = ticket.key; const to = kind === 'close' ? 'done' : 'inbox';
       try {
         let w; try { w = (await api('GET', `/api/tickets/${forKey}/moves`))[to]; } catch (e) { if (ticket?.key === forKey) refuseMove(e.message, ev); return; }
         if (ticket?.key !== forKey) return;
-        if (!w?.ok || w.door !== kind) return refuseMove(w?.reason ?? 'Not a next step', ev);
+        if (!w?.ok || (w.door !== kind && !(kind === 'close' && ticket.category !== 'Junior issue'))) return refuseMove(w?.reason ?? 'Not a next step', ev);
         if (!confirm(doorLine({ ...ticket, running: liveOf(forKey).running }, w))) return;
         try {
-          const moved = await api('POST', `/api/tickets/${forKey}/move`, { to, door: w.door }); if (ticket?.key !== forKey) return;
+          const moved = await api('POST', `/api/tickets/${forKey}/move`, { to, door: kind }); if (ticket?.key !== forKey) return;
           land(moved); moveMsg = ''; notice = null; onChange(ticket); flush(true);
         } catch (e) { if (ticket?.key === forKey) refuseMove(e.message, ev); return; }
         try { const fresh = await api('GET', `/api/tickets/${forKey}`); if (ticket?.key !== forKey) return; land(fresh); flush(true); } catch { /* the close is done; the next beat shows it */ }

@@ -77,9 +77,10 @@ test('JCL-T5 s3 desk close and desk reopen work; a refusal is JSON with exit 1; 
   const u = junior(store, {}); const none = await desk(['close', u.key], env('owner')); assert.equal(none.status, 1); assert.equal(JSON.parse(none.out).error, 'no_answer'); assert.equal(store.get(u.key).status, 'inbox');
   const agent = junior(store, ANSWER); const refused = await desk(['close', agent.key], env('manager')); assert.equal(refused.status, 1); assert.equal(JSON.parse(refused.out).error, 'owner_only'); assert.equal(store.get(agent.key).status, 'inbox');
   assert.doesNotMatch(none.err + refused.err, /TypeError/);
-  // a normal ticket that WOULD move to Done by today's rule (Waiting on you with its pull request): desk close must not close it
+  // a normal ticket in Waiting on you: desk close works for the owner only (31 Dec, JCL-T10; before it was not_door for all)
   const n = normal(store, ANSWER); at(store, n.key, 'waiting_owner', { pr: true });
-  const normalClose = await desk(['close', n.key], env('owner')); assert.equal(normalClose.status, 1, normalClose.out); assert.equal(JSON.parse(normalClose.out).error, 'not_door'); assert.equal(store.get(n.key).status, 'waiting_owner');
+  const byManager = await desk(['close', n.key], env('manager')); assert.equal(byManager.status, 1, byManager.out); assert.equal(JSON.parse(byManager.out).error, 'not_door'); assert.equal(store.get(n.key).status, 'waiting_owner');
+  const byOwner = await desk(['close', n.key], env('owner')); assert.equal(byOwner.status, 0, byOwner.out); assert.equal(store.get(n.key).status, 'done'); assert.equal(store.get(n.key).fields.closedBy, 'owner');
   // a Reopen that is stale: the issue is in Ready now; a plain Ready to Inbox move would work, the door word makes it a refusal
   const k = junior(store, ANSWER); store.move(k.key, 'done', 'owner', { door: 'close' }); store.move(k.key, 'inbox', 'owner', { door: 'reopen' });
   store.update(k.key, { prompt: 'Build it test first.', fields: { repeatCheck: 'clear' } }, 'manager'); store.move(k.key, 'ready', 'manager');

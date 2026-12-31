@@ -21,14 +21,14 @@ test('JCL-T6 s1 doorHint: close for an open answered junior issue, reopen for on
     ['answer', J({}, { answer: 'B (design review)' }), 'close'], ['designPick', J({}, { designPick: 'A' }), 'close'], ['owner words line', J({ ownerWords: 'The lamp is dim\nOwner answer 12-29: B (design review)' }), 'close'],
     ['live id', J({}, { live: '3f9c2ab' }), 'close'], ['deployed id', J({}, { deployed: 'ABCDEF1234' }), 'close'], ['in each open column', J({ status: 'waiting_owner' }, { answer: 'B' }), 'close'],
     ['verdict only', J({}, { verdict: 'B', resolution: 'B', result: 'B', fixBranch: 'feature/x' }), null], ['a line that is no answer', J({ ownerWords: 'The lamp\nOwner answer 12-29: a decision is pending' }), null],
-    ['a normal ticket', J({ category: 'Rooms' }, { answer: 'B' }), null], ['done, not closed by the door', J({ status: 'done' }, { answer: 'B' }), null], ['repeat', J({ status: 'duplicate' }, { answer: 'B' }), null],
+    ['a normal ticket', J({ category: 'Rooms' }, { answer: 'B' }), null], ['a normal ticket that waits on the owner (31 Dec)', J({ category: 'Rooms', status: 'waiting_owner' }, {}), 'close'], ['done, not closed by the door', J({ status: 'done' }, { answer: 'B' }), null], ['repeat', J({ status: 'duplicate' }, { answer: 'B' }), null],
     ['no objective', J({}, { answer: 'B', objective: '' }), null], ['no blocker', J({}, { answer: 'B', blocker: null }), null], ['no answer', J({}, {}), null],
     ['closed by the door', J({ status: 'done' }, { answer: 'B', closedBy: 'owner1', closedAt: '2026-12-29T10:00:00.000Z' }), 'reopen'], ['closed, category changed', J({ status: 'done', category: 'Rooms' }, { closedBy: 'owner1' }), 'reopen'],
   ];
   for (const [label, t, want] of SHAPES) assert.equal(P.doorHint(plain(t)) ?? null, want, label);
   // the store's own reading of the answer agrees where it is exported
   if (typeof storeMod.answerOf === 'function') for (const [label, t, want] of SHAPES.filter(([, , w]) => w !== 'reopen')) {
-    const open = !['done', 'duplicate'].includes(t.status) && t.category === 'Junior issue'; assert.equal(open && storeMod.answerOf(plain(t)) !== null && Boolean(t.fields.objective) && Boolean(t.fields.blocker), want === 'close', `answerOf: ${label}`);
+    const open = !['done', 'duplicate'].includes(t.status) && t.category === 'Junior issue'; assert.equal(open && storeMod.answerOf(plain(t)) !== null && Boolean(t.fields.objective) && Boolean(t.fields.blocker), want === 'close' && t.category === 'Junior issue', `answerOf: ${label}`);
   }
 });
 
@@ -44,6 +44,7 @@ test('JCL-T6 s2 doorLine: one line, the words of the plan and of ruling R10', ()
   assert.equal(line({ running: 3 }, ENTRY()), `Close ${T}? Answer: B (design review). Fix not live. 3 agents running on it.`);
   assert.equal(line({ running: 0 }, ENTRY()), `Close ${T}? Answer: B (design review). Fix not live.`);
   assert.equal(line({ status: 'done' }, { ok: true, door: 'reopen' }, { closedBy: 'owner1' }), `Reopen ${T}? It goes back to Inbox.`);
+  assert.equal(line({}, { ok: true, door: 'close', by: 'owner', shown: null, live: null }), `Close ${T}?`);
   assert.ok(!line({ running: 2 }, ENTRY()).includes('\n'));
 });
 

@@ -312,6 +312,9 @@ export function openStore(file, config) {
         .find((h) => Array.isArray(JSON.parse(h.detail).fields) && JSON.parse(h.detail).fields.includes('designPick'))?.who ?? t.createdBy;
       door = { kind: 'close', by: a.by, shown: a.shown, live: a.live, auto: a.by === 'fields.designPick' && lastPick === (config.autoMove?.user ?? 'auto'),
         set: { status: 'done', ended_at: now() } };
+    } else if (to === 'done' && t.status === 'waiting_owner' && t.category !== 'Junior issue' && config.owners.includes(who) && (extra.door === 'close' || (extra.offer && !recorded(t)))) {
+      // Delta 2026-12-31 (T-0393, owner "close T-0237"): the owner's own Close of a finished ticket is the record; it needs no pull request. Owners only, no closer: for all others there is no such door. A plain move keeps the proof rule, and with a branch or pull request recorded it is offered as before.
+      door = { kind: 'close', by: 'owner', shown: null, live: textOf(t.fields.live) || null, auto: false, set: { status: 'done', ended_at: now() } };
     } else if (t.status === 'done' && to === 'inbox' && (!asked || extra.door === 'reopen') && textOf(t.fields.closedBy)) {
       if (!mayClose(config, who)) fail('owner_only', `only an owner reopens a ticket, not ${who}`, 'Owner reopens tickets');
       door = { kind: 'reopen', set: { status: 'inbox', ended_at: null } };
@@ -319,6 +322,9 @@ export function openStore(file, config) {
     if (asked && !door) fail('not_door', `${t.key} has no ${extra.door} path from ${t.status}`, extra.door === 'close' ? 'No close path' : 'No reopen path');
     return door;
   }
+
+  // A final branch or a pull request (42 or its link) is on record.
+  const recorded = (t) => present(t.finalBranch) || (typeof t.fields.pr === 'number' ? Number.isInteger(t.fields.pr) && t.fields.pr > 0 : present(t.fields.pr));
 
   // Every rule a move must pass, read-only: throws the refusal, or returns the columns to set. moveIn() writes them;
   // movesFor() only asks, so asking never writes or takes the database's write lock.
@@ -351,8 +357,7 @@ export function openStore(file, config) {
     }
     if (to === 'done') {
       if (!config.owners.includes(who)) fail('owner_only', `only an owner closes a ticket, not ${who}`, 'Owner closes tickets');
-      const prSet = typeof t.fields.pr === 'number' ? Number.isInteger(t.fields.pr) && t.fields.pr > 0 : present(t.fields.pr); // PR 42 or its link
-      if (!present(t.finalBranch) && !prSet) fail('no_proof', `${t.key} has no final branch or pull request recorded`, 'No PR or branch');
+      if (!recorded(t)) fail('no_proof', `${t.key} has no final branch or pull request recorded`, 'No PR or branch');
       set.ended_at = now();
     }
     if (ACTIVE.includes(to) && !ACTIVE.includes(t.status)) // claims taken outside live work become live now
@@ -621,7 +626,7 @@ export function openStore(file, config) {
       for (const to of STATUSES) {
         if (to === from) { out[to] = { ok: false, reason: 'Already here', code: 'same' }; continue; }
         const row = getRow(key);
-        try { const t = shape(row); const d = doorOf(row, t, to, who, {}); // Delta 2026-12-29 (T-0393)
+        try { const t = shape(row); const d = doorOf(row, t, to, who, { offer: true }); // Delta 2026-12-29 (T-0393)
           if (d) { out[to] = d.kind === 'close' ? { ok: true, door: 'close', by: d.by, shown: d.shown, auto: d.auto, live: d.live } : { ok: true, door: 'reopen' }; continue; }
           checkMove(row, t, to, who, {}); out[to] = { ok: true }; }
         catch (e) { if (!(e instanceof DeskError)) throw e; out[to] = { ok: false, reason: e.reason, code: e.code }; }

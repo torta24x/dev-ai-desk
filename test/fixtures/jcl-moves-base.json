@@ -719,9 +719,12 @@
     "ok": true
    },
    "done": {
-    "code": "no_proof",
-    "ok": false,
-    "reason": "No PR or branch"
+    "ok": true,
+    "door": "close",
+    "by": "owner",
+    "shown": null,
+    "auto": false,
+    "live": null
    },
    "duplicate": {
     "code": "bad_move",

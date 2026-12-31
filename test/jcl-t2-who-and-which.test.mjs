@@ -26,7 +26,7 @@ test('JCL-T2 s1 a normal ticket with an answer is refused in every column: the w
   for (const fields of [ANSWER, { designPick: 'A' }, { live: '3f9c2ab' }]) {
     const s = fresh(); const t = normal(s, fields, LINE); at(s, t.key, 'waiting_owner');
     refused(s, t.key, 'owner', 'done', refusal('no_proof', 'No PR or branch'));
-    refused(s, t.key, 'owner', 'done', refusal('not_door', 'No close path'), { door: 'close' });
+    refused(s, t.key, 'manager', 'done', refusal('not_door', 'No close path'), { door: 'close' }); assert.equal(s.move(t.key, 'done', 'owner', { door: 'close' }).status, 'done', 'the owner with the word (31 Dec, JCL-T10)');
   }
 });
 
