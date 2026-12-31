@@ -46,8 +46,8 @@ test('DOC-T12 s3 index.html: the address with its tails, and the page rule', () 
 });
 
 test('DOC-T12 s4 index.html: prime before the first pages.add; the person switch primes again', () => {
-  const prime = HTML.search(/^\s*await docs\.prime\(\);/m); const first = HTML.search(/^\s*pages\.add\(/m); assert.ok(prime > 0, 'await docs.prime()'); assert.ok(prime < first, 'a hidden tab is not restored, so the peek is read first');
-  assert.match(HTML, /^\s*pages\.add\('docs', \{ tab: 'docsTab', main: 'docsMain', page: docs \}\)/m); assert.match(HTML, /getElementById\('me'\)\.addEventListener\('change', \(\) => (?:\{ )?docs\.prime\(\)/);
+  const prime = HTML.search(/^\s*asks\.start\(\); await asks\.first\(/m); const first = HTML.search(/^\s*pages\.add\(/m); assert.ok(prime > 0, 'T-0220: asks.start(); await asks.first('); assert.ok(prime < first, 'the peek is read first (at most 1 s); a later yes restores the kept tab by pages.restore'); assert.match(HTML, /asks\.add\('docs', \{ prime: \(\) => docs\.prime\(\)/);
+  assert.match(HTML, /^\s*pages\.add\('docs', \{ tab: 'docsTab', main: 'docsMain', page: docs \}\)/m); assert.match(HTML, /getElementById\('me'\)\.addEventListener\('change', \(\) => (?:\{ )?asks\.again\(\)/); assert.match(HTML, /pages\?\.restore\('docs'\)/);
 });
 
 test('DOC-T12 s5 index.html: one shared onShow line for every tab, with no word of Docs in it', () => { // Delta 2026-12-29 (T-0326): the wrap that wrote #docs is gone, the address is written for all tabs by note()
