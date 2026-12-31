@@ -4,7 +4,7 @@
 // FLW-T37 loopRole: the rewrite role word, no round, no module, 4-digit ticket rule.
 // FLW-T38 chain-flow.mjs: PRE_STEPS.rewrite is opus medium; ADVANCED, MEDIUM, MEDIUM_EFFORT unchanged.
 // FLW-T39 chainEdges: rewrite -> plan r1 forward edge, a recorded rewrite > plan hop labels it, a later rewrite has no edge.
-// FLW-T40 chainStages + buildFlow: no rewrite = byte-identical graph (fixture from base 5380dab); rewrite node, mismatch, placeholder.
+// FLW-T40 chainStages + buildFlow: no rewrite = byte-identical graph (fixture from base eaa1806); rewrite node, mismatch, placeholder.
 // FLW-T45 serving: /flowshapes.js and /flowshapes.css on both listeners, linked from index.html; test helpers stay private.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

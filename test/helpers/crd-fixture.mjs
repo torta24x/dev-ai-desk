@@ -132,7 +132,7 @@ export function every() {
   const t = { fields: {} }; for (const [where, key, , value] of EVERY) (where === 'top' ? t : t.fields)[key] = value;
   return plain(t);
 }
-// What main (14a415b) draws of fields and columns in the drawer. A guest gets these and no more (plan r2, section 7).
+// What main (bc500e6) draws of fields and columns in the drawer. A guest gets these and no more (plan r2, section 7).
 export const GUEST_NEW = ['ownerNeeds', 'ownerQuestion', 'openQuestion', 'question', 'state', 'hold', 'waitsFor', 'waitingOn', 'dependsOn', 'deployed', 'live', 'mergeSha', 'mergedSha', 'mergedPR',
   'goal', 'objective', 'branchDescription', 'scope', 'whatIDid', 'result', 'tryLink', 'url', 'tests', 'handoff', 'liveShots', 'screenshotFiles', 'shots', 'designShots', 'beforeAfter',
   'expectedSheet', 'testRuns', 'testVerdict', 'prLink', 'worktree', 'base', 'sha', 'team', 'parent', 'related', 'note', 'reviewR2', 'sweep2', 'round4', 'progress1', 'ownerRulingA', 'ownerWords1b', 'decision7'];

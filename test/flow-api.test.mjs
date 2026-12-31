@@ -168,7 +168,7 @@ test('adversarial: a long run of word characters in a transcript is masked in li
   assert.ok(body.length < 30000); assert.ok(!body.includes('sk-ant'));
 });
 
-// Review round (code-review medium on cc24d7f..HEAD): findings fixed test first.
+// Review round (code-review medium on f5f44ce..HEAD): findings fixed test first.
 function liveCopy() {
   const dir = mkdtempSync(join(tmpdir(), 'desk-live-')); cpSync(FIX, dir, { recursive: true, verbatimSymlinks: true });
   return { dir, projects: join(dir, 'projects'), proc: join(dir, 'proc') };

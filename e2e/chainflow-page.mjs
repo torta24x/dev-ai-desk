@@ -1,5 +1,5 @@
 // FLW-T22 e2e [sev:high] Dev Desk T-0119: the chain flow switch and graph on a scratch stack (port 5003, own HOME and desk folder).
-// red on 14a415b: step 03 (mismatch nodes) counts 1 mismatch node where the step wants 2; it is the same on the merged page.
+// red on bc500e6: step 03 (mismatch nodes) counts 1 mismatch node where the step wants 2; it is the same on the merged page.
 // Delta 2026-12-29 (T-0324, class b): the Activity card is not shown beside the Board any more; the step reaches Activity by the side tab #stripR (D11). What it checks is unchanged.
 // Owner words (2026-12-12, verbatim): "two versions, the existing version, new version ... the advanced and medium flow graph. And we'll follow the medium right now. If required, we'll switch back to advanced."
 // Run by hand after B1, B2, B3 are committed: node e2e/chainflow-page.mjs

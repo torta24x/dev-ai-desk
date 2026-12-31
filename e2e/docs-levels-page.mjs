@@ -16,7 +16,7 @@ import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 for (const k of ['PLAYWRIGHT_DIR', 'DESK_E2E_SCRATCH', 'DESK_E2E_PORT', 'DESK_E2E_SHOTS']) if (!process.env[k]) { console.log(`need env ${k}`); process.exit(2); }
-const PORT = Number(process.env.DESK_E2E_PORT), OPEN = PORT + 1, SHOTS = process.env.DESK_E2E_SHOTS, OLD = process.env.DESK_E2E_OLD || null, BASE = `http://127.0.0.1:${PORT}`, PUB = `http://127.0.0.1:${OPEN}`, BEFORE = process.env.DESK_E2E_OLD_SHA || '14a415b', ONLY = process.env.DESK_E2E_ONLY?.split(',') ?? null;
+const PORT = Number(process.env.DESK_E2E_PORT), OPEN = PORT + 1, SHOTS = process.env.DESK_E2E_SHOTS, OLD = process.env.DESK_E2E_OLD || null, BASE = `http://127.0.0.1:${PORT}`, PUB = `http://127.0.0.1:${OPEN}`, BEFORE = process.env.DESK_E2E_OLD_SHA || 'bc500e6', ONLY = process.env.DESK_E2E_ONLY?.split(',') ?? null;
 if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65534 || [PORT, OPEN].some((p) => [4780, 4781, 4800].includes(p))) { console.log('DESK_E2E_PORT must be a free port that is not a live desk port'); process.exit(2); }
 for (const p of [PORT, OPEN]) if (await new Promise((res) => { const s = net.connect(p, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false)); })) { console.log(`port ${p} is busy`); process.exit(2); }
 const { chromium } = createRequire(process.env.PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@playwright/test');

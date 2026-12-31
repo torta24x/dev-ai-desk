@@ -11,7 +11,7 @@
 // DCI-T20: a log line `<script>window.__x=1</script>` and a branch `"><img src=x onerror=window.__y=1>` stay text.
 // Screenshots (only with DD_SHOTS=1, to DD_SHOT_DIR, default ~/code/my-ops/scratch/t0112/shots): ci-01-tabs, ci-02-runs-list,
 // ci-03-run-failed, ci-04-stage-strip, ci-05-live-tail at 1920x1080, ci-06-phone-390 at 390x844.
-// Red before: run at bc73c97 (page built, W1 server still the stub: /api/ci/runs never answers 200, the CI tab stays hidden).
+// Red before: run at 9cf7adc (page built, W1 server still the stub: /api/ci/runs never answers 200, the CI tab stays hidden).
 // Mutations (tried once in a throwaway worktree, never committed):
 //   T19: public/ci.js poll() drops the append of new text -> the live-tail step goes red (probe line never on screen).
 //   T20: public/ci.js h() sets `text` with innerHTML instead of textContent -> window.__y is set, red.

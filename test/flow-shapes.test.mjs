@@ -4,7 +4,7 @@
 // FLW-T42 drawing: sh-<kind> class and data-shape, .fbox tag from the catalog, rewrite circle with REWRITE, model/blocked/mismatch classes, final card box 256 x 76, redraw keeps or rebuilds elements, no shape name literal in flow.js / activity.js.
 // FLW-T41 (r2) pathOf: one closed path d per kind, inside the box, same vertices as the polygon, two A 7 7 arcs for the disk, null kind a rounded rect, 12 distinct at 22 x 14.
 // FLW-T42 (r2) strip guard: .fstrip drawn for a loop-less agent only, never for the 12 shaped kinds.
-// FLW-T43 layout: no-rewrite graph deep-equals the fixture captured from base 5380dab; with a rewrite node the disk sits before plan r1, centred on its row, edges meet its left and right middle, REWRITE column head; loopHeads key 2.1; (r2) head words do not overlap their next head (9.2 px per char).
+// FLW-T43 layout: no-rewrite graph deep-equals the fixture captured from base eaa1806; with a rewrite node the disk sits before plan r1, centred on its row, edges meet its left and right middle, REWRITE column head; loopHeads key 2.1; (r2) head words do not overlap their next head (9.2 px per char).
 // FLW-T44 legend: .fshapekey with the 12 labels in catalog order, (r2) aria-hidden span icons cut by --shape, no svg in the key, one svg (the graph) in the card; the model legend is untouched.
 // Seams: public/flowshapes.js exports (KINDS, SHAPES, kindOf, outline, legendItems), layoutFlow / drawFlow in public/flow.js, loopHeads in public/chainflow.js, the legend built by public/activity.js through wireCards.
 import { test } from 'node:test';
@@ -222,7 +222,7 @@ test('FLW-T42 flow.js and activity.js hold no shape name as a string literal (th
 const FIX = JSON.parse(read('test/fixtures/t0121-layout-before.json'));
 const plain = (o) => JSON.parse(JSON.stringify(o));
 
-test('FLW-T43 a ticket with no rewrite lays out exactly as base 5380dab did (nodes, edges, columns, bands, size)', () => {
+test('FLW-T43 a ticket with no rewrite lays out exactly as base eaa1806 did (nodes, edges, columns, bands, size)', () => {
   assert.deepEqual(plain(F.layoutFlow(plain(FIX.graph))), FIX.layout);
 });
 

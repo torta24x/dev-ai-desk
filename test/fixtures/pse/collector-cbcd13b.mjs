@@ -1,4 +1,4 @@
-// Frozen for PSE-T1 (T-0237): src/collector.mjs as it was at cbcd13b, the answers the new collector must equal. Only the import paths differ. Never edit.
+// Frozen for PSE-T1 (T-0237): src/collector.mjs as it was at c1e6cff, the answers the new collector must equal. Only the import paths differ. Never edit.
 // Flow collector: who is working, on what, with which model, how much memory, read every 30 s with no model tokens.
 // Sources: Claude transcripts (~/.claude/projects/<project>/<session>.jsonl and <session>/subagents/agent-*.jsonl
 // with .meta.json), /proc for memory per process tree, git for the branch, the board for tickets.

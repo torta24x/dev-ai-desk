@@ -1,4 +1,4 @@
-// DDI-T1 DDI-T2 DDI-T12 DDI-T13 [sev:medium] Dev Desk T-0099 (ported from b38d4a3) + T-0094 W2: a card that is not running reads as a translucent white sheet, not bold white.
+// DDI-T1 DDI-T2 DDI-T12 DDI-T13 [sev:medium] Dev Desk T-0099 (ported from 6a9f44b) + T-0094 W2: a card that is not running reads as a translucent white sheet, not bold white.
 // Owner words (2026-12-06, verbatim, T-0099): "in the dev desk, the inactive one should be translucent, and white, right? Not bold white."
 // DDI-T12 (T-0094) flow.css carries no dead g opacity rule for ended, pending or skipped cards; the grayscale stays.
 // DDI-T13 (T-0094) the faded title over the bare stage stays at least 4.5:1 in light and dark.

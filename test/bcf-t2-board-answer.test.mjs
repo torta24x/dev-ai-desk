@@ -4,7 +4,7 @@
 // BCF-T2 s1 five callers, no marker of a private place in the raw text. s2 the six keys, the same config for all five.
 // BCF-T2 s3 the config is the literal written here. s4 the desk's own config is unchanged after the reads.
 // BCF-T2 s5 what stays private still works: sign-in by e-mail, a move with its prompt. s6 a desk with no title and no dual.
-// BCF-T2 s7 the rest of the answer is not narrowed (every key of 29641aa is there; bases only when the desk has one).
+// BCF-T2 s7 the rest of the answer is not narrowed (every key of 513d9d3 is there; bases only when the desk has one).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -16,7 +16,7 @@ import { createDeskServer } from '../src/server.mjs';
 import { openPasscodes } from '../src/auth.mjs';
 
 const SIX = ['dual', 'maxBuilding', 'owners', 'title', 'transitions', 'users'];
-const REST = ['tickets', 'levels', 'statuses', 'moves', 'config', 'activity', 'me', 'prompt', 'chat']; // the keys of the answer on 29641aa, desk without a base
+const REST = ['tickets', 'levels', 'statuses', 'moves', 'config', 'activity', 'me', 'prompt', 'chat']; // the keys of the answer on 513d9d3, desk without a base
 const PASS = { own1: 'made up owner words', guest1: 'made up guest words' };
 const MAIL = 'zz' + `mark-emails-key${'@'}example.com`;
 // A desk with one marker of its own in every private place. title and shows hold none: they are sent as they are.

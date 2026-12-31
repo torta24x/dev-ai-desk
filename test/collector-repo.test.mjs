@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { collect } from '../src/collector.mjs';
 import { flowRoute } from '../src/flowapi.mjs';
 
-// the base's exact flow_agent DDL (8dd1d0c): the CREATE, then the machine column the base adds by ALTER
+// the base's exact flow_agent DDL (2d3fa08): the CREATE, then the machine column the base adds by ALTER
 const BASE_DDL = `CREATE TABLE flow_agent (id TEXT PRIMARY KEY, session TEXT, parent TEXT, kind TEXT, name TEXT, description TEXT,
   ticket TEXT, model TEXT, state TEXT, blocked TEXT, doing TEXT, prompt TEXT, result TEXT, cwd TEXT, branch TEXT,
   files TEXT, tokens TEXT, by_model TEXT, context INTEGER, mem_kb INTEGER, peak_mem_kb INTEGER, started INTEGER, last INTEGER, seen_at INTEGER)`;

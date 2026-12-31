@@ -5,7 +5,7 @@
 // Δ 2026-12-22 (T-0206): FLOWS grows to five words, FABLE_HOURS is gone (FLW-T78). Owner: "Fable-only with timer : not needed , insted lets ahev 3 level in advance from current advance to 3rd level with fable only".
 // §1 FLOWS has fable; FABLE = the 9 roles, all fable.
 // §2 expectedModel fable for every role incl. rewrite; expectedEffort null; unknown flow still advanced; unknown role null.
-// §3 stageModels: fable all fable; medium and advanced byte-equal to main ab40417; allStageModels keyed by FLOWS.
+// §3 stageModels: fable all fable; medium and advanced byte-equal to main f84e29c; allStageModels keyed by FLOWS.
 // §4 heads for a fable ticket; kindWord TICKET · FABLE; config accepts a fable model exception.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import * as CF from '../src/chain-flow.mjs';
 import { applyDefaults, validateConfig } from '../src/config.mjs';
 
 const ROLES = ['plan', 'check', 'context', 'build', 'test', 'review', 'run', 'final', 'rework'];
-// copied from main ab40417 (stageModels output, key order kept)
+// copied from main f84e29c (stageModels output, key order kept)
 const MEDIUM_MAIN = '{"plan":"fable","planLater":"opus","rewrite":"opus","check":"opus","context":"sonnet","build":"sonnet","test":"sonnet","run":"haiku","review":"opus","final":"opus","rework":"sonnet"}';
 const ADVANCED_MAIN = '{"plan":"fable","planLater":"fable","rewrite":"opus","check":"fable","context":"opus","build":"opus","test":"sonnet","run":"haiku","review":"opus","final":"opus","rework":"opus"}'; // Δ 2026-12-29 (T-0390, owner: "use more of Sonnet and Haiku, especially for testing")
 

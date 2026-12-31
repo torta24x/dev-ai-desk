@@ -109,7 +109,7 @@ test('BRN-T85 s11 a full .cache does not hide the own pictures, and a very long 
 test('BRN-T85 s12 the visuals of a row have the same fields as before', async (t) => {
   const g = gitBox(t); const own = (n) => ({ [`${BA}${n}/a.png`]: page(n), [`${BA}${n}/a-result.png`]: page(`${n} result`) }); const css = (n) => ({ [`public/${n}.css`]: 'a\n' }), code = (n) => ({ [`src/${n}.mjs`]: 'a\n' });
   g.branch('work/screen', [['a', { ...css('s'), ...own('work/screen') }]]); g.branch('work/logic', [['a', { ...code('l'), ...own('work/logic') }]]); g.branch('work/lacks', [['a', css('m')]]); g.branch('work/away', [['a', code('w')]]); g.branch('work/empty');
-  g.tree('work/screen', 'work/logic', 'work/lacks', 'work/empty'); deskOn(t, g); await g.read(); const five = ['need', 'have', 'state', 'want', 'lack']; // written down from a6f7b52
+  g.tree('work/screen', 'work/logic', 'work/lacks', 'work/empty'); deskOn(t, g); await g.read(); const five = ['need', 'have', 'state', 'want', 'lack']; // written down from 096faa7
   assert.deepEqual(['work/screen', 'work/logic', 'work/lacks', 'work/away', 'work/empty', 'main'].map((n) => [n, g.shots(n).state, Object.keys(g.shots(n))]), [['work/screen', 'ok', five], ['work/logic', 'ok', five], ['work/lacks', 'missing', five], ['work/away', 'unknown', five], ['work/empty', 'none_needed', five], ['main', 'none_needed', five]]);
 });
 // BRN-T85 s13 two real branches of 2026-12-24 saved the picture of their test run as "<name>-tests.png": at the end of the name "tests" is a test run too, and no screenshot of a page.

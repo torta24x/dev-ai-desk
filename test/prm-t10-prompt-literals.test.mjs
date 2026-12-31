@@ -14,7 +14,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-// Δ 2026-12-16 (T-0128 merge of main 5577f22): the scan covers the files T-0128 adds or owns. main brought its own
+// Δ 2026-12-16 (T-0128 merge of main dda07be): the scan covers the files T-0128 adds or owns. main brought its own
 // addresses (Google Fonts link, the dev ERP address in pipeline.mjs, a CI redact sample, the OSS export author) that
 // are not this ticket's to judge; a repo-wide literal rule belongs to test/no-literals.test.mjs, not to PRM-T10.
 const OWN = ['src/prompts.mjs', 'src/access.mjs', 'src/sessions.mjs', 'src/cli.mjs', 'public/prompt.js', 'public/prompt.css', 'public/tabs.js'];

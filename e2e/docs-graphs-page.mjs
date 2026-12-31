@@ -6,10 +6,10 @@
 // DGM-T10 s05 each by its address and by keys only. s06 a click: the panel; a page opens in place; Esc stays. s07 a file goes, a proof line changes: marks, the rest as before.
 // DGM-T10 s08 the switch file: a note. s09 the lines move, not under reduced motion. s10 day, night, warm. s11 1366x768: measured, no picture; a picked box beside the panel. s12 the public listener. s13 before and after, with the chain modes (needs DESK_E2E_OLD).
 // Run by hand by the lead or the run agent: node e2e/docs-graphs-page.mjs
-// Env: as e2e/docs-uml-page.mjs: PLAYWRIGHT_DIR, DESK_E2E_SCRATCH, DESK_E2E_PORT (the next port must be free too), DESK_E2E_SHOTS; optional DESK_E2E_OLD (a folder with the desk of 29641aa), DESK_E2E_HEAD, DESK_E2E_BRANCH.
+// Env: as e2e/docs-uml-page.mjs: PLAYWRIGHT_DIR, DESK_E2E_SCRATCH, DESK_E2E_PORT (the next port must be free too), DESK_E2E_SHOTS; optional DESK_E2E_OLD (a folder with the desk of 513d9d3), DESK_E2E_HEAD, DESK_E2E_BRANCH.
 // DESK_E2E_BOOT_ONLY=1 starts the stack, checks the page files, the marks and both listeners and stops: no browser.
 // Own HOME, desk folder, git repo and crontab command, removed at the end. The crontab of the machine is never read. Exit 1 on any failed step, 2 when it cannot start.
-// Note 2026-12-29 (T-0330): steps 01 to 04 and 13 are red on 14a415b already, before T-0330. 01 waits for data-testid docs-home, which left public/docs.js with the new map of T-0251 (12-25).
+// Note 2026-12-29 (T-0330): steps 01 to 04 and 13 are red on bc500e6 already, before T-0330. 01 waits for data-testid docs-home, which left public/docs.js with the new map of T-0251 (12-25).
 // 02 to 04 count every uml-box of the page (want 24, 21, 9): since T-0251 the hidden Map draws uml-box too, so the count is never met, while the diagram itself is whole on the picture; 13 joins the pictures of 01 to 04. So the changes of T-0330 in step 01 and in chainShot (#docs=map, #docs=uml/<level>) are not proven by a green run.
 import { createRequire } from 'node:module';
 import { execFileSync, spawn } from 'node:child_process';
@@ -20,7 +20,7 @@ import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const BOOT = process.env.DESK_E2E_BOOT_ONLY === '1'; for (const k of ['PLAYWRIGHT_DIR', 'DESK_E2E_SCRATCH', 'DESK_E2E_PORT', 'DESK_E2E_SHOTS']) if (!process.env[k] && !(BOOT && k === 'PLAYWRIGHT_DIR')) { console.log(`need env ${k}`); process.exit(2); }
-const PORT = Number(process.env.DESK_E2E_PORT), OPEN = PORT + 1, SHOTS = process.env.DESK_E2E_SHOTS, OLD = process.env.DESK_E2E_OLD || null, BEFORE = process.env.DESK_E2E_OLD_SHA || '29641aa', BASE = `http://127.0.0.1:${PORT}`, PUB = `http://127.0.0.1:${OPEN}`, STEPS = 13;
+const PORT = Number(process.env.DESK_E2E_PORT), OPEN = PORT + 1, SHOTS = process.env.DESK_E2E_SHOTS, OLD = process.env.DESK_E2E_OLD || null, BEFORE = process.env.DESK_E2E_OLD_SHA || '513d9d3', BASE = `http://127.0.0.1:${PORT}`, PUB = `http://127.0.0.1:${OPEN}`, STEPS = 13;
 if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65534 || [PORT, OPEN].some((p) => p === 4780 || p === 4781 || p === 4800)) { console.log('DESK_E2E_PORT must be a free port that is not a live desk port'); process.exit(2); }
 for (const p of [PORT, OPEN]) if (await new Promise((res) => { const s = net.connect(p, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false)); })) { console.log(`port ${p} is busy`); process.exit(2); }
 const chromium = BOOT ? null : createRequire(process.env.PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@playwright/test').chromium;

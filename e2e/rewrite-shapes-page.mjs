@@ -1,5 +1,5 @@
 // FLW-T46 e2e [sev:high] Dev Desk T-0121: the rewrite disk, the step shapes and the shapes legend on a scratch stack (own HOME and desk folder).
-// red on 14a415b: steps 01 to 05 draw 2 rewrite disks where only ticket A's one is wanted, so the shape counts, the legend and the model colours miss (strict-mode clash on .fnode[data-shape=rewrite]); the same on the merged page.
+// red on bc500e6: steps 01 to 05 draw 2 rewrite disks where only ticket A's one is wanted, so the shape counts, the legend and the model colours miss (strict-mode clash on .fnode[data-shape=rewrite]); the same on the merged page.
 // Delta 2026-12-29 (T-0324, class b): the Activity card is not shown beside the Board any more; the step reaches Activity by the side tab #stripR (D11). What it checks is unchanged.
 // Owner words (2026-12-13, verbatim): "build the prompt rewrite step first with opus medium ... one of the nodes before the planning ... visible in the graph ... a smaller circular disk with rewrite kind of a remark ... different shapes for different kind of operations. So reviewing ... building ... testing ... test cases ... planning ... input ... reprompting will be separate ... a set of catalog for these, and then represent that in dev desk accordingly."
 // Run by hand after W2 and W3 are committed: node e2e/rewrite-shapes-page.mjs

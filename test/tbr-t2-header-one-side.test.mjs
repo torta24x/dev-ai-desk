@@ -1,8 +1,8 @@
 // TBR-T2 [sev:high] Dev Desk T-0135: header on one side, System mount contract, IBM Plex link
 // Owner words (T-0135, 2026-12-14, verbatim): "I think we need to move the thread also to a different position. We have buttons on the left and right. It need to be on one side only, so it doesn't bother. We can have the I am the user Heyman to the right side. Everything else can be on the left side, and ticket can be on the right side again."
-// TBR-T2 §1 one side: controls left of the one spacer; only I am, New ticket, Sign out right of it (red at ec795bb)
+// TBR-T2 §1 one side: controls left of the one spacer; only I am, New ticket, Sign out right of it (red at 4fd43a7)
 // TBR-T2 §2 mount contract for the System page (green by design; guards team 9's mount)
-// TBR-T2 §3 IBM Plex font link for the System page, page font --f stays Inter (red at ec795bb)
+// TBR-T2 §3 IBM Plex font link for the System page, page font --f stays Inter (red at 4fd43a7)
 // Seams: text of public/index.html and public/tabs.js
 // Delta 2026-12-29 (T-0335, T-0333; owner 12-29 "board need to have its own filter ... rather than filter as a top tab", "We don't need threads for now"): §1 Filters is not in the header, Threads is hidden there. "It need to be on one side only" (T-0135) holds.
 import { test } from 'node:test';

@@ -5,7 +5,7 @@
 // One made-up answer of /api/branches (ctx.route), the same for both sides: 2 projects; 12 open rows (2 base, 1 needs action, 4 being built, 1 merged and waiting, 4 quiet);
 //   20 done rows (12 merged and in use, 4 closed, 4 deleted); 3 archived-only. For the ids 1 and today fewer rows. No git repo, no real read.
 // s1 D20 the time control  s2 D21 Stages  s3 D21 Dial  s4 D22 the side strips  s5 no page error, nothing leaves this machine
-// Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SIDE = before | after (default after), DESK_E2E_CODE (the desk code to serve: for before, `git archive 3a694b8` unpacked; default this worktree),
+// Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SIDE = before | after (default after), DESK_E2E_CODE (the desk code to serve: for before, `git archive 968b6fc` unpacked; default this worktree),
 //   DESK_E2E_PORT (default 5190; never 4780 or 4800), DESK_E2E_SHOTS (folder for the single pictures: <side>-<step>.png, 1920 wide).
 // Own temp HOME and desk folder, removed at the end. Exit 1 on a failed step, 2 when it cannot start. Run: DESK_E2E_SIDE=before DESK_E2E_CODE=<old copy> node e2e/branches-time-drop-down-and-done.mjs
 import { join } from 'node:path';

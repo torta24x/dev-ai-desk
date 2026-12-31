@@ -71,7 +71,7 @@ test('BRN-T67 s6 the shape: v stays 1; the run log per project and branch, with 
   const [s8, result, from, to, failed, reds, parts] = x.proof[`proof:${sha8}:2`]; assert.deepEqual([s8, result, from, to, failed, reds], [sha8, 'passed', g.at('08:08') / 1000, g.at('08:49') / 1000, 0, []]); assert.deepEqual(parts.find((p) => p[0] === 'Gates').slice(3, 6), [1, 'a3', 0]);
 });
 test('BRN-T67 s6 an old file has no run log: it loads, and nothing else of it changes; the shape check of the version before accepts the new file and carries the key', async (t) => {
-  const { g } = await filled(t); const s = g.state(); const obj = (x) => x && typeof x === 'object' && !Array.isArray(x); assert.ok(s.v === 1 && [s.seen, s.merged].every(obj) && [...Object.values(s.seen), ...Object.values(s.merged)].every(obj), 'what branches.mjs of cbcd13b tests'); assert.ok(JSON.parse(JSON.stringify(s)).runlog, 'it writes the loaded object whole');
+  const { g } = await filled(t); const s = g.state(); const obj = (x) => x && typeof x === 'object' && !Array.isArray(x); assert.ok(s.v === 1 && [s.seen, s.merged].every(obj) && [...Object.values(s.seen), ...Object.values(s.merged)].every(obj), 'what branches.mjs of c1e6cff tests'); assert.ok(JSON.parse(JSON.stringify(s)).runlog, 'it writes the loaded object whole');
   const { runlog, ...old } = s; assert.ok(runlog); writeFileSync(g.file, JSON.stringify(old)); const said = g.said(LEDGER_NAME); g.start(); await rounds(g, 1); assert.deepEqual(g.said(LEDGER_NAME), said); assert.deepEqual(g.state().seen, old.seen); assert.equal(ci(g).length, 3);
 });
 test('BRN-T67 s6 a broken entry is left out and the others stay; a last number is never lower than a kept one', async (t) => {

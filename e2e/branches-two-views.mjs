@@ -5,7 +5,7 @@
 // 03 this desk: the switch reads Stages, Dial · 04 this desk: the same kept choice opens the Dial, and the browser now keeps "dial"
 // 05 one picture 1920 wide of the switch: before left, after right, each with its commit · 06 the same for the kept choice · 07 no error, nothing leaves 127.0.0.1
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder, default the temp folder), DESK_E2E_PORT (default 5140; never 4780 or 4800),
-//   DESK_E2E_SHOTS (default <worktree>/.playwright-mcp), DESK_E2E_OLD (folder with the older version, unpacked: git archive 29641aa) and DESK_E2E_OLD_SHA (its commit), both needed;
+//   DESK_E2E_SHOTS (default <worktree>/.playwright-mcp), DESK_E2E_OLD (folder with the older version, unpacked: git archive 513d9d3) and DESK_E2E_OLD_SHA (its commit), both needed;
 //   DESK_E2E_HEAD and DESK_E2E_BRANCH: commit and name for the labels and the folder, read from git when not set.
 //   Result: docs/before-after/<branch>/branches-switch-has-two-views.png and kept-3d-choice-opens-the-dial.png, and the four single pictures in the shots folder.
 // Both desks answer /api/branches with the same made-up branches (test/brn-shapes.mjs). Own temp HOME and desk folder, removed at the end. The last line has the count. Exit 1 on a failed step, 2 when it cannot start.

@@ -115,7 +115,7 @@ const LIVE = {
   "rewrite 30x18": {"outline":{"tag":"circle","attrs":{"cx":15,"cy":9,"r":9,"width":30,"height":18}},"pathOf":"M6 9 A 9 9 0 1 0 24 9 A 9 9 0 1 0 6 9 Z"},
   "rewrite 56x56": {"outline":{"tag":"circle","attrs":{"cx":28,"cy":28,"r":28,"width":56,"height":56}},"pathOf":"M0 28 A 28 28 0 1 0 56 28 A 28 28 0 1 0 0 28 Z"},
 };
-test('SHP-T6 input and rewrite outline() and pathOf() equal the strings captured from live-1214 (62640c9)', () => {
+test('SHP-T6 input and rewrite outline() and pathOf() equal the strings captured from live-1214 (b94fa8d)', () => {
   for (const [key, want] of Object.entries(LIVE)) {
     const [k, size] = key.split(' '); const [w, h] = size.split('x').map(Number);
     assert.deepEqual(FS.outline(k, w, h), want.outline, `${key} outline`); assert.equal(FS.pathOf(k, w, h), want.pathOf, `${key} pathOf`);

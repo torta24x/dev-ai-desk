@@ -190,7 +190,7 @@ const noRound = (d, path, body) => { if (!/^\/api\/flow(\?|$)/.test(path)) retur
 async function desk(t) {
   const r = await rig(); const store = openStore(':memory:', CONFIG); const keys = ['Cards', 'Invoices'].map((name) => store.createTicket({ version: 'zz', category: 'zz', feature: 'zz', name, ownerWords: name }, 'manager').key);
   r.db.prepare('UPDATE flow_agent SET ticket = ? WHERE ticket = ?').run(keys[0], 'T-0201'); r.db.prepare('UPDATE flow_agent SET ticket = ? WHERE ticket = ?').run(keys[1], 'T-0202'); await r.round();
-  const flowTicket = (x) => ({ key: x.key, agent: x.agent, branch: x.branch, repo: x.repo ?? null, name: x.name, ownerWords: x.ownerWords, status: x.status, blocker: Boolean(x.fields?.blocker), // server.mjs at cbcd13b
+  const flowTicket = (x) => ({ key: x.key, agent: x.agent, branch: x.branch, repo: x.repo ?? null, name: x.name, ownerWords: x.ownerWords, status: x.status, blocker: Boolean(x.fields?.blocker), // server.mjs at c1e6cff
     promptLoop: Array.isArray(x.fields?.promptLoop) ? x.fields.promptLoop : null, createdAt: x.createdAt ?? null, chainSkips: Array.isArray(x.fields?.chainSkips) ? x.fields.chainSkips : null, chainFlow: x.fields?.chainFlow ?? null });
   const server = createDeskServer(store, { flow: r.flow }); await new Promise((ok) => server.listen(0, '127.0.0.1', ok)); t.after(() => { server.closeAllConnections(); server.close(); });
   const get = async (path, tag) => { const a = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { headers: { 'x-desk-user': 'manager', ...(tag ? { 'if-none-match': tag } : {}) } }); const text = await a.text(); return { status: a.status, tag: a.headers.get('etag'), text, body: text ? JSON.parse(text) : null }; };

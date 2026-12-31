@@ -8,7 +8,7 @@
 // BRN-T98 s4 two pictures 1920 wide, before left and after right: hidden-list.png, hidden-radial.png in docs/before-after/<branch>/.
 // BRN-T98 s5 no console error, nothing leaves 127.0.0.1.
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (free port), DESK_E2E_SHOTS (folder for the single pictures),
-//   DESK_E2E_BEFORE_ROOT (a folder with the version before, a43f5f0), DESK_E2E_BEFORE_SHA (its commit for the label), DESK_E2E_HEAD and DESK_E2E_BRANCH (commit and
+//   DESK_E2E_BEFORE_ROOT (a folder with the version before, f063c1a), DESK_E2E_BEFORE_SHA (its commit for the label), DESK_E2E_HEAD and DESK_E2E_BRANCH (commit and
 //   name of the branch under test; read from git when not set), DESK_E2E_OUT (where the joined pictures go; docs/before-after/<branch> of this folder when not set).
 // DESK_E2E_BOOT_ONLY=1 starts the desks, asks the API and stops: no browser, no picture; without DESK_E2E_BEFORE_ROOT then only this version.
 // Own HOME and desk folder. Exit 1 on any failed step, 2 when it cannot start.
@@ -31,7 +31,7 @@ const WT = join(dirname(fileURLToPath(import.meta.url)), '..'); const OLD = E.DE
 if (OLD && !existsSync(join(OLD, 'src/server.mjs'))) stop('DESK_E2E_BEFORE_ROOT has no src/server.mjs');
 if (OLD && realpathSync(OLD) === realpathSync(WT)) stop('DESK_E2E_BEFORE_ROOT is this folder: before and after would be the same');
 const here = (args) => { try { return execFileSync('git', args, { cwd: WT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
-const OLD_SHA = E.DESK_E2E_BEFORE_SHA || 'a43f5f0'; const HEAD = (E.DESK_E2E_HEAD || here(['rev-parse', 'HEAD'])).slice(0, 7); const BRANCH = E.DESK_E2E_BRANCH || here(['branch', '--show-current']);
+const OLD_SHA = E.DESK_E2E_BEFORE_SHA || 'f063c1a'; const HEAD = (E.DESK_E2E_HEAD || here(['rev-parse', 'HEAD'])).slice(0, 7); const BRANCH = E.DESK_E2E_BRANCH || here(['branch', '--show-current']);
 if (!BOOT && (!HEAD || !BRANCH)) stop('need env DESK_E2E_HEAD and DESK_E2E_BRANCH: git does not tell them here');
 if (/\.\.|^\/|[^A-Za-z0-9._/-]/.test(BRANCH)) stop('DESK_E2E_BRANCH is not a branch name');
 const OUT = E.DESK_E2E_OUT || join(WT, 'docs/before-after', ...BRANCH.split('/'));

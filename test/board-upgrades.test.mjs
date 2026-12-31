@@ -277,7 +277,7 @@ test('BU-T12 guard: a plain wheel never zooms, Ctrl + wheel does; Active now on 
   p.a.destroy();
 });
 
-// W5 sweep red (r2 88833d3): on a phone the sticky bar (Repo row, counters) grew to 1038 px in an 844 px window and covered
+// W5 sweep red (r2 9f75f7e): on a phone the sticky bar (Repo row, counters) grew to 1038 px in an 844 px window and covered
 // the graph and the rows under it. On a phone the bar scrolls with the page; the hidden rule still hides it.
 test('BU-T6a phone: at phone width the options bar is not sticky, so it never covers the graph; hidden still hides it', () => {
   const css = readFileSync(new URL('../public/flow.css', import.meta.url), 'utf8').replace(/\s+/g, '');

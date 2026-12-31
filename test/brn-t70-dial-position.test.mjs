@@ -4,9 +4,9 @@
 // BRN-T70 s1 every shape of the real rows: its ring, its sign, done or not. s2 the ring agrees with milestonesOf for every branch the desk can make.
 // BRN-T70 s3 the place follows the current commit: red CI = the CI band; a push after a green run falls back and says from where; the words beside a name say what is true now, "n failed" only while the newest finished run failed.
 // BRN-T70 s4 a band with no run, one that was not read, one that the project has not; a row without runs (an old server) never throws.
-// BRN-T70 s5 what the Stages view reads did not change by one character. No git here: the prints are literals, taken from cbcd13b.
+// BRN-T70 s5 what the Stages view reads did not change by one character. No git here: the prints are literals, taken from c1e6cff.
 // Changed 12-25 (T-0276, lead ruling; owner: "pull request issue ... multiple feature branches ... PR has no CI run"): s5 was there to show that T-0235 left the sentence alone. T-0276 changes sentenceOf ("CI is off" and why, in place of
-//   "start one") on purpose: its print is of the source after it; missedOf is back at its print of cbcd13b (rework r1: the row it took had no caller). milestonesOf, shortOf, markerOf and the others keep the prints of cbcd13b. What the two say now: BRN-T88.
+//   "start one") on purpose: its print is of the source after it; missedOf is back at its print of c1e6cff (rework r1: the row it took had no caller). milestonesOf, shortOf, markerOf and the others keep the prints of c1e6cff. What the two say now: BRN-T88.
 // Changed 12-25 (T-0277, owner: 'Simply delete the 3D version of branches. That doesn't make a lot of sense. What we have in Radial is much more sensible.'): s5 no longer prints the shape words of the third view and has two key lines; these words of 25 December replace the earlier ones on the third view (the owner's line above on it is of 12-24).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -137,7 +137,7 @@ test('FAP-T7 detail adds no per-node reads of flow_agent', () => {
   const { now, db } = seed();
   const sql = []; const orig = db.prepare.bind(db); db.prepare = (s) => { sql.push(s); return orig(s); };
   route(db, now, '/api/flow', { flow: { look: 'r14' } });
-  // B = 3, measured on 6b38878 (before any W3 flowapi.mjs change): counts, summary live list, buildFlow's agent read
+  // B = 3, measured on 2c29a60 (before any W3 flowapi.mjs change): counts, summary live list, buildFlow's agent read
   // Δ 2026-12-16 (T-0043 on r14): + 1 = the repos list (repoList over listAgents), one read per answer, never per node
   const B = 4;
   assert.equal(sql.filter((s) => /FROM flow_agent/.test(s)).length, B);

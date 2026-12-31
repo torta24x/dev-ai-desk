@@ -85,7 +85,7 @@ function stateC() {
     edges: g.edges.map((e) => (e.to === `done:${T}` ? { from: 'f2', to: `done:${T}`, loop: 'clear', label: 'clear' } : e)) };
 }
 
-// What main gives today: no module, final, rework or done fields (layout values measured on main 6a717ff, 2026-12-05).
+// What main gives today: no module, final, rework or done fields (layout values measured on main a43f2c7, 2026-12-05).
 const T2 = 'T-9002';
 const oa = (id, role, round, colour, model) => ({ id, kind: 'helper', ticket: T2, agentId: id, loop: { role, round }, colour, model, state: 'ended', label: `${role} ${T2}: x`, doing: 'ended' });
 const OLD = { nodes: [
@@ -97,7 +97,7 @@ const OLD = { nodes: [
   { id: 'next', kind: 'next', ticket: T2, label: 'ended: owner review' }],
 edges: [['ask', 'ticket'], ['ticket', 'L'], ['L', 'plan', 'forward'], ['plan', 'check', 'forward'], ['check', 'build', 'ready', 'ready'], ['check', 'test', 'ready', 'ready'],
   ['build', 'run', 'forward'], ['test', 'run', 'forward'], ['run', 'review', 'forward', 'green'], ['review', 'next']].map(([from, to, loop, label]) => E(from, to, loop, label)) };
-// main 6a717ff layoutFlow(OLD): [x, y]
+// main a43f2c7 layoutFlow(OLD): [x, y]
 const MAIN_POS = { plan: [964, 54], check: [1280, 54], build: [1596, 54], test: [1596, 195], run: [1912, 54], review: [2228, 54], L: [648, 124.5], ticket: [332, 124.5], ask: [16, 124.5], next: [2544, 54] };
 const COL = 256 + 60;
 
@@ -579,7 +579,7 @@ test('DDN-T17 fix 4: the rework arrow enters the right edge at y + h/4, its last
   }
 });
 
-// fix 3, second half: the server (W1 11f2b0d) marks every edge into OR out of a rework loop 'rework'. Only the final to
+// fix 3, second half: the server (W1 44cdcbf) marks every edge into OR out of a rework loop 'rework'. Only the final to
 // rework arrow goes back; a rework to run edge goes forward and enters the run card's left edge like any forward edge.
 test('DDN-T14 fix 3: a forward rework edge (rework to run, loop rework) enters the run card left edge at mid height, drawn rework, not back', () => {
   const g = stateB(); g.edges = g.edges.map((e) => (e.from === 'rw1' && e.to === 'r2W2' ? { ...e, loop: 'rework' } : e));

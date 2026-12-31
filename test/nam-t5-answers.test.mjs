@@ -2,7 +2,7 @@
 // Owner words (12-29, verbatim): "In the whole graph system where we're doing the agents definition, let's have them named. So a reviewer will
 // have its own name, right? But have an initial. So R is for review, D for development, T is for testing, something of that sort,
 // and have a generic name to them, agent, so that it is very clearly understandable."
-// Real collect() over made-up chat files, then the real flowRoute. An answer with `who` taken out equals the answer of the frozen route (cbcd13b).
+// Real collect() over made-up chat files, then the real flowRoute. An answer with `who` taken out equals the answer of the frozen route (c1e6cff).
 // NAM-T5 s1 /api/flow nodes and failures · s2 the lists: agents, one agent, done tasks · s3 an unnamed row has no `who` key at all
 // NAM-T5 s4 no name anywhere: the answers are today's, byte for byte · s5 Find by name: D10, Dev agent, shortclose, D1 · s6 the kept list gives the fresh answer
 import { test } from 'node:test';

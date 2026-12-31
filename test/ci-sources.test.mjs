@@ -7,7 +7,7 @@
 //   T3: drop the "across midnight" day carry (the 23:50 run's step 3 seconds go negative, red).
 //   T31: pick the expected run from any root, newest first (root b's 1-job red run wins, nothing expected, red).
 //   T4: read the pid's start time from field 22 counted from the line start (the record checks go red).
-// Mutation results (5c029fb, 2026-12-08, each id's tests run alone on a scratch copy of the source, then restored):
+// Mutation results (aa745ef, 2026-12-08, each id's tests run alone on a scratch copy of the source, then restored):
 //   T1 y (interrupted -> failed); T2 y (a uses row takes one marker line only: the header's label-text idea did not
 //   match the code); T3 y (no day carry past midnight); T4 y (alive() ignores pidStart: the fixture pids have plain
 //   comm, so the first-`)` mutation is pinned by DCI-T5 instead); T31 y 2/2 (expected template = newest from any root).

@@ -42,7 +42,7 @@ const HOME = join(SCR, 'home'), DESK = join(SCR, 'desk'), INBOX = join(DESK, 'in
 const BASE = `http://127.0.0.1:${PORT}`;
 const CORES = os.cpus().length;
 const GB = 2 ** 30;
-// Δ 2026-12-22 (T-0171): the QServer pane (section.sysm[data-machine]) as the owner saw it before T-0171: origin/main ab40417, measured
+// Δ 2026-12-22 (T-0171): the QServer pane (section.sysm[data-machine]) as the owner saw it before T-0171: origin/main f84e29c, measured
 // 2026-12-22 at 1920x1080 by scratch/devdesk-sys-1221/baseline.mjs (procN 25, a mac.json with a system block). Owner: 50% height, 30% less width.
 // Measured: QServer 936 x 928 px, top 56 (24 cores, 25 rows); Mac 936 x 816. Limits: width <= 655.2, height <= 464.
 const BASE_W = 936, BASE_H = 928;
@@ -246,7 +246,7 @@ try {
     await page.waitForTimeout(300); await shot('machines-1920-day.png');
   });
   // Δ 2026-12-22 (T-0171): SYS-T16 s7 to s12.
-  await step('10 compact panes: width <= 70 percent, height <= 50 percent of ab40417, usage card on the right', async () => {
+  await step('10 compact panes: width <= 70 percent, height <= 50 percent of f84e29c, usage card on the right', async () => {
     const r = await page.evaluate(() => { const a = [...document.querySelectorAll('#systemMain section.sysm[data-machine]')].map((s) => s.getBoundingClientRect());
       const u = document.querySelector('.sysu-usage')?.getBoundingClientRect();
       return { p: a.map((b) => ({ l: b.left, r: b.right, t: b.top, w: b.width, h: b.height })), u: u ? { l: u.left, t: u.top, b: u.bottom } : null }; });

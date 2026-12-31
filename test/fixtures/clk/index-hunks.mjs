@@ -1,6 +1,6 @@
 // The hand-over of T-0328 as code: what the one clock (public/clock.js) asks of two files that NAV owns. No test in here.
-// HUNKS  public/index.html, in this order; CARDS  public/cards.js. Each `find` stands exactly once in the text of 14a415b.
-// place(text, hunks) puts them in, on 14a415b and on NAV's branch: there `location.href = '/login'` may already read `toLogin()`.
+// HUNKS  public/index.html, in this order; CARDS  public/cards.js. Each `find` stands exactly once in the text of bc500e6.
+// place(text, hunks) puts them in, on bc500e6 and on NAV's branch: there `location.href = '/login'` may already read `toLogin()`.
 // An anchor that is gone or stands twice throws "hunk <id>: ...": the hunk is then moved by meaning, never the page.
 // node test/fixtures/clk/index-hunks.mjs --write <index.html | cards.js>   changes a SCRATCH copy in place; a file of this checkout is refused.
 // After CARD's H1 the place of H4c still stands (card.draggable). NAV's own line after render() ($('actBtn').hidden) stays inside the draw of H5.

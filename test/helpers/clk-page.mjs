@@ -2,7 +2,7 @@
 // The page's own scripts run against a real desk server in this process (its flow tables, its kept list, its routes); only the browser
 // around them is made up: one document, one network that a test can slow, break or stop, and a clock that moves only when the test says so.
 // pageHtml(): public/index.html. While that file has no DeskClock, the hunks of test/fixtures/clk/index-hunks.mjs are put in, in memory; the same for cards.js.
-// CLK_BASE=1: no hunks, so the page keeps its timers of 14a415b (the red of CLK-T2).
+// CLK_BASE=1: no hunks, so the page keeps its timers of bc500e6 (the red of CLK-T2).
 process.env.TZ = 'Asia/Kolkata'; // the header shows local time; the measured case is in IST
 for (const k of Object.keys(process.env)) if (/^DESK_/.test(k) && !/^DESK_TEST_/.test(k)) delete process.env[k]; // a shell on this machine can name the live desk
 import { AsyncLocalStorage } from 'node:async_hooks';

@@ -16,7 +16,7 @@ const P01 = "You've hit your Fable limit · resets Dec 25, 2:30pm (Asia/Kolkata)
 const RESETS = Date.parse('2026-12-25T09:00:00Z');
 const hit = {
   session: 'desk1224', pane: '%12', dir: '~/code/my-ops/worktrees/desk1224-docs', branch: 'feature/t-0241-docs',
-  head: '29641aa', dirty: 3, sessionId: null, paneCommand: 'claude', ticket: 'T-0241',
+  head: '513d9d3', dirty: 3, sessionId: null, paneCommand: 'claude', ticket: 'T-0241',
   agents: [{ id: 'a1b2', description: 'build T-0241: docs map' }],
   kind: 'usage-limit', strong: true, scope: 'model:Fable', line: P01, busy: false, stopped: true,
   resetText: 'Dec 25, 2:30pm', resetTz: 'Asia/Kolkata', resetsAt: RESETS,

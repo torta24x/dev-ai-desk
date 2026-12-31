@@ -4,7 +4,7 @@
 // DOM hooks are the test contract sent to the W3 builder: [data-run], [data-state], [data-stage], [data-shard], [data-job],
 // [data-step], [data-ci=summary|load], [data-log], line nodes with a data-n attribute, error lines class lerr, a[download].
 // DCI-T16 list, DCI-T17 run page, DCI-T18 live tail and the Activity pause.
-// Mutations tried (y, one per id, on e5a11e6+): T16 run name set by innerHTML -> 2 fail (columns, markup-as-text);
+// Mutations tried (y, one per id, on 4cfd2e3+): T16 run name set by innerHTML -> 2 fail (columns, markup-as-text);
 // T17 failed steps not auto-opened -> 1 fail (failed steps open); T18 tail always from=0 -> 1 fail (from=<last to>).
 // Later pins (y): seq guard removed -> search newest fails; finished run keeps reloading -> runMs fails; plural always -> 1 error line fails.
 // Changed 12-29 (T-0329, owner: "This CI view need to be exactly like GitHub view"): the look of the list and of the run page.

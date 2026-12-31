@@ -7,7 +7,7 @@
 // "running n" on the tiles, and the narrow Activity while there is one (R17) · §3 a round that ends between two reads of one beat: never a mixed pair
 // §4 a person picks a window or searches just after a new round: the header comes along (R1)
 // §5 Activity comes to the front after a new round: old numbers never stand beside the header
-// CLK_BASE=1 runs the page without the clock, with the timers of 14a415b: §1 and §2 are red there at 08:37:45 with header 13 and card 15.
+// CLK_BASE=1 runs the page without the clock, with the timers of bc500e6: §1 and §2 are red there at 08:37:45 with header 13 and card 15.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { differs, ist, openDesk, openPage } from './helpers/clk-page.mjs';

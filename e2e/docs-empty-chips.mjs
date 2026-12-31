@@ -7,7 +7,7 @@
 // DOC-T17 s7 no console error, nothing leaves 127.0.0.1.
 // Run by hand by the lead or the run agent: node e2e/docs-empty-chips.mjs
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (free port, the next one must be free too), DESK_E2E_SHOTS (folder for the single pictures),
-//   DESK_E2E_BEFORE_ROOT (a folder with the version before, a git archive of a43f5f0), DESK_E2E_BEFORE_SHA (its commit for the label, a43f5f0 when not set), DESK_E2E_HEAD and
+//   DESK_E2E_BEFORE_ROOT (a folder with the version before, a git archive of f063c1a), DESK_E2E_BEFORE_SHA (its commit for the label, f063c1a when not set), DESK_E2E_HEAD and
 //   DESK_E2E_BRANCH (commit and name of the branch under test; read from git when not set), DESK_E2E_OUT (where the joined pictures go; docs/before-after/<branch> of this folder when not set).
 // DESK_E2E_BOOT_ONLY=1 starts the desk, checks the numbers of the made-up home and stops: no browser, no picture.
 // Own HOME and desk folder, removed at the end; each picture is also kept in .playwright-mcp of this checkout. Exit 1 on any failed step, 2 when it cannot start.
@@ -29,7 +29,7 @@ const WT = join(dirname(fileURLToPath(import.meta.url)), '..'), OLD = E.DESK_E2E
 if (OLD && !existsSync(join(OLD, 'src/server.mjs'))) quit('DESK_E2E_BEFORE_ROOT has no src/server.mjs');
 if (OLD && realpathSync(OLD) === realpathSync(WT)) quit('DESK_E2E_BEFORE_ROOT is this folder: before and after would be the same');
 const git = (...a) => { try { return execFileSync('git', ['-C', WT, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
-const OLD_SHA = E.DESK_E2E_BEFORE_SHA || 'a43f5f0', HEAD = E.DESK_E2E_HEAD || (git('rev-parse', '--short=7', 'HEAD') && `${git('rev-parse', '--short=7', 'HEAD')}${git('status', '--porcelain', '--', 'src', 'public') ? ' + changes not committed' : ''}`), BRANCH = E.DESK_E2E_BRANCH || git('branch', '--show-current');
+const OLD_SHA = E.DESK_E2E_BEFORE_SHA || 'f063c1a', HEAD = E.DESK_E2E_HEAD || (git('rev-parse', '--short=7', 'HEAD') && `${git('rev-parse', '--short=7', 'HEAD')}${git('status', '--porcelain', '--', 'src', 'public') ? ' + changes not committed' : ''}`), BRANCH = E.DESK_E2E_BRANCH || git('branch', '--show-current');
 if (!BOOT && (!/^[0-9a-f]{7,40}( \+ changes not committed)?$/.test(HEAD) || !/^[0-9a-f]{7,40}$/.test(OLD_SHA) || !/^[\w./-]+$/.test(BRANCH) || BRANCH.includes('..') || BRANCH.startsWith('/'))) quit('need good values of DESK_E2E_HEAD, DESK_E2E_BEFORE_SHA and DESK_E2E_BRANCH');
 const OUT = E.DESK_E2E_OUT || join(WT, 'docs/before-after', BRANCH), KEEP = join(WT, '.playwright-mcp'), SHOTS = E.DESK_E2E_SHOTS || KEEP;
 const chromium = BOOT ? null : createRequire(E.PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@playwright/test').chromium;

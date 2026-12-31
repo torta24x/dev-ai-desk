@@ -6,7 +6,7 @@
 // LIM-T14 s2 second save, same stop: 200, saved false, same record id, still one file.
 // LIM-T14 s3 guard: pane inside HOME -> stored session dir '~/work' (green at red).
 // r4 (plan-r4 TW1, check-r4 C1 C2 C5), review findings I1 (save answer leak) and I2 (stale same-key record):
-// LIM-T14 s4 undated line, save, clock + 26 h, save: 201, new id, 2 files, new resetsAt above the clock (RED at 5f76423).
+// LIM-T14 s4 undated line, save, clock + 26 h, save: 201, new id, 2 files, new resetsAt above the clock (RED at ee3abf1).
 // LIM-T14 s5 guard: dated line, clock to resetsAt + 1 h: 200, saved false, same id, 1 file (green at red).
 // LIM-T14 s5b dated line, clock to resetsAt + 25 h: 201, new id, 2 files; a further save 200, still 2 (RED).
 // LIM-T14 s6 non-owner save: answer keys only id, saved, step, stopped; no session, pane, line, slot, message (RED).

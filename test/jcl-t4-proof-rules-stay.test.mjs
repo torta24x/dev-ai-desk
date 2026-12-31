@@ -2,7 +2,7 @@
 // Owner words (2026-12-29, verbatim): "add a close path for answered junior issues"
 // Kept (owner 2026-11-19): "the final branch and the pull request are the owner's record, never an agent's."
 // JCL-T4 s1 a normal ticket in each column, with and without an answer or a live fix: movesFor of the owner, of the manager and of a person equals test/fixtures/jcl-moves-base.json,
-//   a table written down from the base (4116b37) before any code; 31 Dec 2026: an owner is offered Close from Waiting on you (JCL-T10), the one change · s2 the same with closers set · s3 an answer line in the owner words changes nothing on a normal ticket
+//   a table written down from the base (da8159f) before any code; 31 Dec 2026: an owner is offered Close from Waiting on you (JCL-T10), the one change · s2 the same with closers set · s3 an answer line in the owner words changes nothing on a normal ticket
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

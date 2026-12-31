@@ -1,4 +1,4 @@
-// Shared by PSE-T1 to T5 (T-0237): one made-up tree that the frozen collector (cbcd13b) and the new one both read, and a
+// Shared by PSE-T1 to T5 (T-0237): one made-up tree that the frozen collector (c1e6cff) and the new one both read, and a
 // check that compares everything they give and everything they store. All names, ids and texts are invented.
 // The frozen side is a NEW module instance in every check (its own cache is empty): it always answers from the bytes on
 // disk now. That matters for one case only: same size, same mtime, new text, where a warm frozen collector is stale itself.

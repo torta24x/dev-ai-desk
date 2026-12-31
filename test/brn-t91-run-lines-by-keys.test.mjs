@@ -61,7 +61,7 @@ test('BRN-T91 s3 one run is "1 run"; no line for a kind with 0 runs, none at all
 test('BRN-T91 s3 the line wears what the window has: its classes, no style of its own, no new colour and no new size in the css', async () => {
   const row = both(); const g = await pageWith([row]); await g.press(`b:${row.id}`); await g.wait(40); assert.equal(lines(g.panel()).length, 2); for (const b of lines(g.panel())) { assert.ok(b.classList.contains('bdrunhead'), b.className); for (const n of [b, ...b.querySelectorAll('span')]) assert.equal(n.getAttribute('style'), null); }
   const css = readFileSync(new URL('../public/branch-detail.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); assert.deepEqual(css.match(/#[0-9a-f]{3,8}\b(?=[^{}]*[;}])|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\(/gi) ?? [], [], 'colours come from the tokens');
-  const SIZES = '0px 10px 120px 16px 1px 20px 22px 24px 26px 28px 2px 32px 360px 3px 4px 520px 52px 5px 60px 6px 7px 84px 8px 96px 9px'.split(' '); assert.deepEqual([...new Set(css.match(/(?<![\w.-])[\d.]+(?:px|rem|em)\b/g))].filter((x) => !SIZES.includes(x)), [], 'the sizes of a43f5f0'); // a later change that needs another size adds it here
+  const SIZES = '0px 10px 120px 16px 1px 20px 22px 24px 26px 28px 2px 32px 360px 3px 4px 520px 52px 5px 60px 6px 7px 84px 8px 96px 9px'.split(' '); assert.deepEqual([...new Set(css.match(/(?<![\w.-])[\d.]+(?:px|rem|em)\b/g))].filter((x) => !SIZES.includes(x)), [], 'the sizes of f063c1a'); // a later change that needs another size adds it here
 });
 
 test('BRN-T91 s4 PIN from a tick: the list is open with this run, and there is no closed line', async () => {

@@ -1,7 +1,7 @@
 // BRN-T72 [sev:high] Dev Desk T-0235: what the turned dial looks like and says (public/branch-dial.js, branch-dial.css, branch-rings.js, branch-progress.js).
 // Owner words (2026-12-24, verbatim): "the representation seems the other way around. ... And whatever iteration happened, we should show it in detail there. As of now, it is not clear. ... once the branch is completed, it should be green"
 // BRN-T72 s1 the nine marks of the plan (the fold in its two forms, the bar of a push for an older commit): every mark has its name (data-shape), every pair differs in what is drawn with every ink made black, so never by colour alone; the colours; the titles.
-// BRN-T72 s2 the agreed colours did not move: every colour of branch-dial.css and the status colours of the theme are literals, taken once from cbcd13b (no git here).
+// BRN-T72 s2 the agreed colours did not move: every colour of branch-dial.css and the status colours of the theme are literals, taken once from c1e6cff (no git here).
 // BRN-T72 s3 the ring names, the key line, nothing says "further out"; the centre says Deployed, never AWS. s4 whole names, no HTML from text.
 // BRN-T72 s5 a complete branch is green from the rim to the centre, and only a complete one. s6 all five ring words at 1888 x 960 with 30 branches.
 import { test } from 'node:test';

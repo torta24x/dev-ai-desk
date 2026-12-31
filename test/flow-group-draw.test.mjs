@@ -6,7 +6,7 @@
 // GRP-T10 drawFlow classes, group card body, aria words, tags only g rect path circle line text.
 // GRP-T11 an open group draws one .fgroup[data-group] after .fnodes, kept across redraws, removed when gone.
 // GRP-T12 an edge whose two ends are quiet carries qfade; an edge with a running end does not.
-// GRP-T13 a folded group of leads lands in the LEAD column; an old payload lays out and draws exactly as on the base 20664c6.
+// GRP-T13 a folded group of leads lands in the LEAD column; an old payload lays out and draws exactly as on the base 2a525a8.
 // GRP-T14 foldLoops(foldLoops(g)) equals foldLoops(g); 4 rounds come back unchanged.
 // T-0094 W1 (owner words of T-0094, T-0132: "collapsible nodes which are already done or are yet to be done but not active"):
 // GRP-T50 layout.source hidden; GRP-T51 drawFlow folds on svg.fgraph only; GRP-T52 the layout passed in is the one that is drawn;
@@ -190,7 +190,7 @@ test('GRP-T13 a folded group of leads (as lead) lands at the LEAD column x, not 
   assert.ok(at('group:L1').x < at('H').x);
 });
 
-// Pinned from the base 20664c6 (public/flow.js before W2's first edit), fake DOM, default dimensions.
+// Pinned from the base 2a525a8 (public/flow.js before W2's first edit), fake DOM, default dimensions.
 const T50 = 'T-0050';
 const ag50 = (id, label, colour, model, loop, state = 'ended') => ({ id, kind: 'helper', ticket: T50, label, colour, model, state, loop });
 const OLD = {
@@ -232,7 +232,7 @@ const BASE = {
     ['stage:T-0050:review>next:T-0050', 'fedge', 'M2484 308 C2669 308 2669 308 2854 308']],
 };
 
-test('GRP-T13 an old payload (no q, no group) gives the same class strings, positions and edge paths as the base 20664c6', () => {
+test('GRP-T13 an old payload (no q, no group) gives the same class strings, positions and edge paths as the base 2a525a8', () => {
   const L = F.layoutFlow(OLD); const { svg } = draw(L);
   // live draws a shape class (sh-input, sh-plan ...) since T-0121; the rest of the string stays pinned token for token (lead default 12-15, follows live, not an owner pin)
   const cls = new Map(svg.querySelectorAll('[data-node]').map((g) => [g.dataset.node, g.getAttribute('class').split(' ').filter((c) => !c.startsWith('sh-')).join(' ')]));

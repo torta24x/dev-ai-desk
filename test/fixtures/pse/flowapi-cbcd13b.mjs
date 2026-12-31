@@ -1,4 +1,4 @@
-// Frozen for PSE-T6 and PSE-T7 (T-0237): src/flowapi.mjs as it was at cbcd13b, the answers the kept ones must equal. Never edit; only the import paths differ.
+// Frozen for PSE-T6 and PSE-T7 (T-0237): src/flowapi.mjs as it was at c1e6cff, the answers the kept ones must equal. Never edit; only the import paths differ.
 // The Flow card's data on the server: the 30 s collector run, the /api/flow/* answers, and the plan label.
 // Prompts and results go only to people the board already trusts (server.mjs checks who asks before any route here).
 import { readFileSync } from 'node:fs';

@@ -1,5 +1,5 @@
 // DSK-E01..E14 e2e [sev:high] Dev Desk T-0120: the redesign (dark default, one tab bar, one button system) on a scratch stack.
-// red on 14a415b: E09 (ArrowRight x5 lands on actBtn), E13 (body colours 16,20,24 and 251,252,253 against the pinned 15,17,20 and 246,247,249), E14 (a 404 on /api/prompts in the console); the same on the merged page.
+// red on bc500e6: E09 (ArrowRight x5 lands on actBtn), E13 (body colours 16,20,24 and 251,252,253 against the pinned 15,17,20 and 246,247,249), E14 (a 404 on /api/prompts in the console); the same on the merged page.
 // Delta 2026-12-29 (T-0333, class b): Threads and Prompts are off unless the config says tabs: {prompts, threads}; the fixture config now says so. What the steps check is unchanged.
 // Delta 2026-12-29 (T-0324, class b): the narrow card is not shown any more (D11); the steps that pressed it press the side tab #stripL (Board) or #stripR (Activity). What they check is unchanged.
 // Run: WT=<checkout to serve> MODE=before|after node e2e/desk-redesign.mjs     (WT defaults to this script's worktree, MODE to after)

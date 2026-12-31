@@ -153,7 +153,7 @@ test('DG-12 the board page carries the segment: its files, a Deploy tab in the t
   const views = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
   assert.match(views, /<button id="depTab"[^>]*aria-selected="false"[^>]*>Deploy<\/button>/);
   assert.ok(views.indexOf('id="sysTab"') < views.indexOf('id="depTab"'), 'Deploy sits after System');
-  assert.match(html, /<main class="g-page" id="deployMain" hidden data-testid="deploy-main"><\/main>/); // Δ 2026-12-16 (T-0072 on main d5f57db): GRID-T01 g-page
+  assert.match(html, /<main class="g-page" id="deployMain" hidden data-testid="deploy-main"><\/main>/); // Δ 2026-12-16 (T-0072 on main 6b59776): GRID-T01 g-page
   assert.match(html, /showInGraph: \(key\) => globalThis\.DeskBoard\.deployOpen\?\.\(key\)/);
   assert.match(html, /pages\.add\('deploy', \{ tab: 'depTab', main: 'deployMain', page: deployPage \}\)/);
   // Delta 2026-12-29 (T-0326, owner 12-29 "almost every tab every card need to have its own URL"): /deploy and /deploy/T-0072 (an old #deploy= link: NAV-T1 s5, NAV-T5 s2); the ticket panel's way in is one move
@@ -203,7 +203,7 @@ test('DG-13 a click keeps the same node element, so a double click on a node sti
   m.done();
 });
 
-// DG-15 (T-0072 on main d5f57db, T-0140 grid): the deploy stage shows the shared 40/8 px grid like the flow .fstage:
+// DG-15 (T-0072 on main 6b59776, T-0140 grid): the deploy stage shows the shared 40/8 px grid like the flow .fstage:
 // it carries class g-page and deploy.css paints no flat background over it.
 test('DG-15 the deploy stage carries the shared g-page grid and deploy.css paints no flat background over it', async () => {
   const m = mount(); await m.seg.load();

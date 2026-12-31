@@ -5,7 +5,7 @@
 // test/fixtures/ci-run (shell only: npm test runs every .js/.mjs under test/). CI_RUNS_DIR is never set and every
 // run takes --dir on a mkdtemp folder; the real ~/code/my-ops/ci-runs is checked untouched at the end.
 //
-// Mutations, one per id (tried on a throwaway worktree of 09215a4; y = the tests went red):
+// Mutations, one per id (tried on a throwaway worktree of 722e053; y = the tests went red):
 //   DCI-T10: n (planned: write stdout as a decoded string = the \377 byte assertion goes red).
 //   DCI-T11: y, exit forced to 0/1 = 5 tests red; y, process.kill(pid) instead of the group (-pid) = 2 signal tests red
 //            (the builder's WIP had exactly this bug; these tests caught it).
@@ -332,7 +332,7 @@ test('DCI-T13 two wrappers started in the same second get different ids', async 
   for (const n of names) assert.ok(normaliseRecord(readFileSync(join(dir, n, 'run.json'), 'utf8'), { folder: n }).ok);
 });
 
-// Security review of 099cc47: argv went raw into run.json `name` and `command`, and the CI API serves both.
+// Security review of 835ec6a: argv went raw into run.json `name` and `command`, and the CI API serves both.
 // Each planted value below must be gone from the whole run.json (any field, note or step name), the run still valid.
 const ARGV_SECRETS = [
   ['--token=ghp_' + 'A'.repeat(30), 'ghp_' + 'A'.repeat(30)],
@@ -433,7 +433,7 @@ test('DCI-T11 a command that cannot start: valid failed run.json, exit 127 (not 
   }
 });
 
-// Round 5 (adversarial pass on ffdaf63): a tool word and its secret flag value in DIFFERENT argv entries. Per-argument
+// Round 5 (adversarial pass on 2dac4a9): a tool word and its secret flag value in DIFFERENT argv entries. Per-argument
 // filtering never sees them together. The password must be gone from the whole run.json; the tool name and the
 // arguments that are not secret stay readable. `echo` runs them harmlessly.
 const PW = 'hunterPW12345';

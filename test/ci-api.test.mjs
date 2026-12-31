@@ -7,40 +7,40 @@
 //   T7: redact the window only, without the read-back to the line start (`from` inside API_KEY leaks, red).
 //   T8: accept `?user=` when sec-fetch-site is same-site (the same-site row goes red).
 //   T9: build `ci` for any truthy enabled (the "true" string row goes red).
-// DCI-T22..T30: the W1 adversarial checker's findings on f6790f0 (attack.test.mjs A3, A4, A9, A12, A13, A16, A18, M1, M2),
+// DCI-T22..T30: the W1 adversarial checker's findings on c292ff8 (attack.test.mjs A3, A4, A9, A12, A13, A16, A18, M1, M2),
 // manager ruling "fix all, test-first". T21 is the whole-suite row of the plan table, so these start at T22.
 //   T22/T23: open the log by its scan-time path without the realpath + dev:ino check (outside text served, red).
 //   T24/T25: reset the "hide to end of line" state at each 8 MB read piece (z / S bytes shown, red).
 //   T26: redact log text only, not record fields (command/note/step name values shown, red).
 //   T27: pass cwd through unchanged (absolute path shown, red). T28: rule 1 without the quoted / flag forms (red).
 //   T32: leave `load` out of the list ETag again (the changed-load poll answers 304, red).
-//   T33..T36: security review of 099cc47 (B1..B4), manager ruling "fix all, test-first".
+//   T33..T36: security review of 835ec6a (B1..B4), manager ruling "fix all, test-first".
 //   T33: send command/cwd/host/pid/session on the public run answer (red). T34: an unbounded JWT regex (over 2000 ms, red).
 //   T35: no 'close' cleanup of the download read stream (fds stay open, red). T36: drop one token family from rule 5 (red).
 //   T37: serve a no-newline window of a running job before it is full (half a token goes out in clear, red).
 //   T38: stat/open every report's job logs whatever its age, and re-read a growing log whole each rescan (red).
 //   T39: leave `days` out of the list answer (red).
-//   T40..T45: round 3 review of ecde4a4 (M1, L5, L4, L2, L6, L3), manager ruling "fix test-first".
+//   T40..T45: round 3 review of c22fb70 (M1, L5, L4, L2, L6, L3), manager ruling "fix test-first".
 //   T40: restore URLCRED's \S{0,1024} (a 1 MB `://x:` line takes seconds, red). T41: drop the try/catch round the
 //   download pipe (an EISDIR read after the headers is an unhandled rejection, red). T42: download the running tail whole
 //   (the half line goes out, red). T43: leave running/queued out of the list tag (304, red). T44: keep the last 2000 run
 //   folders by name (the newest gate run drops, red). T45: drop the argv rule (`-p x` shown, red).
-//   T46..T48: adversarial re-attack of ecde4a4 (B7, B4, B2b). T46: let a piece that ends right after a key name drop its
+//   T46..T48: adversarial re-attack of c22fb70 (B7, B4, B2b). T46: let a piece that ends right after a key name drop its
 //   hide range (value shown, red). T47: filter record text but not job keys / names cut at 80 / host / session (red).
 //   T48: serve a full window that cuts a word of a running line (Q run of the token shown, red).
-//   T49..T54: round 4 review of 5c029fb (N1..N6). T49: hold every full running window with no space (a finished long
+//   T49..T54: round 4 review of aa745ef (N1..N6). T49: hold every full running window with no space (a finished long
 //   line freezes the tail, red). T50: skip URL credentials when the next @ is far (password shown, red). T51: tool flags
 //   only for `curl -u` with a space (bundled / --user / path forms shown, red). T52: filter job names, not record keys
 //   (red). T53: hide a user-only URL whose `@` follows the host's path (npm scope mangled, red). T54: look for the tool
 //   name in the same piece only (mysql -pX after an 8 MB cut shown, red).
-//   T55..T56: round 5, final adversarial pass on ffdaf63. T55: drop the carry of a key cut inside the piece end, or of the
+//   T55..T56: round 5, final adversarial pass on 2dac4a9. T55: drop the carry of a key cut inside the piece end, or of the
 //   whitespace between key and value (value shown at some of the 372 split positions, red). T56: keep the word-start
 //   anchor on token rules (`repo-ghp_…`, `deploy-ghp_…`, `x_ghp_…` shown, red).
 //   T57..T58: round 5 additions from the round-4 attack (last redaction round; the feature ships off). T57: drop the
-//   user-only URL rule for a token holding `/` (regression of 5c029fb), the grouped -pu/-au flags, quoted values, or the
+//   user-only URL rule for a token holding `/` (regression of aa745ef), the grouped -pu/-au flags, quoted values, or the
 //   cheap tool forms (red). T58: hide --user for any tool, or a host before `/@` (alice, 1000:1000, localhost hidden, red).
 //   T29: check ?user= only under /api/ci/ (bare /api/ci answers 403/404, red). T30: take the FIRST job= (red).
-// Mutation results (5c029fb, 2026-12-08, each id's tests run alone on a scratch copy of the source, then restored):
+// Mutation results (aa745ef, 2026-12-08, each id's tests run alone on a scratch copy of the source, then restored):
 //   y = the id goes red. T5 y (first `)`); T6 y (running seconds hashed); T7 y (no read-back); T8 y (same-site
 //   accepted); T9 y (truthy enabled); T22 y (scan follows a symlinked run folder AND skips the inside check: either one
 //   alone stays green, the other guard holds); T23 y (open skips the folder re-check AND the log realpath check: either

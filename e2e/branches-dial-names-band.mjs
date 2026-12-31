@@ -2,13 +2,13 @@
 // Delta 2026-12-29 (T-0327, class b): the margins and side tabs move the whole stage, so E19 compares the middle as its offset from the middle of the stage (viewBox), and the rim, not as screen numbers. The limit is the same: equal to the version before.
 // Owner words (2026-12-29, verbatim): "In DevDesk, it is very essential in the branches section to one highlight the name of the repo, even if it is a small space. So I think in current space AC ERP is not visible. Second is what branch have been just pulled from, right? Main, dev, any other feature branch, that should be clearly highlighted, and it's hard to have its own slightly thicker ring. Right now it's very thin ring overall."
 // Plan dial-plan-r1.md 9 and 11 (E1 to E20) with the rulings of dial-check-r1.md C2, C13, C14, C15, C17: the one-row repo is "tide-log" (a name on its arc at 1920, a chip at 1366).
-// BRN-T108 s1 before (14a415b) and after on one made-up answer (library 12 rows with the 8 segments of the plan, tide-log 1 row from main, atlas 6 rows from main and its trunk; 7 done rows, 3 not known): the answer is fulfilled for GET /api/branches on both desks, every non-GET is aborted.
+// BRN-T108 s1 before (bc500e6) and after on one made-up answer (library 12 rows with the 8 segments of the plan, tide-log 1 row from main, atlas 6 rows from main and its trunk; 7 done rows, 3 not known): the answer is fulfilled for GET /api/branches on both desks, every non-GET is aborted.
 // BRN-T108 s2 after, 1920 x 1080, night day warm: E1 to E3 names, E5 colour of the arc, E6 the band, E7 every row under its segment, E8 the words, E9 no two sources with one word, E10 the looks, E11 the colours, E19 the same R, cx, cy as before.
 // BRN-T108 s3 after, hover and click: E12 the tooltip of a name, its arc shows and goes, the hit path of a segment, the middle of a lead line is its lead (elementFromPoint) and opens its branch; E14 the legend; E16 the same count of Tab stops as before.
 // BRN-T108 s4 after, a 40-row and a 60-row answer: E13 no error, no word over a word, no name over the band. s5 after at 1366 x 768 with no window (E4: a chip "tide-log" and no name of it on its arc) and with the window and the chat open (E15: thin band, all names in view).
 // BRN-T108 s6 without origin in the answer (E17) and a guest's answer (E18, the hidden parent is nowhere in the page). s7 pictures (E20): dial-names-band.png (before left, after right, 1920 wide, halves labelled) and the single shots.
-// Env: PLAYWRIGHT_DIR (the folder that holds @playwright/test), DESK_E2E_SCRATCH, DESK_E2E_PORT (free port over 48100), DESK_E2E_SHOTS (folder for the single pictures), DESK_E2E_BEFORE_ROOT (git archive 14a415b | tar -x -C <scratch>/before),
-//   DESK_E2E_BEFORE_SHA (14a415b), DESK_E2E_HEAD and DESK_E2E_BRANCH (read from git when not set), DESK_E2E_OUT (docs/before-after/<branch> of this folder when not set). DESK_E2E_BOOT_ONLY=1 starts the desks and stops: no browser.
+// Env: PLAYWRIGHT_DIR (the folder that holds @playwright/test), DESK_E2E_SCRATCH, DESK_E2E_PORT (free port over 48100), DESK_E2E_SHOTS (folder for the single pictures), DESK_E2E_BEFORE_ROOT (git archive bc500e6 | tar -x -C <scratch>/before),
+//   DESK_E2E_BEFORE_SHA (bc500e6), DESK_E2E_HEAD and DESK_E2E_BRANCH (read from git when not set), DESK_E2E_OUT (docs/before-after/<branch> of this folder when not set). DESK_E2E_BOOT_ONLY=1 starts the desks and stops: no browser.
 // Own HOME and data folder, every DESK_* of the live desk removed, stopped by its own pid. Exit 1 on a failed step, 2 when it cannot start. Written, not run, by the test writer: the run agent runs it.
 import { createRequire } from 'node:module';
 import { execFileSync, spawn } from 'node:child_process';
@@ -29,7 +29,7 @@ const WT = join(dirname(fileURLToPath(import.meta.url)), '..'); const OLD = E.DE
 if (OLD && !existsSync(join(OLD, 'src/server.mjs'))) stop('DESK_E2E_BEFORE_ROOT has no src/server.mjs');
 if (OLD && realpathSync(OLD) === realpathSync(WT)) stop('DESK_E2E_BEFORE_ROOT is this folder: before and after would be the same');
 const here = (args) => { try { return execFileSync('git', args, { cwd: WT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
-const OLD_SHA = E.DESK_E2E_BEFORE_SHA || '14a415b'; const HEAD = (E.DESK_E2E_HEAD || here(['rev-parse', 'HEAD'])).slice(0, 7); const BRANCH = E.DESK_E2E_BRANCH || here(['branch', '--show-current']);
+const OLD_SHA = E.DESK_E2E_BEFORE_SHA || 'bc500e6'; const HEAD = (E.DESK_E2E_HEAD || here(['rev-parse', 'HEAD'])).slice(0, 7); const BRANCH = E.DESK_E2E_BRANCH || here(['branch', '--show-current']);
 if (!BOOT && (!HEAD || !BRANCH)) stop('need env DESK_E2E_HEAD and DESK_E2E_BRANCH: git does not tell them here');
 if (/\.\.|^\/|[^A-Za-z0-9._/-]/.test(BRANCH)) stop('DESK_E2E_BRANCH is not a branch name');
 const OUT = E.DESK_E2E_OUT || join(WT, 'docs/before-after', ...BRANCH.split('/'));

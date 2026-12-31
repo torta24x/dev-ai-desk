@@ -10,7 +10,7 @@
 //   merged 5 days ago with no ref, 34 more merged 8 to 25 days ago, 44 archive tags of the last 7 days (one annotated), a copy tag that stays hidden, a branch that is deleted while the desk runs.
 //   beta: today, 5 days, 12 days. gamma: 20 and 25 days. vault (private): 1 and 3 days. A row with no date is added to the answer of All by the browser (git cannot make one).
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_PORT (default 5150; never 4780 or 4800), DESK_E2E_SHOTS (folder for the single pictures, default <worktree>/.playwright-mcp),
-//   DESK_E2E_OLD (the base version, unpacked: git archive fd506dd) with DESK_E2E_OLD_SHA for step 17; DESK_E2E_HEAD and DESK_E2E_BRANCH (read from git when not set); DESK_E2E_OUT (default docs/before-after/<branch>).
+//   DESK_E2E_OLD (the base version, unpacked: git archive a37218c) with DESK_E2E_OLD_SHA for step 17; DESK_E2E_HEAD and DESK_E2E_BRANCH (read from git when not set); DESK_E2E_OUT (default docs/before-after/<branch>).
 //   Result: step 17 writes stages-7-days.png, dial-7-days.png and stages-night-grey.png into DESK_E2E_OUT. Run it through ~/code/my-ops/scratch/desk1216/big1229/calm.sh.
 // Own temp HOME and desk folder, removed at the end. Time: about 4 minutes (the desk needs two complete reads, a minute apart, to see a deletion). Exit 1 on a failed step, 2 when it cannot start.
 import { execFileSync } from 'node:child_process';

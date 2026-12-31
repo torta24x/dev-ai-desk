@@ -27,7 +27,7 @@ try {
   const after = (await page.screenshot()).toString('base64'), before = readFileSync(E.BEFORE_PNG).toString('base64');
   const half = (label, png) => `<figure><figcaption>${label}</figcaption><img src="data:image/png;base64,${png}"></figure>`;
   const join2 = await ctx.newPage(); await join2.setViewportSize({ width: 1920, height: 580 });
-  await join2.setContent(`<style>body{margin:0;display:flex;background:#fff;font:600 16px sans-serif}figure{margin:0;width:960px}figcaption{padding:8px 12px}img{width:960px;display:block}</style>${half('Before 14a415b', before)}${half(`After ${E.HEAD_SHA}`, after)}`);
+  await join2.setContent(`<style>body{margin:0;display:flex;background:#fff;font:600 16px sans-serif}figure{margin:0;width:960px}figcaption{padding:8px 12px}img{width:960px;display:block}</style>${half('Before bc500e6', before)}${half(`After ${E.HEAD_SHA}`, after)}`);
   mkdirSync(dirname(E.OUT_PNG), { recursive: true }); await join2.screenshot({ path: E.OUT_PNG }); code = 0;
 } catch (e) { console.log(`stopped: ${String(e.message).split('\n')[0]}`); } finally { await browser?.close(); child.kill('SIGTERM'); await sleep(500); rmSync(TOP, { recursive: true, force: true }); }
 process.exit(code);

@@ -169,7 +169,7 @@ test('review r2 nit 8: None on the Repo group turns agent-only repo chips off to
   assert.deepEqual(pressed, [['repo:AC_ERP', 'false'], ['repo:dev-desk', 'false'], ['repo:', 'false']]);
 });
 
-// W5 re-sweep on 70eccf9: the first /api/flow poll went out before a person was picked (local: one 403; door: the kept
+// W5 re-sweep on 53c9a40: the first /api/flow poll went out before a person was picked (local: one 403; door: the kept
 // copy dropped once when the user went from '' to the signed-in name). It waits for the person now.
 test('W5 r3: /api/flow is asked only once a person is picked, as that person, and the agent chips still join', async (t) => {
   const p = await runPage(t, createDeskServer(oneTicket()), { flow: flowRepos }); await new Promise((r) => setTimeout(r, 50));

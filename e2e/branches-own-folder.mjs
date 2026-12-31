@@ -7,7 +7,7 @@
 // BRN-T86 s3 the two pages become one picture 1920 wide, before left and after right, and the desk counts that picture for the branch that commits it.
 // BRN-T86 s4 no console error; no request leaves 127.0.0.1.
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (free port), DESK_E2E_SHOTS (folder for the pictures),
-//   DESK_E2E_OLD (folder with the older version, unpacked), DESK_E2E_OLD_SHA (its commit, a6f7b52 when not set), DESK_E2E_HEAD and DESK_E2E_BRANCH
+//   DESK_E2E_OLD (folder with the older version, unpacked), DESK_E2E_OLD_SHA (its commit, 096faa7 when not set), DESK_E2E_HEAD and DESK_E2E_BRANCH
 //   (commit and name of the branch under test for the labels; read from git when not set). Result: own-folder-counts.png and own-folder-counts-close.png in DESK_E2E_SHOTS.
 // DESK_E2E_BOOT_ONLY=1 starts the stacks, asks the API and stops: no browser, no picture; without DESK_E2E_OLD then only this version.
 // Own HOME and desk folder; no network. Exit 1 on any failed step, 2 when it cannot start.
@@ -31,7 +31,7 @@ const WT = join(dirname(fileURLToPath(import.meta.url)), '..');
 if (E.DESK_E2E_OLD && !existsSync(join(E.DESK_E2E_OLD, 'src/server.mjs'))) stop('DESK_E2E_OLD has no src/server.mjs');
 if (E.DESK_E2E_OLD && realpathSync(E.DESK_E2E_OLD) === realpathSync(WT)) stop('DESK_E2E_OLD is this folder: before and after would be the same');
 const here = (args) => { try { return execFileSync('git', args, { cwd: WT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
-const OLD_SHA = E.DESK_E2E_OLD_SHA || 'a6f7b52'; const HEAD = (E.DESK_E2E_HEAD || here(['rev-parse', 'HEAD'])).slice(0, 7); const BRANCH = E.DESK_E2E_BRANCH || here(['branch', '--show-current']);
+const OLD_SHA = E.DESK_E2E_OLD_SHA || '096faa7'; const HEAD = (E.DESK_E2E_HEAD || here(['rev-parse', 'HEAD'])).slice(0, 7); const BRANCH = E.DESK_E2E_BRANCH || here(['branch', '--show-current']);
 if (!BOOT && (!HEAD || !BRANCH)) stop('need env DESK_E2E_HEAD and DESK_E2E_BRANCH: git does not tell them here');
 const chromium = BOOT ? null : createRequire(E.PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@playwright/test').chromium;
 mkdirSync(E.DESK_E2E_SCRATCH, { recursive: true }); mkdirSync(SHOTS, { recursive: true });

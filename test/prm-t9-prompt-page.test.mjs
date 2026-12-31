@@ -218,7 +218,7 @@ test('PRM-T9 §6 the ticket key is a link that calls openTicket(key)', async () 
 });
 
 const HTML = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
-// Δ 2026-12-16 (T-0128 merge of main 5577f22, lead order "Board, Activity, System, CI, Deploy, then Prompts"): the tab
+// Δ 2026-12-16 (T-0128 merge of main dda07be, lead order "Board, Activity, System, CI, Deploy, then Prompts"): the tab
 // sits right after #depTab (main put CI and Deploy after System); #promptMain carries main's g-page grid class.
 test('PRM-T9 §7 index.html: #promptTab (hidden, data-testid prompt-tab, "Prompts" + #promptN) right after #depTab in the Views nav; #promptMain hidden g-page beside systemMain', () => {
   const nav = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(HTML)?.[1]; assert.ok(nav, 'the Views nav');
@@ -246,7 +246,7 @@ function world({ withPrompt = true, stored = null, tabHidden = false } = {}) {
   const usage = { show: () => log.push(['usage.show']), hide: () => log.push(['usage.hide']) }; const system = { show: () => log.push(['system.show']), hide: () => log.push(['system.hide']) };
   const prompt = { show: () => log.push(['prompt.show']), hide: () => log.push(['prompt.hide']) };
   assert.ok(T, 'public/tabs.js exists');
-  // Δ 2026-12-16 (T-0128 merge of main 5577f22): the Prompts page joins through main's add(view, { tab, main, page }), like Deploy.
+  // Δ 2026-12-16 (T-0128 merge of main dda07be): the Prompts page joins through main's add(view, { tab, main, page }), like Deploy.
   const t = T.mountTabs({ document, storage, dual, usage, system, Observer: undefined });
   if (withPrompt) t.add('prompt', { tab: 'promptTab', main: 'promptMain', page: prompt });
   const selected = () => ['deskTab', 'flowTab', 'sysTab', 'usageTab', 'promptTab'].filter((id) => els[id].getAttribute('aria-selected') === 'true');

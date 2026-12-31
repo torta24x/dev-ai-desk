@@ -9,7 +9,7 @@
 // Before s01, in every mode: each file that the page loads (styles, scripts and every import under them) is served, with its type. One that is not leaves the whole desk empty.
 // Run by hand by the lead or the run agent: node e2e/docs-uml-page.mjs
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (free port, the next one must be free too), DESK_E2E_SHOTS (folder for the screenshots and the video).
-// DESK_E2E_OLD (optional): a folder with the desk before this ticket (a git archive of 29641aa); the left half of the before and after pictures comes from it. DESK_E2E_OLD_SHA: its commit, when it is another one.
+// DESK_E2E_OLD (optional): a folder with the desk before this ticket (a git archive of 513d9d3); the left half of the before and after pictures comes from it. DESK_E2E_OLD_SHA: its commit, when it is another one.
 // DESK_E2E_HEAD, DESK_E2E_BRANCH (optional): the commit and the branch on the before and after picture, when the checkout is a commit made only for the run.
 // DESK_E2E_BOOT_ONLY=1 starts the stack, checks the files, the numbers of the made-up home and the routes on both listeners and stops: no browser.
 // Own HOME and desk folder, removed at the end; each picture is also kept in .playwright-mcp of this checkout. Exit 1 on any failed step, 2 when it cannot start.
@@ -23,7 +23,7 @@ import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const BOOT = process.env.DESK_E2E_BOOT_ONLY === '1'; for (const k of ['PLAYWRIGHT_DIR', 'DESK_E2E_SCRATCH', 'DESK_E2E_PORT', 'DESK_E2E_SHOTS']) if (!process.env[k] && !(BOOT && k === 'PLAYWRIGHT_DIR')) { console.log(`need env ${k}`); process.exit(2); }
-const PORT = Number(process.env.DESK_E2E_PORT), OPEN = PORT + 1, SHOTS = process.env.DESK_E2E_SHOTS, OLD = process.env.DESK_E2E_OLD || null, BASE = `http://127.0.0.1:${PORT}`, PUB = `http://127.0.0.1:${OPEN}`; const STEPS = 26; const BEFORE = process.env.DESK_E2E_OLD_SHA || '29641aa'; // the desk before this ticket
+const PORT = Number(process.env.DESK_E2E_PORT), OPEN = PORT + 1, SHOTS = process.env.DESK_E2E_SHOTS, OLD = process.env.DESK_E2E_OLD || null, BASE = `http://127.0.0.1:${PORT}`, PUB = `http://127.0.0.1:${OPEN}`; const STEPS = 26; const BEFORE = process.env.DESK_E2E_OLD_SHA || '513d9d3'; // the desk before this ticket
 if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65534 || [PORT, OPEN].some((p) => p === 4780 || p === 4781 || p === 4800)) { console.log('DESK_E2E_PORT must be a free port that is not a live desk port'); process.exit(2); }
 for (const p of [PORT, OPEN]) if (await new Promise((res) => { const s = net.connect(p, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false)); })) { console.log(`port ${p} is busy`); process.exit(2); }
 const chromium = BOOT ? null : createRequire(process.env.PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@playwright/test').chromium;

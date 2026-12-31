@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const { PLAYWRIGHT_DIR, NAV_BEFORE, NAV_AFTER, HEAD_SHA, BASE_SHA = '14a415b' } = process.env; const OUT = process.argv[2];
+const { PLAYWRIGHT_DIR, NAV_BEFORE, NAV_AFTER, HEAD_SHA, BASE_SHA = 'bc500e6' } = process.env; const OUT = process.argv[2];
 if (!PLAYWRIGHT_DIR || !NAV_BEFORE || !NAV_AFTER || !HEAD_SHA || !OUT) { console.log('need PLAYWRIGHT_DIR, NAV_BEFORE, NAV_AFTER, HEAD_SHA and the folder to write to'); process.exit(2); }
 const { chromium } = createRequire(PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@playwright/test'); mkdirSync(OUT, { recursive: true });
 const PAIRS = [['addresses', 'before-board', 't0326-ticket-address'], ['margins', 'before-board', 't0327-margins-board'], ['prompts-off', 'before-prompts', 't0331-header-no-prompts'], ['threads-off', 'before-threads', 't0333-header-no-threads'], ['filters-in-tabs', 'before-filters', 't0335-board-filter'], ['side-tabs', 'before-activity', 't0336-strips-activity']];

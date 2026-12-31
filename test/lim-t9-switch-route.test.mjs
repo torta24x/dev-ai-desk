@@ -36,7 +36,7 @@ function record(more = {}) {
     kind: 'usage-limit', scope: 'model:Fable', detectedAt: NOW - 60_000, resetText: 'Dec 25, 2:30pm', resetTz: 'Asia/Kolkata', resetsAt: NOW + 15 * H,
     usage: { fiveHourPct: 97, weekPct: 64, fiveHourResetsAt: NOW + 2 * H, weekResetsAt: NOW + 100 * H, at: NOW - 70_000, note: null },
     account: { slot: 'slotA' },
-    sessions: [{ session: 'desk1224', pane: '%12', dir: '~/code/my-ops/worktrees/desk1224-docs', branch: 'feature/t-0241-docs', head: '29641aa', dirty: 3, sessionId: null,
+    sessions: [{ session: 'desk1224', pane: '%12', dir: '~/code/my-ops/worktrees/desk1224-docs', branch: 'feature/t-0241-docs', head: '513d9d3', dirty: 3, sessionId: null,
       paneCommand: 'claude', ticket: 'T-0241', line: LINE, agents: [{ id: 'a1b2', description: 'build T-0241: docs map' }], state: 'stopped', resume: null }],
     told: { at: NOW - 50_000, via: ['ticket', 'chat'], passes: 1 },
     gate: { codeHash: null, issuedAt: null, expiresAt: null, usedAt: null, door: null, relayedBy: null },

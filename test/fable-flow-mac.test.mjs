@@ -1,7 +1,7 @@
 // FLW-T77 [sev:high] Dev Desk T-0172: the Mac reporter takes the timed flow line "fable <epoch>".
 // Owner words (2026-12-21, verbatim): "6 hours, everything will be running via Fable only. Every testing, development, prompting, everything will be Fable only. Make this as a setting in dev desk in front of advanced, and deploy it for all changes. Again, after 6 hours, we will go back to advanced mode."
 // §4 applyFlow medium/advanced removes the until file, also on "same" (word mtime unchanged).
-// §7 pushCommand string byte-equal to main ab40417.
+// §7 pushCommand string byte-equal to main f84e29c.
 // Δ 2026-12-22 (T-0206): §1 to §3, §5, §6, §8 and §9 (the "fable <epoch>" line) are gone, FLW-T82 holds the Mac words now. Owner: "Fable-only with timer : not needed , insted lets ahev 3 level in advance from current advance to 3rd level with fable only".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,7 +35,7 @@ test('FLW-T77 §4 medium/advanced remove the until file, also when the word is t
   assert.equal(read(file), 'medium\n'); assert.equal(existsSync(until), false);
 });
 
-test('FLW-T77 §7 pushCommand byte-equal to main ab40417', () => {
+test('FLW-T77 §7 pushCommand byte-equal to main f84e29c', () => {
   assert.equal(pushCommand('in/box', 'mac'),
     'mkdir -p in/box && cat > in/box/mac.json.part && mv in/box/mac.json.part in/box/mac.json; rc=$?; cat in/box/chain-flow 2>/dev/null; exit $rc');
 });

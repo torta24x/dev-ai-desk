@@ -1,6 +1,6 @@
 // PSE-T1 [sev:critical] Dev Desk T-0237: the collector that keeps unchanged records gives what the old one gave, value by value.
 // Owner words: none (a session finding: the desk paused 0.3 to 0.9 s every 30 s). Lead's rule: a stale value is worse than a pause.
-// Each check runs one round of the frozen collector (cbcd13b, nothing kept) and one of the new (one instance for the whole
+// Each check runs one round of the frozen collector (c1e6cff, nothing kept) and one of the new (one instance for the whole
 // test) on the same files, same `now`, own databases, and compares collect(), all columns of flow_agent, flow_task and
 // flow_snapshot, listAgents, listTasks, buildFlow, the bare parse() and the Mac reporter's snapshot().
 // §1 chat files · §2 a file put back with the old time · §3 meta files · §4 leads and helpers · §5 limits and since

@@ -318,7 +318,7 @@ test('DDN-T12 buildFlow: T-9001 rework payload, Done > next only, orphan role ag
   const gp = K.buildFlow(seed(old), { now: NOW, from: NOW - 2 * HOUR, config: CFG, tickets: [{ key: Tp, name: 'x', status: 'in_progress' }] });
   assert.deepEqual([nodeOf(gp, 'f1')?.loop?.role, nodeOf(gp, 'w1')?.loop?.role], ['final', 'rework'], 'final and rework pulled in');
   assert.deepEqual(gp.agents.map((a) => a.id), ['rc'], 'the window counts only its own agents');
-  // a ticket that is not a chain (no role agent, no createdAt): exactly what main 6a717ff gives
+  // a ticket that is not a chain (no role agent, no createdAt): exactly what main a43f2c7 gives
   const Tn = 'T-0300';
   const db = seed([{ id: 'h1', name: 'fix the login page', ticket: Tn, model: 'claude-opus-5-5', started: NOW - 30 * MIN, last: NOW - 29 * MIN },
     { id: 'h2', parent: 'h1', name: 'explore the page', ticket: Tn, model: 'claude-sonnet-5-5', started: NOW - 28 * MIN, last: NOW - 27 * MIN }]);
