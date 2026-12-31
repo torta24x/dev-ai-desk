@@ -25,3 +25,16 @@
 .repfoot{display:flex;gap:var(--sp-3);margin-top:auto}
 .repsch{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .repshare{flex:none;margin-left:auto}
+/* Delta 2026-12-31 (T-0412): the Reports and Archive tabs, the state line and the buttons. The buttons sit above the stretched card link. */
+.repsbar{gap:var(--sp-3)}
+.repstate{font-size:var(--fs-sm);font-weight:600;color:var(--text-muted)}
+.repstate[data-state="ok"]{color:var(--status-good)}
+.repstate[data-state="failed"]{color:var(--status-critical)}
+.repstate[data-state="paused"]{color:var(--status-warn)}
+p.repstate,.reptimes,.reps-fail{margin:0}
+.reptimes{display:flex;flex-wrap:wrap;gap:var(--sp-3);font-size:var(--fs-sm);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.repacts{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:auto}
+.repacts button{height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);font-size:var(--fs-row);font-weight:500;color:var(--text)}
+.repacts button:hover:not(:disabled){border-color:var(--border-strong);background:var(--surface-2)}
+.repacts button:disabled{color:var(--text-muted);opacity:.6}
+.reps-fail{font-size:var(--fs-sm);font-weight:600;color:var(--status-critical)}
