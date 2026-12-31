@@ -853,6 +853,38 @@ A stop record must exist before limits.on: add the skill watch cron line or run 
 | limits.dir | string or null | null (= ~/.claude/limit-stops) | Folder of the stop records, one JSON file per stop. ~ allowed. | "~/.claude/limit-stops" |
 | limits.scanMs | integer | 30000 | Least time between two live scans of the panes. Floor 30000. No look at the card = no scan. | 30000 |
 
+## Reports that run
+
+Delta 2026-12-31 (T-0412). The Reports tab can show pause, play, run now and archive for each report. Three files sit in the inbox folder (the folder of reports.json). Each file has one writer.
+
+| File | Written by | Holds |
+|---|---|---|
+| reports.json | People, never by code | reports: id, name, what, url, schedule, lastPublished, share, cron, build, publish, timeoutMin. |
+| reports-switch.json | The desk (POST /api/reports/switch, owners only) | For each id: paused, archived, runNow (ms or null), since (ms of the last play or restore). |
+| reports-runs.json | The runner only | For each id: since, lastRun (end of the last run), lastResult (ok or failed), note (one line), version, running, ranNow. |
+
+| Key in reports.json | Meaning |
+|---|---|
+| cron | Five fields, local time. No cron, a bad cron, or a dot in the id = a link only. |
+| build | One shell command line, or null. A build that does not end with 0 fails the run. |
+| publish | The words for Claude, or null. Claude must write a new version to a result file. |
+| timeoutMin | 1 to 120. Default 30. Applies to the build and the publish window. |
+
+Run the runner once: `node scripts/report-runner.mjs --inbox <dir> [--work <dir>]`. It makes one pass and exits 0.
+
+| Option | Meaning |
+|---|---|
+| --inbox | The inbox folder. Required. |
+| --work | Folder for logs, locks and result files. Default: report-runs beside the inbox folder. Use a folder that Claude already trusts. |
+
+| Env | Meaning |
+|---|---|
+| REPORT_CLAUDE | The start line of Claude, used as it is (flags too). Default: claude. Set by the lead only. Under cron it must be a full path. |
+
+- The lead adds one cron line that starts the runner each minute, with no end date.
+- Do not put flock round that line: a 30 minute report would hold up Run now of the others. The runner has its own lock for each id.
+- A paused report gives no run. Play does not run the time that passed while it was paused.
+
 ## env
 
 Environment variables override or locate things. Put them in `.env` (see `.env.example`).

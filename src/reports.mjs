@@ -2,6 +2,8 @@
 // Owner words (2026-12-22): "with other report based cron jobn URL in repot section on dev desk".
 // Read only: the desk never writes the file. Seven fields leave this module; job, note and any other key stay here.
 import { readFileSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { nextAt, readRegistry, readRuns, readSwitches, setSwitch } from './report-registry.mjs'; // Δ 2026-12-31 (T-0412)
 
 export const REPORTS_FILE = 'reports.json';
 const MAX_BYTES = 262144, MAX_ROWS = 200;
@@ -41,4 +43,39 @@ export function readReports(file) {
     seen.add(row.id); reports.push(row);
   }
   return { reports };
+}
+
+// Δ 2026-12-31 (T-0412): the answer of GET /api/reports. Everyone: archived rows only for an owner; lastPublished is the later of the file's day and the
+// local day of the last good run (C5). An owner also gets what the Reports tab needs to pause, play, run and archive. Never build, publish, cron, timeoutMin, version or a folder.
+const dayOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export function reportsAnswer(file, { owner = false, now = Date.now() } = {}) {
+  const { reports } = readReports(file); if (!file) return { reports };
+  const dir = dirname(file), sw = readSwitches(dir), runs = readRuns(dir), cron = owner ? new Map(readRegistry(dir).map((r) => [r.id, r.cron])) : null;
+  const out = [];
+  for (const row of reports) {
+    const s = sw[row.id] ?? {}, run = runs[row.id] ?? {};
+    if (s.archived === true && !owner) continue;
+    const good = run.lastResult === 'ok' && typeof run.version === 'string' && Number.isFinite(run.lastRun) ? dayOf(run.lastRun) : null;
+    const r = { ...row, lastPublished: good && (!row.lastPublished || good > row.lastPublished) ? good : row.lastPublished };
+    if (owner) {
+      const has = Boolean(cron.get(row.id)), paused = s.paused === true, archived = s.archived === true;
+      Object.assign(r, { runs: has, paused, archived, running: Number.isFinite(run.running), lastRun: Number.isFinite(run.lastRun) ? run.lastRun : null,
+        lastResult: run.lastResult === 'ok' || run.lastResult === 'failed' ? run.lastResult : null, note: typeof run.note === 'string' ? run.note : null,
+        next: has && !paused && !archived ? nextAt(cron.get(row.id), now) : null });
+    }
+    out.push(r);
+  }
+  return { reports: out };
+}
+
+// Δ 2026-12-31 (T-0412): the body of POST /api/reports/switch -> { status, body }. The route has already checked who asks and where from.
+export function reportsSwitch(file, body, { now = Date.now() } = {}) {
+  const bad = { status: 400, body: { error: 'bad_input' } };
+  if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.id !== 'string' || !['pause', 'play', 'archive', 'restore', 'run'].includes(body.action)) return bad;
+  const dir = file ? dirname(file) : null, row = dir ? readRegistry(dir).find((r) => r.id === body.id) : null;
+  if (!row) return { status: 404, body: { error: 'not_found' } };
+  const sw = readSwitches(dir)[body.id] ?? {};
+  if (['pause', 'play', 'run'].includes(body.action) && !row.cron) return bad;
+  if (body.action === 'run' && sw.archived === true) return bad;
+  return { status: 200, body: setSwitch(dir, body.id, { action: body.action, now, running: Number.isFinite(readRuns(dir)[body.id]?.running) }) };
 }

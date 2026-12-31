@@ -110,6 +110,7 @@ export const RULES = Object.freeze([
   row('chainflow-set', 'POST', /^\/api\/chainflow$/, ADMIN),
   row('limits-save', 'POST', /^\/api\/limits\/save$/, ADMIN),
   row('limits-switch', 'POST', /^\/api\/limits\/switch$/, ADMIN), // the limits route itself refuses the local address
+  row('reports-switch', 'POST', /^\/api\/reports\/switch$/, ADMIN),
   row('limits-resume', 'POST', /^\/api\/limits\/resume$/, ADMIN),
   row('account-login', 'POST', /^\/api\/accounts\/login$/, ADMIN),
   row('account-code', 'POST', /^\/api\/accounts\/login\/[0-9a-f-]{36}\/code$/, ADMIN),
