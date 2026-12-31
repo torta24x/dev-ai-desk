@@ -74,3 +74,8 @@ test('GHS-T2 s12 a board for each account', async (t) => {
   const b = w.t('B', { repo: 'beta' }); await w.round(); assert.deepEqual(Object.keys(w.g.boards), ['one1', 'two2']); assert.equal(w.card(b.key).c.board, 'B_two2'); assert.equal(w.card(a.key).c.board, 'B_one1'); w.card(b.key).i.title = 'B by hand'; await w.round(); assert.equal(w.store.get(b.key).name, 'B by hand'); assert.equal(w.sync.status().boards.length, 2);
   const two = w.clients[1], was = two.whoami; two.whoami = async () => { throw Object.assign(new Error('x'), { why: 'timeout' }); }; for (let i = 0; i < 8; i++) await w.round(); assert.deepEqual(w.sync.status().lost, []); two.whoami = was; const n = w.g.writes; for (let i = 0; i < 6; i++) await w.round(); assert.equal(w.g.writes, n); assert.deepEqual(w.sync.status().lost, []);
 });
+// GHS-T2 s13 (31 Dec, seen on the first live round) a big first load does not hold a move: a round makes 10 tickets at most, and a quarter of the hour is kept for changes.
+test('GHS-T2 s13 a big first load leaves room', async (t) => {
+  const w = world(t, { cfg: { perHour: 60 } }); const all = []; for (let i = 0; i < 25; i++) all.push(w.t(`T${i}`)); await w.round(); assert.equal(w.sync.status().linked, 10); assert.equal(w.sync.status().toCreate, 15); for (let i = 0; i < 4; i++) await w.round(); const n = w.g.writes; assert.ok(n <= 46, `${n} of 60`);
+  const key = Object.keys(w.sync.status().links)[0]; w.card(key).i.title = 'By hand'; w.store.update(Object.keys(w.sync.status().links)[1], { name: 'By desk' }, 'manager'); await w.round(); assert.equal(w.store.get(key).name, 'By hand'); assert.equal(w.g.writes, n + 1, 'the change of the desk went out');
+});

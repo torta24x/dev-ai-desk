@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { bodyOf, chosen, decide, deskSide, ENDED, hashOf, markOf, shortOf, stateOf, WORDS } from './gh-sync-rules.mjs';
 export { WORDS };
 
-const HOUR = 3_600_000, REST = 15 * 60_000, REPOS_EVERY = 5 * 60_000, SLOW = 5 * 60_000;
+const HOUR = 3_600_000, REST = 15 * 60_000, REPOS_EVERY = 5 * 60_000, SLOW = 5 * 60_000, AT_ONCE = 10; // new tickets in one round, so that a move never waits long
 const stop = (why) => Object.assign(new Error(why), { why });
 
 export function openGhSync({ store, clients, file, config: set, now = Date.now, wait = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); }), log = console.error }) {
@@ -86,7 +86,8 @@ export function openGhSync({ store, clients, file, config: set, now = Date.now, 
     const each = async (key, f) => { try { await f(); } catch (e) { if (['budget', 'limit', 'signed out'].includes(e.why)) throw e; faults.set(key, e.why ?? 'failed'); } };
     for (const l of [...links.values()]) { const repo = repos.find((r) => r.name === l.repo); if (!l.base || !byKey.has(l.ticket) || !repo || !looked.has(repo.client.login)) continue; const card = cards.get(l.issue); if (!card) { if (l.missed < 2) save({ ...l, missed: l.missed + 1 }); continue; } if (l.missed) { l.missed = 0; save(l); } await each(l.ticket, () => step(byKey.get(l.ticket), l, card, repo)); }
     await strays(byKey); list = [...byKey.values()];
-    for (const t of waits().reverse()) { const repo = repoOf(t); if (ok(repo.client.login)) await each(t.key, () => make(t, links.get(t.key), repo)); } toCreate = waits().length;
+    let n = 0; const room = () => spent.filter((x) => x > now() - HOUR).length < perHour * 0.75; // the rest of the hour is for changes
+    for (const t of waits().reverse()) { const repo = repoOf(t); if (!ok(repo.client.login)) continue; if (n >= AT_ONCE || !room()) break; n++; await each(t.key, () => make(t, links.get(t.key), repo)); } toCreate = waits().length;
   }
   const round = () => (busy ??= (async () => {
     if (now() < restUntil) return; try { await go(); last = { at: now(), ok: true, why: null }; }
