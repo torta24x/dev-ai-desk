@@ -33,7 +33,7 @@ import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2
 import { INBOX_PATH, openInbox } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
 import { checkEmails, checkClosers } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
 import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-22 (T-0208): the Branches page API
-import { REPORTS_FILE, readReports } from './reports.mjs'; // Δ 2026-12-22 (T-0205): the Reports tab
+import { REPORTS_FILE, reportsAnswer, reportsSwitch } from './reports.mjs'; // Δ 2026-12-22 (T-0205): the Reports tab
 import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
 import { ticketShot } from './ticket-shots.mjs'; // Delta 2026-12-29 (T-0324): the pictures a ticket lists
 import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
@@ -455,7 +455,12 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       }
       // Deployment architecture (T-0072): the two graphs and where each item is now, read fresh from the loop's state file
       if (req.method === 'GET' && path === '/api/gh-sync') return send(res, 200, ghSyncAnswer(ghSync, { isOwner: store.config.owners.includes(who) })); // T-0406
-      if (req.method === 'GET' && path === '/api/reports') return send(res, 200, readReports(reportsFile)); // Δ 2026-12-22 (T-0205): an owner sees all rows, a guest the public ones (T-0256)
+      if (req.method === 'GET' && path === '/api/reports') return send(res, 200, reportsAnswer(reportsFile, { owner: store.config.owners.includes(who) && !see.guest })); // Δ 2026-12-22 (T-0205): an owner sees all rows, a guest the public ones (T-0256); Δ 2026-12-31 (T-0412): the owner also gets the run state, a guest no archived row
+      if (req.method === 'POST' && path === '/api/reports/switch') { // Δ 2026-12-31 (T-0412): pause, play, run now, archive, restore; the runner reads the file (scripts/report-runner.mjs)
+        if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner changes a report');
+        if (!fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused');
+        const r = reportsSwitch(reportsFile, await readBody(req)); return send(res, r.status, r.body); // '/api/reports/switch'
+      }
       if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipelineView(readState(pipelineFile)));
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
