@@ -322,6 +322,7 @@ Keys of one project in `repos`:
 | dir | string | required | Checkout folder. | "/path/to/alpha" |
 | remote | string or null | null | Git remote name; null = no Pushed stage. | "origin" |
 | github | string or null | null | owner/name on GitHub; null = no PR, GitHub CI and Review stages. | "someone/alpha" |
+| ghDir | string or null | null | The gh folder that holds the sign-in for this project (GH_CONFIG_DIR). null = the usual sign-in. The limit count still reads the usual one. | "~/.config/gh-other" |
 | dev | string or null | null | Local ref of the integration branch. | "origin/dev" |
 | main | string or null | null | Local ref of the release branch. | "origin/main" |
 | ci | string[] | [] | Workflow names that count for GitHub CI. Other checks are ignored. | ["test"] |

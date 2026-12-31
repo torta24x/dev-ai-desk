@@ -95,7 +95,7 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
       if (!r.github) continue;
       const part = projectPart(r.name); if (parts.has(part)) { tell(part, 'two projects with one short name, the second is off'); continue; }
       parts.add(part);
-      projects.push({ name: r.name, part, slug: r.github, at: { run: h.run, dir: r.dir, env: h.env }, rows: new Map(), page: new Set(), readAt: null, askedAt: 0,
+      projects.push({ name: r.name, part, slug: r.github, at: { run: h.run, dir: r.dir, env: r.env ?? h.env }, rows: new Map(), page: new Set(), readAt: null, askedAt: 0,
         fails: 0, waitUntil: 0, why: null, filled: false, next: null, names: null });
     }
     return true;

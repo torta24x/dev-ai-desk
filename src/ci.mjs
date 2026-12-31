@@ -182,7 +182,7 @@ export function openCi(config = {}, {
       const shas = [...new Set(runs.sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)).map((r) => r.sha))].slice(0, TITLES); if (!shas.length) continue;
       for (const sha of shas) asked.add(sha);
       const args = ['log', '--no-walk', '--ignore-missing', '--format=%H%x00%s', ...shas, '--'];
-      Promise.resolve().then(() => h.run('git', args, { cwd: repo.dir, env: h.env, timeoutMs: 15_000 })).then((out) => {
+      Promise.resolve().then(() => h.run('git', args, { cwd: repo.dir, env: repo.env ?? h.env, timeoutMs: 15_000 })).then((out) => {
         for (const line of String(out).split('\n')) {
           const [sha, subject] = line.split('\0'); if (!shas.includes(sha) || !subject) continue;
           const title = masked(redactText(subject), true).trim().slice(0, 300); if (title) titles.set(sha, title);

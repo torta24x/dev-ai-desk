@@ -49,8 +49,9 @@ function checkDeploy(d, home) {
 // One project from the config. A value that may not reach an argument list makes it "not readable"; the others go on.
 function checkRepo(r, home) {
   const dir = tilde(r.dir, home), ref = (v) => v == null || (REF.test(v) && !v.includes('..'));
-  const bad = typeof dir !== 'string' || !isAbsolute(dir) || (r.remote != null && !REMOTE.test(r.remote)) || (r.github != null && !SLUG.test(r.github)) || !ref(r.dev) || !ref(r.main);
-  return { name: r.name, bad, dir, remote: r.remote ?? null, github: r.github ?? null, dev: r.dev ?? null, main: r.main ?? null,
+  const ghDir = r.ghDir == null ? null : tilde(r.ghDir, home); // Delta 2026-12-31 (T-0413): the gh folder with the sign-in of this project
+  const bad = typeof dir !== 'string' || !isAbsolute(dir) || (r.ghDir != null && (typeof ghDir !== 'string' || !isAbsolute(ghDir) || ghDir.length > 300 || /[\x00-\x1f\x7f]/.test(ghDir))) || (r.remote != null && !REMOTE.test(r.remote)) || (r.github != null && !SLUG.test(r.github)) || !ref(r.dev) || !ref(r.main);
+  return { name: r.name, bad, dir, ghDir: bad ? null : ghDir, remote: r.remote ?? null, github: r.github ?? null, dev: r.dev ?? null, main: r.main ?? null,
     ci: Array.isArray(r.ci) ? r.ci.filter((x) => typeof x === 'string') : [], ciOffNote: cleanNote(r.ciOffNote), proof: r.proof === true,
     screens: Array.isArray(r.screens) ? r.screens.filter((x) => typeof x === 'string' && x && x.length <= 100 && !isAbsolute(x) && !x.split('/').includes('..')).slice(0, 20) : [], // only compared, never an argument
     deploy: checkDeploy(r.deploy, home), private: r.private !== false };
@@ -67,7 +68,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   const replayHome = tilde(c.replayHome ?? '~/.cache/ag-ci-replay', home), preflightDir = tilde(c.preflightDir ?? null, home);
   const replayRoots = c.replayRoots ?? config.ci?.replayRoots ?? example?.ci?.replayRoots ?? [];
   const machine = config.flow?.localMachine ?? { id: 'qserver', label: 'QServer' };
-  const kidEnv = rd.childEnv(env, home), gh = rd.findGh(typeof c.gh === 'string' && c.gh && !c.gh.startsWith('-') ? c.gh : 'gh', { env, home });
+  const kidEnv = rd.childEnv(env, home), envOf = (repo) => (repo.ghDir ? { ...kidEnv, GH_CONFIG_DIR: repo.ghDir } : kidEnv), gh = rd.findGh(typeof c.gh === 'string' && c.gh && !c.gh.startsWith('-') ? c.gh : 'gh', { env, home });
   const shotSet = shotSettings(c.shots, { home, warn: () => {} }), shots = shotSet.roots.length > 0; // the server says what it refused
   let roundAt = 0; const late = () => now() - roundAt > READ_MAX_MS; // one round of reads ends after this long
   let calls = 0, startedAt = null, endedAt = null, busy = null, first = true;
@@ -81,7 +82,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     names.add(r.name);
     const repo = checkRepo(r, home);
     if (repo.bad) complain(repo.name, 'a config value is not allowed');
-    projects.push({ repo, hue: place % HUES, at: { run: counted, dir: repo.dir, env: kidEnv }, keep: new Map(), tags: null, whens: new Map(), liveNow: new Set(), headOf: new Map(), proofOf: new Map(), late: false, hubAt: 0, rows: [], finished: [], gone: new Set(), lastLook: null, fresh: false, heardRemote: false, fallback: false, asked: new Set(), shallow: null, notIn: new Set(), facts: new Map(), trails: new Map(), lives: new Map(), runs: { at: null, list: null, askedAt: null }, listed: new Set(), turn: 0, skipped: 0, dirs: new Map(),
+    projects.push({ repo, hue: place % HUES, at: { run: counted, dir: repo.dir, env: envOf(repo) }, keep: new Map(), tags: null, whens: new Map(), liveNow: new Set(), headOf: new Map(), proofOf: new Map(), late: false, hubAt: 0, rows: [], finished: [], gone: new Set(), lastLook: null, fresh: false, heardRemote: false, fallback: false, asked: new Set(), shallow: null, notIn: new Set(), facts: new Map(), trails: new Map(), lives: new Map(), runs: { at: null, list: null, askedAt: null }, listed: new Set(), turn: 0, skipped: 0, dirs: new Map(),
       git: null, heads: null, prs: null, live: null, hold: {}, got: new Set(), said: {}, ssh: { askedAt: null, good: null, why: null, fails: 0 }, logs: new Map(), ci: { askedAt: null, at: null, state: null },
       read: { git: { ok: false, at: null, why: 'not read yet' }, remote: unread(repo.remote), gh: unread(repo.github),
         base: { ref: repo[baseCol(repo)] ?? null, sha: null, fetchedAt: null, behindRemote: null }, deploy: { ...unread(repo.deploy.kind !== 'none'), sha: null, source: null }, proof: { ok: true, at: null } } });
@@ -578,7 +579,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   function runSource(id) {
     const p = projects.find((x) => x.facts.has(id)), f = p?.facts.get(id); if (!p) return null;
     const row = { id, branch: f.branch, tip: f.tip }, log = logOf(p, f.branch);
-    return { at: log?.at ?? null, stamp: JSON.stringify([log?.at, p.runs.at, (p.proofOf.get(id)?.list ?? []).filter((x) => x.entry[1] === 'running')]), runs: () => runsOf(p, row), github: p.repo.github, dir: p.repo.dir, env: kidEnv, gh, run: counted, now, room: apiRoom, spend,
+    return { at: log?.at ?? null, stamp: JSON.stringify([log?.at, p.runs.at, (p.proofOf.get(id)?.list ?? []).filter((x) => x.entry[1] === 'running')]), runs: () => runsOf(p, row), github: p.repo.github, dir: p.repo.dir, env: envOf(p.repo), gh, run: counted, now, room: apiRoom, spend,
       keepReds: (runId, n, reds) => { for (const x of Object.values(state.runlog[p.repo.name] ?? {})) if (x.ci[runId]) { x.ci[runId].reds[n] = reds; x.at = now(); } } };
   }
 
@@ -884,7 +885,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const p = projects.find((x) => x.facts.has(id)); if (!p) return null;
     const { repo } = p;
     return { dir: repo.dir, name: repo.name, base: repo[baseCol(repo)] ?? null, baseCol: baseCol(repo), main: repo.main, remote: repo.remote, github: repo.github, live: p.liveSha ?? null, liveFrom: p.read.deploy.source,
-      run: counted, env: kidEnv, gh, now, ci: repo.ci, ...p.facts.get(id) };
+      run: counted, env: envOf(repo), gh, now, ci: repo.ci, ...p.facts.get(id) };
   }
   // Delta 2026-12-29 (T-0329): the tools the CI tab reads GitHub and git with: this reader's own runner (not `counted`: CI counts its own calls), the
   // checked projects, and the pull request of a commit from what is known now. It starts nothing and changes nothing here.
@@ -893,6 +894,6 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const pr = [...p.prs.open, ...p.prs.done].find((x) => x.branch === branch && x.head === sha && x.state !== 'closed');
     return pr && typeof pr.url === 'string' && pr.url.startsWith(`https://github.com/${p.repo.github}/`) ? { number: pr.number, url: pr.url } : null;
   }
-  const hub = () => (enabled ? { repos: projects.filter(({ repo }) => !repo.bad).map(({ repo }) => ({ name: repo.name, github: repo.github, dir: repo.dir })), run, gh, env: { ...kidEnv }, prOf: prKnown } : null);
+  const hub = () => (enabled ? { repos: projects.filter(({ repo }) => !repo.bad).map(({ repo }) => ({ name: repo.name, github: repo.github, dir: repo.dir, ...(repo.ghDir ? { env: { ...envOf(repo) } } : {}) })), run, gh, env: { ...kidEnv }, prOf: prKnown } : null);
   return { merged, worktrees, look, enabled, watch, view, windowed, fresh: async () => { await steps?.fresh?.(); }, calls: () => calls, hub, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
 }
