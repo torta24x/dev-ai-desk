@@ -1,4 +1,5 @@
 // HTTP API and board page. Thin on purpose: every rule lives in store.mjs.
+import { StringDecoder } from 'node:string_decoder';
 import { createServer } from 'node:http';
 import { hostname } from 'node:os';
 import { readFile } from 'node:fs/promises';
@@ -312,7 +313,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const said = new Map();
   const sayOnce = (reason) => { const t = Date.now(); if (t - (said.get(reason) ?? 0) >= 60000) { said.set(reason, t); console.warn(`access refused: ${reason}`); } };
   const readBody = async (req, max = 2_000_000) => {
-    let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > max) throw new DeskError('too_big', 'request too large'); }
+    let raw = ''; const word = new StringDecoder('utf8'); /* a letter can be cut between two pieces */ for await (const chunk of req) { raw += word.write(chunk); if (raw.length > max) throw new DeskError('too_big', 'request too large'); }
     if (!raw) return {};
     try { return JSON.parse(raw); } catch { throw new DeskError('bad_json', 'body is not JSON'); }
   };

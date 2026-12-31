@@ -50,8 +50,8 @@ export function mountTree({ document, host, ask, onAddress = () => {}, names = a
     if (got.failed) { page.replaceChildren(el('p', 'docs-tree-says', 'The file could not be read')); ed = null; delete page.dataset.edit; marksOf(); return; }
     marksOf();
     // One editor for each picked file; a new version of the file, another name or other sections change it in its place, so what is typed stays.
-    if (ed?.id !== f.id) { page.dataset.edit = f.id; ed = { id: f.id, n: got.n, box: mountEditor({ document, file: got.file, draw: pageOf, save, copy, drafts, later, onDraft: marksOf, onSaved: (file) => { const was = texts.get(f.id); texts.set(f.id, { ...was, n: ++reads, text: file.text, file }); draw(); } }) }; page.replaceChildren(ed.box.el); page.dataset.as = ''; }
-    ed.box.as(view); if (ed.n !== got.n) { ed.n = got.n; ed.box.disk(got.file); }
+    if (ed?.id !== f.id) { page.dataset.edit = f.id; ed = { id: f.id, n: got.n, box: mountEditor({ document, file: got.file, draw: pageOf, save, copy, drafts, later, onDraft: () => { if (drafts.has(f.id)) form = null; marksOf(); }, onSaved: (file) => { const was = texts.get(f.id); texts.set(f.id, { ...was, n: ++reads, text: file.text, file }); draw(); } }) }; page.replaceChildren(ed.box.el); page.dataset.as = ''; }
+    ed.box.as(view); ed.box.sync(); if (ed.n !== got.n) { ed.n = got.n; ed.box.disk(got.file); }
     const as = JSON.stringify([teamName(picked), form && [form.fault, form.busy], levelOf(picked) !== 2 && [sections, sectionsNote], levelOf(picked) === 1 && files.map((x) => texts.get(x.id)?.n ?? null)]); // not what is typed as a name: a new read must not take the field away
     if (page.dataset.as !== as) { const first = page.dataset.as === ''; page.dataset.as = as; if (!first) ed.box.redraw(); if (form && !form.busy) { const i = page.querySelector('[data-testid="docs-tree-name"]'); i?.focus(); i?.select?.(); } }
     after();
@@ -59,7 +59,7 @@ export function mountTree({ document, host, ask, onAddress = () => {}, names = a
   // The preview of a text: the saved one, or the one that is being typed.
   function pageOf(text) {
     const f = at(picked), persona = levelOf(picked) !== 2, cut = persona ? splitAgents(text) : { text, agents: null }, md = drawMd(document, cut.text, { onLink });
-    const h1 = [...md.children].find((n) => n.tagName === 'H1'); if (rename && h1 && teamName(picked)) { const next = [...md.children][[...md.children].indexOf(h1) + 1], n = form ? editor() : again(); if (next) md.insertBefore(n, next); else md.append(n); }
+    const h1 = [...md.children].find((n) => n.tagName === 'H1'); if (rename && h1 && teamName(picked) && !drafts.has(f.id)) { const next = [...md.children][[...md.children].indexOf(h1) + 1], n = form ? editor() : again(); if (next) md.insertBefore(n, next); else md.append(n); }
     if (persona) groupMd(md, sections, { document, agents: cut.agents, name: teamName(picked), note: sectionsNote });
     if (levelOf(picked) === 1 && files.length > 1) { const cards = el('div', 'docs-tree-cards', ...files.filter((x) => x !== f).map((x) => button(x, 'docs-tree-card', words(x)))); const first = [...md.children].find((n) => n.classList.contains('docs-persona-card') || n.tagName === 'H2'); if (first) md.insertBefore(cards, first); else md.append(cards); }
     return md;
@@ -93,6 +93,7 @@ export function mountTree({ document, host, ask, onAddress = () => {}, names = a
   function update(list) { files = [...list].sort((a, b) => levelOf(nameOf(a)) - levelOf(nameOf(b)) || nameOf(a).localeCompare(nameOf(b))); if (!at(picked)) picked = files[0] ? nameOf(files[0]) : null; if (on) { draw(); read(); load().then(() => { if (on && !form) draw(); }); } }
   return {
     show(list, name = null) { on = true; const known = !name || list.some((f) => nameOf(f) === name); if (name && known && picked !== name) { form = null; picked = name; page.scrollTop = 0; } else if (name && !known) picked = null; update(list); return known; },
+    took(file) { const old = texts.get(file.id); if (!old) return; texts.set(file.id, { ...old, n: ++reads, text: file.text ?? '', file }); if (on) draw(); }, // saved in the side panel
     update, hide() { on = false; turn++; }, name: () => picked,
   };
 }

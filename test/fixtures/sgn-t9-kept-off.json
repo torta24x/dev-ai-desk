@@ -3107,7 +3107,17 @@
    "public person GET /api/gh-sync": 78,
    "public agent GET /api/gh-sync": 72,
    "public unknown GET /api/gh-sync": 72,
-   "public nobody GET /api/gh-sync": 72
+   "public nobody GET /api/gh-sync": 72,
+   "local owner POST /api/docs/save": 77,
+   "local person POST /api/docs/save": 77,
+   "local agent POST /api/docs/save": 77,
+   "local unknown POST /api/docs/save": 61,
+   "local nobody POST /api/docs/save": 62,
+   "public owner POST /api/docs/save": 77,
+   "public person POST /api/docs/save": 3,
+   "public agent POST /api/docs/save": 72,
+   "public unknown POST /api/docs/save": 72,
+   "public nobody POST /api/docs/save": 72
   }
  },
  "start": {

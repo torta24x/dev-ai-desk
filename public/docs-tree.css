@@ -113,3 +113,5 @@ button.docs-edit-save:not(:disabled){background:var(--brand);border-color:var(--
 @media (max-width:900px){.docs-edit[data-as="both"]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}.docs-edit[data-as="both"] .docs-edit-file{border-left:0;border-top:1px solid var(--border)}.docs-edit-bar{flex-wrap:wrap}}
 .docs-panel-both{flex:1 1 auto;min-height:0;overflow:hidden}
 .docs-panel-both .docs-edit-view{padding:var(--sp-3) var(--sp-4)}
+.docs-edit[data-clash][data-as="view"] .docs-edit-view{display:none}
+.docs-edit[data-clash][data-as="view"] .docs-edit-file{display:flex}

@@ -119,7 +119,7 @@ export function mountPanel({ document, host, overlay = null, onPick = () => {}, 
   }
   function show(tab, fresh = false) {
     if (now.stale && tab !== 'both') { now.stale = false; return open(now.id, now.detail, now.map, { tab }); } // the other tabs are drawn again from what was saved
-    if (tab === 'both') { el.dataset.wide = 'true'; edit(); } else delete el.dataset.wide;
+    if (tab === 'both') { el.dataset.wide = 'true'; edit(); parts.edit?.sync(); } else delete el.dataset.wide;
     const TABS = now.tabs, turned = parts.panes[tab].hidden; if (turned) keep(); now.tab = tab; if (tab === 'view') preview();
     for (const t of TABS) { const on = t === tab; parts.tabs[t].setAttribute('aria-selected', String(on)); parts.tabs[t].setAttribute('tabindex', on ? '0' : '-1'); parts.panes[t].hidden = !on; }
     if (turned || fresh) parts.scroll[tab].scrollTop = now.tops[tab];
