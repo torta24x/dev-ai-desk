@@ -99,7 +99,7 @@ export function openDocs({ config, example = {}, home = process.env.HOME, chainF
     if (method !== 'GET') throw new DeskError('not_found', 'no such route');
     if (path === '/api/docs') return { status: 200, text: JSON.stringify(publicMode ? { on: false, why: 'address' } : isOwner !== true ? { on: false, why: 'owner' } : reader.peek()) };
     if (publicMode || isOwner !== true) throw off();
-    if (path === '/api/docs/names') return { status: 200, text: JSON.stringify({ names: names?.all() ?? {} }) };
+    if (path === '/api/docs/names') return { status: 200, text: JSON.stringify(names ? { names: names.all(), sections: names.sections().sections, ...(names.sections().note ? { sectionsNote: names.sections().note } : {}) } : { names: {} }) };
     if (path === '/api/docs/map') return { status: 200, text: textOf(reader.map(query.get('have'))) };
     if (path === '/api/docs/flows') {
       const r = reader.flows(); if (r.text === undefined) return { status: 200, text: JSON.stringify(r) };

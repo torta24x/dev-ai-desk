@@ -8,6 +8,11 @@
 // open(file, detail, map, { tab, head }): tab = 'links' or 'text'; none given: the same file keeps its tab, another one starts on Relations.
 //   head = the number of a heading: the text starts there; it waits for the answer that has the headings. A map or an answer without headings works too.
 // close(): as Esc and the button do; onClose is called once for each closing.
+// D26 (T-0407): the tabs follow the kind of file. An MD file: Preview, File, Relations; any other: Relations, File. The key of the File tab stays `text`; Preview is `view`.
+//   mountPanel({ ..., copy(text) -> Promise<boolean> }). open(..., { tab, head }): none given = the same file keeps its tab, else the last tab that was pressed (or reached by an arrow) if the file has it, else Preview for MD, else Relations.
+//   A jump to a line, a double click and { tab } open a tab without changing that choice.
+import { drawMd } from './docs-md.js';
+import { copyButton, lineEls } from './docs-file.js';
 
 const FIRST = 400; // lines shown before "Show all"
 const WHY = { missing: 'missing', ambiguous: 'ambiguous', outside: 'outside', notHere: 'not found here' };
@@ -16,9 +21,9 @@ const size = (b) => (b < 1024 ? `${b} bytes` : b < 1048576 ? `${Math.round(b / 1
 const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const many = (n, word) => `${number(n)} ${word}${n === 1 ? '' : 's'}`;
 
-export function mountPanel({ document, host, overlay = null, onPick = () => {}, onNear = () => {}, onReload = () => {}, onClose = () => {} }) {
+export function mountPanel({ document, host, overlay = null, onPick = () => {}, onNear = () => {}, onReload = () => {}, onClose = () => {}, copy = async () => false }) {
   let now = null; // { id, detail, map, tab, head, tops, open: { out, in }, all, line, mark } of the file on show; null = a list, or nothing
-  let parts = {};
+  let parts = {}, chosen = null; // chosen = the tab that was pressed last, kept from file to file
   const make = (tag, part, ...kids) => { const n = document.createElement(tag); if (part) { n.className = part; n.dataset.testid = part; } n.append(...kids.filter((k) => k !== null && k !== '')); return n; };
   const span = (cls, text) => { const n = document.createElement('span'); n.className = cls; n.textContent = text; return n; };
   const button = (part, text, act) => { const b = make('button', part, text); b.setAttribute('type', 'button'); b.addEventListener('click', act); return b; };
@@ -80,12 +85,8 @@ export function mountPanel({ document, host, overlay = null, onPick = () => {}, 
     else {
       const lines = detail.text.split('\n'), shown = all || lines.length <= FIRST ? lines : lines.slice(0, FIRST); left = lines.length - shown.length;
       lit(line);
-      if (line && line <= shown.length) {
-        const hit = document.createElement('mark'); hit.textContent = shown[line - 1];
-        const before = shown.slice(0, line - 1).join('\n'), after = shown.slice(line).join('\n');
-        box.replaceChildren(document.createTextNode(line > 1 ? `${before}\n` : ''), hit, document.createTextNode(line < shown.length ? `\n${after}` : ''));
-        if (jump) hit.scrollIntoView?.({ block: jump });
-      } else box.textContent = shown.join('\n');
+      const hit = line && line <= shown.length ? line : null; box.replaceChildren(...lineEls(document, shown, { md: now.md, mark: hit }));
+      if (hit && jump) box.querySelector('mark')?.scrollIntoView?.({ block: jump });
       if (left) parts.more.replaceChildren(button('docs-panel-all', detail.cut ? `Show all ${many(lines.length, 'line')} that were read` : `Show all ${many(lines.length, 'line')}`, () => { now.all = true; drawText(); }));
     }
     if (!left) parts.more.replaceChildren();
@@ -102,18 +103,24 @@ export function mountPanel({ document, host, overlay = null, onPick = () => {}, 
   }
   const lit = (line) => { for (const b of parts.heads ?? []) if (Number(b.dataset.line) === line) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); };
 
-  /* ---- the two tabs; each keeps its own place ---- */
-  const TABS = ['links', 'text'];
+  /* ---- the tabs; each keeps its own place ---- */
+  const isMd = (f) => /\.md$/i.test(f.name), tabsOf = (md) => (md ? ['view', 'text', 'links'] : ['links', 'text']);
   const keep = () => { if (now && parts.scroll) now.tops[now.tab] = parts.scroll[now.tab].scrollTop ?? 0; };
+  function preview() { // drawn when it is first shown, and again when the answer is another
+    const box = parts.scroll.view, d = now.detail; if (box.dataset.for === String(d?.rev ?? '') && box.dataset.done) return; box.dataset.for = String(d?.rev ?? '');
+    if (!d || d.error || typeof d.text !== 'string') { box.textContent = d ? 'The text of this file could not be read' : 'Reading'; delete box.dataset.done; return; }
+    box.dataset.done = 'true'; box.replaceChildren(drawMd(document, d.text));
+  }
   function show(tab, fresh = false) {
-    const turned = parts.panes[tab].hidden; if (turned) keep(); now.tab = tab;
+    const TABS = now.tabs, turned = parts.panes[tab].hidden; if (turned) keep(); now.tab = tab; if (tab === 'view') preview();
     for (const t of TABS) { const on = t === tab; parts.tabs[t].setAttribute('aria-selected', String(on)); parts.tabs[t].setAttribute('tabindex', on ? '0' : '-1'); parts.panes[t].hidden = !on; }
     if (turned || fresh) parts.scroll[tab].scrollTop = now.tops[tab];
   }
   function tabs(words) {
+    const TABS = now.tabs;
     parts.tabs = Object.fromEntries(TABS.map((t) => {
-      const b = button('docs-panel-tab', words[t], () => show(t)); b.dataset.tab = t; b.setAttribute('role', 'tab'); b.setAttribute('id', `docsPanelTab-${t}`); b.setAttribute('aria-controls', `docsPanelPane-${t}`);
-      b.addEventListener('keydown', (ev) => { if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return; ev.preventDefault(); const to = t === 'links' ? 'text' : 'links'; show(to); parts.tabs[to].focus(); }); return [t, b];
+      const b = button('docs-panel-tab', words[t], () => { chosen = t; show(t); }); b.dataset.tab = t; b.setAttribute('role', 'tab'); b.setAttribute('id', `docsPanelTab-${t}`); b.setAttribute('aria-controls', `docsPanelPane-${t}`);
+      b.addEventListener('keydown', (ev) => { if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return; ev.preventDefault(); const to = TABS[(TABS.indexOf(t) + (ev.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]; chosen = to; show(to); parts.tabs[to].focus(); }); return [t, b];
     }));
     const row = make('div', null, ...TABS.map((t) => parts.tabs[t])); row.className = 'docs-panel-tablist'; row.setAttribute('role', 'tablist'); return make('div', 'docs-panel-tabs', row, shutter());
   }
@@ -131,7 +138,8 @@ export function mountPanel({ document, host, overlay = null, onPick = () => {}, 
     const id = Array.isArray(file) ? file[0] : file?.id ?? file, at = indexOf(map, id); if (at < 0) return;
     const f = rowAt(map, at), home = homeOf(map, f), was = now?.id === id ? now : null; if (was) keep();
     rebuilt(() => {
-      now = { id, detail, map, tab: tab ?? (want ? 'text' : was?.tab ?? 'links'), head: want ?? (tab ? null : was?.head ?? null), tops: was?.tops ?? { links: 0, text: 0 }, open: was?.open ?? { out: true, in: true }, all: was?.all ?? false, line: was?.line ?? null, mark: was?.detail === detail ? was?.mark ?? null : null };
+      const tabs_ = tabsOf(isMd(f)), start = tabs_.includes(chosen) ? chosen : tabs_[0];
+      now = { id, detail, map, md: isMd(f), tabs: tabs_, tab: tab ?? (want ? 'text' : was?.tab ?? start), head: want ?? (tab ? null : was?.head ?? null), tops: was?.tops ?? { links: 0, text: 0, view: 0 }, open: was?.open ?? { out: true, in: true }, all: was?.all ?? false, line: was?.line ?? null, mark: was?.detail === detail ? was?.mark ?? null : null };
       const kept = now.mark; parts = {}; el.dataset.id = id; el.setAttribute('aria-label', `File ${f.name}`);
       const kind = span('docs-panel-stereo', `«${home.kind}»`);
       const facts = [`${home.label} / ${f.path}`, [many(detail?.lines ?? f.lines, 'line'), size(detail?.bytes ?? f.bytes), detail?.mtime ? day(detail.mtime) : ''].filter(Boolean).join(', ')].map((t) => { const p = document.createElement('p'); p.className = 'docs-panel-facts'; p.textContent = t; return p; });
@@ -142,9 +150,12 @@ export function mountPanel({ document, host, overlay = null, onPick = () => {}, 
       const notes = [detail?.cut ? make('p', 'docs-panel-cut', `Cut at ${size(detail.shownBytes)} of ${size(detail.bytes)}`) : null, detail?.secretColumns ? make('p', 'docs-panel-secret', 'Secret columns are hidden') : null];
       const links = pane('links', ...fold('out', `Out ${out.length}`, out.length + dead.length, () => [...out.map((x) => fileRow(map, 'out', x)), ...dead.flatMap((u) => deadRows(map, u))], dead.length ? `, ${dead.length} not in the map` : ''), ...fold('in', `In ${into.length}`, into.length, () => into.map((x) => fileRow(map, 'in', x))), detail?.linksCut ? make('p', 'docs-panel-links', 'Not all links read') : null);
       const read = make('div', null, ...notes, parts.text, parts.more); read.className = 'docs-panel-read';
-      const text = pane('text', detail?.heads?.length && detail.text ? tree(detail) : null, read);
-      parts.panes = { links, text }; parts.scroll = { links, text: read };
-      el.replaceChildren(tabs({ links: `Relations ${number(out.length + into.length)}`, text: 'Text' }), top, parts.bar, links, text); mark(kept); drawText();
+      const dup = typeof detail?.text === 'string' ? copyButton(document, detail.text, { copy }) : null; if (dup) dup.classList.add('docs-panel-copy');
+      const text = pane('text', dup, detail?.heads?.length && detail.text ? tree(detail) : null, read);
+      const view = make('div', 'docs-panel-view'); view.classList.add('docs-panel-read'); const seePane = pane('view', view);
+      parts.panes = { links, text, view: seePane }; parts.scroll = { links, text: read, view };
+      const live = now.tabs.map((t) => parts.panes[t]);
+      el.replaceChildren(tabs({ links: `Relations ${number(out.length + into.length)}`, text: 'File', view: 'Preview' }), top, parts.bar, ...live); mark(kept); drawText();
     });
     show(now.tab, true); if (!detail || now.head === null) return; // the heading waits for the answer
     const to = detail.heads?.find(([n]) => n === now.head)?.[2]; now.head = null; if (to) showLine(to, 'start');

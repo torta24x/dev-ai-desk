@@ -107,9 +107,9 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     const extra = el('span', 'docsnote'), slow = el('span', 'docsnote', 'docs-status-reading'); slow.hidden = true; for (const n of [key, files, left, slow, hops, way, lines, extra, kinds]) status.append(n, ' '); legend(key); // the spaces are for a reader of the plain text
     const live = el('div', 'docslive', 'docs-live'); live.setAttribute('aria-live', 'polite');
     root.replaceChildren(bar, body, status, live);
-    const atlas = el('div', 'docstree', 'docs-tree'); atlas.hidden = true; body.append(atlas); tree = mountTree({ document, host: atlas, onAddress: (name) => { state.leaf = name; address(); }, ask: (id, alive) => ask(id, () => alive() && visible && state.view === 'atlas'), names: () => api('GET', '/api/docs/names'), rename: (role, name) => api('POST', '/api/docs/names', { role, name }) });
+    const atlas = el('div', 'docstree', 'docs-tree'); atlas.hidden = true; body.append(atlas); tree = mountTree({ document, host: atlas, copy: toClipboard, onAddress: (name) => { state.leaf = name; address(); }, ask: (id, alive) => ask(id, () => alive() && visible && state.view === 'atlas'), names: () => api('GET', '/api/docs/names'), rename: (role, name) => api('POST', '/api/docs/names', { role, name }) });
     ui = { atlas, toAtlas, bar, toMap, toFlows, toGraphs, swap, crumb, only, chips, find, search, match, list, body, stage, levels, flow, diagrams, says, status, key, files, left, hops, way, lines, kinds, extra, slow, live };
-    ui.panel = mountPanel({ document, host: body, overlay: overlay(), onPick: goTo, onNear: near, onReload: reload, onClose: closed });
+    ui.panel = mountPanel({ document, host: body, overlay: overlay(), onPick: goTo, onNear: near, onReload: reload, onClose: closed, copy: toClipboard });
     ui.zoom = attachZoom(stage, { document, win, covered, onMove: (why) => { if (why === 'pan' || why === 'zoom') still(); }, // the reader moves the picture: the step does not take it away
       takes: (ev) => ['Escape', 'n', 'N', '/', 'Backspace'].includes(ev.key) });
     graphs = mountGraphs({ document, win, host: diagrams, api, box, covered, onList: listing, onFile: (id) => source({ id }), onAway: () => shut(), onAddress: (id) => { state.graph = id; if (state.view === 'graphs') { if (chosen) address(); else byPage(address); } },
@@ -310,7 +310,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   function onOpen(id, row) { if (id === first && fileAt(id)) text(id, row == null ? null : Number(row)); }
   function text(id, head = null) { pick(id, { stay: true, tab: 'text', head }); }
   // At once: the pick, its rings and lines, and the panel. After the step the neighbours come into view; now = without the step, stay = not at all.
-  function pick(id, { now = false, stay = false, tab = 'links', head = null } = {}) {
+  function pick(id, { now = false, stay = false, tab = null, head = null } = {}) {
     if (!fileAt(id)) return; still(); const had = panelOpen(); state.file = id; note = ''; address(); read(id, { tab, head }); draw(); if (stay) return;
     if (now) return gather(id); if (!had) through(); soon(id);
   }
@@ -352,6 +352,13 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
       items: itemsFor(b.type, { open: () => (f ? text(id) : open_(pkg, sub)), copy: () => copyPath(win?.navigator?.clipboard, f.path).then(copied), only: () => onlyThis(pkg, sub, id) }) }); menu = mine; menuAt = mine ? id : null;
   }
 
+  // The File tab copies the text: the clipboard when the page has it, else the old way (plain http has no clipboard, as chat.js does).
+  async function toClipboard(text) {
+    try { await win.navigator.clipboard.writeText(text); return true; } catch { /* plain http: the old way below */ }
+    const t = document.createElement('textarea'); t.value = text; t.setAttribute('aria-hidden', 'true'); t.style.setProperty('position', 'fixed'); t.style.setProperty('left', '-9999px'); document.body.append(t); t.select?.();
+    let done = false; try { done = document.execCommand('copy') === true; } catch { /* the button says so */ }
+    t.remove(); return done;
+  }
   /* ---- the panel ---- */
   function onPanel(file, detail, how) { ui.panel.open(file, detail, map, how); aside(); }
   // "Only this folder": the panel counts all relations of its file, so it says how many of them the map leaves out. They are counted as its tab does: files out and files in.

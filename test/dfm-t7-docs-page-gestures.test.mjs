@@ -37,7 +37,7 @@ test('DFM-T7 s1 headings are rows; a map of before T-0251 draws its boxes with n
 
 test('DFM-T7 s2 a click picks at once: rings, panel on Relations, the same nodes, nothing moves, one request', async (t) => {
   const w = await world(t, {}, skills); const boxes = w.all('uml-box'); const place = w.place(); const calls = w.calls.length; await w.press(w.file(HUB));
-  assert.deepEqual(w.pressed(), [HUB]); assert.equal(data(w.panel(), 'id'), HUB); assert.equal(w.tabNow(), 'links'); assert.deepEqual(ring(w, 'one'), [PKG.rules, F(6), F(7), F(8)].sort(), 'the first ring, a closed folder among it');
+  assert.deepEqual(w.pressed(), [HUB]); assert.equal(data(w.panel(), 'id'), HUB); assert.equal(w.tabNow(), 'view', 'D26: an MD file opens on Preview'); await w.links(); assert.equal(w.tabNow(), 'links'); assert.deepEqual(ring(w, 'one'), [PKG.rules, F(6), F(7), F(8)].sort(), 'the first ring, a closed folder among it');
   const now = w.all('uml-box'); assert.equal(now.length, boxes.length); assert.ok(now.every((b, i) => b === boxes[i]), 'no box is made again'); assert.equal(w.place(), place, 'nothing moved'); await w.tick(700); assert.ok(w.all('uml-box').every((b, i) => b === boxes[i]), 'nor by the step after it');
   assert.deepEqual(w.calls.slice(calls), [`GET /api/docs/file?id=${HUB}`]); assert.equal(w.location.hash, `#docs=file/${HUB}`);
 });
@@ -82,7 +82,7 @@ test('DFM-T7 s7 a double click opens the text and drops the 500 ms step', async 
 test('DFM-T7 s7 on a heading row the text starts at that heading', async (t) => {
   const w = await world(t, headed(), skills); await w.double(w.row(HUB, 2)); assert.equal(w.tabNow(), 'text'); assert.equal(marked(w), '### Checks');
 });
-test('DFM-T7 s7 Enter on the picked file is a double click', async (t) => { const w = await world(t, headed(), skills); await w.enter(HUB); assert.equal(w.tabNow(), 'links'); await w.enter(HUB); assert.equal(w.tabNow(), 'text'); assert.equal(data(w.panel(), 'id'), HUB); });
+test('DFM-T7 s7 Enter on the picked file is a double click', async (t) => { const w = await world(t, headed(), skills); await w.enter(HUB); assert.equal(w.tabNow(), 'view', 'D26: Preview first'); await w.enter(HUB); assert.equal(w.tabNow(), 'text'); assert.equal(data(w.panel(), 'id'), HUB); });
 test('DFM-T7 s7 a double click while the file is still being read asks for it once', async (t) => {
   assert.equal(M.missing, undefined); let go; const held = new Promise((ok) => { go = ok; }); const slow = { mountDocs: (o) => M.mountDocs({ ...o, api: async (m, p) => { const out = await o.api(m, p); if (p.includes(HUB)) await held; return out; } }) };
   const w = await docsWorld(t, slow); await w.open(skills); await w.double(w.file(HUB)); assert.equal(w.tabNow(), 'text'); go(); await w.settle(); assert.equal(w.asked(/docs\/file/), 1); assert.match(w.one('docs-panel-text').textContent, new RegExp(HUB)); assert.equal(w.tabNow(), 'text');
@@ -93,7 +93,7 @@ test('DFM-T7 s8 a double click on a folder only opens it', async (t) => {
   assert.equal(w.panel(), null, 'the file that came under the pointer is not picked'); assert.deepEqual(w.pressed(), []); assert.equal(w.location.hash, `#docs=${skills}`); assert.equal(w.asked(/docs\/file/), 0);
 });
 test('DFM-T7 s8 the second click of a double click opens no folder', async (t) => { const w = await deepWorld(t, ''); await w.press(w.box(PKG.deep)); await w.press(sub(w, 'calls'), { detail: 2 }); await w.fire(sub(w, 'calls'), 'dblclick', { button: 0, detail: 2 }); assert.equal(w.boxes('file').length, 2, 'still the group'); });
-test('DFM-T7 s8 a dblclick counts only on the box of the first click', async (t) => { const w = await world(t, {}, skills); await w.press(w.file(HUB)); await w.press(w.file(F(6)), { detail: 2 }); await w.fire(w.file(F(6)), 'dblclick', { button: 0, detail: 2 }); await w.settle(); assert.deepEqual(w.pressed(), [HUB]); assert.equal(w.tabNow(), 'links'); });
+test('DFM-T7 s8 a dblclick counts only on the box of the first click', async (t) => { const w = await world(t, {}, skills); await w.press(w.file(HUB)); await w.links(); await w.press(w.file(F(6)), { detail: 2 }); await w.fire(w.file(F(6)), 'dblclick', { button: 0, detail: 2 }); await w.settle(); assert.deepEqual(w.pressed(), [HUB]); assert.equal(w.tabNow(), 'links'); });
 
 test('DFM-T7 s9 the menu of a file and of a folder; Open opens', async (t) => {
   const texts = (w) => w.entries().map((e) => e.textContent.trim());
@@ -139,7 +139,7 @@ test('DFM-T7 s12 search, address and a row of the panel follow the same rule', a
   await t.test('search', async (s) => { const w = await world(s, far()); await w.type('log 99'); await w.key('Enter'); await w.tick(600); assert.equal(w.view(), 'near'); assert.equal(w.location.hash, `#docs=near/${FARTHEST}`); });
   await t.test('address', async (s) => { const w = await world(s, far(), `file/${FARTHEST}`); await w.tick(600); assert.equal(w.view(), 'near'); });
   await t.test('address, all in sight', async (s) => { const w = await world(s, {}, `file/${HUB}`); await w.tick(600); assert.equal(w.view(), 'package'); });
-  await t.test('panel row', async (s) => { const w = await world(s, far(), logs); await w.press(w.file(F(96))); await w.tick(600); const row = w.seen('docs-panel-row').find((r) => data(r, 'id') === FAR); assert.ok(row); await w.press(row); await w.tick(600); assert.equal(w.location.hash, `#docs=near/${FAR}`); });
+  await t.test('panel row', async (s) => { const w = await world(s, far(), logs); await w.press(w.file(F(96))); await w.links(); await w.tick(600); const row = w.seen('docs-panel-row').find((r) => data(r, 'id') === FAR); assert.ok(row); await w.press(row); await w.tick(600); assert.equal(w.location.hash, `#docs=near/${FAR}`); });
 });
 
 test('DFM-T7 s13 Esc undoes one layer for each press: list, panel, subfolder, group', async (t) => {

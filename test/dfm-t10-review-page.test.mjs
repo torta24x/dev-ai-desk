@@ -120,11 +120,11 @@ test('DFM-T10 s13 the middle file goes while it is on show, or while Flows are: 
 });
 test('DFM-T10 s14 the Key says what [hidden] is, once', async (t) => { const w = await world(t); const rows = [...w.one('docs-key-list').children].map((r) => r.textContent).filter((x) => x.includes('[hidden]')); assert.equal(rows.length, 1); assert.match(rows[0], /may hold a secret/); });
 test('DFM-T10 s15 only one folder: the panel and the status say how many relations go outside, and stop with Show all', async (t) => {
-  const w = await world(t, {}, skills); const out = () => w.seen('docs-panel-outside').map((n) => n.textContent); await w.press(w.file(HUB)); assert.deepEqual(out(), []); assert.doesNotMatch(w.status(), /outside/); await w.key('Escape');
+  const w = await world(t, {}, skills); const out = () => w.seen('docs-panel-outside').map((n) => n.textContent); await w.press(w.file(HUB)); await w.links(); assert.deepEqual(out(), []); assert.doesNotMatch(w.status(), /outside/); await w.key('Escape');
   await w.right(w.file(HUB)); await w.press(w.entry('Only this folder')); await w.press(w.file(HUB)); assert.deepEqual(out(), ['2 outside this folder']); assert.match(w.panel().textContent, /Relations 5/, 'one goes out, one comes in, of these'); assert.match(w.status(), /1 hop 3, 2 hops \d+, 2 outside this folder/);
   await w.press(w.file(F(6))); assert.deepEqual(out(), [], 'none for a file whose links stay inside'); assert.doesNotMatch(w.status(), /outside/); await w.press(w.file(HUB)); await w.press(w.seen('docs-only-all')[0]); assert.deepEqual(out(), []); assert.doesNotMatch(w.status(), /outside/); assert.equal(data(w.panel(), 'id'), HUB);
 });
 test('DFM-T10 s15 a subfolder, and the neighbours without a panel', async (t) => {
   const at = [[0, 0, 1, 4]]; const w = await world(t, { map: docsMap({ deep: true, extra: [[264, 354, 2, 1, 4, at], [264, 265, 2, 1, 5, at]] }) }, `map/${PKG.deep}`); await w.right(w.box(`${PKG.deep}/calls`)); await w.press(w.entry('Only this folder')); w.all('uml-head', w.box(F(265)))[0].focus(); await w.key('n');
-  assert.equal(w.view(), 'near'); assert.equal(w.panel(), null); assert.match(w.status(), /1 outside this folder/); await w.enter(F(265)); assert.deepEqual(w.seen('docs-panel-outside').map((n) => n.textContent), ['1 outside this folder']);
+  assert.equal(w.view(), 'near'); assert.equal(w.panel(), null); assert.match(w.status(), /1 outside this folder/); await w.enter(F(265)); await w.links(); assert.deepEqual(w.seen('docs-panel-outside').map((n) => n.textContent), ['1 outside this folder']);
 });
