@@ -12,6 +12,8 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { ASKING, BUSY } from './sessions.mjs';
 import { procStat } from './proc-stat.mjs';
+import { readScreen } from './pane-screen.mjs';
+export { readScreen };
 
 const PANE = /^%\d+$/, TMUX_KEY = /^[\w.-]{1,64}:@\d+\.(%\d+)$/, PROMPT_ID = /^P-\d{4,}$/;
 const HEADER = /^From the desk, [A-Za-z0-9_.-]{1,40}, P-\d{4,}:$/;
@@ -22,27 +24,6 @@ const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
 const INFO = '#{pane_dead}|#{pane_in_mode}|#{pane_input_off}|#{pane_pid}|#{pane_current_command}|#{session_name}:#{window_id}.#{pane_id}';
 const LOCK_STALE_MS = 60_000, LOCK_USE_MS = 40_000; // a holder stops typing well before anyone may take its lock
 const PASTE_LOOKS = 40, PASTE_LOOK_MS = 125, STOP_LOOKS = 14, STOP_LOOK_MS = 150, STOP_GAP_MS = 200, STOP_TRIES = 16, TYPED_MS = 10_000, SCREEN_LINES = 15, INPUT_LINES = 6;
-
-// A screen of "capture-pane -e" as plain text plus one mark per character: dim = grey, the way Claude draws its hint in an
-// empty box. Only colour codes (SGR) are understood; odd = there was something else, so what is grey is not known.
-export function readScreen(raw) {
-  let text = '', dim = false, odd = false; const grey = [];
-  for (let i = 0; i < raw.length;) {
-    const c = raw[i];
-    if (c !== '\x1b' && (c >= ' ' || c === '\n')) { text += c; grey.push(dim); i++; continue; }
-    const m = c === '\x1b' ? /^\x1b\[([0-9;:?<=>]*)([@-~])/.exec(raw.slice(i, i + 80)) : null;
-    if (!m) { odd = true; i++; continue; }
-    i += m[0].length; if (m[2] !== 'm' || !/^[0-9;]*$/.test(m[1])) { odd = true; continue; }
-    const codes = m[1].split(';').map(Number);
-    for (let k = 0; k < codes.length; k++) {
-      const n = codes[k];
-      if (n === 0 || n === 22) dim = false; else if (n === 2) dim = true;
-      else if (n === 38 || n === 48) { const more = { 5: 2, 2: 4 }[codes[k + 1]]; if (!more || k + more >= codes.length) { odd = true; break; } k += more; } // a colour's own numbers are no codes
-      else if (!(n <= 9 || (n >= 21 && n <= 29) || (n >= 30 && n <= 49) || n === 53 || n === 55 || (n >= 90 && n <= 107))) odd = true;
-    }
-  }
-  return { text, grey, odd };
-}
 
 // What tmux and Claude would read as a key, or a reader would not see, is taken out before the text is counted.
 export function cleanText(text) {

@@ -165,7 +165,7 @@ test('PRM-T7 §6 paneState: idle, busy, draft, missing; asking counts as busy; u
   for (const [name, want] of Object.entries(expect)) { const ex = fakeExec({ [PANE]: SCREENS[name] }); assert.equal(await paneState(ex, PANE, line), want, name); }
   assert.equal(await paneState(fakeExec({}), PANE, line), 'missing', 'capture-pane exits non-zero');
   const ex = fakeExec({ [PANE]: SCREENS.idle }); await paneState(ex, PANE, line);
-  assert.deepEqual(ex.calls.map((c) => [c.cmd, c.args]), [['tmux', ['capture-pane', '-p', '-t', PANE]]]);
+  assert.deepEqual(ex.calls.map((c) => [c.cmd, c.args]), [['tmux', ['capture-pane', '-p', '-e', '-t', PANE]]]);
 });
 
 test('PRM-T7 §6 paneState looks at the last 15 non-blank lines: an old busy hint above them is ignored', async () => {

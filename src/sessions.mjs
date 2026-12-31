@@ -12,6 +12,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { DeskError } from './store.mjs';
 import { FIX } from './accounts.mjs';
+import { readInput } from './pane-screen.mjs';
 
 export const BUSY = /esc to interrupt/i;
 export const ASKING = /Do you want to proceed\?|Esc to cancel/i;
@@ -33,16 +34,11 @@ export function realExec(cmd, args) {
 
 // Δ 2026-12-13 (T-0128): what a pane shows right now, for the prompt nudge. Unknown counts as unsafe (draft).
 export async function paneState(exec, target, inputLine) {
-  let cap; try { cap = await exec('tmux', ['capture-pane', '-p', '-t', target]); } catch { return 'missing'; }
+  let cap; try { cap = await exec('tmux', ['capture-pane', '-p', '-e', '-t', target]); } catch { return 'missing'; }
   if (!cap || cap.code !== 0) return 'missing';
-  const lines = String(cap.stdout ?? '').split('\n').filter((l) => l.trim()).slice(-15);
+  const { lines, state } = readInput(String(cap.stdout ?? ''), inputLine);
   if (lines.some((l) => BUSY.test(l) || ASKING.test(l))) return 'busy';
-  const re = new RegExp(inputLine);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const m = re.exec(lines[i]);
-    if (m) return String(m[1] ?? '').trim() ? 'draft' : 'idle';
-  }
-  return 'draft';
+  return state;
 }
 // One fixed line of safe characters, typed literally, then Enter. Owner text never goes through here.
 // Δ 2026-12-31 (T-0212): returns false, and sends nothing more, when the pane is in a mode, dead or unknown before the text or before Enter.
