@@ -11,6 +11,7 @@ import { CHAIN_EDGES, kindOf } from './flow-chain.mjs';
 import { codeOf } from './docs-reader.mjs';
 import { readFlows } from './docs-flows.mjs';
 import { readGraphs } from './docs-graphs.mjs';
+import { lockedOf, saveDoc } from './docs-save.mjs'; // D27 (T-0408)
 import { maskDoc, readDoc, scanDocs } from './docs-scan.mjs';
 import { GRAPHS } from './pipeline.mjs';
 
@@ -20,6 +21,7 @@ const MAX_SOURCE = 524_288; // characters of a flow source; the real ones are fa
 const masks = new Map(); // key -> { rev, text }: a source is masked again only when it changed
 const kept = new Map(); // of the diagrams: the texts that did not change since the last scan
 let ids = new Map();
+const edit = docs.edit ? (text) => { const at = lockedOf(text, home); return at && { locked: at.locked }; } : null, read = (e) => readDoc(e, { maxFileBytes, home, edit }) ?? null;
 
 // sources = what the scan read: { [key]: { id, name, read, lines, text } | null }
 function flowsOf(sources, inForce) {
@@ -47,8 +49,13 @@ function graphsOf(model, inForce) {
 
 parentPort.on('message', (m) => {
   if (m?.type === 'file') {
-    let text = null; try { const e = ids.get(m.id); if (e) text = readDoc(e, { maxFileBytes, home }) ?? null; } catch { /* gone, a link now, not a plain file, not to be read */ }
+    let text = null; try { const e = ids.get(m.id); if (e) text = read(e); } catch { /* gone, a link now, not a plain file, not to be read */ }
     return parentPort.postMessage({ type: 'file', seq: m.seq, text });
+  }
+  // Out: { type: 'saved', seq, text } = { saved, why, commit, file: the file as it is now }; text null = no such file; code = a fault of the disk
+  if (m?.type === 'save') {
+    let text = null, code = null; try { const e = docs.edit ? ids.get(m.id) : null, h = e && homes.find((x) => x.id === e.home); const r = e && saveDoc(e, m, { home, maxFileBytes, repo: h?.kind === 'repo' ? { root: h.root, base: h.base ?? null } : null }); if (r) text = `{${JSON.stringify(r).slice(1, -1)},"file":${read(e) ?? 'null'}}`; } catch (e) { if (e?.code !== 'ENOENT' && e?.code !== 'ELOOP') code = codeOf(e); }
+    return parentPort.postMessage({ type: 'saved', seq: m.seq, text, code });
   }
   if (m?.type !== 'scan') return;
   try {

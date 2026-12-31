@@ -86,6 +86,8 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   }
 
   /* ---- the frame, made at the first show ---- */
+  const drafts = new Map(), save = (body) => api('POST', '/api/docs/save', body); // D27 (T-0408): what is typed in a file and not saved
+  globalThis.addEventListener?.('beforeunload', (ev) => { if (drafts.size) ev.preventDefault(); });
   function frame() {
     if (ui) return ui;
     const bar = el('div', 'docsbar'); const seg = el('div', 'docsseg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'View');
@@ -107,9 +109,9 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     const extra = el('span', 'docsnote'), slow = el('span', 'docsnote', 'docs-status-reading'); slow.hidden = true; for (const n of [key, files, left, slow, hops, way, lines, extra, kinds]) status.append(n, ' '); legend(key); // the spaces are for a reader of the plain text
     const live = el('div', 'docslive', 'docs-live'); live.setAttribute('aria-live', 'polite');
     root.replaceChildren(bar, body, status, live);
-    const atlas = el('div', 'docstree', 'docs-tree'); atlas.hidden = true; body.append(atlas); tree = mountTree({ document, host: atlas, copy: toClipboard, onAddress: (name) => { state.leaf = name; address(); }, ask: (id, alive) => ask(id, () => alive() && visible && state.view === 'atlas'), names: () => api('GET', '/api/docs/names'), rename: (role, name) => api('POST', '/api/docs/names', { role, name }) });
+    const atlas = el('div', 'docstree', 'docs-tree'); atlas.hidden = true; body.append(atlas); tree = mountTree({ document, host: atlas, copy: toClipboard, save, drafts, onAddress: (name) => { state.leaf = name; address(); }, ask: (id, alive) => ask(id, () => alive() && visible && state.view === 'atlas'), names: () => api('GET', '/api/docs/names'), rename: (role, name) => api('POST', '/api/docs/names', { role, name }) });
     ui = { atlas, toAtlas, bar, toMap, toFlows, toGraphs, swap, crumb, only, chips, find, search, match, list, body, stage, levels, flow, diagrams, says, status, key, files, left, hops, way, lines, kinds, extra, slow, live };
-    ui.panel = mountPanel({ document, host: body, overlay: overlay(), onPick: goTo, onNear: near, onReload: reload, onClose: closed, copy: toClipboard });
+    ui.panel = mountPanel({ document, host: body, overlay: overlay(), onPick: goTo, onNear: near, onReload: reload, onClose: closed, copy: toClipboard, save, drafts, onSaved: (file) => { if (opened?.id === file.id) opened = { id: file.id, rev: file.rev, was: fileAt(file.id)?.rev, detail: file }; } });
     ui.zoom = attachZoom(stage, { document, win, covered, onMove: (why) => { if (why === 'pan' || why === 'zoom') still(); }, // the reader moves the picture: the step does not take it away
       takes: (ev) => ['Escape', 'n', 'N', '/', 'Backspace'].includes(ev.key) });
     graphs = mountGraphs({ document, win, host: diagrams, api, box, covered, onList: listing, onFile: (id) => source({ id }), onAway: () => shut(), onAddress: (id) => { state.graph = id; if (state.view === 'graphs') { if (chosen) address(); else byPage(address); } },
@@ -429,7 +431,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     if (state.view === 'package' && homeOf(state.pkg) < 0) { state.view = mapView = 'homes'; state.pkg = state.sub = null; }
     if (state.q) hits = found(state.q); if (listOpen) list_(true); const tail = pending; pending = null;
     if (tail !== null) byPage(() => apply(tail)); else { if (lost) byPage(address); draw(); if (state.view === 'near') known(centre); } matchLine(); if (lost && tail === null) tell(GONE);
-    if (opened?.id) { const now = fileAt(opened.id); if (!now) ui.panel.gone(); else if (opened.busy) opened.rev = now.rev; else if (now.rev !== opened.rev) { opened.old = true; ui.panel.changed(); } }
+    if (opened?.id) { const now = fileAt(opened.id); if (!now) ui.panel.gone(); else if (opened.busy) opened.rev = now.rev; else if (now.rev !== opened.rev && now.rev !== opened.was) { opened.old = true; ui.panel.changed(); } }
   }
 
   /* ---- the search ---- */

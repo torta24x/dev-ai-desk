@@ -61,6 +61,7 @@ export const ROUTES = T(`
   GET   /api/gh-sync                            both   a
   GET   /api/docs/names                         any    a
   POST  /api/docs/names                         local  a    change
+  POST  /api/docs/save                          local  a    change
   GET   /api/chat/sessions                      both   a
   GET   /api/chat/rows                          both   a
   GET   /api/chat/history                       both   a

@@ -18,7 +18,7 @@ const slow = () => new DeskError('docs_slow', 'the file could not be read in tim
 const noGraph = () => new DeskError('not_found', 'no such diagram');
 export const notThere = () => new DeskError('not_found', 'no such file'); // one wording: never there, gone, or no longer allowed
 
-export function createDocsReader({ docs, home, inForce = () => null, workerFile = WORKER, backoffMs = 1000, fileMs = 5000, scanWaitMs = 15_000, scanMs = 120_000, maxFiles = 4,
+export function createDocsReader({ docs, home, inForce = () => null, workerFile = WORKER, backoffMs = 1000, fileMs = 5000, scanWaitMs = 15_000, scanMs = 120_000, saveMs = 60_000, maxFiles = 4,
   log = console.error, now = () => performance.now() } = {}) {
   let last = null, worker = null, flight = null, backoff = null, endedAt = null, seq = 0, stopped = false;
   const stale = (text) => (failed ? `{"stale":${JSON.stringify(failed)},${text.slice(1)}` : text); // Δ 2026-12-25 (T-0252): the last scan failed; `at` in the text stays that of the good one
@@ -26,9 +26,10 @@ export function createDocsReader({ docs, home, inForce = () => null, workerFile 
   let known = false; // this thread has been asked for a scan, so it holds (or will hold) the ids
   const files = new Map(); // one entry for each click that waits: seq -> { id, resolve, reject, timer }
   const out = new Map(); // id -> seq of the read the thread still has: it stays when the click ran out of time, so the next click waits for the same read
+  const saves = new Map(); // seq -> { resolve, reject, timer }: the saves the thread still has (D27)
   let waiters = [];
   const timer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; };
-  const hold = () => worker?.[files.size || waiters.length ? 'ref' : 'unref'](); // the thread keeps the process alive only while someone waits
+  const hold = () => worker?.[files.size || saves.size || waiters.length ? 'ref' : 'unref'](); // the thread keeps the process alive only while someone waits
   const say = (what, code) => { const s = `${what} ${code}`; if (s !== told) { told = s; log(`docs: ${what}: ${code}`); } };
 
   function spawn() {
@@ -61,6 +62,7 @@ export function createDocsReader({ docs, home, inForce = () => null, workerFile 
       for (const [n, f] of files) if (f.id === id) { files.delete(n); clearTimeout(f.timer); if (typeof m.text === 'string') f.resolve(m.text); else f.reject(notThere()); }
       return hold();
     }
+    if (m?.type === 'saved') { const s = saves.get(m.seq); if (!s) return; saves.delete(m.seq); clearTimeout(s.timer); hold(); if (m.code) { say('save failed', m.code); return s.reject(new DeskError('not_saved', 'the file could not be written, so nothing was changed')); } return typeof m.text === 'string' ? s.resolve(m.text) : s.reject(notThere()); }
     if (!flight || m?.seq !== flight.seq) return;
     land();
     if (m.type === 'result') {
@@ -75,12 +77,14 @@ export function createDocsReader({ docs, home, inForce = () => null, workerFile 
     if (stopped || w !== worker) return; // an error is followed by an exit
     const scanning = flight !== null; worker = null; known = false; if (flight) land(); failures++; failed = code; restarts++;
     out.clear(); const gone = [...files.values()]; files.clear(); for (const f of gone) { clearTimeout(f.timer); if (scanning) f.resolve(later()); else f.reject(slow()); }
+    unsure();
     w?.terminate();
     clearTimeout(backoff); backoff = timer(() => { backoff = null; if (waiters.length) scan(); }, Math.min(BACKOFF_CAP, 2 ** (failures - 1)) * backoffMs);
     if (waiters.length) backoff.ref?.();
     say('worker stopped', code);
   }
 
+  const maybe = () => new DeskError('docs_slow', 'no answer, so it is not known if the file was saved: open it again'), unsure = () => { for (const s of saves.values()) { clearTimeout(s.timer); s.reject(maybe()); } saves.clear(); };
   const ask = () => { if (endedAt === null || !worker || now() - endedAt >= docs.refreshMs) scan(); };
   const waiting = () => ({ on: true, reading: true, ...(failed ? { failed } : {}) }); // failed = a code, for "the scan failed"
   const later = () => JSON.stringify(flight ? { on: true, reading: true } : waiting()); // a file answer is text; while a scan runs, how the last one ended says nothing
@@ -99,12 +103,17 @@ export function createDocsReader({ docs, home, inForce = () => null, workerFile 
       files.set(n, { id, resolve, reject, timer: expiry(n) }); hold();
       if (!out.has(id)) { out.set(id, n); worker.postMessage({ type: 'file', seq: n, id }); }
     }),
+    // D27: one save after the other, never sent twice. A thread that has not looked yet holds no ids: then nothing is sent.
+    save: (id, { rev, text, words }) => new Promise((resolve, reject) => {
+      if (!worker || !last || !known || saves.size) return reject(new DeskError('docs_busy', 'the desk is still reading the files, try again in a moment'));
+      const n = ++seq; saves.set(n, { resolve, reject, timer: timer(() => { saves.delete(n); hold(); reject(maybe()); }, saveMs) }); hold(); worker.postMessage({ type: 'save', seq: n, id, rev, text, words });
+    }),
     ready: () => (last ? Promise.resolve(last) : stopped ? Promise.resolve(null) : new Promise((r) => { waiters.push(r); scan(); hold(); })),
     status: () => ({ scans, restarts, failures, failed, running: flight !== null, started: worker !== null, waiting: files.size }),
     stop: async () => {
       stopped = true; clearTimeout(backoff); clearTimeout(flight?.timer); backoff = null; flight = null;
       const w = worker; worker = null; const left = waiters; waiters = [];
-      for (const f of files.values()) { clearTimeout(f.timer); f.reject(slow()); } files.clear();
+      for (const f of files.values()) { clearTimeout(f.timer); f.reject(slow()); } files.clear(); unsure();
       await w?.terminate(); for (const r of left) r(null);
     },
   };

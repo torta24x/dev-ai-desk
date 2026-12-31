@@ -77,6 +77,7 @@ export const RULES = Object.freeze([
   row('gh-sync', 'GET', /^\/api\/gh-sync$/, ADMIN), // T-0406
   row('docs-names', 'GET', /^\/api\/docs\/names$/, ADMIN, LOCAL), // D24 (T-0405): the names of the teams
   row('docs-rename', 'POST', /^\/api\/docs\/names$/, ADMIN, LOCAL),
+  row('docs-save', 'POST', /^\/api\/docs\/save$/, ADMIN, LOCAL), // D27 (T-0408): an MD file is changed on the page
   row('chat-sessions', 'GET', /^\/api\/chat\/sessions$/, ADMIN),
   row('chat-rows', 'GET', /^\/api\/chat\/rows$/, ADMIN),
   row('chat-history', 'GET', /^\/api\/chat\/history$/, ADMIN),

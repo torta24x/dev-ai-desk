@@ -668,6 +668,7 @@ The local address counts only when `host` is a loopback address: 127.0.0.1, ::1 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
 | docs.enabled | boolean | false | Turns on the tab, its routes and its reader. Needs a restart. | true |
+| docs.edit | boolean | false | Owners may change MD files on the Docs page and save them where they are (local address only). A line with a hidden part cannot be changed there. A change in a repo also goes on a local docs work branch; nothing is pushed. | true |
 | docs.refreshMs | integer | 60000 | Least time between two scans. 10000 to 3600000. No look at the tab = no scan. | 60000 |
 | docs.maxFileBytes | integer | 262144 | Most bytes of one file shown in the panel. The links of a longer file are still read. 4096 to 4194304. | 262144 |
 | docs.maxFiles | integer | 3000 | Most files on the map; the rest is counted as left out. 100 to 20000. | 3000 |

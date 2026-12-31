@@ -9,10 +9,11 @@ import { DeskError } from './store.mjs';
 import { openTeamNames } from './team-names.mjs'; // D24 (T-0405)
 
 // Delta 2026-12-25 (T-0246): the four limits of the scan are no second copy here, they come from src/docs-scan.mjs (only the values: the scan still runs in the worker).
-export const DOCS_DEFAULTS = { enabled: false, refreshMs: 60_000, ...DOCS_LIMITS, homes: [], flows: { skill: null, guard: null, rules: null }, graphs: { dir: null, crontab: 'crontab' } };
+export const DOCS_DEFAULTS = { enabled: false, edit: false, refreshMs: 60_000, ...DOCS_LIMITS, homes: [], flows: { skill: null, guard: null, rules: null }, graphs: { dir: null, crontab: 'crontab' } };
 const WHOLE = { refreshMs: [10_000, 3_600_000], maxFileBytes: [4096, 4_194_304], maxFiles: [100, 20_000] };
 const KINDS = ['rule', 'memory', 'skill', 'kit', 'repo'], HOME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/, FILE_ID = /^f_[0-9a-f]{12}$/, GRAPH_ID = /^[a-z][a-z0-9-]{0,30}$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/, REPO_NAME = /^[A-Za-z0-9._ -]{1,40}$/; // the project names src/branches.mjs takes
+const isRef = (v) => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(v) && !v.includes('..');
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v, max = 400) => typeof v === 'string' && v.trim() !== '' && v.length <= max && !CONTROL.test(v);
 // Below a root only: no full path, no ~, no step up.
@@ -25,6 +26,7 @@ export function docsConfig(config = {}, example = {}, home = process.env.HOME) {
   const own = config.docs ?? {}; const c = { ...DOCS_DEFAULTS, ...(example?.docs ?? {}), ...own };
   const full = (v) => { const p = v === '~' ? home : typeof v === 'string' && v.startsWith('~/') ? join(home, v.slice(2)) : v; return isText(p, 4096) && isAbsolute(p) ? normalize(p).replace(/(.)\/+$/, '$1') : null; };
   if (typeof c.enabled !== 'boolean') bad('enabled', 'be true or false');
+  if (typeof c.edit !== 'boolean') bad('edit', 'be true or false'); // D27 (T-0408): the owner may change MD files from the page
   for (const [k, [min, max]] of Object.entries(WHOLE)) if (!Number.isInteger(c[k]) || c[k] < min || c[k] > max) bad(k, `be a whole number from ${min} to ${max}`);
   for (const [k, what] of [['skipFolders', 'folder names'], ['skipFiles', 'file name patterns']])
     if (!Array.isArray(c[k]) || !c[k].every((x) => isText(x, 100) && !x.includes('/'))) bad(k, `be a list of ${what} without a slash`);
@@ -60,7 +62,7 @@ export function docsConfig(config = {}, example = {}, home = process.env.HOME) {
         const own = basename(home ?? '').toLowerCase(); // the id goes to the browser, so it holds no home name; the label is masked by the scan
         const slug = (own ? r.name.toLowerCase().replaceAll(own, 'home') : r.name.toLowerCase()).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'x';
         let id = `repo-${slug}`; for (let n = 2; ids.has(id); n++) id = `repo-${slug}-${n}`;
-        ids.add(id); add(at, { id, label: r.name, root, ...rest });
+        ids.add(id); add(at, { id, label: r.name, root, ...rest, ...(c.edit ? { base: isRef(r.dev) ? r.dev : isRef(r.main) ? r.main : null } : {}) }); // base = where the docs work branch starts
       }
       return;
     }
@@ -70,7 +72,7 @@ export function docsConfig(config = {}, example = {}, home = process.env.HOME) {
     const root = full(h.root); if (!root) bad(`${at}.root`, 'be a full path or a ~ path');
     add(at, { id: h.id, label: h.label, root, ...rest });
   });
-  return { enabled: c.enabled, refreshMs: c.refreshMs, maxFileBytes: c.maxFileBytes, maxFiles: c.maxFiles, skipFolders: [...c.skipFolders], skipFiles: [...c.skipFiles], homes, flows, graphs };
+  return { enabled: c.enabled, ...(c.edit ? { edit: true } : {}), refreshMs: c.refreshMs, maxFileBytes: c.maxFileBytes, maxFiles: c.maxFiles, skipFolders: [...c.skipFolders], skipFiles: [...c.skipFiles], homes, flows, graphs };
 }
 
 // The word file as the page needs it. "default" = the desk fell back, so the word was not read.
@@ -92,9 +94,14 @@ export function openDocs({ config, example = {}, home = process.env.HOME, chainF
   const textOf = (r) => r.text ?? JSON.stringify(r);
   // -> { status, text } for writeDocs, or a DeskError that server.mjs turns into its status
   async function route({ method, path, query, isOwner = false, publicMode = false, ownPage = false, readBody = null }) {
-    if (method === 'POST' && path === '/api/docs/names') { // the one write of the docs: a team gets another name
+    if (method === 'POST' && path === '/api/docs/names') { // a team gets another name
       if (publicMode || isOwner !== true) throw off(); if (ownPage !== true) throw new DeskError('bad_origin', 'refused'); if (!names) throw new DeskError('not_found', 'no such team');
       const b = await readBody?.(); return { status: 200, text: JSON.stringify(names.rename(String(b?.role ?? ''), b?.name)) };
+    }
+    if (method === 'POST' && path === '/api/docs/save' && docs.edit) { // D27: the text of one MD file, by its id
+      if (publicMode || isOwner !== true) throw off(); if (ownPage !== true) throw new DeskError('bad_origin', 'refused');
+      const b = await readBody?.(); if (!FILE_ID.test(String(b?.id ?? '')) || !/^r_[0-9a-f]{8}$/.test(String(b?.rev ?? '')) || typeof b?.text !== 'string' || b.text.includes('\0')) throw new DeskError('bad_input', 'the file, its version and its text are needed');
+      const words = typeof b.words === 'string' ? b.words.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, 300) : ''; return { status: 200, text: await reader.save(b.id, { rev: b.rev, text: b.text, words: words || 'Docs changed on the Docs page' }) };
     }
     if (method !== 'GET') throw new DeskError('not_found', 'no such route');
     if (path === '/api/docs') return { status: 200, text: JSON.stringify(publicMode ? { on: false, why: 'address' } : isOwner !== true ? { on: false, why: 'owner' } : reader.peek()) };

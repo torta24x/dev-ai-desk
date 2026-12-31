@@ -33,7 +33,7 @@ const LINK_COLS = ['from', 'to', 'kind', 'n', 'line', 'at'];
 const PURPOSE_MAX = 120, WANT_MAX = 300, HEADS_SHOWN = 12;
 
 const hash = (s, n) => createHash('sha256').update(s).digest('hex').slice(0, n);
-const revOf = (st) => `r_${hash(`${st.size}:${st.mtimeMs}`, 8)}`;
+export const revOf = (st) => `r_${hash(`${st.size}:${st.mtimeMs}`, 8)}`;
 const full = (p, home) => (p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : resolve(p));
 const inside = (p, root) => p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
 const escape = (s) => s.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
@@ -262,7 +262,7 @@ function wantsOf(rows, text, masked, mask) {
   const lines = masked.split('\n'), known = lines.length === text.split('\n').length;
   return rows.map((u) => { const want = maskDoc(u.want, mask); return { ...u, want: known && want && lines[u.line - 1]?.includes(want) ? cutText(want, WANT_MAX) : HIDDEN }; });
 }
-export function readDoc(entry, { maxFileBytes = DOCS_LIMITS.maxFileBytes, home } = {}) {
+export function readDoc(entry, { maxFileBytes = DOCS_LIMITS.maxFileBytes, home, edit = null } = {}) { // edit(text) -> what the page may change of a whole MD file (D27)
   let got; // the place is tested again now: the same place as at the scan, or it is not read (a link put there since)
   try { const real = fs.realpathSync(entry.path); if (real !== entry.real || !inside(real, fs.realpathSync(entry.root))) return null; got = readPlain(real, maxFileBytes); } catch { return null; }
   if (!got) return null;
@@ -274,6 +274,6 @@ export function readDoc(entry, { maxFileBytes = DOCS_LIMITS.maxFileBytes, home }
   return JSON.stringify({
     on: true, id: entry.id, rev, bytes: st.size, lines, mtime: Math.round(st.mtimeMs), cut, shownBytes, secretColumns: all.column || hasSecretColumn(text), linksCut: !!entry.linksCut, text: masked,
     heads: heads.map((x, i) => [x.n, x.level, x.line, texts[i]]),
-    unresolved: wantsOf(entry.unresolved ?? [], text, masked, mask),
+    unresolved: wantsOf(entry.unresolved ?? [], text, masked, mask), ...(edit && isMd(entry.path) ? { edit: cut || !Buffer.from(text).equals(buf) ? null : edit(text) } : {}),
   });
 }

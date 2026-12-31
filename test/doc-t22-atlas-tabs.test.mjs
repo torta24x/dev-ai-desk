@@ -1,6 +1,6 @@
 // DOC-T22 [sev:mid] Dev Desk D26 (T-0407): the Atlas pages as Preview and File, and a persona page as cards.
 // Owner words: none (ticket T-0407, lead brief).
-// DOC-T22 s1 Preview is first; the tab stays while another file is picked. s2 cards in the order of the sections; "Not written yet"; an intro and a heading no section takes are shown; manage.md stays flat.
+// DOC-T22 s1 Side by side is first (D27, T-0408: the owner asked for it on 31 Dec; before it was Preview); the tab stays while another file is picked. s2 cards in the order of the sections; "Not written yet"; an intro and a heading no section takes are shown; manage.md stays flat.
 // DOC-T22 s3 a heading is taken by whole words: "Rules (7)" yes, "Rulesets" no. s4 Rename, a #heading link and the team cards of ATLAS work with the cards.
 // DOC-T22 s5 File: the text as sent, no markup made from it, Copy writes the text with no line number. s6 a broken persona-sections.json: the note is said above the cards.
 import { test } from 'node:test';
@@ -25,10 +25,10 @@ async function world(more = {}) {
   return { document, host, tree, copied, one, all, show, press: async (n) => { document.fire(n, 'click'); await rest(); }, tab: (k) => all('docs-tree-tab').find((n) => data(n, 'tab') === k), titles: () => all('docs-persona-card').map((n) => data(n, 'section')) };
 }
 
-test('DOC-T22 s1 Preview first; the tab stays over files', async () => {
-  const w = await world(); await w.show('atlas'); assert.deepEqual(w.all('docs-tree-tab').map((n) => [data(n, 'tab'), n.textContent, n.getAttribute('aria-selected')]), [['view', 'Preview', 'true'], ['file', 'File', 'false']]); assert.ok(w.one('docs-md'));
-  await w.press(w.tab('file')); assert.ok(w.one('docs-file') && !w.one('docs-md')); await w.press(w.all('docs-tree-node').find((n) => data(n, 'name') === 'team-dev')); assert.ok(w.one('docs-file'), 'the choice goes to the next file');
-  assert.equal(w.tab('file').getAttribute('aria-selected'), 'true'); await w.press(w.tab('view')); assert.ok(w.one('docs-md'));
+test('DOC-T22 s1 Side by side first; the tab stays over files', async () => {
+  const w = await world(); await w.show('atlas'); assert.deepEqual(w.all('docs-tree-tab').map((n) => [data(n, 'tab'), n.textContent, n.getAttribute('aria-selected')]), [['both', 'Side by side', 'true'], ['view', 'Preview', 'false'], ['file', 'File', 'false']]); assert.ok(w.one('docs-md') && w.one('docs-file-text'));
+  await w.press(w.tab('file')); assert.equal(w.one('docs-edit').dataset.as, 'file'); await w.press(w.all('docs-tree-node').find((n) => data(n, 'name') === 'team-dev')); assert.equal(w.one('docs-edit').dataset.as, 'file', 'the choice goes to the next file');
+  assert.equal(w.tab('file').getAttribute('aria-selected'), 'true'); await w.press(w.tab('view')); assert.equal(w.one('docs-edit').dataset.as, 'view');
 });
 test('DOC-T22 s2 cards in order; Not written yet; the intro and an untaken heading are shown; manage.md is flat', async () => {
   const w = await world(); await w.show('team-dev'); assert.deepEqual(w.titles(), ['Who', 'Jobs', 'Rules', 'Done when', 'Names']);
@@ -52,7 +52,7 @@ test('DOC-T22 s4 Rename, a heading link and the team cards work with the cards',
   await w.show('atlas'); const link = walk(w.one('docs-md')).find((n) => n.tagName === 'BUTTON' && n.textContent === 'team-dev.md'); assert.ok(link); await w.press(link); assert.equal(w.tree.name(), 'team-dev');
 });
 test('DOC-T22 s5 File: the text as sent, nothing made from it, Copy has no numbers', async () => {
-  const w = await world(); await w.show('team-dev'); await w.press(w.tab('file')); const text = w.one('docs-file-text'); assert.equal(text.textContent, TEXT.d); assert.equal(walk(text).filter((n) => n.tagName === 'IMG').length, 0, 'markup in a file is text');
+  const w = await world(); await w.show('team-dev'); await w.press(w.tab('file')); const text = w.one('docs-file-text'); assert.equal(text.textContent, `${TEXT.d}\n`); assert.equal(w.one('docs-edit-area').value, TEXT.d); assert.equal(walk(text).filter((n) => n.tagName === 'IMG').length, 0, 'markup in a file is text');
   const lines = walk(text).filter((n) => n.className === 'docs-line' || n.className?.includes?.('docs-line')); assert.ok(lines.length >= 9); assert.deepEqual(lines.slice(0, 1).map((n) => n.dataset.kind), ['head']);
   await w.press(w.one('docs-file-copy')); assert.deepEqual(w.copied, [TEXT.d]); assert.equal(w.one('docs-file-copy').textContent, 'Copied');
 });

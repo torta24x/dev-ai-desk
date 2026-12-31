@@ -3,10 +3,11 @@
 // Level 1 is the file with the name of the home (ATLAS.md), level 3 the team-*.md files, level 2 the rest. No copy: each file is asked for by its id, again when it changed.
 //   mountTree({ document, host, ask, onAddress(name), names() -> { names: { role: name } }, rename(role, name) }) -> { show(files, name) -> false when that name is not there, update(files), hide(), name() }
 //   files = rows of the map { id, name, rev }; ask(id, alive) -> the file answer or null
+// D27 (T-0408): Side by side, Preview and File of one editor (docs-edit.js): save(body), drafts = Map of what is typed and not saved.
 // D26 (T-0407): two tabs above the page, Preview and File (the choice is a variable of the mount: not storage, not the address). ATLAS.md and team-*.md are drawn as cards (docs-persona.js).
 //   mountTree({ ..., copy(text) -> Promise<boolean> }); names() may also answer sections: [{ title, from }] and sectionsNote.
 import { drawMd, slugOf } from './docs-md.js';
-import { drawFile } from './docs-file.js';
+import { mountEditor } from './docs-edit.js'; // D27 (T-0408)
 import { DEFAULT_SECTIONS, groupMd, splitAgents } from './docs-persona.js';
 
 export const TREE_HOME = 'atlas';
@@ -21,14 +22,14 @@ function titleOf(text, name) {
 
 const roleOf = (name) => (name === TREE_HOME ? name : /^team-(.+)$/.exec(name)?.[1] ?? null);
 
-export function mountTree({ document, host, ask, onAddress = () => {}, names = async () => ({ names: {} }), rename = null, copy = async () => false }) {
+export function mountTree({ document, host, ask, onAddress = () => {}, names = async () => ({ names: {} }), rename = null, copy = async () => false, save = async () => { throw new Error('The file was not saved'); }, drafts = new Map(), later }) {
   const el = (tag, id, ...kids) => { const n = document.createElement(tag); n.className = id; n.dataset.testid = id; n.append(...kids); return n; };
-  const nav = el('nav', 'docs-tree-nav'); nav.setAttribute('aria-label', 'Atlas'); const page = el('article', 'docs-tree-page'); let view = 'view'; // 'view' = Preview, 'file' = File
+  const nav = el('nav', 'docs-tree-nav'); nav.setAttribute('aria-label', 'Atlas'); const page = el('article', 'docs-tree-page'); let view = 'both', ed = null; // 'both' = side by side, 'view' = Preview, 'file' = File; ed = { id, n, box } the editor on show
   const tabs = el('div', 'docs-tree-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Show the file as');
-  const tabBy = Object.fromEntries([['view', 'Preview'], ['file', 'File']].map(([k, words]) => { const b = el('button', 'docs-tree-tab', words); b.setAttribute('type', 'button'); b.setAttribute('role', 'tab'); b.dataset.tab = k; b.addEventListener('click', () => { if (view === k) return; view = k; draw(); }); return [k, b]; }));
-  tabs.append(tabBy.view, tabBy.file); const main = el('div', 'docs-tree-main', tabs, page); host.replaceChildren(nav, main);
+  const tabBy = Object.fromEntries([['both', 'Side by side'], ['view', 'Preview'], ['file', 'File']].map(([k, words]) => { const b = el('button', 'docs-tree-tab', words); b.setAttribute('type', 'button'); b.setAttribute('role', 'tab'); b.dataset.tab = k; b.addEventListener('click', () => { if (view === k) return; view = k; draw(); }); return [k, b]; }));
+  const ORDER = Object.keys(tabBy); tabs.append(...Object.values(tabBy)); const main = el('div', 'docs-tree-main', tabs, page); host.replaceChildren(nav, main);
   const marks = () => { for (const [k, b] of Object.entries(tabBy)) { b.setAttribute('aria-selected', String(view === k)); b.setAttribute('tabindex', view === k ? '0' : '-1'); } };
-  tabs.addEventListener('keydown', (ev) => { if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return; ev.preventDefault(); view = view === 'view' ? 'file' : 'view'; draw(); tabBy[view].focus(); });
+  tabs.addEventListener('keydown', (ev) => { if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return; ev.preventDefault(); view = ORDER[(ORDER.indexOf(view) + (ev.key === 'ArrowRight' ? 1 : ORDER.length - 1)) % ORDER.length]; draw(); tabBy[view].focus(); });
   let teams = {}, sections = DEFAULT_SECTIONS, sectionsNote = null, form = null, reads = 0; // form = the name that is being typed: { role, fault, busy }
   let files = [], picked = null, on = false, turn = 0, heading = null; const texts = new Map(); // id -> { rev, text, failed }
 
@@ -45,20 +46,25 @@ export function mountTree({ document, host, ask, onAddress = () => {}, names = a
     const had = nav.contains(document.activeElement) ? document.activeElement.dataset.name : null;
     nav.replaceChildren(...files.map((f) => { const n = nameOf(f), b = button(f, 'docs-tree-node', words(f)); b.dataset.level = String(levelOf(n)); if (n === picked) b.setAttribute('aria-current', 'page'); return b; }));
     if (had) [...nav.children].find((b) => b.dataset.name === had)?.focus({ preventScroll: true });
-    const f = at(picked), got = f && texts.get(f.id); if (!got) { page.replaceChildren(el('p', 'docs-tree-says', 'Reading the file')); page.dataset.as = ''; return; }
-    if (got.failed) { page.replaceChildren(el('p', 'docs-tree-says', 'The file could not be read')); page.dataset.as = ''; return; }
-    const as = JSON.stringify([f.id, got.rev, got.n, teamName(picked), form && [form.fault, form.busy], // not what is typed: a new read must not take the field away
-      view, levelOf(picked) !== 2 && [sections, sectionsNote], levelOf(picked) === 1 && files.map((x) => texts.get(x.id)?.rev ?? null)]);
-    if (page.dataset.as !== as) {
-      page.dataset.as = as; if (view === 'file') { page.replaceChildren(drawFile(document, got.text, { copy, md: true })); return after(); }
-      const persona = levelOf(picked) !== 2, cut = persona ? splitAgents(got.text) : { text: got.text, agents: null }, md = drawMd(document, cut.text, { onLink });
-      const h1 = [...md.children].find((n) => n.tagName === 'H1'); if (rename && h1 && teamName(picked)) { const next = [...md.children][[...md.children].indexOf(h1) + 1], n = form ? editor() : again(); if (next) md.insertBefore(n, next); else md.append(n); }
-      if (persona) groupMd(md, sections, { document, agents: cut.agents, name: teamName(picked), note: sectionsNote });
-      if (levelOf(picked) === 1 && files.length > 1) { const cards = el('div', 'docs-tree-cards', ...files.filter((x) => x !== f).map((x) => button(x, 'docs-tree-card', words(x)))); const first = [...md.children].find((n) => n.classList.contains('docs-persona-card') || n.tagName === 'H2'); if (first) md.insertBefore(cards, first); else md.append(cards); }
-      page.replaceChildren(md); if (form && !form.busy) { const i = page.querySelector('input'); i?.focus(); i?.select?.(); }
-    }
+    const f = at(picked), got = f && texts.get(f.id); if (!got) { page.replaceChildren(el('p', 'docs-tree-says', 'Reading the file')); ed = null; delete page.dataset.edit; marksOf(); return; }
+    if (got.failed) { page.replaceChildren(el('p', 'docs-tree-says', 'The file could not be read')); ed = null; delete page.dataset.edit; marksOf(); return; }
+    marksOf();
+    // One editor for each picked file; a new version of the file, another name or other sections change it in its place, so what is typed stays.
+    if (ed?.id !== f.id) { page.dataset.edit = f.id; ed = { id: f.id, n: got.n, box: mountEditor({ document, file: got.file, draw: pageOf, save, copy, drafts, later, onDraft: marksOf, onSaved: (file) => { const was = texts.get(f.id); texts.set(f.id, { ...was, n: ++reads, text: file.text, file }); draw(); } }) }; page.replaceChildren(ed.box.el); page.dataset.as = ''; }
+    ed.box.as(view); if (ed.n !== got.n) { ed.n = got.n; ed.box.disk(got.file); }
+    const as = JSON.stringify([teamName(picked), form && [form.fault, form.busy], levelOf(picked) !== 2 && [sections, sectionsNote], levelOf(picked) === 1 && files.map((x) => texts.get(x.id)?.n ?? null)]); // not what is typed as a name: a new read must not take the field away
+    if (page.dataset.as !== as) { const first = page.dataset.as === ''; page.dataset.as = as; if (!first) ed.box.redraw(); if (form && !form.busy) { const i = page.querySelector('[data-testid="docs-tree-name"]'); i?.focus(); i?.select?.(); } }
     after();
   }
+  // The preview of a text: the saved one, or the one that is being typed.
+  function pageOf(text) {
+    const f = at(picked), persona = levelOf(picked) !== 2, cut = persona ? splitAgents(text) : { text, agents: null }, md = drawMd(document, cut.text, { onLink });
+    const h1 = [...md.children].find((n) => n.tagName === 'H1'); if (rename && h1 && teamName(picked)) { const next = [...md.children][[...md.children].indexOf(h1) + 1], n = form ? editor() : again(); if (next) md.insertBefore(n, next); else md.append(n); }
+    if (persona) groupMd(md, sections, { document, agents: cut.agents, name: teamName(picked), note: sectionsNote });
+    if (levelOf(picked) === 1 && files.length > 1) { const cards = el('div', 'docs-tree-cards', ...files.filter((x) => x !== f).map((x) => button(x, 'docs-tree-card', words(x)))); const first = [...md.children].find((n) => n.classList.contains('docs-persona-card') || n.tagName === 'H2'); if (first) md.insertBefore(cards, first); else md.append(cards); }
+    return md;
+  }
+  function marksOf() { for (const b of nav.children) { const f = at(b.dataset.name), old = [...b.children].find((n) => n.dataset.testid === 'docs-tree-draft'), has = f && drafts.has(f.id); if (has && !old) b.append(el('span', 'docs-tree-draft', 'Not saved')); else if (!has) old?.remove(); } }
   function after() {
     if (heading) { const all = [...page.querySelectorAll('[data-slug]')], h = all.find((x) => x.dataset.slug === heading) ?? all.find((x) => x.dataset.slug.startsWith(`${heading}-`)); heading = null; h?.scrollIntoView?.({ block: 'start' }); h?.focus?.({ preventScroll: true }); }
   }
@@ -80,7 +86,7 @@ export function mountTree({ document, host, ask, onAddress = () => {}, names = a
     const mine = ++turn, alive = () => on && mine === turn;
     for (const f of [at(picked), ...files.filter((x) => nameOf(x) !== picked)]) {
       const old = f && texts.get(f.id); if (!f || (old && !old.failed && old.rev === f.rev)) continue;
-      try { const got = await ask(f.id, alive); if (!alive()) return; if (got) texts.set(f.id, { rev: f.rev, n: ++reads, text: got.text ?? '' }); } catch { if (!alive()) return; texts.set(f.id, { rev: f.rev, failed: true }); }
+      try { const got = await ask(f.id, alive); if (!alive()) return; if (got) texts.set(f.id, { rev: f.rev, n: ++reads, text: got.text ?? '', file: { ...got, id: f.id, rev: got.rev ?? f.rev, text: got.text ?? '' } }); } catch { if (!alive()) return; texts.set(f.id, { rev: f.rev, failed: true }); }
       draw();
     }
   }
