@@ -5,6 +5,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { saveWhole, setAside } from './auth.mjs';
+import { findGh } from './branch-read.mjs';
 import { redactText } from './ci-redact.mjs';
 import { KINDS, LIMITS, VERSION, checkConnector, checkFile, looksSecret, overlay, sameName, shadowed } from './connectors-contract.mjs';
 import { keyDirOf, openSecrets } from './connector-secrets.mjs';
@@ -191,3 +192,5 @@ export function openConnectorAudit({ file, now = Date.now }) {
       return auditDb().prepare('SELECT at, who, door, action, connector, kind, field, ok, reason FROM connector_audit ORDER BY rowid DESC LIMIT ?').all(n).map((r) => ({ ...r, ok: r.ok === 1 })); },
   };
 }
+// The very name or path of gh that the Branches reader uses (branches.gh, else gh).
+export const ghNameOf = (config, example, home, env = process.env) => { const { gh } = { ...(example?.branches ?? {}), ...(config?.branches ?? {}) }; return findGh(typeof gh === 'string' && gh && !gh.startsWith('-') ? gh : 'gh', { env, home }); };

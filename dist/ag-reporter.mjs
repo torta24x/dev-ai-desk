@@ -881,6 +881,8 @@ return { repoOfCwd, repoName };
 const __src_connectors_contract_mjs = (() => {
 // Connectors (T-0425): the one shape that the store, the page, the command, the installer prompt and the tests share.
 // Pure. A fault is { at, code }: at = a place ("connectors[2].token"), never a value and never the name of an unknown key.
+// Where Claude Code keeps its files when nobody says otherwise: the one place of this name. No import in this file: the reporter of another machine carries it alone.
+const CLAUDE_HOME = '~/.claude', ACCOUNTS_HOME = `${CLAUDE_HOME}-accounts`;
 const VERSION = 1, LATER = 'set later', OLD_LOCAL = 'qserver';
 const LIMITS = Object.freeze({ fileBytes: 200_000, connectors: 60, name: 60, text: 300, secretBytes: 4096,
   perKind: Object.freeze({ server: 10, repo: 30, github: 5, claude: 1, public: 1, notify: 1 }) });
@@ -1063,15 +1065,15 @@ function siteOf(config, { home = '', zone = 'UTC' } = {}) {
   const tilde = (p) => (p === '~' ? home : typeof p === 'string' && p.startsWith('~/') ? `${home.replace(/\/+$/, '')}/${p.slice(2)}` : p);
   const text = (v, d) => (typeof v === 'string' && v && !CTRL.test(v) ? v : d), lm = config?.flow?.localMachine;
   const id = typeof lm?.id === 'string' && /^[a-z0-9-]{1,40}$/.test(lm.id) ? lm.id : 'local';       // as config.mjs:10, :19
-  const claudeDir = tilde(text(config?.paths?.claudeDir, '~/.claude')), join = (a, b) => `${a.replace(/\/+$/, '')}/${b}`;
-  return { machine: { id, label: text(lm?.label, id === 'local' ? 'This machine' : id) }, claudeDir, accountsDir: tilde(text(config?.paths?.accountsDir, '~/.claude-accounts')),
+  const claudeDir = tilde(text(config?.paths?.claudeDir, CLAUDE_HOME)), join = (a, b) => `${a.replace(/\/+$/, '')}/${b}`;
+  return { machine: { id, label: text(lm?.label, id === 'local' ? 'This machine' : id) }, claudeDir, accountsDir: tilde(text(config?.paths?.accountsDir, ACCOUNTS_HOME)),
     projectsDir: join(claudeDir, 'projects'), sessionsDir: join(claudeDir, 'sessions'), credentialsFile: join(claudeDir, '.credentials.json'),
     timeZone: text(config?.timeZone, zone), title: text(config?.title, 'Dev Desk') };
 }
 // Is a stored machine name this machine? null (old rows), the id of today, and the alias of the rows written before T-0425.
 const isHere = (name, site) => name == null || name === site.machine.id || name === OLD_LOCAL;
 
-return { VERSION, LIMITS, NOT_MACHINES, NO_INBOX_TOKEN, TYPES, KINDS, KIND_IDS, looksSecret, sameName, checkConnector, checkFile, overlay, shadowed, siteOf, isHere };
+return { CLAUDE_HOME, VERSION, LIMITS, NOT_MACHINES, NO_INBOX_TOKEN, TYPES, KINDS, KIND_IDS, looksSecret, sameName, checkConnector, checkFile, overlay, shadowed, siteOf, isHere };
 })();
 
 // ---- src/collector.mjs ----

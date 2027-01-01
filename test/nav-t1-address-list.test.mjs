@@ -21,7 +21,7 @@ test('NAV-T1 s1 each address of the list: read, then written, is the same text; 
   assert.equal(flat(A.read('/board/T-7', '?ticket=T-8')).ticket, 'T-7', 'the path names the ticket'); assert.equal(A.write({ view: 'accounts', ticket: 'T-7' }), '/accounts');
   for (const q of ['?ticket=x', '?ticket=T-', '?ticket=T-1234567890', '?ticket=T-1%2F..', '?tickets=T-1', '?x=T-1']) assert.equal(flat(A.read('/activity', q)).ticket, null, q);
   assert.equal(flat(A.read('/activity', '?x=1&ticket=T-7')).ticket, 'T-7', 'another key does not hide the ticket');
-  assert.deepEqual([...A.VIEWS].sort(), ['accounts', 'activity', 'board', 'branches', 'ci', 'deploy', 'docs', 'handover', 'machines', 'reports', 'settings', 'usage']); assert.ok(Object.isFrozen(A.VIEWS));
+  assert.deepEqual([...A.VIEWS].sort(), ['accounts', 'activity', 'board', 'branches', 'ci', 'deploy', 'docs', 'handover', 'm', 'machines', 'reports', 'settings', 'usage']); assert.ok(Object.isFrozen(A.VIEWS));
 });
 test('NAV-T1 s2 every other path is no page', async () => {
   const A = await loadAddress(); for (const p of [...NOT_PAGES, '//x', '//x/board', '/\\x/board', '/x/../board', '/./board', '/%62oard', '/board;x', '/board%00', '/board\n', '/board ', ' /board', 'board', '', '/']) { assert.equal(A.isPage(p), false, JSON.stringify(p)); assert.equal(A.read(p), null, JSON.stringify(p)); }

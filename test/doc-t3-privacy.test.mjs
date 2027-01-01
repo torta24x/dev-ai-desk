@@ -45,7 +45,7 @@ test('DOC-T3 s1b behind Access', async (t) => {
 test('DOC-T3 s1c a public listener that is handed the docs by mistake still gives nothing', async (t) => {
   const x = await docsDesk(t, { wire: (docs) => ({ docs }) }); const m = await x.map();
   assert.deepEqual((await x.call('public', 'owner1', 'GET', PEEK)).json, { on: false, why: 'address' }); for (const p of ['/api/docs/map', '/api/docs/flows', `/api/docs/file?id=${m.files[0].id}`]) assert.deepEqual(code(await x.call('public', 'owner1', 'GET', p)), [404, 'docs_off'], p);
-  const line = readFileSync(join(ROOT, 'src/server.mjs'), 'utf8').split('\n').find((l) => l.includes('publicMode: true,') && l.includes('createDeskServer')); assert.match(line, /docsThere: /); assert.doesNotMatch(line, /[{,]\s*docs\s*[,}:]/, 'and the start of the desk does not hand it over');
+  const line = readFileSync(join(ROOT, 'src/server.mjs'), 'utf8').split('\n').find((l) => l.includes('publicMode: true,') && l.includes('createDeskServer')); assert.match(line, /\{ \.\.\.both,/); assert.doesNotMatch(line, /[{,]\s*docs\s*[,}:]/, 'and the start of the desk does not hand it over'); // 2027-01-01 (T-0425): the parts of the public listener come from the registry: MOD-T8
 });
 test('DOC-T3 s2 off, and a person who is no owner', async (t) => {
   const off = await docsDesk(t, { docs: null }); for (const side of ['local', 'public']) { const k = await off.call(side, 'owner1', 'GET', PEEK); assert.equal(k.status, 200); assert.deepEqual(k.json, { on: false }); for (const p of ROUTES) assert.deepEqual(code(await off.call(side, 'owner1', 'GET', p)), [404, 'docs_off'], `${side} ${p}`); }

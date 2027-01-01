@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { ACCOUNTS_HOME, CLAUDE_HOME } from './connectors-contract.mjs';
 import { FLOWS } from '../public/chainflow.js'; // Δ 2026-12-21 (T-0172): the flow words, one source
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -22,8 +23,8 @@ export function applyDefaults(raw, { home = homedir() } = {}) {
   c.paths = isObj(c.paths) ? c.paths : (c.paths === undefined ? {} : c.paths);
   if (isObj(c.paths)) {
     const p = c.paths;
-    p.claudeDir = tilde(p.claudeDir ?? '~/.claude', home);
-    p.accountsDir = tilde(p.accountsDir ?? '~/.claude-accounts', home);
+    p.claudeDir = tilde(p.claudeDir ?? CLAUDE_HOME, home);
+    p.accountsDir = tilde(p.accountsDir ?? ACCOUNTS_HOME, home);
     if (typeof c.chainFlowFile === 'string') p.chainFlowFile = c.chainFlowFile;
     else p.chainFlowFile ??= typeof p.claudeDir === 'string' ? join(p.claudeDir, 'hooks', 'chain-flow') : undefined;
     p.chainFlowFile = tilde(p.chainFlowFile, home);

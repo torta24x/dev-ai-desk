@@ -14,7 +14,7 @@ export const secretId = (kind, key) => `module:${kind}:${key}`; // the name of a
 // listeners at each request (partsOf); a module that is not on gives null for each of its names, and the null path of today answers.
 export const PARTS = Object.freeze({ repos: ['branchesHold', 'reopen'], 'github-sync': ['ghSync'], ci: ['ci'], deploy: ['pipeline'], usage: ['usage'],
   sessions: ['flow', 'activityReader', 'activityDir', 'activityRepos', 'restarter', 'autoMove'], system: ['system'], claude: ['accounts', 'limits', 'claudeUsage'],
-  handover: ['handover', 'triesFile'], chat: ['prompts', 'chat'], notify: ['notify'], machines: ['inbox'], docs: ['docs'], reports: ['reportsFile'] });
+  handover: ['handover', 'triesFile'], chat: ['prompts', 'chat'], notify: ['notify'], machines: ['inbox'], docs: ['docs'], reports: ['reportsFile'], mytime: ['myTime'] });
 const LOCAL_ONLY = ['docs', 'handover', 'triesFile'], PUBLIC_ONLY = ['inbox']; // as start() of today gives them to the two listeners
 export const GENERIC = /^\/api\/m\/([a-z][a-z0-9-]{0,30})(\/[A-Za-z0-9._~/-]{0,200})?$/; // the routes of a NEW module: def.handle answers them
 

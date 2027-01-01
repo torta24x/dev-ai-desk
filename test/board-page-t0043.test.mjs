@@ -118,7 +118,7 @@ test('BU-T6b: the Board\'s Filters button opens and shuts the Board\'s sheet, wh
 
 const THREADS = 'Threads: open asks and the sessions on this machine';
 test('BU-T7: the Threads button, its dialog title and its hint say the same thing', async (t) => {
-  assert.match(HTML, new RegExp(`<button id="actBtn" hidden title="${THREADS}">Threads</button>`)); // Delta 2026-12-29 (T-0333, owner 12-29 "We don't need threads for now"): hidden until tabs.threads; the names hold (T-0043)
+  assert.match(HTML, new RegExp(`<button id="actBtn" data-mod="sessions" hidden title="${THREADS}">Threads</button>`)); // Delta 2026-12-29 (T-0333, owner 12-29 "We don't need threads for now"): hidden until tabs.threads; the names hold (T-0043)
   const p = await runPage(t, createDeskServer(oneTicket()));
   await p.byId.get('actBtn').onclick(); await new Promise((r) => setTimeout(r, 80));
   const h3 = walk(p.byId.get('dlgBody'), (n) => n.tag === 'h3')[0];

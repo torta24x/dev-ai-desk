@@ -6,6 +6,7 @@
 // CHT-T12 s4 its own delivery types nothing into a pane in copy mode or one that cannot be asked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { startText } from './helpers/start-text.mjs'; // 2027-01-01 (T-0425): the start lies in server.mjs and in the modules
 import { readFileSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { openPrompts } from '../src/prompts.mjs';
@@ -39,5 +40,5 @@ test('CHT-T12 s4 copy mode stops the tab too', async (t) => {
   const { paneTakesKeys } = await load('src/chat-pane.mjs'); const d = await promptDesk(t); t.after(() => rmSync(d.dir, { recursive: true, force: true })); const own = await d.as('owner'); await own('POST', '/api/prompts', { target: 'manager', text: 'x' });
   const run = async (answer) => { const exec = fakeExec({ 'desk-pane-1': SCREENS.idle }); const inner = async (cmd, args) => (args[0] === 'display-message' ? answer : exec(cmd, args)); const p = openPrompts({ file: d.file, config: d.config, store: d.store, exec: inner, passcodes: openPasscodes(join(d.dir, 'passcodes.json')), takesKeys: (pane) => paneTakesKeys(inner, pane) }); await p.deliver(); p.close(); return exec.sent().length; };
   for (const a of [{ code: 0, stdout: '0|1|0\n' }, { code: 0, stdout: '1|0|0' }, { code: 0, stdout: '0|0|1' }, { code: 1, stdout: '0|0|0' }, { code: 0, stdout: '' }, undefined]) assert.equal(await run(a), 0, JSON.stringify(a)); assert.equal(await run({ code: 0, stdout: '0|0|0\n' }), 2, 'and a pane that takes keys gets its line'); assert.equal(PASS('owner').length > 11, true);
-  assert.ok(/openPrompts\(\{[^\n]*takesKeys/.test(readFileSync(new URL('../src/server.mjs', import.meta.url), 'utf8')), 'the server passes the check');
+  assert.ok(/openPrompts\(\{[^\n]*takesKeys/.test(startText()), 'the server passes the check');
 });

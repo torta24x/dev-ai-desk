@@ -8,36 +8,30 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { DeskError, STATUSES, MOVES, openStore, isPerson, withTransitions } from './store.mjs';
 import { testingSummary, stuckOf } from './test-loop.mjs'; // Delta 2026-12-29 (T-0391)
-import { onlyOf, openAccounts } from './accounts.mjs';
+import { onlyOf } from './accounts.mjs';
 import { accountsRoute } from './accounts-api.mjs';
-import { openRestarter, realExec } from './sessions.mjs';
+import { realExec } from './sessions.mjs';
 import { openAccess, httpsJson } from './access.mjs'; // Δ 2026-12-13 (T-0128): Cloudflare Access gate
-import { openPrompts } from './prompts.mjs'; // Δ 2026-12-13 (T-0128): prompts from the page
-import { createActivityReader, inlineReader } from './activity-reader.mjs'; // Δ 2026-12-22 (T-0215): the session logs are read in a worker
+import { inlineReader } from './activity-reader.mjs'; // Δ 2026-12-22 (T-0215): the session logs are read in a worker
 import { isPage, loginFor, safeNext } from '../public/address.js'; // Delta 2026-12-29 (T-0326): the closed list of page addresses, one copy for page and server
 import { startLoopLag } from './loop-lag.mjs';
-import { note, step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
+import { step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { openPasscodes, openSessions } from './auth.mjs';
-import { flowRefresher, flowRoute, openFlowCache } from './flowapi.mjs';
+import { flowRoute } from './flowapi.mjs';
 import { leanTicket } from './board-lean.mjs'; // Delta 2026-12-29 (T-0328): no pictures on the board
-import { collect, inboxMachines, listAgents } from './collector.mjs';
+import { inboxMachines } from './collector.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { openPipeline } from './pipeline.mjs'; // Δ 2026-12-16 (T-0072): deploy graph state
-import { existsSync } from 'node:fs';
-import { createUsage, dockerPsql, usageIntervalMs } from './usage.mjs';
-import { openCi } from './ci.mjs'; // T-0112: the CI tab
 import { ciCaller, ciRoute, writeCi } from './ciapi.mjs';
-import { systemRoute, openSystem, createPending } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API; Δ 2026-12-21 (T-0158): Pending strip
+import { systemRoute } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API; Δ 2026-12-21 (T-0158): Pending strip
 import { etagFor, tagOf, unchanged, writeAnswer, writeAnswerLater } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
-import { INBOX_PATH, openInbox } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
+import { INBOX_PATH } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
 import { checkEmails, checkClosers } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
 import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-22 (T-0208): the Branches page API
 import { REPORTS_FILE, reportsAnswer, reportsSwitch } from './reports.mjs'; // Δ 2026-12-22 (T-0205): the Reports tab
 import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
 import { ticketShot } from './ticket-shots.mjs'; // Delta 2026-12-29 (T-0324): the pictures a ticket lists
-import { paneTakesKeys } from './chat-pane.mjs'; // Δ 2026-12-22 (T-0210): asked before the Prompts tab types
-import { configReader, openAutoMove } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the Board follows the running agents
 import { EVENTS_PATH, RUN_PATH, branchEventsRoute, branchRunRoute, openBranchEvents } from './branch-events.mjs'; // Δ 2026-12-22 (T-0208): what happened on one branch
 import { refName } from './branch-stages.mjs'; // Delta 2026-12-24 (T-0240): with isBase, the base names of the config
 import { isBase } from '../public/branch-about.js';
@@ -48,14 +42,14 @@ import { openHolds } from './handover-holds.mjs';
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
 import { namedPage, signInParts } from './signin.mjs'; // Δ 2026-12-25 (T-0269): sign-in on both addresses; off unless config.signIn.enabled is true
 import { guestSee } from './guest-view.mjs'; // Delta 2026-12-25 (T-0256): the one door for what a guest gets
-import { ghSyncAnswer, startGhSync } from './gh-sync-start.mjs'; // T-0406
+import { ghSyncAnswer } from './gh-sync-start.mjs'; // T-0406
 import { openViewProjects } from './view-projects.mjs'; // 2027-01-01 (T-0269)
-import { setTeamNames } from './flow-chain.mjs'; // D24 (T-0405)
-import { foldersOf, openConnectors, keyDirOf, secretRun } from './connectors.mjs'; // 2027-01-01 (T-0425): Settings > Connectors
+import { foldersOf, ghNameOf, openConnectors, keyDirOf } from './connectors.mjs'; // 2027-01-01 (T-0425): Settings > Connectors
 import { CONNECTORS_PAGE, connectorsHere, openConnectorsDoor } from './connectors-api.mjs';
-import { overlay, siteOf } from './connectors-contract.mjs';
-import { findGh, makeRun } from './branch-read.mjs';
-import { openNotify } from './notify.mjs';
+import { CLAUDE_HOME, overlay, siteOf } from './connectors-contract.mjs';
+import { openModulesDoor } from './modules/api.mjs'; // 2027-01-01 (T-0425): every outside link is a module
+import { findModules, openModules } from './modules/registry.mjs';
+import { seedDefs } from './modules/seed.mjs';
 import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -116,18 +110,21 @@ Object.assign(HTTP_FOR, { bad_request: 400, no_run: 404 }); // Δ 2026-12-24 (T-
 Object.assign(HTTP_FOR, { not_signed_in: 401, bad_token: 401, view_only: 403, agent_scope: 403, no_rule: 403, passcodes_unreadable: 503 });
 Object.assign(ASSETS, { '/viewer.js': 'text/javascript' });
 Object.assign(ASSETS, { '/connectors.js': 'text/javascript', '/connectors.css': 'text/css' }); // 2027-01-01 (T-0425)
+Object.assign(ASSETS, { '/modules.js': 'text/javascript', '/modules.css': 'text/css' }); // 2027-01-01 (T-0425): Settings > Modules
 // Δ 2026-12-24 (T-0247): the Handover tab is opt in: only `"handover": { "enabled": true }` opens its engine.
 export const handoverEnabled = (config) => config?.handover?.enabled === true;
 
 // Δ 2026-12-25 (T-0247): the accounts, or, when their folder cannot be read, a stand-in: the desk starts all the same, each call says what is
 // wrong and looks again, so no restart is needed once the folder is right.
+const REAL = Symbol('the accounts behind the words'); // 2027-01-01 (T-0425): asked at the stop, which must not open them
+export const accountsBehind = (accounts) => (accounts == null ? null : REAL in accounts ? accounts[REAL] : accounts);
 export function accountsOrWords(open, { dir, log = console.error }) {
   let real = null; const words = (e) => `the accounts folder cannot be read (${e.code}): ${dir}`;
   try { return open(); } catch (e) { if (typeof e?.code !== 'string' || !e.syscall) throw e; log(`Dev Desk runs without the accounts: ${words(e)}`); }
-  return new Proxy({}, { get: (_, key) => (typeof key !== 'string' || key === 'then' ? undefined : (...args) => {
+  return new Proxy({}, { get: (_, key) => (key === REAL ? real : typeof key !== 'string' || key === 'then' ? undefined : (...args) => {
     try { real ??= open(); } catch (e) { throw new DeskError('accounts_unreadable', words(e), 'Make it a folder that this user can read and write (mode 700), then open this page again.'); }
     return real[key](...args);
-  }) });
+  }), has: (_, key) => key === REAL });
 }
 // Δ 2026-12-25 (T-0258): a stop removes the folders of waiting sign-ins, then the desk ends by the same signal, as before.
 // opened() is asked at that moment: the accounts can be opened later than this, or never (null). A signal that was ignored at the
@@ -150,7 +147,7 @@ export const chatEnabled = (config) => config?.chat?.enabled === true && branche
 export async function limitsFromConfig(config, { example = {}, home = process.env.HOME ?? '', accounts = null, restarter = null, claudeUsage = null, store = null, held = null, exec = realExec, load = () => import('./limits.mjs') } = {}) {
   if (config?.limits?.on !== true) return null;
   const c = { ...(example?.limits ?? {}), ...config.limits }; const n = config.system?.name;
-  return (await load()).createLimits({ dir: typeof c.dir === 'string' && c.dir ? c.dir : '~/.claude/limit-stops', exec, restarter, accounts, home, scanMs: c.scanMs, ...(held ? { held } : {}),
+  return (await load()).createLimits({ dir: typeof c.dir === 'string' && c.dir ? c.dir : `${CLAUDE_HOME}/limit-stops`, exec, restarter, accounts, home, scanMs: c.scanMs, ...(held ? { held } : {}),
     machine: (typeof n === 'string' && /^[A-Za-z0-9 -]{1,30}$/.test(n) ? n : 'Desk').replaceAll(' ', '-'), usageView: () => claudeUsage?.view?.() ?? null, // the usage row's machine name
     tickets: () => store?.list() ?? [], setTicket: store ? (key, patch, who) => store.update(key, patch, who) : null });
 }
@@ -203,36 +200,34 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   // Δ 2026-12-12 (owner: public URL, grill Q6 "7 days"): one length for the session and its cookie, from config.
   const hours = Number(sessionHours) > 0 ? Number(sessionHours) : 12;
   // A session lives while its person may still sign in and their passcode is the one it started under.
-  const ci = arguments[1]?.ci ?? null; // T-0112: openCi(...) or null (CI tab off); read here so the signature line stays as other branches edit it
-  const inbox = arguments[1]?.inbox ?? null; // Δ 2026-12-19 (T-0143): openInbox(...) or null (door off); public listener only
-  const claudeUsage = arguments[1]?.claudeUsage ?? null; // Δ 2026-12-21 (T-0158): createClaudeUsage(...) or null (usage route answers off)
+  // 2027-01-01 (T-0425): every part of a module is asked at each request, for a module goes on and off while the desk runs. Without modules (most tests) the
+  // parts are those that were given. The names are those of PARTS in modules/contract.mjs; null = off, and the line of its route answers as it always did.
+  const given = arguments[1] ?? {}, modules = given.modules ?? null, modulesDoor = given.modulesDoor ?? null;
   const viewProjects = arguments[1]?.viewProjects ?? null; // 2027-01-01 (T-0269): openViewProjects(...) or null (nothing is ticked)
   viewProjects?.serve(store.config);
-  // Δ 2026-12-22 (T-0208): openBranches(...) or null (Branches tab off). 2027-01-01 (T-0425): asked at each request, for a new Repo connector brings a new reader.
-  const branchesHold = arguments[1]?.branchesHold ?? { now: () => ({ branches: arguments[1]?.branches ?? null }) };
   const connectorsDoor = arguments[1]?.connectors ?? null, connectorsHereNow = connectorsHere(store.config, { publicMode }); // 2027-01-01 (T-0425): openConnectorsDoor(...) or null
-  const notify = arguments[1]?.notify ?? null; // 2027-01-01 (T-0425): openNotify(...) or null
-  const chat = arguments[1]?.chat ?? null; // Δ 2026-12-22 (T-0210): openChat(...) or null (chat off)
-  // Δ 2026-12-24 (T-0241): openDocs(...) or null (off). The public listener, and a local one whose host is not loopback, never hold it, whatever they are given: they only know that it is there.
-  const docs = publicMode || !LOOPBACK.has(store.config.host ?? '127.0.0.1') ? null : arguments[1]?.docs ?? null;
-  // Δ 2026-12-24 (T-0247): openHandover(...) or null. Never held by the public listener or on a host that is not loopback; those, and a relayed request, get 404.
-  const handover = publicMode || !LOOPBACK.has(store.config.host ?? '127.0.0.1') ? null : arguments[1]?.handover ?? null;
-  const handoverHere = (req) => Boolean(handover) && LOOPBACK.has(req.socket.server?.address()?.address) && !RELAYED.some((h) => h in req.headers);
+  // Docs (T-0241) and the handover (T-0247) are held by a local listener on a loopback host only, whatever it is given: the public one only knows that the docs are there.
+  const loopbackHere = !publicMode && LOOPBACK.has(store.config.host ?? '127.0.0.1');
+  const fixedParts = { ci: null, inbox: null, claudeUsage: null, notify: null, chat: null, docs: null, handover: null, triesFile: null, myTime: null, autoMove: null, ghSync: null, limits: null, activityReader: null, pipeline: null,
+    ...given, accounts, activityDir, activityRepos, flow, restarter, usage, system, prompts, branchesHold: given.branchesHold ?? { now: () => ({ branches: given.branches ?? null }) }, docsThere: given.docsThere === true || Boolean(given.docs) };
+  const worked = (names, make) => { let last = null, got; return (p) => { if (!last || names.some((n) => last[n] !== p[n])) { got = make(p); last = p; } return got; }; }; // worked out again when a part is another object
+  const readerOf = worked(['activityReader', 'activityDir', 'activityRepos'], (p) => p.activityReader ?? (p.activityDir ? inlineReader({ dir: p.activityDir, repos: p.activityRepos }) : null));
   // Δ 2026-12-25 (T-0247): the passcode gate of a real run; the shell counts its wrong tries in the same file.
-  const handoverDoor = handover ? arguments[1]?.door ?? openDoor({ passcodes, owners: store.config.owners, file: arguments[1]?.triesFile ?? null }) : null;
+  const doorOf = worked(['handover', 'triesFile'], (p) => (p.handover ? given.door ?? openDoor({ passcodes, owners: store.config.owners, file: p.triesFile }) : null));
+  const reportsOf = (p) => (modules ? p.reportsFile : given.reportsFile ?? (p.flow?.inboxDir ? join(p.flow.inboxDir, REPORTS_FILE) : null)); // Δ 2026-12-22 (T-0205): read only, never written here
+  const ownPipeline = modules ? null : openPipeline({ config: store.config, file: given.pipelineFile ?? process.env.DESK_PIPELINE ?? null, dataDir: given.dataDir ?? null, home: process.env.HOME }); // Δ 2026-12-16 (T-0072): the loop's state file
+  const partsNow = () => {
+    const p = modules ? { ...fixedParts, ...modules.parts(publicMode) } : { ...fixedParts }; if (!loopbackHere) p.docs = p.handover = null;
+    return { ...p, reader: readerOf(p), handoverDoor: doorOf(p), reportsFile: reportsOf(p), pipeline: modules ? p.pipeline : ownPipeline };
+  };
+  const handoverHere = (req, handover) => Boolean(handover) && LOOPBACK.has(req.socket.server?.address()?.address) && !RELAYED.some((h) => h in req.headers);
   const held = arguments[1]?.held ?? null; // Δ 2026-12-25 (T-0247): held() -> the id of the handover run that holds the accounts, or null; on both listeners, for both change the same sign-in
-  const docsThere = arguments[1]?.docsThere === true || Boolean(arguments[1]?.docs);
   const layouts = arguments[1]?.layouts ?? null; // Δ 2026-12-22 (T-0218): openLayouts(...) or null (sizes are not kept)
-  const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
   const ticketShots = shotSettings(store.config.tickets?.shots, { home: process.env.HOME, warn: (m) => console.warn(m.replace('branches.', 'tickets.')) }); // Delta 2026-12-29 (T-0324): no root = off
   // Δ 2026-12-22 (T-0208): the reader with its shots and events of this listener, made again only when the reader is another one.
-  let branchesPart = null; const branchesNow = () => { const { branches } = branchesHold.now(); if (!branchesPart || branchesPart.branches !== branches) branchesPart = { branches, shots: branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null, events: branches ? openBranchEvents({ branches, config: store.config }) : null }; return branchesPart; };
+  let branchesPart = null; const branchesNow = () => { const branches = partsNow().branchesHold?.now().branches ?? null; if (!branchesPart || branchesPart.branches !== branches) branchesPart = { branches, shots: branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null, events: branches ? openBranchEvents({ branches, config: store.config }) : null }; return branchesPart; };
   branchesNow(); // at the start, as before
-  const reportsFile = arguments[1]?.reportsFile ?? (flow?.inboxDir ? join(flow.inboxDir, REPORTS_FILE) : null); // Δ 2026-12-22 (T-0205): read only, never written here
   const fromOwnPage = originCheck(store.config); // Δ 2026-12-22 (T-0171 review r2)
-  const ghSync = arguments[1]?.ghSync ?? null; // T-0406: null = off
-  const limits = arguments[1]?.limits ?? null; // Δ 2026-12-24 (T-0248): createLimits(...) or null (off: GET { off: true }, POST 404)
-  const pipeline = openPipeline({ config: store.config, file: arguments[1]?.pipelineFile ?? process.env.DESK_PIPELINE ?? null, dataDir: arguments[1]?.dataDir ?? null, home: process.env.HOME }), pipelineFile = pipeline.file; // Δ 2026-12-16 (T-0072): the loop's state file
   // Δ 2026-12-25 (T-0269): signIn = the sign-in of this listener, or null: off, and every line below runs as before. On, the sessions are its own, kept on disk.
   const signIn = arguments[1]?.signIn ?? null;
   const sessions = signIn ? signIn.sessions : openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
@@ -259,9 +254,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const withTickets = (f) => ({ ...f, tickets: () => flowTickets(store, store.kept()) });
   // Δ 2026-12-22 (T-0215): the last finished result, never a scan inside a request. start() hands one worker reader to both
   // listeners; the inline one is for a server made without it (tests). No result yet = null sums and reading (or failed), never 0.
-  if (activityDir && !arguments[1]?.activityReader && !toldInline) { toldInline = true; console.error('activity: no activityReader given, the session logs are read inside each request'); }
-  const reader = arguments[1]?.activityReader ?? (activityDir ? inlineReader({ dir: activityDir, repos: activityRepos }) : null);
-  const activity = () => {
+  if (activityDir && !modules && !given.activityReader && !toldInline) { toldInline = true; console.error('activity: no activityReader given, the session logs are read inside each request'); }
+  readerOf(fixedParts); // at the start, as before
+  const activity = (reader) => {
     if (!reader) return NO_ACTIVITY;
     const a = reader.activity();
     const { stale, at, failed } = reader.status();
@@ -274,8 +269,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   // Δ 2026-12-06 (T-0099): gzip when accepted; a polled read carries an ETag and answers 304 with no body when the page's
   // if-none-match still names it. no-store stays: nothing lands in the browser's disk cache.
   // Delta 2026-12-26 (T-0256): the folders and the machines that this desk knows beside its config; asked for a guest only, when a text needs it.
-  const place = () => ({ folders: [process.env.HOME, ROOT, activityDir, flow?.inboxDir, pipelineFile, reportsFile, store.config.pauseDir ? dirname(store.config.pauseDir) : null],
-    machines: [hostname(), ...(flow?.inboxDir ? inboxMachines(flow.inboxDir).map((m) => m.name) : [])] });
+  // 2027-01-01 (T-0425): the folder of the inbox comes in by itself, so the names in it stay hidden from a guest with the sessions off.
+  const place = () => { const p = partsNow(), inboxDir = given.inboxDir ?? p.flow?.inboxDir; return { folders: [process.env.HOME, ROOT, p.activityDir, given.logsDir, inboxDir, p.pipeline?.file, p.reportsFile, store.config.pauseDir ? dirname(store.config.pauseDir) : null],
+    machines: [hostname(), ...(inboxDir ? inboxMachines(inboxDir).map((m) => m.name) : [])] }; };
   const pathOf = (req) => new URL(req.url, 'http://desk').pathname;
   const send = (res, status, body) => step('send', () => {
     if (res.deskSee?.guest) ({ status, body } = res.deskSee.answer(res.req.method, pathOf(res.req), status, body)); // Delta 2026-12-25 (T-0256): before the ETag, so it is of the guest's own body
@@ -338,6 +334,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     // Δ 2026-12-25 (T-0269): with the sign-in on, the header names nobody: who and kind (admin, view, agent) come from the session or the token.
     const path = url.pathname, page = isPage(path) && req.url.split('?')[0] === path; // Delta 2026-12-29 (T-0326): the raw text too: new URL() turns //x/board and /x/../board into /board
     let who = signIn ? '' : req.headers['x-desk-user'] ?? '', kind = null;
+    const { ci, inbox, claudeUsage, chat, docs, docsThere, handover, handoverDoor, autoMove, reportsFile, ghSync, limits, pipeline, flow, usage, system, accounts, restarter, prompts, notify, myTime, reader } = partsNow(); // 2027-01-01 (T-0425): the parts of this request
     try {
       if (!publicMode && INBOX_PATH.test(path)) return send(res, 404, { error: 'not_found' }); // Δ 2026-12-19 (T-0143): public listener only
       if (!publicMode && !addressedHere(req)) throw new DeskError('bad_host', 'this listener answers only requests addressed to this machine');
@@ -403,6 +400,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (req.method === 'GET' && Object.hasOwn(ASSETS, path)) {
         return writeAnswer(req, res, 200, { 'content-type': `${ASSETS[path]}; charset=utf-8`, 'cache-control': 'no-store' }, await readFile(join(publicDir, path.slice(1))));
       }
+      const modFile = req.method === 'GET' ? /^\/mod-([a-z][a-z0-9-]{0,30})\.(js|css)$/.exec(path) : null; // 2027-01-01 (T-0425): the page files of a module on the list
+      if (modFile && modules?.has(modFile[1])) { let text = null; try { text = await readFile(join(publicDir, path.slice(1))); } catch { /* it has none */ } if (text !== null) return writeAnswer(req, res, 200, { 'content-type': `text/${modFile[2] === 'js' ? 'javascript' : 'css'}; charset=utf-8`, 'cache-control': 'no-store' }, text); }
       if (!path.startsWith('/api/')) return send(res, 404, { error: 'not_found' });
 
       // The local board page asks who may pick themselves before it has a name; agents act through the desk command.
@@ -416,6 +415,16 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       const see = res.deskSee = guestSee(store.config, { who, publicMode, kind, tickets: () => store.kept(), place });
       if (see.closed(req.method, path)) return send(res, 404, { error: 'not_found' }); // no row for this change: it does not run
       const outside = publicMode || see.guest; // not who asks but where the answer goes: Branches and CI keep machine detail, shots and logs from the public address, for an owner there too
+      // 2027-01-01 (T-0425): the gate of the modules, after the sign-in and after the door of a guest. A route of before says pass: its line below answers with its part null.
+      const shut = modules?.gate(req.method, path); if (shut) return send(res, shut.status, shut.body);
+      if (path === '/api/modules' || path.startsWith('/api/modules/')) { // all its checks are in its route, in one order; it never throws
+        const r = modulesDoor && !see.guest ? await modulesDoor.route({ method: req.method, path, who, isOwner: store.config.owners.includes(who), req, publicMode, here: connectorsHereNow, readBody: (max) => readBody(req, max) }) : { status: 404, body: { error: 'not_found' } };
+        return send(res, r.status, r.body);
+      }
+      if (path.startsWith('/api/m/')) { // the routes of a new module: for an owner or an admin
+        const r = modulesDoor && !see.guest ? await modulesDoor.generic({ method: req.method, path, query: url.searchParams, who, isOwner: store.config.owners.includes(who), isAdmin: kind === 'admin', local: !publicMode && !RELAYED.some((h) => h in req.headers), req, readBody: () => readBody(req) }) : { status: 404, body: { error: 'not_found' } };
+        return send(res, r.status, r.body);
+      }
       if (path === '/api/prompts' || path.startsWith('/api/prompts/')) { // Δ 2026-12-13 (T-0128)
         const r = prompts && await prompts.route({ method: req.method, path, who, publicMode, headers: req.headers, body: req.method === 'POST' ? await readBody(req) : null });
         return r ? send(res, r.status, r.body) : send(res, 404, { error: 'not_found' });
@@ -441,7 +450,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         throw req.method === 'GET' && ['/api/docs/map', '/api/docs/file', '/api/docs/flows', '/api/docs/graphs', '/api/docs/graph'].includes(path) ? new DeskError('docs_off', 'the docs are off here') : new DeskError('not_found', 'no such route');
       }
       if (path === '/api/handover' || path.startsWith('/api/handover/')) { // Δ 2026-12-24 (T-0247)
-        if (!handoverHere(req)) throw new DeskError('not_found', 'no such route');
+        if (!handoverHere(req, handover)) throw new DeskError('not_found', 'no such route');
         const r = await handoverRoute({ method: req.method, path, who, isOwner: store.config.owners.includes(who), headers: req.headers, sameOrigin: fromOwnPage, handover, door: handoverDoor, readBody: () => readBody(req) });
         return send(res, r.status, r.body);
       }
@@ -453,7 +462,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (!ci && path === '/api/ci/runs' && req.method === 'GET') return await writeCi(req, res, { status: 200, body: { enabled: false, runs: [] } });
       if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode: outside, see, isOwner: store.config.owners.includes(who) }) : null);
       if (req.method === 'GET' && path === '/api/board') {
-        const { summary, byBranch, sessions: _sessions, ...read } = activity(); // Δ 2026-12-22 (T-0215): read = reading, failed, stale, at
+        const { summary, byBranch, sessions: _sessions, ...read } = activity(reader); // Δ 2026-12-22 (T-0215): read = reading, failed, stale, at
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
         // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
         // Delta 2026-12-29 (T-0328): the figure and the tickets are of one ticket list; round says of which agent list; ?pictures=1 is the answer of before: pictures, no round.
@@ -464,9 +473,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const tickets = all.map((t) => ({ ...(full ? t : leanTicket(t)), tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
         // Delta 2026-12-25 (T-0194): the config goes out through the allow list of board-config.mjs; store.config keeps every key.
         const bases = basesOf(store.config, see.guest); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
-        return await sendBoard(res, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config, { guest: see.guest }), activity: { ...summary, ...read, agentsRunning: live, figure, ...(full || fb?.round === undefined ? {} : { round: fb.round }) }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req) && store.config.owners.includes(who) ? { handover: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
+        return await sendBoard(res, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config, { guest: see.guest }), activity: { ...summary, ...read, agentsRunning: live, figure, ...(full || fb?.round === undefined ? {} : { round: fb.round }) }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req, handover) && store.config.owners.includes(who) ? { handover: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
       }
-      if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity()));
+      if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity(reader)));
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
         if (!store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner reads the auto-move');
         return send(res, 200, { mode: 'off', onAt: null, last: null, ...autoMove?.status(), report: autoMove?.report() ?? [], collectorMs: flow?.status?.().lastMs ?? null });
@@ -486,7 +495,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         if (!fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused');
         const r = reportsSwitch(reportsFile, await readBody(req)); return send(res, r.status, r.body); // '/api/reports/switch'
       }
-      if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipeline.answer());
+      if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipeline ? pipeline.answer() : { off: true });
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         { const lists = flow?.cache && !see.guest && url.searchParams.get('stamp') === '1' && (path === '/api/flow/agents' || path === '/api/flow/tasks'); // Delta 2026-12-29 (T-0328): the lists read the tables, so settled is false while a round writes them
@@ -545,7 +554,7 @@ const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, repo:
 
 // T-0007: the same with what the stage strip needs: the last move and the step fields; of a blocker its words only, cut short.
 const wordsOf = (b) => (typeof b === 'string' ? b : typeof b?.what === 'string' ? b.what : null)?.slice(0, 300) ?? null;
-function flowTickets(store, list) {
+export function flowTickets(store, list) {
   const moved = store.movedAt?.() ?? {};
   return list.map((t) => ({ ...flowTicket(t), movedAt: moved[t.key] ?? t.startedAt ?? t.createdAt ?? null, stage: { steps: t.fields?.steps ?? null, step: t.fields?.step ?? null, stepAt: t.fields?.stepAt ?? null, blocker: t.fields?.blocker ? { what: wordsOf(t.fields.blocker) } : null } }));
 }
@@ -567,7 +576,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-21 (T-0193): this start never runs validateConfig, so the email map is checked here, before any folder,
   // database or listener: a bad map stops the start with "config key emails must ...".
   checkEmails(config);
-  const only = onlyOf(config); // Δ 2026-12-29 (T-0334): the account names of this desk; a bad list stops the start here too
+  onlyOf(config); // Δ 2026-12-29 (T-0334): a bad list of account names stops the start here too
   checkClosers(config); // Δ 2026-12-29 (T-0393): closers name people, never an agent
   console.log(`Dev Desk transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
   // Pause files (data/pause/<key>-<time>.md) sit in the board's own data folder; the store checks a linked file is there.
@@ -578,117 +587,58 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const host = config.host ?? '127.0.0.1'; const port = Number(process.env.DESK_PORT ?? config.port ?? 4780);
   if ((host === '0.0.0.0' || host === '::') && !config.allowedHosts?.length)
     console.warn(`Dev Desk listens on ${host}, but the local listener trusts x-desk-user and is not for the network: set host to 127.0.0.1 and use the SSH tunnel or the public listener`);
-  // Sign-in files live in the Claude folder of the user running this server; the command comes from config.
-  const slotsDir = site.accountsDir;
-  let opened = null; // Δ 2026-12-25 (T-0258): the accounts themselves, not the stand-in: the stop and the sweep do nothing when there are none
-  const accounts = config.loginCommand && accountsOrWords(() => opened = openAccounts({ slotsDir, only, // Δ 2026-12-29 (T-0334)
-    liveFile: site.credentialsFile, loginCommand: config.loginCommand, profileUrl: 'https://api.anthropic.com/api/oauth/profile' }), { dir: slotsDir });
-  stopBySignal(() => opened);
-  try { const n = opened?.sweepLogins(); if (n?.removed + n?.failed > 0) console.log(`Dev Desk removed ${n.removed} sign-in folders of an ended desk (${n.failed} could not be removed)`); } catch { /* the desk starts all the same */ }
+  let modules = null; stopBySignal(() => accountsBehind(modules?.part('claude')?.accounts)); // 2027-01-01 (T-0425): the accounts of that moment
   // Δ 2026-12-25 (T-0247): asked at each account door and before each prompt, whatever handover.enabled says: the shell can start a run without the tab.
   const runsDir = [config.handover?.runsDir, example.handover?.runsDir, join(dataDir, 'handover')].find((d) => typeof d === 'string' && d), held = openHolds({ runsDir: runsDir.startsWith('~/') ? join(home, runsDir.slice(2)) : runsDir }).heldBy;
-  const restarter = openRestarter({ exec: realExec, projectsDir: site.projectsDir, sessionsDir: site.sessionsDir, held });
-  const activityDir = config.activityDir ?? site.projectsDir;
-  // Δ 2026-12-22 (T-0215): one reader for both listeners and the usage view; its first scan starts here, in its own thread.
-  const activityReader = createActivityReader({ dir: activityDir, repos: foldersOf(config.repos, home ?? ''), maxMb: config.activity?.workerMaxMb ?? example.activity?.workerMaxMb,
-    keptFile: join(dataDir, 'activity-last.json'), log: console.error });
   startLoopLag({ log: console.error });
-  // The Flow collector: one run every config.flow.refreshMs (30 s) for both listeners, into its own tables in the board
-  // SQLite, through its own connection. It reads the same folders the activity view may see (config.repos).
+  // The connection of the Flow tables, in the board SQLite. Core: a module uses it and never closes it.
   const flowDb = new DatabaseSync(dbFile, { timeout: 5000 });
   flowDb.exec('PRAGMA synchronous = NORMAL'); // Δ 2026-12-24 (T-0237): no wait for the disk at each COMMIT; a power cut loses the last rounds, the next one writes the agents again
-  const flowConfig = { ...config, flow: { ...(example.flow ?? {}), ...(config.flow ?? {}) } };
-  const claudeProjectsDir = config.flow?.projectsDir ?? activityDir;
   // Other machines push <machine>.json here (src/mac-reporter.mjs); their agents join the list with a machine label.
   const inboxDir = config.flow?.inboxDir ?? join(dataDir, 'inbox'); mkdirSync(inboxDir, { recursive: true, mode: 0o700 });
   const chainFlow = openDeskChainFlow({ config, home, dataDir, inboxDir }); // Δ 2026-12-12 (T-0119): chain flow state
-  // Δ 2026-12-24 (T-0237): the round's list for /api/flow and usage, read once before the first page and after each round, a failed one too.
-  const flowCache = openFlowCache({ db: flowDb, config: flowConfig, maxAgeMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000 });
-  await flowCache.refresh().catch((e) => console.error(`flow list not read: ${e?.message ?? e}`));
-  let afterCollect = () => {}; // Δ 2026-12-22 (T-0214): set below, once the Branches reader is open
-  const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: async () => { try { const boardTickets = step('ticket list', () => flowTickets(store, store.kept())); await new Promise((r) => setImmediate(r)); /* Delta 2026-12-29 (T-0237): the list and the sweep are two turns */ await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets, repos: foldersOf(config.repos, home ?? ''), note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
-  const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? site.credentialsFile, status: flowStatus, chainFlow, cache: flowCache }; // Δ 2026-12-12 (T-0119)
-  // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
-  // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.
-  const usageEnv = process.env.DESK_USAGE_ENV ?? config.usage?.envFile;
-  const usage = usageEnv && existsSync(usageEnv) ? createUsage({ run: dockerPsql({ envFile: usageEnv }), intervalMs: usageIntervalMs(config), tz: site.timeZone }) : null;
-  usage?.refresh();
-  // T-0112: the CI tab reads QServer's CI files (read-only); off unless this board's config says ci.enabled true.
-  const ci = ciEnabled(config) ? openCi({ ...(example.ci ?? {}), ...config.ci }, { home, site, tickets: () => store.kept(), hub: () => branchesFwd?.hub?.() ?? null, dataDir }) : null;
-  // Δ 2026-12-21 (T-0158): owner "refresh rate should be 10s only when someone is watching the page": no timer; a viewer
-  // call samples when the cache is older than config.system.refreshMs. Pending = queued CI runs + open load-blocked tickets.
-  const system = openSystem({ config, inboxDir, pending: createPending({ ci, tickets: () => store.kept() }) });
-  // Δ 2026-12-21 (T-0158): owner "disaply current accpunt usage (claude)and details what has consume max token": opt in by
-  // config.system.claudeUsage true; the module loads only then. Label = system.name, else the word Desk (never a host name).
-  const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system, topSource: activityReader.top, topStatus: activityReader.status }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
-  const ghSync = startGhSync({ config, store, file: join(dataDir, 'gh-sync.sqlite'), home }); // T-0406: null unless githubSync.enabled
   const viewProjects = openViewProjects({ file: join(dataDir, 'view-projects.json'), config, repos: () => store.kept().map((t) => t.repo) }); // 2027-01-01 (T-0269): one for both listeners
-  const limits = await limitsFromConfig(config, { example, home, accounts, restarter, claudeUsage, store, held, exec: realExec }); // Δ 2026-12-24 (T-0248): one instance for both listeners
-  // Δ 2026-12-22 (T-0208): one Branches reader for both listeners, so one cache; its module loads only when the tab is on.
-  // 2027-01-01 (T-0425): with connectors, a gh call in the folder of a repo may get the token of its GitHub connector (secretRun); every other call is the same.
-  const ghOf = () => { const { gh } = { ...(example.branches ?? {}), ...(config.branches ?? {}) }; return findGh(typeof gh === 'string' && gh && !gh.startsWith('-') ? gh : 'gh', { env: process.env, home }); }; // the very name that branches.mjs uses
-  const openReader = async () => (await import('./branches.mjs')).openBranches({ config, example, dataDir, home, tickets: () => store.kept(),
-    ...(connectors.count() ? { run: secretRun(makeRun(), { secrets: connectors.secrets, tokenFor: connectors.tokenFor, gh: ghOf() }) } : {}),
-    steps: (await import('./branch-steps.mjs')).openBranchSteps({ db: flowDb, tickets: () => store.kept(), repos: (config.branches?.repos ?? example.branches?.repos ?? []).map((r) => r?.name) }) }); // the agent steps come from the collector's own table
-  // The reader of now, for everybody. Auto-move, CI and chat hold branchesFwd: it asks the reader of now, never an old one; null when Branches was off at the start, as before.
-  let reader = branchesEnabled(config) ? await openReader() : null; const branchesHold = { now: () => ({ branches: branchesEnabled(config) ? reader : null }) };
-  const branchesFwd = reader && new Proxy({}, { get: (_, key) => (typeof key !== 'string' || key === 'then' ? undefined : typeof reader[key] === 'function' ? (...a) => reader[key](...a) : reader[key]) });
-  // A Repo connector came, changed or went: the config takes it in place (the store and both listeners hold this object), then a new reader, once the old one is at rest: one writer of branches-state.json.
-  let swap = Promise.resolve();
+  // Δ 2026-12-16 (T-0128, owner Q4 b): one passcode file for the public sign-in and every prompt send on either listener.
+  const passcodes = openPasscodes(join(dataDir, 'passcodes.json'));
+  // Δ 2026-12-25 (T-0269): null unless config.signIn.enabled is true (DESK_SIGNIN=off switches it off for one start). kindOf says what a name is, for the three below.
+  const signIn = signInParts(config, { dataDir, passcodes, alive: () => store.kept(), port }), kindOf = signIn?.kindOf;
+  // 2027-01-01 (T-0425): every outside link is a module: its folder in src/modules, or its block in the seed. What is on: modules.json (the page), else config.json.
+  const today = { limitsFromConfig, usageFromConfig, autoMoveStep, fileState, accountsOrWords, ciEnabled, branchesEnabled, chatEnabled, docsEnabled, handoverEnabled, flowTickets };
+  const found = await findModules({ seed: seedDefs(today) });
+  modules = openModules({ ...found, dataDir, base: { config, example, dataDir, home, root: ROOT, keyDir: keyDirOf(process.env, home), site, store, dbFile, flowDb, inboxDir, chainFlow, connectors, passcodes, exec: realExec, held, kindOf, today, configFile, log: console.error } });
+  await modules.startAll();
+  // A Repo connector came, changed or went: the config takes it in place (the store and both listeners hold this object), then the module reads with a new reader.
+  const wait = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); });
   async function reposChanged() {
     if (fileConfig === config) fileConfig = structuredClone(config); // from now on the desk writes into config, so the words of the file are kept apart
     const next = overlay(fileConfig, connectors.list()); for (const key of ['branches', 'repos']) { if (next[key] === undefined) delete config[key]; else config[key] = structuredClone(next[key]); }
     viewProjects.serve(config);
-    const wait = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); });
-    const mine = swap = swap.then(async () => {
-      const old = reader; if (!old && !branchesEnabled(config)) return;
-      if (old?.idle) await old.idle(); else for (let i = 0; old?.view?.()?.reading && i < 1600; i++) await wait(100);
-      reader = await openReader();
-    }).catch((e) => console.error(`connectors: the Branches reader could not be opened again (${e?.code ?? 'error'})`));
-    await Promise.race([mine, wait(2000)]); // the answer does not wait for a long read; the swap goes on
+    const repos = modules.part('repos'); if (repos?.reopen) await repos.reopen(); else await Promise.race([modules.follow('repos'), wait(2000)]); // the answer does not wait for a long read
   }
-  // Δ 2026-12-22 (T-0214): off unless autoMove.mode in the config file is report or on, read again before each round, so a switch needs no restart; a fault here leaves it off, never the desk.
-  const autoMoveConfig = { ...(example.autoMove ?? {}), ...(config.autoMove ?? {}) }; let autoMove = null;
-  try {
-    autoMove = openAutoMove({ store, config: autoMoveConfig, state: fileState(join(dataDir, 'auto-move.json')), merged: branchesFwd ? () => branchesFwd.merged() : null, worktrees: branchesFwd ? () => branchesFwd.worktrees() : null, reload: configReader(configFile, example.autoMove),
-      listActive: () => listAgents(flowDb, { state: 'active', config: flowConfig }), listAll: (q = {}) => listAgents(flowDb, { ...q, state: 'all', config: flowConfig }) });
-    afterCollect = autoMoveStep({ autoMove, branches: branchesFwd, tickets: () => store.kept(), lookMs: Number(autoMoveConfig.mergeLookMs) || 600000 });
-  } catch (e) { console.error(`auto-move is off: ${e?.message ?? e}`); }
-  // Δ 2026-12-13 (T-0128): prompts from the page and the Access gate, both configured with defaults from the example file.
-  const fullConfig = { ...config, prompt: { ...(example.prompt ?? {}), ...(config.prompt ?? {}) }, access: config.access ?? { enabled: false } };
-  const access = fullConfig.access.enabled ? openAccess({ ...fullConfig.access, fetchJson: httpsJson }) : null; // bad config throws: never silently open
-  // Δ 2026-12-16 (T-0128, owner Q4 b): one passcode file for the public sign-in and every prompt send on either listener.
-  const passcodes = openPasscodes(join(dataDir, 'passcodes.json'));
-  const connectorsDoor = openConnectorsDoor({ connectors, config, fileConfig: () => fileConfig, passcodes, dbFile, dataDir, root: ROOT, home, gh: ghOf, deskPort: port, onChange: async (kind) => { if (kind === 'repo') await reposChanged(); } }); // 2027-01-01 (T-0425): one for both listeners; it makes no file before the first change
-  const notify = openNotify({ connectors });
-  // Δ 2026-12-25 (T-0269): null unless config.signIn.enabled is true (DESK_SIGNIN=off switches it off for one start). kindOf says what a name is, for the three below.
-  const signIn = signInParts(config, { dataDir, passcodes, alive: () => store.kept(), port }), kindOf = signIn?.kindOf;
-  const prompts = openPrompts({ kindOf, file: dbFile, config: fullConfig, store, exec: realExec, passcodes, takesKeys: (target) => paneTakesKeys(realExec, target), held }); // Δ 2026-12-22 (T-0210): takesKeys
-  setInterval(() => prompts.deliver(), Number(fullConfig.prompt.deliverMs) > 0 ? Number(fullConfig.prompt.deliverMs) : 5000);
-  // Δ 2026-12-22 (T-0210): one chat for both listeners: one reader, one sender, one switch. Loaded only when it is on; a bad key stops the start.
-  const chat = chatEnabled(config) ? (await import('./chat-api.mjs')).openChat({ kindOf, config: fullConfig, example, file: dbFile, dataDir, home, projectsDir: claudeProjectsDir, sessionsDir: site.sessionsDir, flowDb, branches: branchesFwd, passcodes, exec: realExec, held }) : null;
-  const docs = docsEnabled(config) ? (await import('./docs-api.mjs')).openDocs({ config, example, home, chainFlow }) : null; // Δ 2026-12-24 (T-0241): loaded only when on; a bad key stops the start; its thread starts with the first look
-  if (docs?.names) setTeamNames(docs.names.of); // D24 (T-0405): the graph names its agents by their team
-  // Δ 2026-12-24 (T-0247): the engine that the CLI opens too, from the same files; opened only when on, given to the local listener only.
-  const handover = handoverEnabled(config) ? await (await import('./handover-run.mjs')).openFromEnv() : null;
+  const onChange = async (kind) => {
+    if (kind === 'repo') await reposChanged(); const name = kind === 'repo' ? 'repos' : kind;
+    if (modules.fresh && !modules.chosen(name) && connectors.list().some((c) => c.kind === kind)) await modules.connect(name); // a new desk: who adds a connector wants its module
+  };
+  const connectorsDoor = openConnectorsDoor({ connectors, config, fileConfig: () => fileConfig, passcodes, dbFile, dataDir, root: ROOT, home, gh: () => ghNameOf(config, example, home), deskPort: port, onChange }); // 2027-01-01 (T-0425): one for both listeners; it makes no file before the first change
+  const modulesDoor = openModulesDoor({ modules, config, passcodes, dbFile, dataDir });
   const layouts = openLayouts({ file: join(dataDir, 'layout.sqlite'), config, kindOf }); // Δ 2026-12-22 (T-0218): one store for both listeners
-  // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
-  // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
-  const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, local: site.machine.id, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
-  const activityRepos = foldersOf(config.repos, home ?? '');
+  const both = { modules, modulesDoor, dataDir, inboxDir, logsDir: config.activityDir ?? site.projectsDir, viewProjects, passcodes, connectors: connectorsDoor, layouts, held };
+  // Optional second listener for outside access: login required, header ignored. Off unless config.public is set, and its module is on at this moment.
+  const publicOn = modules.state('public') === 'on' && Boolean(config.public);
+  // Δ 2026-12-13 (T-0128): the Access gate. Bad config throws: never silently open.
+  const access = publicOn && config.access?.enabled ? openAccess({ ...config.access, fetchJson: httpsJson }) : null;
   // 2027-01-01 (T-0425): a public port that cannot be used costs the public listener only: one line, and the desk on this machine goes on, with the page that can fix it.
   const why = (e) => `${e?.code === 'EADDRINUSE' ? 'is in use' : 'cannot be used'} (${e?.code ?? 'error'})`;
   function openPublic() {
     const { port: open } = config.public, at = config.public.host ?? '0.0.0.0', off = (e) => console.error(`Dev Desk public listener is off: port ${open} ${Number(open) === port ? "is the desk's own" : why(e)}. Give another public port, then start again; the desk on this machine goes on`);
     try {
-      createDeskServer(store, { dataDir, viewProjects, ghSync, signIn: signIn?.signIn(true), inbox, accounts, activityDir, activityReader, activityRepos, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branchesHold, connectors: connectorsDoor, notify, chat, autoMove, layouts, docsThere: Boolean(docs), held, limits })
+      createDeskServer(store, { ...both, signIn: signIn?.signIn(true), publicMode: true, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, access })
         .on('error', off).listen(open, at, () => console.log(`Dev Desk public listener on ${at}:${open}`));
     } catch (e) { off(e); } // a number that is no port is thrown, not told
   }
-  const samePort = Boolean(config.public) && Number(config.public.port) === port; // then the local desk takes it first
-  if (config.public && !samePort) openPublic();
-  createDeskServer(store, { dataDir, viewProjects, ghSync, signIn: signIn?.signIn(false), accounts, activityDir, activityReader, activityRepos, flow, usage, restarter, ci, system, claudeUsage, prompts, branchesHold, connectors: connectorsDoor, notify, chat, autoMove, layouts, docs, handover, held, passcodes, triesFile: handover?.triesFile ?? null, limits })
+  const samePort = publicOn && Number(config.public.port) === port; // then the local desk takes it first
+  if (publicOn && !samePort) openPublic();
+  createDeskServer(store, { ...both, signIn: signIn?.signIn(false) })
     .on('error', (e) => { console.error(`Dev Desk cannot start: port ${port} on ${host} ${why(e)}. Stop the program that has it, or set another port in config.json`); process.exit(1); })
     .listen(port, host, () => { console.log(`Dev Desk on http://${host}:${port}`); if (samePort) openPublic(); });
 }

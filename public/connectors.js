@@ -9,11 +9,11 @@ const HINT = { host: 'server.example.com', port: '22', user: 'someone', keyPath:
 const OFF = 'branches.enabled', OFF_SAYS = 'config.json has branches.enabled false: set it to true, then start again'; // no name clash: the connector is right, the tab is off
 const ACTS = { add: 'added', change: 'changed', remove: 'removed', secret_set: 'secret set', secret_changed: 'secret changed', secret_removed: 'secret removed', secret_dropped: 'secret taken out, the address changed', import: 'taken in from a file', set_aside: 'file set aside' };
 
-export function mountConnectors({ document, root, tab, api, isOwner = () => false, openAccounts = () => {}, copy = null, win = globalThis }) {
+// 2027-01-01 (T-0425): the dialog of the settings screens (Connectors, Modules): one at a time, and always the desk passcode. root = where it hangs.
+export function passcodeDialog({ document, root }) {
   const el = (tag, cls = '', text, attrs = {}) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = text; for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
   const button = (text, id, fn, cls = '') => { const b = el('button', cls, text, { type: 'button', 'data-testid': id }); b.addEventListener('click', fn); return b; };
-  let data = null, open = false, dialog = null, opener = null; const busy = new Set(); // ids of the connectors that are tested now
-
+  let dialog = null, opener = null;
   /* ---- the one dialog: fields when there are some, and always the desk passcode ---- */
   const input = (type, id, label, value = '', hint = '') => {
     const line = el('label', 'confield'), name = el('span', '', label), n = el('input', '', undefined, { type, 'data-testid': id, autocomplete: 'off', spellcheck: 'false', ...(hint ? { placeholder: hint } : {}) });
@@ -24,9 +24,9 @@ export function mountConnectors({ document, root, tab, api, isOwner = () => fals
   function closeDialog() { const d = dialog; if (!d) return; dialog = null; d.drop?.(); for (const n of d.querySelectorAll('input')) n.value = ''; d.close?.(); d.remove(); opener?.focus?.(); opener = null; }
   const faultLines = (e) => [[e.message, e.reason].filter(Boolean).join('. '), ...(Array.isArray(e.faults) ? e.faults.map((f) => `${f.at}: ${CODES[f.code] ?? f.code}`) : [])];
   // send(passcode) -> a promise. The passcode is asked at each change and is not kept.
-  function ask({ title, parts = [], say = [], send, done = () => {}, drop = () => {} }) {
+  function ask({ title, parts = [], say = [], go = 'Save', send, done = () => {}, drop = () => {} }) {
     closeDialog(); opener = document.activeElement; const d = dialog = Object.assign(el('dialog', 'condlg', undefined, { 'data-testid': 'con-dlg', 'aria-label': title }), { drop }), fault = el('div', 'confault', undefined, { role: 'alert', 'data-testid': 'con-fault' }), pass = hidden('con-pass', 'Desk passcode');
-    const save = button('Save', 'con-save', async () => {
+    const save = button(go, 'con-save', async () => {
       if (save.disabled) return; if (!pass.n.value) { fault.replaceChildren(el('p', '', 'Type your desk passcode')); pass.n.focus(); return; }
       save.disabled = true; fault.replaceChildren();
       try { const wait = send(take(pass.n)); const out = await wait; if (dialog === d) closeDialog(); done(out); }
@@ -36,6 +36,12 @@ export function mountConnectors({ document, root, tab, api, isOwner = () => fals
     d.addEventListener('cancel', (ev) => { ev.preventDefault(); closeDialog(); }); d.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeDialog(); } else if (ev.key === 'Enter' && ev.target?.tagName === 'INPUT') { ev.preventDefault(); save.click(); } });
     root.append(d); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); (d.querySelector('input') ?? save).focus();
   }
+  return { el, button, input, hidden, take, ask, closeDialog, faultLines, now: () => dialog };
+}
+
+export function mountConnectors({ document, root, tab, api, isOwner = () => false, openAccounts = () => {}, copy = null, win = globalThis, onDraw = () => {} }) {
+  const { el, button, input, hidden, take, ask, closeDialog, faultLines, now } = passcodeDialog({ document, root });
+  let data = null, open = false; const busy = new Set(); // ids of the connectors that are tested now
 
   const taken = (out) => { if (out?.connectors) data = out; draw(); };
   function edit(kind, c = null) {
@@ -52,7 +58,7 @@ export function mountConnectors({ document, root, tab, api, isOwner = () => fals
   // The input on the card is emptied at the press; the value waits for the passcode in this one call and goes at a cancel. A refused one is typed again.
   function setSecret(c, f, n) {
     let value = take(n); if (!value) return n.focus(); const body = () => { const b = { id: c.id, field: f.key, value }; value = ''; return b; };
-    return ask({ title: `Set the ${f.label.toLowerCase()} of ${c.name}`, done: () => load(), drop: () => { value = ''; }, send: async (passcode) => { if (!value) { closeDialog(); return null; } const b = body(); try { return await api('POST', '/api/connectors/secret', { ...b, passcode }); } catch (e) { if (dialog && ['bad_passcode', 'no_passcode'].includes(e.code)) value = b.value; throw e; } } });
+    return ask({ title: `Set the ${f.label.toLowerCase()} of ${c.name}`, done: () => load(), drop: () => { value = ''; }, send: async (passcode) => { if (!value) { closeDialog(); return null; } const b = body(); try { return await api('POST', '/api/connectors/secret', { ...b, passcode }); } catch (e) { if (now() && ['bad_passcode', 'no_passcode'].includes(e.code)) value = b.value; throw e; } } });
   }
   const dropSecret = (c, f) => ask({ title: `Take out the ${f.label.toLowerCase()} of ${c.name}`, done: () => load(), send: (passcode) => api('POST', '/api/connectors/secret', { id: c.id, field: f.key, remove: true, passcode }) });
   const remove = (c) => ask({ title: `Remove ${c.name}`, say: Object.values(c.secrets).some((s) => s !== 'not set') ? ['Its secret goes too.'] : [], done: taken, send: (passcode) => api('POST', '/api/connectors/remove', { id: c.id, passcode }) });
@@ -88,7 +94,7 @@ export function mountConnectors({ document, root, tab, api, isOwner = () => fals
     for (const s of data.checklist) { const li = el('li', s.done ? 'done' : ''); li.append(el('span', '', s.id === 'passcode' ? 'Set a desk passcode' : data.kinds[s.kind].label)); if (s.done) li.append(el('b', '', 'done')); else if (s.id === 'passcode') li.append(el('code', '', 'node src/passcode.mjs <your name>')); else li.append(button('Add', `con-first-${s.kind}`, () => edit(s.kind))); list.append(li); } box.append(list); return box;
   }
   function draw() {
-    if (!open || !data) return; const at = document.activeElement?.getAttribute?.('data-testid'), atRow = document.activeElement?.closest?.('.conrow')?.getAttribute('data-id'), bar = el('div', 'conbar'), file = el('input', '', undefined, { type: 'file', accept: '.json,application/json', hidden: '', 'data-testid': 'con-file' });
+    onDraw(); if (!open || !data) return; const at = document.activeElement?.getAttribute?.('data-testid'), atRow = document.activeElement?.closest?.('.conrow')?.getAttribute('data-id'), bar = el('div', 'conbar'), file = el('input', '', undefined, { type: 'file', accept: '.json,application/json', hidden: '', 'data-testid': 'con-file' });
     file.addEventListener('change', () => { const f = file.files?.[0]; if (f) importFile(f); }); const cp = button('Copy install prompt', 'con-copy-prompt', () => copyPrompt(cp)), h = el('h1', '', 'Connectors '); h.append(el('span', 'tabn', String(data.connectors.length), { 'data-testid': 'con-n' }));
     bar.append(h, button('Import file', 'con-import', () => file.click()), file, cp); if (data.restart) bar.append(el('span', 'connote', 'Start the desk again to use the last change', { role: 'status', 'data-testid': 'con-restart' })); const parts = [bar];
     if (said) parts.push(el('p', 'confault', said, { role: 'alert', 'data-testid': 'con-said' }));
@@ -101,10 +107,11 @@ export function mountConnectors({ document, root, tab, api, isOwner = () => fals
     }
     const odd = data.connectors.filter((c) => !c.kind); if (odd.length) { const card = el('section', 'concard'), ul = el('ul'); card.append(el('h2', '', 'Not readable')); for (const c of odd) ul.append(rowOf(c, null)); card.append(ul); grid.append(card); } parts.push(grid);
     if (data.audit?.length) { const d = el('details', 'conlog', undefined, { 'data-testid': 'con-audit' }), ul = el('ul'); d.append(el('summary', '', `Last changes (${data.audit.length})`)); for (const a of data.audit) { const name = data.connectors.find((c) => c.id === a.connector)?.name; ul.append(el('li', '', [new Date(a.at).toLocaleString(), a.who, [a.kind && data.kinds[a.kind]?.label, name].filter(Boolean).join(' '), `${ACTS[a.action] ?? a.action}${a.ok ? '' : `: refused (${a.reason})`}`].filter(Boolean).join(' - '))); } d.append(ul); d.open = root.querySelector('.conlog')?.open === true; parts.push(d); }
-    const d = dialog; root.replaceChildren(...parts, ...(d ? [d] : [])); if (!d && at) ((atRow ? root.querySelector(`.conrow[data-id="${atRow}"] [data-testid="${at}"]`) : null) ?? (atRow ? null : root.querySelector(`[data-testid="${at}"]`)))?.focus?.();
+    const d = now(); root.replaceChildren(...parts, ...(d ? [d] : [])); if (!d && at) ((atRow ? root.querySelector(`.conrow[data-id="${atRow}"] [data-testid="${at}"]`) : null) ?? (atRow ? null : root.querySelector(`[data-testid="${at}"]`)))?.focus?.();
   }
   async function load() { try { data = await api('GET', '/api/connectors'); } catch (e) { if (open && !data) root.replaceChildren(el('p', 'confault', [e.message, e.reason].filter(Boolean).join('. '), { role: 'alert' })); return false; } draw(); return true; }
   return {
+    count: () => data?.connectors?.length ?? null,
     // Only an owner asks; a place that is neither this machine nor HTTPS answers 404, and the button stays away.
     async prime() { if (!isOwner()) { tab.hidden = true; data = null; return false; } try { data = await api('GET', '/api/connectors'); tab.hidden = false; draw(); return true; } catch (e) { tab.hidden = true; data = null; throw e; } },
     show() { open = true; said = ''; draw(); return load(); },
