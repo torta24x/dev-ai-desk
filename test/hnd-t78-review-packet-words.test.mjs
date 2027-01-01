@@ -77,8 +77,10 @@ test('HND-T78 s10 LAST REPLIES is asked for nowhere', () => {
 
 // ---- the install script, in a made-up home: stand-ins for crontab and cc-watchdog
 const SCRIPT = join(ROOT, 'scripts', 'handover-holds-install.mjs');
+// The folder when the config names none: server, engine and installer all take it from config.example.json.
+const RUNS = JSON.parse(readFileSync(join(ROOT, 'config.example.json'), 'utf8')).handover.runsDir.replace(/^~\//, '');
 function world(t) {
-  const home = tempDir(t, 'hnd-t78-'), tab = join(home, 'crontab.txt'), bin = join(home, '.local', 'bin'), desk = join(home, 'desk'), runs = join(home, 'code/my-ops/handover'); mkdirSync(bin, { recursive: true }); mkdirSync(desk);
+  const home = tempDir(t, 'hnd-t78-'), tab = join(home, 'crontab.txt'), bin = join(home, '.local', 'bin'), desk = join(home, 'desk'), runs = join(home, RUNS); mkdirSync(bin, { recursive: true }); mkdirSync(desk);
   const put = (f, text) => { writeFileSync(f, text); chmodSync(f, 0o755); return f; };
   writeFileSync(tab, "0 7 * * * tmux send-keys -t one 'score' Enter\n"); const dog = put(join(bin, 'cc-watchdog'), '#!/usr/bin/env bash\ntmux send-keys -t one x Enter\n');
   put(join(bin, 'crontab'), `#!/bin/bash\nif [ "$1" = -l ]; then cat ${tab}; else cp "$1" ${tab}; fi\n`);

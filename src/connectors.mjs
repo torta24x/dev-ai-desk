@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { saveWhole, setAside } from './auth.mjs';
 import { redactText } from './ci-redact.mjs';
-import { KINDS, LIMITS, VERSION, checkConnector, checkFile, looksSecret, sameName, shadowed } from './connectors-contract.mjs';
+import { KINDS, LIMITS, VERSION, checkConnector, checkFile, looksSecret, overlay, sameName, shadowed } from './connectors-contract.mjs';
 import { keyDirOf, openSecrets } from './connector-secrets.mjs';
 import { DeskError } from './store.mjs';
 
@@ -18,6 +18,8 @@ const refusal = (faults) => Object.assign(faults.some((f) => ['secret_in_file', 
   ? new DeskError('secret_here', 'a secret is set on the Connectors page only', 'Take it out here, then press Set at that connector')
   : new DeskError('bad_connector', 'the connector is not right', 'Look at each place that is named'), { faults });
 export const tildeOf = (p, home) => (typeof p === 'string' && (p === '~' || p.startsWith('~/')) ? join(home, p.slice(1)) : p); // as branches.mjs does
+// config.repos as its readers want it: full paths, no slash at the end, each folder once. No list = null = every folder.
+export const foldersOf = (list, home) => (Array.isArray(list) ? [...new Set(list.filter((p) => typeof p === 'string' && p).map((p) => tildeOf(p, home).replace(/\/+$/, '') || '/'))] : null);
 
 // A folder that another user made, or can write in, is not used for a sign-in (ruling R4). -> the path as it was given, or null.
 export function unsafeFolder(c, home) {
@@ -117,15 +119,17 @@ export function openConnectors({ dataDir, keyDir = keyDirOf(), root, home = proc
     for (const s of more) { faults.push(...fits(rows, s.row, `connectors[${steps.indexOf(s)}]`)); rows.push(s.row); } if (faults.length) throw refusal(faults); return steps;
   }
 
+  // Activity and the chat list read config.repos once, at the start: does a repo that came or went change that list? No list = no.
+  const atStart = good().map((e) => e.raw), folders = (config, rows) => JSON.stringify(foldersOf(overlay(config, rows)?.repos, home)?.sort() ?? null);
   const view = (config) => {
     const lost = shadowed(config, good().map((e) => e.raw));
-    return { broken, restart: pending, shadowed: lost.map(({ id, keys }) => ({ id, keys })), connectors: entries.map((e) => {
+    return { broken, restart: pending || folders(config, atStart) !== folders(config, good().map((e) => e.raw)), shadowed: lost.map(({ id, keys }) => ({ id, keys })), connectors: entries.map((e) => {
       if (e.code) { const r = isObj(e.raw) ? e.raw : {}, kind = typeof r.kind === 'string' && Object.hasOwn(KINDS, r.kind) ? r.kind : null; return { id: e.id, kind, name: kind && typeof r.name === 'string' && !checkConnector({ kind, name: r.name }).some((f) => f.at.endsWith('.name')) && redactText(r.name) === r.name ? r.name : 'not readable', secrets: {},
         test: { at: null, ok: false, why: e.code, fix: e.code === 'secret_in_file' ? 'A secret stood in the file: remove this connector and make a new secret at its service' : 'Remove it, then add it again' }, fromConfig: [], live: false, unused: e.code }; }
       const unsafe = unsafeFolder(e.raw, home), t = e.raw.test;
       return { id: e.id, ...plain(e.raw), secrets: Object.fromEntries(secretsOf(e.raw.kind).map((k) => [k, secrets.state(e.id, k)])),
         test: unsafe ? { at: t?.at ?? null, ok: false, why: 'unsafe_folder', fix: `chmod go-w ${unsafe}` } : t ? { at: t.at, ok: t.ok === true, why: t.why, fix: t.fix ?? null } : null,
-        fromConfig: lost.find((x) => x.id === e.id)?.keys ?? [], live: !unsafe && !changed.has(e.id) };
+        fromConfig: lost.find((x) => x.id === e.id)?.keys ?? [], live: !unsafe && !changed.has(e.id) && !lost.some((x) => x.id === e.id && x.keys.includes('branches.enabled')) };
     }) };
   };
 

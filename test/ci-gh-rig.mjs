@@ -70,13 +70,13 @@ function answerOf() {
   const parts = []; const res = { status: null, headers: {}, destroyed: false, writeHead(s, h) { res.status = s; Object.assign(res.headers, h); return res; }, write(x) { parts.push(Buffer.from(x)); return true; }, end(x) { if (x) parts.push(Buffer.from(x)); return res; }, on() { return res; }, off() { return res; }, destroy(e) { res.destroyed = true; res.error = e; } };
   res.done = () => { const text = Buffer.concat(parts).toString('utf8'); let json = null; try { json = JSON.parse(text); } catch { /* a log */ } return { status: res.status, headers: res.headers, etag: res.headers.etag ?? null, text, json, error: res.error ?? null }; }; return res;
 }
-export function ciDesk(t, { projects = [{ name: 'harbour' }], config = {}, tickets = [], prs = [], hub = true, clock = { now: NOW }, onStep = null } = {}) {
+export function ciDesk(t, { projects = [{ name: 'harbour' }], config = {}, tickets = [], prs = [], hub = true, clock = { now: NOW }, onStep = null, site = undefined } = {}) {
   const top = mkdtempSync(join(tmpdir(), 'dci-gh-')); t.after(() => rmSync(top, { recursive: true, force: true })); for (const d of ['data', 'runs', 'nightly', 'proc', 'replay-home/green', 'replay-home/tried']) mkdirSync(join(top, d), { recursive: true });
   const gh = makeGh(clock); const repos = projects.map((p) => ({ private: true, github: `acme/${p.name}`, ...p, dir: join(top, p.name) })); for (const r of repos) { mkdirSync(join(r.dir, 'testing/reports/ci'), { recursive: true }); if (r.github) gh.runs[r.github] ??= []; }
   const d = { top, clock, gh, repos, tickets, prs, dataDir: join(top, 'data'), kept: join(top, 'data', 'ci-github.json'), hubs: 0 };
   d.hub = () => { d.hubs++; return hub ? { repos: d.repos.map(({ name, github, dir }) => ({ name, github, dir })), run: gh.run, gh: 'gh', env: { PATH: '', HOME: top }, prOf: (name, branch, sha) => d.prs.find((p) => p.repo === name && p.branch === branch && (!p.sha || p.sha === sha))?.pr ?? null } : null; };
   d.open = (more = {}) => { d.ci = openCi({ enabled: true, publicLogs: false, runsDir: join(top, 'runs'), replayRoots: repos.map((r) => join(r.dir, 'testing/reports/ci')), replayHome: join(top, 'replay-home'), nightlyDir: join(top, 'nightly'), rescanMs: 1, ...config, ...more },
-    { home: top, now: () => clock.now, procRoot: join(top, 'proc'), tickets: () => d.tickets, loadavg: () => [1, 1, 1], threads: () => 24, hub: d.hub, dataDir: d.dataDir, onStep }); return d.ci; };
+    { home: top, now: () => clock.now, procRoot: join(top, 'proc'), tickets: () => d.tickets, loadavg: () => [1, 1, 1], threads: () => 24, hub: d.hub, dataDir: d.dataDir, onStep, site }); return d.ci; };
   d.ask = async (path, { as = 'owner', etag = null } = {}) => {
     const [who, outside] = CALLERS[as]; const see = guestSee(CONFIG(d.repos), { who, publicMode: outside, tickets: () => d.tickets }); const res = answerOf();
     const req = { method: 'GET', headers: etag ? { 'if-none-match': etag } : {} }; await writeCi(req, res, await ciRoute(d.ci, req, new URL(path, 'http://127.0.0.1'), { publicMode: outside || see.guest, see, isOwner: who === 'owner1' })); return res.done();

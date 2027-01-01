@@ -58,3 +58,8 @@ test('INS-T4 §4: one command at a time, and never a secret', () => {
   for (let n = 1; n <= 7; n++) { const cmds = [...stepOf(b, n).replace(/Now this: `[^`]+`/g, 'Now this: one').matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((c) => /^(node|git|npm|cd|ssh)\b/.test(c)); assert.ok(cmds.length <= 2, `B${n}: ${cmds.length} commands at once: ${cmds.join(' | ')}`); }
   assert.ok(!/(?<!not )paste (the|your) (token|password|passcode|key)|send (me|it) (the|your) (token|password|passcode|key)/i.test(b), 'Path B asks for no secret'); assert.match(b, /Do not paste the passcode here/);
 });
+
+test('INS-T4 §5: the folder is there from before: it is brought up to date, one command at a time', () => {
+  const b3 = stepOf(pathB(prompt()), 3), at = b3.indexOf('"already exists"'); assert.ok(at > 0); const rest = b3.slice(at);
+  assert.match(rest, /Now this: `cd ~\/dev-ai-desk`[\s\S]*Now this: `git pull`/); assert.doesNotMatch(rest, /cd ~\/dev-ai-desk[^`]*(?:&&|;)/);
+});

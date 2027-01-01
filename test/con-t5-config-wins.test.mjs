@@ -1,5 +1,6 @@
 // CON-T5 (T-0425, [sev: high]): "everything should be connected in a structured fashion" (owner). What config.json says stays, and today's ssh call stays.
 // s1 without user, port and key file the ssh argument list is the one of before, sign for sign; with them each is an argument of its own · s2 a hostile value never reaches ssh
+// s5 branches.enabled false: the row names it and does not say live · s6 "start the desk again" for a repo only when the config has a list of folders
 // s3 a repo of config.json with the same name wins, and the row says so · s4 a sign-in folder that others can write in is not used
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync } from 'node:fs';
@@ -29,4 +30,14 @@ test('s4 an unsafe sign-in folder gives nothing', () => {
   const { top, c } = rig(), dir = join(top, 'work'); mkdirSync(dir, { mode: 0o700 }); chmodSync(dir, 0o700); c.add({ kind: 'claude', name: 'main', configDir: '~/work' }); c.add({ kind: 'github', name: 'g', login: 'g', configDir: dir }); c.add({ kind: 'repo', name: 'r', path: '/r', github: 'g/r' });
   const good = overlay({}, c.list()); assert.equal(good.paths.claudeDir, '~/work'); assert.equal(good.branches.repos[0].ghDir, dir);
   for (const mode of [0o770, 0o707]) { chmodSync(dir, mode); const out = overlay({}, c.list()); assert.equal(out.paths, undefined); assert.equal(out.branches.repos[0].ghDir, undefined); assert.deepEqual(c.view({}).connectors.map((r) => r.test?.fix ?? null), ['chmod go-w ~/work', `chmod go-w ${dir}`, null]); }
+});
+test('s5 branches.enabled false wins over a repo, and the row says so', () => {
+  const { c } = rig(); c.add({ kind: 'repo', name: 'my-app', path: '/first' }); c.add({ kind: 'repo', name: 'by-url', url: 'https://github.com/someone/other.git' });
+  const of = (config) => c.view(config).connectors.map((r) => [r.fromConfig, r.live]);
+  assert.deepEqual(of({ branches: { enabled: false } }), [[['branches.enabled'], false], [[], true]]); assert.deepEqual(of({ branches: { enabled: true } }), [[[], true], [[], true]]); assert.deepEqual(of({}), [[[], true], [[], true]]);
+});
+test('s6 a repo asks for a start only when the config names folders, and only while the folders differ', () => {
+  const { top, c } = rig(), says = (config) => c.view(config).restart; const a = c.add({ kind: 'repo', name: 'my-app', path: '~/my-app' });
+  assert.equal(says({}), false); assert.equal(says({ repos: null }), false); assert.equal(says({ repos: ['/other'] }), true); assert.equal(says({ repos: [`${top}/my-app/`] }), false, 'that folder is in the list already, in other words');
+  c.change(a.id, { kind: 'repo', name: 'my-app', path: '~/my-app', dev: 'dev' }); assert.equal(says({ repos: ['/other'] }), true); c.remove(a.id); assert.equal(says({ repos: ['/other'] }), false, 'all is as at the start');
 });

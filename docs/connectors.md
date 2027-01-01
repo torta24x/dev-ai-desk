@@ -6,14 +6,18 @@ Address: `/settings/connectors`, on this machine (also through an SSH tunnel) or
 | Kind | What it gives the desk | Live |
 |---|---|---|
 | Server | the live commit of a repo over SSH; a machine that may report | after a start |
-| Repo | a project on the Branches page and a name for tickets | at once |
+| Repo | a project on the Branches page and a name for tickets | at once; Activity and the chat list after a start, see below |
 | GitHub | the gh folder or the token that a repo is read with | after a start; a token at once |
 | Claude account | the Claude folder and the folder of the saved accounts | after a start |
-| Public URL (optional) | the address and the port of the public listener | after a start |
+| Public URL (optional) | the address and the port of the public listener; not the port of the desk | after a start |
 | Notify (optional) | a webhook that hears when a ticket waits for the owner | at once |
 
 - No connector: the desk runs as before. Nothing is read but one file name, and nothing is written.
 - `config.json` wins. A connector that names the same thing has the mark "from config.json" and changes nothing.
+- `branches.enabled` false in `config.json` keeps Branches off, also with a Repo connector. An old copy of the example file has that line.
+  The row says so: set it to `true`, then start the desk again.
+- "At once" for a repo means Branches and tickets. Has your `config.json` a list `repos` (the folders that Activity may read)?
+  Then the folder of the connector joins that list after a start, and the page says "Start the desk again". With no such list nothing waits.
 - A repo needs a folder. With a git URL only, the page says: clone it, then give the folder.
 - The GitHub board sync keeps its own setting (`githubSync`). A connector does not switch it on.
 

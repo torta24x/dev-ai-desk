@@ -56,7 +56,8 @@ import { tmpdir } from 'node:os';
 // the Mac reporter now imports claude-usage-read.mjs for the Mac account usage, so the update script copies six files (was five).
 // Δ 2026-12-21 (T-0158 rework r1, final S2): collector.mjs imports ./repos.mjs and chain-flow.mjs imports ../public/chainflow.js,
 // so the script copies eight files; FILES now holds paths from the desk folder.
-const FILES = ['src/mac-reporter.mjs', 'src/collector.mjs', 'src/flow-chain.mjs', 'src/chain-flow.mjs', 'src/system.mjs', 'src/claude-usage-read.mjs', 'src/repos.mjs', 'public/chainflow.js'];
+const FILES = ['src/mac-reporter.mjs', 'src/collector.mjs', 'src/flow-chain.mjs', 'src/chain-flow.mjs', 'src/system.mjs', 'src/claude-usage-read.mjs', 'src/repos.mjs', 'public/chainflow.js',
+  'src/stage.mjs', 'src/connectors-contract.mjs']; // T-0425: ten; FLW-T58 f holds this list against the imports
 const base = (f) => f.split('/').pop();
 function scratch(newReporter) {
   const root = mkdtempSync(join(tmpdir(), 'upd-')), bin = join(root, 'bin'), remote = join(root, 'remote'), work = join(root, 'work'), tmpRoot = join(root, 'tmpd');
@@ -92,7 +93,21 @@ test('FLW-T58 e good run installs the new files, one scp per file, no brace path
   assert.equal(r.status, 0, r.stderr);
   for (const f of FILES.slice(1)) assert.match(readFileSync(join(s.work, f), 'utf8'), /new /, f); // Δ 2026-12-21 (T-0158 rework r1): every file, repos.mjs and chainflow.js too
   const calls = readFileSync(s.log, 'utf8').trim().split('\n');
-  assert.equal(calls.length, 8); // Δ 2026-12-21 (T-0158 rework r1): eight files, one scp each
+  assert.equal(calls.length, 10); // T-0425: ten files, one scp each
   for (const c of calls) assert.doesNotMatch(c, /[{}]/);
   assert.equal(rd(s.tmpRoot).length, 0, 'temp removed');
+});
+
+// T-0425: the list went stale twice. It is read from the imports now: what the reporter loads, and what those files load.
+function needs(file, seen = new Set()) {
+  if (seen.has(file)) return seen; seen.add(file); const dir = file.slice(0, file.lastIndexOf('/'));
+  for (const m of readFileSync(join(ROOT, file), 'utf8').matchAll(/^\s*(?:import|export)\b[^'"\n]*['"](\.[^'"]+)['"]|\bimport\(\s*['"](\.[^'"]+)['"]/gm)) needs(join(dir, m[1] ?? m[2]), seen);
+  return seen;
+}
+test('FLW-T58 f the update script copies what the reporter imports, no more and no less, and those files load alone', () => {
+  const text = readFileSync(join(ROOT, 'scripts', 'mac-reporter-update.sh'), 'utf8'), list = /^files="([^"]+)"$/m.exec(text)[1].split(' ');
+  assert.deepEqual([...list].sort(), [...needs('src/mac-reporter.mjs')].sort()); assert.match(text, /copy ten files/); assert.equal(list.length, 10, 'the count in the words of the script and of README');
+  const alone = mkdtempSync(join(tmpdir(), 'upd-alone-')); mkdirSync(join(alone, 'src')); mkdirSync(join(alone, 'public')); for (const f of list) writeFileSync(join(alone, f), readFileSync(join(ROOT, f)));
+  const r = spawnSync(process.execPath, ['--no-warnings', 'src/mac-reporter.mjs', '--print'], { cwd: alone, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: alone } }); assert.equal(r.status, 0, r.stderr); assert.ok(JSON.parse(r.stdout).system.mem.total > 0);
+  assert.match(readFileSync(join(ROOT, 'README.md'), 'utf8'), /The script does not copy itself/);
 });

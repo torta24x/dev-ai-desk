@@ -473,7 +473,7 @@ test('SYS-T18 m a refresh push that keeps failing while checks work logs one fai
 });
 
 // ---- n (review r1, finding 7 + security 2) ----
-const UPD_FILES = ['src/mac-reporter.mjs', 'src/collector.mjs', 'src/flow-chain.mjs', 'src/chain-flow.mjs', 'src/system.mjs', 'src/claude-usage-read.mjs', 'src/repos.mjs', 'public/chainflow.js'];
+const UPD_FILES = ['src/mac-reporter.mjs', 'src/collector.mjs', 'src/flow-chain.mjs', 'src/chain-flow.mjs', 'src/system.mjs', 'src/claude-usage-read.mjs', 'src/repos.mjs', 'public/chainflow.js', 'src/stage.mjs', 'src/connectors-contract.mjs']; // T-0425: ten; FLW-T58 f holds the list against the imports
 function updateRun(hostname) {
   const root = mkdtempSync(join(tmpdir(), 'sys-t12-upd-'));
   const bin = join(root, 'bin'), remote = join(root, 'remote'), work = join(root, 'work'), tmpd = join(root, 'tmpd');

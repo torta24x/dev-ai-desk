@@ -39,7 +39,7 @@ const USES = ['let data = { tickets: [], config: { users: [], maxBuilding: 0 } }
   'function splitFor(config = {})', 'mountDual({ root, cards, config = {}, ', 'const split = splitFor(config);', "(inForce.source === 'config' ? 'config' : 'word file')",
   "(model.inForce.source === 'config' ? S.config : S.file)"];
 // the word in a text for people; a new such text goes here
-const TEXTS = ['set usage.envFile in config.json.', 'Set docs.homes in the config of this desk.', "'Set in config'", 'window set in config.flow`', "config: 'the config'", '(config key docs.flows.skill)', "'from config.json'", "'config.json has this already, and it wins'"];
+const TEXTS = ['set usage.envFile in config.json.', 'Set docs.homes in the config of this desk.', "'Set in config'", 'window set in config.flow`', "config: 'the config'", '(config key docs.flows.skill)', "'from config.json'", "'config.json has branches.enabled false: set it to true, then start again'", "'config.json has this already, and it wins'"];
 
 test('BCF-T3 s1 the pages read these config keys and no other', () => {
   const all = pages(); assert.ok(all.length > 40 && all.some((p) => p.file === 'index.html'), 'the pages are found');

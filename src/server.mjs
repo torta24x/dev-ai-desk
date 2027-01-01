@@ -51,7 +51,7 @@ import { guestSee } from './guest-view.mjs'; // Delta 2026-12-25 (T-0256): the o
 import { ghSyncAnswer, startGhSync } from './gh-sync-start.mjs'; // T-0406
 import { openViewProjects } from './view-projects.mjs'; // 2027-01-01 (T-0269)
 import { setTeamNames } from './flow-chain.mjs'; // D24 (T-0405)
-import { openConnectors, keyDirOf, secretRun } from './connectors.mjs'; // 2027-01-01 (T-0425): Settings > Connectors
+import { foldersOf, openConnectors, keyDirOf, secretRun } from './connectors.mjs'; // 2027-01-01 (T-0425): Settings > Connectors
 import { CONNECTORS_PAGE, connectorsHere, openConnectorsDoor } from './connectors-api.mjs';
 import { overlay, siteOf } from './connectors-contract.mjs';
 import { findGh, makeRun } from './branch-read.mjs';
@@ -181,13 +181,13 @@ export function fileState(file) {
 // Δ 2026-12-21 (T-0158 fix r1): the Claude usage switch, out of the run-as-main block so a test holds it. On only when
 // config.system.claudeUsage is exactly true; off = null and claude-usage.mjs is never loaded. Label = system.name, else
 // the word Desk (never a host name; cleanAccounts drops any other label).
-export async function usageFromConfig(config = {}, { example = {}, flow = {}, activityDir = null, flowDb = null, system = null, topSource = null, topStatus = null, load = () => import('./claude-usage.mjs'), fetch = globalThis.fetch } = {}) {
+export async function usageFromConfig(config = {}, { example = {}, flow = {}, activityDir = null, flowDb = null, system = null, topSource = null, topStatus = null, load = () => import('./claude-usage.mjs'), fetch = globalThis.fetch, home = process.env.HOME ?? '' } = {}) {
   if (config?.system?.claudeUsage !== true) return null;
   const sysCfg = { ...(example?.system ?? {}), ...config.system };
   const label = typeof config.system.name === 'string' && /^[A-Za-z0-9 -]{1,30}$/.test(config.system.name) ? config.system.name : 'Desk';
   return (await load()).createClaudeUsage({
     credentialsFile: flow?.credentialsFile, label, machine: label.replaceAll(' ', '-'), refreshMs: sysCfg.refreshMs, usageMs: sysCfg.usageMs, limitPct: sysCfg.usageLimitPct, usageUrl: sysCfg.usageUrl,
-    activityDir, repos: config.repos ?? null, flowDb, relayMeterFile: sysCfg.relayMeterFile ?? null, fetch, remoteAccounts: () => system?.accounts?.() ?? [], topSource, topStatus });
+    activityDir, repos: foldersOf(config.repos, home), flowDb, relayMeterFile: sysCfg.relayMeterFile ?? null, fetch, remoteAccounts: () => system?.accounts?.() ?? [], topSource, topStatus });
 }
 
 // Names of the config's base branches that a page does not know by itself (public/branch-about.js isBase). A guest gets those of open projects only.
@@ -590,7 +590,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const restarter = openRestarter({ exec: realExec, projectsDir: site.projectsDir, sessionsDir: site.sessionsDir, held });
   const activityDir = config.activityDir ?? site.projectsDir;
   // Δ 2026-12-22 (T-0215): one reader for both listeners and the usage view; its first scan starts here, in its own thread.
-  const activityReader = createActivityReader({ dir: activityDir, repos: config.repos ?? null, maxMb: config.activity?.workerMaxMb ?? example.activity?.workerMaxMb,
+  const activityReader = createActivityReader({ dir: activityDir, repos: foldersOf(config.repos, home ?? ''), maxMb: config.activity?.workerMaxMb ?? example.activity?.workerMaxMb,
     keptFile: join(dataDir, 'activity-last.json'), log: console.error });
   startLoopLag({ log: console.error });
   // The Flow collector: one run every config.flow.refreshMs (30 s) for both listeners, into its own tables in the board
@@ -607,7 +607,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await flowCache.refresh().catch((e) => console.error(`flow list not read: ${e?.message ?? e}`));
   let afterCollect = () => {}; // Δ 2026-12-22 (T-0214): set below, once the Branches reader is open
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: async () => { try { const boardTickets = step('ticket list', () => flowTickets(store, store.kept())); await new Promise((r) => setImmediate(r)); /* Delta 2026-12-29 (T-0237): the list and the sweep are two turns */ await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets, repos: Array.isArray(config.repos) ? config.repos : null, note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
+    run: async () => { try { const boardTickets = step('ticket list', () => flowTickets(store, store.kept())); await new Promise((r) => setImmediate(r)); /* Delta 2026-12-29 (T-0237): the list and the sweep are two turns */ await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets, repos: foldersOf(config.repos, home ?? ''), note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
   const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? site.credentialsFile, status: flowStatus, chainFlow, cache: flowCache }; // Δ 2026-12-12 (T-0119)
   // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
   // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.
@@ -660,7 +660,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const access = fullConfig.access.enabled ? openAccess({ ...fullConfig.access, fetchJson: httpsJson }) : null; // bad config throws: never silently open
   // Δ 2026-12-16 (T-0128, owner Q4 b): one passcode file for the public sign-in and every prompt send on either listener.
   const passcodes = openPasscodes(join(dataDir, 'passcodes.json'));
-  const connectorsDoor = openConnectorsDoor({ connectors, config, fileConfig: () => fileConfig, passcodes, dbFile, dataDir, root: ROOT, home, gh: ghOf, onChange: async (kind) => { if (kind === 'repo') await reposChanged(); } }); // 2027-01-01 (T-0425): one for both listeners; it makes no file before the first change
+  const connectorsDoor = openConnectorsDoor({ connectors, config, fileConfig: () => fileConfig, passcodes, dbFile, dataDir, root: ROOT, home, gh: ghOf, deskPort: port, onChange: async (kind) => { if (kind === 'repo') await reposChanged(); } }); // 2027-01-01 (T-0425): one for both listeners; it makes no file before the first change
   const notify = openNotify({ connectors });
   // Δ 2026-12-25 (T-0269): null unless config.signIn.enabled is true (DESK_SIGNIN=off switches it off for one start). kindOf says what a name is, for the three below.
   const signIn = signInParts(config, { dataDir, passcodes, alive: () => store.kept(), port }), kindOf = signIn?.kindOf;
@@ -676,9 +676,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, local: site.machine.id, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
-  if (config.public) {
-    createDeskServer(store, { dataDir, viewProjects, ghSync, signIn: signIn?.signIn(true), inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branchesHold, connectors: connectorsDoor, notify, chat, autoMove, layouts, docsThere: Boolean(docs), held, limits })
-      .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
+  const activityRepos = foldersOf(config.repos, home ?? '');
+  // 2027-01-01 (T-0425): a public port that cannot be used costs the public listener only: one line, and the desk on this machine goes on, with the page that can fix it.
+  const why = (e) => `${e?.code === 'EADDRINUSE' ? 'is in use' : 'cannot be used'} (${e?.code ?? 'error'})`;
+  function openPublic() {
+    const { port: open } = config.public, at = config.public.host ?? '0.0.0.0', off = (e) => console.error(`Dev Desk public listener is off: port ${open} ${Number(open) === port ? "is the desk's own" : why(e)}. Give another public port, then start again; the desk on this machine goes on`);
+    try {
+      createDeskServer(store, { dataDir, viewProjects, ghSync, signIn: signIn?.signIn(true), inbox, accounts, activityDir, activityReader, activityRepos, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branchesHold, connectors: connectorsDoor, notify, chat, autoMove, layouts, docsThere: Boolean(docs), held, limits })
+        .on('error', off).listen(open, at, () => console.log(`Dev Desk public listener on ${at}:${open}`));
+    } catch (e) { off(e); } // a number that is no port is thrown, not told
   }
-  createDeskServer(store, { dataDir, viewProjects, ghSync, signIn: signIn?.signIn(false), accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branchesHold, connectors: connectorsDoor, notify, chat, autoMove, layouts, docs, handover, held, passcodes, triesFile: handover?.triesFile ?? null, limits }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  const samePort = Boolean(config.public) && Number(config.public.port) === port; // then the local desk takes it first
+  if (config.public && !samePort) openPublic();
+  createDeskServer(store, { dataDir, viewProjects, ghSync, signIn: signIn?.signIn(false), accounts, activityDir, activityReader, activityRepos, flow, usage, restarter, ci, system, claudeUsage, prompts, branchesHold, connectors: connectorsDoor, notify, chat, autoMove, layouts, docs, handover, held, passcodes, triesFile: handover?.triesFile ?? null, limits })
+    .on('error', (e) => { console.error(`Dev Desk cannot start: port ${port} on ${host} ${why(e)}. Stop the program that has it, or set another port in config.json`); process.exit(1); })
+    .listen(port, host, () => { console.log(`Dev Desk on http://${host}:${port}`); if (samePort) openPublic(); });
 }

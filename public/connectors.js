@@ -6,6 +6,7 @@ const CODES = { bad_name: 'not a good name', unknown_key: 'an unknown field', ba
 const STATE = { set: 'set', 'not set': 'not set', again: 'must be entered again' };
 const TIPS = { github: 'The GitHub board sync keeps its own setting', public: 'Test shows that the address answers, not who is behind it', repo: 'The desk runs git and gh in this folder: give only folders that you trust' };
 const HINT = { host: 'server.example.com', port: '22', user: 'someone', keyPath: '~/.ssh/id_desk', deployFile: '/srv/app/last-sha', machine: 'buildbox', path: '~/my-app', url: 'https://...', remote: 'origin', github: 'someone/my-app', dev: 'origin/dev', main: 'origin/main', ci: 'CI, Deploy', configDir: '', login: 'someone' };
+const OFF = 'branches.enabled', OFF_SAYS = 'config.json has branches.enabled false: set it to true, then start again'; // no name clash: the connector is right, the tab is off
 const ACTS = { add: 'added', change: 'changed', remove: 'removed', secret_set: 'secret set', secret_changed: 'secret changed', secret_removed: 'secret removed', secret_dropped: 'secret taken out, the address changed', import: 'taken in from a file', set_aside: 'file set aside' };
 
 export function mountConnectors({ document, root, tab, api, isOwner = () => false, openAccounts = () => {}, copy = null, win = globalThis }) {
@@ -76,11 +77,11 @@ export function mountConnectors({ document, root, tab, api, isOwner = () => fals
   function rowOf(c, k) {
     const row = el('li', 'conrow', undefined, { 'data-testid': 'con-row', 'data-id': c.id }), t = busy.has(c.id) ? null : c.test, tone = busy.has(c.id) ? 'run' : !t ? 'none' : t.ok ? 'ok' : 'bad';
     const head = el('div', 'conhead'), state = el('span', 'constate', busy.has(c.id) ? 'testing' : !t ? 'not tested' : t.ok ? 'works' : 'fails', { 'data-tone': tone, 'data-testid': 'con-state' }); head.append(state, el('b', 'conname', c.name));
-    if (c.fromConfig?.length) head.append(el('span', 'chip', 'from config.json', { title: 'config.json has this already, and it wins' })); row.append(head);
+    const taken = (c.fromConfig ?? []).some((k) => k !== OFF); if (taken) head.append(el('span', 'chip', 'from config.json', { title: 'config.json has this already, and it wins' })); row.append(head); if (c.fromConfig?.includes(OFF)) row.append(el('p', 'conwhy', OFF_SAYS, { 'data-testid': 'con-off' }));
     if (!c.unused && k) { const shown = k.fields.filter((f) => !f.secret && c[f.key] !== undefined).map((f) => `${f.label}: ${Array.isArray(c[f.key]) ? c[f.key].join(', ') : f.type === 'flag' ? (c[f.key] ? 'yes' : 'no') : c[f.key]}`); if (shown.length) { const p = el('p', 'conaddr'); for (const s of shown) p.append(el('span', '', s)); row.append(p); } }
     if (t && !t.ok) { row.append(el('p', 'conwhy', t.why, { 'data-testid': 'con-why' })); if (t.fix) row.append(el('p', 'confix', t.fix[0].toUpperCase() + t.fix.slice(1), { 'data-testid': 'con-fix' })); }
     if (!c.unused && k) for (const f of k.fields.filter((x) => x.secret)) { const s = el('div', 'consecret'), now = c.secrets[f.key] ?? 'not set'; const v = hidden('con-secret', f.label).n; v.setAttribute('aria-label', f.label); s.append(el('span', '', `${f.label}: `), el('b', '', STATE[now] ?? now, { 'data-testid': `con-secret-${f.key}`, 'data-state': now }), v, button('Set', `con-set-${f.key}`, () => setSecret(c, f, v))); if (now !== 'not set') s.append(button('Take out', `con-drop-${f.key}`, () => dropSecret(c, f))); row.append(s); }
-    const acts = el('div', 'conacts'); if (!c.unused) { const b = button('Test', 'con-test', () => test(c)); b.disabled = busy.has(c.id); acts.append(b); if (!c.fromConfig?.length) acts.append(button('Edit', 'con-edit', () => edit(c.kind, c))); } acts.append(button('Remove', 'con-remove', () => remove(c))); row.append(acts); return row;
+    const acts = el('div', 'conacts'); if (!c.unused) { const b = button('Test', 'con-test', () => test(c)); b.disabled = busy.has(c.id); acts.append(b); if (!taken) acts.append(button('Edit', 'con-edit', () => edit(c.kind, c))); } acts.append(button('Remove', 'con-remove', () => remove(c))); row.append(acts); return row;
   }
   function firstRun() {
     const box = el('div', 'confirst', undefined, { 'data-testid': 'con-checklist' }); box.append(el('h2', '', 'No connectors yet', { 'data-testid': 'con-empty' })); const list = el('ol');

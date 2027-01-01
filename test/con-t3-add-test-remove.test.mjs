@@ -5,6 +5,7 @@
 // §3 GitHub: works, "wrong account" never shows the login gh has, signed out
 // §4 Claude account: no folder, no sign-in yet, works (the credentials file is never read); a folder that others can write is refused
 // §5 Public URL and Notify with a fake fetch (testConnector in process): words, the POST shape, redirect manual, no redirect followed
+//    a Public URL with no port anywhere says "port missing", and one with the port of the desk itself says so
 // §6 a second test of one connector inside 5 s answers busy (429); after 5 s it runs; another connector is not held
 // §7 a child that hangs ends at 25 s with "timeout" (fake timers, no real wait)
 // §8 remove takes the connector away, each kind
@@ -78,11 +79,14 @@ const load = async () => { try { return await import('../src/connector-tests.mjs
 test('CON-T3 §5: Public URL and Notify with a fake fetch: words, one POST with redirect manual, a 3xx is "refused"', async () => {
   const { testConnector } = await load(); const home = '/home/someone';
   const fetchWith = (status, calls = []) => Object.assign(async (url, opts) => { calls.push({ url, opts }); return { status, ok: status >= 200 && status < 300, headers: new Headers() }; }, { calls });
-  const pub = { id: 'c_000000000001', kind: 'public', name: 'desk', url: 'https://desk.example.com' };
+  const pub = { id: 'c_000000000001', kind: 'public', name: 'desk', url: 'https://desk.example.com', port: 4781 };
   for (const status of [200, 302, 401, 403]) { const r = await testConnector(pub, { run: async () => '', fetch: fetchWith(status), secrets: secrets(''), home, now: Date.now }); assert.equal(r.ok, true, `public ${status}`); }
   const bad = await testConnector(pub, { run: async () => '', fetch: fetchWith(500), secrets: secrets(''), home, now: Date.now }); assert.equal(bad.ok, false);
   const http = await testConnector({ ...pub, url: 'http://desk.example.com' }, { run: async () => '', fetch: fetchWith(200), secrets: secrets(''), home, now: Date.now }); assert.equal(http.ok, false); assert.equal(http.why, 'not https');
   const no = await testConnector(pub, { run: async () => '', fetch: async () => { throw new Error('getaddrinfo ENOTFOUND desk.example.com'); }, secrets: secrets(''), home, now: Date.now }); assert.equal(no.why, 'no answer');
+  const port = async (c, more = {}) => { const r = await testConnector({ ...pub, port: undefined, ...c }, { run: async () => '', fetch: fetchWith(200), secrets: secrets(''), home, now: Date.now, deskPort: 4780, ...more }); return [r.ok, r.why, Boolean(r.fix)]; };
+  assert.deepEqual(await port({}), [false, 'port missing', true]); assert.deepEqual(await port({}, { config: { public: { host: '127.0.0.1' } } }), [false, 'port missing', true]); assert.deepEqual(await port({}, { config: { public: { port: 4790 } } }), [true, 'works', false], 'the port of config.json counts');
+  assert.deepEqual(await port({ port: 4780 }), [false, "port is the desk's own", true]); assert.deepEqual(await port({ port: 4790 }, { config: { public: { port: 4780 } } }), [false, "port is the desk's own", true], 'the one of config.json wins');
   const url = `https://hooks.example.com/${marker()}`; const note = { id: 'c_000000000002', kind: 'notify', name: 'phone' }; const calls = [];
   const w = await testConnector(note, { run: async () => '', fetch: fetchWith(204, calls), secrets: secrets(url), home, now: Date.now }); assert.equal(w.ok, true); assert.equal(w.why, 'works');
   assert.equal(calls.length, 1); assert.equal(calls[0].url, url); assert.equal(calls[0].opts.method, 'POST'); assert.equal(calls[0].opts.redirect, 'manual');

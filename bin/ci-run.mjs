@@ -8,7 +8,8 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, openSync, writeSync, closeSync, writeFileSync, renameSync, readFileSync } from 'node:fs';
 import { homedir, hostname, userInfo, constants } from 'node:os';
-import { join, resolve, basename } from 'node:path';
+import { join, resolve, basename, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
 import { KINDS, normaliseRecord, prepushParser, preflightParser, genericParser } from '../src/ci-schema.mjs';
 import { redactText, redactCommand } from '../src/ci-redact.mjs';
@@ -132,6 +133,15 @@ class Recorder {
   close() { if (this.logFd !== null) { try { closeSync(this.logFd); } catch {} this.logFd = null; } }
 }
 
+// Where the desk of this machine reads runs (src/server.mjs, src/ci.mjs): ci.runsDir of its one config, else ci-runs in its data folder.
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+function deskRuns(env = process.env) {
+  const home = env.DESK_HOME || null; let dir = null;
+  try { dir = JSON.parse(readFileSync(env.DESK_CONFIG || join(home ?? ROOT, 'config.json'), 'utf8')).ci?.runsDir; } catch { /* no config, or not readable */ }
+  if (typeof dir !== 'string' || !dir) return join(home ?? join(ROOT, 'data'), 'ci-runs');
+  return dir === '~' || dir.startsWith('~/') ? join(homedir(), dir.slice(1)) : resolve(ROOT, dir);
+}
+
 function main(argv) {
   let opts;
   try { opts = parseArgs(argv); } catch (e) { process.stderr.write(`ci-run: ${e.message}\n${USAGE}\n`); process.exitCode = 2; return; }
@@ -139,7 +149,7 @@ function main(argv) {
   const raw = opts.command.map(quote).join(' ');
   const kind = opts.kind ?? guessKind(raw);
   const text = safeCommandText(opts.command);
-  const runsDir = resolve(opts.dir ?? process.env.CI_RUNS_DIR ?? join(homedir(), 'code/my-ops/ci-runs'));
+  const runsDir = resolve(opts.dir ?? process.env.CI_RUNS_DIR ?? deskRuns());
   const cwd = process.cwd();
   const top = git(cwd, ['rev-parse', '--show-toplevel']);
   const sha = git(cwd, ['rev-parse', 'HEAD']);

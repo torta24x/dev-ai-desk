@@ -30,6 +30,7 @@ test('INS-T1 s2 the example block is a file that the import takes', () => {
   const data = JSON.parse(blocks[0][1]), said = checkFile(data); assert.deepEqual(said.faults, []); assert.equal(said.ok, true);
   const kinds = data.connectors.map((c) => c.kind); for (const k of ['repo', 'server', 'github', 'claude', 'public']) assert.ok(kinds.includes(k), `an example of ${k}`);
   assert.equal(data.connectors.find((c) => c.kind === 'repo').name, 'my-app'); assert.equal(data.connectors.find((c) => c.kind === 'repo').dev, 'origin/main');
+  assert.equal(data.connectors.find((c) => c.kind === 'public').port, 4781, 'without a port the desk opens no public listener');
   let secrets = 0; for (const c of data.connectors) for (const f of KINDS[c.kind].fields.filter((x) => x.secret && c[x.key] !== undefined)) { secrets++; assert.equal(c[f.key], LATER); }
   assert.ok(secrets > 0, 'the example shows what "set later" looks like');
 });
@@ -79,5 +80,6 @@ test('INS-T1 s7 another port: remembered, and in front of every command line', (
     assert.ok(text.includes(`\`DESK_USER=owner node src/cli.mjs ${cmd}\``), `the form of 4780: ${cmd}`);
     assert.ok(text.includes(`\`DESK_URL=http://127.0.0.1:<port> DESK_USER=owner node src/cli.mjs ${cmd}\``), `the form of another port: ${cmd}`);
   }
+  const five = flat(part('Collect')).split(' 5. ')[1]; assert.match(five, /port/); assert.match(five, /4781/); assert.match(five, /other than <port>/, 'the desk itself can have 4781');
   for (const m of text.matchAll(/node src\/cli\.mjs/g)) assert.match(text.slice(m.index - 16, m.index), /DESK_USER=owner $/, 'never without the name');
 });

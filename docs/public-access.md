@@ -5,6 +5,9 @@ The local listener must stay on `127.0.0.1` (see [SECURITY.md](../SECURITY.md)).
 ## Set up
 
 1. Add a `public` block to `config.json`: `{ "port": 4781, "host": "127.0.0.1", "secureCookie": true, "sessionHours": 12 }`. Keys are in [config.md](config.md).
+   Or on the Connectors page: add a Public URL with your https address and the port 4781, then start the desk again. It sets the host `127.0.0.1` and, for https, the secure cookie. What `config.json` says wins.
+   - Without a port nothing is opened, and Test says "port missing".
+   - The port is another one than the port of the desk. Has the desk itself 4781? Then take 4782. The same port, or one in use: the desk starts without the public listener and says so in one line.
 2. Create sign-in passcodes for each user on the accounts page. Without a passcode nobody can sign in.
 3. Put a reverse proxy or tunnel in front that adds https, and point it at the public port only. Never point it at the local port.
 4. Run the server as a service. For Linux copy [the systemd example](../examples/systemd/dev-ai-desk.service.example), replace the placeholders and enable it.

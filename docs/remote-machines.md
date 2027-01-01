@@ -76,7 +76,7 @@ The values can also come from `DESK_REPORT_HOST`, `DESK_REPORT_INBOX` and `DESK_
 
 1. Merge, then set the desk's `system` block in its live config.
 2. Restart the desk when it is idle.
-3. Only then install the new reporter on the Mac with `scripts/mac-reporter-update.sh` (eight files). A new reporter on a desk from before T-0158 shows no Mac numbers.
+3. Only then install the new reporter on the Mac with `scripts/mac-reporter-update.sh` (ten files). Take the new version of that script first: it does not copy itself. A new reporter on a desk from before T-0158 shows no Mac numbers.
    - T-0171: set `system.sysStaleMs` to 150000 in the live config first. At 30000 the Mac shows as offline for half of each minute.
    - An older reporter works with the new desk: its next push while a viewer watches answers a Refresh.
    - A new reporter works with a desk from before T-0171. Use `--watch-push` there until the desk is updated.
@@ -84,7 +84,7 @@ The values can also come from `DESK_REPORT_HOST`, `DESK_REPORT_INBOX` and `DESK_
 
 Way back: if you roll the desk back after the Mac install, run the reporter with `--sys-every 0`.
 The sys loop stops and the system numbers go back into `mac.json`.
-<!-- Delta 2026-12-21 (T-0158 rework r1, final S2 + N6): eight files (repos.mjs, chainflow.js added); way back line. -->
+<!-- Delta 2026-12-21 (T-0158 rework r1, final S2 + N6): eight files (repos.mjs, chainflow.js added); way back line. T-0425: ten (stage.mjs, connectors-contract.mjs). -->
 
 Until step 3 the Mac pane reads "Mac: no system numbers yet".
 

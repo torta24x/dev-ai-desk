@@ -12,6 +12,7 @@ const FIX = { 'no ssh': 'Install OpenSSH on the desk machine', 'no git': 'Instal
   'no folder': 'Check the path of the folder', 'not a git folder': 'Give the top folder of a git checkout', 'no such branch: dev': 'See the names with: git branch -a', 'no such branch: main': 'See the names with: git branch -a',
   'not cloned': 'clone it, then give the folder', 'signed out': 'Run gh auth login in a terminal, or set a token here', 'wrong account': 'gh is signed in as somebody else: give the gh folder of this login', limit: 'GitHub asked for a pause: test again later',
   'no sign-in yet': 'Open Accounts, Add account', 'accounts folder cannot be made': 'Check the path and the rights of the folder above it', 'not https': 'Give an address that starts with https://', 'no answer': 'Check that the address answers from the desk machine',
+  'port missing': 'Edit it and give the port of the public listener, another one than the desk uses, then start the desk again', "port is the desk's own": 'Give the public listener another port, then start the desk again',
   certificate: 'Renew the certificate of that address', 'not set': 'Set the webhook address first', 'must be entered again': 'Set the secret again', refused: 'Check the webhook address at its service', failed: 'Try the same in a terminal on the desk machine' };
 export const WHYS = Object.freeze(['works', 'unsafe_folder', 'host key not known', ...Object.keys(FIX)]);
 
@@ -72,8 +73,10 @@ const KIND = {
     try { if (!lstatSync(`${dir}/.credentials.json`).isFile()) return bad('no sign-in yet'); } catch { return bad('no sign-in yet'); } // only looked at, never read
     if (c.accountsDir) { const all = tildeOf(c.accountsDir, home); if (!isDir(all) && !(isDir(dirname(all)) && may(dirname(all), constants.W_OK | constants.X_OK))) return bad('accounts folder cannot be made'); } return works();
   },
-  async public(c, { fetch }) {
+  async public(c, { fetch, config, deskPort }) {
     if (!/^https:\/\//i.test(c.url)) return bad('not https');
+    const port = config?.public?.port ?? c.port ?? null; if (port === null) return bad('port missing'); // as overlay(): the one of config.json wins; with none there is no public listener
+    if (deskPort !== null && Number(port) === deskPort) return bad("port is the desk's own");
     try { const r = await fetch(`${c.url.replace(/\/+$/, '')}/login`, { redirect: 'manual', signal: AbortSignal.timeout(WEB_MS) }); r.body?.cancel?.()?.catch?.(() => {}); return [200, 302, 401, 403].includes(r.status) ? works() : bad('no answer'); }
     catch (e) { return /CERT|SELF_SIGNED|SSL|TLS|UNABLE_TO_/i.test(String(e?.cause?.code ?? e?.code ?? '')) ? bad('certificate') : bad('no answer'); }
   },
@@ -84,10 +87,10 @@ const KIND = {
 };
 
 // c: a connector of the store, without its secrets. -> { ok, why, fix, ms, usesToken? }
-export async function testConnector(c, { run, fetch = globalThis.fetch, secrets = null, home = process.env.HOME ?? '', env = process.env, gh = 'gh', now = Date.now, allMs = ALL_MS }) {
+export async function testConnector(c, { run, fetch = globalThis.fetch, secrets = null, home = process.env.HOME ?? '', env = process.env, gh = 'gh', now = Date.now, allMs = ALL_MS, config = null, deskPort = null }) { // config = config.json as it was read
   const from = now(), t0 = performance.now(), left = () => Math.max(1, Math.round(allMs - (performance.now() - t0))); let timer, r;
   const unsafe = unsafeFolder(c, home);
   if (unsafe) r = bad('unsafe_folder', `chmod go-w ${unsafe}`);
-  else try { r = await Promise.race([KIND[c.kind](c, { run, fetch, secrets, home, gh, left, env: childEnv(env, home) }), new Promise((done) => { timer = setTimeout(() => done(bad('timeout')), allMs); })]); } catch { r = bad('failed'); } finally { clearTimeout(timer); }
+  else try { r = await Promise.race([KIND[c.kind](c, { run, fetch, secrets, home, gh, left, config, deskPort, env: childEnv(env, home) }), new Promise((done) => { timer = setTimeout(() => done(bad('timeout')), allMs); })]); } catch { r = bad('failed'); } finally { clearTimeout(timer); }
   return { ...r, ms: Math.max(0, now() - from) };
 }

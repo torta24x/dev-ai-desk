@@ -94,7 +94,7 @@ B2. "Now this: `git --version`"
     It must show a version, for example git version 2.43.0. If not: go to "If Node or git is missing". Then do B2 again.
 B3. "Now this: `cd ~`" and then "Now this: `git clone https://github.com/torta24x/dev-ai-desk.git`" . This copies Dev Desk to a new folder.
     They see a few lines with "Cloning into 'dev-ai-desk'". No line may start with "fatal".
-    "already exists": the folder is there from before. That is fine, go on.
+    "already exists": the folder is there from before. Bring it up to date: "Now this: `cd ~/dev-ai-desk`" and then "Now this: `git pull`" . "Already up to date." is fine too.
     "Could not resolve host": the machine has no internet. Fix that first.
 B4. "Now this: `cd ~/dev-ai-desk`" . Nothing comes back but the ready line. Then "Now this: `node scripts/install.mjs`" . Ask for all the lines.
     They see lines that start with OK, MISSING, SKIP or NEXT. MISSING is only a note: that tool is optional.
@@ -133,6 +133,8 @@ Ask these one at a time. Every one may be skipped. Ask for names and places only
 3. GitHub: "What is your GitHub user name?" Nothing more.
 4. Claude: "Do you use Claude Code on this machine? Then where is your Claude folder?" The usual answer is ~/.claude .
 5. Public address: "Do you want to reach the desk from outside, at an https address of your own? If yes, which one?" Most people skip this.
+   If yes, ask for the port too: "Which port may the desk use for that? 4781 is usual." It must be a port other than <port>, because the desk itself has that one. Say so.
+   If <port> is 4781, take 4782. Without a port the desk opens nothing for the outside. Your proxy or tunnel then sends to http://127.0.0.1 with this second port, never to <port>.
    The desk does not make this address. They need their own proxy or tunnel for it; docs/public-access.md says how.
 
 All five skipped? Then no file is needed. Go to "The end".
@@ -148,7 +150,7 @@ Every secret is the text "set later". Use this shape and these key names only:
   { "kind": "server", "name": "build box", "host": "server.example.com", "port": 22, "user": "someone", "keyPath": "/home/user/.ssh/id_ed25519" },
   { "kind": "github", "name": "someone", "login": "someone", "token": "set later" },
   { "kind": "claude", "name": "main", "configDir": "~/.claude" },
-  { "kind": "public", "name": "desk", "url": "https://desk.example.com" }
+  { "kind": "public", "name": "desk", "url": "https://desk.example.com", "port": 4781 }
 ] }
 ```
 
@@ -158,7 +160,7 @@ What the file wants:
 - The name of a repo: letters, digits, dot, underscore, space and dash, at most 40 signs. Two repos never have the same name.
 - A branch: at most 100 signs, as git shows it, for example origin/main.
 - A path starts with / or with ~/ . A port is a number without quotes.
-- At most one "claude" and one "public".
+- At most one "claude" and one "public". The port of "public" is never <port>.
 
 Then give these steps, one at a time:
 

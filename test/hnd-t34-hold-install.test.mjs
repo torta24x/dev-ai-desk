@@ -44,6 +44,8 @@ const LINES = {
   score: "0 7 * * * tmux has-session -t career1208 2>/dev/null && tmux send-keys -t career1208:0.0 -l 'Daily scoring: score the new rows' && tmux send-keys -t career1208:0.0 Enter",
   last: '40 10 * * * $HOME/code/deadman.sh # last',
 };
+// The folder when the config names none: server, engine and installer all take it from config.example.json.
+const RUNS = JSON.parse(readFileSync(join(ROOT, 'config.example.json'), 'utf8')).handover.runsDir.replace(/^~\//, '');
 const MARK = { watch: 'cc-watchdog', boot: 'start-qserver', score: 'career1208', other: 'not mine', last: 'deadman' };
 const ACTS = ['watch', 'boot', 'score'];
 const CRON = Object.values(LINES).join('\n') + '\n';
@@ -83,7 +85,7 @@ mv ${tab}.new ${tab}
     }
     return by;
   };
-  const hold = () => { mkdirSync(join(home, 'code/my-ops/handover'), { recursive: true }); writeFileSync(join(home, 'code/my-ops/handover/HOLD'), 'H-20261224-231500-a1b2\n',
+  const hold = () => { mkdirSync(join(home, RUNS), { recursive: true }); writeFileSync(join(home, RUNS, 'HOLD'), 'H-20261224-231500-a1b2\n',
     { mode: 0o600 }); };
   return { home, tab, fail, dog, start, log, sh, run, ok, calls, bytes, doAll, hold };
 }

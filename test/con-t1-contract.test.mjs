@@ -31,7 +31,11 @@ test('s1 one connector of each kind gives exactly the keys of the plan', () => {
     assert.deepEqual(got, { ...base(), ...more }, what); assert.deepEqual(config, before, `${what}: the input is not changed`);
   }
   const some = { ...base(), system: { machines: ['other'] }, repos: ['first'], branches: { repos: [{ name: 'first', dir: '/a' }] } }, got = overlay(some, [server, repo]);
-  assert.deepEqual(got.system.machines, ['other', 'buildbox']); assert.deepEqual(got.repos, ['first', 'my-app']); assert.deepEqual(got.branches.repos.map((r) => r.name), ['first', 'my-app']);
+  assert.deepEqual(got.system.machines, ['other', 'buildbox']); assert.deepEqual(got.repos, ['first', '/home/someone/my-app'], 'repos is a list of folders, never of names');
+  for (const have of ['/home/someone/my-app', '/home/someone/my-app/']) assert.deepEqual(overlay({ ...base(), repos: [have] }, [repo]).repos, [have], 'the same folder is not added twice');
+  assert.deepEqual(overlay({ ...base(), repos: ['~/my-app'] }, [{ ...repo, path: '~/my-app/' }]).repos, ['~/my-app']); assert.deepEqual(overlay({ ...base(), repos: [] }, [{ ...repo, path: '~/my-app' }]).repos, ['~/my-app'], 'the path as it was given');
+  assert.equal(Object.hasOwn(overlay(base(), [repo]), 'repos'), false, 'no list = all folders, left so');
+  assert.deepEqual(got.branches.repos.map((r) => r.name), ['first', 'my-app']);
   assert.equal(overlay(base(), [{ ...server, deployFile: undefined, name: 'x' }, { ...repo, server: 'x' }]).branches.repos[0].deploy, undefined);
   assert.equal(overlay({ ...base(), flow: { localMachine: { id: 'buildbox' } } }, [server, pub]).inbox, undefined, 'this machine needs no token');
 });
@@ -46,9 +50,12 @@ test('s3 config.json wins over a connector, whole and also with false', () => {
     branches: { enabled: false, repos: [{ name: 'My App', dir: '/other' }] }, inbox: { tokenHashes: { buildbox: 'cd'.repeat(32) } } };
   const mine = [{ ...claude, id: 'c_1' }, { ...server, id: 'c_2' }, { ...repo, id: 'c_3' }, { ...pub, id: 'c_4' }];
   assert.equal(overlay(config, mine), config);
-  assert.deepEqual(shadowed(config, mine).map((r) => [r.id, r.keys]), [['c_1', ['paths.claudeDir', 'paths.accountsDir']], ['c_2', ['inbox.tokenHashes']], ['c_3', ['branches.repos']], ['c_4', ['public.port']]]);
+  assert.deepEqual(shadowed(config, mine).map((r) => [r.id, r.keys]), [['c_1', ['paths.claudeDir', 'paths.accountsDir']], ['c_2', ['inbox.tokenHashes']], ['c_3', ['branches.repos', 'branches.enabled']], ['c_4', ['public.port']]]);
   assert.deepEqual(shadowed(base(), mine), []);
   const out = overlay({ ...base(), branches: { enabled: false } }, [repo]); assert.equal(out.branches.enabled, false); assert.equal(out.branches.repos.length, 1);
+  const off = { ...base(), branches: { enabled: false } }, url = { kind: 'repo', id: 'c_6', name: 'by-url', url: 'https://github.com/someone/my-app.git' };
+  assert.deepEqual(shadowed(off, [{ ...repo, id: 'c_5' }, url]), [{ id: 'c_5', name: 'my-app', keys: ['branches.enabled'] }], 'a repo with a folder loses to branches.enabled false; one without a folder gives nothing anyway');
+  for (const branches of [undefined, {}, { enabled: true }]) assert.deepEqual(shadowed({ ...base(), branches }, [{ ...repo, id: 'c_5' }]), []);
   const odd = { ...server, machine: 'constructor' }; assert.equal(Object.hasOwn(overlay({ ...base(), inbox: { tokenHashes: {} } }, [odd]).inbox.tokenHashes, 'constructor'), true); assert.deepEqual(shadowed({ inbox: { tokenHashes: {} } }, [odd]), []);
 });
 

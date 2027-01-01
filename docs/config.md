@@ -21,7 +21,7 @@ The server reads `config.json`. `node scripts/install.mjs` writes a small one to
 | models | object | see example | Model names per role (manager, build, light). | {"build": "opus-5.5 medium"} |
 | agents | string[] | ["manager"] | Agent names a ticket can be handed to. | ["manager"] |
 | transitions | object[] | see example | Move rules: from, to, label, shows, prompt. Prompt text may use {key} {agent} {branch} {prompt} {pauseLine} {pauseDir} {pauseFile}. | see config.example.json |
-| repos | string[] or null | null | Repo folders the activity view may read; null = all. | ["/path/to/repo"] |
+| repos | string[] or null | null | Repo folders the activity view may read; null = all. `~/` is allowed. A Repo connector adds its folder to a list, after a start. | ["/path/to/repo"] |
 | activityDir | string | ~/.claude/projects | Folder of Claude Code transcripts. Legacy; paths.claudeDir is the base. | "/path/to/projects" |
 | activity | object | see example | The reader of the session logs; its key is below. | {"workerMaxMb": 1536} |
 | activity.workerMaxMb | integer | 1536 | Heap limit in MB of the thread that reads the session logs. Minimum 512: a lower value counts as 512. Over the limit the whole desk can stop (V8 aborts the process), not only the thread: keep it well over the heap one full read needs (about 370 MB on 2026-12-22). | 1536 |
@@ -99,7 +99,7 @@ Set `public` to open the second listener. See [public-access.md](public-access.m
 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
-| public.port | integer | none (required) | Port of the public listener. | 4781 |
+| public.port | integer | none (required) | Port of the public listener. Not the port of the desk. In use, or the same: the start says so in one line and only the local desk runs. | 4781 |
 | public.host | string | 0.0.0.0 | Address it binds to. | "127.0.0.1" |
 | public.secureCookie | boolean | false | Mark the session cookie Secure. Set it behind https. | true |
 | public.sessionHours | number | server default | Sign-in lifetime in hours. | 12 |
@@ -127,7 +127,7 @@ The CI tab (off by default). Keys sit under `ci` in config.json.
 |---|---|---|---|---|
 | enabled | boolean | false | Turns on the CI tab and every /api/ci route. | true |
 | publicLogs | boolean | false | false keeps log text and downloads off the public listener. | false |
-| runsDir | string | the data folder/ci-runs | Folder of runs recorded by ci-run (its --dir or CI_RUNS_DIR must name the same one). | "/path/to/ci-runs" |
+| runsDir | string | the data folder/ci-runs | Folder of runs recorded by ci-run (without --dir and CI_RUNS_DIR, ci-run reads this key too). | "/path/to/ci-runs" |
 | replayRoots | string[] | [] | Folders (globs allowed) holding CI replay reports. | ["/path/to/reports/ci"] |
 | replayHome | string | null (not read) | Cache folder of replay clones. | "/path/to/ci-replay" |
 | nightlyDir | string | null (not read) | Folder of nightly run logs. | "/path/to/nightly/logs" |

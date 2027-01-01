@@ -7,11 +7,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { H, MIN, NOW, ciDesk, ghJob, ghRun, ghStep, iso, shaOf } from './ci-gh-rig.mjs';
+import { PINNED_SITE } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk calls its machine
 import { JOB_KEYS, MACHINE_KEYS, ROW_KEYS, RUN_ONLY_KEYS, STEP_KEYS } from './fixtures/ci-shape/shape.mjs';
 
 const BRANCH = 'feature/late-fee'; const SHA = shaOf(700); const GH = 'gh-harbour-7001-1';
 async function desk(t) {
-  const d = ciDesk(t, { tickets: [{ key: 'T-0008', branch: BRANCH }], prs: [{ repo: 'harbour', branch: BRANCH, sha: SHA, pr: { number: 41, url: 'https://github.com/acme/harbour/pull/41' } }] });
+  const d = ciDesk(t, { site: PINNED_SITE, tickets: [{ key: 'T-0008', branch: BRANCH }], prs: [{ repo: 'harbour', branch: BRANCH, sha: SHA, pr: { number: 41, url: 'https://github.com/acme/harbour/pull/41' } }] });
   d.gh.runs['acme/harbour'] = [ghRun({ id: 7001, sha: SHA, branch: BRANCH, title: 'Late fee: whole days', number: 501, event: 'pull_request', conclusion: 'failure', from: NOW - 2 * H, to: NOW - H })];
   d.gh.jobs['7001/1'] = [ghJob({ id: 9001, runId: 7001, name: 'test shard 1/2', conclusion: 'failure', from: NOW - 2 * H, to: NOW - H, steps: [ghStep(1, 'Set up job', 'success', NOW - 2 * H, NOW - 2 * H + 3000), ghStep(2, 'vitest run', 'failure', NOW - 2 * H + 3000, NOW - H)] })];
   d.local = d.replay({ stamp: '20261228-084000', sha: SHA, branch: BRANCH, from: NOW - 3 * H, jobs: [{ job: 'test shard 1/2', result: 'red', seconds: 300, steps: [{ index: 0, name: 'vitest run', exit: 1, seconds: 290 }] }] });

@@ -114,6 +114,8 @@ export function checkFile(data) {
   return { ok: true, faults: [], connectors: data.connectors.map((c) => Object.fromEntries(Object.entries(c).filter(([k, v]) => v !== null && !secretKeys(c.kind).has(k)))) };
 }
 
+const evened = (p) => (typeof p === 'string' ? p.replace(/\/+$/, '') : p); // a folder with and without the slash at its end is one folder
+
 // The config that the readers get. config = config.json parsed; list = the connectors of the store, in their saved order.
 // No connector that gives a key = the SAME object back (nothing is cloned, nothing changes). Else a deep copy; the input is never changed.
 // Rules: (1) a value that config.json has wins, (2) a list gets the rows of config.json first, then the connectors in list order,
@@ -147,7 +149,7 @@ export function overlay(config, list) {
       if (server?.deployFile) row.deploy = { kind: 'ssh', host: server.host, path: server.deployFile, from: c.dev ? 'dev' : 'main',
         ...(server.port != null ? { port: server.port } : {}), ...(server.user != null ? { user: server.user } : {}), ...(server.keyPath != null ? { keyPath: server.keyPath } : {}) };
       have.push(row);
-      if (Array.isArray(out.repos) && !out.repos.some((n) => sameName(n, c.name))) out.repos.push(c.name); // a list = a filter of the activity; no list = all, left so
+      if (Array.isArray(out.repos) && !out.repos.some((p) => evened(p) === evened(c.path))) out.repos.push(c.path); // a list of folders = a filter of the activity; no list = all, left so
     }
     set(b, 'enabled', true); // a false of config.json stays false
   }
@@ -166,6 +168,7 @@ export function shadowed(config, list) {
   const out = [], note = (c, key) => { const row = out.find((x) => x.id === c.id) ?? out[out.push({ id: c.id ?? null, name: c.name, keys: [] }) - 1]; row.keys.push(key); };
   for (const c of Array.isArray(list) ? list : []) {
     if (c.kind === 'repo' && (config?.branches?.repos ?? []).some((r) => r && sameName(r.name, c.name))) note(c, 'branches.repos');
+    if (c.kind === 'repo' && c.path != null && config?.branches?.enabled === false) note(c, 'branches.enabled'); // the tab stays off: the repo is not live
     if (c.kind === 'claude') { if (config?.paths?.claudeDir !== undefined) note(c, 'paths.claudeDir'); if (c.accountsDir != null && config?.paths?.accountsDir !== undefined) note(c, 'paths.accountsDir'); }
     if (c.kind === 'public') { if (c.port != null && config?.public?.port !== undefined) note(c, 'public.port'); }
     if (c.kind === 'server' && c.machine && c.inboxHash && isObj(config?.inbox?.tokenHashes) && Object.hasOwn(config.inbox.tokenHashes, c.machine)) note(c, 'inbox.tokenHashes');

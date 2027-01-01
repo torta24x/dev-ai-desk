@@ -39,7 +39,7 @@ export function connectorsHere(config, { publicMode = false } = {}) {
 }
 
 // One for both listeners. connectors = openConnectors(...); config = the live config; fileConfig() = config.json as it was read.
-export function openConnectorsDoor({ connectors, config, fileConfig = () => config, passcodes, dbFile, dataDir, root, home = process.env.HOME ?? '', env = process.env, run = makeRun(), fetch = globalThis.fetch, now = Date.now, onChange = async () => {}, log = console.error, gh = () => findGh('gh', { env: childEnv(env, home), home }),
+export function openConnectorsDoor({ connectors, config, fileConfig = () => config, passcodes, dbFile, dataDir, root, home = process.env.HOME ?? '', env = process.env, run = makeRun(), fetch = globalThis.fetch, now = Date.now, deskPort = null, onChange = async () => {}, log = console.error, gh = () => findGh('gh', { env: childEnv(env, home), home }),
   audit = openConnectorAudit({ file: dbFile, now }), door = openDoor({ passcodes, owners: config.owners ?? [], file: join(dataDir, 'connector-tries.log'), now, say: SAY }) }) {
   const testing = new Map(), refusedAt = new Map(); // testing: id -> when its last test began, and whether it runs
   const has = (who) => { try { return passcodes?.has(who) === true; } catch { return no('passcodes_unreadable', 'the passcode file cannot be read', 'In a terminal, in the folder of the desk: node src/passcode.mjs <name>'); } };
@@ -71,7 +71,7 @@ export function openConnectorsDoor({ connectors, config, fileConfig = () => conf
   async function test(id) {
     const c = connectors.get(id), last = testing.get(id), t = now(); if (last && (last.runs || t - last.at < GAP_MS)) no('busy', 'this connector was tested just now', 'Wait 5 seconds, then press Test again');
     const mine = { at: t, runs: true }, changedAt = connectors.changedAt(id); testing.set(id, mine);
-    try { const r = await testConnector(c, { run, fetch, secrets: connectors.secrets, home, env, gh: gh(), now }); connectors.noteTest(id, r, { changedAt }); return { id, test: { at: new Date(now()).toISOString(), ok: r.ok, why: r.why, fix: r.fix ?? null, ms: r.ms } }; } finally { mine.runs = false; }
+    try { const r = await testConnector(c, { run, fetch, secrets: connectors.secrets, home, env, gh: gh(), now, config: fileConfig(), deskPort }); connectors.noteTest(id, r, { changedAt }); return { id, test: { at: new Date(now()).toISOString(), ok: r.ok, why: r.why, fix: r.fix ?? null, ms: r.ms } }; } finally { mine.runs = false; }
   }
 
   async function steps({ method, path, who, isOwner, req, publicMode, here, readBody }) {
