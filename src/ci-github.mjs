@@ -74,6 +74,7 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
   const perHour = Math.floor(num(c.perHour, 300)), everyMs = num(c.everyMs, 2 * MIN), slowMs = num(c.slowMs, 5 * MIN), jobsMs = num(c.jobsMs, 30_000);
   const logsMax = num(c.logs, 8), logBytes = num(c.logBytes, 8 * 1024 * 1024), days = num(config.days, 14);
   const file = dataDir ? join(dataDir, 'ci-github.json') : null;
+  let over = false, shut = false; // 2027-01-01 (T-0425): stop() was called: no new call; its work in flight is done: no write
   let tools = null, opened = false, opening = null, projects = [], saved = '', roundAt = null, busy = null, busyLimit = null;
   const done = Promise.resolve();
   let limit = { left: null, resetAt: null, at: null, fails: 0, why: null }, used = []; // used = [{ at, kind }] of the last hour
@@ -83,7 +84,7 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
   // ---- the projects and the kept rows, looked up the first time a route needs them: every route waits for open()
   const ready = () => opened && projects.length > 0;
   function open() {
-    if (opened) return done;
+    if (opened || over) return done;
     opening ??= (async () => { if (setUp()) { await load(); opened = true; } })().catch((e) => tell('open', word(e))).finally(() => { opening = null; });
     return opening;
   }
@@ -120,7 +121,7 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
     }
   }
   function save() {
-    if (!file) return;
+    if (!file || shut) return;
     usedNow(); const calls = Object.fromEntries(KINDS.map((k) => [k, used.filter((x) => x.kind === k).map((x) => x.at)]));
     const pack = (max) => JSON.stringify({ v: 1, calls, projects: Object.fromEntries(projects.map((p) => [p.name, { of: hash(p.slug), readAt: p.readAt, filled: p.filled,
       rows: newest(p).slice(0, max).map(({ url, ...r }) => ({ ...r, link: url === pageOf(p.slug, r.id) })) }])) });
@@ -173,9 +174,9 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
   }
   const count = (kind) => { used.push({ at: now(), kind }); };
   // Why no call may go out now: limit, hour, the word of the failed question for the limit; null = go.
-  const stopped = () => (limit.left === null ? limit.why ?? 'limit' : limit.left < FLOOR ? 'limit' : usedNow() >= perHour ? 'hour' : null);
+  const stopped = () => (over ? 'off' : limit.left === null ? limit.why ?? 'limit' : limit.left < FLOOR ? 'limit' : usedNow() >= perHour ? 'hour' : null);
   const slow = () => limit.left < SLOW || usedNow() > perHour * SLOW_USE;
-  const limitDue = () => limit.at === null || now() - limit.at >= (limit.left === null ? waitOf(limit.fails) : LIMIT_MS);
+  const limitDue = () => !over && (limit.at === null || now() - limit.at >= (limit.left === null ? waitOf(limit.fails) : LIMIT_MS));
   const word = (e) => (e?.why ? e.why : rd.whyOf(e, 'gh'));
   function askLimit() {
     busyLimit ??= rd.ghRate(projects[0].at, { gh: tools.gh }).then((v) => { limit = { ...v, at: now(), fails: 0, why: null }; },
@@ -224,6 +225,7 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
     save();
   }
   function watch() {
+    if (over) return done;
     try {
       dropLogs(); if (!opened) return open().then(() => (opened ? watch() : undefined));
       if (!ready()) return done;
@@ -302,8 +304,11 @@ export function openCiGithub({ hub = () => null, config = {}, dataDir = null, no
     return { size: to - from, read: (a, b) => log.buf.subarray(from + a, Math.min(from + b, to)), key: jobKey, name: job.name, running: false, step: cut ? step : null };
   }
 
+  // The calls of the hour are kept before the end, so the next start counts on.
+  async function stop() { over = true; await Promise.allSettled([opening, busy, busyLimit, ...asking.values()]); shut = true; logs.clear(); }
+
   return {
-    open, watch, state, get, openLog,
+    open, watch, state, get, openLog, stop,
     rows: () => (ready() ? projects.flatMap((p) => [...p.rows.values()].map((r) => viewed(p, r))) : []),
     attemptIds: (id) => { const at = find(id); return at ? Array.from({ length: at.top.attempt }, (_, i) => ghId(at.p.name, at.top.id, i + 1)) : []; },
     bySha(sha) {

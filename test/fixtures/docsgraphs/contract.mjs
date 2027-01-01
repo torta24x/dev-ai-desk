@@ -173,9 +173,9 @@ export function shape(kind, { heads = [], place, rows = {}, marks = {}, lines })
 }
 export const SHAPES = {
   process: shape('process', { rows: { rewrite: 1, plan: 2, check: 1, context: 1, build: 1, test: 1, run: 1, review: 1, final: 1, rework: 1, gate: 12 },
-    place: [[['start', 'rewrite'], ['plan'], ['check', 'context'], ['build', 'test'], ['run'], ['review', 'final', 'rework']], [['gate'], ['push'], ['pr'], ['ci', 'redlogs'], ['merge'], ['devci']], [['awsbuild'], ['deploy'], ['checks'], ['live'], ['screen'], ['handoff']]],
+    place: [[['start', 'rewrite'], ['plan'], ['check', 'context'], ['build', 'test'], ['run'], ['review', 'final', 'rework']], [['gate'], ['push'], ['pr'], ['ci', 'redlogs'], ['merge'], ['devci']], [['image'], ['deploy'], ['checks'], ['live'], ['screen'], ['handoff']]],
     lines: ['start>rewrite', 'rewrite>plan', 'plan>check', '<check>plan revise', 'check>context need-context', '<context>plan', 'check>build ready', 'check>test ready', 'build>run', 'test>run', '<run>plan red', 'run>review green', 'review>final', 'final>rework rework', '<rework>run', 'run>final after rework',
-      'gate>push', 'push>pr', 'pr>ci', 'ci>merge', 'merge>devci', 'devci>awsbuild', 'awsbuild>deploy', 'deploy>checks', 'checks>live', '<ci>redlogs red', '<devci>redlogs red', '<checks>redlogs red', '<redlogs>build', 'final>gate clear', 'live>screen', 'screen>handoff'] }),
+      'gate>push', 'push>pr', 'pr>ci', 'ci>merge', 'merge>devci', 'devci>image', 'image>deploy', 'deploy>checks', 'checks>live', '<ci>redlogs red', '<devci>redlogs red', '<checks>redlogs red', '<redlogs>build', 'final>gate clear', 'live>screen', 'screen>handoff'] }),
   loops: shape('loops', { heads: ['Watch', 'Each day', 'On an event', 'By a session', 'Server side', 'Far or planned'],
     rows: { w1: 3, w2: 5, w3: 3, d1: 2, d2: 4, d3: 3, d4: 4, e1: 3, e2: 3, e3: 3, e4: 1, s1: 3, s2: 2, s3: 2, g1: 3, g2: 2, f2: 1, f4: 1, f5: 1 }, marks: { e3: 'elsewhere', e4: 'off', s1: 'session', s2: 'session', s3: 'session', g2: 'elsewhere', f1: 'elsewhere', f2: 'elsewhere', f3: 'elsewhere', f4: 'planned', f5: 'planned' },
     place: [[['w1', 'w2', 'w3'], ['d1', 'd2', 'd3', 'd4'], ['e1', 'e2', 'e3', 'e4'], ['s1', 's2', 's3'], ['g1', 'g2'], ['f1', 'f2', 'f3', 'f4', 'f5']]],

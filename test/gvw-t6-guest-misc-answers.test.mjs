@@ -166,7 +166,7 @@ const DEV = [
   { id: 'review', label: 'Reviews', col: 4, row: 0, owner: 'builder' }, { id: 'ready', label: 'Feature ready', col: 5, row: 0, owner: 'manager', jump: 'gate' }];
 const DEV_EDGES = [{ from: 'ask', to: 'brief' }, { from: 'brief', to: 'plan' }, { from: 'plan', to: 'build' }, { from: 'build', to: 'review' }, { from: 'review', to: 'ready' },
   { from: 'review', to: 'build', back: true, label: 'findings' }];
-const DEP_LAST = { id: 'redlogs', label: 'Fix loop (red.md)', col: 5, row: 0.5, owner: 'mac-loop', red: true };
+const DEP_LAST = { id: 'redlogs', label: 'Fix loop (red.md)', col: 5, row: 0.5, owner: 'release-loop', red: true };
 const DEP_RED = { from: 'redlogs', to: 'build', red: true, cross: true, label: 'back to the builders' };
 const NODE_KEYS = ['id', 'label', 'col', 'row', 'owner', 'jump', 'red'];
 
@@ -184,7 +184,7 @@ test('GVW-T6 s4 pipeline: the graphs keep place, label, owner, jump and red, and
   const { guestPipeline } = await misc(); const [dev, dep] = ask(guestPipeline, pipelineBody()).graphs;
   assert.deepEqual([dev.id, dep.id], ['development', 'deployment']); assert.deepEqual([dev.title, dep.title], ['Development', 'Deployment']); // the page draws the title
   assert.deepEqual(dev.nodes, DEV); assert.deepEqual(dev.edges, DEV_EDGES);
-  assert.deepEqual(dep.nodes.map((n) => n.id), ['gate', 'push', 'pr', 'ci', 'merge', 'devci', 'awsbuild', 'deploy', 'checks', 'live', 'redlogs']);
+  assert.deepEqual(dep.nodes.map((n) => n.id), ['gate', 'push', 'pr', 'ci', 'merge', 'devci', 'image', 'deploy', 'checks', 'live', 'redlogs']);
   assert.deepEqual(dep.nodes.at(-1), DEP_LAST); assert.deepEqual(dep.edges.at(-1), DEP_RED); assert.equal(dep.edges.length, 13);
   for (const n of [...dev.nodes, ...dep.nodes]) assert.deepEqual(Object.keys(n).filter((k) => !NODE_KEYS.includes(k)), [], n.id);
 });

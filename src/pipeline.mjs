@@ -106,6 +106,10 @@ export function pipelineView(state, names = null, graphs = GRAPHS) {
   for (const r of [...state.runs].reverse()) { const list = (runs[r.node] ??= []); if (list.length < 5) list.push(r); }
   return { graphs: names ? say(graphs) : graphs, states: STATES, items: state.items, runs, red: redPath(state.items, graphs), updatedAt: state.updatedAt, ...(state.error ? { error: state.error } : {}), ...(state.missing ? { missing: true } : {}) };
 }
+// 2027-01-01 (T-0425): the words of the Deploy module, for the module and for the writer script, so both use the same two files. What the config file says, by the
+// key of the field: a key that it does not hold is undefined and the page may give it. DESK_PIPELINE beats pipelineFile, as before; with no pipelineFile it is the last choice.
+export const deployValues = (config, env = process.env) => ({ graphFile: config?.pipelineGraphFile || undefined, stateFile: config?.pipelineFile ? env.DESK_PIPELINE || config.pipelineFile : undefined });
+export const openDeploy = ({ config = {}, values = {}, env = process.env, ...more }) => openPipeline({ ...more, config: { ...config, pipelineGraphFile: values.graphFile, pipelineFile: values.stateFile || env.DESK_PIPELINE } });
 // T-0425: the pipeline of one desk. file = the state file (the caller's own, else config.pipelineFile, else the one in the data folder); graphs = null when
 // the config names no graph file, or one that cannot be used (said once, in the log): then the page has no Deploy tab.
 // A graph file that is not absolute is looked for from the folder of the program.

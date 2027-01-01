@@ -9,7 +9,7 @@ import { fakeWindow, settle as rest } from './nav-kit.mjs';
 
 const file = (f) => readFileSync(new URL(`../../public/${f}`, import.meta.url), 'utf8');
 const VOID = new Set(['link', 'meta', 'input', 'br', 'img']);
-const VIEW_HIDES = ['[data-change]', '[data-private]', '#accBtn', '#docsTab', '#promptTab', '#hoTab', '#usageTab']; // viewer.js, by its CSS
+const VIEW_HIDES = ['[data-change]', '[data-private]', '#accBtn', '#docsTab', '#promptTab', '#hoTab', '#usageTab', '#mtTab', '#mtBar']; // viewer.js, by its CSS
 
 // The body of the page as nodes. The scripts are given back as text.
 function grow(p, html) {
@@ -25,12 +25,13 @@ function grow(p, html) {
 // board: over the made-up answer of /api/board. on: the tabs that are there. ci: { probe: ms the first answer takes, on }. storage: what the browser kept.
 // slowTicket, slowDeploy: ms that a ticket and an item of Deploy take to read.
 // words: { 'T-9': 'unknown' } of the ticket panel. gone: branch and agent ids that are not there.
-export async function openDesk(t, url = '/', { config = {}, viewer = null, storage = {}, on = {}, ciProbe = 0, words = {}, stay = false, gone = [], tickets = null, panelJs = false, late = 0, slowTicket = 0, slowDeploy = 0 } = {}) {
+export async function openDesk(t, url = '/', { config = {}, viewer = null, storage = {}, on = {}, ciProbe = 0, words = {}, stay = false, gone = [], tickets = null, panelJs = false, late = 0, slowTicket = 0, slowDeploy = 0, modules: mods0 = null /* T-0425: the answer of GET /api/modules; none = 404 */ } = {}) {
   const there = { branches: true, docs: true, handover: true, ci: true, ...on }; const p = browserPage({ width: 1920, height: 1080 }); const { doc, win, clock, fire } = p; const bar = fakeWindow(url); const w = {}; const kept = new Map(Object.entries({ 'desk-user': 'owner1', ...storage }));
   const list = tickets ?? [['T-7', 'inbox'], ['T-8', 'done'], ['T-9', 'building']].map(([key, status]) => ({ key, status, name: `Made up ${key}`, ownerWords: 'made up', fields: {}, version: 'V', category: 'C', feature: 'F', repo: 'alpha', priority: 'normal', createdAt: '2026-12-01T00:00:00Z' }));
   const asked = [], errors = [], calls = []; w.asked = asked; w.errors = errors; w.calls = calls; w.gone = gone; w.words = words; w.stay = stay; Object.assign(w, { slowTicket, slowDeploy });
   const boardOf = () => ({ tickets: list, levels: [], statuses: [], moves: {}, activity: { agentsRunning: w.agents ?? 3 }, me: null, config: { title: 'Made up desk', users: ['owner1', 'owner2', 'viewer1'], owners: ['owner1', 'owner2'], maxBuilding: 8, transitions: [], ...config }, ...(viewer ? { me: viewer, viewer: { name: viewer, kind: 'view', guest: true } } : {}) });
   const answers = { '/api/board': boardOf, '/api/pipeline': () => ({}), '/api/usage': () => ({ orgs: [] }), '/api/people': () => ({ users: ['owner1', 'owner2'] }), '/api/flow': () => ({ repos: [] }), '/api/chainflow': () => ({ flow: 'medium', canSwitch: true, pinned: false, mac: { flow: null } }), '/api/prompts': () => ({ enabled: true, threads: [] }), '/api/activity': () => ({ summary: { agentsRunning: 0, sessions: 0, total: 0, cacheRead: 0, byRepo: {}, byModel: {} }, sessions: [] }) };
+  if (mods0) answers['/api/modules'] = () => mods0;
   const fetch = async (path, o = {}) => { asked.push(`${o.method ?? 'GET'} ${path}`); const key = path.split('?')[0]; const make = answers[key]; const status = make ? 200 : 404; const body = make ? make() : { error: 'not_found', message: 'not found' }; return { ok: status === 200, status, headers: { get: () => null }, json: async () => structuredClone(body), text: async () => JSON.stringify(body) }; };
 
   // ---- the window: nodes of bab-dom, the address bar of nav-kit ----
@@ -39,7 +40,7 @@ export async function openDesk(t, url = '/', { config = {}, viewer = null, stora
   const made0 = doc.createElement; Object.defineProperty(doc, 'createElement', { value: (tag) => { const n = made0(tag); return tag === 'select' ? select(n) : n; } }); Object.defineProperty(doc, 'defaultView', { value: win }); Object.defineProperty(doc, 'visibilityState', { value: 'visible' }); Object.defineProperty(doc, 'head', { value: doc.createElement('head') }); Object.defineProperty(doc, 'hasFocus', { value: () => true });
   const dlg = $('dlg'); Object.assign(dlg, { showModal() { dlg.open = true; }, close() { if (!dlg.open) return; dlg.open = false; fire(dlg, 'close'); } });
   for (const h of [[$('cards'), [24, 52, 1872, 1000]], [doc.querySelector('header'), [0, 0, 1920, 44]]]) h[0].box = { left: h[1][0], top: h[1][1], width: h[1][2], height: h[1][3] };
-  const computed = (n) => { let off = false; for (let x = n; x?.tagName; x = x.parentNode) if (x === n && (x.hidden || (doc.documentElement.getAttribute('data-viewer') === 'view' && VIEW_HIDES.some((s) => x.matches(s))))) off = true; return { display: off ? 'none' : 'block', visibility: 'visible', position: 'static', overflowX: 'visible', getPropertyValue: () => '' }; };
+  const computed = (n) => { let off = false; for (let x = n; x?.tagName; x = x.parentNode) if (x === n && (x.hidden || x.classList.contains('modoff') /* modules.css, T-0425 */ || (doc.documentElement.getAttribute('data-viewer') === 'view' && VIEW_HIDES.some((s) => x.matches(s))))) off = true; return { display: off ? 'none' : 'block', visibility: 'visible', position: 'static', overflowX: 'visible', getPropertyValue: () => '' }; };
   // An observer looks when the test settles: one call for all that changed since.
   const eyes = new Set(); const look = (n, o) => { const names = o.attributeFilter; const out = []; const walk = (x, top) => { if (o.attributes) out.push((names ?? ['class', 'hidden', 'aria-selected', 'open', 'style']).map((k) => x.getAttribute?.(k)).join('|')); if (o.childList) out.push(String(x.kids.length)); if (o.subtree || top) for (const k of x.kids) if (k.tagName !== '#TEXT' && (o.subtree || o.childList)) walk(k, false); }; walk(n, true); return out.join('\n'); };
   class MutationObserver { constructor(cb) { this.cb = cb; this.on = []; eyes.add(this); } observe(n, o) { this.on.push({ n, o, was: look(n, o) }); } disconnect() { this.on = []; eyes.delete(this); } see() { let hit = false; for (const x of this.on) { const now = look(x.n, x.o); if (now !== x.was) { x.was = now; hit = true; } } if (hit) this.cb([], this); } }
@@ -66,13 +67,14 @@ export async function openDesk(t, url = '/', { config = {}, viewer = null, stora
     '/prompt.js': { mountPrompt(o) { calls.push('prompt mounted'); const recheck = async () => { const a = await api('/api/prompts'); o.tab.hidden = a.enabled !== true; if (o.count) o.count.textContent = '0'; }; recheck(); return { ...seen('prompt'), recheck }; } },
     '/branches.js': { mountBranches(o) { w.brOpts = o; let id = null; w.branch = (x) => { id = x; o.address?.set(x ? [x] : []); }; return { ...closing('branches', o), prime: async () => { if (late) await new Promise((r) => setTimeout(r, late)); o.tab.hidden = !there.branches; }, open: async (parts) => { calls.push(`branch ${parts.join(' ')}`.trim()); if (parts.length && w.gone.includes(parts[0])) return false; id = parts[0] ?? null; return true; } }; } },
     '/reports.js': { mountReports: () => ({ ...seen('reports'), prime() {} }) }, '/handover.js': { mountHandover: (o) => ({ ...seen('handover'), prime: async () => { o.tab.hidden = !(there.handover && !viewer); }, there: () => there.handover && !viewer, shown() {}, show() { calls.push('handover show'); return api('/api/handover'); } }) },
+    '/my-time.js': { mountMyTime: (o) => { w.mtOpts = o; return { ...seen('my-time'), prime: async () => { o.tab.hidden = !(there.myTime && !viewer); } }; } }, // T-0429
     '/close-many.js': { mountCloseMany: () => ({ paint: () => {} }) }, // T-0393
     '/connectors.js': { mountConnectors: (o) => ({ ...seen('settings'), prime: async () => { o.tab.hidden = there.settings !== true; return !o.tab.hidden; } }) }, // T-0425
     '/gh-sync.js': { mountGhSync: () => ({ poll: async () => {}, of: () => null }) }, // T-0406
     '/docs.js': { mountDocs(o) { w.docsOpts = o; let tail = ''; w.docs = (x, replace = false) => { tail = x; o.onAddress?.(x, { replace }); }; const d = seen('docs'); return { ...d, prime: async () => { o.tab.hidden = !(there.docs && !viewer); }, shown() {}, open: (x) => { calls.push(`docs ${x}`.trim()); if (/gone/.test(x)) return false; tail = x; return true; }, show() { d.show(); return api('/api/docs'); } }; } },
     '/chat.js': { mountChat: () => ({ prime() {}, side: () => null }) }, '/branch-about.js': { branchNames: () => [], markAbout() {}, mountBranchAbout() {} },
   };
-  const real = { '/tabs.js': '../../public/tabs.js', '/address.js': '../../public/address.js', '/flowswitch.js': '../../public/flowswitch.js', '/viewer.js': '../../public/viewer.js' };
+  const real = { '/tabs.js': '../../public/tabs.js', '/address.js': '../../public/address.js', '/flowswitch.js': '../../public/flowswitch.js', '/viewer.js': '../../public/viewer.js', '/modules.js': '../../public/modules.js' /* T-0425 */ };
   win.__load = async (f) => mods[f] ?? (real[f] ? import(real[f]) : new Proxy({}, { get: () => () => ({}) }));
   const DEPLOY = { mount: () => ({ el: doc.createElement('div'), start() { calls.push('deploy show'); }, show: async (k) => { if (w.slowDeploy) await new Promise((r) => setTimeout(r, w.slowDeploy)); calls.push(`deploy ${k}`); }, stopPolling() { calls.push('deploy hide'); } }) };
 
@@ -90,7 +92,7 @@ export async function openDesk(t, url = '/', { config = {}, viewer = null, stora
   for (const j of jobs) await j.catch((e) => errors.push(`script: ${e.message}`));
 
   const settle = async (n = 14) => { for (let i = 0; i < 3; i++) { await rest(Math.ceil(n / 3)); for (const e of [...eyes]) e.see(); } await rest(2); };
-  const shown = () => { const on = ['cards', 'usageMain', 'ciMain', 'systemMain', 'branchesMain', 'deployMain', 'promptMain', 'reportsMain', 'docsMain', 'handoverMain'].filter((id) => $(id) && !$(id).hidden); assert.equal(on.length, 1, `one page on the screen, not ${on.join(', ')}`); return on[0] === 'cards' ? w.cardsOpts.root.dataset.front ?? w.dualFront() : on[0].replace('Main', '').replace('system', 'machines'); };
+  const shown = () => { const on = ['cards', 'usageMain', 'ciMain', 'systemMain', 'branchesMain', 'deployMain', 'promptMain', 'reportsMain', 'docsMain', 'handoverMain', 'myTimeMain'].filter((id) => $(id) && !$(id).hidden); assert.equal(on.length, 1, `one page on the screen, not ${on.join(', ')}`); return on[0] === 'cards' ? w.cardsOpts.root.dataset.front ?? w.dualFront() : on[0].replace('Main', '').replace('system', 'machines').replace('myTime', 'my-time'); };
   w.dualFront = () => kept.get(`desk-dual:${viewer ?? 'owner1'}`) ?? 'board';
   Object.assign(w, { p, doc, win, bar, clock, $, settle, shown, B: win.DeskBoard, visible: (id) => { for (let n = $(id); n?.tagName; n = n.parentNode) if (computed(n).display === 'none') return false; return Boolean($(id)); },
     press: async (id) => { p.press(typeof id === 'string' ? $(id) : id); await settle(); }, key: async (key, init = {}, target = null) => { const n = target ?? doc.activeElement ?? doc.body; const ev = fire(n?.tagName ? n : doc.body, 'keydown', { key, ...init }); if ((key === 'Enter' || key === ' ') && n?.tagName === 'BUTTON' && !ev.defaultPrevented) fire(n, 'click', { button: 0 }); await settle(); return ev; } });

@@ -262,7 +262,7 @@ export function parseMemoryPressure(text) {
 }
 
 // Process groups for the chips. Each pattern matches the WHOLE cleaned command name (arguments never reach here), so
-// "nodeapp" is not node and "pgserver" is not postgres. Names taken from `ps -e -o comm= | sort | uniq -c` on QServer
+// "nodeapp" is not node and "pgserver" is not postgres. Names taken from `ps -e -o comm= | sort | uniq -c` on a desk machine
 // (Linux comm is cut at 15 chars: chrome_crashpad, chrome-headless, containerd-shim) and the macOS app names.
 export const PROC_GROUPS = Object.freeze({
   claude: /^claude(?:\.exe)?$/i,

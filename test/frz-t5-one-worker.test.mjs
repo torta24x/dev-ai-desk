@@ -6,6 +6,7 @@
 // §4 server.mjs hands the one reader to BOTH listeners and to the usage view, and scans nothing itself.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { startText } from './helpers/start-text.mjs'; // 2027-01-01 (T-0425): the start lies in server.mjs and in the modules
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
@@ -58,13 +59,13 @@ test('FRZ-T5 §3 330 sessions with helpers: the message is under 2 MB and holds 
 });
 
 test('FRZ-T5 §4 start() gives the one reader to both listeners and to the usage view', () => {
-  const src = readFileSync(join(SRC, 'server.mjs'), 'utf8'); const run = src.slice(src.indexOf('if (process.argv[1] === fileURLToPath'));
+  const src = readFileSync(join(SRC, 'server.mjs'), 'utf8'), start = startText(); const run = start.slice(start.indexOf('if (process.argv[1] === fileURLToPath'));
   assert.equal((run.match(/createActivityReader\(/g) ?? []).length, 1, 'one reader');
   const servers = run.match(/createDeskServer\(store, \{[^\n]*/g) ?? []; assert.equal(servers.length, 2, 'the public and the local listener');
-  for (const s of servers) assert.match(s, /[{,]\s*activityReader\s*[,}]/, s.slice(0, 80));
+  for (const s of servers) assert.match(s, /\{ \.\.\.both,/, s.slice(0, 80)); assert.match(run, /const both = \{ modules,/); assert.match(run, /part: \{ flow: \{[^\n]*\}, activityReader,/, 'the sessions module holds it, and both listeners ask the same modules');
   assert.equal(servers.filter((s) => /publicMode: true/.test(s)).length, 1);
-  assert.match(run, /usageFromConfig\([^\n]*topSource: activityReader\.top\b/); assert.match(run, /startLoopLag\(/); assert.match(run, /keptFile:/);
-  assert.doesNotMatch(src.replace(/\/\/.*$/gm, ''), /scanActivity|topTokens/, 'the server never scans');
+  assert.match(run, /const reader = sessions\?\.activityReader \?\? null/); assert.match(run, /usageFromConfig\([^;]*topSource: reader\?\.top\b/); assert.match(run, /startLoopLag\(/); assert.match(run, /keptFile:/);
+  assert.doesNotMatch(start.replace(/\/\/.*$/gm, ''), /scanActivity|topTokens/, 'the server never scans');
   const read_ = readFileSync(join(SRC, 'activity-reader.mjs'), 'utf8'); assert.doesNotMatch(read_.slice(read_.indexOf('export function createActivityReader')), /scanActivity|topTokens\(/, 'nor does the worker path of the reader');
 });
 test('FRZ-T5 §4 usageFromConfig hands topSource and topStatus on', async () => {

@@ -12,7 +12,7 @@ import { AG, BR, BR2, loadAddress, noTwins } from './helpers/nav-kit.mjs';
 import { openDesk } from './helpers/nav-page.mjs';
 
 const TABS = [['flowTab', '/activity', 'activity'], ['sysTab', '/machines', 'machines'], ['brTab', '/branches', 'branches'], ['ciTab', '/ci', 'ci'], ['depTab', '/deploy', 'deploy'], ['repTab', '/reports', 'reports'], ['docsTab', '/docs', 'docs'], ['hoTab', '/handover', 'handover'], ['usageTab', '/usage', 'usage'], ['deskTab', '/board', 'board']];
-const PRIVATE = /\/api\/(prompts|docs|chat|accounts|handover|usage|limits|system\/usage|auto-move)/;
+const PRIVATE = /\/api\/(prompts|docs|chat|accounts|handover|my-time|usage|limits|system\/usage|auto-move)/;
 const count = (list, x) => list.filter((y) => y === x).length;
 
 test('NAV-T5 s1 each top tab has its own path, one new entry for one press, and Back shows the tab before', async (t) => {
@@ -46,7 +46,7 @@ test('NAV-T5 s4b a CI link opened while the first CI answer is slow is CI, not t
   for (const [id, path, view] of [['flowTab', '/activity', 'activity'], ['repTab', '/reports', 'reports'], ['deskTab', '/board', 'board']]) { const w = await openDesk(t, '/ci/run1/job2', { ciProbe: 700 }); w.p.press(w.$(id)); await w.settle(); await new Promise((r) => setTimeout(r, 750)); await w.settle(30); assert.deepEqual([w.bar.here, w.shown()], [path, view], `${id} pressed before CI answered`); assert.deepEqual(w.errors, []); }
 });
 test('NAV-T5 s5 a view user at the address of a closed page: the Board, and no private read is sent', async (t) => {
-  await loadAddress(); for (const url of ['/accounts', '/docs', '/docs/flows', '/handover', '/usage', '/#docs', '/#handover']) { const w = await openDesk(t, url, { viewer: 'viewer1', storage: { 'desk-tab': 'usage' } }); assert.deepEqual([w.bar.urls, w.shown()], [['/board'], 'board'], url); assert.deepEqual(w.asked.filter((a) => PRIVATE.test(a)), [], url); assert.equal(w.$('dlg').open, false, url); assert.ok(!w.calls.includes('accounts'), url); }
+  await loadAddress(); for (const url of ['/accounts', '/docs', '/docs/flows', '/handover', '/usage', '/my-time', '/#docs', '/#handover']) { const w = await openDesk(t, url, { viewer: 'viewer1', storage: { 'desk-tab': 'usage' } }); assert.deepEqual([w.bar.urls, w.shown()], [['/board'], 'board'], url); assert.deepEqual(w.asked.filter((a) => PRIVATE.test(a)), [], url); assert.equal(w.$('dlg').open, false, url); assert.ok(!w.calls.includes('accounts'), url); }
   const w = await openDesk(t, '/board/T-7', { viewer: 'viewer1' }); assert.deepEqual([w.bar.urls, w.panel.ticket?.key], [['/board/T-7'], 'T-7'], 'a ticket link is open to a view user');
 });
 test('NAV-T5 s6 public/address.js alone writes the address', async () => {

@@ -85,6 +85,15 @@ export const RULES = Object.freeze([
   row('connector-remove', 'POST', /^\/api\/connectors\/remove$/, ADMIN),
   row('connector-secret', 'POST', /^\/api\/connectors\/secret$/, ADMIN),
   row('connector-import', 'POST', /^\/api\/connectors\/import$/, ADMIN),
+  // 2027-01-01 (T-0425): the modules. The route asks for the place, the owner and the passcode as well. The two rows /api/m/ cover each new module.
+  row('modules', 'GET', /^\/api\/modules$/, ADMIN),
+  row('module-connect', 'POST', /^\/api\/modules\/[a-z][a-z0-9-]{0,30}\/connect$/, ADMIN),
+  row('module-disconnect', 'POST', /^\/api\/modules\/[a-z][a-z0-9-]{0,30}\/disconnect$/, ADMIN),
+  row('module-test', 'POST', /^\/api\/modules\/[a-z][a-z0-9-]{0,30}\/test$/, ADMIN),
+  row('module-secret', 'POST', /^\/api\/modules\/[a-z][a-z0-9-]{0,30}\/secret$/, ADMIN),
+  row('module-delete-data', 'POST', /^\/api\/modules\/[a-z][a-z0-9-]{0,30}\/delete-data$/, ADMIN),
+  row('m-read', 'GET', /^\/api\/m\/[a-z][a-z0-9-]{0,30}(?:\/[A-Za-z0-9._~/-]{0,200})?$/, ADMIN),
+  row('m-change', 'POST', /^\/api\/m\/[a-z][a-z0-9-]{0,30}(?:\/[A-Za-z0-9._~/-]{0,200})?$/, ADMIN),
   row('docs-names', 'GET', /^\/api\/docs\/names$/, ADMIN, LOCAL), // D24 (T-0405): the names of the teams
   row('docs-rename', 'POST', /^\/api\/docs\/names$/, ADMIN, LOCAL),
   row('docs-save', 'POST', /^\/api\/docs\/save$/, ADMIN, LOCAL), // D27 (T-0408): an MD file is changed on the page
@@ -132,6 +141,12 @@ export const RULES = Object.freeze([
   row('handover-start', 'POST', /^\/api\/handover\/start$/, ADMIN, LOCAL),
   row('handover-dry-run', 'POST', /^\/api\/handover\/dry-run$/, ADMIN, LOCAL),
   row('handover-order', 'POST', /^\/api\/handover\/H-[0-9a-f-]+\/(?:continue|abort|accept-all|close|back-out|back|session)$/, ADMIN, LOCAL),
+
+  // T-0429: the owner's own time. No view user and no agent reads it; an agent may only hand in the time of an answer, on this machine.
+  row('my-time', 'GET', /^\/api\/my-time$/, ADMIN),
+  row('my-time-bar', 'GET', /^\/api\/my-time\/bar$/, ADMIN),
+  row('my-time-set', 'POST', /^\/api\/my-time\/(?:groups|timer|beat|dismiss|delete)$/, ADMIN),
+  row('my-time-moment', 'POST', /^\/api\/my-time\/moment$/, WORK, LOCAL),
 ]);
 
 const asRead = (method) => (method === 'HEAD' ? 'GET' : method);

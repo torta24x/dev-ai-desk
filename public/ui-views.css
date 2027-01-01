@@ -226,6 +226,12 @@ table.act:not(:has(td))::after{content:"No sessions yet";display:block;padding:1
 .accrows .card{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius)}
 .accrows .card.you{border-color:var(--status-warn)}
 .accstep{display:flex;flex-direction:column;gap:var(--sp-2)}
+/* 2027-01-01 (T-0431): link, code field, tick and Save account in one column; the whole tick line can be pressed */
+.accstep > a,.accstep > button{align-self:flex-start}
+.acctick{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--touch);cursor:pointer}
+.acctick input{flex:none;width:var(--ctl-sm);height:var(--ctl-sm);margin:0}
+.accends{width:100%;text-align:center;color:var(--text-muted);font-size:var(--fs-sm)}
+@media (max-width:640px){.accstep > input,.accstep > button{width:100%;min-height:var(--touch)}}
 .box{padding:var(--sp-2) var(--sp-3);border:1px solid var(--border);border-left-width:3px;border-radius:var(--radius);background:var(--surface-2);font-size:var(--fs-row)}
 .box.warn,#accWarn{border-left-color:var(--status-warn)}
 .box.err,#accErr{border-left-color:var(--status-critical)}

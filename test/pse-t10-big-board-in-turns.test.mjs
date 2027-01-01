@@ -5,6 +5,7 @@
 // §3 a round of the collector lets the loop turn between the ticket list and its sweep
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { startText } from './helpers/start-text.mjs'; // 2027-01-01 (T-0425): the start lies in server.mjs and in the modules
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -45,6 +46,6 @@ test('PSE-T10 §2 the same answer and tag as before', async () => {
   const same = await get({ 'if-none-match': plain.headers.etag }); assert.equal(same.status, 304); assert.equal(same.parts.length, 0); assert.equal(same.headers.etag, plain.headers.etag);
 });
 test('PSE-T10 §3 the ticket list and the sweep of a round are two turns', () => {
-  const src = readFileSync(new URL('../src/server.mjs', import.meta.url), 'utf8');
+  const src = startText();
   assert.match(src, /const boardTickets = step\('ticket list', [^\n]*\); await new Promise\(\(r\) => setImmediate\(r\)\);[^\n]*await collect\(\{[^\n]*\bboardTickets\b/);
 });

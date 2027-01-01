@@ -69,7 +69,7 @@ test('HND-T93 §6 a removal that fails: counted once, the others go on, the mark
 });
 test('HND-T93 §6 the desk starts all the same and says how many could not be removed', { skip: ROOT_USER && 'root removes everything' }, async (t) => {
   const e = await box90(t); const h = home90(e); hard(t, leftover(e, { mark: markOf(e, { home: h.hash }) })); leftover(e, { mark: markOf(e, { home: h.hash }) }); const d = await server90(t, e, h);
-  assert.deepEqual(d.said.split('\n').filter((l) => /sign-in folder/.test(l)), ['Dev Desk removed 1 sign-in folders of an ended desk (1 could not be removed)']); assert.doesNotMatch(d.said, /tok-|desk-login-/); assert.equal((await d.get('/api/accounts')).status, 200);
+  assert.deepEqual(d.said.split('\n').filter((l) => /sign-in folder/.test(l)), ['claude: removed 1 sign-in folders of an ended desk (1 could not be removed)']); assert.doesNotMatch(d.said, /tok-|desk-login-/); assert.equal((await d.get('/api/accounts')).status, 200);
 });
 test('HND-T93 §6 a temp folder that cannot be listed: the sweep returns', async (t) => { const e = await box90(t); assert.deepEqual(sweep(e.open({ loginRoot: join(e.dir, 'none') })), { removed: 0, failed: 0 }); });
 

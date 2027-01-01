@@ -29,7 +29,8 @@ Do this at a quiet hour, with time to stay near for about an hour.
    A dry run and `node bin/handover.mjs doctor` warn about each one that is missing.
 2. **Sign in to both accounts.** On the Accounts page both names must be there. The one that is live now is your From.
    To sign in: press Add account, open the link in a browser where that account is the signed-in Claude account (check the name at the
-   top right first), and paste the code.
+   top right first), and paste the code. Leave **Use now** unticked: the run does the switch.
+   Each row shows the day its sign-in ends. Sign in again before that day, about once a month for each account.
 3. **Close the Claude sessions on other computers that type into this machine**, or tell each one to wait.
    They could type `claude --continue` into a window that has just been closed.
 4. **Look at what the helpers do.** `node scripts/handover-holds-install.mjs` prints how cc-watchdog and the crontab lines learn to wait
@@ -97,7 +98,7 @@ Exit: 0 fine, 2 wrong use, 3 something fails, 4 it waits for you.
 | The live sign-in is older than the saved one | Nothing was overwritten. Press **Continue** once. If it stays, do the row above. |
 | The browser was at another account | Nothing was changed. Sign in to the right account and begin again. Use **Replace what is saved** only when that account is right for the name. |
 | The Accounts page says that a handover is open | Right: only the run may switch now. Finish or stop it. |
-| The Accounts page says that its folder cannot be read | The desk runs, only the accounts do not. Make `~/.claude-accounts` a folder that your user can read and write (mode 700), then open the page again. |
+| The Accounts page says that its folder cannot be read | The desk runs, only the accounts do not. Make the folder that the page names (`paths.accountsDir` in `config.json`) one that your user can read and write (mode 700), then open the page again. |
 | A prompt on the Prompts tab or in the chat stays Queued | Right while a handover is open: the desk types nothing into a session. It is sent when the handover has ended. |
 | The desk is down | `node bin/handover.mjs status`, then `node bin/handover.mjs continue`. |
 | "Ended, 1 session is not open" | The run is over, but that session is down. The page, the card and `status` show its lines, one command each. Copy and type them one at a time. |
@@ -120,6 +121,7 @@ Never force a session to end. While a run is open do not start Claude in a close
 
 A dry run reads the sessions, their branches and helpers, what else types into tmux, a running proof or push, the load, and who is
 signed in. It sends nothing and stops, starts and switches nothing. The desk never chooses To for you.
+It also asks whether the saved sign-in of To works now, and says the day it ends. With 10 days or less left that line is a WARN. It renews nothing.
 
 ## The folder of a run
 
@@ -157,6 +159,8 @@ and fails when a file is missing here. "asks" = it looks for `HOLD` right before
 
 | File | What it does | Rule | Why |
 |---|---|---|---|
+| `src/modules/ci/index.mjs` | ends its own gh and git reads when CI is disconnected | no need | It ends only children that it started itself. |
+| `src/usage.mjs` | ends its own docker read when the use of your app is disconnected | no need | It ends only the docker client that it started itself. |
 | `src/prompts.mjs` | types the line of a queued prompt; looks at the pane mode before each key | asks | It would wake a session that has just been told to stop. |
 | `src/chat-api.mjs` | opens the pane for the chat | asks | It hands the question on to the sender of the chat. |
 | `src/chat-pane.mjs` | pastes a chat prompt, presses Enter or Escape | asks | Stop asks here; a prompt is asked for by the sender, src/chat-send.mjs, before its first byte. |
@@ -179,9 +183,21 @@ and fails when a file is missing here. "asks" = it looks for `HOLD` right before
 | `scripts/export-oss.mjs` | runs git and other tools for the public copy | no need | Started by hand; it knows no session. |
 | `scripts/handover-holds-install.mjs` | searches the crontab for these words | no need | It only reads them, and puts the question for `HOLD` into the lines. |
 | `scripts/report-runner.mjs` | opens a window of its own for each report and ends that window | no need | It types into no session: the words go in at the start of its own window, and it ends only the name it gave. |
+| `scripts/time-relay-install.mjs` | sets two tmux hooks that run one printf into a log file | no need | It types into no session: it only writes down that somebody else typed, with the time and the name of the session. |
 | `scripts/t0215-proof.mjs` | starts and ends a test desk | no need | It is the program that it started itself, in a scratch folder. |
 
 Programs outside the desk (cc-watchdog, the crontab lines) ask because `scripts/handover-holds-install.mjs --apply` put the question there.
+
+## On, off, and the folders
+
+- The handover is a module. It is on when `config.json` says `"handover": { "enabled": true }`, or when you connect it on the Modules page. The page wins.
+- It needs two other modules: Sessions and Claude. Claude goes off only together with the handover.
+- While a run is open, no module goes on or off.
+- Handover off takes the tab away. It does not take the hold away: a run that the shell began still holds the accounts.
+- The engine, the shell and `scripts/handover-holds-install.mjs` read the same folders:
+  - Claude: `paths.claudeDir` and `paths.accountsDir` of the config, then a Claude connector, then the Modules page.
+  - Runs: `handover.runsDir` of the config, then of `config.example.json`. Set it in `config.json` only.
+- `handover-holds-install.mjs` knows the script that starts your sessions at boot by its name: `start-sessions.sh` or `start-<word>-sessions.sh`.
 
 ## Who can do it
 

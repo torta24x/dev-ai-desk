@@ -19,6 +19,8 @@ const HOW = 'Add a row to RULES in src/signin-roles.mjs and the route to ROUTES 
 const code = () => { const { 'signin-roles.mjs': _rules, 'guest-view.mjs': _guest, ...rest } = readCode(); return rest; };
 // "is it this family?" tests of server.mjs, no routes of their own: the sub-router says which addresses are there.
 const FAMILY = ['/api/ci', '/api/chat'];
+// 2027-01-01 (T-0425): the addresses of new modules are one family on purpose: what stands behind /api/m/<kind>/ is for an admin, whatever the module adds.
+const WIDE = '/api/m/';
 // Lines with a method that is not GET whose address stands elsewhere. A new such line is refused: say here which routes it opens, and
 // see that each has a row. file, words of the line, its routes (none = it opens nothing).
 const ELSEWHERE = [
@@ -32,6 +34,8 @@ const ELSEWHERE = [
   ['server.mjs', "if (path === '/api/chainflow') return send(", []],
   ['limits-api.mjs', "if (method !== 'POST') return answer(404, 'not_found');", ['/api/limits/save', '/api/limits/switch', '/api/limits/resume']],
   ['connector-tests.mjs', "const r = await fetch(url, { method: 'POST', redirect: 'manual', ", []], // T-0425: the webhook of Notify, a call out of the desk
+  ['modules/api.mjs', "!MODULES_PATH.test(path) || method !== (verb ? 'POST' : 'GET')", ['connect', 'disconnect', 'test', 'secret', 'delete-data'].map((v) => `/api/modules/a/${v}`)], // T-0425
+  ...[1, 2].map(() => ['modules/contract.mjs', "!['GET', 'POST', 'PATCH'].includes(r.method)", []]), // T-0425: it looks at the list of a module, and opens nothing
   ['ag-reporter.mjs', "await fetchImpl(target, { method: 'POST', ", ['/api/inbox/x']], // a caller on another machine
   ['handover-api.mjs', "const order = method === 'POST' ? ORDER.exec(path) : null;", ROUTES.filter((r) => /handover\/H-.*\//.test(r.path)).map((r) => r.path)],
 ];
@@ -88,7 +92,7 @@ test('SGN-T2 s3 the rows: anchored, narrow, frozen, each for a real route, each 
     assert.ok(hit.has(r), `${at}: no route of the desk is answered by it. ${HOW}`);
   }
   for (const { method, path } of ROUTES) for (const p of [`/zz${path}`, `${path}/zz`, `${path}zz/zz`]) {
-    const r = ruleFor(method, path), wide = ruleFor(method, p); assert.ok(!r || r !== wide, `row ${r?.id} also takes ${JSON.stringify(p)}`);
+    const r = ruleFor(method, path), wide = ruleFor(method, p); if (p.startsWith(WIDE)) { assert.deepEqual([...wide.allow], ['admin'], p); continue; } assert.ok(!r || r !== wide, `row ${r?.id} also takes ${JSON.stringify(p)}`);
   }
 });
 
@@ -144,26 +148,30 @@ test('SGN-T2 s7 only the server and the desk command read or send the name in x-
 test('SGN-T2 s8 every call of the desk command is open to an agent on the local door', async () => {
   const { decide } = await load(); const calls = [...code()['cli.mjs'].matchAll(/(?:call|ask)\('([A-Z]+)', ['`](\/api\/[^'`]*)/g)].map(([, method, p]) => ({ method, path: p.replace(/\?.*$/, '').replace(/\$\{[^}]*\}/, p.startsWith('/api/prompts') ? 'P-1111' : 'T-1') }));
   assert.ok(calls.length >= 10, 'the calls are found');
-  assert.deepEqual(calls.filter((c) => !decide({ kind: 'agent', ...c, publicMode: false }).ok), []);
+  const OWNERS = ['/api/my-time']; // T-0429: "desk time" with no word shows the owner his own day; no agent reads it
+  assert.deepEqual(calls.filter((c) => !OWNERS.includes(c.path) && !decide({ kind: 'agent', ...c, publicMode: false }).ok), []);
 });
 
 // Read from the text, pinned by name. READS change no record. CHANGES = file, call, how many times: in a POST branch of several lines, or in the
 // one read that writes. Not seen: a write inside a function of another file that stands here as a read, and a write whose object has a new name.
 const READS = new Set(`store.get store.levels store.list store.kept store.movesFor store.similar accounts.list accounts.liveNow accounts.loginIsLive restarter.scan autoMove.report autoMove.status
   branches.eventSource branches.runSource branches.shotSource branches.view branches.watch branches.windowed chainFlow.current chainFlow.flowAt chainFlow.log chainFlow.mac chat.board chat.route inbox.handle layouts.route
-  prompts.on prompts.route log.audit log.search log.sends log.close sender.close sender.proof sender.sendOn sender.whyOf sessions.byRef sessions.forRow sessions.user sessions.locked sessions.cookies system.view system.watch
-  claudeUsage.watch usage.view usage.map handover.card handover.choices handover.history handover.view`.split(/\s+/));
+  prompts.on prompts.route log.audit log.search log.sends log.close sender.close sender.idle sender.proof sender.sendOn sender.whyOf sessions.byRef sessions.forRow sessions.user sessions.locked sessions.cookies system.view system.watch
+  claudeUsage.watch usage.view usage.map handover.card handover.choices handover.history handover.view
+  store.cursor store.days store.fired store.kv store.momentsBetween store.names store.running store.session store.setup store.timers`.split(/\s+/));
 // sessions.cookies (T-0269, phase 2): the Set-Cookie texts of the public sign-in and sign-out, made from a token it is given; it writes nothing.
+// time-api.mjs (T-0429) is the service as well: its changes are made by its own tick and by its POST routes, which lie in functions of several lines. Counted here, so that a new one is looked at.
 const LOCAL_SET = 'flowapi.mjs sessions.add'; // a Set made in the function, not the sign-in sessions
 const CHANGES = `prompts.mjs UPDATE.prompt_messages 4 | prompts.mjs UPDATE.prompt_threads 1 | prompts.mjs INSERT.prompt_threads 1 | prompts.mjs DELETE.prompt_threads 1 | prompts.mjs INSERT.prompt_messages 1
   | prompts.mjs INSERT.prompt_audit 1 | prompts.mjs store.createTicket 1 | server.mjs sessions.failed 1 | server.mjs sessions.start 1 | chainflow-api.mjs chainFlow.set 1 | accounts-api.mjs restarter.restart 1
   | layout-api.mjs INSERT.layouts 1 | inbox-api.mjs writeFileSync 1 | inbox-api.mjs renameSync 1 | inbox-api.mjs unlinkSync 1 | system-api.mjs writeFileSync 2 | system-api.mjs renameSync 1 | chat-api.mjs sender.submit 1
-  | chat-api.mjs sender.stop 1 | chat-api.mjs sender.setSwitch 1 | chat-api.mjs sender.cancel 1 | chat-api.mjs sessions.pick 1 | chat-api.mjs log.note 1 | limits-api.mjs accounts.useVerified 1`; // UPDATE.prompt_messages: 1 is GET /api/prompts/P-n (an agent's read marks delivered), 3 are deliver(), a timer
+  | chat-api.mjs sender.stop 1 | chat-api.mjs sender.setSwitch 1 | chat-api.mjs sender.cancel 1 | chat-api.mjs sessions.pick 1 | chat-api.mjs log.note 1 | limits-api.mjs accounts.useVerified 1 | modules/api.mjs INSERT.module_audit 1
+  | time-api.mjs appendFileSync 1 | time-api.mjs store.addMinutes 1 | time-api.mjs store.addMoments 3 | time-api.mjs store.addWithCursor 1 | time-api.mjs store.clean 1 | time-api.mjs store.close 1 | time-api.mjs store.dismiss 2 | time-api.mjs store.fire 1 | time-api.mjs store.putDay 1 | time-api.mjs store.saveSetup 1 | time-api.mjs store.setCursors 1 | time-api.mjs store.setKv 1 | time-api.mjs store.setSession 1 | time-api.mjs store.startTimer 1 | time-api.mjs store.stopTimer 2 | time-api.mjs store.wipe 1`; // UPDATE.prompt_messages: 1 is GET /api/prompts/P-n (an agent's read marks delivered), 3 are deliver(), a timer
 const T0247 = ` | accounts-api.mjs accounts.useVerified 1 | accounts-api.mjs accounts.finishLogin 1 | handover-api.mjs handover.begin 2 | handover-api.mjs handover.launch 2`; // before it, these stand on a line that asks for POST
 const CALL = /\b(store|prompts|accounts|restarter|chat|sender|sessions|log|layouts|usage|system|claudeUsage|handover|chainFlow|autoMove|branches|inbox)\??\.(\w+)\(|\b(INSERT|UPDATE|DELETE)(?: INTO| FROM)? (?!SET\b)(\w+)|\b((?:write|append|copy)File(?:Sync)?|(?:rename|unlink|rm|mkdir)Sync)\(/g;
 function newCalls(files) {
   const may = Object.fromEntries((CHANGES + (files['handover-api.mjs'] ? T0247 : '')).split('|').map((x) => x.trim().split(' ')).map(([f, c, n]) => [`${f} ${c}`, Number(n)])), seen = {};
-  for (const [f, text] of Object.entries(files)) if (/^(server|prompts|ciapi|flowapi|branch-events|.*-api)\.mjs$/.test(f)) {
+  for (const [f, text] of Object.entries(files)) if (/^(server|prompts|ciapi|flowapi|branch-events|modules\/api|.*-api)\.mjs$/.test(f)) {
     const routes = f === 'server.mjs' ? text.slice(text.indexOf('return createServer('), text.indexOf('const flowTicket')) : text; // what runs at the start is no route
     for (const l of routes.replace(/\)\n +(?=return )/g, ') ').split('\n')) if (!/^(?!.*await \w+[rR]oute\().*[mM]ethod === '(?:POST|PATCH|PUT|DELETE)' *(?:&&|\))/.test(l))
       for (const m of l.matchAll(CALL)) { const c = m[5] ?? (m[3] ? `${m[3]}.${m[4]}` : `${m[1]}.${m[2]}`); if (!READS.has(c) && `${f} ${c}` !== LOCAL_SET) seen[`${f} ${c}`] = (seen[`${f} ${c}`] ?? 0) + 1; }

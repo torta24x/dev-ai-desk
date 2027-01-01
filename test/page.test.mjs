@@ -420,7 +420,7 @@ test('T-0033 adversarial: a double press of File ticket (or two Ctrl+Enter) file
 // Δ 2026-12-15 (T-0124 R1): a person picked after a refusal is stored, so the next load sends it and is not refused again.
 test('a first visit and a stale stored name both save the picked person, so the next load is not refused', async (t) => {
   const first = await runPage(t, createDeskServer(openStore(':memory:', CONFIG)));
-  assert.deepEqual(first.saved, [['desk-user', 'owner']]);
+  const SAVED = [['desk-user-auto', '1'], ['desk-user', 'owner']]; assert.deepEqual(first.saved, SAVED); // 2027-01-01 (T-0429): a name that the page took by itself is marked, so that it counts no time
   const stale = await runPage(t, createDeskServer(openStore(':memory:', CONFIG)), { stored: 'gone' });
-  assert.deepEqual(stale.saved, [['desk-user', 'owner']]);
+  assert.deepEqual(stale.saved, SAVED);
 });

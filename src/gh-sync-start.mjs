@@ -18,7 +18,11 @@ export function ghSyncConfig(config, home = process.env.HOME) {
 }
 // One round, then a rest of ms, then the next: never two at once.
 export function beat(sync, ms) { let on = true, t = null; const next = () => { if (on) { t = setTimeout(async () => { try { await sync.round(); } catch { /* the round says its own faults */ } next(); }, ms); t.unref?.(); } }; next(); return () => { on = false; clearTimeout(t); }; }
-export function startGhSync({ config, store, file, home }) {
-  const c = ghSyncConfig(config, home); if (!c) return null; const sync = openGhSync({ store, file, config: c, clients: c.accounts.map((a) => openGhClient(a)) }); beat(sync, c.pollMs); return sync;
+// 2027-01-01 (T-0425): stop() ends the beat and waits for the round in flight. A call to GitHub that is not back after graceMs is ended:
+// what it may have done there is found again by the next round, as after any cut.
+export function startGhSync({ config, store, file, home, graceMs = 3000 }) {
+  const c = ghSyncConfig(config, home); if (!c) return null; const cut = new AbortController();
+  const sync = openGhSync({ store, file, config: c, clients: c.accounts.map((a) => openGhClient({ ...a, signal: cut.signal })) }), still = beat(sync, c.pollMs);
+  return { ...sync, stop: async () => { still(); const t = setTimeout(() => cut.abort(), graceMs); try { await sync.stop(); } finally { clearTimeout(t); } } };
 }
 export function ghSyncAnswer(sync, { isOwner }) { if (!isOwner) throw new DeskError('owner_only', 'only an owner reads the GitHub sync'); return sync ? sync.status() : { off: true }; }

@@ -91,7 +91,7 @@ test('DSK-T03 control heights are tokens', () => {
       if (!namesControl(r.selector)) continue;
       for (const d of decls(r.body)) {
         if (d.prop !== 'height' && d.prop !== 'min-height') continue;
-        assert.ok(/^(var\(--(ctl|ctl-sm|row)\)|auto)\s*(!important)?$/.test(d.value), `${f}: ${r.selector} ${d.prop}:${d.value}`);
+        assert.ok(/^(var\(--(ctl|ctl-sm|row|touch)\)|auto)\s*(!important)?$/.test(d.value), `${f}: ${r.selector} ${d.prop}:${d.value}`);
       }
     }
   });

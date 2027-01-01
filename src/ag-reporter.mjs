@@ -1,13 +1,13 @@
-// Δ 2026-12-19 (T-0143, owner: "missing tally dahshbaord agents running on ag server , no need to ahev acess but still the
-// data need to be visbale her"): the AG server reporter. Runs on that (Windows) server, reads its Claude transcripts with the
+// Δ 2026-12-19 (T-0143): the reporter of a machine that the desk cannot reach. Runs on that machine (Windows too), reads its Claude transcripts with the
 // board's own parser (snapshot() from mac-reporter.mjs, bundled into dist/ag-reporter.mjs: one Node file, no install), and
 // POSTs a short snapshot to the desk's inbox door (src/inbox-api.mjs) over HTTPS with its own bearer token. No ssh.
 // Sent per agent (the 12-03 Mac rule): ids, project folder name, model, title and first ask line (100 chars, masked), state
 // and times. Never sent: whole prompts, results, tool calls, files, tokens, system numbers. Windows home folders become ~.
-// --project limits the send to one folder (the Tally dashboard), so no other work on that server leaves it.
+// --project limits the send to one folder, so no other work on that machine leaves it.
 // The token comes from the AG_REPORTER_TOKEN env var or --token-file, never a command argument, and is never printed.
-// Run: node ag-reporter.mjs --url https://<desk> --project "D:\Tally Dashboard - Test" [--machine ag-server] [--once] [--print]
+// Run: node ag-reporter.mjs --url https://<desk> --machine <name> --project "D:\My Project" [--once] [--print]
 //      [--every 30] [--days 1] [--projects <claude projects folder>] [--token-file <file>] [--hash]
+// 2027-01-01 (T-0425): the name comes from --machine, else the DESK_REPORT_MACHINE env var, else OLD_NAME.
 import { readFileSync, realpathSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
@@ -15,11 +15,15 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { snapshot } from './mac-reporter.mjs';
+import { NO_INBOX_TOKEN, siteOf } from './connectors-contract.mjs';
 
 const VALUE = new Set(['url', 'machine', 'project', 'projects', 'every', 'days', 'token-file']);
 const FLAG = new Set(['print', 'once', 'hash']);
 const MACHINE = /^[a-z0-9-]{1,20}$/, TOKEN = /^[\x21-\x7e]{16,512}$/;
 const DAY = 86_400_000;
+// What every copy installed before T-0425 sends when its start line has no --machine: the desk keeps the token hash under this name.
+const OLD_NAME = 'ag-server';
+const nameOf = (o, env) => o.machine ?? (env.DESK_REPORT_MACHINE || OLD_NAME);
 const say = (s) => console.error(`ag reporter: ${s}`);
 
 // Arguments in, options out. An error names the option only, never a value (a token pasted by mistake stays unprinted).
@@ -50,7 +54,7 @@ export function readToken(o, env = process.env) {
 const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 export function projectMatcher(project) {
   const want = norm(project ?? '').trim();
-  if (!want) throw new Error('--project is required: the folder to send, for example "D:\\Tally Dashboard - Test"');
+  if (!want) throw new Error('--project is required: the folder to send, for example "D:\\My Project"');
   const isPath = /[\\/]/.test(project);
   return (a) => {
     if (typeof a.cwd !== 'string' || !a.cwd) return false;
@@ -70,10 +74,10 @@ export function inboxUrl(url, machine) {
 }
 
 export async function report(o, { env = process.env, fetchImpl = fetch } = {}) {
-  const machine = o.machine ?? 'ag-server';
-  if (!MACHINE.test(machine) || machine === 'mac' || machine === 'qserver') throw new Error('--machine must be a-z, 0-9, - (max 20) and not mac or qserver');
+  const machine = nameOf(o, env);
+  if (!MACHINE.test(machine) || NO_INBOX_TOKEN.includes(machine)) throw new Error('--machine must be a-z, 0-9, - (max 20) and not a name that the desk keeps for itself');
   const keep = projectMatcher(o.project);
-  const projectsDir = o.projects ?? join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+  const projectsDir = o.projects ?? (env.CLAUDE_CONFIG_DIR ? join(env.CLAUDE_CONFIG_DIR, 'projects') : siteOf({}, { home: homedir() }).projectsDir);
   const sinceMs = Math.max(1, Number(o.days ?? 1) || 1) * DAY;
   const s = await snapshot(projectsDir, { machine, sinceMs, keep, withPrompt: false, maxBytes: 0 });
   const body = JSON.stringify({ machine, at: s.at, agents: s.agents });
@@ -89,7 +93,7 @@ async function main(argv) {
   if (o.hash) { process.stdout.write(createHash('sha256').update(readToken(o)).digest('hex') + '\n'); return; }
   projectMatcher(o.project); // refuse before any read
   if (o.print) { process.stdout.write(JSON.stringify(JSON.parse((await report(o)).print), null, 1) + '\n'); return; }
-  inboxUrl(o.url ?? '', o.machine ?? 'ag-server'); readToken(o); // refuse at start, not on the first send
+  inboxUrl(o.url ?? '', nameOf(o, process.env)); readToken(o); // refuse at start, not on the first send
   if (o.once) { const r = await report(o); say(`sent ${r.sent} agents`); return; }
   const every = Math.max(10, Number(o.every ?? 30) || 30) * 1000;
   let last; // log only when the result changes

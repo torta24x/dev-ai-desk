@@ -23,8 +23,10 @@ const SHAPES = {
   docs: ['', '/(map|uml|flows|graphs)', '/(map)/(p_[0-9a-f]{12})', '/(uml|flows)/([a-z0-9]{1,20})', '/(file|near)/(f_[0-9a-f]{12})', '/(graphs)/([a-z][a-z0-9-]{0,30})', '/(atlas)', '/(atlas)/([a-z0-9][a-z0-9-]{0,39})'], // D23 (T-0404): the Atlas tree
   handover: [''],
   usage: [''],
+  'my-time': [''], // T-0429
   accounts: [''],
-  settings: ['/(connectors)'], // 2027-01-01 (T-0425)
+  settings: ['/(connectors|modules)'], // 2027-01-01 (T-0425)
+  m: ['/([a-z][a-z0-9-]{0,30})'], // 2027-01-01 (T-0425): the tab of a new module, by the name of its view
 };
 const FIRST = { settings: ['connectors'] }; // a view whose first screen has a name of its own
 export const VIEWS = Object.freeze(Object.keys(SHAPES));
@@ -67,6 +69,7 @@ export function read(pathname, search = '') {
 export function write({ view, parts = [], ticket = null } = {}) {
   if (!VIEWS.includes(view)) return '/';
   const path = pathOf(view, parts) ?? `/${[view, ...(FIRST[view] ?? [])].join('/')}`;
+  if (!isPage(path)) return '/'; // 2027-01-01 (T-0425): a view with no first screen of its own
   if (view === 'accounts' || !isTicket(ticket)) return path;
   return view === 'board' ? `/board/${ticket}` : `${path}?ticket=${ticket}`;
 }

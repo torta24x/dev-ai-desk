@@ -8,7 +8,7 @@ import { HOUR, SECRET, aged, box, cred, other, outcome, until, words } from './h
 test('HND-T64 a working slot: confirmed, with the minutes it has left, live untouched', async (t) => {
   const e = await box(t); writeFileSync(e.slot('b'), cred('tok-b-new', { expiresAt: Date.now() + 90 * 60_000 })); const live = readFileSync(e.live, 'utf8');
   const r = await e.acc.probeSlot('b');
-  assert.deepEqual(Object.keys(r).sort(), ['code', 'minutesLeft', 'verified']);
+  assert.deepEqual(Object.keys(r).sort(), 'code minutesLeft signInEndsAt verified'.split(' ')); // the date: 2027-01-01 (T-0431)
   assert.deepEqual([r.verified, r.code], [true, null]); assert.ok(r.minutesLeft >= 85 && r.minutesLeft <= 90, String(r.minutesLeft));
   assert.deepEqual([e.profile.asked, readFileSync(e.live, 'utf8'), e.current()], [['tok-b-new'], live, 'a']);
 });

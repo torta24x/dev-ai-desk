@@ -52,6 +52,8 @@ export const CODES = {
   no_account: ['FAIL', 'there is no saved account {names}', 'add it with Add account on the Accounts page'],
   from_not_live: ['FAIL', 'the live account is {names}, not {from}', 'choose the live account as from'],
   live_unknown: ['WARN', 'could not ask who is signed in now ({names})', 'wait a minute and look again; if it stays, open Claude once'],
+  to_works: ['PASS', '{to} works now; {names}', 'nothing to do'],
+  to_ends_soon: ['WARN', '{to} works now; {names}', 'press Sign in again on the row of {to} on the Accounts page, any day before then'],
   to_not_proven: ['SKIP', 'whether {to} still works was not asked', 'sign in to {to} again on the Accounts page before a real run'],
   live_expiring: ['WAIT', 'the live sign-in ends soon', 'wait until Claude renews it'],
   from_no_ids: ['WARN', '{from} is saved without its account id', 'sign in to {from} again with Add account'],

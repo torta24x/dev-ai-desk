@@ -63,6 +63,14 @@ The two view-user lines only tell. They do not change the exit code.
 
 A change of `owners`, `users` or `agents` in `config.json` needs a new start of the desk.
 
+## On the Modules page
+
+The row **Sign-in** of Settings, Modules shows the switch. It is a setting, so it has no Disconnect.
+
+- On or off is the value of `signIn.enabled` in `config.json`, as the desk read it at its start. The page cannot switch it.
+- The row says what is wrong: no owner has a passcode, the value has quotes, the key has other letters, or `DESK_SIGNIN=off`.
+- On a new install the public address waits for this switch. See [public-access.md](public-access.md).
+
 ## The two addresses
 
 | | Local | Public |
@@ -94,7 +102,11 @@ This part is about the Accounts page: which Claude account the sessions use. It 
 ### Sign in again
 
 - Press **Sign in again** on the row, open the link, sign in to that same account, paste the code, press **Save account**.
-- On the live account the new sign-in is live at once. On another row, **Use now** decides.
+- On the live account the new sign-in is live at once. On another row, **Use now** decides. It is off: the sign-in is only saved.
+  Tick it to switch this machine to that account at once.
+- Each row says when its sign-in ends, for example "Sign-in ends 28 January 2027". The desk reads the date from the saved file; it renews nothing.
+  With 10 days or less it also says how many days are left. Sign in again before that day: about once a month for each account.
+- "Sign in again before a handover" on a row: the short part of that saved sign-in is over, so the machine cannot switch to it now.
 - The old sign-in goes to the history of that name. A switch on the desk does not bring it back.
 - An older sign-in can still come back in three ways. The newer one is then in the history of that name:
   - A Claude session that ran during the renewal writes its own sign-in back. Press **Restart sessions** after a renewal of the live account.

@@ -7,6 +7,7 @@ import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { notListed } from './accounts.mjs';
+import { dayWords, daysLeftWords, endState } from '../public/accounts-ends.js';
 import { canSetFlow, SET_FLOWS } from '../public/chainflow.js';
 import { cardText, localTime, quote, resumeScript, sessionsTsv } from './handover-card.mjs';
 import { CONTRACT, FILES, LEVELS, NAME, PHASES, STEPS, UNIT, mask, refuse, say } from './handover-contract.mjs';
@@ -16,6 +17,7 @@ import { readStat, windowShape } from './handover-keys.mjs';
 import { wrapped } from './proc-stat.mjs';
 import { openOrders, ownerCard, progressOf } from './handover-orders.mjs';
 import { signinChecks } from './handover-signin.mjs';
+import { FOLDER } from './modules/claude/folder.mjs';
 import { DEFAULTS, drive, openReal, openTools, paperNames } from './handover-steps.mjs';
 import { openHandoverStore, openJournal } from './handover-store.mjs';
 import { setupChecks } from './handover-setup.mjs';
@@ -36,9 +38,9 @@ export function serviceEnv(env = process.env, uid = process.getuid?.(), there = 
   const dir = `/run/user/${uid}`; return env.XDG_RUNTIME_DIR || uid === undefined || !there(`${dir}/bus`) ? { ...env } : { ...env, XDG_RUNTIME_DIR: dir };
 }
 const SERVICES = new Set(['systemd-run', 'systemctl']);
-export function realBox({ home, config, exec: run = realExec }) {
+// claudeDir: the Claude folder of the desk; none given = the one of Claude Code in this home.
+export function realBox({ home, config, exec: run = realExec, claudeDir = join(home, FOLDER) }) {
   const exec = (cmd, args) => (SERVICES.has(cmd) ? run(cmd, args, { env: serviceEnv() }) : run(cmd, args));
-  const claudeDir = join(home, '.claude');
   return { exec, home, claudeDir, procDir: '/proc', runsDir: tilde(config.runsDir, home), now: Date.now, load: () => loadavg()[0],
     crontab: async () => { const r = await exec('crontab', ['-l']); if (r.code === 0) return r.stdout;
       if (/no crontab for/i.test(r.stderr)) return ''; throw new Error('crontab: not read'); } };
@@ -146,7 +148,12 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
   // 2027-01-01: a dry run asks too whether the saved sign-in of the other account works. The question renews no sign-in and switches nothing.
   async function askTo(row, checks) {
     if (typeof accounts?.probeSlot !== 'function' || !checks.some((c) => c.code === 'to_not_proven')) return checks; let p; try { p = await accounts.probeSlot(row.to); } catch { return checks; }
-    const c = p?.verified ? say('ok') : { ...say('to_dead', { from: row.from, to: row.to, names: [p?.code === 'token_expired' ? 'its time is over, it lasts about 8 hours' : p?.code ?? 'no answer'] }), fix: `sign in to ${row.to} again on the Accounts page, a few hours before the real run at most` };
+    // 2027-01-01 (T-0431): the day its sign-in ends, read from the file; nothing is renewed.
+    const end = p?.signInEndsAt ?? null, { code, daysLeft } = endState({ signedIn: true, signInEndsAt: end }), ends = end ? `its sign-in ends ${dayWords(end)}` : 'the end of its sign-in is not known';
+    const why = code === 'ended' ? `its sign-in ended ${dayWords(end)}` : p?.code !== 'token_expired' ? p?.code ?? 'no answer' : end ? `its access part ended; the sign-in itself ends ${dayWords(end)}` : 'its access part ended';
+    const told = (k, names) => say(k, { from: row.from, to: row.to, names: [names] });
+    const c = p?.verified ? (code === 'soon' || code === 'ended' ? told('to_ends_soon', `${ends}, ${daysLeftWords(daysLeft)}`) : told('to_works', ends))
+      : { ...told('to_dead', why), fix: code === 'ended' ? `press Sign in again on the row of ${row.to} on the Accounts page` : `sign in to ${row.to} again on the Accounts page, a few hours before the real run at most` };
     return checks.map((x) => (x.code === 'to_not_proven' ? { ...c, about: x.about } : x));
   }
   // Safe to run twice: each finished step is taken from the store. Ends with a closed row, whatever happens.

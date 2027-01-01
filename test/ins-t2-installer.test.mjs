@@ -52,7 +52,7 @@ test('INS-T2 s4 a fresh folder: one small config, a closed data folder, and what
   here(); const m = machine(), port = await freePort(), r = await run(m, ['--port', String(port)]); assert.equal(r.code, 0, r.out + r.err);
   for (const l of r.lines) assert.match(l, /^(?:OK|MISSING|SKIP|STOP|NEXT) /, 'each line starts with one word');
   assert.deepEqual(JSON.parse(readFileSync(m.file, 'utf8')), { title: 'Dev Desk', port, users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.25, models: {} });
-  assert.deepEqual(readdirSync(m.desk), ['config.json'], 'no try file is left'); assert.deepEqual(readdirSync(m.home), [], 'nothing in the home folder of the person'); assert.equal(statSync(m.desk).mode & 0o777, 0o700);
+  assert.deepEqual(readdirSync(m.desk).sort(), ['config.json', 'modules.json'], 'no try file is left'); assert.deepEqual(readdirSync(m.home), [], 'nothing in the home folder of the person'); assert.equal(statSync(m.desk).mode & 0o777, 0o700);
   line(r, /^OK wrote .*config\.json/); line(r, new RegExp(`^OK port ${port} is free`)); line(r, /^OK git version 2\.43\.0/);
   const next = r.lines.filter((l) => l.startsWith('NEXT ')); assert.deepEqual(next, [`NEXT DESK_HOME='${m.desk}' npm start`, `NEXT DESK_HOME='${m.desk}' node src/passcode.mjs owner`, `NEXT open http://127.0.0.1:${port}/settings/connectors`]);
   const named = machine(); await run(named, ['--owner', 'someone', '--port', String(port)]); const c = JSON.parse(readFileSync(named.file, 'utf8')); assert.deepEqual([c.users, c.owners], [['someone', 'manager'], ['someone']]);

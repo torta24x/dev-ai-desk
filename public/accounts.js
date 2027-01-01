@@ -1,11 +1,12 @@
 // The accounts page: who is live (checked with Anthropic), the saved accounts, Add account, Restart sessions.
 // Δ 2026-12-29 (T-0334): Sign in again on each row; with a list of names (live.only) no new name can be made here.
 // Moved out of index.html (T-0118). DOM only through h.el and h.$; text only through textContent.
+import { rowLine } from './accounts-ends.js'; // 2027-01-01 (T-0431)
 import { viewProjectsBox } from './view-projects.js'; // 2027-01-01 (T-0269)
 const QUIET = new Set(['Not allowed', 'Owner only']);
 // Refusals after which the desk still has the sign-in: the same step works again.
 // Δ 2026-12-31 (T-0212): words for the restart codes of a pane that takes no key; other codes show as they are.
-const WHY = { pane_copy_mode: 'The pane is in scroll mode. Press q in it, then restart again.', pane_dead: 'The program in this pane has ended. Open a new session.', pane_unknown: 'The pane could not be checked, so no key was sent. Look at it, then restart again.' };
+const WHY = { sessions_off: 'Claude sessions was disconnected while this ran. Connect it under Settings, then look at this session.', pane_copy_mode: 'The pane is in scroll mode. Press q in it, then restart again.', pane_dead: 'The program in this pane has ended. Open a new session.', pane_unknown: 'The pane could not be checked, so no key was sent. Look at it, then restart again.' };
 const KEPT = new Set(['switch_busy', 'handover_open', 'profile_unavailable', 'bad_live', 'server_error']);
 const waiting = new WeakMap(); // for each page: its sign-in that waits for a code. The next one takes its place, also after the page was closed
 
@@ -42,8 +43,9 @@ export async function accountsPage(h, note, keep = {}) {
   };
   // These outlive a redraw: a sign-in the desk keeps can be finished after a refusal.
   const name = el('input', { id: 'accName', placeholder: 'Short name, for example work' });
-  const useNow = el('input', { id: 'accUseNow', type: 'checkbox', checked: true });
-  const useNowLabel = () => el('label', { htmlFor: 'accUseNow', textContent: 'Use now' });
+  // 2027-01-01 (T-0431): off until a person ticks it, and off again at each new sign-in; the whole line is the target. One element, so a choice outlives a refusal.
+  const useNow = el('input', { id: 'accUseNow', type: 'checkbox', checked: false });
+  const useNowLine = (nm) => el('label', { id: 'accUseNowLine', className: 'acctick' }, useNow, el('span', { textContent: `Use now: switch this machine to ${nm}` }));
   const step = el('div', { className: 'accstep' });
   const seen = viewProjectsBox({ el, api }); // lives through a redraw
   const again = el('div', { className: 'accstep' }); // the steps of Sign in again, under their row
@@ -78,17 +80,17 @@ export async function accountsPage(h, note, keep = {}) {
       const link = el('a', { href: url, textContent: 'Sign in to Claude', target: '_blank', rel: 'noopener' });
       into.replaceChildren(el('div', { textContent: '1. Open this link on any device and sign in to the Claude account:' }), link,
         el('div', { textContent: '2. Paste the code it gives you:' }),
-        el('div', { className: 'row' }, code, el('button', { className: 'go', textContent: 'Save account', onclick: () => save() }),
-          ...(row && !row.live ? [useNow, useNowLabel()] : [])), other, kept);
+        code, ...(row?.live ? [] : [useNowLine(row ? nm : 'this account')]),
+        el('button', { className: 'go', textContent: 'Save account', onclick: () => save() }), other, kept);
       return true;
     } catch (e) { s.err = e; return false; }
   };
   const signInAgain = async (nm, live, button) => {
-    button.disabled = true; step.replaceChildren(); useNow.checked = true; // one sign-in on the page at a time
+    button.disabled = true; step.replaceChildren(); useNow.checked = false; // one sign-in on the page at a time
     s.again = await signIn(nm, again, { live }) ? nm : null; draw();
     again.querySelector?.('a')?.focus?.(); // the redraw took the focus away
   };
-  const againButton = (nm, live) => { const b = el('button', { id: `accAgain-${nm}`, textContent: 'Sign in again', onclick: () => signInAgain(nm, live, b) }); return b; };
+  const againButton = (nm, live) => { const b = el('button', { textContent: 'Sign in again', id: `accAgain-${nm}`, onclick: () => signInAgain(nm, live, b) }); return b; };
   const draw = () => {
     const live = s.live;
     const ok = Boolean(live?.verified);
@@ -102,13 +104,15 @@ export async function accountsPage(h, note, keep = {}) {
     const rows = el('div', { className: 'accrows' });
     if (!s.list.length) rows.append(el('div', { className: 'empty', textContent: 'No accounts saved yet. Add the first one below.' }));
     for (const a of s.list) {
-      const isLive = ok && live.slot === a.name;
+      const isLive = ok && live.slot === a.name, asLive = isLive || (!ok && live?.current === a.name), kept = a.name.startsWith('before-desk-');
+      const ends = kept ? null : rowLine(asLive ? { signedIn: a.signedIn, accessEndsAt: live.accessEndsAt, signInEndsAt: live.signInEndsAt } : a, { live: asLive }); // the live file is newer than its saved copy
       rows.append(el('div', { className: 'row card' + (isLive ? ' you' : '') },
         el('b', { textContent: a.name }), el('span', { className: 'path', textContent: [a.plan, a.email].filter(Boolean).join('  ') }),
         isLive ? el('span', { className: 'chip y', textContent: 'Live' })
           : only && a.signedIn === false ? el('span', { className: 'chip', textContent: 'Not signed in' })
             : el('button', { textContent: 'Use', onclick: () => useAccount(a.name) }),
-        ...(a.name.startsWith('before-desk-') ? [] : [againButton(a.name, isLive || (!ok && live?.current === a.name))])));
+        ...(kept ? [] : [againButton(a.name, asLive)]),
+        ...(ends ? [el('div', { id: `accEnds-${a.name}`, className: 'accends', textContent: ends })] : [])));
       if (s.again === a.name) rows.append(again);
     }
     // The live one is not in the list: said in one line, and the other names on a press, as text only.
@@ -121,7 +125,7 @@ export async function accountsPage(h, note, keep = {}) {
     }
     const start = el('button', { className: 'go', textContent: 'Add account', onclick: async () => {
       if (s.again) { s.again = null; again.replaceChildren(); draw(); }
-      start.disabled = true; if (!await signIn(name.value.trim(), step)) draw();
+      useNow.checked = false; start.disabled = true; if (!await signIn(name.value.trim(), step)) draw();
     } });
     const parts = [top];
     if (warn) { const w = box('accWarn', 'warn', warn); parts.push(w); }
@@ -134,7 +138,7 @@ export async function accountsPage(h, note, keep = {}) {
     }
     if (s.result) parts.push(resultTable());
     if (!only) parts.push(el('div', { className: 'grp' }, el('b', { textContent: 'ADD' }),
-      el('div', { className: 'row' }, name, start, ...(s.again ? [] : [useNow, useNowLabel()])), step));
+      el('div', { className: 'row' }, name, start), step));
     if (s.err) {
       const lines = [s.err.message];
       if (s.err.reason && !QUIET.has(s.err.reason)) lines.push(`Fix: ${s.err.reason}`);

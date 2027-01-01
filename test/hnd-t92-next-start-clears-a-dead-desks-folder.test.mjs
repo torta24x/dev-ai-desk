@@ -69,7 +69,7 @@ test('HND-T92 §5 two sweeps at once over the same leftovers: both return, each 
 const LINE = /sign-in folder/; const about = (d) => d.said.split('\n').filter((l) => LINE.test(l));
 test('HND-T92 §6 the desk at its start: one line with counts and nothing else; the next start says nothing', async (t) => {
   const e = await box90(t); const h = home90(e); const dirs = [1, 2, 3].map(() => leftover(e, { mark: markOf(e, { home: h.hash }) }));
-  const d = await server90(t, e, h); for (const dir of dirs) assert.equal(there(dir), false, 'left at the start'); assert.deepEqual(about(d), ['Dev Desk removed 3 sign-in folders of an ended desk (0 could not be removed)']);
+  const d = await server90(t, e, h); for (const dir of dirs) assert.equal(there(dir), false, 'left at the start'); assert.deepEqual(about(d), ['claude: removed 3 sign-in folders of an ended desk (0 could not be removed)']);
   assert.doesNotMatch(d.said, SECRET); for (const word of ['desk-login-', e.root, '.credentials', 'cache']) assert.ok(!d.said.includes(word), `the log says ${word}`); d.child.kill('SIGTERM'); await d.end;
   const again = await server90(t, e, h); assert.deepEqual(about(again), []);
 });

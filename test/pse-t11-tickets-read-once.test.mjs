@@ -7,6 +7,7 @@
 // s4 server.mjs gives kept() to Branches, its steps, CI's tickets and the pending count, never list() (mutant: list() back in one of them)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { startText } from './helpers/start-text.mjs'; // 2027-01-01 (T-0425): the start lies in server.mjs and in the modules
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -42,6 +43,8 @@ test('PSE-T11 s3 nobody can change a kept ticket', () => {
 });
 
 test('PSE-T11 s4 the readers that only look take the kept tickets', () => {
-  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'server.mjs'), 'utf8').split('\n');
-  for (const [what, word] of [['pending', 'createPending('], ['branches', 'openBranches({'], ['steps', 'openBranchSteps({']]) { const line = src.find((l) => l.includes(word)); assert.ok(line, what); assert.match(line, /tickets: \(\) => store\.kept\(\)/, what); assert.doesNotMatch(line, /store\.list\(\)/, what); }
+  const src = startText().split('\n');
+  for (const [what, word] of [['pending', 'createPending('], ['branches', 'openBranches({'], ['steps', 'openBranchSteps({']]) { const line = src.find((l) => l.includes(word)); assert.ok(line, what); assert.match(line, /tickets: \(\) => store\??\.kept\(\)|[{,] tickets,/, what); assert.doesNotMatch(line, /store\??\.list\(\)/, what); }
+  // 2027-01-01 (T-0425): in the repos module both take the name `tickets`, and it is the kept list, asked for and not copied
+  const repos = readFileSync(new URL('../src/modules/repos/index.mjs', import.meta.url), 'utf8'); assert.deepEqual(repos.match(/\btickets = [^;]*/g), ['tickets = () => ctx.store?.kept() ?? []']);
 });

@@ -1,0 +1,62 @@
+/* 2027-01-01 (T-0425): Settings > Modules, the strip of Settings, the tabs of modules that are off. Desk tokens only. */
+.modoff{display:none!important}
+.setbar{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--sp-5);margin-bottom:var(--sp-3);border-bottom:1px solid var(--border)}
+.setseg{display:flex;gap:var(--sp-1)}
+.setbar[hidden],.setseg[hidden],.modchips[hidden],.modbox[hidden]{display:none}
+#setMain .setseg button{display:inline-flex;align-items:center;gap:var(--sp-1);border:0;border-radius:0;background:none;color:var(--text-muted);box-shadow:none}
+#setMain .setseg button:hover{background:none;color:var(--text)}
+#setMain .setseg button[aria-selected="true"]{color:var(--text);font-weight:600;box-shadow:inset 0 -2px 0 var(--brand)}
+.setbar:not([hidden])~#conBox .conbar h1{display:none}
+.modchips{display:flex;gap:var(--sp-1)}
+#setMain .modchips button{height:var(--ctl-sm);border-radius:999px;color:var(--text-muted)}
+#setMain .modchips button[aria-pressed="true"]{border-color:var(--brand);background:var(--sel-tint);color:var(--text);font-weight:600}
+.modrows{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);overflow:hidden}
+.modrow+.modrow{border-top:1px solid var(--border)}
+.modhead{display:grid;grid-template-columns:clamp(calc(var(--sp-8) * 5),16vw,calc(var(--sp-8) * 10)) calc(var(--sp-8) * 3) minmax(0,1fr) auto;align-items:center;gap:var(--sp-3);min-height:var(--row);padding:3px var(--sp-3);cursor:pointer}
+.modhead:hover{background:var(--hover-tint)}
+#setMain .modname{display:flex;justify-content:flex-start;align-items:center;gap:var(--sp-2);min-width:0;padding:0;border:0;background:none;font-size:var(--fs-base);font-weight:600;text-align:left}
+#setMain .modname:hover{background:none}
+.modname::before{content:"";flex:none;width:6px;height:6px;border:solid var(--text-muted);border-width:0 1.75px 1.75px 0;transform:rotate(-45deg);transition:transform var(--t-fast)}
+.modname[aria-expanded="true"]::before{transform:rotate(45deg)}
+.modstate{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-sm);font-weight:600;color:var(--text-muted)}
+.modstate::before{content:"";flex:none;width:8px;aspect-ratio:1;border-radius:50%;background:currentColor}
+.modstate[data-tone="none"]::before,.modstate[data-tone="found"]::before{background:none;border:1.5px solid currentColor}
+.modstate[data-tone="ok"]{color:var(--status-good)}
+.modstate[data-tone="warn"]{color:var(--status-warn)}
+.modstate[data-tone="bad"]{color:var(--status-critical)}
+.modstate[data-tone="run"],.modstate[data-tone="found"]{color:var(--brand)}
+.modmid{display:flex;flex-wrap:wrap;gap:2px var(--sp-3);min-width:0;font-size:var(--fs-sm);color:var(--text-muted);overflow-wrap:anywhere}
+.modwhy{font-weight:600;color:var(--status-critical)}
+.modwhy[data-tone="warn"],.modnote.now{color:var(--status-warn)}
+.modfix{color:var(--text)}
+.modworks{font-weight:600;color:var(--status-good)}
+.modacts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2)}
+#setMain .modacts button{height:var(--ctl-sm)}
+#setMain .modacts button.go{border-color:var(--brand);color:var(--brand)}
+#setMain .modacts button.bad{border-color:var(--status-critical);color:var(--status-critical)}
+.modbody{display:flex;flex-direction:column;gap:var(--sp-3);padding:var(--sp-2) var(--sp-3) var(--sp-4) calc(var(--sp-3) + var(--sp-4))}
+.modabout{margin:0;color:var(--text-muted)}
+.modfields{display:grid;gap:var(--sp-2) var(--sp-6);grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--sp-8) * 15)),1fr))}
+.modfield{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,5fr);align-items:center;gap:var(--sp-3);min-width:0}
+.modkey{color:var(--text-muted)}
+.modfield input:not([type="checkbox"]),.modfield select{width:100%;min-width:0;height:var(--ctl)}
+.modfield input[type="checkbox"]{justify-self:start}
+.modfixed{display:flex;flex-wrap:wrap;gap:0 var(--sp-3);min-width:0;overflow-wrap:anywhere}
+.modfixed b{font-weight:500}
+.modfrom{font-size:var(--fs-sm);color:var(--text-muted)}
+.modsecret{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
+.modsecret b{flex:none;font-weight:600;color:var(--text-muted)}
+.modsecret b[data-state="set"]{color:var(--status-good)}
+.modfacts{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-6);margin:0;font-size:var(--fs-sm)}
+.modfacts div{display:flex;gap:var(--sp-2);min-width:0}
+.modfacts dt{color:var(--text-muted)}
+.modfacts dd{margin:0;overflow-wrap:anywhere}
+.modwith{display:flex;align-items:center;gap:var(--sp-2)}
+@media (max-width:900px){.modmid:empty{display:none} .modhead{grid-template-columns:minmax(0,1fr) auto} .modmid{grid-column:1 / -1;grid-row:2} .modhead>.modacts{grid-column:1 / -1;justify-content:flex-start}}
+/* The Board with no ticket */
+.starthere{max-width:calc(var(--sp-8) * 14);margin-bottom:var(--sp-3);padding:var(--sp-3) var(--sp-4);border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface)}
+.starthere[hidden]{display:none}
+.starthere h2{margin:0 0 var(--sp-2);font-size:var(--fs-base);font-weight:600}
+.starthere ol{display:flex;flex-wrap:wrap;align-items:baseline;font-size:var(--fs-row);gap:var(--sp-1) var(--sp-6);margin:0;padding-left:var(--sp-5)}
+.starthere a,.starthere button.link{padding:0;height:auto;color:var(--brand);font-size:inherit;text-decoration:none}
+.starthere a:hover,.starthere button.link:hover{text-decoration:underline}

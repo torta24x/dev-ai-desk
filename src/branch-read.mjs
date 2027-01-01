@@ -27,8 +27,8 @@ export const childEnv = (env = process.env, home = env.HOME) => ({
 });
 
 export function makeRun({ execFile = nodeExecFile } = {}) {
-  return (file, args, { cwd, timeoutMs = 15 * SEC, env = childEnv(), maxBytes = 32 * 1024 * 1024 } = {}) => new Promise((resolve, reject) => {
-    const child = execFile(file, args, { cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: maxBytes, windowsHide: true, shell: false, encoding: 'utf8' },
+  return (file, args, { cwd, timeoutMs = 15 * SEC, env = childEnv(), maxBytes = 32 * 1024 * 1024, signal } = {}) => new Promise((resolve, reject) => { // 2027-01-01 (T-0425): signal = the stop of the reader ends the child
+    const child = execFile(file, args, { cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: maxBytes, windowsHide: true, shell: false, encoding: 'utf8', ...(signal ? { signal } : {}) },
       (error, stdout, stderr) => (error ? reject(Object.assign(error, { stderr: String(stderr ?? '') })) : resolve(stdout)));
     child?.stdin?.on?.('error', () => {}); child?.stdin?.end?.();
   });

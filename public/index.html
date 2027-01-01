@@ -68,7 +68,9 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/docs-tree.css"><!-- D23 (T-0404): the Atlas tree -->
 <link rel="stylesheet" href="/docs-graphs.css"><!-- Δ 2026-12-25 (T-0252): the diagrams -->
 <link rel="stylesheet" href="/connectors.css"><!-- 2027-01-01 (T-0425): Settings > Connectors -->
+<link rel="stylesheet" href="/modules.css">
 <link rel="stylesheet" href="/handover.css"><!-- Δ 2026-12-24 (T-0247): the Handover tab -->
+<link rel="stylesheet" href="/my-time.css"><!-- T-0429 -->
 <link rel="stylesheet" href="/branches.css"><!-- Δ 2026-12-22 (T-0208) -->
 <link rel="stylesheet" href="/branch-dial.css"><!-- Δ 2026-12-22 (T-0208 round 2): the dial, its tags, the detail window -->
 <link rel="stylesheet" href="/branch-zoom.css"><!-- Δ 2026-12-22 (T-0208 round 3): zoom and pan, the category chips -->
@@ -101,12 +103,13 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <header>
   <h1 id="title">Dev Desk</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
-  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" aria-pressed="false" aria-selected="false" data-testid="system-tab">Machines <span class="tabn" id="sysN"></span></button><button id="brTab" aria-pressed="false" aria-selected="false" data-testid="branches-tab" hidden>Branches <span class="tabn" id="brN"></span></button><button id="ciTab" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" hidden title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="repTab" data-testid="reports-tab" aria-pressed="false" aria-selected="false">Reports <span class="tabn" id="repN"></span></button><!-- Δ 2026-12-24 (T-0241): hidden until the peek says on -->
-    <button id="docsTab" data-testid="docs-tab" aria-pressed="false" aria-selected="false" hidden>Docs <span class="tabn" id="docsN"></span></button>
-    <button id="actBtn" hidden title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn">Accounts</button>
+  <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" data-mod="sessions" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" data-mod="system" aria-pressed="false" aria-selected="false" data-testid="system-tab">Machines <span class="tabn" id="sysN"></span></button><button id="brTab" data-mod="repos" aria-pressed="false" aria-selected="false" data-testid="branches-tab" hidden>Branches <span class="tabn" id="brN"></span></button><button id="ciTab" data-mod="ci" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" data-mod="deploy" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" hidden title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-mod="chat" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="repTab" data-mod="reports" data-testid="reports-tab" aria-pressed="false" aria-selected="false">Reports <span class="tabn" id="repN"></span></button><!-- Δ 2026-12-24 (T-0241): hidden until the peek says on -->
+    <button id="docsTab" data-mod="docs" data-testid="docs-tab" aria-pressed="false" aria-selected="false" hidden>Docs <span class="tabn" id="docsN"></span></button>
+    <button id="actBtn" data-mod="sessions" hidden title="Threads: open asks and the sessions on this machine">Threads</button><button id="accBtn" data-mod="claude">Accounts</button>
     <button id="setBtn" data-testid="settings-tab" aria-pressed="false" aria-selected="false" hidden>Settings</button><!-- 2027-01-01 (T-0425): an owner, on this machine or over HTTPS -->
-    <button id="hoTab" data-testid="handover-tab" aria-pressed="false" aria-selected="false" hidden>Handover</button><!-- Δ 2026-12-24 (T-0247): hidden until the board says that it is there for this person --></nav>
-  <nav class="tabs" aria-label="Tools"><button id="usageTab" aria-pressed="false" aria-selected="false" data-testid="usage-tab" hidden>Trial usage</button></nav>
+    <button id="mtTab" data-mod="mytime" data-testid="my-time-tab" aria-pressed="false" aria-selected="false" hidden>My time <span class="tabn" id="mtN"></span></button><!-- T-0429 -->
+    <button id="hoTab" data-mod="handover" data-testid="handover-tab" aria-pressed="false" aria-selected="false" hidden>Handover</button><!-- Δ 2026-12-24 (T-0247): hidden until the board says that it is there for this person --></nav>
+  <nav class="tabs" aria-label="Tools"><button id="usageTab" data-mod="usage" aria-pressed="false" aria-selected="false" data-testid="usage-tab" hidden>Trial usage</button></nav>
   <span id="flowSw" hidden data-change></span><!-- Δ 2026-12-12 (T-0119) -->
   <span class="count" id="count"></span>
   <span class="upd" id="upd" role="status"></span><!-- Delta 2026-12-29 (T-0328): how old the numbers on the page are -->
@@ -114,6 +117,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
   <span class="spacer"></span>
   <span class="hright"><label>I am <select id="me"></select></label><button class="go" id="newBtn" data-change>New ticket</button><button id="outBtn" hidden>Sign out</button></span>
 </header>
+<div id="mtBar" class="mt-bar" role="status" hidden data-private></div><!-- T-0429 -->
 <div id="cards"></div>
 <main class="g-page" id="usageMain" hidden data-testid="usage-main"></main>
 <main class="g-page" id="ciMain" hidden></main>
@@ -124,9 +128,10 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <main class="g-page" id="reportsMain" hidden data-testid="reports-main"></main><!-- Δ 2026-12-22 (T-0205) -->
 <main class="g-page" id="docsMain" hidden data-testid="docs-main"></main><!-- Δ 2026-12-24 (T-0241) -->
 <main class="g-page" id="handoverMain" hidden data-testid="handover-main"></main><!-- Δ 2026-12-24 (T-0247) -->
-<main class="g-page" id="setMain" hidden data-testid="settings-main"></main><!-- 2027-01-01 (T-0425) -->
+<main class="g-page" id="setMain" hidden data-testid="settings-main"><div id="conBox"></div></main><!-- 2027-01-01 (T-0425) -->
+<main class="g-page" id="myTimeMain" hidden data-testid="my-time-main"></main><!-- T-0429 -->
 <section class="filters" id="filters" aria-label="Filters" hidden></section><!-- Δ 2026-12-16 (ship T-0120): filters open as a sheet from #filtBtn, in the Board -->
-<main class="g-page" id="boardMain"><div class="bbar"><button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button><button id="fieldsBtn" aria-haspopup="menu" aria-expanded="false" hidden>Card fields</button><span id="densSeg" role="group" aria-label="Density" hidden><button data-density="comfortable">Comfortable</button><button data-density="compact">Compact</button></span><div class="figure" id="figure"></div></div><!-- Δ 2026-12-22 (T-0214); Delta 2026-12-29 (T-0335): the Board has its own Filters button --><div class="board" id="board"></div></main>
+<main class="g-page" id="boardMain"><div class="bbar"><button id="filtBtn" aria-expanded="false" aria-controls="filters">Filters</button><button id="fieldsBtn" aria-haspopup="menu" aria-expanded="false" hidden>Card fields</button><span id="densSeg" role="group" aria-label="Density" hidden><button data-density="comfortable">Comfortable</button><button data-density="compact">Compact</button></span><div class="figure" id="figure"></div></div><!-- Δ 2026-12-22 (T-0214); Delta 2026-12-29 (T-0335): the Board has its own Filters button --><section class="starthere" id="startHere" data-testid="start-here" data-change hidden><h2>Start here</h2><ol><li><button class="link" type="button" id="startNew">Make a ticket</button></li><li data-owner hidden><a href="/settings/connectors">Connect a repo</a></li><li data-owner hidden><a href="/settings/connectors">Set a passcode</a></li></ol></section><div class="board" id="board"></div></main>
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 <script>
 // All ticket text is placed with textContent, never as markup.
@@ -265,7 +270,14 @@ function render() {
     }
     return col;
   }));
+  startHere();
   bar?.sync?.(); globalThis.DeskGh?.paint?.(); globalThis.DeskCloseMany?.paint(); // the GitHub link of each repo and card
+}
+// 2027-01-01 (T-0425): a desk with no ticket says where to begin; the first ticket takes the card away. The two settings are an owner's.
+function startHere() {
+  const box = $('startHere'); if (!box) return; box.hidden = data.tickets.length > 0 || viewOnly(); if (box.hidden) return;
+  const owner = (data.config.owners || []).includes(viewer()); for (const li of box.querySelectorAll?.('[data-owner]') ?? []) li.hidden = !owner;
+  $('startNew').onclick = () => $('newBtn').click();
 }
 // Delta 2026-12-29 (T-0328): the Board's part of a beat. One read at a time: a call during a read shares it, and one more read follows. Resolves
 // false when there is no new board (the clock then draws nothing of this beat). The same answer again draws nothing: no card is made new.
@@ -282,7 +294,7 @@ async function readBoard() {
   loadAgentRepos(); // asked beside the board, never awaited
   let res; try { res = await cut(cond.fetch('/api/board', { ...(cut.signal ? { signal: cut.signal } : {}), headers: { 'x-desk-user': who } })); } catch (e) { return notRead(e.message === 'Slow answer' ? e.message : 'The desk did not answer'); } // Δ 2026-12-06 (T-0099): 304 when unchanged
   if (res.status === 401) { signedOut(); return false; } // signed out, or the session ended
-  if (res.status === 403 && (!me() || me() === bootName)) { bootName = ''; await pickPerson(); try { if (me()) localStorage.setItem('desk-user', me()); } catch {} // Δ 2026-12-15 (T-0124 R1): remember the pick, no 403 on every load
+  if (res.status === 403 && (!me() || me() === bootName)) { bootName = ''; await pickPerson(); try { if (me()) { if (me() !== localStorage.getItem('desk-user')) localStorage.setItem('desk-user-auto', '1'); localStorage.setItem('desk-user', me()); } } catch {} // Δ 2026-12-15 (T-0124 R1): remember the pick, no 403 on every load
     if (me()) return readBoard(); $('count').className = 'count'; $('count').textContent = 'No person on this desk\'s user list to pick.'; return notRead('No person to ask as'); }
   if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').className = 'count'; $('count').textContent = 'The desk refused: ' + (why || res.status); return notRead('The desk refused: ' + (why || res.status)); } // keep the last board on screen
   let text, next = null; try { text = await cut(res.text()); } catch (e) { return notRead(e.message === 'Slow answer' ? e.message : 'The desk did not answer'); }
@@ -536,7 +548,7 @@ async function activityPage() {
 const THREADS_HINT = 'Threads: open asks and the sessions on this machine';
 $('actBtn').onclick = activityPage; $('actBtn').title = THREADS_HINT;
 $('newBtn').onclick = newTicket;
-$('me').onchange = () => { try { localStorage.setItem('desk-user', me()); } catch {} };
+$('me').onchange = () => { try { localStorage.setItem('desk-user', me()); localStorage.removeItem('desk-user-auto'); } catch {} };
 $('dlg').addEventListener('close', () => { DeskOverlay.forget($('dlgBody')); activityOpen = false; });
 // The activity view's live update: only while it is the page shown, and only its threads are redrawn.
 async function refreshActivity() {
@@ -590,7 +602,9 @@ const meSel = () => document.getElementById('me');
 // a page of the desk calls `address.set(parts)` for its own place, the page calls note(view, parts) when the view on the screen changes.
 let tabs = null; let pages = null; let cards = null; let ci = null; let docs = null; let brPage = null; let deploySeg = null;
 const VIEW = { system: 'machines' }; // the page's own word for Machines
-const onScreen = () => { if (tabs?.current() === 'ci') return 'ci'; const v = pages ? pages.current() : cards?.dual.focused(); return VIEW[v] ?? v ?? null; };
+const isMod = (v) => String(v ?? '').startsWith('m:'); // 2027-01-01 (T-0425): the page of a new module, /m/<name>
+const placeOf = (v) => (isMod(v) ? ['m', [v.slice(2)]] : [VIEW[v] ?? v, []]);
+const onScreen = () => { if (tabs?.current() === 'ci') return 'ci'; const v = pages ? pages.current() : cards?.dual.focused(); return placeOf(v)[0] ?? null; };
 const seen = (id) => { const b = document.getElementById(id); return Boolean(b) && !b.hidden && window.getComputedStyle?.(b)?.display !== 'none'; }; // the view's own button is there for this person
 let byNav = false; // true while NAV itself presses Accounts
 const under = { view: 'board', parts: [] }; // what Accounts lies over
@@ -602,11 +616,13 @@ const views = {
   board: { can: () => true, open: async (parts) => { await pages.show('board'); return parts.length === 0; } },
   activity: { can: () => seen('flowTab'), open: async (parts) => { await pages.show('activity'); return cards.activity.open ? cards.activity.open(parts) : parts.length === 0; } },
   machines: page('machines', 'sysTab'), usage: page('usage', 'usageTab'), reports: page('reports', 'repTab'), handover: page('handover', 'hoTab'),
+  'my-time': page('my-time', 'mtTab'), // T-0429
   branches: page('branches', 'brTab', (parts) => (brPage.open ? brPage.open(parts) : parts.length === 0)),
   deploy: page('deploy', 'depTab', async (parts) => { if (parts.length) await deploySeg.show(parts[0]); return true; }),
   docs: { can: async () => { await asks.settled('docs'); return seen('docsTab') || docs.away?.() === true; }, open: async (parts) => { const ok = docs.open(parts.join('/')); if (pages.current() !== 'docs') turnTo('docs', []); return ok; } },
-  ci: { can: async () => { await asks.settled('ci'); await tabs.ready; return !document.getElementById('ciTab').hidden; }, open: (parts) => tabs.select('ci', { id: parts[0], job: parts[1] }) },
-  settings: page('settings', 'setBtn', () => true), // 2027-01-01 (T-0425)
+  ci: { can: async () => { await asks.settled('ci'); await tabs.ready; return seen('ciTab'); }, open: (parts) => tabs.select('ci', { id: parts[0], job: parts[1] }) },
+  settings: page('settings', 'setBtn', async (parts) => { await asks.settled('modules'); return modules.page?.open(parts) ?? true; }), // 2027-01-01 (T-0425)
+  m: { can: async () => { await asks.settled('modules'); return true; }, open: async ([name]) => { const there = Boolean(name && document.getElementById(`modMain-${name}`)); if (name && !there) return false; const v = there ? `m:${name}` : 'board'; if (pages.current() !== v) await pages.show(v); return true; } },
   accounts: { can: () => seen('accBtn'), open: async () => { if (!begun) await pages.show('board'); byNav = true; try { document.getElementById('accBtn').click(); } finally { byNav = false; } return true; }, shut: () => document.getElementById('dlg').close() },
 };
 for (const [view, v] of Object.entries(views)) { const open = v.open; v.open = (parts) => { keep(view, parts); return open(parts); }; }
@@ -655,6 +671,8 @@ import { mountCloseMany } from '/close-many.js'; // T-0393
 import { mountDocs } from '/docs.js'; // Δ 2026-12-24 (T-0241)
 import { mountHandover } from '/handover.js'; // Δ 2026-12-24 (T-0247)
 import { mountConnectors } from '/connectors.js'; // 2027-01-01 (T-0425)
+import { mountMyTime } from '/my-time.js'; // T-0429
+import { mountModules, mountModuleTabs } from '/modules.js'; // 2027-01-01 (T-0425)
 import { mountChat } from '/chat.js'; // Δ 2026-12-22 (T-0210)
 // Δ 2026-12-31 (T-0220): Branches, CI, Docs and Handover ask the server whether their tab is on; each asks again until a real yes or no, none waits on another.
 const asks = tabAsks({ win: window, later: (fn, ms) => setTimeout(fn, ms), cancel: (h) => clearTimeout(h), now: () => Date.now(), out: () => B.clock?.state().signedOut === true });
@@ -665,7 +683,7 @@ const deskApi = async (method, path, body) => {
   const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-desk-user': document.getElementById('me').value }, body: body === undefined ? undefined : JSON.stringify(body) });
   const out = res.status === 401 ? await res.json().catch(() => null) : await res.json();
   if (res.status === 401 && out?.error !== 'bad_passcode') { B.signedOut(); throw new Error('signed out'); } // Δ 2026-12-22 (T-0210): a wrong passcode on a send is not a lost sign-in
-  if (!res.ok) { const e = new Error(out.message || out.error); e.code = out.error; e.status = res.status; e.reason = out.reason; e.faults = out.faults; throw e; } return out; };
+  if (!res.ok) { const e = new Error(out.message || out.error); e.code = out.error; e.status = res.status; e.reason = out.reason; e.faults = out.faults; e.body = out; throw e; } return out; };
 const usage = mountUsage({ document, root: document.getElementById('usageMain'), api: deskApi, schedule: beatSchedule });
 // Δ 2026-12-21 (T-0158): owner 12-21 "refresh rate should be 10s only when someone is watching the page": ONE watching
 // function (visible and focused; a missing focus API counts as watching) for the Machines panes and the usage slots.
@@ -690,7 +708,7 @@ let prompt = null; // Delta 2026-12-29 (T-0331): off unless the config says tabs
 const promptsOn = () => B.card.config()?.tabs?.prompts === true;
 const makePrompt = () => mountPrompt({ document, root: document.getElementById('promptMain'), tab: document.getElementById('promptTab'), count: document.getElementById('promptN'), api: deskApi, schedule: beatSchedule, openTicket: (k) => B.openTicket(k) }); // Δ 2026-12-13 (T-0128)
 document.getElementById('me').addEventListener('change', () => { if (prompt) prompt.recheck(); }); // Δ T-0128 rework r1
-const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy' || pages?.current() === 'prompt' || pages?.current() === 'branches' || pages?.current() === 'reports' || pages?.current() === 'docs' || pages?.current() === 'handover' || pages?.current() === 'settings';
+const onPage = () => pages?.current() === 'system' || pages?.current() === 'usage' || pages?.current() === 'deploy' || pages?.current() === 'prompt' || pages?.current() === 'branches' || pages?.current() === 'reports' || pages?.current() === 'docs' || pages?.current() === 'handover' || pages?.current() === 'settings' || pages?.current() === 'my-time' || isMod(pages?.current());
 // Δ 2026-12-22 (T-0208): the tab stays hidden until the server says the page is on
 // Δ 2026-12-22 (T-0210): the chat of a branch's session, in the right-hand slot of the open row; off until the board says chat.on
 const chat = mountChat({ document, api: deskApi, board: () => B.get('/api/board'), startFolded: true });
@@ -716,9 +734,22 @@ const there = (path, id) => async () => { const off = (await tabPeek(path))?.off
 asks.add('deploy', { prime: there('/api/pipeline', 'depTab'), tab: document.getElementById('depTab'), onAnswer: (yes) => { if (yes) pages?.restore('deploy'); } });
 asks.add('usage', { prime: there('/api/usage', 'usageTab'), tab: document.getElementById('usageTab') });
 // 2027-01-01 (T-0425): Settings > Connectors. Only an owner asks; the answer shows the button
-const settings = mountConnectors({ document, root: document.getElementById('setMain'), tab: document.getElementById('setBtn'), isOwner: () => B.isOwner?.() === true, openAccounts: () => document.getElementById('accBtn').click(), win: window,
+let modules = {};
+const settings = mountConnectors({ document, root: document.getElementById('conBox'), onDraw: () => modules.draw?.(), tab: document.getElementById('setBtn'), isOwner: () => B.isOwner?.() === true, openAccounts: () => document.getElementById('accBtn').click(), win: window,
   api: asks.watch((method, path, body) => deskApi(method, path, body), (method, path) => method === 'GET' && path === '/api/connectors') });
 asks.add('settings', { prime: () => settings.prime(), tab: document.getElementById('setBtn'), onAnswer: (yes) => { if (yes) pages?.restore('settings'); } });
+// Is the name one that a person chose (or signed in as), and not the first of the list that the page took by itself?
+const chosen = () => { try { return meSel().disabled || Boolean(localStorage.getItem('desk-user') && !localStorage.getItem('desk-user-auto')); } catch { return meSel().disabled; } };
+const myTime = mountMyTime({ chosen, document, root: document.getElementById('myTimeMain'), tab: document.getElementById('mtTab'), count: document.getElementById('mtN'), bar: document.getElementById('mtBar'), api: deskApi, schedule: beatSchedule, watching, win: window, there: asks.watch(async () => (await B.get('/api/board')).myTime?.on === true, () => true), where: () => ({ view: VIEW[pages?.current()] ?? pages?.current() ?? 'board', ticket: new URLSearchParams(location.search).get('ticket') ?? (/^\/board\/(T-\d+)$/.exec(location.pathname)?.[1] ?? null) }), openTicket: (k) => B.openTicket(k) }); // T-0429
+asks.add('my-time', { prime: () => myTime.prime(), tab: document.getElementById('mtTab'), onAnswer: (yes) => { if (yes) pages?.restore('my-time'); } }); // T-0429
+// 2027-01-01 (T-0425): Settings > Modules, and the tabs of the modules: one GET /api/modules at load, asked by an owner only; no answer = the tabs of today
+const ASK_OF = { repos: 'branches', ci: 'ci', docs: 'docs', handover: 'handover', deploy: 'deploy', usage: 'usage', mytime: 'my-time' }; let newPages = []; // newPages: what came before the tabs were wired
+const moduleTabs = mountModuleTabs({ document, strip: document.querySelector('nav.tabs[aria-label="Views"]'), before: document.getElementById('accBtn'), api: deskApi, leave: () => pages?.show('board'),
+  add: (view, x) => { if (pages) pages.add(view, x); else newPages.push([view, x]); }, drop: (view) => { newPages = newPages.filter(([v]) => v !== view); pages?.drop(view); },
+  changed: ({ on }) => { B.reload(); for (const k of on) { if (ASK_OF[k]) asks.one(ASK_OF[k]); if (k === 'reports') reports.prime(); if (k === 'system') sysPage.prime(); if (k === 'claude') limits.prime(); if (k === 'chat') { chat.prime(); prompt?.recheck(); } } } });
+modules = mountModules({ document, root: document.getElementById('setMain'), connectors: settings, connectorsBox: document.getElementById('conBox'), isOwner: () => B.isOwner?.() === true, address: addressOf('settings'), tabs: moduleTabs, win: window,
+  api: asks.watch((method, path, body) => deskApi(method, path, body), (method, path) => method === 'GET' && path === '/api/modules') });
+asks.add('modules', { prime: () => modules.prime?.() });
 let ciYes = null; // the answer of the CI ask, kept for wireTabs when it came before the tabs were wired
 asks.add('ci', { early: false, prime: () => ci.available(true), onAnswer: (yes) => { ciYes = yes; tabs?.ci(yes); } });
 document.getElementById('me').addEventListener('change', () => asks.again());
@@ -738,7 +769,7 @@ B.ready.then(async () => { if (promptsOn()) { prompt = makePrompt(); await promp
   B.openAgent = async (id) => { await pages.show('activity'); return cards.activity.openAgent(id); };
   { const open0 = B.openAgent; B.openAgent = (id) => nav.move(() => open0(id)); } // Delta 2026-12-29 (T-0326): one entry for the view and the agent
   pages = mountTabs({ document, storage, dual, usage, system, restore: !linked, move: nav.move });
-  pages.onShow = (view) => { tabs.leave(view); if (view === 'board' || view === 'activity') noteCard(view); else note(VIEW[view] ?? view); };
+  pages.onShow = (view) => { tabs.leave(view); if (view === 'board' || view === 'activity') noteCard(view); else note(...placeOf(view)); };
   // Δ 2026-12-16 (T-0072): Deployment architecture, a page under the tabs like System. /deploy opens it,
   // /deploy/T-0072 opens it on that item; the ticket panel's "Where in the pipeline" calls deployOpen(key).
   const deployPage = {
@@ -753,9 +784,12 @@ B.ready.then(async () => { if (promptsOn()) { prompt = makePrompt(); await promp
   pages.add('branches', { tab: 'brTab', main: 'branchesMain', page: brPage }); // Δ 2026-12-22 (T-0208)
   pages.add('reports', { tab: 'repTab', main: 'reportsMain', page: reports }); // Δ 2026-12-22 (T-0205)
   pages.add('docs', { tab: 'docsTab', main: 'docsMain', page: docs }); // Δ 2026-12-24 (T-0241)
-  pages.add('settings', { tab: 'setBtn', main: 'setMain', page: settings }); // 2027-01-01 (T-0425)
+  pages.add('settings', { tab: 'setBtn', main: 'setMain', page: modules.page ?? settings }); // 2027-01-01 (T-0425)
   pages.add('handover', { tab: 'hoTab', main: 'handoverMain', page: handover }); // Δ 2026-12-24 (T-0247)
-  if (onPage()) { tabs.leave(pages.current()); if (!linked) note(VIEW[pages.current()] ?? pages.current()); } // a kept Machines or Trial usage tab opened before onShow was there
+  pages.add('my-time', { tab: 'mtTab', main: 'myTimeMain', page: myTime }); // T-0429
+  for (const [view, x] of newPages) pages.add(view, x); newPages = []; // 2027-01-01 (T-0425)
+  if (document.querySelector('.tabs .modoff[aria-selected="true"]')) await pages.show('board'); // the kept tab of a module that is off
+  if (onPage()) { tabs.leave(pages.current()); if (!linked) note(...placeOf(pages.current())); } // a kept Machines or Trial usage tab opened before onShow was there
   // Δ 2026-12-22 (T-0205): on a narrow window the views strip scrolls sideways (ui.css); the open tab stays in sight
   const strip = document.querySelector('nav.tabs[aria-label="Views"]');
   const reveal = () => { const b = strip.querySelector('[aria-selected="true"]'); if (!b) return; const s = strip.getBoundingClientRect(), r = b.getBoundingClientRect();
@@ -766,7 +800,7 @@ B.ready.then(async () => { if (promptsOn()) { prompt = makePrompt(); await promp
   const RING = [['board', 'deskTab'], ['activity', 'flowTab'], ['branches', 'brTab'], ['ci', 'ciTab']];
   const strips = mountStrips({ document, ring: () => RING.filter(([, id]) => seen(id)).map(([v]) => v), current: onScreen,
     go: (v) => (v === 'ci' ? tabs.select('ci') : pages.show(v)), busy: () => B.card.busy() || dual.panelOpen() });
-  new MutationObserver(strips.draw).observe(strip, { subtree: true, attributes: true, attributeFilter: ['aria-selected', 'hidden'] });
+  new MutationObserver(strips.draw).observe(strip, { subtree: true, attributes: true, attributeFilter: ['aria-selected', 'hidden', 'class'] });
   document.getElementById('accBtn').addEventListener('click', () => { if (byNav) note('accounts'); else nav.move(() => note('accounts')); });
   document.getElementById('dlg').addEventListener('close', () => { if (nav.here()?.view === 'accounts') note(under.view, under.parts); });
   // Δ 2026-12-22 (T-0205): the flow switch never gets narrower than its chip; the wheel scrolls it, and it goes back to the chip when left

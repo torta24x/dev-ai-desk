@@ -13,6 +13,7 @@ import { realBox, openHandover } from './handover.mjs';
 import { RUN_ID } from './handover-contract.mjs';
 import { openDoor } from './handover-door.mjs';
 import { openHolds } from './handover-holds.mjs';
+import { claudeSite, pageOf, runsDirOf } from './handover-places.mjs';
 import { openRestarter, realExec } from './sessions.mjs';
 import { DeskError } from './store.mjs';
 
@@ -29,19 +30,21 @@ export async function openFromEnv({ env: raw = process.env, exec = realExec, onL
   // What the engine needs to read and type into a pane is set once, in the blocks of the desk that own it.
   const part = (block, key) => desk[block]?.[key] ?? example[block]?.[key];
   const config = { ...example.handover, ...desk.handover, inputLine: part('prompt', 'inputLine'), inputFrame: part('chat', 'inputFrame'), lockDir: part('chat', 'lockDir') };
-  const home = env.HOME ?? homedir(), box = realBox({ home, config, exec }), slotsDir = join(home, '.claude-accounts');
+  // 2027-01-01 (T-0425): the folders of the desk (config, Claude connector, Modules page), and its tab: on or off on the page beats the file.
+  const home = env.HOME ?? homedir(), site = claudeSite({ desk, data, home, root: ROOT, env }); config.runsDir = runsDirOf({ desk, example, data, home });
+  const box = realBox({ home, config, exec, claudeDir: site.claudeDir }), slotsDir = site.accountsDir, tab = (pageOf(data, 'handover').on ?? config.enabled === true) ? `http://${desk.host ?? '127.0.0.1'}:${desk.port ?? 4780}/` : null;
   // A folder that cannot be read is no reason to break: the checks then say that there is no account, and a real run does not begin.
   // Δ 2026-12-29 (T-0334): a bad list of names (accounts.only) stops a new run only: one that is open must be able to end.
   let only = null, badList = null; try { only = onlyOf(desk); } catch (e) { badList = e; }
-  let accounts = null; if (existsSync(slotsDir)) try { accounts = openAccounts({ slotsDir, only, liveFile: join(box.claudeDir, '.credentials.json'), profileUrl: 'https://api.anthropic.com/api/oauth/profile' }); } catch { /* said by the checks */ }
-  const { scan } = openRestarter({ exec, projectsDir: join(box.claudeDir, 'projects'), sessionsDir: join(box.claudeDir, 'sessions') });
+  let accounts = null; if (existsSync(slotsDir)) try { accounts = openAccounts({ slotsDir, only, liveFile: site.credentialsFile, profileUrl: 'https://api.anthropic.com/api/oauth/profile' }); } catch { /* said by the checks */ }
+  const { scan } = openRestarter({ exec, projectsDir: site.projectsDir, sessionsDir: site.sessionsDir });
   const flowFile = desk.chainFlowFile ?? desk.paths?.chainFlowFile ?? join(box.claudeDir, 'hooks', 'chain-flow');
   const sha = async () => (await exec('git', ['-C', ROOT, 'rev-parse', 'HEAD'])).stdout.trim() || null; // asked by a run only
   const setFlow = (word) => openDeskChainFlow({ config: desk, home, dataDir: data, inboxDir: desk.flow?.inboxDir ?? join(data, 'inbox') }).set(word, 'handover'); // the same file, log and outbox as the switch of the desk
   const engine = openHandover({ file, config, box, accounts, scan, env, sha, onLine, setFlow, flowWord: () => { const w = readFlowWord(flowFile); return w.found ? w.flow : null; },
-    page: config.enabled === true ? `http://${desk.host ?? '127.0.0.1'}:${desk.port ?? 4780}/ (tab Handover)` : null }); // no tab, no address on the card
+    page: tab && `${tab} (tab Handover)` }); // no tab, no address on the card
   const owners = Array.isArray(desk.owners) ? desk.owners : [], triesFile = join(data, 'handover-tries.log'); // one count of wrong passcodes for the page and the shell
-  return Object.assign(engine, { ...(badList ? { begin: () => { throw badList; } } : {}), real: config.send === true && config.park === true, owners, triesFile,
+  return Object.assign(engine, { ...(badList ? { begin: () => { throw badList; } } : {}), real: config.send === true && config.park === true, owners, triesFile, tab, runsDir: box.runsDir,
     door: openDoor({ passcodes: openPasscodes(join(data, 'passcodes.json')), owners, file: triesFile }),
     held: engine.held ?? openHolds({ runsDir: box.runsDir }).heldBy });
 }

@@ -1,5 +1,5 @@
 /* Settings > Connectors (T-0425). Desk tokens only. */
-#setMain{padding:var(--sp-3) var(--sp-4) var(--sp-6);overflow:auto;font-family:var(--font-sans);font-size:var(--fs-row);color:var(--text)}
+#setMain{padding:var(--sp-2) var(--sp-6) var(--sp-6);overflow:auto;font-family:var(--font-sans);font-size:var(--fs-row);color:var(--text)}
 #setMain button,.condlg button{height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);font-size:var(--fs-row);font-weight:500;color:var(--text)}
 #setMain button:hover:not(:disabled),.condlg button:hover:not(:disabled){border-color:var(--border-strong);background:var(--surface-2)}
 #setMain button:disabled,.condlg button:disabled{opacity:.6}

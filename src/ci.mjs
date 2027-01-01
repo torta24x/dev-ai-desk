@@ -1,4 +1,4 @@
-// CI tab collector (T-0112, plan sections 3 and 7): reads the files QServer's CI runners already write and turns
+// CI tab collector (T-0112, plan sections 3 and 7): reads the files the CI runners of this machine already write and turns
 // them into run records of schema v1 (src/ci-schema.mjs). No store, no timer: the index is rebuilt on demand at most
 // every 5 s (rescanMs), each file parsed once per size:mtime. Read-only by design: files are only ever opened for
 // reading, nothing is created, renamed or deleted (DCI-T9 pins the tree byte-equal after every route).
@@ -46,6 +46,7 @@ export function openCi(config = {}, {
     return found;
   };
   const caches = { report: new Map(), nightly: new Map(), record: new Map(), joblog: new Map() };
+  let over = false; const reading = new Set(); // 2027-01-01 (T-0425): over = stop() was called; reading = the questions to git in flight
   let index = null; let scanning = null; let ticketAt = new Map(); // branch -> ticket key, from the last scan
   // Delta 2026-12-29 (T-0329 rework): off means off. ci.github false, enabled false or "false" (also "off", "0", 0, null), perHour 0 or less: no call. A missing key stays on.
   const off = config?.github === false || [false, 'false', 'off', '0', 0, null].includes(cfg.github.enabled) || (config?.github && 'perHour' in config.github && !(Number(config.github.perHour) > 0));
@@ -176,7 +177,7 @@ export function openCi(config = {}, {
   const titles = new Map(); const asked = new Set(); let titleScan = null; // sha -> the subject of the commit, kept; a sha is asked once
   const TITLES = 50;
   function askTitles(x) {
-    if (titleScan === x.at) return; titleScan = x.at; // once a scan
+    if (over || titleScan === x.at) return; titleScan = x.at; // once a scan
     let h = null; try { h = hub(); } catch { return; }
     const repos = h?.repos ?? [];
     for (const repo of repos) {
@@ -184,12 +185,13 @@ export function openCi(config = {}, {
       const shas = [...new Set(runs.sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)).map((r) => r.sha))].slice(0, TITLES); if (!shas.length) continue;
       for (const sha of shas) asked.add(sha);
       const args = ['log', '--no-walk', '--ignore-missing', '--format=%H%x00%s', ...shas, '--'];
-      Promise.resolve().then(() => h.run('git', args, { cwd: repo.dir, env: repo.env ?? h.env, timeoutMs: 15_000 })).then((out) => {
+      const ask = Promise.resolve().then(() => h.run('git', args, { cwd: repo.dir, env: repo.env ?? h.env, timeoutMs: 15_000 })).then((out) => {
         for (const line of String(out).split('\n')) {
           const [sha, subject] = line.split('\0'); if (!shas.includes(sha) || !subject) continue;
           const title = masked(redactText(subject), true).trim().slice(0, 300); if (title) titles.set(sha, title);
         }
-      }).catch(() => { /* the run keeps its own name */ });
+      }).catch(() => { /* the run keeps its own name */ }).finally(() => { reading.delete(ask); });
+      reading.add(ask);
     }
   }
   // The facts of one listed run, from memory: the answer never waits for git. mayAsk false = git is not asked either.
@@ -204,6 +206,8 @@ export function openCi(config = {}, {
 
   return {
     config: cfg, machine: site.machine, now, github, facts,
+    // 2027-01-01 (T-0425): no new question to git or GitHub, then the work in flight ends. Who gave hub() ends the children that it waits for.
+    async stop() { over = true; await Promise.allSettled([github?.stop(), scanning, ...reading]); },
     // The tickets of the branches come from a scan: a GitHub run is shown, or hidden from a guest, only after one.
     async scanned() { await current(); },
     // The newest run of a commit, for the link between the two sources: { id, repo, state, ticketKey, starter } or null.

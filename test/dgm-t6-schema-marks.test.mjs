@@ -99,7 +99,7 @@ test('DGM-T6 s6 a definition that is wrong fails alone, with a code', async (t) 
 });
 
 const process3 = (more = {}) => plain('process', { kind: 'process', use: ['chain', 'deployment'], drop: ['end', 'redlogs'], boxes: [{ id: 'handoff', title: 'Handoff', kind: 'end', file: 'a' }], edges: [{ from: 'final', to: 'gate', label: 'clear' }, { from: 'live', to: 'handoff' }],
-  place: [[['start', 'rewrite'], ['plan'], ['check', 'context'], ['build', 'test'], ['run'], ['review', 'final', 'rework']], [['gate'], ['push'], ['pr'], ['ci'], ['merge'], ['devci']], [['awsbuild'], ['deploy'], ['checks'], ['live'], ['handoff']]], ...more });
+  place: [[['start', 'rewrite'], ['plan'], ['check', 'context'], ['build', 'test'], ['run'], ['review', 'final', 'rework']], [['gate'], ['push'], ['pr'], ['ci'], ['merge'], ['devci']], [['image'], ['deploy'], ['checks'], ['live'], ['handoff']]], ...more });
 test('DGM-T6 s7 the used halves: a dropped id takes its edges; no model of the flows fails this diagram alone', async (t) => {
   const w = graphsHome(t, { defs: { process: process3(), other: plain('other') } }); const flows = flowModel(); let r = await w.read({ flows, inForce: 'advanced2' }); assert.equal(r.item('process').failed, undefined, String(r.item('process').failed)); const g = r.graph('process'); const have = new Set(g.boxes.map((b) => b.id));
   assert.equal(have.size, 22); for (const gone of ['end', 'redlogs']) assert.ok(!have.has(gone) && !g.edges.some((e) => e.from === gone || e.to === gone), gone); assert.ok(g.edges.every((e) => have.has(e.from) && have.has(e.to)), 'no edge into nothing'); assert.ok(g.edges.some((e) => e.from === 'final' && e.to === 'gate'), 'the two halves are one picture');

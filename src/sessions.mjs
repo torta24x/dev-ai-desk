@@ -99,6 +99,10 @@ function parseArgv(rest) {
 export function openRestarter({ exec, projectsDir, sessionsDir = null, held = () => null, pollMs = 500, busyWaitMs = 10_000,
   exitWaitMs = 20_000, startWaitMs = 15_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   let running = false;
+  // 2027-01-01 (T-0425): stop() = the module goes off. No pane gets a first key after it. A pane that was told /exit gets its Claude back first.
+  let ended = false; const live = new Set();
+  const open = () => { if (ended) throw new DeskError('no_tmux', 'Claude sessions are off on this desk', 'Connect Claude sessions, then try again.'); };
+  const counted = (fn) => async (...a) => { open(); const p = fn(...a); live.add(p); try { return await p; } finally { live.delete(p); } };
   const tmux = (...a) => exec('tmux', a);
   const steps = (ms) => Math.max(1, Math.ceil(ms / Math.max(1, pollMs)));
 
@@ -230,15 +234,18 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, held = ()
       if (p.busy) {
         if (!force) return row('skipped_busy');
         if (held()) return row('failed', 'handover_open');
+        if (ended) return row('failed', 'sessions_off');
         await key('send-keys', '-t', p.pane, 'Escape');
         let still = true;
         for (let i = 0; i < steps(busyWaitMs); i++) {
+          if (ended) return row('failed', 'sessions_off');
           if (!(await paneBusy(p.pane, p.claudePid))) { still = false; break; }
           await sleep(pollMs);
         }
         if (still) return row('failed', 'still_busy');
       }
       if (held()) return row('failed', 'handover_open');
+      if (ended) return row('failed', 'sessions_off');
       const typed = `claude --resume ${p.sessionId}` + p.args.map(quote).join('');
       if (!p.rootIsClaude) {
         await key('send-keys', '-t', p.pane, 'C-u');
@@ -278,6 +285,7 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, held = ()
           const k = argv.indexOf('--resume');
           if (k >= 0 && argv[k + 1] === p.sessionId) return row('restarted');
         }
+        if (ended) return row('failed', 'sessions_off'); // its line is typed; nobody waits to see it start
         await sleep(pollMs);
       }
       return row('failed', 'not_started');
@@ -297,5 +305,5 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, held = ()
     } finally { running = false; }
   }
 
-  return { scan, restart };
+  return { scan: counted(scan), restart: counted(restart), running: () => running, stop: async () => { ended = true; await Promise.allSettled([...live]); } };
 }

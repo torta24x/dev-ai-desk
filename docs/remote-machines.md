@@ -2,6 +2,22 @@
 
 The reporter shows agents running on another computer on your desk. The other machine pushes a short, masked snapshot over ssh every 60 seconds; the desk never dials out.
 
+There are two ways in:
+
+| Way | Program | Use it when | Switch on the desk |
+|---|---|---|---|
+| ssh | `src/mac-reporter.mjs` (this page) | the other machine has an ssh login on the desk machine | none: it writes into the inbox folder itself |
+| HTTPS with a token | `dist/ag-reporter.mjs` ([install](ag-reporter-install.md)) | it has no login there | the module "Other machines" |
+
+The row of "Other machines" shows the start line of the second way, with the address of your desk:
+
+```
+node ag-reporter.mjs --url https://YOUR-DESK --machine YOUR-MACHINE --project "YOUR-FOLDER" --token-file "set later"
+```
+
+- "Other machines" off: the inbox door answers 404 and no new file comes through it. The files that are there stay and grow old.
+- It does not stop an ssh reporter. Stop that one on its own machine.
+
 ## Set up
 
 1. On the desk machine, make sure the inbox folder exists (default `data/inbox`) and that ssh login with a key works from the other machine.
@@ -14,7 +30,18 @@ The reporter shows agents running on another computer on your desk. The other ma
 
 Machine names `mac`, `qserver` and `reports` are reserved at the inbox door. Never run a reporter with `--machine reports`: it would overwrite the list of the Reports tab.
 
-The values can also come from `DESK_REPORT_HOST`, `DESK_REPORT_INBOX` and `DESK_REPORT_MACHINE` (see [config.md](config.md)).
+## Host, inbox and machine name
+
+The reporter has no host and no inbox folder of its own. The first place that has a value counts:
+
+1. `--host`, `--inbox`, `--machine`
+2. `DESK_REPORT_HOST`, `DESK_REPORT_INBOX`, `DESK_REPORT_MACHINE` (see [config.md](config.md))
+3. `data/reporter.json` in the folder of the reporter: `{ "machine": "laptop", "host": "YOUR_HOST", "inbox": "/path/to/dev-ai-desk/data/inbox" }`
+
+- With no host or no inbox it sends nothing, says what to give and ends with code 2. `--print` and `--print-sys` need neither.
+- With no machine name it sends `mac`, as it always did.
+- Older reporters had a fixed host and inbox. `scripts/mac-reporter-update.sh` copies them from the old file into `data/reporter.json`, so an old start line goes on working.
+- If you update with `git pull` and not with that script, put `--host` and `--inbox` into the start line first.
 
 ## Two loops
 
@@ -38,7 +65,7 @@ The values can also come from `DESK_REPORT_HOST`, `DESK_REPORT_INBOX` and `DESK_
 - All reporter ssh calls share one kept connection: `ControlMaster=auto`, `ControlPath=~/.ssh/dev-desk-%C`, `ControlPersist=120`, `ServerAliveInterval=10`, `ServerAliveCountMax=2`.
 
 ## Cadence and Refresh (T-0171)
-<!-- Delta 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to check and send at lower frequency lets say 1 min with manual refresh option on dev desk"). -->
+<!-- Delta 2026-12-21 (T-0171, owner: "make this as a service on mac to check and send at lower frequency lets say 1 min with manual refresh option on dev desk"). -->
 
 | Flag or file | Default | Does |
 |---|---|---|
@@ -52,9 +79,9 @@ The values can also come from `DESK_REPORT_HOST`, `DESK_REPORT_INBOX` and `DESK_
 - A stamp newer than the last one served makes the next check push `.sys` at once (within one check period).
 - The push reads the stamp before it writes `.sys`, so the new file is always newer than the stamp it answers.
 - A failed push changes nothing: the next check period tries again. A link error is logged once, until its text changes.
-- The reporter uses one host only (`--host`, default the ssh alias `Qserver_IP`). No second address, no fallback.
+- The reporter uses one host only (`--host`). No second address, no fallback.
   - The alias must resolve to the public address. `scripts/mac-reporter-update.sh` prints what it resolves to.
-    - It asks `ssh -G` for the reporter's host: the `--host` in the plist of the label, else `Qserver_IP`.
+    - It asks `ssh -G` for the reporter's host: the `--host` in the plist of the label, else the one in `data/reporter.json`.
     - It warns when that host is in 10/8, 172.16/12 or 192.168/16 (a LAN address).
 - A failed `.sys` push sets "watching" back to off, so the next tick checks before it pushes again.
 - Only a good push clears a link error; a good check between failed pushes logs nothing.

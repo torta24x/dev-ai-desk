@@ -15,3 +15,23 @@ The local listener must stay on `127.0.0.1` (see [SECURITY.md](../SECURITY.md)).
 The public listener ignores `x-desk-user`; the signed-in person comes from the session cookie.
 
 With `signIn.enabled` true the public listener also follows the kinds of [sign-in.md](sign-in.md): an owner is an admin, any other person is a view user and changes nothing. Its sessions are then kept on the disk, so a new start of the desk signs nobody out.
+
+## On the Modules page
+
+Two rows of Settings, Modules belong here.
+
+- **Server**: the machines that the desk reaches by SSH. The row opens the list of Server connectors.
+  - Test signs in to each server once and reads the file with the live commit, when one is given. It changes nothing there.
+  - The key file must have no passphrase. The desk never asks for one and keeps none.
+- **Public address**: the second listener of this page, and its Access gate.
+  - The desk opens the listener when it starts. So Connect and Disconnect take effect at the next start, and the row says so.
+  - After Disconnect the address stays open until you start the desk again. Close it now? Start the desk again now, or stop the tunnel.
+  - What `config.json` says in `public` wins over the page.
+  - Test asks `<address>/login`. With no address it asks the port on this machine. It shows that something answers, not who is behind it.
+
+### A new install
+
+- A public address does not open before the sign-in is on. The row then says "the sign-in is off" and "turn the sign-in on first".
+- Do the steps of [sign-in.md](sign-in.md), start the desk again, then connect the public address.
+- A start with `DESK_SIGNIN=off` counts as off: the public address stays closed.
+- A desk from before the Modules page is not a new install: its public address works as before.

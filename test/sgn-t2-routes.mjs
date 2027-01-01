@@ -62,6 +62,9 @@ export const ROUTES = T(`
   GET   /api/view-projects                      both   a
   GET   /api/connectors                         both   a
   GET   /api/connectors/prompt                  both   a
+  GET   /api/modules                            both   a
+  GET   /api/m/a                                both   a
+  GET   /api/m/a/                               both   a
   GET   /api/docs/names                         any    a
   POST  /api/docs/names                         local  a    change
   POST  /api/docs/save                          local  a    change
@@ -91,6 +94,14 @@ export const ROUTES = T(`
   POST  /api/chat/cancel                        both   a    change
   POST  /api/chainflow                          both   a    change
   POST  /api/layout                             both   a    change
+  GET   /api/my-time                            both   a
+  GET   /api/my-time/bar                        both   a
+  POST  /api/my-time/groups                     both   a    change
+  POST  /api/my-time/timer                      both   a    change
+  POST  /api/my-time/beat                       both   a    change
+  POST  /api/my-time/dismiss                    both   a    change
+  POST  /api/my-time/delete                     both   a    change
+  POST  /api/my-time/moment                     local  ag   change
   POST  /api/system/refresh                     both   a    change
   POST  /api/usage/refresh                      both   a    change
   POST  /api/limits/save                        both   a    change
@@ -102,6 +113,12 @@ export const ROUTES = T(`
   POST  /api/connectors/remove                  both   a    change
   POST  /api/connectors/secret                  both   a    change
   POST  /api/connectors/import                  both   a    change
+  POST  /api/modules/a/connect                  both   a    change
+  POST  /api/modules/a/disconnect               both   a    change
+  POST  /api/modules/a/test                     both   a    change
+  POST  /api/modules/a/secret                   both   a    change
+  POST  /api/modules/a/delete-data              both   a    change
+  POST  /api/m/a                                both   a    change
   POST  /api/limits/resume                      both   a    change
   POST  /api/accounts/login                     both   a    change
   POST  /api/accounts/login/<id>/code           both   a    change
@@ -117,8 +134,10 @@ export const ROUTES = T(`
   POST  /api/handover/<run>/back                local  a    change
   POST  /api/handover/<run>/session             local  a    change`);
 
-// file -> its code without comments; lines stay lines. dir can be a copy.
-export const readCode = (dir = SRC) => Object.fromEntries(readdirSync(dir).filter((f) => /\.m?js$/.test(f)).sort().map((f) => [f, noComments(readFileSync(join(dir, f), 'utf8'))]));
+// file -> its code without comments; lines stay lines. dir can be a copy. 2027-01-01 (T-0425): with the two files that open the addresses of the modules. The
+// folders src/modules/<kind>/ and the seed only name addresses that server.mjs answers already; MOD-T5 holds them to this table.
+const OF_MODULES = ['modules/api.mjs', 'modules/contract.mjs'];
+export const readCode = (dir = SRC) => Object.fromEntries([...readdirSync(dir).filter((f) => /\.m?js$/.test(f)).sort(), ...OF_MODULES].map((f) => [f, noComments(readFileSync(join(dir, f), 'utf8'))]));
 export const noComments = (text) => text.replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, (c) => c.replace(/[^\n]/g, '')).split('\n').map((l) => (/^\s*\/\//.test(l) ? '' : l.replace(/\s\/\/\s[^'"`\n]*$/, ''))).join('\n');
 
 // The page files that server.mjs serves by name.
