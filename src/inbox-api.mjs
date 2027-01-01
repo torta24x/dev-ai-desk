@@ -1,5 +1,4 @@
-// Δ 2026-12-19 (T-0143, owner: "missing tally dahshbaord agents running on ag server , no need to ahev acess but still the
-// data need to be visbale her"): the inbox door. A machine the desk cannot reach (the AG server) POSTs its agent snapshot
+// Δ 2026-12-19 (T-0143): the inbox door. A machine the desk cannot reach POSTs its agent snapshot
 // to /api/inbox/<machine> on the public listener with its own bearer token; the collector reads the file like mac.json.
 // Rules: config holds only a sha256 of each token, compared in constant time; no token set = the route is off (404);
 // a token writes only its own machine file; two old names stop the start (one pushes over ssh, one was this machine), the other
@@ -85,11 +84,15 @@ export function openInbox({ dir, hashes = {}, perMinute = 6, now = Date.now, loc
     return { raw: Buffer.concat(parts).toString('utf8') };
   };
 
+  // 2027-01-01 (T-0425): close() = the module is disconnected. Nothing is waited for: a send that is still coming in finds the door closed and writes nothing.
+  let closed = false;
   return {
-    on: keys.size > 0,
+    get on() { return !closed && keys.size > 0; },
+    close() { closed = true; },
     // One answer per request: { status, error? }. Never any board data.
     // ip: the sender's address (the visitor's, behind the tunnel), for the wrong-token limit.
     async handle(req, machine, ip = '') {
+      if (closed) return { status: 404, error: 'not_found' };
       if (req.method !== 'POST' || !MACHINE.test(machine) || reserved(machine) || !keys.has(machine)) return { status: 404, error: 'not_found' };
       if (!tokenOk(machine, req.headers.authorization)) {
         const bad = windowOf(`bad:${ip}`); if (bad.n >= perMinute) return { status: 429, error: 'rate_limited' };
@@ -97,6 +100,7 @@ export function openInbox({ dir, hashes = {}, perMinute = 6, now = Date.now, loc
       }
       const ok = windowOf(`ok:${machine}`); if (++ok.n > perMinute) return { status: 429, error: 'rate_limited' };
       const got = await readCapped(req);
+      if (closed) return { status: 404, error: 'not_found' };
       if (got.tooBig) return { status: 413, error: 'too_big' };
       let body; try { body = JSON.parse(got.raw); } catch { return { status: 400, error: 'bad_json' }; }
       const why = shape(machine, body); if (why) return { status: 400, error: 'bad_shape', message: why };

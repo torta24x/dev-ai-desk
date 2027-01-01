@@ -8,6 +8,8 @@
 # Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission ... lets say 1 min"): a last step
 # prints the plist rule and the address the ssh host resolves to. The host must be the public address; no address here.
 # 2027-01-01 (T-0425): ten files; collector.mjs imports stage.mjs and connectors-contract.mjs. FLW-T58 f reads the list from the imports.
+# 2027-01-01 (T-0425): the reporter names no host, inbox or machine any more. Those that stood in the old file go once into
+# data/reporter.json, which the new one reads, so the old start line goes on. No such name is written in this file.
 # This script does not copy itself: take its new version first (README, System tab).
 set -euo pipefail
 usage="usage: mac-reporter-update.sh <ssh-host> <remote-dev-desk-dir> [launchd-label]"
@@ -33,20 +35,31 @@ if ! node --no-warnings src/mac-reporter.mjs --print | node -e 'let d="";process
   for f in $files; do b="$(basename "$f")"; if [ -f "$tmp/old/$b" ]; then cp "$tmp/old/$b" "$f"; else rm -f "$f"; fi; done
   exit 1
 fi
+saved="data/reporter.json"
+if [ ! -f "$saved" ]; then
+  old() { sed -n "s/.*opt('$1', '\([^']*\)').*/\1/p" "$tmp/old/mac-reporter.mjs" | sed -n 1p; }
+  mkdir -p data
+  node -e 'const [file, ...v] = process.argv.slice(1), o = {}; ["machine", "host", "inbox"].forEach((k, i) => { if (v[i]) o[k] = v[i]; }); if (Object.keys(o).length) require("node:fs").writeFileSync(file, JSON.stringify(o, null, 1) + "\n")' "$saved" "$(old machine)" "$(old host)" "$(old inbox)"
+  if [ -f "$saved" ]; then echo "the names of the old reporter are kept in $saved"; fi
+fi
 if [ -n "$label" ]; then
   echo "step 4: restart $label"
   launchctl kickstart -k "gui/$(id -u)/$label"
 fi
 # Δ 2026-12-21 (T-0171 review r1, finding 7 + security 2): step 5 asks ssh -G for the host the REPORTER uses (the --host of
-# the launchd plist of [launchd-label] when it has one, else the reporter default Qserver_IP), not the copy host $1, and
+# the launchd plist of [launchd-label] when it has one, else the one in data/reporter.json), not the copy host $1, and
 # warns when it resolves into 10/8, 172.16/12 or 192.168/16. No address is written in this file.
 echo "step 5: check the plist and the host"
 echo "plist: --every 60, or no --every"
-rhost="Qserver_IP"
+rhost="$(node -p 'try { JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).host ?? "" } catch { "" }' "$saved")"
 plist="$HOME/Library/LaunchAgents/$label.plist"
 if [ -n "$label" ] && [ -f "$plist" ]; then
-  ph="$(tr -d ' \t\n' < "$plist" | sed -n 's#.*<string>--host</string><string>\([^<]*\)</string>.*#\1#p')"
+  ph="$(tr -d ' \t\n' < "$plist" | sed -n 's#.*<string>--host</string><string>\([^<]*\)</string>.*#\1#p; s#.*<key>DESK_REPORT_HOST</key><string>\([^<]*\)</string>.*#\1#p' | sed -n 1p)"
   if [ -n "$ph" ]; then rhost="$ph"; fi
+fi
+if [ -z "$rhost" ]; then
+  echo "WARNING: the reporter has no host: put --host and --inbox in its start line (docs/remote-machines.md)" >&2
+  echo "done"; exit 0
 fi
 hn="$(ssh -G "$rhost" 2>/dev/null | awk 'tolower($1) == "hostname" { print $2; exit }' || true)"
 echo "reporter host $rhost resolves to: ${hn:-not found} (must be the public address)"
