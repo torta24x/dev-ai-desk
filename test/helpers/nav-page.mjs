@@ -25,12 +25,12 @@ function grow(p, html) {
 // board: over the made-up answer of /api/board. on: the tabs that are there. ci: { probe: ms the first answer takes, on }. storage: what the browser kept.
 // slowTicket, slowDeploy: ms that a ticket and an item of Deploy take to read.
 // words: { 'T-9': 'unknown' } of the ticket panel. gone: branch and agent ids that are not there.
-export async function openDesk(t, url = '/', { config = {}, viewer = null, storage = {}, on = {}, ciProbe = 0, words = {}, stay = false, gone = [], tickets = null, panelJs = false, late = 0, slowTicket = 0, slowDeploy = 0, modules: mods0 = null /* T-0425: the answer of GET /api/modules; none = 404 */ } = {}) {
+export async function openDesk(t, url = '/', { config = {}, viewer = null, storage = {}, on = {}, ciProbe = 0, words = {}, stay = false, gone = [], tickets = null, panelJs = false, late = 0, slowTicket = 0, slowDeploy = 0, modules: mods0 = null /* T-0425: the answer of GET /api/modules; none = 404 */, swap = {} /* T-0432 NH: other made-up scripts; null = none */ } = {}) {
   const there = { branches: true, docs: true, handover: true, ci: true, ...on }; const p = browserPage({ width: 1920, height: 1080 }); const { doc, win, clock, fire } = p; const bar = fakeWindow(url); const w = {}; const kept = new Map(Object.entries({ 'desk-user': 'owner1', ...storage }));
   const list = tickets ?? [['T-7', 'inbox'], ['T-8', 'done'], ['T-9', 'building']].map(([key, status]) => ({ key, status, name: `Made up ${key}`, ownerWords: 'made up', fields: {}, version: 'V', category: 'C', feature: 'F', repo: 'alpha', priority: 'normal', createdAt: '2026-12-01T00:00:00Z' }));
   const asked = [], errors = [], calls = []; w.asked = asked; w.errors = errors; w.calls = calls; w.gone = gone; w.words = words; w.stay = stay; Object.assign(w, { slowTicket, slowDeploy });
   const boardOf = () => ({ tickets: list, levels: [], statuses: [], moves: {}, activity: { agentsRunning: w.agents ?? 3 }, me: null, config: { title: 'Made up desk', users: ['owner1', 'owner2', 'viewer1'], owners: ['owner1', 'owner2'], maxBuilding: 8, transitions: [], ...config }, ...(viewer ? { me: viewer, viewer: { name: viewer, kind: 'view', guest: true } } : {}) });
-  const answers = { '/api/board': boardOf, '/api/pipeline': () => ({}), '/api/usage': () => ({ orgs: [] }), '/api/people': () => ({ users: ['owner1', 'owner2'] }), '/api/flow': () => ({ repos: [] }), '/api/chainflow': () => ({ flow: 'medium', canSwitch: true, pinned: false, mac: { flow: null } }), '/api/prompts': () => ({ enabled: true, threads: [] }), '/api/activity': () => ({ summary: { agentsRunning: 0, sessions: 0, total: 0, cacheRead: 0, byRepo: {}, byModel: {} }, sessions: [] }) };
+  const answers = { '/api/board': boardOf, '/api/pipeline': () => ({}), '/api/usage': () => ({ orgs: [] }), '/api/people': () => ({ users: ['owner1', 'owner2'] }), '/api/flow': () => ({ repos: [] }), '/api/chainflow': () => ({ flow: 'medium', canSwitch: true, pinned: false, mac: { flow: null } }), '/api/prompts': () => ({ enabled: true, threads: [] }), '/api/activity': () => ({ summary: { agentsRunning: 0, sessions: 0, total: 0, cacheRead: 0, byRepo: {}, byModel: {} }, sessions: [] }), '/api/keepers': () => ({ rows: [] }) /* T-0432 NH */ };
   if (mods0) answers['/api/modules'] = () => mods0;
   const fetch = async (path, o = {}) => { asked.push(`${o.method ?? 'GET'} ${path}`); const key = path.split('?')[0]; const make = answers[key]; const status = make ? 200 : 404; const body = make ? make() : { error: 'not_found', message: 'not found' }; return { ok: status === 200, status, headers: { get: () => null }, json: async () => structuredClone(body), text: async () => JSON.stringify(body) }; };
 
@@ -73,9 +73,14 @@ export async function openDesk(t, url = '/', { config = {}, viewer = null, stora
     '/gh-sync.js': { mountGhSync: () => ({ poll: async () => {}, of: () => null }) }, // T-0406
     '/docs.js': { mountDocs(o) { w.docsOpts = o; let tail = ''; w.docs = (x, replace = false) => { tail = x; o.onAddress?.(x, { replace }); }; const d = seen('docs'); return { ...d, prime: async () => { o.tab.hidden = !(there.docs && !viewer); }, shown() {}, open: (x) => { calls.push(`docs ${x}`.trim()); if (/gone/.test(x)) return false; tail = x; return true; }, show() { d.show(); return api('/api/docs'); } }; } },
     '/chat.js': { mountChat: () => ({ prime() {}, side: () => null }) }, '/branch-about.js': { branchNames: () => [], markAbout() {}, mountBranchAbout() {} },
+    // T-0432 NH: the Keepers block of the Machines tab. load() asks GET /api/keepers once, as the real one; it never touches the page.
+    '/keepers.js': { mountKeepers: (o) => { const load = () => { calls.push('keepers load'); return o.api('GET', '/api/keepers').catch(() => null); }; return { load, refresh: load }; } },
   };
+  for (const [f, m] of Object.entries(swap)) { if (m === null) delete mods[f]; else mods[f] = m; }
   const real = { '/tabs.js': '../../public/tabs.js', '/address.js': '../../public/address.js', '/flowswitch.js': '../../public/flowswitch.js', '/viewer.js': '../../public/viewer.js', '/modules.js': '../../public/modules.js' /* T-0425 */ };
-  win.__load = async (f) => mods[f] ?? (real[f] ? import(real[f]) : new Proxy({}, { get: () => () => ({}) }));
+  // T-0432 NH: a script with no made-up part gives no-ops, but its mount* parts throw: a new module of the page fails loud here, it does not hang a tab.
+  const none = (f) => new Proxy({}, { get: (_, k) => (k === 'then' ? undefined /* no thenable: an await of it must end */ : typeof k === 'string' && /^mount/.test(k) ? () => { throw new Error(`nav-page: ${f} has no made-up ${k}; add it to mods`); } : () => ({})) });
+  win.__load = async (f) => mods[f] ?? (real[f] ? import(real[f]) : none(f));
   const DEPLOY = { mount: () => ({ el: doc.createElement('div'), start() { calls.push('deploy show'); }, show: async (k) => { if (w.slowDeploy) await new Promise((r) => setTimeout(r, w.slowDeploy)); calls.push(`deploy ${k}`); }, stopPolling() { calls.push('deploy hide'); } }) };
 
   // ---- the page's own scripts ----

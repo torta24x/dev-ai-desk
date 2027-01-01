@@ -52,6 +52,22 @@ What it does not stop:
 - Two desk processes on one data folder are not made safe against each other.
 - When the link file cannot be written after a use, the used link is dead only until the desk starts again, so for 15 minutes at most.
 
+## Pause and Play for the keepers
+
+Off unless `keepers` is in the config. Only a signed-in owner reads the block or presses a button, from the desk's own page.
+Each press needs the desk passcode, in the order of Settings, Modules: place, owner, origin, body, passcode (5 wrong = 15 minutes), act, log line.
+
+- The request gives an id and pause or play. The flag path comes from the config only, never from a request or an answer.
+- Pause opens the flag with O_EXCL and O_NOFOLLOW: it writes no file that is there, and follows no link.
+- Play removes only a plain file with one link; a link, a folder or a hard link stays. A flag folder that is a link is refused.
+- The config refuses the desk's tunnel, the CI runners and the SSH server as keepers; `phone: false` keeps a pause on this machine.
+- Each press, also a refused one, is one log line with the id and the action only when they are known values.
+
+What it does not stop:
+
+- A stolen owner session alone cannot pause a keeper: each press needs the passcode. It cannot start or stop a process, and each press is in the log.
+- A paused keeper may be the one that would say that it is paused. The page shows since when; `resumeHours` is the net.
+
 ## What a guest sees
 
 A guest is a person at the public address who is not an owner, or a view user at either address. One rule decides it: `guestOf` in `src/guest-view.mjs`. Every JSON answer after the sign-in passes that file. A route that has no row there answers a guest 404. With the sign-in on, the sign-in is asked first, so an address that it does not know answers a view user 403.

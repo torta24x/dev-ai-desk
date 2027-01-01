@@ -57,6 +57,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/flowshapes.css"><!-- Δ 2026-12-13 (T-0121) -->
 <link rel="stylesheet" href="/flowswitch.css"><!-- Δ 2026-12-12 (T-0119) -->
 <link rel="stylesheet" href="/system.css"><!-- Δ 2026-12-13 (T-0122) -->
+<link rel="stylesheet" href="/keepers.css"><!-- T-0432 NH -->
 <link rel="stylesheet" href="/sysusage.css"><!-- Δ 2026-12-21 (T-0158): usage and top token use slots -->
 <link rel="stylesheet" href="/limits.css"><!-- Δ 2026-12-24 (T-0248): the Limits card under Claude usage -->
 <link rel="stylesheet" href="/deploy.css"><!-- Δ 2026-12-16 (T-0072) -->
@@ -662,6 +663,7 @@ import { mountUsage } from '/usage.js';
 import { mountSystem } from '/system.js';
 import { mountSysUsage } from '/sysusage.js';
 import { mountLimits } from '/limits.js'; // Δ 2026-12-24 (T-0248)
+import { mountKeepers } from '/keepers.js'; // T-0432 NH
 import { mountPrompt } from '/prompt.js';
 import { mountTabs } from '/tabs.js';
 import { mountBranches } from '/branches.js'; // Δ 2026-12-22 (T-0208)
@@ -690,7 +692,7 @@ const usage = mountUsage({ document, root: document.getElementById('usageMain'),
 const watching = () => document.visibilityState !== 'hidden' && (document.hasFocus?.() ?? true);
 // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): a Refresh on this desk's pane asks the usage card again too.
 // A named function, so the mountSystem call keeps no ")" between api and win (tbr-t2 and SYS-T8 s10 pin that text).
-const onSysRefresh = () => sysUsage.refresh();
+const onSysRefresh = () => { sysUsage.refresh(); keepersLoad(); }; // T-0432 NH: the keepers too
 const canRefresh = () => !globalThis.DeskBoard.card.isGuest(); // Delta 2026-12-25 (T-0256): no Refresh button for a guest
 const sysPage = mountSystem({ document, root: document.getElementById('systemMain'), api: deskApi, onRefresh: onSysRefresh, canRefresh, schedule: beatSchedule, watching, win: window });
 for (const s of [sysPage.slots.usage, sysPage.slots.tokens]) s.setAttribute('data-private', ''); // Delta 2026-12-25 (T-0269): account names, not for a view user
@@ -700,8 +702,13 @@ const sysUsage = mountSysUsage({ usageRoot: sysPage.slots.usage, tokensRoot: sys
 // after mountSysUsage filled it (check r1 C9); #limN joins the Machines tab after #sysN; one GET at load for that count.
 const limits = mountLimits({ document, root: sysPage.slots.usage, tab: document.getElementById('sysTab'), api: deskApi, schedule: beatSchedule, visible: watching, win: window, openTicket: (k) => B.openTicket(k) });
 B.ready.then(() => limits.prime());
+// T-0432 NH: the Keepers block, under the machines (in the slot row, so a draw of the Machines keeps it); asked at each show of the tab.
+// Final r1 item 2: a Keepers block that fails (mount or load) never stops the Machines tab; the fault goes to the console only.
+const keepers = (() => { try { return mountKeepers({ document, root: sysPage.slots.usage.parentNode, api: deskApi }); } catch (e) { console.error('keepers: the block is not shown', e); return null; } })();
+function keepersLoad() { try { const p = keepers?.load?.(); if (p && typeof p.catch === 'function') p.catch((e) => console.error('keepers: not read', e)); } catch (e) { console.error('keepers: not read', e); } }
 const system = { show() { sysUsage.show(); return sysPage.show(); }, hide() { sysPage.hide(); sysUsage.hide(); } };
 { const show0 = system.show, hide0 = system.hide; system.show = () => { limits.show(); return show0(); }; system.hide = () => { hide0(); limits.hide(); }; } // Δ 2026-12-24 (T-0248): the 7.7 wrapper text stays pinned (SYS-T8 s10)
+{ const show1 = system.show; system.show = () => { keepersLoad(); return show1(); }; } // T-0432 NH
 // Δ 2026-12-15 (r14 integrate T-0112 + T-0122): two tab rows share the page under them. wireTabs (Board, Activity, CI)
 // and mountTabs (Board, Activity, System, Trial usage): CI closes System / Trial usage and the other way round.
 let prompt = null; // Delta 2026-12-29 (T-0331): off unless the config says tabs.prompts; then no tab and no read

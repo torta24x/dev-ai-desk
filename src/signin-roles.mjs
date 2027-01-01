@@ -139,6 +139,8 @@ export const RULES = Object.freeze([
   row('accounts-restart', 'POST', /^\/api\/accounts\/restart-sessions$/, ADMIN),
   row('layout-set', 'POST', /^\/api\/layout$/, ADMIN),
   row('system-refresh', 'POST', /^\/api\/system\/refresh$/, ADMIN),
+  row('keepers', 'GET', /^\/api\/keepers$/, ADMIN), // T-0432 NH: the Keepers block of the System page
+  row('keepers-switch', 'POST', /^\/api\/keepers\/switch$/, ADMIN), // Pause and Play: an owner, from the desk's own page; the route asks both
   row('usage-refresh', 'POST', /^\/api\/usage\/refresh$/, ADMIN),
   row('handover-start', 'POST', /^\/api\/handover\/start$/, ADMIN, LOCAL),
   row('handover-dry-run', 'POST', /^\/api\/handover\/dry-run$/, ADMIN, LOCAL),

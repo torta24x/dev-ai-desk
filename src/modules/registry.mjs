@@ -14,7 +14,7 @@ const stopChild = (k) => { try { k.kill?.(); k.terminate?.(); } catch { /* gone 
 
 // Files of the desk itself: no module may call one its data, for "delete data" removes what a module names (C15).
 const CORE = new Set(['config.json', 'modules.json', 'module-secrets.json', 'connectors.json', 'passcodes.json', 'agent-tokens.json', 'sessions.json', 'layout.sqlite', 'view-projects.json', 'pause',
-  'connector-tries.log', 'module-tries.log', 'handover-tries.log', 'desk.sqlite', '.env']);
+  'connector-tries.log', 'module-tries.log', 'handover-tries.log', 'desk.sqlite', '.env', 'keepers-log.jsonl', 'keepers-tries.log']); // T-0432 NH final r1 item 6: the keepers files
 function checkData(d) {
   for (const [i, name] of d.data.entries()) {
     const top = normalize(name).split(sep)[0].toLowerCase().replace(/-(?:wal|shm|journal)$/, '').replace(/\.(?:bad-\d+|\d+\.tmp)$/, '');

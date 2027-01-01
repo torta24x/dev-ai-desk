@@ -163,24 +163,44 @@ const START_CALLS = (L, P) => [
 // A real start: node src/server.mjs on a scratch home, both listeners on 127.0.0.1. signIn: undefined = no key. env: more environment (DESK_SIGNIN).
 // people: who gets a passcode by the real command before the start. -> { L, P, dir, board, env, out(), passcode(name), run(file, args, input), stop() }
 // root: another version of the desk, unpacked (the left half of a before and after picture).
-export async function startDesk({ signIn = undefined, env = {}, people = ['owner1'], config: more = {}, root = ROOT } = {}) {
+// T-0432 NH (final r1 item 11): a free port is free only when it is asked; under a full npm test another desk can take it before this one binds.
+// The desk then says "public listener is off" and goes on, and the test talks to the other desk (401, or no answer when that one ends).
+// So the start counts only when both listeners say they are on at our ports; else this start ends and another one runs on new ports (4 at most).
+// pick: the port picker (tests of this helper).
+export async function startDesk({ signIn = undefined, env = {}, people = ['owner1'], config: more = {}, root = ROOT, pick = freePort, tries = 4 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'desk-sgn9s-')); const board = join(dir, 'board'); mkdirSync(board, { mode: 0o700 });
-  const L = await freePort(), P = await freePort(); const config = join(dir, 'config.json');
-  writeFileSync(config, JSON.stringify({ ...offConfig(signIn === undefined ? {} : { signIn }), prompt: undefined, public: { port: P, host: '127.0.0.1' }, ...more }));
+  const config = join(dir, 'config.json');
+  let L = 0, P = 0;
+  const write = () => writeFileSync(config, JSON.stringify({ ...offConfig(signIn === undefined ? {} : { signIn }), prompt: undefined, public: { port: P, host: '127.0.0.1' }, ...more, ...(more.public ? { public: { port: P, host: '127.0.0.1', ...more.public } } : {}) }));
   // No DESK_ key of the shell goes to the child: only the made-up ones here and those the test names.
-  const envAll = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DESK_') && !['TMUX', 'TMUX_PANE'].includes(k))), TMUX_TMPDIR: dir, HOME: dir, DESK_CONFIG: config, DESK_HOME: board, DESK_PORT: String(L), ...env };
+  const envAll = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DESK_') && !['TMUX', 'TMUX_PANE'].includes(k))), TMUX_TMPDIR: dir, HOME: dir, DESK_CONFIG: config, DESK_HOME: board, DESK_PORT: '0', ...env };
   const run = (file, args = [], input = '', more = {}) => new Promise((ok) => { const c = spawn(process.execPath, ['--no-warnings', join(root, file), ...args], { env: { ...envAll, ...more } }); let out = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (out += d)); c.on('exit', (status) => ok({ status, out })); c.stdin.end(input); });
   // A passcode, set by the real command.
   const passcode = async (name, words = PASS(name)) => { const set = await run('src/passcode.mjs', [name], `${words}\n${words}\n`); if (set.status !== 0) throw new Error(`desk-passcode: ${set.out}`); return set; };
   let child = null, out = '';
-  const stop = async () => { if (child) { child.kill(); await new Promise((ok) => { if (child.exitCode !== null || child.signalCode) ok(); else { child.on('exit', ok); setTimeout(ok, 3000); } }); } rmSync(dir, { recursive: true, force: true }); };
+  const end = async () => { if (child) { const c = child; c.kill(); await new Promise((ok) => { if (c.exitCode !== null || c.signalCode) ok(); else { c.on('exit', ok); setTimeout(ok, 3000); } }); } };
+  const stop = async () => { await end(); rmSync(dir, { recursive: true, force: true }); };
+  // -> 'up' | 'port' (a port was taken: try again) | 'no' (any other end)
+  const once = () => new Promise((ok) => {
+    const timer = setTimeout(() => ok('no'), 20000);
+    const look = () => {
+      if (/public listener is off|cannot start: port/.test(out)) { clearTimeout(timer); ok('port'); return; }
+      if (new RegExp(`Dev-orch on http://[^\\s]+:${L}\\b`).test(out) && new RegExp(`public listener on [^\\s]+:${P}\\b`).test(out)) { clearTimeout(timer); ok('up'); }
+    };
+    child.stdout.on('data', look); child.stderr.on('data', look); child.on('exit', () => { clearTimeout(timer); ok(/cannot start: port/.test(out) ? 'port' : 'no'); });
+  });
   try {
-    for (const name of people) await passcode(name);
-    child = spawn(process.execPath, ['--no-warnings', join(root, 'src', 'server.mjs')], { env: envAll });
-    child.stdout.on('data', (c) => (out += c)); child.stderr.on('data', (c) => (out += c));
-    const up = await new Promise((ok) => { const timer = setTimeout(() => ok(false), 20000); const look = () => { if (/Dev-orch on http/.test(out) && /public listener/.test(out)) { clearTimeout(timer); ok(true); } };
-      child.stdout.on('data', look); child.on('exit', () => { clearTimeout(timer); ok(false); }); });
-    if (!up) throw new Error(`the desk did not start: ${out}`);
+    const ports = async () => { L = await pick(); P = await pick(); if (L === P) P = await pick(); write(); envAll.DESK_PORT = String(L); };
+    await ports(); for (const name of people) await passcode(name); // the command reads the config
+    for (let i = 1; ; i++) {
+      if (i > 1) await ports(); out = '';
+      child = spawn(process.execPath, ['--no-warnings', join(root, 'src', 'server.mjs')], { env: envAll });
+      child.stdout.on('data', (c) => (out += c)); child.stderr.on('data', (c) => (out += c));
+      const how = await once();
+      if (how === 'up') break;
+      if (how === 'port' && i < tries) { await end(); child = null; continue; }
+      throw new Error(`the desk did not start (try ${i} of ${tries}, ports ${L} ${P}): ${out}`);
+    }
   } catch (e) { await stop(); throw e; }
   return { L, P, dir, board, env: envAll, out: () => out, passcode, run, stop };
 }

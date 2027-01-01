@@ -2111,6 +2111,30 @@
      "message": "only an owner says what a view user sees",
      "reason": "Owner only"
     }
+   },
+   {
+    "status": 404,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "not_found",
+     "message": "no such route"
+    }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only",
+     "message": "only an owner pauses or plays a keeper"
+    }
    }
   ],
   "calls": {
@@ -3434,7 +3458,27 @@
    "public nobody POST /api/my-time/dismiss": 72,
    "public nobody POST /api/my-time/delete": 72,
    "public nobody POST /api/my-time/moment": 72,
-   "public nobody POST /api/my-time/slots": 72
+   "public nobody POST /api/my-time/slots": 72,
+   "local owner GET /api/keepers": 26,
+   "local owner POST /api/keepers/switch": 82,
+   "local person GET /api/keepers": 83,
+   "local person POST /api/keepers/switch": 82,
+   "local agent GET /api/keepers": 83,
+   "local agent POST /api/keepers/switch": 82,
+   "local unknown GET /api/keepers": 61,
+   "local unknown POST /api/keepers/switch": 61,
+   "local nobody GET /api/keepers": 62,
+   "local nobody POST /api/keepers/switch": 62,
+   "public owner GET /api/keepers": 26,
+   "public owner POST /api/keepers/switch": 82,
+   "public person GET /api/keepers": 83,
+   "public person POST /api/keepers/switch": 3,
+   "public agent GET /api/keepers": 72,
+   "public agent POST /api/keepers/switch": 72,
+   "public unknown GET /api/keepers": 72,
+   "public unknown POST /api/keepers/switch": 72,
+   "public nobody GET /api/keepers": 72,
+   "public nobody POST /api/keepers/switch": 72
   }
  },
  "start": {

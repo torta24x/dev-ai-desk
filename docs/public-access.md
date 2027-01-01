@@ -23,6 +23,15 @@ The sign-in page shows **Forgot passcode?** when `public.reset.command` names a 
 - An ask and a reset must come from the desk's own page. Does the proxy or tunnel rewrite the Host? Then put the address that the browser shows in `public.origins`. Without it both answer `bad_origin`.
 - It works the same with the sign-in on and off.
 
+## Keepers on the phone
+
+The Machines tab has a Keepers block when `keepers` is in the config ([config.md](config.md#keepers)).
+
+- An owner who is signed in types the desk passcode and presses Pause or Play. Each press asks for it again and is one line of the log.
+- A press must come through https with `public.secureCookie`, from the desk's own page, as on Settings, Modules.
+- A keeper with `phone: false` is paused on this machine only.
+- Below 640 px each button is 44 px high, and the block needs no sideways scroll.
+
 ## On the Modules page
 
 Two rows of Settings, Modules belong here.

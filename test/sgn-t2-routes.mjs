@@ -62,6 +62,8 @@ export const ROUTES = T(`
   GET   /api/docs/graph                         any    a
   GET   /api/gh-sync                            both   a
   GET   /api/view-projects                      both   a
+  GET   /api/keepers                            both   a
+  POST  /api/keepers/switch                     both   a    change
   GET   /api/connectors                         both   a
   GET   /api/connectors/prompt                  both   a
   GET   /api/modules                            both   a

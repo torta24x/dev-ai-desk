@@ -246,6 +246,35 @@ machine gets the file <inbox>/refresh-<machine> (one integer line, ms), and that
 | usageUrl | string | none | Address the account usage is read from. Only https on host api.anthropic.com; any other = no call, "not readable". | "https://api.anthropic.com/api/oauth/usage" |
 | relayMeterFile | string or null | null | File with the 7-day Mac share lines; null = no Mac share line. | "data/relay-meter.jsonl" |
 
+## keepers
+
+Pause and Play for the keepers (T-0432). A keeper is a program outside the desk that does no work while its flag file is there.
+The Machines tab shows one row for each keeper, with its state and one button, to an owner only. No key = off: no block on the page,
+`GET /api/keepers` says `{ "off": true }` and `POST /api/keepers/switch` answers 404.
+
+- Pause makes the flag file (mode 600) with one line: who, when, and until when. A flag that is there already is not written again.
+- Play removes the flag, when it is a plain file with one link. A link or a folder stays, and the answer is 409 `bad_flag`.
+- The desk makes no folder. The flag names a file, never a program; the page never shows the path.
+- Each press, a refused one too, is one line in `keepers-log.jsonl` in the data folder (mode 600).
+- A flag that was made by hand (empty, or other text) is paused too. Play removes it too.
+
+| Key | Type | Default | What it does | Example |
+|---|---|---|---|---|
+| keepers.rows | list of 1 to 20 rows | none (off) | The keepers, in the order of the page. | see the keys below |
+| keepers.rows[].id | text | required | The name in the code and in the log: a-z, 0-9 and -, 31 at most, a letter first. Each id once. | "watcher" |
+| keepers.rows[].label | text, 1 to 40 characters | required | The name on the page. Say there what else the flag stops. | "Watcher (also stops cards)" |
+| keepers.rows[].flag | path | required | The flag file: an absolute path or `~/...`, no `..`. Two rows may not share one flag. | "~/watcher/stopped" |
+| keepers.rows[].resumeHours | number over 0, or null | required | A pause from the page ends after this many hours (a program outside the desk removes the flag). null = no end. | 24 |
+| keepers.protect | list of absolute folder paths | [] | Folders that no keeper flag may be in. The real path of each flag (links followed) is compared. | ["/srv/door"] |
+| keepers.rows[].phone | boolean | true | false = Pause works at the local door only; Play works at both. Use it for the watchers that keep the machine safe. | false |
+
+- A bad value, or a key that is not in the table, stops the start. So does a row that names the desk's tunnel, a CI runner or the SSH server
+  (id, label and flag are read with a-z and 0-9 only, so marks between the words do not help), or a flag in a folder of `keepers.protect`.
+- Pause and Play go the way of Settings, Modules: the place (the public door only through https of this machine's proxy, with
+  `public.secureCookie`), a signed-in owner, the desk's own page, the body `{ id, state, passcode }`, then the desk passcode at each press.
+  5 wrong passcodes close the door for 15 minutes. The count is shared with Settings, Modules (`module-tries.log`).
+- `GET /api/keepers` gives id, label, state and since only, on both doors.
+
 ## branches
 
 The Branches tab (off by default). Keys sit under `branches` in config.json.

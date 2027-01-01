@@ -2,6 +2,8 @@
 // 2027-01-01 (T-0425): no timer and no boot sample, as before: a page that looks makes the sample.
 import { defineModule } from '../contract.mjs';
 import { createPending, openSystem } from '../../system-api.mjs';
+import { join } from 'node:path';
+import { keepersOf, openKeepers } from '../../keepers.mjs'; // T-0432 NH: Pause and Play for the keepers, on the System page
 
 const KEYS = ['name', 'refreshMs', 'loadLimit', 'machines'], MACHINE = /^[a-z0-9-]{1,20}$/i;
 const pick = (from) => Object.fromEntries(KEYS.map((k) => [k, from?.[k]]).filter(([, v]) => v != null));
@@ -30,9 +32,12 @@ export default defineModule({
     // The CI of now, asked at each call, so a switch of CI starts nothing here again. Another CI gets another count, for a count is kept for a while.
     let seen = null, count = null; const now = () => { const ci = ctx.part('ci')?.ci ?? null; if (!count || ci !== seen) { seen = ci; count = createPending({ ci, tickets: () => store?.kept() ?? [] }); } return count; }, pending = { view: () => now().view(), refresh: () => now().refresh() };
     const system = openSystem({ config: Object.keys(typed).length ? { ...config, system: { ...(config.system ?? {}), ...typed } } : config, inboxDir: ctx.inboxDir, pending });
+    // T-0432 NH: the keepers of config.json (keepers.rows), or null: off. The routes /api/keepers read it from this part.
+    const rows = keepersOf(config, { home: ctx.home ?? null }), dir = ctx.dataDir ?? null;
+    system.keepers = rows && dir ? openKeepers({ rows, logFile: join(dir, 'keepers-log.jsonl'), passcodes: ctx.passcodes ?? null, owners: config.owners ?? [], people: config.users ?? [], triesFile: join(dir, 'module-tries.log'), log: ctx.log ?? console.error }) : null;
     return { stop: () => system.stop(), part: { system }, status: () => { const all = system.view().machines; return { ok: true, note: `${all.length} ${all.length === 1 ? 'machine' : 'machines'}` }; } };
   },
-  routes: [route('GET', /^\/api\/system$/), route('POST', /^\/api\/system\/refresh$/)],
+  routes: [route('GET', /^\/api\/system$/), route('POST', /^\/api\/system\/refresh$/), route('GET', /^\/api\/keepers$/), route('POST', /^\/api\/keepers\/switch$/)], // T-0432 NH: keepers
   tabs: [{ id: 'sysTab', view: 'machines', label: 'System' }],
-  jobs: [], data: [],
+  jobs: [], data: [], // final r1 item 6 (L2): keepers-log.jsonl is a file of the desk (CORE); the wrong tries are in module-tries.log (item 7)
 });

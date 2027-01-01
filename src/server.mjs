@@ -27,6 +27,7 @@ import { ciCaller, ciRoute, writeCi } from './ciapi.mjs';
 import { systemRoute } from './system-api.mjs'; // Δ 2026-12-13 (T-0122): System tab API; Δ 2026-12-21 (T-0158): Pending strip
 import { etagFor, tagOf, unchanged, writeAnswer, writeAnswerLater } from './compress.mjs';
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
+import { keepersOf, keepersRoute } from './keepers.mjs'; // T-0432 NH: Pause and Play for the keepers (System module)
 import { INBOX_PATH } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
 import { checkEmails, checkClosers } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
 import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-22 (T-0208): the Branches page API
@@ -116,6 +117,7 @@ Object.assign(ASSETS, { '/viewer.js': 'text/javascript' });
 Object.assign(ASSETS, { '/connectors.js': 'text/javascript', '/connectors.css': 'text/css' }); // 2027-01-01 (T-0425)
 Object.assign(ASSETS, { '/my-time.js': 'text/javascript', '/my-time.css': 'text/css' }); Object.assign(HTTP_FOR, HTTP_NEW); // T-0429
 Object.assign(ASSETS, { '/modules.js': 'text/javascript', '/modules.css': 'text/css' }); // 2027-01-01 (T-0425): Settings > Modules
+Object.assign(ASSETS, { '/keepers.js': 'text/javascript', '/keepers.css': 'text/css' }); // T-0432 NH: the Keepers block of the System page
 // Δ 2026-12-24 (T-0247): the Handover tab is opt in: only `"handover": { "enabled": true }` opens its engine.
 export const handoverEnabled = (config) => config?.handover?.enabled === true;
 
@@ -521,6 +523,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): POST /api/system/refresh. The sign-in check above covers it;
       // Δ 2026-12-22 (T-0171 review r2): the Origin check is here, on both listeners, the same as POST /api/layout and before the body is read.
       if (path === '/api/system/refresh' && req.method === 'POST' && !fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused');
+      if (path === '/api/keepers' || path === '/api/keepers/switch') { const k = await keepersRoute({ method: req.method, path, who, isOwner: store.config.owners.includes(who), here: connectorsHereNow, req, passcodes, ownPage: ownPage(store.config, { publicMode })(req), listener: publicMode ? 'public' : 'local', keepers: system?.keepers ?? given.keepers ?? null, readBody: () => readBody(req, 4096) }); return send(res, k.status, k.body); } // T-0432 NH: the System module's keepers
       if (path === '/api/system' || path === '/api/system/usage' || path === '/api/system/refresh') return send(res, 200, await systemRoute({ method: req.method, path, query: url.searchParams, body: req.method === 'POST' ? await readBody(req) : null, system, claudeUsage })); // Δ 2026-12-13 (T-0122); Δ 2026-12-21 (T-0158): watch, peek, usage
       if (path === EVENTS_PATH) return writeBranches(res, await branchEventsRoute({ method: req.method, query: url.searchParams, branches: branchesNow().branches, events: branchesNow().events, publicMode: outside, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false })); // Δ 2026-12-22 (T-0208)
       if (path === RUN_PATH) return writeBranches(res, await branchRunRoute({ method: req.method, query: url.searchParams, branches: branchesNow().branches, events: branchesNow().events, publicMode: outside, isOwner: store.config.owners.includes(who), ownersOnly: store.config.branches?.ownersOnly !== false })); // Δ 2026-12-24 (T-0235): one run with its reds
@@ -599,6 +602,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   checkEmails(config);
   onlyOf(config); // Δ 2026-12-29 (T-0334): a bad list of account names stops the start here too
   renewOrOff(config); // 2027-01-01 (T-0431): a bad value of accounts.renew too; the Claude module reads it and runs the renewal
+  keepersOf(config, { home }); // T-0432 NH: a bad value of keepers stops the start too; the System module opens them
   checkClosers(config); // Δ 2026-12-29 (T-0393): closers name people, never an agent
   console.log(`${PRODUCT} transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
   // Pause files (data/pause/<key>-<time>.md) sit in the board's own data folder; the store checks a linked file is there.
