@@ -4,6 +4,7 @@
 // Paths found inside transcripts are data: shown, never opened.
 // Δ 2026-12-24 (T-0237): a round no longer holds the main thread: what did not change is not worked out again, the rest runs in slices.
 import { createReadStream, readdirSync, readFileSync, readlinkSync, statSync, unlinkSync } from 'node:fs';
+import { stageFor } from './stage.mjs'; // T-0007
 import { createInterface } from 'node:readline';
 import { join, basename, sep } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -85,11 +86,42 @@ function toolDoing(c) {
   return `${c.name}${arg ? ' ' + firstLine(arg) : ''}`;
 }
 
+// T-0007: a reply's first line of text for doing now: fence lines (``` or ```json) are not text.
+const FENCE = /^\s*```[\w+-]*\s*$/;
+const replyLine = (s) => String(s ?? '').split('\n').find((l) => l.trim() && !FENCE.test(l))?.trim() ?? null;
+// T-0007: which step a tool call is evidence of: CI checks, a pull request, a push, a test run, or none.
+// CI counts only in the call's own description and only about waiting on or reading checks ("Wait for CI", "Check CI status"), never inside command text.
+const CI_WORDS = /\b(?:wait|watch|check|poll|read)\w*\b[^.\n]*\bCI\b|\bCI\b[^.\n]*\b(?:checks?|runs?|status|pass\w*|green|results?)\b/i;
+// A test runner counts only where a command starts (after cd x &&, nice or timeout), so grep jest is not a test run.
+const RUN = String.raw`(?:^|[;&|(]\s*)(?:\w+=\S*\s+)*(?:(?:nice(?:\s+-n\s*-?\d+)?|timeout\s+\S+|npx|pnpm\s+exec)\s+)*`;
+const SIGNALS = [['ci', /\bgh\s+(?:pr\s+checks|run\s+(?:watch|view|list))\b|^CI$/m], ['pr', /\bgh\s+pr\s+(?:create|ready|edit)\b/], ['push', /\bgit\s+push\b/],
+  ['test', new RegExp(`${RUN}(?:(?:npm|pnpm|yarn|bun)\\s+(?:run\\s+)?test\\b|node\\s+(?:--[\\w-]+(?:=\\S+)?\\s+)*--test\\b|(?:pytest|vitest|jest)\\b|(?:go|cargo)\\s+test\\b)`, 'm')]];
+// Push, PR and CI cannot be undone by later work, so the furthest of them stays reached; Test is live (last few calls).
+const STICKY = ['push', 'pr', 'ci'], RECENT_CALLS = 8, COMMAND_READ = 20_000;
+const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?(?:\n\2[ \t]*(?=\n|$)|$)/g, QUOTED = /"(?:[^"\\]|\\[\s\S])*"|'[^']*'/g, WORTH = /\b(?:push|gh|test|jest|vitest|pytest)\b/;
+function signalOf(c) {
+  if (c.name !== 'Bash') return null; const raw = String(c.input?.command ?? '').slice(0, COMMAND_READ), ci = CI_WORDS.test(c.input?.description ?? ''); if (!ci && !WORTH.test(raw)) return null; // most calls: one cheap look
+  const s = `${raw.replace(HEREDOC, '\n').replace(QUOTED, '""')}\n${ci ? 'CI' : ''}`; // a heredoc body or a quoted string (a commit message, a script) is text, not a command run
+  return SIGNALS.find(([, re]) => re.test(s))?.[0] ?? null;
+}
+// step: the newest signal in the last few tool calls, since the first call of its unbroken run there.
+// reached: the furthest of push, PR and CI anywhere in the transcript, since it was first seen. None of both is null.
+function evidenceOf(calls, reached) {
+  const i = calls.findLastIndex((c) => c.step); if (i < 0 && !reached) return null; let step = null, at = null;
+  if (i >= 0) { step = calls[i].step; let j = i; for (let k = i - 1; k >= 0; k--) { if (calls[k].step === step) j = k; else if (calls[k].step) break; } at = calls[j].at; }
+  return reached ? { step, at, reached } : { step, at };
+}
+
+// Kept in memory only, beside the facts and not in them: no answer and no stored row changes by it. A restart reads the files again. seenBy: an agent of parse() -> its evidence;
+// seenIn: a database -> Map(agent id -> evidence) of its last whole round.
+const seenBy = new WeakMap(), seenIn = new WeakMap();
+export const evidenceBy = (agent) => seenBy.get(agent) ?? null;
+
 // One transcript file into one agent's facts. Lines that fail to parse are skipped.
 // ranges: [[start, end], ...] byte ranges to read (an oversized file: its head and tail); null reads the whole file.
 async function readTranscript(file, ranges = null, w = null) {
   const a = { replies: new Map(), lastReply: null, files: [], prompt: null, doing: null, result: null, first: null, last: null,
-    cwd: null, branch: null, title: null, lastKind: null, blocked: null };
+    cwd: null, branch: null, title: null, lastKind: null, blocked: null, calls: [], reached: null };
   const seenFiles = new Set();
   // A range that starts mid-line gives one broken first line: it fails to parse and is skipped like any garbage line.
   for (const [start, end] of ranges ?? [[0, Infinity]]) {
@@ -147,10 +179,12 @@ async function readTranscript(file, ranges = null, w = null) {
     for (const c of Array.isArray(m?.content) ? m.content : []) {
       if (c?.type === 'tool_use' && typeof c.name === 'string') {
         a.doing = toolDoing(c);
+        const sig = signalOf(c), when = Number.isFinite(t) ? t : null; a.calls.push({ step: sig, at: when }); if (a.calls.length > RECENT_CALLS) a.calls.shift();
+        if (STICKY.indexOf(sig) > STICKY.indexOf(a.reached?.step)) a.reached = { step: sig, at: when };
         const p = FILE_TOOLS.has(c.name) && (c.input?.file_path ?? c.input?.notebook_path);
         if (typeof p === 'string' && !seenFiles.has(p)) { seenFiles.add(p); a.files.push(p); }
       } else if (c?.type === 'text' && typeof c.text === 'string' && c.text.trim()) {
-        a.doing = firstLine(c.text.trim()); a.result = c.text.trim();
+        a.doing = replyLine(c.text); a.result = c.text.trim();
       }
     }
   }
@@ -225,14 +259,14 @@ async function sweep(projectsDir, now, { activeMs = 90_000, maxFileBytes = 50 * 
     if (kept?.key !== k && young(st)) { await w.wait(nextTick()); st = stat(); if (out(st)) return null; k = keyOf(st); kept = cache.get(file); }
     const big = isBig(st), sure = settled(st);
     if (big) warnings.push(`partly read ${file}: ${Math.round(st.size / MB)} MB is over the ${Math.round(maxFileBytes / MB)} MB limit, head and tail only`);
-    let rec = kept?.key === k ? kept.rec : null;
+    let rec = kept?.key === k ? kept.rec : null, steps = kept?.key === k ? kept.steps : null;
     if (!rec) {
       cache.delete(file); w.fig.read++;
-      try { rec = factsOf(await readTranscript(file, big ? [[0, edgeBytes - 1], [Math.max(edgeBytes, st.size - edgeBytes), st.size - 1]] : null, w), base); } catch (e) { if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
-      if (sure) cache.set(file, { key: k, rec });
+      try { const t = await readTranscript(file, big ? [[0, edgeBytes - 1], [Math.max(edgeBytes, st.size - edgeBytes), st.size - 1]] : null, w); rec = factsOf(t, base); steps = evidenceOf(t.calls, t.reached); } catch (e) { if (e.code !== 'ENOENT') warnings.push(`skipped ${file}: ${e.code ?? e.message}`); return null; }
+      if (sure) cache.set(file, { key: k, rec, steps });
     }
     seen.add(file);
-    return { ...base, file, mtime: st.mtimeMs, ...rec, state: now - st.mtimeMs <= activeMs ? 'active' : 'ended' }; // new each round: a round writes on it
+    const a = { ...base, file, mtime: st.mtimeMs, ...rec, state: now - st.mtimeMs <= activeMs ? 'active' : 'ended' }; if (steps) seenBy.set(a, steps); return a; // new each round: a round writes on it
   };
   for (const project of names(projectsDir)) {
     const pdir = join(projectsDir, project);
@@ -659,6 +693,7 @@ async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boa
     if (repos) for (const r of db.prepare('SELECT id, cwd FROM flow_agent WHERE machine IS NULL').all()) if (!mine(r.cwd)) {
       for (const sql of ['DELETE FROM flow_agent WHERE id = ?', 'DELETE FROM flow_task WHERE id = ?', 'DELETE FROM flow_snapshot WHERE agent_id = ?']) db.prepare(sql).run(r.id);
     }
+    seenIn.set(db, new Map(agents.filter((a) => seenBy.has(a)).map((a) => [a.id, seenBy.get(a)]))); // T-0007
     part.commit(); log.back(); w.note('last part', lastFrom, performance.now()); await w.turn();
     const logFrom = performance.now();
     try { log.checkpoint(w.fig); } catch (e) { warnings.push(`log not written back: ${e.code ?? e.message}`); } // the rows are safe in the log; the next round tries again
@@ -669,11 +704,25 @@ async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boa
   return { agents: agents.length + remote.agents.length, active, saved, warnings, ms: Date.now() - t0 };
 }
 
+// ---- the stage strip of one ticket (T-0007): the ticket's status and fields, refined by its agents' tool calls ----
+export function chainStage(all, ticket, { config = {}, now = Date.now(), db = null } = {}) {
+  const seenHere = db && seenIn.get(db), members = seenHere ? all.map((a) => (seenHere.has(a.id) ? { ...a, evidence: seenHere.get(a.id) } : a)) : all;
+  const live = members.filter((a) => a.state === 'active'); if (!ticket?.status) return null;
+  // The furthest step the chain has shown since the ticket's last move: a push, PR or CI check by any of its agents (ended ones too),
+  // or a test run by one still running. Never the newest, so a later test cannot pull a push back.
+  const moved = Date.parse(ticket.movedAt ?? '') || 0, RANK = ['test', ...STICKY];
+  const seen = [...members.map((a) => a.evidence?.reached), ...live.map((a) => a.evidence?.step && { step: a.evidence.step, at: a.evidence.at })].filter((e) => e?.step && (e.at ?? 0) >= moved);
+  const evidence = seen.sort((x, y) => RANK.indexOf(y.step) - RANK.indexOf(x.step) || (x.at ?? 0) - (y.at ?? 0))[0] ?? null, starts = members.map((a) => a.started).filter(Number.isFinite);
+  const { sinceMs: _ms, source: _source, ...out } = stageFor({ ticket: { status: ticket.status, movedAt: ticket.movedAt, fields: ticket.stage ?? ticket.fields }, evidence, agentBlocked: live.find((a) => a.blocked)?.blocked ?? null,
+    startedAt: starts.length ? Math.min(...starts) : null, configSteps: config.flow?.steps ?? null, now }) ?? {};
+  return out.steps ? out : null; // the time in words only: a number that runs on would make each answer a new one
+}
+
 // ---- queries for the page ----
 const json = (s, d) => { try { return s == null ? d : JSON.parse(s); } catch { return d; } };
 function contextWindow(model, config) {
   const f = config?.flow ?? {};
-  for (const [pat, n] of Object.entries(f.windows ?? {})) if (model && model.toLowerCase().includes(pat.toLowerCase())) return n;
+  for (const [pat, n] of Object.entries(f.windows ?? {})) if (model && Number(n) > 0 && model.toLowerCase().includes(pat.toLowerCase())) return Number(n);
   return f.contextWindow ?? 200_000;
 }
 function agentRow(r, config) {
@@ -833,7 +882,8 @@ export function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3
     const kids = (id) => members.filter((a) => a.parent === id);
     const t = info.get(g);
     const anyBlocked = inWin.some((a) => a.blocked);
-    nodes.push({ id: `ask:${g}`, kind: 'ask', ticket: isTicket ? g : null, blocked: false, colour: null,
+    const strip = isTicket && t?.stage ? chainStage(members, t, { config, now, db }) : null; // T-0007: a session with no ticket has no steps to show
+    nodes.push({ id: `ask:${g}`, kind: 'ask', ...(strip ? { strip } : {}), ticket: isTicket ? g : null, blocked: false, colour: null,
       label: t?.ownerWords ?? t?.name ?? (isTicket ? g : firstLine(roots[0]?.prompt ?? '').slice(0, 120)) });
     let head = `ask:${g}`;
     if (isTicket) { nodes.push({ id: `ticket:${g}`, kind: 'ticket', ticket: g, label: t?.name ? `${g} ${t.name}` : g, blocked: anyBlocked, colour: null }); edge(head, `ticket:${g}`); head = `ticket:${g}`; }

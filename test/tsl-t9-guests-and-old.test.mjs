@@ -105,7 +105,8 @@ test('TSL-T9 s4 the owner, an agent and an admin get all of it, and a guest cann
 
 test('TSL-T9 s5 a ticket with no sheet: board, ticket, flow and guest answers are those the base code gave for the same data', async () => {
   const want = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'tsl', 'old-ticket-answers.json'), 'utf8'));
-  const got = await answers(ROOT);
+  const got = await answers(ROOT); assert.equal(JSON.stringify(got.guest).includes('"strip"'), false);
+  got.flow.nodes = got.flow.nodes.map(({ strip, ...n }) => { assert.ok(strip === undefined || n.kind === 'ask'); return n; }); // 2027-01-01 (T-0007): the row of steps is new on the ask box of a ticket, and only there (SOT-T1)
   for (const part of Object.keys(want)) assert.deepEqual(got[part], want[part], `${part} is as the base gave it`);
   assert.deepEqual(Object.keys(got).sort(), Object.keys(want).sort());
   assert.equal(JSON.stringify(got).includes('"testing"'), false); assert.equal(JSON.stringify(got).includes('testVerdict'), false);

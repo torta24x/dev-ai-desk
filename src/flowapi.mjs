@@ -1,7 +1,7 @@
 // The Flow card's data on the server: the 30 s collector run, the /api/flow/* answers, and the plan label.
 // Prompts and results go only to people the board already trusts (server.mjs checks who asks before any route here).
 import { readFileSync } from 'node:fs';
-import { agentRepoRows, buildFlow, getAgent, inWindow, listAgents, listAgentsPage, listNames, listTasks, newestSession, inboxMachines, searchNodes, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
+import { chainStage, agentRepoRows, buildFlow, getAgent, inWindow, listAgents, listAgentsPage, listNames, listTasks, newestSession, inboxMachines, searchNodes, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
 import { whoOf } from './flow-chain.mjs'; // T-0389: the one caller of the agent names
 import { allStageModels } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): stage models per flow. Δ 2026-12-21 (T-0172): all flows in one call
 import { DeskError } from './store.mjs';
@@ -313,6 +313,7 @@ export function flowRoute(flow, path, params, { turn = null, see = null, stamp =
   if (one) {
     const id = one[1]; const a = db && ID.test(id) ? getAgent(db, id, { config }) : null;
     if (!a) throw new DeskError('not_found', 'no such agent');
+    const mine = a.ticket && !guest ? tickets().find((t) => t.key === a.ticket) : null; if (mine?.stage) { const strip = chainStage(listAgents(db, { ticket: a.ticket, config }), mine, { config, db }); if (strip) a.strip = strip; } // T-0007: the steps of its ticket; a guest gets none
     const w = whoOf(listNames(db, [a.id]).get(a.id), a), out = w ? { ...withRepo(a), who: w } : withRepo(a);
     return guest ? withFacts(out, new Map([[a.id, homeOf(a)]])) : out;
   }

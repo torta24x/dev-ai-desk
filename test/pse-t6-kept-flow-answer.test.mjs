@@ -31,7 +31,8 @@ after(() => { for (const d of made) rmSync(d, { recursive: true, force: true });
 const turn = () => new Promise((r) => setImmediate(r));
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const onWire = (x) => JSON.parse(JSON.stringify(x)); // what a page gets
-const shown = ({ at, ...rest }) => rest;
+// 2027-01-01 (T-0007): the row of steps of a ticket is new on its ask box (SOT-T1); all else is held against the frozen code as before.
+const shown = ({ at, ...rest }) => (Array.isArray(rest.nodes) ? { ...rest, nodes: rest.nodes.map(({ strip, ...n }) => { assert.ok(strip === undefined || n.kind === 'ask'); return n; }) } : rest);
 
 function rows(db) {
   const a = (id, o) => putAgent(db, { id, ...o });

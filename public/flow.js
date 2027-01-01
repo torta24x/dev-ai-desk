@@ -167,7 +167,7 @@ function placePostCards(post, base, bottom, parents) {
   return placed;
 }
 // Δ 2026-12-05 (T-0092 "bigger cards"): cards 256 x 76 (were 220 x 58) so three rows of larger text fit
-const DIM = { nodeW: 256, nodeH: 76, colGap: 60, pitch: 94, top: 38, bandPad: 16, bandGap: 14, left: 16 };
+const DIM = { nodeW: 256, nodeH: 76, colGap: 60, pitch: 94, top: 38, bandPad: 16, bandGap: 14, left: 16, stripH: 34, stripLine: 18 }; // T-0007: stripH: a band's row of steps; stripLine: the reason under it
 const r1 = (n) => Math.round(n * 10) / 10;
 export function layoutFlow(graph, dim = {}) {
   const D = { ...DIM, ...dim };
@@ -221,8 +221,10 @@ export function layoutFlow(graph, dim = {}) {
       members.push({ n, col: 'next', row: ps.length ? (Math.min(...ps) + Math.max(...ps)) / 2 : 0 }); }
     const rows = Math.max(1, leaf);
     const h = rows * D.pitch - (D.pitch - D.nodeH) + D.bandPad * 2;
-    bands.push({ id: root.id, label: root.ticket ?? root.label ?? root.id, y, h, members });
-    y += h + D.bandGap;
+    // T-0007: the steps of a ticket stand at the foot of its band, under the free gutter that edges may use; a blocked one has its reason on a second line
+    const strip = root.strip ? { x: D.left, y: r1(y + h), lines: root.strip.reason ? 2 : 1 } : null, more = strip ? D.stripH + (strip.lines - 1) * D.stripLine : 0;
+    bands.push({ id: root.id, label: root.ticket ?? root.label ?? root.id, y, h: h + more, members, ...(strip ? { strip, steps: root.strip } : {}) });
+    y += h + more + D.bandGap;
   }
   // a step no chain uses (often HANDS OFF TO) takes no room
   const used = [...new Set(bands.flatMap((b) => b.members.map((m) => (m.col === 'next' ? maxCol : m.col))))].sort((a, b) => a - b);
@@ -253,6 +255,7 @@ export function layoutFlow(graph, dim = {}) {
   const width = (used.length ? colX(used.at(-1)) + wOf(used.at(-1)) : D.left + D.nodeW) + D.left; const height = Math.max(y, D.top + D.nodeH);
   const heads = CF.columnHeads(graph); // Δ 2026-12-15 (T-0126): the ONE source of column heads (flow words from chainflow.js)
   const label = (c) => (c === maxCol ? heads.next : c === 3 && buildCol3 ? (helperCol3 ? `${heads.build} + HELPERS` : heads.build) : heads[c] ?? heads[Math.min(c, 4)]);
+  for (const b of bands) if (b.strip) b.strip.w = Math.max(120, r1(width - 2 * D.left));
   const layout = { nodes, edges, bands: bands.map(({ members, ...b }) => b), columns: used.map((c) => ({ x: colX(c), label: label(c) })), width, height };
   Object.defineProperty(layout, 'source', { value: { graph: given, dim }, enumerable: false, writable: true, configurable: true });
   return layout;
@@ -547,6 +550,47 @@ export function frameGroups(layout, groups) {
       tab: { x: x0 + TAB_IN, y: first.y - TAB_UP, w: Math.max(TAB_MIN, Math.ceil(label.length * CHAR + TAB_PAD)), h: TAB_H } });
   }
   return { ...layout, groups: out };
+}
+
+// ---- the stage strip (T-0007): one pill per step (done filled, current pulsing, blocked red with a drawn sign, next hollow),
+// then the current step in words with its time and, when blocked, the reason on a line of its own ----
+const STEP_GAP = 4, NOW_W = 320, STEP_CH = 6.8, STEP_MIN = 28, STEP_MAX = 118, STEP_H = 22;
+const cutTo = (s, w) => { const n = Math.floor(w / STEP_CH); s = String(s ?? ''); return s.length > n ? s.slice(0, Math.max(0, n - 3)) + '...' : s; };
+const abbrev = (s, w) => { const n = Math.max(2, Math.floor((w - 12) / STEP_CH)); s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '.' : s; };
+const timeIn = (st) => (st.sinceWords ? `, ${st.sinceWords}` : '');
+export function stageNow(st) {
+  if (!st) return ''; if (!st.current) return 'All steps done';
+  return st.reason ? `Blocked at ${st.current}${timeIn(st)}: ${st.reason}` : `Now: ${st.current}${timeIn(st)}`;
+}
+const stageLabel = (st) => `Steps: ${st.steps.map((s) => `${s.name} ${s.state === 'current' ? 'now' : s.state}`).join(', ')}. ${stageNow(st)}`;
+function stripEls(doc, st, w) {
+  const n = st.steps.length, pw = Math.min(STEP_MAX, Math.max(STEP_MIN, (w - NOW_W - STEP_GAP * (n - 1)) / n)), end = n * pw + (n - 1) * STEP_GAP;
+  const kids = [mk(doc, 'rect', { class: 'fsline', x: 0, y: STEP_H / 2 - 1, width: r1(end), height: 2, rx: 1 })];
+  st.steps.forEach((s, i) => {
+    const x = r1(i * (pw + STEP_GAP)), g = mk(doc, 'g', { class: `fstep s-${s.state}` }), warn = s.state === 'blocked' && pw >= 44;
+    g.append(mk(doc, 'rect', { class: 'fspill', x, y: 2, width: r1(pw), height: STEP_H - 4, rx: (STEP_H - 4) / 2 }));
+    if (warn) g.append(mk(doc, 'path', { class: 'fswarn', d: `M${r1(x + 8)} ${STEP_H - 6} l6 -11 l6 11 z` }), mk(doc, 'path', { class: 'fswarnmark', d: `M${r1(x + 14)} ${STEP_H - 13} v3.5 M${r1(x + 14)} ${STEP_H - 8} v0.4` }));
+    g.append(mk(doc, 'text', { class: 'fsname', x: r1(x + pw / 2 + (warn ? 8 : 0)), y: STEP_H / 2 + 4, 'text-anchor': 'middle' }, abbrev(s.name, pw - (warn ? 16 : 0)))); kids.push(g);
+  });
+  const head = st.reason && st.current ? `Blocked at ${st.current}${timeIn(st)}` : stageNow(st);
+  kids.push(mk(doc, 'text', { class: 'fsnow' + (st.reason ? ' warn' : ''), x: r1(end + 14), y: STEP_H / 2 + 4 }, cutTo(head, Math.max(NOW_W - 14, w - end - 14))));
+  if (st.reason) kids.push(mk(doc, 'text', { class: 'fsreason', x: 0, y: STEP_H + 14 }, cutTo(st.reason, w))); return kids;
+}
+// Kept by band id and drawn anew only when it says something else, so the pulse of the current step does not start again at each poll. The whole sentence is in the title and the label, also when the line is cut.
+function drawStrips(g, doc, layout) {
+  const was = new Map(Array.from(g.children, (x) => [x.dataset.steps, x]));
+  g.replaceChildren(...layout.bands.filter((b) => b.strip).map((b) => {
+    const sig = JSON.stringify([b.steps.steps, b.steps.current, b.steps.sinceWords, b.steps.reason, b.strip.w]); let row = was.get(b.id);
+    if (row?.dataset.sig !== sig) { row = mk(doc, 'g', { class: 'fsteps', role: 'img', 'aria-label': stageLabel(b.steps) }); row.dataset.steps = b.id; row.dataset.sig = sig; row.append(mk(doc, 'title', {}, stageNow(b.steps)), ...stripEls(doc, b.steps, b.strip.w)); }
+    row.setAttribute('transform', `translate(${b.strip.x} ${b.strip.y})`); return row;
+  }));
+}
+// The same strip as page HTML, for the side panel of an agent.
+export function stripHtml(doc, st) {
+  if (!st || !Array.isArray(st.steps)) return null; const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.setAttribute('class', cls); if (text != null) n.textContent = text; return n; };
+  const box = el('div', 'hstrip'), ol = el('ol', 'hsteps'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', stageLabel(st));
+  for (const s of st.steps) { const li = el('li', `s-${s.state}`); if (s.state === 'blocked') { const w = el('span', 'swarn'); w.setAttribute('aria-hidden', 'true'); li.append(w); } li.append(el('span', null, s.name)); ol.append(li); }
+  box.append(ol, el('div', 'hsnow' + (st.reason ? ' warn' : ''), stageNow(st))); return box;
 }
 
 // ---- drawing: SVG built here, kept by node id so a redraw moves and recolours instead of flashing ----
@@ -892,10 +936,11 @@ function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = nul
     mr.append(mk(doc, 'path', { class: 'farrow rework', d: 'M0 0 L10 5 L0 10 z' }));
     defs.append(m, mb, mr); svg.append(defs, mk(doc, 'g', { class: 'fcam' }));
   }
-  const bands = layer(svg, doc, 'fbands'), heads = layer(svg, doc, 'fheads'), edges = layer(svg, doc, 'fedges'), nodes = layer(svg, doc, 'fnodes');
+  const bands = layer(svg, doc, 'fbands'), strips = layer(svg, doc, 'fstrips'), heads = layer(svg, doc, 'fheads'), edges = layer(svg, doc, 'fedges'), nodes = layer(svg, doc, 'fnodes');
   bands.replaceChildren(...layout.bands.flatMap((b) => [mk(doc, 'rect', { class: 'fband', x: 4, y: b.y, width: layout.width - 8, height: b.h, rx: 12 }),
     mk(doc, 'text', { class: 'fbandlabel', x: 12, y: b.y + b.h - 6 }, '')]));
   heads.replaceChildren(...layout.columns.map((c) => mk(doc, 'text', { class: 'fcolhead', x: c.x + 2, y: 20 }, c.label)));
+  drawStrips(strips, doc, layout); // T-0007
   const quiet = new Set(layout.nodes.filter((n) => n.q).map((n) => n.id)); // Δ 2026-12-15 (T-0132): an edge between two quiet cards fades too
   const closed = new Set(layout.nodes.filter(closedByTest).map((n) => n.id)); // Delta 2026-12-29 (T-0391): an edge at a closed test step is not dashed
   edges.replaceChildren(...layout.edges.flatMap((e) => {

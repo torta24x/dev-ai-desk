@@ -476,6 +476,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       h('div', { className: 'pbody' },
         a.blocked ? sec('Blocked', h('div', { className: 'warn', text: a.blocked })) : '',
         promptSec,
+        a.strip ? sec('Steps of its ticket', F.stripHtml(doc, a.strip)) : '',
         sec('Doing now', h('div', { text: a.doing || (a.state === 'active' ? 'working' : 'ended') })),
         sec('Memory', h('div', { text: `${F.fmtMem(a.memKb)} now, peak ${F.fmtMem(a.peakMemKb)}` }), memNote ? h('div', { className: 'fsub', text: memNote }) : ''),
         sec('Context', h('div', { text: ctx.tokens > ctx.window ? `${F.fmtTokens(ctx.tokens)}, more than the ${F.fmtTokens(ctx.window)} window set in config.flow` : `${F.fmtTokens(ctx.tokens)} of ${F.fmtTokens(ctx.window)} (${pct}%)` }), h('div', { className: 'utrack' }, h('i', { className: F.colourClass(a.colour), style: `width:${Math.max(2, pct)}%` }))),
