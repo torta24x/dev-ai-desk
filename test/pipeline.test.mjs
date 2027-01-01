@@ -17,7 +17,7 @@ test('PS-1 two linked graphs: Development ends on Feature ready, which jumps to 
   const [dev, dep] = GRAPHS;
   assert.deepEqual([dev.id, dep.id], ['development', 'deployment']);
   assert.deepEqual(dev.nodes.map((n) => n.id), ['ask', 'brief', 'plan', 'build', 'review', 'ready']);
-  assert.deepEqual(dep.nodes.filter((n) => !n.red).map((n) => n.id), ['gate', 'push', 'pr', 'ci', 'merge', 'devci', 'awsbuild', 'deploy', 'checks', 'live']);
+  assert.deepEqual(dep.nodes.filter((n) => !n.red).map((n) => n.id), ['gate', 'push', 'pr', 'ci', 'merge', 'devci', 'image', 'deploy', 'checks', 'live']);
   assert.equal(dev.nodes.at(-1).label, 'Feature ready'); assert.equal(dev.nodes.at(-1).jump, 'gate');
   for (const n of [...dev.nodes, ...dep.nodes]) for (const k of ['label', 'does', 'owner', 'inputs', 'outputs', 'command']) assert.ok(n[k], `${n.id}.${k}`);
   // the red path: a red CI run goes to the fix loop and back to the builders

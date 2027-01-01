@@ -3,7 +3,7 @@
   {
    "id": "development",
    "title": "Development",
-   "note": "From the owner's ask to a feature ready to ship (Dev Desk board, QServer)",
+   "note": "From the owner's ask to a feature ready to ship (Dev Desk board)",
    "nodes": [
     {
      "id": "ask",
@@ -11,7 +11,7 @@
      "col": 0,
      "row": 0,
      "owner": "owner",
-     "does": "The owner says what is wanted, in their own words, from the phone, the Mac or the board.",
+     "does": "The owner says what is wanted, in their own words, from a phone, a computer or the board.",
      "inputs": "Owner words",
      "outputs": "A ticket in Inbox",
      "command": "Board: New ticket, or desk new"
@@ -27,7 +27,7 @@
      "outputs": "Ticket in Ready with prompt and acceptance",
      "command": "desk similar; desk set T-n; desk move T-n ready",
      "links": {
-      "rules": "~/code/my-ops/dev-desk/manager/CLAUDE.md"
+      "rules": "manager/CLAUDE.md"
      }
     },
     {
@@ -41,7 +41,7 @@
      "outputs": "Chunks with branch, agent and model; file claims",
      "command": "desk claim T-n <files>; desk move T-n building",
      "links": {
-      "sop": "~/.claude/skills/parallel-release/SKILL.md"
+      "sop": "docs/release.md"
      }
     },
     {
@@ -74,7 +74,7 @@
      "owner": "manager",
      "does": "The chunk is reviewed and green locally; it is handed to the deployment loop. Click through to the Deployment graph.",
      "inputs": "Reviewed, green chunk",
-     "outputs": "ready.json for the Mac loop",
+     "outputs": "ready.json for the release loop",
      "command": "write-ready.sh <name> <branch>",
      "jump": "gate"
     }
@@ -111,7 +111,7 @@
   {
    "id": "deployment",
    "title": "Deployment",
-   "note": "From a ready feature to live on AWS dev (QServer gate, Mac loop, GitHub, AWS)",
+   "note": "From a ready feature to live on the dev server (local gate, release loop, GitHub, server)",
    "nodes": [
     {
      "id": "gate",
@@ -119,12 +119,12 @@
      "col": 0,
      "row": 0,
      "owner": "manager",
-     "does": "Typecheck, lint, full vitest, e2e smoke on QServer, all on one sha, machine quiet.",
+     "does": "Typecheck, lint, all unit tests and a short browser run, all on one sha.",
      "inputs": "Ready branch",
      "outputs": "Gate logs; ready.json",
      "command": "preflight --fast; pnpm ci:prepush",
      "links": {
-      "logs": "~/code/my-ops/scratch/release/ci/"
+      "logs": "~/release/logs/"
      }
     },
     {
@@ -132,18 +132,18 @@
      "label": "Push",
      "col": 1,
      "row": 0,
-     "owner": "mac-loop",
-     "does": "The Mac loop reads ready.json, checks the sha, that it contains dev and has no secrets, then pushes the branch.",
+     "owner": "release-loop",
+     "does": "The release loop reads ready.json, checks the sha, that it contains dev and has no secrets, then pushes the branch.",
      "inputs": "ready.json",
      "outputs": "Branch on GitHub; taken.json",
-     "command": "ci-loop.sh (Mac)"
+     "command": "ci-loop.sh"
     },
     {
      "id": "pr",
      "label": "Pull request",
      "col": 2,
      "row": 0,
-     "owner": "mac-loop",
+     "owner": "release-loop",
      "does": "A PR into dev is opened for the branch.",
      "inputs": "Pushed branch",
      "outputs": "PR into dev",
@@ -155,17 +155,17 @@
      "col": 3,
      "row": 0,
      "owner": "github",
-     "does": "GitHub CI on the QServer runners: test, typecheck and the e2e shards; CAD e2e runs in its own non-blocking job.",
+     "does": "GitHub CI: test, typecheck and the browser test shards.",
      "inputs": "PR",
      "outputs": "Green or red run with job logs",
-     "command": "GitHub Actions (actions-runner 1 to 6)"
+     "command": "GitHub Actions"
     },
     {
      "id": "merge",
      "label": "Merge",
      "col": 4,
      "row": 0,
-     "owner": "mac-loop",
+     "owner": "release-loop",
      "does": "A green PR is merged into dev at once; a red one never is.",
      "inputs": "Green PR",
      "outputs": "dev moves forward",
@@ -177,56 +177,56 @@
      "col": 4,
      "row": 1,
      "owner": "github",
-     "does": "The push to dev runs CI again; it must be green before AWS takes it.",
+     "does": "The push to dev runs CI again; it must be green before the server takes it.",
      "inputs": "dev push",
      "outputs": "Green dev sha",
      "command": "GitHub Actions on dev"
     },
     {
-     "id": "awsbuild",
-     "label": "AWS build",
+     "id": "image",
+     "label": "Image build",
      "col": 3,
      "row": 1,
-     "owner": "aws",
-     "does": "The AWS watcher sees a green dev and builds the image.",
+     "owner": "server",
+     "does": "The watcher on the server sees a green dev and builds the image.",
      "inputs": "Green dev sha",
      "outputs": "Image",
-     "command": "agerp watch dev (every 2 min)"
+     "command": "watch-dev.sh (every 2 min)"
     },
     {
      "id": "deploy",
      "label": "Deploy",
      "col": 2,
      "row": 1,
-     "owner": "aws",
-     "does": "The image is deployed to AWS dev and migrations run.",
+     "owner": "server",
+     "does": "The image is deployed to the dev server and migrations run.",
      "inputs": "Image",
      "outputs": "Running containers",
-     "command": "deploy-branch.sh <branch>; agerp hold dev"
+     "command": "deploy-branch.sh <branch>"
     },
     {
      "id": "checks",
      "label": "Six checks",
      "col": 1,
      "row": 1,
-     "owner": "aws",
+     "owner": "server",
      "does": "last-sha equals the sha, the site answers 200, a fake login gets 401, containers healthy, migrations applied, logs clean.",
      "inputs": "Deployed sha",
      "outputs": "Pass or fail per check",
-     "command": "/opt/ac-erp/dev/last-sha; curl https://dev.erp.example.com"
+     "command": "/opt/my-app/dev/last-sha; curl https://dev.example.com"
     },
     {
      "id": "live",
      "label": "Live on dev",
      "col": 0,
      "row": 1,
-     "owner": "aws",
-     "does": "The feature is live on https://dev.erp.example.com.",
+     "owner": "server",
+     "does": "The feature is live on https://dev.example.com.",
      "inputs": "Six checks green",
      "outputs": "Live site",
-     "command": "https://dev.erp.example.com",
+     "command": "https://dev.example.com",
      "links": {
-      "site": "https://dev.erp.example.com"
+      "site": "https://dev.example.com"
      }
     },
     {
@@ -234,7 +234,7 @@
      "label": "Fix loop (red.md)",
      "col": 5,
      "row": 0.5,
-     "owner": "mac-loop",
+     "owner": "release-loop",
      "does": "A red run: the failed job logs are saved to red.md and handed to that chunk's builder; the chunk goes round again.",
      "inputs": "Red CI run",
      "outputs": "red.md with failed logs; back to the builders",
@@ -265,10 +265,10 @@
     },
     {
      "from": "devci",
-     "to": "awsbuild"
+     "to": "image"
     },
     {
-     "from": "awsbuild",
+     "from": "image",
      "to": "deploy"
     },
     {

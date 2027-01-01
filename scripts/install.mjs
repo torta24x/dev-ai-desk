@@ -3,7 +3,7 @@
 //   node scripts/install.mjs [--port <n>] [--owner <name>] [--home <folder>]
 // Each line starts with one word: OK, MISSING (optional), SKIP (there already), STOP (fix this, run it again) or NEXT. Exit 0 = ready, 1 = a STOP line.
 // It may run twice. It never asks for more rights, never installs a program, never changes a file that is there, and never starts the desk.
-// It writes only in the home of the desk: --home, else DESK_HOME, else this folder. It talks to nobody but 127.0.0.1.
+// It reads no Claude folder and no repo. It writes only in the home of the desk: --home, else DESK_HOME, else this folder. It talks to nobody but 127.0.0.1.
 // The imports and the words of this file are for an old Node too: a person with one must see the STOP line, not a syntax error.
 import { execFile } from 'node:child_process';
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -109,15 +109,24 @@ export async function install({ argv = [], env = process.env, root = ROOT, versi
   else if (why) { const free = await nextFree(Math.max(port, 1023)); line(`STOP port ${port} ${why === 'EADDRINUSE' ? 'is in use' : `cannot be used (${why})`}: run again with --port ${free || PORT}`); return 1; }
   else line(`OK port ${port} is free`);
 
+  try { mkdirSync(at.data, { recursive: true, mode: 0o700 }); const open = statSync(at.data).mode & 0o077; line(`OK data folder ${at.data}${open ? ` (others on this machine can look into it; to close it: chmod 700 ${quoted(at.data)})` : ''}`); }
+  catch (e) { line(`STOP cannot make the data folder ${at.data} (${e.code || 'error'})`); return 1; }
+  // 2027-01-01 (T-0425): a new desk says so in modules.json: it connects nothing before a person presses Connect. This comes before config.json,
+  // so an install that breaks off here is still a new one at the next run. A desk with a config or with tickets is no new one: nothing is written.
+  const fresh = !had && !there(join(at.data, 'desk.sqlite'));
+  if (fresh) {
+    const file = join(at.data, 'modules.json');
+    try { if (there(file)) JSON.parse(readFileSync(file, 'utf8')); else writeFileSync(file, `${JSON.stringify({ version: 1, fresh: true, modules: {} })}\n`, { flag: 'wx', mode: 0o600 }); }
+    catch (e) { line(`STOP ${file} cannot be used (${e.code || 'not valid JSON'}): move it to another place, then run this again`); return 1; }
+  }
+
   const claude = Boolean(onPath('claude', env)); let owner = args.owner || 'owner';
   if (had) { line(`SKIP ${at.config} is there, not changed`); if (Array.isArray(old.owners) && typeof old.owners[0] === 'string') owner = old.owners[0]; }
   else {
     // 'wx': when somebody made the file in the meantime, theirs stays.
-    try { writeFileSync(at.config, `${JSON.stringify(smallConfig({ port, owner, claude, platform }), null, 2)}\n`, { flag: 'wx', mode: 0o600 }); line(`OK wrote ${at.config}`); }
+    try { writeFileSync(at.config, `${JSON.stringify(smallConfig({ port, owner, claude, platform }), null, 2)}\n`, { flag: 'wx', mode: 0o600 }); line(`OK wrote ${at.config}${fresh ? ' (a new desk: nothing is connected until you press Connect)' : ''}`); }
     catch (e) { line(`STOP cannot write ${at.config} (${e.code || 'error'})`); return 1; }
   }
-  try { mkdirSync(at.data, { recursive: true, mode: 0o700 }); const open = statSync(at.data).mode & 0o077; line(`OK data folder ${at.data}${open ? ` (others on this machine can look into it; to close it: chmod 700 ${quoted(at.data)})` : ''}`); }
-  catch (e) { line(`STOP cannot make the data folder ${at.data} (${e.code || 'error'})`); return 1; }
 
   for (const [tool, flag, lack] of OPTIONAL) {
     const found = flag ? await versionOf(tool, flag, env) : claude ? 'found' : null;

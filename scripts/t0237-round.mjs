@@ -41,14 +41,14 @@ if (opt.child) {
   const C = await import(pathToFileURL(resolve(opt.child)).href); const work = mkdtempSync(join(scratch, 't0237-db-'));
   process.on('exit', () => rmSync(work, { recursive: true, force: true }));
   const db = new DatabaseSync(join(work, 'flow.sqlite'), { timeout: 5000 }); db.exec(`PRAGMA journal_mode = WAL; PRAGMA synchronous = ${opt.sync}`);
-  const inbox = join(work, 'inbox'); mkdirSync(inbox); const mac = (v) => writeFileSync(join(inbox, 'mac.json'), JSON.stringify({ machine: 'mac', at: Date.now(), agents: Array.from({ length: 400 }, (_, i) => ({ id: `q${i}`, session: `q${i - i % 10}`, title: `mac ${i}`, project: 'zz', prompt: `${i < 5 ? v : 0} ${words(8000)}`, state: 'active', started: 1, last: 2 })) })); mac(0);
+  const inbox = join(work, 'inbox'); mkdirSync(inbox); const other = (v) => writeFileSync(join(inbox, 'zz-box.json'), JSON.stringify({ machine: 'zz-box', at: Date.now(), agents: Array.from({ length: 400 }, (_, i) => ({ id: `q${i}`, session: `q${i - i % 10}`, title: `mac ${i}`, project: 'zz', prompt: `${i < 5 ? v : 0} ${words(8000)}`, state: 'active', started: 1, last: 2 })) })); other(0);
   const boardTickets = Array.from({ length: 237 }, (_, i) => ({ key: `T-${1000 + i}`, name: `job ${i}`, status: 'building', agent: i % 3 ? `kid k${i}x1` : null, branch: i % 2 ? `feature/zz-${i}` : 'main' }));
   // never grow a linked file: its other name may be the live one
   const files = chats(given).filter((f) => { const l = lstatSync(f); return l.isFile() && l.nlink === 1; }).sort((a, b) => statSync(b).size - statSync(a).size); const grow = files.slice(0, 4).concat(files.filter((_, i) => i > 4 && i % 150 === 0)).slice(0, 30);
   let last = performance.now(), longest = 0; setInterval(() => { const n = performance.now(); longest = Math.max(longest, n - last - 10); last = n; }, 10).unref(); const alive = setInterval(() => {}, 1000);
   const kinds = ['first', ...Array(Number(opt.quiet ?? 6)).fill('quiet'), ...Array(Number(opt.grown ?? 4)).fill('grown')];
   for (const [i, kind] of kinds.entries()) {
-    if (kind === 'grown') { for (const f of grow) appendFileSync(f, said(Date.now(), `g${opt.name}-${i}`, words(110_000))); mac(i); }
+    if (kind === 'grown') { for (const f of grow) appendFileSync(f, said(Date.now(), `g${opt.name}-${i}`, words(110_000))); other(i); }
     await nap(300); longest = 0; last = performance.now(); await nap(500); const calm = longest; longest = 0; const t = performance.now();
     await C.collect({ db, claudeProjectsDir: given, inboxDir: inbox, boardTickets, runGit: async () => null }); const ms = performance.now() - t; await nap(30);
     console.log(JSON.stringify({ code: opt.name, kind, ms: r1(ms), longestBlockMs: r1(longest), calmMs: r1(calm), work: C.lastWork?.() ?? null, rssMb: Math.round(process.memoryUsage().rss / MB), load: loadavg()[0].toFixed(1), load5: loadavg()[1].toFixed(1) }));

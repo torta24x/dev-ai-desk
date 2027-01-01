@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Modules (T-0425): each outside link of the desk is a module that connects and disconnects on the page Settings, Modules. A new install starts with none but System and
+  reads nothing before you press Connect. A desk that has a `config.json` goes on as before. How to write one: `docs/modules.md`.
+- The public-safe check takes the allowed folder names from the word file outside the repo: a line `folder: <name>`. No name stands in the program.
 - Dry run of a handover (T-0247): the button starts its engine also when the desk itself was started in tmux at boot. Before, it ended with "the engine could not be started". It also sees the sessions when the language of the machine is no UTF-8.
 - Steps of a ticket on the Activity page (T-0007): under each ticket's chain a row of steps (Brief to Deploy), done ones filled, the current one pulsing with its time, a blocked one
   red with the reason; also in the side panel of an agent. The step follows the board and what the agents ran (tests, a push, a pull request, CI checks). A guest does not get it.
@@ -11,7 +14,7 @@
 - What a view user sees (T-0269): Board, tickets, Activity and Reports, and only the projects that an owner ticked on the Accounts page. Nothing is ticked from the start.
 - GitHub board like the desk (T-0406): every ticket has a card, also the ended ones (closed) and, with `githubSync.noRepo` "draft", those whose repo is not on GitHub.
   Cards show the repo and the agent. A new board opens as a Board. Each repo filter and each card of the desk links to GitHub.
-- Branches, last 7 days (T-0397, D19): the desk can answer `GET /api/branches?window=today|7|30|all` with every branch that had a dated event in the window: pushed, committed, merged, closed, deleted or archived, also when its ref is gone (greyed, with its state and date). The desk keeps a ledger of the refs it has seen, so a deletion has a real date from now on; archive tags are read once a round. Today starts at midnight in the new `branches.dayZone` (default Asia/Kolkata). The answer without `window` is the same as before, byte for byte. At most 1,000 rows go out; a branch that exists only as an archive tag is counted apart (`archived`) and is cut first. The date of an archive tag is its first reading by the desk; tags that were there at the first good read keep their commit date. A guest gets no tag, no ledger fact and no private project.
+- Branches, last 7 days (T-0397, D19): the desk can answer `GET /api/branches?window=today|7|30|all` with every branch that had a dated event in the window: pushed, committed, merged, closed, deleted or archived, also when its ref is gone (greyed, with its state and date). The desk keeps a ledger of the refs it has seen, so a deletion has a real date from now on; archive tags are read once a round. Today starts at midnight in the new `branches.dayZone` (default: the time zone of the desk). The answer without `window` is the same as before, byte for byte. At most 1,000 rows go out; a branch that exists only as an archive tag is counted apart (`archived`) and is cut first. The date of an archive tag is its first reading by the desk; tags that were there at the first good read keep their commit date. A guest gets no tag, no ledger fact and no private project.
 - Roomy Board (T-0396): each card is its own box with the title (two lines), type, repo and priority, the ticket key, the agent and the age; a blocked or waiting card says so on a status line. A Card fields menu picks what a card shows, and Comfortable or Compact (today's look) sets the density; both are kept for each person. A card you drop, or that an agent moves, slides to its new column in under a quarter of a second, and the cards around it close up or make room; it stays faint until the desk answers. Nothing slides with reduced motion, in a hidden tab, or for more than 12 cards at once. A move the desk refuses leaves the card where it was. One Esc closes an open ticket, and no quick look opens on the ticket that is open, also in Compact.
 - Shorter pauses (T-0237): the desk reads a ticket again only when it changed. Before, each answer of Branches, the Board and the graph read all tickets with
   their pictures. A stop of several waiting sign-ins no longer looks for processes more often than needed. The steps of the agents for
@@ -20,7 +23,7 @@
   before is not marked as wrong.
 - Addresses (T-0326): each tab, and each opened ticket, branch, agent, CI run and report, has an address of its own. A shared link opens the same view,
   and back and forward work. A guest sees no more than before.
-- Margins (T-0327): the whole view has gutters at the left and right, taken from the frame of AC ERP. A page adds none of its own.
+- Margins (T-0327): the whole view has gutters at the left and right, taken from the frame of the page. A page adds none of its own.
 - One clock (T-0328): Board, Activity and Machines are drawn together from one snapshot, at one rate. `/api/board` no longer sends pictures; `?pictures=1`
   sends them as before. A ticket opened on its own still has its pictures. A picture inside a field is cut out; the rest of that field stays.
 - CI like GitHub (T-0329): the CI tab shows the local runs and the GitHub runs of a project in one list, with jobs, steps, durations and status icons, a Source column and a filter for Local or GitHub.

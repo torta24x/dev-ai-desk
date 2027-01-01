@@ -1,0 +1,307 @@
+{
+ "graphs": [
+  {
+   "id": "development",
+   "title": "Development",
+   "note": "From the owner's ask to a feature ready to ship (Dev Desk board, QServer)",
+   "nodes": [
+    {
+     "id": "ask",
+     "label": "Owner ask",
+     "col": 0,
+     "row": 0,
+     "owner": "owner",
+     "does": "The owner says what is wanted, in their own words, from the phone, the Mac or the board.",
+     "inputs": "Owner words",
+     "outputs": "A ticket in Inbox",
+     "command": "Board: New ticket, or desk new"
+    },
+    {
+     "id": "brief",
+     "label": "Brief",
+     "col": 1,
+     "row": 0,
+     "owner": "manager",
+     "does": "The manager runs the repeat check, fills version, category, feature and repo, and writes the five-line prompt.",
+     "inputs": "Ticket in Inbox",
+     "outputs": "Ticket in Ready with prompt and acceptance",
+     "command": "desk similar; desk set T-n; desk move T-n ready",
+     "links": {
+      "rules": "~/code/my-ops/dev-desk/manager/CLAUDE.md"
+     }
+    },
+    {
+     "id": "plan",
+     "label": "Plan and split",
+     "col": 2,
+     "row": 0,
+     "owner": "manager",
+     "does": "The work is split into chunks that share no files (300 to 400 lines each); each chunk gets a branch, a worktree and a builder.",
+     "inputs": "Ready tickets, git diff --stat",
+     "outputs": "Chunks with branch, agent and model; file claims",
+     "command": "desk claim T-n <files>; desk move T-n building",
+     "links": {
+      "sop": "~/.claude/skills/parallel-release/SKILL.md"
+     }
+    },
+    {
+     "id": "build",
+     "label": "Builders, test first",
+     "col": 3,
+     "row": 0,
+     "owner": "builder",
+     "does": "One builder per chunk: red test, fix, green, mutation check. Owns only its chunk's files.",
+     "inputs": "Chunk prompt, branch",
+     "outputs": "Commits with a TDD evidence row",
+     "command": "mattpocock-skills:tdd; node --test / vitest"
+    },
+    {
+     "id": "review",
+     "label": "Reviews",
+     "col": 4,
+     "row": 0,
+     "owner": "builder",
+     "does": "Parallel reviews per chunk: code-review, security-review, code-review-skill; thermos for money, stock and permissions. Findings go back to the builders.",
+     "inputs": "Chunk diff",
+     "outputs": "Findings with file:line, fixed test first",
+     "command": "code-review; security-review; code-review-skill; pstack:thermos"
+    },
+    {
+     "id": "ready",
+     "label": "Feature ready",
+     "col": 5,
+     "row": 0,
+     "owner": "manager",
+     "does": "The chunk is reviewed and green locally; it is handed to the deployment loop. Click through to the Deployment graph.",
+     "inputs": "Reviewed, green chunk",
+     "outputs": "ready.json for the Mac loop",
+     "command": "write-ready.sh <name> <branch>",
+     "jump": "gate"
+    }
+   ],
+   "edges": [
+    {
+     "from": "ask",
+     "to": "brief"
+    },
+    {
+     "from": "brief",
+     "to": "plan"
+    },
+    {
+     "from": "plan",
+     "to": "build"
+    },
+    {
+     "from": "build",
+     "to": "review"
+    },
+    {
+     "from": "review",
+     "to": "ready"
+    },
+    {
+     "from": "review",
+     "to": "build",
+     "back": true,
+     "label": "findings"
+    }
+   ]
+  },
+  {
+   "id": "deployment",
+   "title": "Deployment",
+   "note": "From a ready feature to live on AWS dev (QServer gate, Mac loop, GitHub, AWS)",
+   "nodes": [
+    {
+     "id": "gate",
+     "label": "Local gate",
+     "col": 0,
+     "row": 0,
+     "owner": "manager",
+     "does": "Typecheck, lint, full vitest, e2e smoke on QServer, all on one sha, machine quiet.",
+     "inputs": "Ready branch",
+     "outputs": "Gate logs; ready.json",
+     "command": "preflight --fast; pnpm ci:prepush",
+     "links": {
+      "logs": "~/code/my-ops/scratch/release/ci/"
+     }
+    },
+    {
+     "id": "push",
+     "label": "Push",
+     "col": 1,
+     "row": 0,
+     "owner": "mac-loop",
+     "does": "The Mac loop reads ready.json, checks the sha, that it contains dev and has no secrets, then pushes the branch.",
+     "inputs": "ready.json",
+     "outputs": "Branch on GitHub; taken.json",
+     "command": "ci-loop.sh (Mac)"
+    },
+    {
+     "id": "pr",
+     "label": "Pull request",
+     "col": 2,
+     "row": 0,
+     "owner": "mac-loop",
+     "does": "A PR into dev is opened for the branch.",
+     "inputs": "Pushed branch",
+     "outputs": "PR into dev",
+     "command": "gh pr create --base dev"
+    },
+    {
+     "id": "ci",
+     "label": "CI shards",
+     "col": 3,
+     "row": 0,
+     "owner": "github",
+     "does": "GitHub CI on the QServer runners: test, typecheck and the e2e shards; CAD e2e runs in its own non-blocking job.",
+     "inputs": "PR",
+     "outputs": "Green or red run with job logs",
+     "command": "GitHub Actions (actions-runner 1 to 6)"
+    },
+    {
+     "id": "merge",
+     "label": "Merge",
+     "col": 4,
+     "row": 0,
+     "owner": "mac-loop",
+     "does": "A green PR is merged into dev at once; a red one never is.",
+     "inputs": "Green PR",
+     "outputs": "dev moves forward",
+     "command": "gh pr merge --merge"
+    },
+    {
+     "id": "devci",
+     "label": "Dev CI",
+     "col": 4,
+     "row": 1,
+     "owner": "github",
+     "does": "The push to dev runs CI again; it must be green before AWS takes it.",
+     "inputs": "dev push",
+     "outputs": "Green dev sha",
+     "command": "GitHub Actions on dev"
+    },
+    {
+     "id": "awsbuild",
+     "label": "AWS build",
+     "col": 3,
+     "row": 1,
+     "owner": "aws",
+     "does": "The AWS watcher sees a green dev and builds the image.",
+     "inputs": "Green dev sha",
+     "outputs": "Image",
+     "command": "agerp watch dev (every 2 min)"
+    },
+    {
+     "id": "deploy",
+     "label": "Deploy",
+     "col": 2,
+     "row": 1,
+     "owner": "aws",
+     "does": "The image is deployed to AWS dev and migrations run.",
+     "inputs": "Image",
+     "outputs": "Running containers",
+     "command": "deploy-branch.sh <branch>; agerp hold dev"
+    },
+    {
+     "id": "checks",
+     "label": "Six checks",
+     "col": 1,
+     "row": 1,
+     "owner": "aws",
+     "does": "last-sha equals the sha, the site answers 200, a fake login gets 401, containers healthy, migrations applied, logs clean.",
+     "inputs": "Deployed sha",
+     "outputs": "Pass or fail per check",
+     "command": "/opt/ac-erp/dev/last-sha; curl https://dev.erp.example.com"
+    },
+    {
+     "id": "live",
+     "label": "Live on dev",
+     "col": 0,
+     "row": 1,
+     "owner": "aws",
+     "does": "The feature is live on https://dev.erp.example.com.",
+     "inputs": "Six checks green",
+     "outputs": "Live site",
+     "command": "https://dev.erp.example.com",
+     "links": {
+      "site": "https://dev.erp.example.com"
+     }
+    },
+    {
+     "id": "redlogs",
+     "label": "Fix loop (red.md)",
+     "col": 5,
+     "row": 0.5,
+     "owner": "mac-loop",
+     "does": "A red run: the failed job logs are saved to red.md and handed to that chunk's builder; the chunk goes round again.",
+     "inputs": "Red CI run",
+     "outputs": "red.md with failed logs; back to the builders",
+     "command": "gh run view --job <id> --log-failed",
+     "red": true
+    }
+   ],
+   "edges": [
+    {
+     "from": "gate",
+     "to": "push"
+    },
+    {
+     "from": "push",
+     "to": "pr"
+    },
+    {
+     "from": "pr",
+     "to": "ci"
+    },
+    {
+     "from": "ci",
+     "to": "merge"
+    },
+    {
+     "from": "merge",
+     "to": "devci"
+    },
+    {
+     "from": "devci",
+     "to": "awsbuild"
+    },
+    {
+     "from": "awsbuild",
+     "to": "deploy"
+    },
+    {
+     "from": "deploy",
+     "to": "checks"
+    },
+    {
+     "from": "checks",
+     "to": "live"
+    },
+    {
+     "from": "ci",
+     "to": "redlogs",
+     "red": true
+    },
+    {
+     "from": "devci",
+     "to": "redlogs",
+     "red": true
+    },
+    {
+     "from": "checks",
+     "to": "redlogs",
+     "red": true
+    },
+    {
+     "from": "redlogs",
+     "to": "build",
+     "red": true,
+     "cross": true,
+     "label": "back to the builders"
+    }
+   ]
+  }
+ ]
+}

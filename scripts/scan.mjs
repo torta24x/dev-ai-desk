@@ -43,14 +43,14 @@ function listFiles(dir, fromGit) {
   return out;
 }
 
+// The word file: one expression a line, # a remark, "folder: <name>" a folder name that is allowed (read by public-safe.mjs), never a word to refuse.
+const FOLDER = /^folder:\s*([A-Za-z0-9_][A-Za-z0-9_.-]*)$/;
+const wordLines = (file) => readFileSync(file, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 export function denyRules(file) {
   if (!file) return [];
-  return readFileSync(file, 'utf8')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('#'))
-    .map((l) => new RegExp(l, 'i'));
+  return wordLines(file).filter((l) => !FOLDER.test(l)).map((l) => new RegExp(l, 'i'));
 }
+export const folderNames = (file) => new Set(wordLines(file).map((l) => FOLDER.exec(l)?.[1]).filter(Boolean));
 
 // One hit per gitleaks finding. With filesFromGit only the tracked files are copied aside and scanned.
 // Any run that is not clean (0) or findings (1), or prints no JSON, is one 'gitleaks-error' hit (fail closed).

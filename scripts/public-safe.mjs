@@ -3,6 +3,7 @@
 // Usage: node scripts/public-safe.mjs --pre-push <remote> <url>   (git hook; ref lines on stdin)
 //        node scripts/public-safe.mjs --range a..b | --commits n [--git-dir d] [--words f] [--counts]
 //        node scripts/public-safe.mjs --install [--words f] [--author mail]
+// The word file lies outside the repo: one expression a line; "folder: <name>" allows one folder name after ~/code/.
 // Exit 0 clean, 1 refused, 2 bad usage. Output never holds a value: no word, address, e-mail, line text or push URL.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -12,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { lineRules, pathRules } from './scan-rules.mjs';
-import { denyRules } from './scan.mjs';
+import { denyRules, folderNames } from './scan.mjs';
 
 // Made-up values that are public by nature. Each entry matches the WHOLE value, never a part.
 const NAME = '(?:ciuser|user|x|person|me|someone|zz[A-Za-z0-9-]*)';
@@ -24,7 +25,7 @@ export const ALLOW = {
   mail: new RegExp(MAIL_LOCAL + '@(?:(?:[A-Za-z0-9-]+\\.)*(?:example\\.(?:com|org)|test|invalid)|users\\.noreply\\.github\\.com|anthropic\\.com)' + HOST_END, 'g'),
   ssh: new RegExp('(?<![A-Za-z0-9._%+-])git@github\\.com' + HOST_END, 'g'),
   ip: /(?<![\d.])(?:192\.168\.1\.50|10\.1\.1\.1|10\.9\.8\.7)(?![\d.])/g,
-  code: new RegExp('^(?:' + NAME.slice(3, -1) + '|dev-ai-desk|my-ops|AC_ERP)$'),
+  code: new RegExp('^(?:' + NAME.slice(3, -1) + '|dev-ai-desk)$'),
   pictures: [{ path: 'public/apple-touch-icon.png', blob: 'daf2bd7dcfc61b46af1564cccd50fb3ba9be2f6d' }],
 };
 const TOKEN2 = /(?:gho_|ghu_|ghs_|ghr_)[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30}/;
@@ -42,29 +43,29 @@ const ZERO = /^0+$/;
 const CHUNK = 4000;
 const OVERLAP = 200;
 
-function codePath(line) {
-  for (const re of CODE_RES) for (const m of line.matchAll(re)) if (!ALLOW.code.test(m[1])) return true;
+function codePath(line, folders) {
+  for (const re of CODE_RES) for (const m of line.matchAll(re)) if (!ALLOW.code.test(m[1]) && !folders.has(m[1])) return true;
   return false;
 }
 function stripAllowed(line) {
   return line.replace(ALLOW.home, ' ').replace(ALLOW.mail, ' ').replace(ALLOW.ssh, ' ').replace(ALLOW.ip, ' ');
 }
 // Kinds that one text value earns: private-word on the text as it is, then the rules on the text without made-up values.
-function textKinds(text, deny) {
+function textKinds(text, rules) {
   const kinds = new Set();
-  for (const re of deny) if (re.test(text)) kinds.add('private-word');
-  if (codePath(text)) kinds.add('code-path');
+  for (const re of rules.deny) if (re.test(text)) kinds.add('private-word');
+  if (codePath(text, rules.folders)) kinds.add('code-path');
   const rest = stripAllowed(text);
   for (const r of lineRules) if (r.test(rest)) kinds.add(r.id);
   if (TOKEN2.test(rest)) kinds.add('token');
   if (ARTIFACT.test(rest)) kinds.add('artifact-link');
   return kinds;
 }
-function longTextKinds(text, deny) {
-  if (text.length <= CHUNK) return textKinds(text, deny);
+function longTextKinds(text, rules) {
+  if (text.length <= CHUNK) return textKinds(text, rules);
   const all = new Set();
   for (let i = 0; i < text.length; i += CHUNK - OVERLAP) {
-    for (const k of textKinds(text.slice(i, i + CHUNK), deny)) all.add(k);
+    for (const k of textKinds(text.slice(i, i + CHUNK), rules)) all.add(k);
     if (i + CHUNK >= text.length) break;
   }
   return all;
@@ -89,7 +90,8 @@ function loadWords(path) {
     return { error: 'word file cannot be read' };
   }
   if (!deny.length) return { error: 'word file has no rules' };
-  return { deny };
+  // 2027-01-01 (T-0425): a made-up folder name of one house is no business of this file; the word file, outside the repo, names it.
+  return { deny, folders: folderNames(path) };
 }
 
 const gitSync = (gitDir, args, input) => spawnSync('git', gitDir ? ['--git-dir=' + gitDir, ...args] : args, { encoding: 'latin1', input, maxBuffer: 1 << 28 });
@@ -99,7 +101,6 @@ const defaultRun = (args) => spawn('git', args, { stdio: ['pipe', 'pipe', 'ignor
 export async function check(o) {
   const w = loadWords(o.words);
   if (w.error) return { hits: [], commits: 0, error: w.error, kind: 'no-word-file' };
-  const deny = w.deny;
   let author = o.author;
   if (author === undefined) {
     const c = gitSync(o.gitDir, ['config', '--get', 'publicsafe.author']);
@@ -148,7 +149,7 @@ export async function check(o) {
   const checkPath = (c, f) => {
     const p = f.path;
     const quoted = p.startsWith('"');
-    const kinds = longTextKinds(p, deny);
+    const kinds = longTextKinds(p, w);
     if (quoted) kinds.add('file-name');
     for (const r of pathRules) if (r.test(p)) kinds.add(r.id);
     const picAllowed = ALLOW.pictures.some((a) => a.path === p && a.blob === f.blob);
@@ -168,11 +169,11 @@ export async function check(o) {
     }
     seen.add(sha);
     for (const [who, name, mail] of [['author', an, ae], ['committer', cn, ce]]) {
-      if (deny.some((re) => re.test(name) || re.test(mail))) add(sha, '(' + who + ')', 0, 'private-word');
+      if (w.deny.some((re) => re.test(name) || re.test(mail))) add(sha, '(' + who + ')', 0, 'private-word');
       if (!NOREPLY.test(mail) || (author && mail !== author)) add(sha, '(' + who + ')', 0, 'author');
     }
     msg.split('\n').forEach((l, i) => {
-      for (const k of longTextKinds(l, deny)) add(sha, '(message)', i + 1, k);
+      for (const k of longTextKinds(l, w)) add(sha, '(message)', i + 1, k);
     });
   };
   const addedLine = (text) => {
@@ -190,7 +191,7 @@ export async function check(o) {
       file.pic = true;
       add(c, file.place, lineNo, 'picture');
     }
-    for (const k of longTextKinds(text, deny)) add(c, file.place, lineNo, k);
+    for (const k of longTextKinds(text, w)) add(c, file.place, lineNo, k);
   };
   const onLineFn = (ln) => {
     if (head) {

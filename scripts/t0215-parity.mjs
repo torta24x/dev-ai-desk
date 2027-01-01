@@ -1,14 +1,13 @@
 // T-0215: the worker against the code before it, on a frozen copy of real session logs. Private data: the copy is 0700 in the
 // scratch folder and removed at the end; only counts and session ids are printed. Not part of the suite.
-//   node --no-warnings scripts/t0215-parity.mjs <scratch folder> [projects folder]
+//   node --no-warnings scripts/t0215-parity.mjs <scratch folder> <projects folder>
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import * as frozen from '../test/fixtures/frz/activity-ba8d5d0.mjs';
 import { createActivityReader } from '../src/activity-reader.mjs';
 
-const [scratch, projects = join(homedir(), '.claude', 'projects')] = process.argv.slice(2);
-if (!scratch || !existsSync(scratch)) { console.error('usage: t0215-parity.mjs <scratch folder> [projects folder]'); process.exit(2); }
+const [scratch, projects] = process.argv.slice(2);
+if (![scratch, projects].every((d) => d && existsSync(d))) { console.error('usage: t0215-parity.mjs <scratch folder> <projects folder>'); process.exit(2); }
 const LOGS = 40, CAP = 300 * 1024 * 1024; const ls = (d) => { try { return readdirSync(d); } catch { return []; } }; const st = (f) => { try { return statSync(f); } catch { return null; } };
 const all = ls(projects).flatMap((p) => ls(join(projects, p)).filter((f) => f.endsWith('.jsonl')).map((f) => ({ p, id: f.slice(0, -6), s: st(join(projects, p, f)) }))).filter((x) => x.s?.isFile()).sort((a, b) => b.s.mtimeMs - a.s.mtimeMs);
 const root = mkdtempSync(join(scratch, 't0215-sample-')); chmodSync(root, 0o700); let bytes = 0, logs = 0, helpers = 0, r = null;

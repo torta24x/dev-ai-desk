@@ -1,18 +1,18 @@
 // T-0215 proof: a private desk on the real session logs (read only), run three times: the flow collector off, on, and on
 // again after a restart (the kept result). Prints figures only: no name, no path, no text.
-//   node --no-warnings scripts/t0215-proof.mjs <scratch folder> [projects folder] [scans to wait for, default 10]
+//   node --no-warnings scripts/t0215-proof.mjs <scratch folder> <projects folder> [scans to wait for, default 10]
 // "Off" = config.flow.projectsDir is an empty folder; the timer still runs. HOME is the scratch folder, so the desk sees
 // no sign-in, no hooks and no accounts. The scratch folder of the run is removed at the end.
 // Limits: 15 minutes a run, 40 in all; on any end, Ctrl-C too, the private desk is stopped by its pid.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { homedir, loadavg } from 'node:os';
+import { loadavg } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [scratch, projects = join(homedir(), '.claude', 'projects'), want = '10'] = process.argv.slice(2);
-if (!scratch || !existsSync(scratch)) { console.error('usage: t0215-proof.mjs <scratch folder> [projects folder] [scans]'); process.exit(2); }
+const [scratch, projects, want = '10'] = process.argv.slice(2);
+if (![scratch, projects].every((d) => d && existsSync(d))) { console.error('usage: t0215-proof.mjs <scratch folder> <projects folder> [scans]'); process.exit(2); }
 const HERE = dirname(fileURLToPath(import.meta.url)); const CAP = 15 * 60_000;
 const TOTAL = 40 * 60_000; let live = null, folder = null; // the desk of this run, ended by its own pid however this script ends
 const endAll = () => { if (live) { try { process.kill(live, 'SIGKILL'); } catch { /* gone */ } live = null; } if (folder) rmSync(folder, { recursive: true, force: true }); };

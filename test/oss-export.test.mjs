@@ -498,7 +498,7 @@ test('OSS-T07L8 export commit identity is dev-ai-desk unless --author is given',
   const s = makeSource();
   const out = join(tmp(), 'oss');
   assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out]).status, 0);
-  assert.equal(git(out, 'log', '-1', '--format=%an <%ae>').stdout.trim(), 'dev-ai-desk <dev-ai-desk@users.noreply.github.com>');
+  assert.equal(git(out, 'log', '-1', '--format=%an <%ae>').stdout.trim(), 'dev-ai-desk <dev-ai-desk@example.org>');
   const out2 = join(tmp(), 'oss2');
   assert.equal(run(['--ref', 'HEAD', '--source', s, '--out', out2, '--author', 'Zed <zed@example.com>']).status, 0);
   assert.equal(git(out2, 'log', '-1', '--format=%an <%ae>').stdout.trim(), 'Zed <zed@example.com>');

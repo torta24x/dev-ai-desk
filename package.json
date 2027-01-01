@@ -13,5 +13,6 @@
     "scan": "node scripts/scan.mjs . --files-from-git",
     "export:oss": "node --no-warnings scripts/export-oss.mjs"
   },
+  "repository": { "type": "git", "url": "https://github.com/torta24x/dev-ai-desk.git" },
   "license": "MIT"
 }

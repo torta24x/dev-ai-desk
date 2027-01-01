@@ -159,7 +159,7 @@ function writeOut(out, copy, list, o, sha, state) {
   mustGit(out, 'git add -u', 'add', '-u');
   if (!state.fresh && !git(out, 'status', '--porcelain').stdout.trim()) return null;
   let name = 'dev-ai-desk';
-  let email = 'dev-ai-desk@users.noreply.github.com';
+  let email = 'dev-ai-desk@example.org';
   if (o.author) [, name, email] = o.author.match(AUTHOR);
   const msg = state.hasHead && !state.fresh ? `Sync from source ${sha.slice(0, 7)}` : FIRST_SUBJECT;
   const r = git(out, '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', `user.name=${name}`, '-c', `user.email=${email}`, 'commit', '-q', '-m', msg);

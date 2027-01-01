@@ -318,7 +318,8 @@ test('OSS-T12 §19 zip head, UTF-16 text, a 300,000 character line, a line start
   t.commit({ 'a.txt': 'a'.repeat(300000) + WORD + '\n' });
   const t0 = Date.now();
   refused(t.push(), 'private-word');
-  assert.ok(Date.now() - t0 < 5000, 'slow: ' + (Date.now() - t0));
+  // 2027-01-01 (T-0425): 5 s was the normal time on a busy machine (4.3 s of processor). A line that is not read in parts takes over 120 s: 30 s still finds that.
+  assert.ok(Date.now() - t0 < 30_000, 'slow: ' + (Date.now() - t0));
   t = mk();
   t.commit({ 'a.txt': '++ ' + WORD + '\n' });
   refused(t.push(), 'private-word');
@@ -363,7 +364,18 @@ test('OSS-T12 §21 a path into a person code folder and a claude.ai link with a 
     refused(t.push(), 'artifact-link');
   }
   const t = mk();
-  t.commit({ 'a.txt': [folder('x') + '/y', folder('dev-ai-desk'), folder('my-ops') + '/x', folder('AC_ERP'), 'https://claude.ai/arti' + 'fact/<id>', ''].join('\n') });
+  t.commit({ 'a.txt': [folder('x') + '/y', folder('dev-ai-desk'), 'https://claude.ai/arti' + 'fact/<id>', ''].join('\n') });
   const r = t.push();
   assert.equal(r.status, 0, r.out);
+  // 2027-01-01 (T-0425): another folder name passes only when the word file, outside the repo, says "folder: <name>"; that line is no word to refuse.
+  const named = mk({ words: WORD + '\nfolder: zebra-lab\n' });
+  named.commit({ 'a.txt': folder('zebra-lab') + '/x\nfolder: zebra-lab\n' });
+  const ok = named.push();
+  assert.equal(ok.status, 0, ok.out);
+  named.commit({ 'b.txt': folder('zebra-other') + '/x\n' });
+  refused(named.push(), 'code-path');
+  const none = mk();
+  none.commit({ 'a.txt': folder('zebra-lab') + '/x\n' });
+  refused(none.push(), 'code-path');
+  assert.doesNotMatch(readFileSync(CHECKER, 'utf8'), /'\|dev-ai-desk\|/, 'no folder name of one house stands in the checker');
 });

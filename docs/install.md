@@ -30,7 +30,8 @@ Dev Desk is made and tested on Linux. macOS is not fully tried. Windows is not t
    cd dev-ai-desk
    ```
 
-2. Run the installer. It looks at the machine, writes a small `config.json` and makes the data folder. It installs no program.
+2. Run the installer. It looks at the machine, writes a small `config.json` and makes the data folder. It installs no program, and it reads no Claude folder and no repo.
+   In a new desk it also writes `modules.json` in the data folder. That file says that the desk is new: no [module](modules.md) but System starts before you press Connect.
 
    ```bash
    node scripts/install.mjs
@@ -62,7 +63,7 @@ Each line starts with one word. You may run it as often as you like.
 |---|---|
 | OK | good |
 | MISSING | an optional tool is not there; the line says what the desk then lacks |
-| SKIP | it is there already and was not changed, for example your `config.json` |
+| SKIP | it is there already and was not changed, for example your `config.json`. Such a desk is not new: it gets no `modules.json` and goes on as before |
 | STOP | fix what the line names, then run it again |
 | NEXT | what you do now; run these lines exactly as they are |
 

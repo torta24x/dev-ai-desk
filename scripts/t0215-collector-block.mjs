@@ -1,14 +1,14 @@
 // T-0215: how long one flow collector round holds its thread, on the real session logs (read only), in a process of its own.
 // Decides slice 3. Prints figures only. Round 1 = after a restart; rounds 2 and 3 = every 30 s after it.
-//   node --no-warnings scripts/t0215-collector-block.mjs <scratch folder> [projects folder]
+//   node --no-warnings scripts/t0215-collector-block.mjs <scratch folder> <projects folder>
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
-import { homedir, setPriority, loadavg } from 'node:os';
+import { setPriority, loadavg } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { collect } from '../src/collector.mjs';
 
-const [scratch, projects = join(homedir(), '.claude', 'projects')] = process.argv.slice(2);
-if (!scratch || !existsSync(scratch)) { console.error('usage: t0215-collector-block.mjs <scratch folder> [projects folder]'); process.exit(2); }
+const [scratch, projects] = process.argv.slice(2);
+if (![scratch, projects].every((d) => d && existsSync(d))) { console.error('usage: t0215-collector-block.mjs <scratch folder> <projects folder>'); process.exit(2); }
 setPriority(10); const root = mkdtempSync(join(scratch, 't0215-collector-'));
 const stop = (code) => { rmSync(root, { recursive: true, force: true }); process.exit(code); };
 setTimeout(() => { console.error('stopped at the 15 minute cap'); stop(1); }, 15 * 60_000).unref();

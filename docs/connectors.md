@@ -3,6 +3,8 @@
 Settings > Connectors is the one place that says what this desk is connected to. Only an owner sees it.
 Address: `/settings/connectors`, on this machine (also through an SSH tunnel) or over HTTPS.
 
+A connector is one thing that you own: this repo, that server. A module is the part of the desk that works with such things, and you switch it on or off: [modules.md](modules.md).
+
 | Kind | What it gives the desk | Live |
 |---|---|---|
 | Server | the live commit of a repo over SSH; a machine that may report | after a start |
@@ -14,8 +16,8 @@ Address: `/settings/connectors`, on this machine (also through an SSH tunnel) or
 
 - No connector: the desk runs as before. Nothing is read but one file name, and nothing is written.
 - `config.json` wins. A connector that names the same thing has the mark "from config.json" and changes nothing.
-- `branches.enabled` false in `config.json` keeps Branches off, also with a Repo connector. An old copy of the example file has that line.
-  The row says so: set it to `true`, then start the desk again.
+- `branches.enabled` false in `config.json` keeps Branches off, also with a Repo connector, until you press Connect at Repos on the page
+  Settings, Modules. That choice wins over the file. An old copy of the example file has that line.
 - "At once" for a repo means Branches and tickets. Has your `config.json` a list `repos` (the folders that Activity may read)?
   Then the folder of the connector joins that list after a start, and the page says "Start the desk again". With no such list nothing waits.
 - A repo needs a folder. With a git URL only, the page says: clone it, then give the folder.

@@ -10,6 +10,10 @@
                  +-- inbox <-- ssh push <-- remote reporter (other machines)
 ```
 
+## Modules
+
+Each outside link (repos, CI, Claude Code, chat, a tunnel) is a module behind one interface, `src/modules/contract.mjs`. The registry starts a module after those it needs and uses, and stops it while the desk runs. A request to a module that is off gets a quiet "off" answer. The store, the board and the sign-in are core and never stop. See [modules.md](modules.md).
+
 ## Store
 
 SQLite through `node:sqlite`. Tickets, their history and the move rules (`transitions` in the config) live here. A move is allowed only when a rule for that from-to pair exists; the rule also holds the label and the prompt sent to the agent.

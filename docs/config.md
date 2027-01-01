@@ -2,6 +2,8 @@
 
 The server reads `config.json`. `node scripts/install.mjs` writes a small one to start; `config.example.json` holds every key with its default. File order: `DESK_CONFIG`, else `DESK_HOME/config.json`, else `config.json` next to the code. Defaults for the keys marked with a default below are filled in when the key is absent.
 
+Which outside links are on can also be chosen on the page Settings, Modules. That choice lies in `modules.json` in the data folder and wins over the `enabled` keys here; a value that stands here wins over the one of the page. See [modules.md](modules.md).
+
 ## Top level
 
 | Key | Type | Default | What it does | Example |
@@ -34,7 +36,7 @@ The server reads `config.json`. `node scripts/install.mjs` writes a small one to
 | tabs | object | none = both off | Two tabs that are off unless the word here is true; see [tabs](#tabs). | {"prompts": true} |
 | tabs.prompts | boolean | false | true = the Prompts tab. It also needs prompt.enabled. | true |
 | tabs.threads | boolean | false | true = the Threads button in the header. | true |
-| pipelineNames | object | none | Words to show in place of the made-up ones in the texts of the deploy graph: `{ "AC ERP": "Shop" }`. | see left |
+| pipelineNames | object | none | Words to show in place of the made-up ones in the texts of the deploy graph: `{ "Old name": "Shop" }`. | see left |
 | pipelineFile | string | the data folder/pipeline-state.json | The state file of the deploy graph, written by scripts/pipeline-state.mjs. DESK_PIPELINE wins. | "~/release/pipeline-state.json" |
 | pipelineGraphFile | string | none: no Deploy tab | JSON file with the deploy graphs, { "graphs": [...] }. A path that is not absolute starts at the folder of the program. | "examples/pipeline/graph.example.json" |
 | timeZone | string | the zone of the machine | The zone for the times of the Trial usage tab, and for the days of Branches when branches.dayZone is absent. | "Europe/Berlin" |
@@ -110,7 +112,7 @@ The inbox door (T-0143): `POST /api/inbox/<machine>` on the public listener, for
 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
-| inbox.tokenHashes | object | {} (door off, 404) | Per machine, the sha256 hex of its bearer token. Never the token. Two names of old desks stop the start ("mac", "qserver"); local, github and the id of this machine are left out with one line. | {"ag-server": "<64 hex>"} |
+| inbox.tokenHashes | object | {} (door off, 404) | Per machine, the sha256 hex of its bearer token. Never the token. Two machine names of older releases are reserved: the start stops and says which one; local, github and the id of this machine are left out with one line. | {"ag-server": "<64 hex>"} |
 | inbox.perMinute | integer | 6 | Sends per machine per minute; more get 429. | 6 |
 
 ## usage
@@ -184,12 +186,12 @@ Nothing is sampled while no one watches: the page asks only while it is visible 
 samples on that ask when its last sample is older than refreshMs (age counted from the sample start).
 
 Watch window: max(30, ceil(2 * refreshMs / 1000) + 5) seconds (30 at refreshMs 10000). A viewer call keeps the
-watch open for this long. The desk writes the window, one integer line, into the file <inbox>/watching. The Mac
+watch open for this long. The desk writes the window, one integer line, into the file <inbox>/watching. The other machine
 reads it from there (30 when the file is empty or not a number). It sends its numbers every 60 s; only with `--watch-push`
 does it also send them at each check while the file is younger.
 
 Refresh (2026-12-21, T-0171): POST /api/system/refresh with { "machine": name }. This machine samples at once; an inbox
-machine gets the file <inbox>/refresh-<machine> (one integer line, ms), and the Mac sends its numbers on its next check.
+machine gets the file <inbox>/refresh-<machine> (one integer line, ms), and that machine sends its numbers on its next check.
 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
@@ -201,7 +203,7 @@ machine gets the file <inbox>/refresh-<machine> (one integer line, ms), and the 
 | refreshWaitMs | integer | 45000 | How long a Refresh ask on an inbox machine shows "waiting"; after it, "no answer" until max(sysStaleMs, refreshWaitMs + 60000). Minimum 15000. | 45000 |
 | name | string or null | null | Label of this machine; null = the host name. Also the label of this desk's Claude account row; null = "Desk". | "Build box" |
 | loadLimit | number | ci.loadLimit, else 18 | Load ceiling of this machine; a load over it shows red. Other machines use their core count. | 18 |
-| machines | list of names or null | null | Inbox machines shown next to this one; unset = every inbox machine. | ["mac"] |
+| machines | list of names or null | null | Inbox machines shown next to this one; unset = every inbox machine. | ["laptop"] |
 | claudeUsage | boolean | false | Turns on the Claude account usage and Top token use panels (GET /api/system/usage). | true |
 | usageMs | integer | 60000 | Most often the desk asks the usage address, per account. Minimum 30000. | 60000 |
 | usageLimitPct | number | 91 | Usage percent over which an account shows red. | 91 |
@@ -223,7 +225,7 @@ A leading ~ in a folder expands to the home folder.
 | windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. Shapes the answer without `window` only; `?window=` has its own rule (see dayZone). | 7 |
 | mergedHours | number | 24 | A complete branch stays in sight this many hours after it turned complete. Shapes the answer without `window` only. | 24 |
 | doneHours | number | 48 | The page gets every branch that turned complete in this many hours, at most 200 for each project, for the Done switch on the dial. Stages still uses mergedHours. Shapes the answer without `window` only. | 48 |
-| dayZone | string | timeZone, else the zone of the machine | The time zone whose midnight starts the Today window of Branches (D19, T-0397). A name that is not a time zone falls back to the default. 7 days and 30 days are rolling. | "Asia/Kolkata" |
+| dayZone | string | timeZone, else the zone of the machine | The time zone whose midnight starts the Today window of Branches (D19, T-0397). A name that is not a time zone falls back to the default. 7 days and 30 days are rolling. | "Europe/Berlin" |
 | helperPrefixes | string[] | ["backup/", "ci-try/", "e2e-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none; the names of hidePrefixes always count here too. | ["backup/"] |
 | hidePrefixes | string[] | ["ci-try/", "e2e-try/"] | Branches whose name starts so make no row and no count, before and after their merge. A proof of the same commit still counts for the real branch. The start is compared as written, with case; an entry without "/" hides every name that begins so. A value that is no text is left out. [] = none. dev, main, master, develop and the project's own base branches are never hidden. | ["ci-try/"] |
 | gh | string | "gh" | GitHub command: a name on PATH or a full path. | "gh" |
@@ -294,7 +296,7 @@ A base branch takes no text of a ticket and owes nothing, because each project h
 
 A ticket with a `repo` speaks only for branches of that project. `T-0150` of one project says nothing of `work/t150-play` of another one.
 
-- The last part of the name counts, letters and figures only: `AC ERP`, `ac-erp` and `someone/AC_ERP` are the same project.
+- The last part of the name counts, letters and figures only: `My App`, `my-app` and `someone/My_App` are the same project.
 - A project here goes by its `name`, the name in `github` and its folder.
 - A ticket with no `repo`, or a place that does not know the project of a branch, is matched by the branch name only.
 
@@ -559,7 +561,7 @@ says "text hidden". The mask works by pattern and can miss a secret.
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
 | paths.claudeDir | string | ~/.claude | Claude Code data folder. A leading ~ expands to the home folder. | "~/.claude" |
-| paths.accountsDir | string | ~/.claude-accounts | Folder of extra signed-in accounts. | "~/.claude-accounts" |
+| paths.accountsDir | string | the default Claude folder with -accounts behind its name | Folder of extra signed-in accounts. | "~/my-accounts" |
 | paths.chainFlowFile | string | claudeDir/hooks/chain-flow | File holding the flow word. The legacy chainFlowFile wins when set. | "~/.claude/hooks/chain-flow" |
 
 ## accounts

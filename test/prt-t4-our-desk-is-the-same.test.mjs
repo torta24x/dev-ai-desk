@@ -17,8 +17,10 @@ import { listAgents, getAgent } from '../src/collector.mjs';
 import { boardConfig } from '../src/board-config.mjs';
 import { strongTicket } from '../src/auto-move.mjs';
 
+// 2027-01-01 (T-0425): the example graph names no cloud any more; the words of our own graph are a file of our own, named by the config.
+const OUR_GRAPH = join(ROOT, 'test', 'fixtures', 'prt-t4-graph.json');
 test('PRT-T4 §1 with the pins every answer is the one of before', { timeout: 120000 }, async (t) => {
-  const was = JSON.parse(readFileSync(BEFORE, 'utf8')).answers, now = await recordAnswers(t, { config: withPins({}) });
+  const was = JSON.parse(readFileSync(BEFORE, 'utf8')).answers, now = await recordAnswers(t, { config: withPins({ pipelineGraphFile: OUR_GRAPH }) });
   assert.deepEqual(Object.keys(now).sort(), Object.keys(was).sort()); assert.ok(Object.keys(was).length >= 40);
   for (const [name, answer] of Object.entries(was)) assert.deepEqual(now[name], answer, name);
 });
