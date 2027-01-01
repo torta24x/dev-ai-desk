@@ -55,7 +55,7 @@ export default defineModule({
   // The addresses of T-0429. When it is off the server answers them as today: 404.
   routes: [
     { method: 'GET', path: /^\/api\/my-time(?:\/bar)?$/, off: 'pass' },
-    { method: 'POST', path: /^\/api\/my-time\/(?:groups|timer|beat|dismiss|delete|moment)$/, off: 'pass' },
+    { method: 'POST', path: /^\/api\/my-time\/(?:groups|timer|beat|dismiss|delete|moment|slots)$/, off: 'pass' },
   ],
   tabs: [{ id: 'mtTab', view: 'my-time', label: 'My time' }],
   jobs: [{ name: 'read', everyMs: TICK_MS }],

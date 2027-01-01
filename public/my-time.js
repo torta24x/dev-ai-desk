@@ -10,7 +10,13 @@ const hm = (ms) => { const m = Math.max(0, Math.floor(ms / MIN)); return `${Math
 
 const API = '/api/my-time', VIEW_MS = 30000, BAR_MS = 60000;
 const INPUT = ['pointermove', 'pointerdown', 'keydown', 'wheel'];
-const KIND = { ticket: 'Ticket', repo: 'Repo', session: 'Session', page: 'Page', timer: 'By hand', added: 'By hand' };
+const KIND = { ticket: 'Ticket', repo: 'Repo', session: 'Session', page: 'Page', timer: 'By hand', added: 'By hand', focus: 'Focus', ourpage: 'Our page' };
+// Where a part came from, and the word of its count.
+const SRC = { timer: 'hand', added: 'hand', focus: 'focus', page: 'page', ourpage: 'page' };
+const COUNTED = { page: ['look', 'looks'], focus: ['stretch', 'stretches'], ourpage: ['slot', 'slots'] };
+// Why no focus comes from a machine, as FOCUS_WHY of src/time-contract.mjs. Any other word: its file was not taken.
+const SILENT = { file: 'no file from that machine', windows: 'no window data: give the permission', titles: 'windows have no title: give the permission', away: 'the away watcher is silent', window: 'the window watcher is silent' };
+const NO_RULE = '(no rule)';
 const MEMBER = [['repo', 'Repo', 'repos'], ['ticket', 'Ticket', 'tickets'], ['session', 'Session', 'sessions'], ['name', 'By hand', null]];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SETTINGS = [ // key, label, tooltip
@@ -130,11 +136,11 @@ export function mountMyTime({ document, root, tab, count = null, bar, api, there
   function drawParts(box, all, id) {
     keep(box, all.length ? all : [null], (p) => (p ? `${p.kind} ${p.name ?? ''}` : ''), (p) => {
       if (!p) return { node: el('div', 'mt-none', 'No time'), set() {} };
-      const node = el('div', 'mt-part', null, 'mt-part'); node.dataset.kind = p.kind; const byHand = p.kind === 'timer' || p.kind === 'added', words = byHand ? p.kind : p.name ?? '-';
-      const name = p.kind === 'ticket' ? button('link mt-partname', words, null, () => openTicket(words)) : el('span', 'mt-partname', words); name.title = words;
-      const ms = el('span', 'mt-num'), n = el('span', 'mt-dim mt-n'), when = el('span', 'mt-dim'); node.append(el('span', 'mt-dim', KIND[p.kind] ?? p.kind), ' ', name, ' ', ms, ' ', n, ' ', when);
+      const node = el('div', 'mt-part', null, 'mt-part'); node.dataset.kind = p.kind; const from = SRC[p.kind] ?? 'msg', mark = el('span', 'mt-dim mt-src', from, 'mt-src'); node.dataset.src = mark.dataset.src = from; const byHand = p.kind === 'timer' || p.kind === 'added', words = byHand ? p.kind : p.name ?? '-';
+      const name = p.kind === 'ticket' || p.kind === 'ourpage' ? button('link mt-partname', words, null, () => openTicket(words)) : el('span', 'mt-partname', words); name.title = words;
+      const ms = el('span', 'mt-num'), n = el('span', 'mt-dim mt-n'), when = el('span', 'mt-dim'); node.append(mark, ' ', el('span', 'mt-dim', KIND[p.kind] ?? p.kind), ' ', name, ' ', ms, ' ', n, ' ', when);
       const pick = id === 'other' && p.kind === 'repo' && p.name !== '(no repo)' ? putIn(p.name) : null; if (pick) node.append(pick.node);
-      return { node, set(q) { write(ms, q.ms < 0 ? `-${hm(-q.ms)}` : hm(q.ms)); const look = q.kind === 'page' ? 'look' : 'message'; write(n, byHand || !q.n ? '' : `${q.n} ${look}${q.n === 1 ? '' : 's'}`); write(when, q.first && q.last ? `${clock(q.first)} to ${clock(q.last)}` : ''); pick?.set(); } };
+      return { node, set(q) { write(ms, q.ms < 0 ? `-${hm(-q.ms)}` : hm(q.ms)); const word = COUNTED[q.kind] ?? ['message', 'messages']; write(n, byHand || !q.n ? '' : `${q.n} ${word[q.n === 1 ? 0 : 1]}`); write(when, q.first && q.last ? `${clock(q.first)} to ${clock(q.last)}` : ''); pick?.set(); } };
     });
   }
   function putIn(repo) { // a repo of Other goes into a group; with no group yet, into a new one of its name
@@ -195,12 +201,12 @@ export function mountMyTime({ document, root, tab, count = null, bar, api, there
   /* ---- the frame, made once ---- */
   function frame() {
     if (ui) return; const top = el('div', 'mt-top', null, 'mt-top'), info = el('div', 'mt-info'), acts = el('div', 'mt-acts'), body = el('div', 'mt-body'), head = el('div', 'mt-line mt-head'), rows = el('div', 'mt-rows'), table = el('div', 'mt-table');
-    const total = el('span', 'mt-total', null, 'mt-total'), planned = el('span', 'mt-dim', null, 'mt-planned'), when = el('span', 'mt-day', null, 'mt-day'), back = button('link mt-today', 'Today', 'mt-today', () => pick(view?.today)), machines = el('span', 'mt-machines'), notseen = el('span', 'mt-dim', null, 'mt-notseen'), from = el('span', 'mt-dim', null, 'mt-since'), err = el('span', 'mt-alert', null, 'mt-error');
-    total.title = 'Counted time of the day'; planned.title = 'The limits together'; err.setAttribute('role', 'alert'); info.append(total, planned, when, back, machines, notseen, from, err);
+    const total = el('span', 'mt-total', null, 'mt-total'), planned = el('span', 'mt-dim', null, 'mt-planned'), when = el('span', 'mt-day', null, 'mt-day'), back = button('link mt-today', 'Today', 'mt-today', () => pick(view?.today)), machines = el('span', 'mt-machines'), focus = el('span', 'mt-machines'), unnamed = el('span', 'mt-machines'), notseen = el('span', 'mt-dim', null, 'mt-notseen'), from = el('span', 'mt-dim', null, 'mt-since'), err = el('span', 'mt-alert', null, 'mt-error');
+    total.title = 'Counted time of the day'; planned.title = 'The limits together'; err.setAttribute('role', 'alert'); info.append(total, planned, when, back, machines, focus, unnamed, notseen, from, err);
     const week = el('div', 'mt-week', null, 'mt-week'), settings = settingsBox(); week.hidden = true; settings.node.hidden = true; head.append(...[['Group', ''], ['Used', 'mt-num'], ['Limit', 'mt-num'], ['Left', 'mt-num'], ['', ''], ['State', ''], ['By hand', ''], ['', '']].map(([t, c]) => el('span', c, t)));
     const fold = (text, id, box, first) => { const b = button('', text, id, () => { box.hidden = !box.hidden; b.setAttribute('aria-expanded', String(!box.hidden)); draw(); if (!box.hidden) first()?.focus(); }); b.setAttribute('aria-expanded', 'false'); return b; };
     acts.append(fold('7 days', 'mt-week-btn', week, () => [...(kept.get(week)?.values() ?? [])].at(-1)?.node), button('', '+ Group', 'mt-new-group', () => { adding = true; draw(); kept.get(rows).get('new').focus(); }), fold('Settings', 'mt-settings-btn', settings.node, () => settings.first));
-    top.append(info, acts); table.append(head, rows); body.append(table, week, settings.node); ui = { top, total, planned, when, back, machines, notseen, from, err, body, rows, week, settings }; for (const b of acts.children) b.disabled = true; ui.acts = acts; root.replaceChildren(top, body);
+    top.append(info, acts); table.append(head, rows); body.append(table, week, settings.node); ui = { top, total, planned, when, back, machines, focus, unnamed, notseen, from, err, body, rows, week, settings }; for (const b of acts.children) b.disabled = true; ui.acts = acts; root.replaceChildren(top, body);
   }
   function settingsBox() {
     const node = el('div', 'mt-settings', null, 'mt-settings'), grid = el('div', 'mt-fields'), pause = el('div', 'mt-fields'), line = el('p', 'mt-gap-line', null, 'mt-gap-line'), at = {}, why = el('div', 'mt-why'), note = alerts(why, 'settings'), put = []; let first = null;
@@ -230,8 +236,13 @@ export function mountMyTime({ document, root, tab, count = null, bar, api, there
     if (!visible || !on) return; frame(); const bad = notes.get('top'); ui.err.hidden = !bad; write(ui.err, bad ?? ''); ui.back.hidden = isToday(); ui.body.hidden = !view; if (!view) return;
     const v = view, n = v.notSeen ?? {}; for (const b of ui.acts.children) b.disabled = false; readOnly(!isToday()); write(ui.total, hm(v.totalMs)); write(ui.planned, `${hm((v.planned?.min ?? 0) * MIN)} of 24:00 planned`); write(ui.when, dayWord(v.day));
     keep(ui.machines, list(n.machines).filter((m) => m.fault || m.stale || m.at === null), (m) => m.name, () => { const node = el('span', 'mt-machine', null, 'mt-machine'); return { node, set(m) { write(node, `${m.name}: ${m.fault ? 'file not taken' : m.at === null ? 'no data yet' : `no data since ${clock(m.at)}`}`); tip(node, m.fault ? `${node.textContent} (${m.fault})` : node.textContent); } }; });
+    keep(ui.focus, list(n.focus).filter((m) => m.why), (m) => m.name, (m) => { const node = el('span', 'mt-machine', null, 'mt-focus'); node.dataset.machine = m.name; return { node, set(q) {
+      const silent = Object.hasOwn(SILENT, q.why) ? SILENT[q.why] : null; write(node, `${q.name} focus: ${!silent ? 'file not taken' : q.since ? `no data since ${clock(q.since)}` : 'no data yet'}`);
+      tip(node, silent ?? `file not taken (${q.why})${q.why === 'clock' ? ': the clock of that machine is off' : ''}`); } }; });
+    const loose = new Set(list(v.other?.parts).filter((p) => p.kind === 'focus' && p.name && p.name !== NO_RULE).map((p) => p.name));
+    keep(ui.unnamed, [...loose], (name) => name, (name) => { const node = el('span', 'mt-machine', `focus: no group named ${name}`, 'mt-focus-name'); tip(node, node.textContent); return { node, set() {} }; });
     write(ui.notseen, `${(n.relay ?? 0) + (n.unclear ?? 0) + (n.skipped ?? 0)} not counted`);
-    tip(ui.notseen, [`relay ${n.relay ?? 0}`, `unclear ${n.unclear ?? 0}${n.unclearUntil ? ` until ${clock(n.unclearUntil)}` : ''}`, `skipped ${n.skipped ?? 0}`, `behind ${Math.ceil((n.behindBytes ?? 0) / 1048576)} MB`, 'question pages, calls, other machines: by hand', ...(n.relayLog === false ? ['tmux sessions: not counted'] : [])].join('\n'));
+    tip(ui.notseen, [`relay ${n.relay ?? 0}`, `unclear ${n.unclear ?? 0}${n.unclearUntil ? ` until ${clock(n.unclearUntil)}` : ''}`, `skipped ${n.skipped ?? 0}`, `behind ${Math.ceil((n.behindBytes ?? 0) / 1048576)} MB`, n.focus ? 'calls: by hand' : 'question pages, calls, other machines: by hand', ...(n.relayLog === false ? ['tmux sessions: not counted'] : [])].join('\n'));
     ui.from.hidden = !v.since; if (v.since) { write(ui.from, `since ${since(v.since)}`); tip(ui.from, 'Nothing before this is counted'); }
     const other = v.other ?? { usedMs: 0, parts: [] }, rows = [...(v.groups.length || adding ? [] : [{ id: 'empty' }]), ...v.groups, ...(adding ? [{ id: 'new' }] : []), ...(other.usedMs > 0 || !v.groups.length ? [{ ...other, id: 'other' }] : [])];
     keep(ui.rows, rows, (g) => g.id, (g) => ({ empty: emptyRow, new: newRow, other: otherRow }[g.id] ?? groupRow)(g));

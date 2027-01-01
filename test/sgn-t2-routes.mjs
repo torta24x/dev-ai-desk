@@ -102,6 +102,7 @@ export const ROUTES = T(`
   POST  /api/my-time/dismiss                    both   a    change
   POST  /api/my-time/delete                     both   a    change
   POST  /api/my-time/moment                     local  ag   change
+  POST  /api/my-time/slots                      local  ag   change
   POST  /api/system/refresh                     both   a    change
   POST  /api/usage/refresh                      both   a    change
   POST  /api/limits/save                        both   a    change

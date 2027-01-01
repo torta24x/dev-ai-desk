@@ -1,6 +1,6 @@
 // T-0429 (My time): the minutes of a day per group. Pure: no file, no clock, no network; Intl only.
 // The rules in words are in docs/my-time.md, the shapes in time-contract.mjs.
-import { DEFAULTS, MIN, HOUR, key, stagesOf, stateOf } from './time-contract.mjs';
+import { DEFAULTS, MIN, HOUR, NO_RULE, SLOT_MS, key, spanGroup, stagesOf, stateOf } from './time-contract.mjs';
 
 export { stagesOf, stateOf };
 
@@ -50,8 +50,47 @@ export const reachMs = (settings) => { const s = whole(settings); return Math.ma
 // When a timer stops by itself: at its longest time or at the next day start.
 export function timerEnd(from, settings) { const s = whole(settings); return Math.min(from + s.timerMaxMin * MIN, dayBounds(dayOf(from, s), s).to); }
 
+// ---- Pieces [a, b, ...]: whole ms, sorted, none over another ----
+// The parts of the pieces that lie outside taken. Both lists are sorted and disjoint.
+function cut(pieces, taken) {
+  const out = [];
+  for (const [a, b, ...rest] of pieces) {
+    let lo = 0, hi = taken.length, at = a;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (taken[mid][1] <= a) lo = mid + 1; else hi = mid; }
+    for (; lo < taken.length && taken[lo][0] < b; lo++) { if (taken[lo][0] > at) out.push([at, taken[lo][0], ...rest]); at = taken[lo][1]; }
+    if (at < b) out.push([at, b, ...rest]);
+  }
+  return out;
+}
+const together = (x, y) => x.concat(y).sort((p, q) => p[0] - q[0]);
+// Spans that may lie over each other -> pieces [a, b, span]: the span that began last has the stretch (same start: the greater machine, then id).
+// What is outside [from, to] is left out; the real start still decides. One sweep: a stack has the newest span on top, one that is over is dropped when it comes up.
+function winners(spans, from, to) {
+  const order = (x, y) => x.from_at - y.from_at || (x.machine === y.machine ? 0 : x.machine < y.machine ? -1 : 1) || (x.id < y.id ? -1 : 1);
+  const out = [], stack = []; let at = from;
+  const upTo = (end) => {
+    while (stack.length && at < end) { const s = stack.at(-1), b = Math.min(s.to_at, end); if (b > at) { out.push([at, b, s]); at = b; } if (s.to_at <= at) stack.pop(); }
+    at = Math.max(at, end);
+  };
+  for (const s of [...spans].sort(order)) if (s.to_at > from && s.from_at < to) { upTo(Math.max(s.from_at, from)); stack.push(s); }
+  upTo(to); return out;
+}
+
+// Page slots -> pieces. A slot says how long, not when: the slots of one 5 minute window lie one after the other from its start, in the order of their tickets' names, and end with it.
+function beside(slots, from, to) {
+  const windows = new Map(), out = []; for (const s of slots) { const w = Math.floor(s.from_at / SLOT_MS) * SLOT_MS; windows.set(w, [...(windows.get(w) ?? []), s]); }
+  for (const [w, list] of [...windows].sort((x, y) => x[0] - y[0])) {
+    let at = w;
+    for (const s of list.sort((x, y) => (x.name === y.name ? 0 : x.name < y.name ? -1 : 1) || (x.id < y.id ? -1 : 1))) {
+      const end = Math.min(at + s.to_at - s.from_at, w + SLOT_MS), a = Math.max(at, from), b = Math.min(end, to); if (b > a) out.push([a, b, s]); at = end;
+    }
+  }
+  return out;
+}
+
 // moments: rows of time-contract.mjs section 5. manual: [{ grp, kind: 'timer' | 'add', from_at, to_at, min }].
-export function minutes({ day, now, moments, manual = [], groups, settings, ticketRepo = {} }) {
+// spans: rows of section 8. One minute counts once. The strongest first: timer, focus with a group, page slot, messages and looks, focus with no group.
+export function minutes({ day, now, moments, manual = [], groups, settings, ticketRepo = {}, spans = [] }) {
   const s = whole(settings), { from, to } = dayBounds(day, s), reach = reachMs(s), gapMs = s.gapMin * MIN;
   const rows = new Map(groups.map((g) => [g.id, { id: g.id, ms: 0, parts: new Map() }])), other = { ms: 0, parts: new Map() };
   const partIn = (row, kind, name) => { const k = `${kind} ${key(name)}`; let p = row.parts.get(k); if (!p) row.parts.set(k, p = { kind, name, ms: 0, n: 0, first: null, last: null }); return p; };
@@ -65,7 +104,21 @@ export function minutes({ day, now, moments, manual = [], groups, settings, tick
     if (t.to_at == null && now >= t.from_at && now < last) running = { grp: t.grp, from: t.from_at };
     if (b > a) { timers.push([a, b]); free = b; seen(give(rows.get(t.grp), 'timer', 'timer', b - a), a, b); }
   }
-  const outsideTimers = (a, b) => { let ms = b - a; for (const [x, y] of timers) ms -= Math.max(0, Math.min(b, y) - Math.max(a, x)); return ms; };
+
+  // Then the spans that are stronger than a message.
+  const names = new Map(), rowOf = (s) => { if (!names.has(s.name)) names.set(s.name, rows.get(spanGroup(s.name, { groups, ticketRepo })) ?? null); return names.get(s.name); };
+  const until = Math.min(to, now), lay = (pieces, kind) => {
+    const gave = new Set();
+    for (const [a, b, s] of pieces) {
+      const p = give(rowOf(s) ?? other, kind, s.name ?? NO_RULE, b - a);
+      if (!gave.has(s)) { gave.add(s); p.n++; } p.first = Math.min(p.first ?? a, a); p.last = Math.max(p.last ?? b, b);
+    }
+    return pieces;
+  };
+  const focus = spans.filter((s) => s.source === 'mac-focus'), slots = spans.filter((s) => s.source === 'page'); let taken = timers;
+  taken = together(taken, lay(cut(winners(focus.filter((s) => rowOf(s)), from, until), taken), 'focus'));
+  taken = together(taken, lay(cut(beside(slots, from, until), taken), 'ourpage'));
+  const chain = []; // what the messages and looks got
 
   const notCounted = { relay: 0, unclear: 0, unclearUntil: null }, ids = new Set(), counted = [];
   for (const m of moments) {
@@ -83,10 +136,14 @@ export function minutes({ day, now, moments, manual = [], groups, settings, tick
     const p = before ?? -Infinity, each = s.eachMin > 0 && m.kind !== 'page';
     const start = each ? Math.max(p, m.at - s.eachMin * MIN) : m.at - p <= gapMs ? p : Math.max(p, m.at - (m.kind === 'page' ? 0 : s.leadMin * MIN));
     before = m.at;
-    const a = Math.max(start, from), b = Math.min(m.at, to), inside = m.at >= from && m.at < to, ms = b > a ? outsideTimers(a, b) : 0;
+    const a = Math.max(start, from), b = Math.min(m.at, to), inside = m.at >= from && m.at < to, free = b > a ? cut([[a, b]], taken) : [], ms = free.reduce((n, [x, y]) => n + y - x, 0);
     if (!inside && ms === 0) continue;
+    for (const x of free) chain.push(x);
     const part = give(rows.get(grp) ?? other, ...partOf(m), ms); if (inside) seen(part, m.at);
   }
+
+  // A focus with no group says the least: it gets only what nothing else took.
+  lay(cut(winners(focus.filter((s) => !rowOf(s)), from, until), together(taken, chain)), 'focus');
 
   // Minutes by hand last: they may take away, but a row never falls below 0.
   const added = new Map(); for (const x of manual) if (x.kind === 'add' && rows.has(x.grp) && x.from_at >= from && x.from_at < to) added.set(x.grp, [...(added.get(x.grp) ?? []), x]);

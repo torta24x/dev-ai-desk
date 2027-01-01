@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { closeToOthers } from './chat-api.mjs';
-import { GROUP_ID_RE, KEEP_DAY_DAYS, KEEP_MOMENT_DAYS, cleanGroups, cleanSettings, fault } from './time-contract.mjs';
+import { GROUP_ID_RE, KEEP_DAY_DAYS, KEEP_MOMENT_DAYS, PAGE_ROWS_MAX, cleanGroups, cleanSettings, fault, idSpan, slotsFull } from './time-contract.mjs';
 
 const DAY = 86400000;
 // warned.grp + stage is the key of a day: a stage speaks once, also after a restart; limit_min is the limit it spoke for, and a higher one lets it speak again. days.grp '' = Other.
@@ -11,6 +11,9 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS moments (id TEXT PRIMARY KEY, at INTEGER NOT NULL, person TEXT NOT NULL, machine TEXT NOT NULL, kind TEXT NOT NULL,
     session TEXT, repo TEXT, ticket TEXT, page TEXT, relay INTEGER NOT NULL DEFAULT 0);
   CREATE INDEX IF NOT EXISTS moments_at ON moments (person, at);
+  CREATE TABLE IF NOT EXISTS spans (id TEXT NOT NULL, person TEXT NOT NULL, machine TEXT NOT NULL, source TEXT NOT NULL,
+    from_at INTEGER NOT NULL, to_at INTEGER NOT NULL, name TEXT, PRIMARY KEY (person, id));
+  CREATE INDEX IF NOT EXISTS spans_to ON spans (person, to_at);
   CREATE TABLE IF NOT EXISTS manual (id INTEGER PRIMARY KEY, person TEXT NOT NULL, grp TEXT NOT NULL, kind TEXT NOT NULL, from_at INTEGER NOT NULL, to_at INTEGER, min INTEGER);
   CREATE TABLE IF NOT EXISTS setup (person TEXT PRIMARY KEY, body TEXT NOT NULL, rev INTEGER NOT NULL, at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS days (day TEXT NOT NULL, person TEXT NOT NULL, grp TEXT NOT NULL, name TEXT NOT NULL, limit_min INTEGER, used_ms INTEGER NOT NULL, PRIMARY KEY (day, person, grp));
@@ -48,6 +51,39 @@ export function openTimeStore({ file, now = Date.now }) {
     addWithCursor: (list, cursor, { skipped = 0 } = {}) => tx(() => { const n = put(list); place(cursor); if (skipped) putKv('skipped', Number(kv('skipped') ?? 0) + skipped); return n; }),
     momentsBetween: (person, from, to) => sql('SELECT * FROM moments WHERE person = ? AND at >= ? AND at <= ? ORDER BY at, id').all(person, from, to),
     firstMoment: (person) => sql('SELECT min(at) AS at FROM moments WHERE person = ?').get(person).at ?? null,
+
+    spansBetween: (person, from, to) => sql('SELECT * FROM spans WHERE person = ? AND to_at > ? AND from_at < ? ORDER BY from_at, machine, id').all(person, from, to),
+    spanNames: (person) => sql('SELECT DISTINCT name FROM spans WHERE person = ? AND name IS NOT NULL ORDER BY name').all(person).map((r) => r.name),
+    // The list is the truth of this machine and source inside the window; rows outside it stay. Only rows that differ are written.
+    // -> { from, to }: the stretch in which before and after differ, or null (nothing written).
+    replaceSpans: (person, machine, source, { from, to }, list) => tx(() => {
+      const kept = sql('SELECT id, from_at, to_at, name FROM spans WHERE person = ? AND machine = ? AND source = ? AND to_at > ? AND from_at < ? ORDER BY from_at, id').all(person, machine, source, from, to);
+      const next = new Map(); // id -> the row it must be
+      for (const s of list) { const id = idSpan(machine, source, s.from, s.name), had = next.get(id); if (!had || had.to_at < s.to) next.set(id, { id, from_at: s.from, to_at: s.to, name: s.name ?? null }); }
+      // The window moves on with each file. A row that reaches over its edge and the first span behind the edge are one span, not two.
+      for (const r of kept) if (r.from_at < from) { const id = idSpan(machine, source, from, r.name), first = next.get(id); next.delete(id); next.set(r.id, { ...r, to_at: first ? first.to_at : from }); }
+      const lines = (rows) => new Map([...rows].map((r) => [Math.max(r.from_at, from), Math.min(r.to_at, to), r.name]).filter(([a, b]) => b > a).map((l) => [JSON.stringify(l), l]));
+      const was = lines(kept), is = lines(next.values()), differ = [...[...was].filter(([k]) => !is.has(k)), ...[...is].filter(([k]) => !was.has(k))].map(([, l]) => l);
+      if (!differ.length) return null;
+      const old = new Map(kept.map((r) => [r.id, r]));
+      for (const r of kept) if (!next.has(r.id)) sql('DELETE FROM spans WHERE person = ? AND id = ?').run(person, r.id);
+      for (const r of next.values()) {
+        if (!old.has(r.id)) sql('INSERT OR IGNORE INTO spans (id, person, machine, source, from_at, to_at, name) VALUES (?,?,?,?,?,?,?)').run(r.id, person, machine, source, r.from_at, r.to_at, r.name);
+        else if (old.get(r.id).to_at !== r.to_at) sql('UPDATE spans SET to_at = ? WHERE person = ? AND id = ?').run(r.to_at, person, r.id);
+      }
+      return { from: differ.reduce((n, l) => Math.min(n, l[0]), Infinity), to: differ.reduce((n, l) => Math.max(n, l[1]), -Infinity) };
+    }),
+    // A slot only grows. from, to: the stretch of the slots that are new or longer.
+    putSlots: (person, list) => tx(() => {
+      const r = { added: 0, changed: 0, from: null, to: null };
+      for (const s of list) {
+        const had = sql('SELECT to_at FROM spans WHERE person = ? AND id = ?').get(person, s.id); if (had && had.to_at >= s.to) continue;
+        sql("INSERT INTO spans (id, person, machine, source, from_at, to_at, name) VALUES (?,?,'local','page',?,?,?) ON CONFLICT (person, id) DO UPDATE SET to_at = MAX(to_at, excluded.to_at)").run(s.id, person, s.from, s.to, s.name);
+        r[had ? 'changed' : 'added']++; r.from = Math.min(r.from ?? s.from, s.from); r.to = Math.max(r.to ?? s.to, s.to);
+      }
+      if (r.added && sql("SELECT count(*) AS n FROM spans WHERE person = ? AND source = 'page'").get(person).n > PAGE_ROWS_MAX) throw slotsFull(); // the whole call goes back
+      return r;
+    }),
     // The names of the kept moments, for the editor.
     names: (person) => Object.fromEntries([['repos', 'repo'], ['sessions', 'session'], ['tickets', 'ticket']].map(([k, col]) => [k, sql(`SELECT DISTINCT ${col} AS v FROM moments WHERE person = ? AND ${col} IS NOT NULL ORDER BY ${col}`).all(person).map((r) => r.v)])),
     cursor: (file) => sql('SELECT ino, pos, skip FROM cursors WHERE file = ?').get(nameOf(file)) ?? null,
@@ -56,6 +92,11 @@ export function openTimeStore({ file, now = Date.now }) {
     session: (id) => sql('SELECT tmux, cwd_repo, seen FROM sessions WHERE id = ?').get(id) ?? null,
     setSession: (id, tmux, repo) => sql('INSERT INTO sessions (id, tmux, cwd_repo, seen) VALUES (?,?,?,?) ON CONFLICT (id) DO UPDATE SET tmux = excluded.tmux, cwd_repo = excluded.cwd_repo, seen = excluded.seen').run(id, tmux ?? null, repo ?? null, now()),
     kv, setKv: (k, v) => putKv(k, v),
+    // Who the time keeper is. Another one than before: what was read, sent or is still unread from before now is not his, so nothing older than now is taken.
+    keeper: (person) => tx(() => {
+      const was = kv('keeper'); if (was === person) return; putKv('keeper', person);
+      if (was !== null) { for (const k of ['since', 'wiped']) putKv(k, now()); putKv('skipped', 0); }
+    }),
 
     setup,
     // Checked inside the write, so two pages at once cannot both win. A removed group takes its timers and added minutes along.
@@ -91,12 +132,12 @@ export function openTimeStore({ file, now = Date.now }) {
     // files: the transcripts that are there now; not given = their places stay.
     clean: (t = now(), { files = null } = {}) => tx(() => {
       const old = t - KEEP_MOMENT_DAYS * DAY, day = new Date(t - KEEP_DAY_DAYS * DAY).toISOString().slice(0, 10);
-      sql('DELETE FROM moments WHERE at < ?').run(old); sql('DELETE FROM manual WHERE from_at < ?').run(old); sql('DELETE FROM sessions WHERE seen < ?').run(old);
+      sql('DELETE FROM moments WHERE at < ?').run(old); sql('DELETE FROM spans WHERE to_at < ?').run(old); sql('DELETE FROM manual WHERE from_at < ?').run(old); sql('DELETE FROM sessions WHERE seen < ?').run(old);
       sql('DELETE FROM days WHERE day < ?').run(day); sql('DELETE FROM warned WHERE day < ?').run(day);
       if (files) { const there = new Set(files.map(nameOf)); for (const { file: f } of sql('SELECT file FROM cursors').all()) if (!there.has(f)) sql('DELETE FROM cursors WHERE file = ?').run(f); }
     }),
     // Groups and settings stay, and so do the places in the files: nothing that is deleted is read again.
-    wipe: (person) => tx(() => { for (const t of ['moments', 'manual', 'days', 'warned']) sql(`DELETE FROM ${t} WHERE person = ?`).run(person); for (const k of ['since', 'wiped']) putKv(k, now()); putKv('skipped', 0); }),
+    wipe: (person) => tx(() => { for (const t of ['moments', 'spans', 'manual', 'days', 'warned']) sql(`DELETE FROM ${t} WHERE person = ?`).run(person); for (const k of ['since', 'wiped']) putKv(k, now()); putKv('skipped', 0); }),
     close: () => db.close(),
   };
 }

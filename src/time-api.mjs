@@ -9,8 +9,8 @@ import { notHome, repoName, repoOfCwd } from './repos.mjs';
 import { kindOf as kindToday } from './signin.mjs';
 import { DeskError } from './store.mjs';
 import { dayBounds, dayOf, minutes, reachMs, stagesOf, stateOf, timerEnd } from './time-calc.mjs';
-import { ADD_MAX, BEAT_PER_MINUTE, CONFIG, FILE, HOUR, HTTP_NEW, KEEP_DAY_DAYS, KEEP_MOMENT_DAYS, MACHINE_RE, MAX_BODY, MIN, MOMENTS_FILE_MAX, OTHER_KEEP_H, PER_MINUTE, STALE_MS, TICKET_RE,
-  cleanGroups, cleanSettings, idAnswer, idLocal, idPage, momentsFile, stageAtMs, warnLine, zoneOk } from './time-contract.mjs';
+import { ADD_MAX, BEAT_PER_MINUTE, CONFIG, FILE, FOCUS_FILE_MAX, HOUR, HTTP_NEW, KEEP_DAY_DAYS, KEEP_MOMENT_DAYS, MACHINE_RE, MAX_BODY, MAX_MEMBERS, MIN, MOMENTS_FILE_MAX, OTHER_KEEP_H, PER_MINUTE, SLOT_MS, STALE_MS, TICKET_RE,
+  cleanGroups, cleanSettings, fault, focusFile, focusWhy, idAnswer, idLocal, idPage, key, momentsFile, slotsBody, stageAtMs, warnLine, zoneOk } from './time-contract.mjs';
 import { hasPrompt, listTranscripts, openRelayLog, readStep } from './time-read.mjs';
 import { newGroupId, openTimeStore } from './time-store.mjs';
 
@@ -32,6 +32,7 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
   const relay = path(own.relayLog) ? openRelayLog({ file: path(own.relayLog), io }) : null, warnFile = path(own.warnFile), readBytes = above(own.readBytes, CONFIG.readBytes), expect = (Array.isArray(own.expect) ? own.expect : []).filter((m) => MACHINE_RE.test(m));
   let store; try { store = openTimeStore({ file: join(dataDir, FILE), now }); } catch { log('my time is off: its file cannot be opened or closed to others'); return null; }
   if (store.kv('since') === null) store.setKv('since', now());
+  store.keeper(keeper);
   const said = new Set(), say = (word) => { if (!closed && !said.has(word)) { said.add(word); log(`my time: ${word}`); } }; // fixed words only, each once
   let closed = false, timer = null, busy = null, behind = 0, lastDay = null, cleaned = -Infinity, recount = 0;
   const dirty = new Set(); // days before today to count again
@@ -45,7 +46,7 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
   const ticketRepo = () => Object.fromEntries(tickets().filter((t) => t.repo).map((t) => [t.key, repoName(t.repo)]));
   const counted = (day, { groups, used }) => {
     const { from, to } = dayBounds(day, used), reach = reachMs(used);
-    return minutes({ day, now: now(), moments: store.momentsBetween(keeper, from - reach, to + reach), manual: store.timers(keeper, from, to), groups, settings: used, ticketRepo: ticketRepo() });
+    return minutes({ day, now: now(), moments: store.momentsBetween(keeper, from - reach, to + reach), manual: store.timers(keeper, from, to), spans: store.spansBetween(keeper, from - SLOT_MS, to), groups, settings: used, ticketRepo: ticketRepo() });
   };
   const keep = (day, r, groups, today) => store.putDay(day, keeper, [...r.groups.map((g, i) => ({ grp: g.id, name: groups[i].name, limitMin: groups[i].limitMin, usedMs: g.ms })), { grp: '', name: 'Other', limitMin: null, usedMs: r.other.ms }], { today });
   // Its moments are all still here: a day that is partly cleaned away keeps the number it has.
@@ -55,6 +56,7 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
     const r = counted(day, s); if (r.totalMs > 0 || store.days(keeper, day, day).length) keep(day, r, s.groups, false);
   }
   const touch = (at, used) => { const reach = reachMs(used); for (const t of [at - reach, at, at + reach]) dirty.add(dayOf(t, used)); };
+  const touchStretch = ({ from, to }, used) => { for (let day = dayOf(from, used), last = dayOf(to - 1, used); day <= last; day = nextDay(day, 1)) dirty.add(day); };
   function recountAll() { // one day per turn; a newer change starts over
     const mine = ++recount, s = current(), today = dayOf(now(), s.used); let day = nextDay(dayOf(now() - KEEP_MOMENT_DAYS * DAY, s.used), 1);
     const step = () => { if (closed || mine !== recount || day >= today) return; try { countPast(day, s); } catch { say('count'); } day = nextDay(day, 1); setImmediate(step); };
@@ -66,13 +68,13 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
   function stages(day, r, s) {
     const fired = store.fired(day, keeper);
     for (const [i, g] of s.groups.entries()) {
-      const usedMs = r.groups[i].ms, reached = stagesOf({ usedMs, limitMin: g.limitMin, settings: s.used }), all = fired.filter((f) => f.grp === g.id), had = all.filter((f) => f.limit_min === null || f.limit_min >= g.limitMin);
-      for (const f of all) if (f.closed_at === null && !reached.includes(f.stage)) store.dismiss(day, keeper, g.id, f.stage, now()); // a bar not reached any more goes
+      const usedMs = r.groups[i].ms, reached = stagesOf({ usedMs, limitMin: g.limitMin, settings: s.used }), had = fired.filter((f) => f.grp === g.id).filter((f) => f.limit_min === null || f.limit_min >= g.limitMin);
       const fresh = reached.filter((x) => !had.some((f) => f.stage === x)); if (!fresh.length) continue;
       const top = fresh.at(-1), speaks = had.every((f) => stageAtMs(f.stage, g.limitMin) < stageAtMs(top, g.limitMin));
       for (const x of fresh) {
-        const open = speaks && x === top, first = store.fire(day, keeper, g.id, x, now(), open ? null : now(), g.limitMin);
-        if (open && first && warnFile) try { io.appendFileSync(warnFile, warnLine({ name: g.name, usedMs, limitMin: g.limitMin, at: now() })); } catch { say('warn file'); }
+        // closed_at is for the person, and for a stage below one that spoke before. A stage that is not reached any more stays open and is not shown (bars).
+        const first = store.fire(day, keeper, g.id, x, now(), speaks ? null : now(), g.limitMin);
+        if (speaks && x === top && first && warnFile) try { io.appendFileSync(warnFile, warnLine({ name: g.name, usedMs, limitMin: g.limitMin, at: now() })); } catch { say('warn file'); }
       }
     }
   }
@@ -170,12 +172,32 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
     }
   }
 
+  // The focus of another machine: <machine>.focus. Its spans stay as they are when the newest file is not taken.
+  const focus = new Map(); // name -> { at, note: of the last file taken, fault, stamp }
+  function readFocus(s) {
+    let names = []; try { names = inboxDir ? io.readdirSync(inboxDir).filter((x) => x.endsWith('.focus')) : []; } catch { /* no inbox yet */ }
+    const wiped = Number(store.kv('wiped') ?? 0);
+    for (const x of names) {
+      const name = basename(x, '.focus'); if (!MACHINE_RE.test(name)) continue;
+      try {
+        const st = io.lstatSync(join(inboxDir, x)), stamp = `${st.ino} ${st.mtimeMs} ${st.size}`, had = focus.get(name); if (had?.stamp === stamp) continue;
+        const kept = store.kv(`focus-at ${name}`), lastAt = kept === null ? null : Number(kept), fail = (fault) => focus.set(name, { at: lastAt, note: had?.note ?? null, fault, stamp });
+        if (!st.isFile() || st.size > FOCUS_FILE_MAX) { fail('size'); continue; }
+        let obj; try { obj = JSON.parse(io.readFileSync(join(inboxDir, x), 'utf8')); } catch { fail('json'); continue; }
+        const got = focusFile(obj, name, now(), { arrived: st.mtimeMs, lastAt }); if (got.fault) { fail(got.fault); continue; }
+        const from = Math.max(got.window.from, wiped), spans = got.spans.filter((p) => p.to > wiped).map((p) => ({ ...p, from: Math.max(p.from, wiped) }));
+        const diff = got.empty || from >= got.window.to ? null : store.replaceSpans(keeper, name, 'mac-focus', { from, to: got.window.to }, spans); if (diff) touchStretch(diff, s.used);
+        store.setKv(`focus-at ${name}`, got.at); focus.set(name, { at: got.at, note: got.note, fault: null, stamp });
+      } catch { say('inbox'); }
+    }
+  }
+
   async function look() {
     const s = current(), today = dayOf(now(), s.used);
     if (lastDay === null) { dirty.add(nextDay(today, -1)); dirty.add(nextDay(today, -2)); } else if (lastDay !== today) dirty.add(lastDay);
     lastDay = today;
     relay?.look(); readSessions(); await readTranscripts(s); if (closed) return;
-    readInbox(s); refresh();
+    readInbox(s); readFocus(s); refresh();
     const late = current(), days = [...dirty]; dirty.clear(); for (const day of days) if (day < dayOf(now(), late.used)) { countPast(day, late); await new Promise((r) => setImmediate(r)); if (closed) return; }
     if (now() - cleaned >= HOUR) { cleaned = now(); store.clean(now(), places.size ? { files: [...places.keys()] } : {}); try { relay?.trim(now()); } catch { say('relay log'); } }
   }
@@ -194,11 +216,12 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
       : kept.filter((k) => k.grp).map((k) => group(k.grp, k.name, k.limit_min ?? 0, k.used_ms, [], s.groups.find((g) => g.id === k.grp)?.members ?? []));
     const other = r ? { usedMs: r.other.ms, parts: r.other.parts } : { usedMs: of.get('')?.used_ms ?? 0, parts: [] };
     const names = [...new Set([...expect, ...machines.keys()])].map((name) => { const m = machines.get(name); return { name, at: m?.at ?? null, stale: !m?.at || t0 - m.at > STALE_MS, ...(m?.fault ? { fault: m.fault } : {}) }; });
+    const seen = [...focus.keys()].sort().map((name) => { const f = focus.get(name); return { name, at: f.at, ...focusWhy(f, t0) }; });
     const rows = store.days(keeper, nextDay(today, -6), today), week = Array.from({ length: 7 }, (_, i) => { const d = nextDay(today, i - 6), on = rows.filter((x) => x.day === d), g = on.filter((x) => x.grp);
       return { day: d, usedMs: on.reduce((n, x) => n + x.used_ms, 0), plannedMin: g.reduce((n, x) => n + (x.limit_min ?? 0), 0), groups: g.map((x) => ({ name: x.name, usedMs: x.used_ms, limitMin: x.limit_min ?? 0 })) }; });
     return { on: true, day, today, now: t0, since: Number(store.kv('since')), rev: s.rev, setup: { groups: s.groups, settings: s.settings }, settings: s.settings, zone: s.used.zone, planned: { min: groups.reduce((n, g) => n + g.limitMin, 0), ofMin: 1440 },
       totalMs: groups.reduce((n, g) => n + g.usedMs, 0) + other.usedMs, groups, other,
-      notSeen: { ...(r?.notCounted ?? { relay: 0, unclear: 0, unclearUntil: null }), skipped: Number(store.kv('skipped') ?? 0), behindBytes: behind, relayLog: Boolean(relay && relay.since() !== null), machines: names },
+      notSeen: { ...(r?.notCounted ?? { relay: 0, unclear: 0, unclearUntil: null }), skipped: Number(store.kv('skipped') ?? 0), behindBytes: behind, relayLog: Boolean(relay && relay.since() !== null), machines: names, ...(seen.length ? { focus: seen } : {}) },
       week, bars: bars(t), names: store.names(keeper) };
   }
 
@@ -216,6 +239,22 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
   // A refusal of the contract (an Error with .code) becomes one of the desk.
   const checked = (fn) => { try { return fn(); } catch (e) { if (Object.hasOwn(HTTP_NEW, e.code ?? '') || e.code === 'stale_rev') throw new DeskError(e.code, e.message); throw e; } };
   const known = (id) => { if (!store.setup(keeper).groups.some((g) => g.id === id)) throw bad('unknown group'); return id; };
+  // Kept focus carries the name that a group had. A group with a new name keeps the old one as a part, so that its past stays with it.
+  function keepOldNames(was, groups) {
+    const sentNames = new Set(store.spanNames(keeper).map(key)), names = new Set(groups.map((g) => key(g.name))), parts = new Set(groups.flatMap((g) => g.members.filter((m) => m.kind === 'name').map((m) => key(m.name))));
+    // A name that is an old name of another group is not free: its kept focus would go over to the new owner of the name.
+    for (const g of groups) {
+      const k = key(g.name), mine = was.find((x) => x.id === g.id); if (mine && key(mine.name) === k) continue;
+      const before = sentNames.has(k) ? was.find((x) => x.id !== g.id && key(x.name) === k) : undefined;
+      const holder = groups.find((h) => h !== g && (h.id === before?.id || h.members.some((m) => m.kind === 'name' && key(m.name) === k)));
+      if (holder) throw fault('twice', `${g.name} is an old name of ${holder.name}; choose another name`);
+    }
+    return groups.map((g) => {
+      const old = was.find((x) => x.id === g.id), k = key(old?.name);
+      if (!old || k === key(g.name) || !sentNames.has(k) || names.has(k) || parts.has(k) || g.members.length >= MAX_MEMBERS) return g;
+      parts.add(k); return { ...g, members: [...g.members, { kind: 'name', name: old.name }] };
+    });
+  }
   function dayAsked(query) {
     const day = query?.get?.('day'); if (day === null || day === undefined) return null;
     const today = dayOf(now(), current().used); if (!DAY_RE.test(day) || !Number.isFinite(Date.parse(`${day}T00:00:00Z`)) || nextDay(day, 0) !== day || day > today || day < nextDay(today, -KEEP_DAY_DAYS)) throw bad('unknown day');
@@ -236,6 +275,15 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
       const added = at >= Number(store.kv('wiped') ?? 0) && store.addMoments([{ id: idAnswer(b.ticket, at), at, person: keeper, machine: 'local', kind: 'answer', ticket: b.ticket, relay: 0 }]) > 0;
       if (added) { touch(at, current().used); refresh(); } return ok({ ok: true, added });
     }
+    if (method === 'POST' && path === '/api/my-time/slots') {
+      if (!local) throw new DeskError('not_found', 'no such route');
+      if (who !== keeper && kindOf(who) !== 'agent') throw new DeskError('owner_only', 'only the owner of this time');
+      if ((b = await sent(call, 'slots')) === null) return tooBig();
+      const { ticket, spans, dropped } = checked(() => slotsBody(b, now(), Number(store.kv('wiped') ?? 0)));
+      if (!tickets().some((t) => t.key === ticket)) return ok({ ok: true, added: 0, changed: 0, dropped: b.slots.length }); // no such ticket here
+      const r = checked(() => store.putSlots(keeper, spans));
+      if (r.from !== null) { touchStretch({ from: r.from, to: Math.ceil(r.to / SLOT_MS) * SLOT_MS }, current().used); refresh(); } return ok({ ok: true, added: r.added, changed: r.changed, dropped });
+    }
     if (who !== keeper) throw new DeskError('owner_only', 'only the owner of this time');
     if (method === 'GET' && path === '/api/my-time') return ok(view(dayAsked(query)));
     if (method === 'GET' && path === '/api/my-time/bar') { const t = refresh(); return ok({ bars: bars(t), usedMs: t.r.totalMs }); }
@@ -243,7 +291,7 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
       if ((b = await sent(call)) === null) return tooBig();
       if (Object.keys(b).some((k) => !['rev', 'groups', 'settings'].includes(k))) throw bad('send rev, groups and settings');
       checked(() => { const was = store.setup(keeper); if (b.rev !== was.rev) throw new DeskError('stale_rev', 'changed elsewhere, read again');
-        store.saveSetup(keeper, b.rev, { groups: cleanGroups(b.groups, { keptIds: was.groups.map((g) => g.id), newId: newGroupId }), settings: b.settings === undefined ? was.settings : cleanSettings(b.settings) }); });
+        store.saveSetup(keeper, b.rev, { groups: keepOldNames(was.groups, cleanGroups(b.groups, { keptIds: was.groups.map((g) => g.id), newId: newGroupId })), settings: b.settings === undefined ? was.settings : cleanSettings(b.settings) }); });
       recountAll(); return ok(view());
     }
     if (method === 'POST' && path === '/api/my-time/timer') {
