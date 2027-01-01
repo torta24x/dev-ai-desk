@@ -12,6 +12,15 @@ const ID = /^P-\d{4,}$/;
 const len = (s) => [...s].length;
 const HELD = 'An account handover is open. It is sent when the handover has ended.';
 
+// 2027-01-01 (T-0425): the check of the prompt block, asked by the Test of the module too. -> its targets; a bad value throws and names its key.
+export function promptTargets(pc) {
+  const targets = pc.targets && typeof pc.targets === 'object' && !Array.isArray(pc.targets) ? pc.targets : {};
+  for (const v of Object.values(targets)) if (typeof v !== 'string' || !TARGET.test(v)) throw new Error('prompt config: targets');
+  if (typeof pc.inputLine !== 'string') throw new Error('prompt config: inputLine');
+  try { new RegExp(pc.inputLine); } catch { throw new Error('prompt config: inputLine'); }
+  return targets;
+}
+
 // passcodes: openPasscodes(...) from src/auth.mjs; every owner send must carry the sender's own passcode (owner 12-16 Q4 b).
 // Delta 2026-12-22 (T-0210): the desk chat keeps its prompts in these two tables too (target "chat:<session>", state "chat"). They
 // are no thread of this page: not listed, not found by id, never nudged, never failed here.
@@ -21,10 +30,7 @@ const HELD = 'An account handover is open. It is sent when the handover has ende
 const NOT_CHAT = "target NOT LIKE 'chat:%'";
 export function openPrompts({ file, config, store, exec, passcodes = null, now = Date.now, takesKeys = null, held = () => null, kindOf = kindToday(config) }) { // Δ 2026-12-25 (T-0269): kindOf, as in layout-api.mjs
   const pc = config.prompt ?? {}; const access = config.access ?? { enabled: false };
-  const targets = pc.targets && typeof pc.targets === 'object' && !Array.isArray(pc.targets) ? pc.targets : {};
-  for (const v of Object.values(targets)) if (typeof v !== 'string' || !TARGET.test(v)) throw new Error('prompt config: targets');
-  if (typeof pc.inputLine !== 'string') throw new Error('prompt config: inputLine');
-  try { new RegExp(pc.inputLine); } catch { throw new Error('prompt config: inputLine'); }
+  const targets = promptTargets(pc);
   const maxChars = Number(pc.maxChars) > 0 ? Number(pc.maxChars) : 8000;
   const maxReplyChars = Number(pc.maxReplyChars) > 0 ? Number(pc.maxReplyChars) : 20000;
   const perMinute = Number(pc.perMinute) > 0 ? Number(pc.perMinute) : 6;
@@ -36,7 +42,8 @@ export function openPrompts({ file, config, store, exec, passcodes = null, now =
   // the public listener needs, on top, prompt.publicOn and access.enabled (Cloudflare Access, later).
   const enabled = pc.enabled === true;
   const publicAllowed = enabled && pc.publicOn === true && access.enabled === true;
-  const on = (publicMode) => (publicMode ? publicAllowed : enabled);
+  let shut = false; // 2027-01-01 (T-0425): off for good; the module opens a new one when it goes on again
+  const on = (publicMode) => !shut && (publicMode ? publicAllowed : enabled);
 
   const db = new DatabaseSync(file, { timeout: 5000 });
   db.exec(`PRAGMA busy_timeout = 5000;
@@ -139,8 +146,10 @@ export function openPrompts({ file, config, store, exec, passcodes = null, now =
     return { status: 201, body: { thread: id, ...msg } };
   }
 
-  let busy = false, heldAt = -Infinity;
-  async function deliver() {
+  let busy = false, heldAt = -Infinity, going = null, closed = false;
+  // 2027-01-01 (T-0425): the round under way is kept, so that a stop can wait for it.
+  const deliver = () => { if (shut || busy) return Promise.resolve(); going = round().finally(() => { going = null; }); return going; };
+  async function round() {
     if (busy) return; busy = true;
     try {
       if (held()) { heldAt = now(); return; }
@@ -156,7 +165,7 @@ export function openPrompts({ file, config, store, exec, passcodes = null, now =
       const t = threadRow(first.thread); const pane = t && targets[t.target];
       if (t && !pane) { // the target left the config: fail it so it cannot block the threads behind it
         db.prepare("UPDATE prompt_messages SET state='failed' WHERE thread=? AND state='queued'").run(t.id);
-        audit(null, 'failed', { thread: t.id, target: t.target, reason: 'target_gone' }); busy = false; return deliver();
+        audit(null, 'failed', { thread: t.id, target: t.target, reason: 'target_gone' }); busy = false; return await round();
       }
       if (!pane || !ID.test(t.id)) return;
       if ((await paneState(exec, pane, pc.inputLine)) !== 'idle') return;
@@ -171,5 +180,6 @@ export function openPrompts({ file, config, store, exec, passcodes = null, now =
     finally { busy = false; }
   }
 
-  return { route, deliver, on, close: () => db.close() };
+  // shut: nothing begins any more. idle: the round under way has ended. close: shut, and the store is let go.
+  return { route, deliver, on, shut: () => { shut = true; }, idle: () => going ?? Promise.resolve(), close: () => { shut = true; if (!closed) { closed = true; db.close(); } } };
 }

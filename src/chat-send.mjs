@@ -126,8 +126,8 @@ export function openChatSend({ c, owners, pane, reader, log, passcodes, proofFil
   }
   const open = () => log.waiting().filter((p) => !givenUp.has(p.id));
   const attempt = (fn) => { try { fn(); } catch { /* the store was busy: the next round does it */ } };
-  let going = null; const tick = () => (going ??= round().finally(() => { going = null; })); // never two rounds at once
-  let heldAt = -Infinity;
+  let going = null; const tick = () => (going ?? (closed ? Promise.resolve() : (going = round().finally(() => { going = null; })))); // never two rounds at once, and none after close
+  let heldAt = -Infinity, closed = false;
   async function round() {
     const wait = Boolean(held()); if (wait) heldAt = now();
     for (const p of open()) {
@@ -143,7 +143,7 @@ export function openChatSend({ c, owners, pane, reader, log, passcodes, proofFil
     }));
   }
   // The timer is there only while a prompt or its answer is open. The first try comes one step after the send: time to cancel.
-  let timer = null, running = false, closed = false;
+  let timer = null, running = false;
   function wake() { if (!closed && !timer && !running) { timer = setTimeout(run, c.deliverMs); timer.unref?.(); } }
   async function run() {
     timer = null; running = true; let more = true;
@@ -151,7 +151,8 @@ export function openChatSend({ c, owners, pane, reader, log, passcodes, proofFil
     if (more) wake();
   }
 
-  log.recover(); const ready = askVersion().then(() => { if (open().length) wake(); });
+  log.recover(); const ready = askVersion().then(() => { if (!closed && open().length) wake(); });
   return { submit, cancel, stop, setSwitch, proof, sendOn: () => log.sendOn(), ready, tick,
-    whyOf: (id) => (held() ? 'handover_open' : why.get(id) ?? null), active: () => timer !== null || running, close: () => { closed = true; clearTimeout(timer); timer = null; } };
+    whyOf: (id) => (held() ? 'handover_open' : why.get(id) ?? null), active: () => timer !== null || running, close: () => { closed = true; clearTimeout(timer); timer = null; },
+    idle: async () => { await ready; await going; } }; // 2027-01-01 (T-0425): after close, this says when the last round has ended
 }
