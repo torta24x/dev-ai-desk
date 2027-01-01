@@ -12,7 +12,8 @@ import { cardText, localTime, quote, resumeScript, sessionsTsv } from './handove
 import { CONTRACT, FILES, LEVELS, NAME, PHASES, STEPS, UNIT, mask, refuse, say } from './handover-contract.mjs';
 import { PLACES, cliOf } from './handover-cli.mjs';
 import { openHolds } from './handover-holds.mjs';
-import { windowShape } from './handover-keys.mjs';
+import { readStat, windowShape } from './handover-keys.mjs';
+import { wrapped } from './proc-stat.mjs';
 import { openOrders, ownerCard, progressOf } from './handover-orders.mjs';
 import { signinChecks } from './handover-signin.mjs';
 import { DEFAULTS, drive, openReal, openTools, paperNames } from './handover-steps.mjs';
@@ -132,9 +133,14 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
   }
 
   const countsOf = (s) => ({ sessions: s.sessions.length, agents: s.sessions.reduce((n, x) => n + x.agents.length, 0), others: s.others.length, strays: s.strays.length, typers: s.typers.length });
+  // A wrapped window closes with its Claude. The engine makes a new one when its tmux session had no other window; else it would ask the owner in the middle, so it is said now.
+  async function alone(s) {
+    if (!wrapped(s.claudePid, (pid) => readStat(box.procDir, pid))) return true;
+    const r = await box.exec('tmux', ['list-panes', '-s', '-t', `=${s.name.split(':')[0]}:`, '-F', '#{pane_id}']).catch(() => null); return r?.code === 0 && String(r.stdout).trim().split('\n').length === 1;
+  }
   // The checks of the look, and one of the keys: a window in which nothing can be typed is named here, before anything is held.
   async function checksOf(read, snapshot, row) {
-    const all = await read.checks({ snapshot, accounts: await whoIsLive(), from: row.from, to: row.to }), odd = snapshot.sessions.filter((s) => !s.why && windowShape(box.procDir, s.claudePid)).map((s) => s.name); all.push(...setupChecks(config).filter((c) => row.kind === 'dry' || !c.words.includes('proofLock'))); // a real run says that one itself, as a refusal
+    const all = await read.checks({ snapshot, accounts: await whoIsLive(), from: row.from, to: row.to }), odd = []; for (const s of snapshot.sessions) if (!s.why && (windowShape(box.procDir, s.claudePid) || await alone(s) === false)) odd.push(s.name); all.push(...setupChecks(config).filter((c) => row.kind === 'dry' || !c.words.includes('proofLock'))); // a real run says that one itself, as a refusal
     return hidden(odd.length ? [...all.filter((c) => !(c.about === 'sessions' && c.level === 'PASS')), { ...say('window_shape', { names: odd }), about: 'sessions' }] : all);
   }
   // 2027-01-01: a dry run asks too whether the saved sign-in of the other account works. The question renews no sign-in and switches nothing.

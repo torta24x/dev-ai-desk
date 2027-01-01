@@ -12,7 +12,7 @@ import { linkSync, mkdirSync, readFileSync, readlinkSync, renameSync, statSync, 
 import { randomBytes } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { openChatPane, readScreen } from './chat-pane.mjs';
-import { parseStat } from './proc-stat.mjs';
+import { parseStat, wrapped } from './proc-stat.mjs';
 import { ASKING } from './sessions.mjs';
 
 const PANE = /^%\d+$/, TMUX_KEY = /^[^|]+:@\d+\.(%\d+)$/, SHELLS = ['bash', 'zsh', 'sh', 'dash', 'fish'], CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
@@ -118,9 +118,9 @@ export function lives(procDir, pid, start) {
 }
 
 // tmux names a pane by the leader of the group that holds the terminal. A Claude started by "sh -c ..." is not that leader: the pane
-// is then called "sh", and neither a message nor /exit can go in.
+// is then called "sh". Δ 2027-01-01: that is fine when only its own shells share the group (wrapped); anything else there is not known, so no key goes in.
 export function windowShape(procDir, claudePid) {
-  const st = readStat(procDir, claudePid); return st && st.tpgid > 0 && st.pgrp > 0 && st.pgrp !== claudePid ? 'window_shape' : null;
+  const st = readStat(procDir, claudePid); return st && st.tpgid > 0 && st.pgrp > 0 && st.pgrp !== claudePid && !wrapped(claudePid, (pid) => readStat(procDir, pid)) ? 'window_shape' : null;
 }
 
 // The lock file of chat-pane.mjs (same folder, name and rules; it does not export it): the desk chat and this never type at once.
@@ -260,7 +260,7 @@ export function openKeys({ box, config = {}, sleep = (ms) => new Promise((r) => 
       const f = readSession(s.pid), st = stat(s.pid);
       if (!f || f.pid !== s.pid || !s.sessionId || f.sessionId !== s.sessionId || s.start == null || String(f.procStart) !== String(s.start)
         || TMUX_KEY.exec(f.tmux ?? '')?.[1] !== s.pane || f.tmux !== i.where) return { code: 'pane_no_claude' };
-      if (s.pid !== i.panePid && windowShape(box.procDir, s.pid)) return { code: 'window_shape' }; if (!['claude', 'node'].includes(i.command)) return { code: 'pane_no_claude' };
+      if (s.pid !== i.panePid && windowShape(box.procDir, s.pid)) return { code: 'window_shape' }; if (!['claude', 'node'].includes(i.command) && !wrapped(s.pid, stat)) return { code: 'pane_no_claude' };
       if (!st || st.start !== String(s.start) || !['R', 'S', 'D'].includes(st.state) || !(st.pgrp > 0) || st.pgrp !== st.tpgid) return { code: 'pane_no_claude' };
       let pid = s.pid; for (let k = 0; k < 6 && pid > 1 && pid !== i.panePid; k++) pid = stat(pid)?.ppid ?? 0;
       if (pid !== i.panePid) return { code: 'pane_no_claude' };
