@@ -33,3 +33,10 @@ test('MOD-T9 s4 the config wants one later', async () => {
   await m.startAll(); assert.equal(await m.follow('repos'), false); config.branches = true; assert.equal(await m.follow('repos'), false, 'not under a run'); held = null; assert.equal(await m.follow('repos'), true); assert.equal(m.state('repos'), 'on'); assert.equal(existsSync(join(dir, 'modules.json')), false);
   const rows = openModules({ defs: [mk('server', { legacy: (c) => ({ on: c.connectors.some((x) => x.kind === 'server') }) })], base: { config: {}, connectors: { list: () => [{ kind: 'server' }] } } }); await rows.startAll(); assert.equal(rows.state('server'), 'on', 'the rows of the connectors are handed to legacy()');
 });
+test('MOD-T9 s5 a part that became another thing: its users start again, not under a run', async () => {
+  const log = []; let held = null; const m = openModules({ defs: chain(log), want: { github: true, sessions: true, chat: true }, base: { held: () => held } }); await m.startAll(); log.length = 0;
+  assert.deepEqual(await m.renew('github'), ['sessions', 'chat']); assert.deepEqual(log.splice(0), ['-chat', '-sessions', '+sessions(1)', '+chat(1,)']); held = 'H-1'; assert.deepEqual(await m.renew('github'), []); assert.deepEqual(log, []);
+});
+test('MOD-T9 s6 an off kind says why, when its legacy() knows', async () => {
+  const m = openModules({ defs: [mk('repos', { legacy: () => ({ on: false, hint: 'config.json says no' }) })] }); await m.startAll(); const r = () => { const x = row(m.list(), 'repos'); return [x.state, x.reason]; }; assert.deepEqual(r(), ['off', 'config.json says no']); await m.connect('repos'); assert.deepEqual(r(), ['on', null]); await m.disconnect('repos'); assert.deepEqual(r(), ['off', null], 'a person did that');
+});

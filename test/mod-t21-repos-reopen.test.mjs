@@ -2,6 +2,7 @@
 // Owner words (lead, 1 Jan 2027, verbatim): "every outside link of the desk is a module behind one interface; connect and disconnect on the page"
 // s1 reopen() with a project added: the new one shows, the old reader was at rest first and starts nothing any more.
 // s2 while the old reader is in a round, reopen() answers soon and the swap waits for the end of that round.
+// s4 the last project goes: null, so the page answers as a desk with no Branches (enabled false); one comes: a reader again. The rule of today.
 // s3 a disconnect in the middle of a swap: it ends, and no reader opens behind it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,4 +36,9 @@ test('MOD-T21 s3 a disconnect in the middle', async (t) => {
     rmSync(join(box.top, 'gh.pid'), { force: true }); const last = part.branchesHold.now().branches; last.look(); await last.watch(); await part.reopen(); assert.equal(part.branchesHold.now().branches, last, 'a part that somebody kept opens no reader'); assert.equal(existsSync(join(box.top, 'gh.pid')), false);
   });
   assert.equal(nothingLeft(left), null);
+});
+test('MOD-T21 s4 no project left', async (t) => {
+  const box = repoBox(t), base = fakeCtx(box.base), m = openModules({ defs: [def], base, want: { repos: true } }); await m.startAll(); t.after(() => m.stopAll()); assert.ok(now(m));
+  const rows = base.config.branches; delete base.config.branches; await m.part('repos').reopen(); assert.equal(now(m), null); assert.match(m.list()[0].status.note, /no project yet/);
+  base.config.branches = { ...rows, enabled: false }; await m.part('repos').reopen(); assert.ok(now(m), 'connected on the page: a false of the file does not hide the projects'); base.config.branches = { enabled: true, repos: [] }; assert.ok(now(m), 'on in the file with an empty list: as today');
 });

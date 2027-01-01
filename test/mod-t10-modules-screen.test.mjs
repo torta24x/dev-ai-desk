@@ -91,3 +91,11 @@ test('MOD-T10 s5 the next start, a setting, many, and the test', async () => {
 test('MOD-T10 s6 no answer: the Connectors page of today, with no strip above it', async () => {
   for (const o of [{ answer: null }, { owner: false }]) { const d = await open(o); assert.equal(d.root.querySelectorAll('.modrow').length, 0); assert.equal(d.q(d.id('set-seg')).hidden, true); assert.equal(d.box.hidden, false); assert.ok(d.calls.includes('connectors show')); assert.equal(await d.m.page.open(['modules']), false); if (o.owner === false) assert.equal(d.sent.length, 0); }
 });
+test('MOD-T10 s7 after a reload the row still says what the next start brings (want)', async () => {
+  const at = async (state, want, live = false) => { const d = await open({ answer: { fresh: false, modules: [mod('public', 'Public address', state, { live, want })] } }); return [['mod-connect', 'mod-disconnect'].filter((x) => d.has('public', x)).map((x) => x.slice(4)).join(' '), d.has('public', 'mod-next')?.className ?? null]; };
+  assert.deepEqual(await at('on', false), ['connect', 'modnote now']); assert.deepEqual(await at('off', true), ['disconnect', 'modnote now']); assert.deepEqual(await at('on', true), ['disconnect', 'modnote']); assert.deepEqual(await at('off', false), ['connect', 'modnote']);
+  assert.deepEqual(await at('failed', true), ['connect disconnect', 'modnote']); assert.deepEqual(await at('off', true, true), ['connect', null], 'a live one waits for what it needs');
+});
+test('MOD-T10 s8 an off row shows its reason', async () => {
+  const d = await open({ answer: { fresh: false, modules: [mod('repos', 'Repos', 'off', { reason: 'config.json says no' }), mod('docs', 'Docs', 'off')] } }); assert.equal(d.text(d.has('repos', 'mod-hint')), 'config.json says no'); assert.equal(d.has('docs', 'mod-hint'), null);
+});

@@ -35,6 +35,8 @@ test('s5 branches.enabled false wins over a repo, and the row says so', () => {
   const { c } = rig(); c.add({ kind: 'repo', name: 'my-app', path: '/first' }); c.add({ kind: 'repo', name: 'by-url', url: 'https://github.com/someone/other.git' });
   const of = (config) => c.view(config).connectors.map((r) => [r.fromConfig, r.live]);
   assert.deepEqual(of({ branches: { enabled: false } }), [[['branches.enabled'], false], [[], true]]); assert.deepEqual(of({ branches: { enabled: true } }), [[[], true], [[], true]]); assert.deepEqual(of({}), [[[], true], [[], true]]);
+  // 2027-01-01 (T-0425): with the modules it is the state of the repos module that counts, not the word of the file
+  const now = (config, reposOn) => c.view(config, { reposOn }).connectors.map((r) => [r.fromConfig, r.live]); assert.deepEqual(now({ branches: { enabled: false } }, true), [[[], true], [[], true]]); assert.deepEqual(now({ branches: { enabled: true } }, false), [[['branches.enabled'], false], [[], true]]);
 });
 test('s6 a repo asks for a start only when the config names folders, and only while the folders differ', () => {
   const { top, c } = rig(), says = (config) => c.view(config).restart; const a = c.add({ kind: 'repo', name: 'my-app', path: '~/my-app' });

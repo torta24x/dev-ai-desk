@@ -32,6 +32,8 @@ export async function findModules({ seed = [], folder = new URL('./', import.met
   return { defs, onSeed };
 }
 
+// The core reads the keys of these from config.json, at the start: a value of the page would be a word that nobody hears.
+const FILE_ONLY = new Set(['public', 'signin']);
 const textOk = (v, max) => typeof v === 'string' && v.length >= 1 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v) && v === v.trim();
 const FITS = { text: (v) => textOk(v, 300) && !v.startsWith('-'), path: TYPES.path, host: TYPES.host, port: TYPES.port, user: TYPES.user, url: TYPES.url, number: (v) => typeof v === 'number' && Number.isFinite(v), bool: (v) => typeof v === 'boolean',
   list: (v) => Array.isArray(v) && v.length <= 50 && v.every((x) => textOk(x, 300) && !x.startsWith('-')), choice: (v, f) => f.options.includes(v) };
@@ -56,20 +58,21 @@ export function openModules({ defs, base = {}, want = {}, values = {}, secrets =
   function memory(on0, values0) { const on = { ...on0 }, vals = { ...values0 }; return { on: (k) => on[k], values: (k) => vals[k] ?? {}, set: (c) => { for (const [k, x] of Object.entries(c)) { if (x.on !== undefined) on[k] = x.on; if (x.values) vals[k] = x.values; } } }; }
   function pocket(given) { const s = { ...given }, id = (k, key) => `${k}:${key}`; return { get: (k, key) => s[id(k, key)] ?? null, isSet: (k, key) => s[id(k, key)] != null, set: (k, key, v) => { s[id(k, key)] = v; }, drop: (k, key) => { delete s[id(k, key)]; } }; }
 
-  // What config.json says of a kind; never a throw: one odd config must not take the page away.
+  // What config.json says of a kind: { on, values, hint? }, hint = why it is off, for the row of an off kind that nobody switched. Never a throw: one odd config must not take the page away.
   // The rows of the connectors come along as config.connectors, for the modules whose rows they are.
   const told = () => { const rows = base.connectors?.list?.(); return rows ? { ...(base.config ?? {}), connectors: rows } : base.config ?? {}; };
   const old = (d) => { try { return d.legacy?.(told(), base.example ?? {}) ?? {}; } catch (e) { return { on: true, fault: reasonOf(e) }; } };
   const wanted = (d) => d.fixed || (keep.on(d.kind) ?? (isFresh ? d.byDefault === 'on' : d.legacy ? Boolean(old(d).on) : d.byDefault === 'on'));
   // Each field with its value and where it comes from: config.json, else the page, else what legacy() fills in, else the fallback of the field.
-  function fieldsNow(d, page = keep.values(d.kind)) {
+  const pageOf = (d) => (FILE_ONLY.has(d.kind) ? {} : keep.values(d.kind));
+  function fieldsNow(d, page = pageOf(d)) {
     const file = old(d).values ?? {};
     return d.fields.map((f) => {
-      const given = file[f.key], inFile = given !== undefined && (!f.configKey || at(base.config, f.configKey) !== undefined);
+      const given = file[f.key]; if (FILE_ONLY.has(d.kind)) return { f, value: given ?? f.fallback, from: 'config.json' }; const inFile = given !== undefined && (!f.configKey || at(base.config, f.configKey) !== undefined);
       const [value, from] = inFile ? [given, 'config.json'] : page[f.key] !== undefined ? [page[f.key], 'page'] : [given ?? f.fallback, 'fallback']; return { f, value, from };
     });
   }
-  const valuesNow = (d, page = keep.values(d.kind)) => ({ ...Object.fromEntries(Object.entries({ ...page, ...(old(d).values ?? {}) }).filter(([, v]) => v !== undefined)), ...Object.fromEntries(fieldsNow(d, page).filter((x) => x.value !== undefined).map((x) => [x.f.key, x.value])) });
+  const valuesNow = (d, page = pageOf(d)) => ({ ...Object.fromEntries(Object.entries({ ...page, ...(old(d).values ?? {}) }).filter(([, v]) => v !== undefined)), ...Object.fromEntries(fieldsNow(d, page).filter((x) => x.value !== undefined).map((x) => [x.f.key, x.value])) });
 
   // No text of a module leaves with one of its secrets in it, however it is spelled.
   function clean(d, v) {
@@ -79,7 +82,7 @@ export function openModules({ defs, base = {}, want = {}, values = {}, secrets =
   }
   function ctxOf(d, mine, page) {
     const say = (text) => log(`${d.kind}: ${clean(d, String(text))}`);
-    return { ...base, kind: d.kind, fresh: isFresh, values: valuesNow(d, page), secret: (key) => safe.get(d.kind, key), part: (kind) => (isOpen(row(kind).state) ? row(kind).part : null), log: say,
+    return { ...base, kind: d.kind, fresh: isFresh, values: valuesNow(d, page ?? pageOf(d)), secret: (key) => safe.get(d.kind, key), part: (kind) => (isOpen(row(kind).state) ? row(kind).part : null), log: say,
       every: (name, ms, f) => { if (mine.ended) return null; const t = setInterval(() => { Promise.resolve().then(f).catch((e) => say(`${name}: ${reasonOf(e)}`)); }, ms); t.unref?.(); mine.timers.add(t); return t; },
       child: (k) => { if (mine.ended) stopChild(k); else { mine.kids.add(k); k.once?.('exit', () => mine.kids.delete(k)); } return k; }, onStop: (f) => { mine.ends.push(f); } };
   }
@@ -123,7 +126,7 @@ export function openModules({ defs, base = {}, want = {}, values = {}, secrets =
   function taken(d, given) {
     if (given === undefined) return { page: undefined }; const no = (reason, code = 'bad_request') => ({ no: { ok: false, code, reason } }); if (!isObj(given)) return no('values: not an object'); const page = { ...keep.values(d.kind) };
     for (const [key, raw] of Object.entries(given)) {
-      const f = d.fields.find((x) => x.key === key); if (!f) return no('values: no such field'); if (raw === null || raw === '') { delete page[key]; continue; }
+      const f = d.fields.find((x) => x.key === key); if (!f) return no('values: no such field'); if (FILE_ONLY.has(d.kind)) return no(`${f.label}: set ${f.configKey ?? f.key} in config.json, then start the desk again`); if (raw === null || raw === '') { delete page[key]; continue; }
       const v = ['port', 'number'].includes(f.type) && typeof raw === 'string' && /^-?\d+(?:\.\d+)?$/.test(raw.trim()) ? Number(raw) : raw;
       if (looksSecret(v)) return no(`${f.label}: this looks like a secret`, 'secret_here'); if (!FITS[f.type](v, f)) return no(`${f.label}: not a right value`); page[key] = structuredClone(v);
     }
@@ -164,7 +167,7 @@ export function openModules({ defs, base = {}, want = {}, values = {}, secrets =
   }
   // Looks, and changes nothing: whatever the test opened with ctx ends with it.
   async function check(kind, { values: given } = {}) {
-    const d = by.get(kind); if (!d) return { ok: false, code: 'unknown_kind' }; const t = taken(d, given); if (t.no) return t.no; const mine = sheet(), page = t.page ?? keep.values(kind);
+    const d = by.get(kind); if (!d) return { ok: false, code: 'unknown_kind' }; const t = taken(d, given); if (t.no) return t.no; const mine = sheet(), page = t.page ?? pageOf(d);
     try { const r = await within(LIMITS.testMs, Promise.resolve().then(() => d.test(valuesNow(d, page), ctxOf(d, mine, page))), 'no answer in time'); return r?.ok === true ? { ok: true } : clean(d, { ok: false, why: reasonOf(r?.why ?? 'failed'), fix: r?.fix == null ? null : String(r.fix).slice(0, LIMITS.reason) }); }
     catch (e) { return clean(d, { ok: false, why: reasonOf(e), fix: e?.fix ?? null }); } finally { try { await endOf(mine, null); } catch { /* it was a look */ } }
   }
@@ -185,12 +188,14 @@ export function openModules({ defs, base = {}, want = {}, values = {}, secrets =
     stopAll: async () => { for (const k of [...order].reverse()) if (row(k).state !== 'off') await stopOne(k); },
     // The config changed while the desk runs (a Repo connector): a kind that it now wants starts, on the seed too. Nothing is written, and no run is disturbed.
     follow: (kind) => locked(kind, async () => { const d = by.get(kind); if (!d || row(kind).state !== 'off' || !wanted(d) || busy()) return false; const r = await startOne(kind); if (r.ok) await again(kind); return r.ok; }),
+    // What a module hands out became another thing by itself (the first project came, the last one went): its users start again. Not under a run.
+    renew: (kind) => locked(kind, async () => (isOpen(row(kind).state) && !busy() ? again(kind) : [])),
     state: (kind) => row(kind).state, part: (kind) => (isOpen(row(kind).state) ? row(kind).part : null),
     parts: (publicMode = false) => partsOf(order.map((k) => ({ kind: k, state: row(k).state, part: row(k).part })), publicMode),
     gate: (method, path) => { const c = claimOf(list, method, path); return !c || isOpen(row(c.kind).state) ? null : c.off; }, claims: (method, path) => claimsOf(list, method, path),
     list: () => order.map((k) => {
       const d = by.get(k), r = row(k); let status = null; if (r.state === 'on') { try { status = r.status(); } catch (e) { status = { ok: false, why: reasonOf(e) }; } status = clean(d, status ?? null); }
-      return { kind: k, label: d.label, about: d.about, state: r.state, reason: r.reason, fix: r.fix, status, needs: d.needs, uses: d.uses, neededBy: neededBy(list, k), live: live(d), fixed: d.fixed, instances: d.instances, onSeed: seeds.has(k), found: r.state === 'off' ? foundOf(d) : null, tabs: d.tabs, jobs: d.jobs, data: d.data,
+      return { kind: k, label: d.label, about: d.about, state: r.state, reason: r.reason ?? (r.state === 'off' && keep.on(k) === undefined ? old(d).hint ?? null : null), fix: r.fix, status, needs: d.needs, uses: d.uses, neededBy: neededBy(list, k), live: live(d), fixed: d.fixed, instances: d.instances, onSeed: seeds.has(k), want: Boolean(wanted(d)), found: r.state === 'off' ? foundOf(d) : null, tabs: d.tabs, jobs: d.jobs, data: d.data,
         fields: fieldsNow(d).map(({ f, value, from }) => ({ key: f.key, label: f.label, type: f.type, required: f.required, ...(f.options ? { options: f.options } : {}), configKey: f.configKey ?? null, value: looksSecret(value) ? null : value ?? null, from })), secrets: d.secrets.map((s) => ({ key: s.key, label: s.label, set: safe.isSet(k, s.key) })) };
     }) };
 }

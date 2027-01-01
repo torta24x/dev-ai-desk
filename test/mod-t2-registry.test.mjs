@@ -7,6 +7,7 @@
 // s4 the hold: with a run that holds the accounts nothing changes, and nothing is written
 // s5 a def that names a core file as its data is refused; delete data works only while off and stays in the data folder
 // s6 values: config.json wins over the page, the page over the fallback; a wrong value and a value like a secret are refused
+// s8 what the core reads from config.json only (public, sign-in) takes no value of the page, and says so
 // s7 a module that is live false keeps the choice and changes nothing now
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -96,4 +97,10 @@ test('MOD-T2 s7 live false and the seed: the choice is kept, nothing changes now
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'modules.json'), 'utf8')).modules, { public: { on: false }, ci: { on: false } });
   const n = openModules({ defs: defs(), dataDir: dir }); await n.startAll(); assert.equal(n.state('public'), 'off'); assert.equal(n.state('ci'), 'off'); assert.equal(starts, 1);
   const fixed = openModules({ defs: [mk('signin', { fixed: true })] }); await fixed.startAll(); assert.deepEqual(await fixed.disconnect('signin'), { ok: false, code: 'fixed' });
+});
+test('MOD-T2 s8 a value that only config.json can give', async () => {
+  const def = (kind, more) => mk(kind, { fields: [{ key: 'port', label: 'Port', type: 'port', fallback: 8, configKey: `${kind}.port` }], legacy: (c) => ({ on: false, values: { port: c[kind]?.port } }), ...more }); const dir = folder();
+  writeFileSync(join(dir, 'modules.json'), JSON.stringify({ version: 1, modules: { public: { values: { port: 9 } } } })); const m = openModules({ defs: [def('public', { live: false }), def('signin', { fixed: true }), def('docs')], dataDir: dir, base: { config: { signin: { port: 7 } } } });
+  for (const kind of ['public', 'signin']) { const r = await m.connect(kind, { values: { port: 99 } }); assert.deepEqual([r.ok, r.code], [false, 'bad_request']); assert.match(r.reason, new RegExp(`${kind}\\.port in config\\.json`)); } assert.equal((await m.connect('docs', { values: { port: 99 } })).ok, true);
+  assert.deepEqual(m.list().map((r) => [r.kind, r.fields[0].value, r.fields[0].from]), [['public', 8, 'config.json'], ['signin', 7, 'config.json'], ['docs', 99, 'page']]);
 });
