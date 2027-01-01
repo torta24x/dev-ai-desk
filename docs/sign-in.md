@@ -63,6 +63,14 @@ The two view-user lines only tell. They do not change the exit code.
 
 A change of `owners`, `users` or `agents` in `config.json` needs a new start of the desk.
 
+## On the Modules page
+
+The row **Sign-in** of Settings, Modules shows the switch. It is a setting, so it has no Disconnect.
+
+- On or off is the value of `signIn.enabled` in `config.json`, as the desk read it at its start. The page cannot switch it.
+- The row says what is wrong: no owner has a passcode, the value has quotes, the key has other letters, or `DESK_SIGNIN=off`.
+- On a new install the public address waits for this switch. See [public-access.md](public-access.md).
+
 ## The two addresses
 
 | | Local | Public |
