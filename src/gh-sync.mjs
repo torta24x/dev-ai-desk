@@ -1,5 +1,5 @@
 // T-0406 (2026-12-31): the two-way sync of the tickets with a GitHub board. One round: read the accounts, the repos, the board; bring each linked pair in step; then make what is missing.
-//   openGhSync({ store, clients, file, config, now, wait, log }) -> { round(), status(), close() }
+//   openGhSync({ store, clients, file, config, now, wait, log }) -> { round(), status(), close(), stop() }
 //   clients: one for each account (src/gh-client.mjs). Each account has a board of its own, made when its first ticket goes out: a personal board does not show its owner the private issues of another account (tried 31 Dec).
 //   config: { mode: read | write, repos, notRepos, newAfter, board, user, perHour, noRepo: skip | draft }
 // noRepo draft (1 Jan 2027): a ticket whose repo is on no account is a draft card, a card without an issue, on the board of the first account. All tickets go out, the ended ones last and closed.
@@ -12,7 +12,9 @@ export { WORDS };
 const HOUR = 3_600_000, REST = 15 * 60_000, REPOS_EVERY = 5 * 60_000, SLOW = 5 * 60_000, AT_ONCE = 10; // new tickets in one round, so that a move never waits long
 const stop = (why) => Object.assign(new Error(why), { why });
 
-export function openGhSync({ store, clients, file, config: set, now = Date.now, wait = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); }), log = console.error }) {
+export function openGhSync({ store, clients: given, file, config: set, now = Date.now, wait = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); }), log = console.error }) {
+  // 2027-01-01 (T-0425): after stop() no call to GitHub starts; the round in flight ends at its next call.
+  let ended = false, stopped = null; const clients = given.map((c) => new Proxy(c, { get: (o, k) => (typeof o[k] === 'function' ? async (...a) => { if (ended) throw stop('stopped'); return o[k](...a); } : o[k]) }));
   const db = new DatabaseSync(file); db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS link (ticket TEXT PRIMARY KEY, repo TEXT, issue TEXT UNIQUE, number INTEGER, url TEXT, item TEXT, own INTEGER, base TEXT, body TEXT, ask INTEGER DEFAULT 0, missed INTEGER DEFAULT 0, since INTEGER); CREATE TABLE IF NOT EXISTS kept (k TEXT PRIMARY KEY, v TEXT)');
   if (!db.prepare('PRAGMA table_info(link)').all().some((c) => c.name === 'shown')) db.exec('ALTER TABLE link ADD COLUMN shown TEXT'); // the texts that the card has
   const links = new Map(db.prepare('SELECT * FROM link').all().map((r) => [r.ticket, { ...r, base: r.base ? JSON.parse(r.base) : null }]));
@@ -23,7 +25,7 @@ export function openGhSync({ store, clients, file, config: set, now = Date.now, 
   let restUntil = 0, busy = null, last = { at: null, ok: false, why: null }, toCreate = 0, spent = [], faults = new Map();
 
   // Every write goes through here: one after the other, under the limit of an hour.
-  async function put(f) { const t = now(); spent = spent.filter((x) => x > t - HOUR); if (spent.length >= perHour) throw stop('budget'); spent.push(t); const out = await f(); await wait(1000); return out; }
+  async function put(f) { const t = now(); spent = spent.filter((x) => x > t - HOUR); if (spent.length >= perHour) throw stop('budget'); spent.push(t); const out = await f(); if (!ended) await wait(1000); return out; }
   const ok = (login) => accounts.find((a) => a.login === login)?.state === 'ok';
   const drafts = () => set.noRepo === 'draft' && accounts.length > 0 && accounts.every((a) => a.state === 'ok') && !open.has(home.client.login); // an account that is not read could hold that repo
   const never = new Set((set.notRepos ?? []).map(shortOf)), stays = (t) => { const s = shortOf(t.repo); return never.has(s) || known.has(s); };
@@ -34,7 +36,7 @@ export function openGhSync({ store, clients, file, config: set, now = Date.now, 
     if (now() - reposAt < REPOS_EVERY) return; const seen = [], list = [], all = new Set();
     for (const c of clients) {
       let state = 'ok'; try { const me = await c.whoami(); if (me.login !== c.login) state = 'another account is signed in'; else if (!me.scopes.includes('repo')) state = 'no repo permission'; else if (!me.scopes.includes('project')) state = 'no board permission'; if (state === 'ok' || state === 'no board permission') { const own = await c.repos(); for (const r of own) all.add(shortOf(r.name)); for (const r of chosen(own, set)) list.push({ ...r, client: c }); } }
-      catch (e) { if (e.why === 'limit') throw e; state = e.why === 'signed out' ? 'signed out' : 'could not be read'; }
+      catch (e) { if (['limit', 'stopped'].includes(e.why)) throw e; state = e.why === 'signed out' ? 'signed out' : 'could not be read'; }
       seen.push({ login: c.login, state });
     }
     accounts = seen; repos = list; known = all; reposAt = now();
@@ -92,7 +94,7 @@ export function openGhSync({ store, clients, file, config: set, now = Date.now, 
     if (!write) return; const cards = new Map(), looked = new Set(); // looked: the accounts whose board was read in this round
     for (const c of clients) { if (!ok(c.login)) continue; const board = await boardOf(c, false); if (board) for (const x of await c.items(board)) cards.set(x.issue, x); looked.add(c.login); }
     const byKey = new Map(list.map((t) => [t.key, t])); faults = new Map();
-    const each = async (key, f) => { try { await f(); } catch (e) { if (['budget', 'limit', 'signed out'].includes(e.why)) throw e; faults.set(key, e.why ?? 'failed'); } };
+    const each = async (key, f) => { if (ended) throw stop('stopped'); try { await f(); } catch (e) { if (['budget', 'limit', 'signed out', 'stopped'].includes(e.why)) throw e; faults.set(key, e.why ?? 'failed'); } };
     for (const l of [...links.values()]) { const repo = l.repo === home.name ? home : repos.find((r) => r.name === l.repo); if (!l.base || !byKey.has(l.ticket) || !repo || !looked.has(repo.client.login)) continue; const card = cards.get(l.issue); if (!card) { if (l.missed < 2) save({ ...l, missed: l.missed + 1 }); continue; } if (l.missed) { l.missed = 0; save(l); } await each(l.ticket, () => step(byKey.get(l.ticket), l, card, repo)); }
     await strays(byKey, cards); list = [...byKey.values()];
     let n = 0; const room = () => spent.filter((x) => x > now() - HOUR).length < perHour * 0.75; // the rest of the hour is for changes
@@ -106,9 +108,9 @@ export function openGhSync({ store, clients, file, config: set, now = Date.now, 
     const out = {}; for (const t of list) { const k = textsOf(t).repo; if (k in out) continue; const r = repoOf(t), board = r && boards.get(r.client.login); if (board) out[k] = `${board.url}/views/1?filterQuery=${encodeURIComponent(r.draft ? (k ? `desk-repo:"${k.replace(/"/g, '')}"` : 'no:desk-repo') : `repo:${r.name}`)}`; } return out;
   }
   const round = () => (busy ??= (async () => {
-    if (now() < restUntil) return; try { await go(); last = { at: now(), ok: true, why: null }; }
-    catch (e) { if (e.why === 'budget') last = { at: now(), ok: true, why: null }; else { if (e.why === 'limit') restUntil = now() + REST; if (e.why === 'signed out') reposAt = -Infinity; last = { ...last, ok: false, why: e.why ?? 'failed' }; log(`the GitHub sync stopped a round: ${e.why ?? e.name}`); } } // the reason only: no title, no text
+    if (ended || now() < restUntil) return; try { await go(); last = { at: now(), ok: true, why: null }; }
+    catch (e) { if (e.why === 'stopped') return; if (e.why === 'budget') last = { at: now(), ok: true, why: null }; else { if (e.why === 'limit') restUntil = now() + REST; if (e.why === 'signed out') reposAt = -Infinity; last = { ...last, ok: false, why: e.why ?? 'failed' }; log(`the GitHub sync stopped a round: ${e.why ?? e.name}`); } } // the reason only: no title, no text
   })().finally(() => { busy = null; }));
-  return { round, close: () => db.close(), status: () => { const all = [...links.values()]; return { mode: set.mode, at: last.at, ok: last.ok, why: last.why, resting: now() < restUntil, accounts, repos: repos.map((r) => r.name), boards: [...boards.values()].map((b) => b.url), repoLinks, toCreate, linked: all.filter((l) => l.base).length,
+  return { round, close: () => db.close(), stop: () => (stopped ??= (async () => { ended = true; await busy; db.close(); })()), status: () => { const all = [...links.values()]; return { mode: set.mode, at: last.at, ok: last.ok, why: last.why, resting: now() < restUntil, accounts, repos: repos.map((r) => r.name), boards: [...boards.values()].map((b) => b.url), repoLinks, toCreate, linked: all.filter((l) => l.base).length,
     asks: all.filter((l) => l.ask).map((l) => l.ticket), lost: all.filter((l) => l.missed >= 2).map((l) => l.ticket), faults: Object.fromEntries(faults), links: Object.fromEntries(all.filter((l) => l.url).map((l) => [l.ticket, { number: l.number, url: l.url }])) }; } };
 }

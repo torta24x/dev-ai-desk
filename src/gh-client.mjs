@@ -1,23 +1,24 @@
 // T-0406 (2026-12-31): one GitHub account for the board sync, through the gh program. Its sign-in is in a folder of its own (GH_CONFIG_DIR) or, without dir, the usual one; no token is read here.
-//   openGhClient({ login, dir, run, env }) -> whoami, repos, findBoard, makeBoard, prepare, items, createIssue, createDraft, addItem, setCard, setTexts, editIssue, editDraft, comment, recent
+//   openGhClient({ login, dir, run, env, signal }) -> whoami, repos, findBoard, makeBoard, prepare, items, createIssue, createDraft, addItem, setCard, setTexts, editIssue, editDraft, comment, recent
 // The words of a ticket go in over stdin, so no process list shows them. A fault is one word (why); the text GitHub gave with it stays here.
 import { execFile } from 'node:child_process';
 import { WORDS } from './gh-sync-rules.mjs';
 
 const fault = (why) => Object.assign(new Error(`GitHub: ${why}`), { why });
 const COLOURS = { Inbox: 'GRAY', Ready: 'BLUE', Building: 'YELLOW', Paused: 'GRAY', Review: 'PURPLE', 'Waiting for owner': 'ORANGE', Done: 'GREEN', Duplicate: 'GRAY' };
-const runGh = (args, input, env) => new Promise((resolve, reject) => {
-  const child = execFile('gh', args, { env, timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' }, (e, stdout, stderr) => (e ? reject(Object.assign(e, { stdout, stderr })) : resolve(stdout)));
+const runGh = (args, input, env, signal) => new Promise((resolve, reject) => {
+  const child = execFile('gh', args, { env, ...(signal ? { signal } : {}), timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' }, (e, stdout, stderr) => (e ? reject(Object.assign(e, { stdout, stderr })) : resolve(stdout)));
   child.stdin.on('error', () => {}); child.stdin.end(input ?? '');
 });
 function whyOf(e) {
+  if (e.code === 'ABORT_ERR') return 'stopped'; // 2027-01-01 (T-0425): the stop of the sync ended the child
   if (e.code === 'ENOENT') return 'no gh'; if (e.killed || e.signal) return 'timeout'; const all = `${e.stderr ?? ''}\n${e.stdout ?? ''}`;
   if (/rate.?limit|RATE_LIMITED|abuse detection|submitted too quickly/i.test(all)) return 'limit'; if (/INSUFFICIENT_SCOPES/.test(all)) return 'no permission'; if (/gh auth login|HTTP 401|Bad credentials/i.test(all)) return 'signed out'; if (/NOT_FOUND|HTTP 404/.test(all)) return 'not found'; if (/FORBIDDEN|HTTP 403/.test(all)) return 'no permission'; return 'failed';
 }
 
-export function openGhClient({ login, dir = null, run = runGh, env = process.env }) {
+export function openGhClient({ login, dir = null, run = runGh, env = process.env, signal }) {
   const child = { PATH: env.PATH ?? '', HOME: env.HOME ?? '', LANG: 'C.UTF-8', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', ...(dir ? { GH_CONFIG_DIR: dir } : {}) };
-  const gh = async (args, input) => { try { return await run(args, input, child); } catch (e) { throw fault(whyOf(e)); } };
+  const gh = async (args, input) => { try { return await run(args, input, child, signal); } catch (e) { throw fault(whyOf(e)); } };
   async function ask(query, variables = {}) {
     const text = await gh(['api', 'graphql', '--input', '-'], JSON.stringify({ query, variables })); let out; try { out = JSON.parse(text); } catch { throw fault('bad answer'); }
     if (out.errors?.length) throw fault(whyOf({ stdout: JSON.stringify(out.errors) })); return out.data;
