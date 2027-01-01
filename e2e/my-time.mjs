@@ -5,7 +5,7 @@
 // 08 dark and light. 09 header pin at 1366x768 and 1920x1080, tab shown and hidden: one height, one row, "I am" and New ticket inside the window. 10 work area: the first table row starts under 15 % of 1080.
 // 11 no console error, no request to another host. 12 a second desk with myTime off: no /api/my-time* request, no console error, a header of the same height.
 // 13 a past day is only read. 14 a plain browser of Playwright (navigator.webdriver) sends no beat; the one of this script says that it is a person, and sends one.
-// 15 (round 2, T-0429) a made-up focus file of a machine and a page slot: the marks mac and page, "Mac focus", "Our page", the note of a machine with no window data.
+// 15 (round 2, T-0429) a made-up focus file of a machine and a page slot: the marks focus and page, "Focus", "Our page", the note of a machine with no window data.
 // Run: PLAYWRIGHT_DIR=<folder that holds @playwright/test> node e2e/my-time.mjs     Env: DESK_E2E_SHOTS (default <worktree>/.playwright-mcp), DESK_E2E_SCRATCH.
 // Shots (1920): my-time-dark.png, my-time-light.png, my-time-row-open.png, my-time-bar-on-board.png, my-time-1366.png, my-time-focus.png. Prints "steps passed: n of N". Exit 0 only when all passed; 2 = could not start.
 // Own HOME, data and ports; each desk is stopped by this process. Invented names only. A scratch transcript is the only message text, and it says nothing real.
@@ -96,18 +96,20 @@ try {
     const beats = async (person) => { const c = await context(undefined, 'owner1', 'dark', person), p = await c.newPage(); let n = 0; p.on('request', (r) => { if (new URL(r.url()).pathname === '/api/my-time/beat') n++; }); await p.goto(`${on.url}/board`); await p.waitForSelector('#mtTab:not([hidden])'); eq(await p.evaluate(() => navigator.webdriver), !person, 'navigator.webdriver'); await p.bringToFront(); for (let i = 0; i < 80 && !(person && n); i++) { await p.mouse.move(300 + i, 400); await wait(500); } await c.close(); return n; };
     must(await beats(true) >= 1, 'a person sends a beat'); eq(await beats(false), 0, 'beats of a plain driven browser');
   });
-  await step('15 a focus file and a page slot: the marks, "Mac focus", "Our page" and the note of a machine with no data', async () => {
+  await step('15 a focus file and a page slot: the marks, "Focus", "Our page" and the note of a machine with no data', async () => {
     const now = Date.now(), inbox = join(on.scratch, 'inbox'), secs = Math.floor(now / 1000), note = { windows: 40, titled: 40, lastWindow: secs - 5, lastAway: secs - 5 };
-    writeFileSync(join(inbox, 'mac.focus'), JSON.stringify({ machine: 'mac', source: 'mac-focus', at: now, hours: 48, note, spans: [{ group: 'Group B', start: secs - 20 * 60, seconds: 10 * 60 }, { group: 'Tally', start: secs - 8 * 60, seconds: 3 * 60 }] }));
+    writeFileSync(join(inbox, 'mac.focus'), JSON.stringify({ machine: 'mac', source: 'mac-focus', at: now, hours: 48, note, spans: [{ group: 'Group B', start: secs - 20 * 60, seconds: 10 * 60 }, { group: 'Side work', start: secs - 8 * 60, seconds: 3 * 60 }] }));
     writeFileSync(join(inbox, 'mac2.focus'), JSON.stringify({ machine: 'mac2', source: 'mac-focus', at: now, hours: 48, note: { windows: 0, titled: 0, lastWindow: null, lastAway: null }, spans: [] }));
+    const made = await fetch(`${on.url}/api/tickets`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-desk-user': 'owner1' }, body: JSON.stringify({ version: 'R1', category: 'Desk', feature: 'Board', name: 'A made-up ticket', ownerWords: 'made up' }) });
+    eq((await made.json()).key, 'T-0001', `the ticket of the slots (${made.status})`);
     const slot = Math.floor((now - 4 * 60000) / 300000), sentSlot = await fetch(`${on.url}/api/my-time/slots`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-desk-user': 'owner1' }, body: JSON.stringify({ ticket: 'T-0001', slots: [[slot, 6]] }) });
-    eq(sentSlot.status, 200, 'the slot call'); must((await sentSlot.json()).ok === true, 'the slot answer');
+    eq(sentSlot.status, 200, 'the slot call'); eq((await sentSlot.json()).added, 1, 'the slot is kept');
     await page.click('#mtTab'); await T('mt-focus').first().waitFor({ timeout: 30000 }); must(/mac2 focus: no data since \d\d:\d\d/.test(await T('mt-focus').first().innerText()), 'the note of mac2');
     const rowB = ROW('Group B'); await rowB.waitFor(); if ((await T('mt-open', rowB).getAttribute('aria-expanded')) !== 'true') await T('mt-open', rowB).click();
-    const mac = T('mt-part', rowB).filter({ hasText: 'Mac focus' }); await mac.first().waitFor({ timeout: 30000 }); must((await mac.first().innerText()).includes('1 stretch'), 'one stretch'); eq(await T('mt-src', mac.first()).getAttribute('data-src'), 'mac', 'the mark of a focus part');
+    const mac = T('mt-part', rowB).filter({ hasText: 'Focus' }); await mac.first().waitFor({ timeout: 30000 }); must((await mac.first().innerText()).includes('1 stretch'), 'one stretch'); eq(await T('mt-src', mac.first()).getAttribute('data-src'), 'focus', 'the mark of a focus part');
     const other = ROW('Other'); await other.waitFor(); if ((await T('mt-open', other).getAttribute('aria-expanded')) !== 'true') await T('mt-open', other).click();
     const ourpage = T('mt-part', other).filter({ hasText: 'Our page' }); await ourpage.first().waitFor({ timeout: 30000 }); must((await ourpage.first().innerText()).includes('T-0001') && (await ourpage.first().innerText()).includes('1 slot'), 'the slot line'); eq(await T('mt-src', ourpage.first()).getAttribute('data-src'), 'page', 'the mark of a slot');
-    await T('mt-focus-name').first().waitFor(); must((await T('mt-focus-name').first().innerText()).includes('no group named Tally'), 'the name that fits no group');
+    await T('mt-focus-name').first().waitFor(); must((await T('mt-focus-name').first().innerText()).includes('no group named Side work'), 'the name that fits no group');
     await page.setViewportSize({ width: 1920, height: 1080 }); await shot('my-time-focus.png');
   });
 } finally { await browser?.close().catch(() => {}); for (const d of desks) await d.stop().catch(() => {}); }

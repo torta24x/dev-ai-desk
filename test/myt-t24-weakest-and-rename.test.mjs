@@ -19,8 +19,8 @@ test('MYT-T24 s1 F8: focus with no group is the weakest: A 11, Other "(no rule)"
   const r = run({ moments: msgs('16:00', '16:09'), spans: [row(null, '15:55', '16:30')] }); assert.equal(groupMs(r, A), ms(11)); assert.equal(r.other.ms, ms(24)); assert.equal(r.totalMs, ms(35)); assert.ok(addsUp(r));
   assert.deepEqual(r.other.parts.map((p) => [p.kind, p.name, p.ms, p.n, p.first, p.last]), [['focus', '(no rule)', ms(24), 1, at('15:55'), at('16:30')]]); assert.equal(r.groups.find((g) => g.id === A.id).parts.find((p) => p.kind === 'repo').n, 2);
 });
-test('MYT-T24 s2 a name that fits no group is weak too: Other "Tally" 24 beside A 11', () => {
-  const r = run({ moments: msgs('16:00', '16:09'), spans: [row('Tally', '15:55', '16:30')] }); assert.equal(groupMs(r, A), ms(11)); assert.equal(r.other.ms, ms(24)); assert.equal(r.other.parts[0].name, 'Tally'); assert.equal(r.totalMs, ms(35));
+test('MYT-T24 s2 a name that fits no group is weak too: Other "Side work" 24 beside A 11', () => {
+  const r = run({ moments: msgs('16:00', '16:09'), spans: [row('Side work', '15:55', '16:30')] }); assert.equal(groupMs(r, A), ms(11)); assert.equal(r.other.ms, ms(24)); assert.equal(r.other.parts[0].name, 'Side work'); assert.equal(r.totalMs, ms(35));
 });
 test('MYT-T24 s3 a strong focus still cuts the messages, a weak one never does, and the two together keep both', () => {
   const r = run({ moments: msgs('16:00', '16:09'), spans: [row(null, '15:55', '16:30'), row('Group B', '16:03', '16:06')] });

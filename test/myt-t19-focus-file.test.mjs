@@ -90,9 +90,9 @@ test('MYT-T19 s6 slotsBody: each refusal, the dropped, beats to minutes', () => 
 });
 test('MYT-T19 s7 spanGroup: by group name, repo, session, free part, ticket, repo of the ticket; null; the order of R41', () => {
   const G = (id, name, members) => ({ id, name, limitMin: 0, members }), ga = G('g0000000a', 'Group A', [{ kind: 'repo', name: 'alpha' }]), gb = G('g0000000b', 'Group B', [{ kind: 'repo', name: 'beta-app' }, { kind: 'ticket', name: 'T-0001' }]);
-  const gs = G('g0000000c', 'Group C', [{ kind: 'session', name: 'work-1' }]), gn = G('g0000000d', 'Group D', [{ kind: 'name', name: 'Tally' }]), groups = [ga, gb, gs, gn], ticketRepo = { 'T-0001': 'beta-app', 'T-0002': 'alpha', 'T-0003': 'nowhere' };
+  const gs = G('g0000000c', 'Group C', [{ kind: 'session', name: 'work-1' }]), gn = G('g0000000d', 'Group D', [{ kind: 'name', name: 'Side work' }]), groups = [ga, gb, gs, gn], ticketRepo = { 'T-0001': 'beta-app', 'T-0002': 'alpha', 'T-0003': 'nowhere' };
   const f = (name, g = groups, t = ticketRepo) => spanGroup(name, { groups: g, ticketRepo: t });
-  assert.equal(f('Group A'), ga.id, 'group name'); assert.equal(f('group-a'), ga.id, 'key of the name'); assert.equal(f('alpha'), ga.id, 'repo'); assert.equal(f('work 1'), gs.id, 'session'); assert.equal(f('Tally'), gn.id, 'free part'); assert.equal(f('tally'), gn.id);
+  assert.equal(f('Group A'), ga.id, 'group name'); assert.equal(f('group-a'), ga.id, 'key of the name'); assert.equal(f('alpha'), ga.id, 'repo'); assert.equal(f('work 1'), gs.id, 'session'); assert.equal(f('Side work'), gn.id, 'free part'); assert.equal(f('side-work'), gn.id);
   assert.equal(f('Beta App'), gb.id); assert.equal(f('beta_app'), gb.id); assert.equal(f('T-0001'), gb.id, 'its ticket member'); assert.equal(f('T-0002'), ga.id, 'the repo of the ticket'); assert.equal(f('T-0003'), null); assert.equal(f('T-0009'), null);
   assert.equal(f(null), null); assert.equal(f(''), null); assert.equal(f('   '), null); assert.equal(f(7), null); assert.equal(f('nothing here'), null);
   const same = G('g0000000e', 'alpha', []); assert.equal(f('alpha', [ga, same]), same.id, 'R41: the group name before the repo'); assert.equal(f('alpha', [same, ga]), same.id);

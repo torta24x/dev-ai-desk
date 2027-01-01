@@ -10,9 +10,9 @@ const hm = (ms) => { const m = Math.max(0, Math.floor(ms / MIN)); return `${Math
 
 const API = '/api/my-time', VIEW_MS = 30000, BAR_MS = 60000;
 const INPUT = ['pointermove', 'pointerdown', 'keydown', 'wheel'];
-const KIND = { ticket: 'Ticket', repo: 'Repo', session: 'Session', page: 'Page', timer: 'By hand', added: 'By hand', focus: 'Mac focus', ourpage: 'Our page' };
+const KIND = { ticket: 'Ticket', repo: 'Repo', session: 'Session', page: 'Page', timer: 'By hand', added: 'By hand', focus: 'Focus', ourpage: 'Our page' };
 // Where a part came from, and the word of its count.
-const SRC = { timer: 'hand', added: 'hand', focus: 'mac', page: 'page', ourpage: 'page' };
+const SRC = { timer: 'hand', added: 'hand', focus: 'focus', page: 'page', ourpage: 'page' };
 const COUNTED = { page: ['look', 'looks'], focus: ['stretch', 'stretches'], ourpage: ['slot', 'slots'] };
 // Why no focus comes from a machine, as FOCUS_WHY of src/time-contract.mjs. Any other word: its file was not taken.
 const SILENT = { file: 'no file from that machine', windows: 'no window data: give the permission', titles: 'windows have no title: give the permission', away: 'the away watcher is silent', window: 'the window watcher is silent' };

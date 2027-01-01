@@ -89,6 +89,6 @@ test('MYT-T21 s12 wipe deletes the spans of the person and only his', (t) => {
   s.wipe(P); assert.equal(all(s).length, 0); assert.equal(s.spansBetween('owner2', 0, at('00:00', '2027-06-01')).length, 1);
 });
 test('MYT-T21 s13 spanNames holds the names that were sent and nothing else', (t) => {
-  const { s } = open(t); put(s, { from: at('00:00'), to: at('23:00') }, [item('Group A', '10:00', '10:30'), item('Tally', '11:00', '11:10'), item(null, '12:00', '12:10')]); s.putSlots(P, [{ id: 's1', from: at('10:00'), to: at('10:05'), name: 'T-0001' }]);
-  const text = JSON.stringify(s.spanNames(P)); for (const w of ['Group A', 'Tally']) assert.ok(text.includes(w), w); assert.ok(!text.includes('null'), 'no name is no entry'); assert.equal(JSON.stringify(s.spanNames('nobody')).includes('Tally'), false);
+  const { s } = open(t); put(s, { from: at('00:00'), to: at('23:00') }, [item('Group A', '10:00', '10:30'), item('Side work', '11:00', '11:10'), item(null, '12:00', '12:10')]); s.putSlots(P, [{ id: 's1', from: at('10:00'), to: at('10:05'), name: 'T-0001' }]);
+  const text = JSON.stringify(s.spanNames(P)); for (const w of ['Group A', 'Side work']) assert.ok(text.includes(w), w); assert.ok(!text.includes('null'), 'no name is no entry'); assert.equal(JSON.stringify(s.spanNames('nobody')).includes('Side work'), false);
 });

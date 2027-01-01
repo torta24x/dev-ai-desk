@@ -12,14 +12,14 @@ const hhmm = (ms) => new Date(ms).toISOString().slice(11, 16), NOW = VIEW.now, t
 const part = (kind, name, o = {}) => ({ kind, name, ms: 600000, n: 3, first: NOW - 3 * 3600000, last: NOW - 2 * 3600000, ...o });
 const seen = (n) => { for (let x = n; x; x = x.parentNode) if (x.hidden) return false; return true; };
 const withFocus = (focus, o = {}) => { const v = clone(VIEW); v.groups[0].parts.push(part('focus', 'Group A', { ms: 5520000, n: 6, first: NOW - 6 * 3600000 + 72 * 60000, last: NOW - 1 * 3600000 }), part('ourpage', 'T-0002', { n: 1 }), part('ourpage', 'T-0003', { n: 3 })); v.groups[2].parts.push(part('page', 'board', { n: 2 }));
-  v.other.parts.push(part('focus', 'Tally', { n: 1 }), part('focus', '(no rule)', { n: 4 })); if (focus) v.notSeen.focus = focus; Object.assign(v, o); return v; };
+  v.other.parts.push(part('focus', 'Side work', { n: 1 }), part('focus', '(no rule)', { n: 4 })); if (focus) v.notSeen.focus = focus; Object.assign(v, o); return v; };
 const open = async (p, ...names) => { for (const n of names) await p.press(one(p.row(n), 'mt-open')); };
 
-test('MYT-T25 s1 every part line starts with its mark; focus says Mac focus and stretches; ourpage says Our page and slots; the name of an ourpage opens its ticket', async () => {
+test('MYT-T25 s1 every part line starts with its mark; focus says Focus and stretches; ourpage says Our page and slots; the name of an ourpage opens its ticket', async () => {
   const p = await mount({ view: withFocus(null) }); await p.page.prime(); await p.page.show(); await open(p, 'Group A', 'Group C', 'Other');
-  const want = { repo: 'msg', ticket: 'msg', session: 'msg', timer: 'hand', added: 'hand', focus: 'mac', page: 'page', ourpage: 'page' }, parts = byId(p.root, 'mt-part'); assert.ok(parts.length >= 9, String(parts.length));
+  const want = { repo: 'msg', ticket: 'msg', session: 'msg', timer: 'hand', added: 'hand', focus: 'focus', page: 'page', ourpage: 'page' }, parts = byId(p.root, 'mt-part'); assert.ok(parts.length >= 9, String(parts.length));
   for (const x of parts) { const kind = attr(x, 'data-kind'), src = attr(x, 'data-src'), m = one(x, 'mt-src'); assert.equal(src, want[kind], kind); assert.ok(m, `a mark on ${kind}`); assert.equal(txt(m).trim(), want[kind], kind); assert.equal(attr(m, 'data-src'), want[kind]); assert.ok(txt(x).trimStart().startsWith(want[kind]), `starts with the mark: ${txt(x)}`); assert.ok(/mt-src/.test(m.className ?? m.getAttribute?.('class') ?? ''), 'class mt-src'); }
-  const f = parts.find((x) => attr(x, 'data-kind') === 'focus' && txt(x).includes('Group A')), t = txt(f); for (const w of ['Mac focus', 'Group A', '1:32', '6 stretches', `${hhmm(NOW - 6 * 3600000 + 72 * 60000)} to ${hhmm(NOW - 3600000)}`]) assert.ok(t.includes(w), `${w} in ${t}`);
+  const f = parts.find((x) => attr(x, 'data-kind') === 'focus' && txt(x).includes('Group A')), t = txt(f); for (const w of ['Focus', 'Group A', '1:32', '6 stretches', `${hhmm(NOW - 6 * 3600000 + 72 * 60000)} to ${hhmm(NOW - 3600000)}`]) assert.ok(t.includes(w), `${w} in ${t}`);
   const o = parts.filter((x) => attr(x, 'data-kind') === 'ourpage'); assert.equal(o.length, 2); assert.ok(txt(o[0]).includes('Our page') && txt(o[0]).includes('T-0002') && txt(o[0]).includes('1 slot') && !txt(o[0]).includes('1 slots'), txt(o[0])); assert.ok(txt(o[1]).includes('3 slots'), txt(o[1]));
   assert.ok(!/1 stretches/.test(parts.map(txt).join('\n')), 'singular'); const one1 = all(p.root, (n) => n.tagName === 'BUTTON' && txt(n).trim() === 'T-0002')[0]; assert.ok(one1, 'the name of an ourpage is a button'); await p.press(one1); assert.deepEqual(p.opened.at(-1), 'T-0002');
   const repo = parts.find((x) => attr(x, 'data-kind') === 'repo'); assert.ok(txt(repo).includes('12 messages'), 'the words of round 1 stay'); assert.equal(txt(parts.find((x) => attr(x, 'data-kind') === 'timer')).includes('timer'), true);
@@ -35,7 +35,7 @@ test('MYT-T25 s2 mt-focus: "<name> focus: no data since hh:mm" or "no data yet",
 });
 test('MYT-T25 s3 mt-focus-name: once per name that fits no group, by textContent; "(no rule)" and the names of groups are not named', async () => {
   const v = withFocus(null); v.other.parts.push(part('focus', '<b>x</b> & <i>', { n: 1 }), part('repo', 'gamma')); const p = await mount({ view: v }); await p.page.prime(); await p.page.show(); const n = byId(p.root, 'mt-focus-name');
-  assert.equal(n.length, 2, n.map(txt).join('|')); assert.ok(txt(n[0]).includes('focus: no group named Tally'), txt(n[0])); assert.ok(txt(n[1]).includes('no group named <b>x</b> & <i>'), txt(n[1])); assert.equal(all(p.root, (x) => x.tagName === 'B' || x.tagName === 'I').length, 0, 'no element was made from a name');
+  assert.equal(n.length, 2, n.map(txt).join('|')); assert.ok(txt(n[0]).includes('focus: no group named Side work'), txt(n[0])); assert.ok(txt(n[1]).includes('no group named <b>x</b> & <i>'), txt(n[1])); assert.equal(all(p.root, (x) => x.tagName === 'B' || x.tagName === 'I').length, 0, 'no element was made from a name');
   assert.ok(!n.map(txt).join('|').includes('(no rule)') && !n.map(txt).join('|').includes('Group A')); const none = await mount({ view: (() => { const w = clone(VIEW); w.other.parts.push(part('focus', '(no rule)')); return w; })() }); await none.page.prime(); await none.page.show(); assert.equal(byId(none.root, 'mt-focus-name').length, 0);
 });
 test('MYT-T25 s4 the tooltip of "not counted": "calls: by hand" when a focus file is there, the words of round 1 when not', async () => {

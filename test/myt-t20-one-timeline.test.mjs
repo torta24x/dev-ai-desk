@@ -52,8 +52,8 @@ test('MYT-T20 s6 F7: a late file changes the past: messages gave A 10, a focus B
   const r = run({ moments, spans: [row('Group B', '08:50', '09:30')] }); assert.equal(groupMs(r, GB), ms(40)); assert.equal(groupMs(r, A), 0); assert.equal(r.totalMs, ms(40)); assert.ok(addsUp(r));
   const a = part(rowOf(r, A), 'repo', 'alpha'); assert.deepEqual([a.ms, a.n], [0, 2]);
 });
-test('MYT-T20 s7 F9: a name that fits no group: Other "Tally" 10', () => {
-  const r = run({ spans: [row('Tally', '17:00', '17:10')] }); assert.equal(r.other.ms, ms(10)); assert.equal(r.totalMs, ms(10)); assert.deepEqual(r.other.parts.map((p) => [p.kind, p.name, p.ms]), [['focus', 'Tally', ms(10)]]); assert.ok(addsUp(r));
+test('MYT-T20 s7 F9: a name that fits no group: Other "Side work" 10', () => {
+  const r = run({ spans: [row('Side work', '17:00', '17:10')] }); assert.equal(r.other.ms, ms(10)); assert.equal(r.totalMs, ms(10)); assert.deepEqual(r.other.parts.map((p) => [p.kind, p.name, p.ms]), [['focus', 'Side work', ms(10)]]); assert.ok(addsUp(r));
   assert.equal(rowOf(r, A).ms + rowOf(r, GB).ms, 0);
 });
 test('MYT-T20 s8 F18: timer, focus, slot, messages and a focus with no group in one stretch: A 7, B 3, Other 5, total 15', () => {
@@ -82,7 +82,7 @@ function reference({ day, timers, spans, messages }) {
   return mark.reduce((n, x) => n + x, 0);
 }
 function made(rnd, day) {
-  const from = at('00:00', day) / 1000, pick = (n) => Math.floor(rnd() * n), sec = () => from - 7200 + pick(86400 + 14400), names = ['Group A', 'Group B', null, 'Tally'];
+  const from = at('00:00', day) / 1000, pick = (n) => Math.floor(rnd() * n), sec = () => from - 7200 + pick(86400 + 14400), names = ['Group A', 'Group B', null, 'Side work'];
   const timers = Array.from({ length: pick(5) }, () => { const a = sec(); return [a, a + 60 + pick(7000)]; }).sort((x, y) => x[0] - y[0]); let free = -Infinity; const flat = []; for (const [a, b] of timers) { const s = Math.max(a, free); if (b > s) { flat.push([s, b]); free = b; } }
   const spans = Array.from({ length: pick(13) }, (_, i) => { const a = sec(); return { id: `x${day}${i}`, machine: ['mac', 'mac2', 'mac3'][pick(3)], source: 'mac-focus', from_at: a * 1000, to_at: (a + 1 + pick(5400)) * 1000, name: names[pick(names.length)] }; });
   for (let i = 0, k = pick(7); i < k; i++) { const slot = Math.floor((from + pick(86400)) / 300), beats = 1 + pick(10); spans.push({ id: `p${day}${i}`, machine: 'local', source: 'page', from_at: slot * 300000, to_at: slot * 300000 + beats * 30000, name: ['T-0001', 'T-0002'][pick(2)] }); }
@@ -102,7 +102,7 @@ test('MYT-T20 s10 200 made-up days: the total is the marked seconds of a plain a
   }
 });
 test('MYT-T20 s11 20,000 spans and 5,000 moments in one day: the same equality', { timeout: 300000 }, () => {
-  const rnd = seeded(77), day = DAY, from = at('00:00', day) / 1000, pick = (n) => Math.floor(rnd() * n), names = ['Group A', 'Group B', null, 'Tally'];
+  const rnd = seeded(77), day = DAY, from = at('00:00', day) / 1000, pick = (n) => Math.floor(rnd() * n), names = ['Group A', 'Group B', null, 'Side work'];
   const spans = Array.from({ length: 20000 }, (_, i) => { const a = from + pick(86000); return { id: `b${i}`, machine: ['mac', 'mac2'][pick(2)], source: 'mac-focus', from_at: a * 1000, to_at: (a + 30 + pick(300)) * 1000, name: names[pick(4)] }; });
   const messages = Array.from({ length: 5000 }, () => from + pick(86400)), input = { day, timers: [], spans, messages }, r = total(input);
   assert.equal(r.totalMs, reference(input) * 1000); assert.ok(addsUp(r)); assert.ok(r.totalMs <= 86400000);

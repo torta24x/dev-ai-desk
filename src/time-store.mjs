@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { closeToOthers } from './chat-api.mjs';
-import { GROUP_ID_RE, KEEP_DAY_DAYS, KEEP_MOMENT_DAYS, cleanGroups, cleanSettings, fault, idSpan } from './time-contract.mjs';
+import { GROUP_ID_RE, KEEP_DAY_DAYS, KEEP_MOMENT_DAYS, PAGE_ROWS_MAX, cleanGroups, cleanSettings, fault, idSpan, slotsFull } from './time-contract.mjs';
 
 const DAY = 86400000;
 // warned.grp + stage is the key of a day: a stage speaks once, also after a restart; limit_min is the limit it spoke for, and a higher one lets it speak again. days.grp '' = Other.
@@ -81,6 +81,7 @@ export function openTimeStore({ file, now = Date.now }) {
         sql("INSERT INTO spans (id, person, machine, source, from_at, to_at, name) VALUES (?,?,'local','page',?,?,?) ON CONFLICT (person, id) DO UPDATE SET to_at = MAX(to_at, excluded.to_at)").run(s.id, person, s.from, s.to, s.name);
         r[had ? 'changed' : 'added']++; r.from = Math.min(r.from ?? s.from, s.from); r.to = Math.max(r.to ?? s.to, s.to);
       }
+      if (r.added && sql("SELECT count(*) AS n FROM spans WHERE person = ? AND source = 'page'").get(person).n > PAGE_ROWS_MAX) throw slotsFull(); // the whole call goes back
       return r;
     }),
     // The names of the kept moments, for the editor.
@@ -91,6 +92,11 @@ export function openTimeStore({ file, now = Date.now }) {
     session: (id) => sql('SELECT tmux, cwd_repo, seen FROM sessions WHERE id = ?').get(id) ?? null,
     setSession: (id, tmux, repo) => sql('INSERT INTO sessions (id, tmux, cwd_repo, seen) VALUES (?,?,?,?) ON CONFLICT (id) DO UPDATE SET tmux = excluded.tmux, cwd_repo = excluded.cwd_repo, seen = excluded.seen').run(id, tmux ?? null, repo ?? null, now()),
     kv, setKv: (k, v) => putKv(k, v),
+    // Who the time keeper is. Another one than before: what was read, sent or is still unread from before now is not his, so nothing older than now is taken.
+    keeper: (person) => tx(() => {
+      const was = kv('keeper'); if (was === person) return; putKv('keeper', person);
+      if (was !== null) { for (const k of ['since', 'wiped']) putKv(k, now()); putKv('skipped', 0); }
+    }),
 
     setup,
     // Checked inside the write, so two pages at once cannot both win. A removed group takes its timers and added minutes along.

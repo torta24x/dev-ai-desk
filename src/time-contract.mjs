@@ -160,12 +160,8 @@ export const HTTP_NEW = Object.freeze({ bad_time: 400, limit_range: 400, over_24
 //   week: [{ day, usedMs, plannedMin, groups: [{ name, usedMs, limitMin }] }],   // 7 days, oldest first, today last
 //   bars: Bar[], names: { repos: [], sessions: [], tickets: [] } }                // names seen in the kept moments, for the editor
 // Part = { kind: 'ticket' | 'repo' | 'session' | 'page' | 'timer' | 'added', name, ms, n, first: ms | null, last: ms | null }
-// Bar  = { group, name, stage, usedMs, limitMin }   // today, per group the newest fired stage that is not closed and is still reached
+// Bar  = { group, name, stage, usedMs, limitMin }   // today, per group the newest fired stage that the person did not close and that is reached now
 // Sums are exact in whole ms: parts = their row, rows + other = totalMs. The page rounds only what it shows (hm).
-
-// ---- 8." to the end is appended.
-// It uses what the file already has: h16, whole, isObject, key, fault, MIN, HOUR, STALE_MS, MACHINE_RE, TICKET_RE, NOT_MACHINES.
-// ROUTE9:  { n: 9, method: 'POST', path: '/api/my-time/slots', who: 'person+agent', doors: 'local' },  // { ticket, slots: [[slot, beats]] } -> { ok: true, added, changed, dropped }
 
 // ---- 8. Spans: the focus of another machine and the slots of our own pages (round 2) ------------------------------------------
 // Span (kept) = { id, person, machine (inbox name | 'local' for a page slot), source, from_at, to_at (ms, to > from), name (what was sent: a group name, a ticket | null) }
@@ -175,14 +171,16 @@ export const HTTP_NEW = Object.freeze({ bad_time: 400, limit_range: 400, over_24
 // View.notSeen.focus = [{ name (machine), at: ms | null, why: word | null, since: ms | null }], one per machine with a .focus file.
 export const SPAN_SOURCES = Object.freeze(['mac-focus', 'page']);
 export const FOCUS_FILE_MAX = 2097152, SPANS_MAX = 20000, FOCUS_HOURS_MAX = 72, FOCUS_SILENT_MS = 600000, CLOCK_OFF_MS = 300000;
-export const SLOT_MS = 300000, SLOT_BEATS = 10, SLOT_KEEP_H = 168, SLOTS_MAX = 288;
+export const SLOT_MS = 300000, SLOT_BEATS = 10, SLOT_KEEP_H = 168, SLOTS_MAX = 288, PAGE_ROWS_MAX = 20000, NAMES_MAX = 100;
 export const NO_RULE = '(no rule)';
 export const FOCUS_WHY = Object.freeze(['file', 'windows', 'titles', 'away', 'window']); // after the fault words shape, machine, source, time, clock, old, note, count, value, size, json
-export const GROUP_SENT = (v) => v === null || (typeof v === 'string' && v.trim().length >= 1 && [...v].length <= 60 && !/\p{Cc}/u.test(v));
+export const GROUP_SENT = (v) => v === null || (typeof v === 'string' && v.trim().length >= 1 && [...v].length <= 60 && !/[\p{Cc}\p{Cf}]/u.test(v));
 export const idSpan = (machine, source, from, name) => h16('span', machine, source, from, name ?? '');
 export const idSlot = (ticket, slot) => h16('slot', ticket, slot);
 
 // The file <inbox>/<machine>.focus. arrived = the time this machine got the file (its mtime); lastAt = `at` of the last file taken from that machine, or null.
+// note.first (may be left out) = the start, in whole seconds, of the oldest event the other machine still has; null = not known. A store that began again says nothing about the time before it: the window begins there.
+// empty = no window or no away data at all: such a file changes no span.
 // -> { at, spans: [{ from, to, name }] (ms, sorted by from), window: { from, to }, note, empty } or { fault: word }. Strict: a wrong key or value = the file is not taken.
 export function focusFile(obj, fileMachine, now, { arrived = now, lastAt = null } = {}) {
   const bad = (w) => ({ fault: w }), time = (v) => v === null || Number.isInteger(v);
@@ -193,17 +191,18 @@ export function focusFile(obj, fileMachine, now, { arrived = now, lastAt = null 
   if (obj.at < arrived - CLOCK_OFF_MS) return bad('clock'); // the clock of that machine is behind: every span would stand in the wrong minutes
   if (lastAt !== null && obj.at < lastAt) return bad('old');  // an older file after a newer one would take the newer spans away
   const n = obj.note;
-  if (!isObject(n) || Object.keys(n).sort().join() !== 'lastAway,lastWindow,titled,windows' || !whole(n.windows, 0, Number.MAX_SAFE_INTEGER) || !whole(n.titled, 0, Number.MAX_SAFE_INTEGER) || !time(n.lastAway) || !time(n.lastWindow)) return bad('note');
+  if (!isObject(n) || Object.keys(n).filter((k) => k !== 'first').sort().join() !== 'lastAway,lastWindow,titled,windows' || !((n.first ?? null) === null || whole(n.first, 0, Number.MAX_SAFE_INTEGER)) || !whole(n.windows, 0, Number.MAX_SAFE_INTEGER) || !whole(n.titled, 0, Number.MAX_SAFE_INTEGER) || !time(n.lastAway) || !time(n.lastWindow)) return bad('note');
   if (!Array.isArray(obj.spans) || obj.spans.length > SPANS_MAX) return bad('count');
-  const window = { from: obj.at - obj.hours * HOUR, to: obj.at }, end = Math.min(obj.at, now), spans = [];
+  const window = { from: Math.max(obj.at - obj.hours * HOUR, (n.first ?? 0) * 1000), to: obj.at }, end = Math.min(obj.at, now), spans = [], names = new Set();
   for (const s of obj.spans) {
     if (!isObject(s) || Object.keys(s).sort().join() !== 'group,seconds,start') return bad('value');
     if (!GROUP_SENT(s.group) || !Number.isSafeInteger(s.start) || !whole(s.seconds, 1, obj.hours * 3600)) return bad('value');
+    if (s.group !== null && names.add(s.group.trim()).size > NAMES_MAX) return bad('count'); // names of rules, never a name for each window
     const from = Math.max(s.start * 1000, window.from), to = Math.min((s.start + s.seconds) * 1000, end);
     if (to > from) spans.push({ from, to, name: s.group === null ? null : s.group.trim() }); // outside the window or after `at`: dropped, not a fault
   }
   spans.sort((a, b) => a.from - b.from || a.to - b.to || String(a.name).localeCompare(String(b.name)));
-  return { at: obj.at, spans, window, note: { windows: n.windows, titled: n.titled, lastWindow: n.lastWindow, lastAway: n.lastAway }, empty: n.windows === 0 };
+  return { at: obj.at, spans, window, note: { windows: n.windows, titled: n.titled, lastWindow: n.lastWindow, lastAway: n.lastAway }, empty: n.windows === 0 || n.lastAway === null };
 }
 // What the page says about the focus of a machine. at, note = of the last file that was TAKEN (null = none yet); fault = the word of the newest file when it was not taken.
 // -> { why: word | null, since: ms | null }. The first that fits.
@@ -217,6 +216,8 @@ export function focusWhy({ at = null, note = null, fault: word = null }, now) {
   if (note.lastWindow === null || at - note.lastWindow * 1000 > FOCUS_SILENT_MS) return { why: 'window', since: note.lastWindow === null ? at : note.lastWindow * 1000 };
   return { why: null, since: null };
 }
+// More rows of page slots than a person may keep: the whole call is refused.
+export const slotsFull = () => fault('bad_time', `at most ${PAGE_ROWS_MAX} slots are kept; older ones go after 30 days`);
 // The body of route 9. floor = nothing before this is taken (the time of the last "Delete"; 0 = none).
 // -> { ticket, spans: [{ id, from, to, name }], dropped } or throws bad_time. A wrong shape refuses the whole body; a slot outside the kept time is dropped and counted.
 export function slotsBody(b, now, floor = 0) {

@@ -52,9 +52,19 @@ Two inputs are spans, not moments.
 
 1. The focus of another machine: `<inbox>/<machine>.focus`, one JSON object, written again each minute.
    A program on that machine makes it. It holds the last `hours` hours, and it replaces what the desk has for them.
+   With `first` it replaces only what is after that time: a store that began again takes nothing away.
+   At most 100 different names in a file, with no control or format character.
 2. Our own pages: 5 minute slots, handed in with `desk time page T-0001 <slot>:<beats> ...`.
    A slot number is the epoch time in ms divided by 300000. A beat is 30 seconds, at most 10 in a slot.
    A slot that is sent again only grows. A slot from the future, over 168 hours old or from before "Delete" is dropped and counted.
+   So is a slot of a ticket that the desk does not have. At most 20000 slots are kept for a person.
+   Slots of several tickets in one window lie one after the other, by ticket name, and end with the window.
+
+The collector of the slots reads the time documents of the pages:
+
+- It adds up the beats of one ticket and slot, at most 10 beats, before it sends.
+- It checks the ticket (`T-` and digits) and that slot and beats are whole numbers.
+- It never puts document text in a shell line, only the numbers and the ticket it checked.
 
 The keys of the focus file. Another key, or a wrong value, and the desk does not take the file:
 
@@ -63,6 +73,7 @@ The keys of the focus file. Another key, or a wrong value, and the desk does not
 | `machine`, `source` | The name of the file, and `mac-focus` |
 | `at`, `hours` | When it was made (ms), and how far it looks back (1 to 72) |
 | `note` | `windows`, `titled` (counts), `lastWindow`, `lastAway` (seconds, or null) |
+| `note.first` | May be left out. `first` is the start of the oldest event that machine still has (seconds, or null) |
 | `spans` | A list of `{ group, start, seconds }`. `group` is a group name, a ticket, or null when no rule fits |
 
 One minute counts once. The order of the sources, the strongest first:
@@ -77,6 +88,10 @@ Of two spans of the same kind, the one that began later has the minutes.
 A message under a focus span stays in the list and adds no time.
 
 A group with a new name keeps its old name as a part when focus spans carry that name. So its last 30 days stay with it.
+Another group cannot take that name while the part is there. Take the part out first.
+
+A new time keeper starts at zero: no file, slot or message from before the change is counted for him.
+The rows of the person before him stay in the data file, and nobody else sees them. Delete takes only the rows of the keeper of now.
 
 When the focus of a machine is missing, the page says "mac focus: no data since 14:05", "no data yet" or "file not taken".
 The reason is one word, `why` in `notSeen.focus` of the answer:
@@ -86,7 +101,7 @@ The reason is one word, `why` in `notSeen.focus` of the answer:
 | `file` | No new file for 3 minutes |
 | `windows` | The program saw no window at all. The kept spans stay |
 | `titles` | The windows have no title: a permission is missing on that machine |
-| `away` | The part that sees input is silent for 10 minutes |
+| `away` | The part that sees input is silent for 10 minutes. With no word of it at all, the kept spans stay |
 | `window` | The part that sees windows is silent for 10 minutes |
 | `clock` | The clock of that machine is more than 5 minutes behind |
 | `old` | An older file came after a newer one |
@@ -96,12 +111,15 @@ Limits:
 
 - Minutes added by hand are not placed in time. A late file can bring them again; take them off with + min.
 - A slot stands at the start of its 5 minutes, not where the beats were.
-- A partly lost store of the other machine cannot be seen.
+- A partly lost store of the other machine cannot be seen, except by `first`.
+- After "Delete" the file in the inbox still holds up to 72 hours of spans on the disk. They do not come back into the count.
 - Everybody who opens a page with the time block counts as the time keeper, and can read its slot numbers.
 
 ## Warnings
 
 - Each stage speaks once a day for a limit.
+- A stage that is not reached any more is not shown. Reached again, it is shown again, with no second line in the file.
+  A warning that the person closed stays closed.
 - A higher limit: the stages count again for the new limit.
 - A lower limit: a stage that is reached now and did not speak yet warns at once, one time.
 

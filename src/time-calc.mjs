@@ -1,6 +1,6 @@
 // T-0429 (My time): the minutes of a day per group. Pure: no file, no clock, no network; Intl only.
 // The rules in words are in docs/my-time.md, the shapes in time-contract.mjs.
-import { DEFAULTS, MIN, HOUR, NO_RULE, key, spanGroup, stagesOf, stateOf } from './time-contract.mjs';
+import { DEFAULTS, MIN, HOUR, NO_RULE, SLOT_MS, key, spanGroup, stagesOf, stateOf } from './time-contract.mjs';
 
 export { stagesOf, stateOf };
 
@@ -76,6 +76,18 @@ function winners(spans, from, to) {
   upTo(to); return out;
 }
 
+// Page slots -> pieces. A slot says how long, not when: the slots of one 5 minute window lie one after the other from its start, in the order of their tickets' names, and end with it.
+function beside(slots, from, to) {
+  const windows = new Map(), out = []; for (const s of slots) { const w = Math.floor(s.from_at / SLOT_MS) * SLOT_MS; windows.set(w, [...(windows.get(w) ?? []), s]); }
+  for (const [w, list] of [...windows].sort((x, y) => x[0] - y[0])) {
+    let at = w;
+    for (const s of list.sort((x, y) => (x.name === y.name ? 0 : x.name < y.name ? -1 : 1) || (x.id < y.id ? -1 : 1))) {
+      const end = Math.min(at + s.to_at - s.from_at, w + SLOT_MS), a = Math.max(at, from), b = Math.min(end, to); if (b > a) out.push([a, b, s]); at = end;
+    }
+  }
+  return out;
+}
+
 // moments: rows of time-contract.mjs section 5. manual: [{ grp, kind: 'timer' | 'add', from_at, to_at, min }].
 // spans: rows of section 8. One minute counts once. The strongest first: timer, focus with a group, page slot, messages and looks, focus with no group.
 export function minutes({ day, now, moments, manual = [], groups, settings, ticketRepo = {}, spans = [] }) {
@@ -105,7 +117,7 @@ export function minutes({ day, now, moments, manual = [], groups, settings, tick
   };
   const focus = spans.filter((s) => s.source === 'mac-focus'), slots = spans.filter((s) => s.source === 'page'); let taken = timers;
   taken = together(taken, lay(cut(winners(focus.filter((s) => rowOf(s)), from, until), taken), 'focus'));
-  taken = together(taken, lay(cut(winners(slots, from, until), taken), 'ourpage'));
+  taken = together(taken, lay(cut(beside(slots, from, until), taken), 'ourpage'));
   const chain = []; // what the messages and looks got
 
   const notCounted = { relay: 0, unclear: 0, unclearUntil: null }, ids = new Set(), counted = [];
