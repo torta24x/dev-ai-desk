@@ -44,25 +44,25 @@ export const RULES = Object.freeze([
   row('similar', 'GET', /^\/api\/similar$/, ALL),
   row('activity', 'GET', /^\/api\/activity$/, ALL),
   row('reports', 'GET', /^\/api\/reports$/, ALL),
-  row('pipeline', 'GET', /^\/api\/pipeline$/, ALL),
+  row('pipeline', 'GET', /^\/api\/pipeline$/, WORK),
   row('flow', 'GET', /^\/api\/flow$/, ALL),
   row('flow-agents', 'GET', /^\/api\/flow\/agents$/, ALL),
   row('flow-tasks', 'GET', /^\/api\/flow\/tasks$/, ALL),
   row('flow-usage', 'GET', /^\/api\/flow\/usage$/, ALL),
   row('flow-agent', 'GET', /^\/api\/flow\/agents\/[^/\s]+$/, ALL),
-  row('system', 'GET', /^\/api\/system$/, ALL),
+  row('system', 'GET', /^\/api\/system$/, WORK),
   row('chainflow', 'GET', /^\/api\/chainflow$/, ALL),
   row('layout', 'GET', /^\/api\/layout$/, PEOPLE),
 
-  // Branches and CI: a view user gets the answers of a guest (the server passes that flag).
-  row('branches', 'GET', /^\/api\/branches$/, PEOPLE),
-  row('branch-shot', 'GET', /^\/api\/branches\/shot$/, PEOPLE),
-  row('branch-events', 'GET', /^\/api\/branches\/events$/, PEOPLE),
-  row('branch-run', 'GET', /^\/api\/branches\/run$/, PEOPLE),
-  row('ci-runs', 'GET', /^\/api\/ci\/runs$/, PEOPLE),
-  row('ci-run', 'GET', /^\/api\/ci\/runs\/[^/\s]+$/, PEOPLE),
-  row('ci-log', 'GET', /^\/api\/ci\/runs\/[^/\s]+\/log$/, PEOPLE),
-  row('ci-download', 'GET', /^\/api\/ci\/runs\/[^/\s]+\/log\/download$/, PEOPLE),
+  // Branches, CI, Machines and Deploy: no page of a view user (owner, 2027-01-01: "Open projects only: board, tickets, activity, reports").
+  row('branches', 'GET', /^\/api\/branches$/, ADMIN),
+  row('branch-shot', 'GET', /^\/api\/branches\/shot$/, ADMIN),
+  row('branch-events', 'GET', /^\/api\/branches\/events$/, ADMIN),
+  row('branch-run', 'GET', /^\/api\/branches\/run$/, ADMIN),
+  row('ci-runs', 'GET', /^\/api\/ci\/runs$/, ADMIN),
+  row('ci-run', 'GET', /^\/api\/ci\/runs\/[^/\s]+$/, ADMIN),
+  row('ci-log', 'GET', /^\/api\/ci\/runs\/[^/\s]+\/log$/, ADMIN),
+  row('ci-download', 'GET', /^\/api\/ci\/runs\/[^/\s]+\/log\/download$/, ADMIN),
 
   // Private reads.
   row('accounts', 'GET', /^\/api\/accounts$/, ADMIN),
@@ -74,6 +74,8 @@ export const RULES = Object.freeze([
   row('docs-flows', 'GET', /^\/api\/docs\/flows$/, ADMIN, LOCAL),
   row('docs-graphs', 'GET', /^\/api\/docs\/graphs$/, ADMIN, LOCAL),
   row('docs-graph', 'GET', /^\/api\/docs\/graph$/, ADMIN, LOCAL),
+  row('view-projects', 'GET', /^\/api\/view-projects$/, ADMIN), // 2027-01-01
+  row('view-projects-set', 'POST', /^\/api\/view-projects$/, ADMIN),
   row('gh-sync', 'GET', /^\/api\/gh-sync$/, ADMIN), // T-0406
   row('docs-names', 'GET', /^\/api\/docs\/names$/, ADMIN, LOCAL), // D24 (T-0405): the names of the teams
   row('docs-rename', 'POST', /^\/api\/docs\/names$/, ADMIN, LOCAL),

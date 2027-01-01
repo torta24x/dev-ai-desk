@@ -1,6 +1,7 @@
 // The accounts page: who is live (checked with Anthropic), the saved accounts, Add account, Restart sessions.
 // Δ 2026-12-29 (T-0334): Sign in again on each row; with a list of names (live.only) no new name can be made here.
 // Moved out of index.html (T-0118). DOM only through h.el and h.$; text only through textContent.
+import { viewProjectsBox } from './view-projects.js'; // 2027-01-01 (T-0269)
 const QUIET = new Set(['Not allowed', 'Owner only']);
 // Refusals after which the desk still has the sign-in: the same step works again.
 // Δ 2026-12-31 (T-0212): words for the restart codes of a pane that takes no key; other codes show as they are.
@@ -44,6 +45,7 @@ export async function accountsPage(h, note, keep = {}) {
   const useNow = el('input', { id: 'accUseNow', type: 'checkbox', checked: true });
   const useNowLabel = () => el('label', { htmlFor: 'accUseNow', textContent: 'Use now' });
   const step = el('div', { className: 'accstep' });
+  const seen = viewProjectsBox({ el, api }); // lives through a redraw
   const again = el('div', { className: 'accstep' }); // the steps of Sign in again, under their row
   // The two steps of a sign-in, drawn into `into`. row = { live } for Sign in again: one call saves it and puts it live, so the older
   // live sign-in cannot come back in between. No row = Add account: saved, then a switch of its own. -> false when it did not start.
@@ -138,7 +140,7 @@ export async function accountsPage(h, note, keep = {}) {
       if (s.err.reason && !QUIET.has(s.err.reason)) lines.push(`Fix: ${s.err.reason}`);
       parts.push(box('accErr', 'err', lines));
     }
-    parts.push(el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
+    parts.push(seen, el('div', { className: 'row' }, el('button', { textContent: 'Close', onclick: () => $('dlg').close() })));
     $('dlgBody').replaceChildren(...parts);
     // Top of the screen, not the middle: the working area starts at once. Put back when the dialog closes.
     const dlg = $('dlg');

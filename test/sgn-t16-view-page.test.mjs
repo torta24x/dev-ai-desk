@@ -83,8 +83,8 @@ test('SGN-T16 s4 the page names viewer.js once, inside import(); the change mark
 
 test('SGN-T16 s5 a view user: the page sends no private read (prompts, docs, chat, accounts, handover, usage); off and admin: all are sent', async (t) => {
   const { closedTo } = await from('public/viewer.js'); const view = { name: 'viewer1', kind: 'view', guest: true };
-  const closed = ['/api/prompts', '/api/prompts/P-0001', '/api/docs?peek=1', '/api/docs/file?id=1', '/api/chat/sessions?x=1', '/api/accounts', '/api/accounts/live', '/api/handover', '/api/usage', '/api/limits', '/api/system/usage', '/api/auto-move', '/api/people'];
-  const open = ['/api/board', '/api/system', '/api/flow/usage', '/api/branches', '/api/ci/runs', '/api/layout', '/api/chainflow', '/api/tickets/T-0001', '/api/usagex', '/api/docsmap', '/api/reports'];
+  const closed = ['/api/prompts', '/api/prompts/P-0001', '/api/docs?peek=1', '/api/docs/file?id=1', '/api/chat/sessions?x=1', '/api/accounts', '/api/accounts/live', '/api/handover', '/api/usage', '/api/limits', '/api/system/usage', '/api/auto-move', '/api/people', '/api/view-projects', '/api/system', '/api/pipeline', '/api/branches', '/api/branches?peek=1', '/api/ci/runs']; // the last five: 1 Jan 2027, the owner's four pages of a view user
+  const open = ['/api/board', '/api/flow/usage', '/api/activity', '/api/layout', '/api/chainflow', '/api/tickets/T-0001', '/api/usagex', '/api/docsmap', '/api/reports'];
   for (const p of closed) { assert.equal(closedTo(view, p), true, p); for (const v of [undefined, null, { name: 'owner1', kind: 'admin', guest: false }]) assert.equal(closedTo(v, p), false, `${p} for ${v?.kind}`); }
   for (const p of open) assert.equal(closedTo(view, p), false, p);
   const v = await runPage(t, { viewer: view }); assert.equal(v.page.DeskBoard.closed('/api/prompts'), true); assert.equal(v.page.DeskBoard.closed('/api/board'), false);

@@ -11,12 +11,16 @@ import { putAgent } from './fixtures/pse/flow-rows.mjs';
 import { HIDDEN_RUNS, MARKS, OPEN, VAULT, found, guestDesk } from './fixtures/guest-desk.mjs';
 
 const TAGGED = ['/api/board', '/api/flow', '/api/flow?window=48h', '/api/flow/agents?state=all', '/api/flow/tasks', '/api/flow/usage', '/api/ci/runs', '/api/ci/runs/r-open'];
+// Changed 1 Jan 2027 (the owner's answer to S1: "Open projects only: board, tickets, activity, reports"): a VIEW user no longer reads these; the refusal is checked. The guest of the public door without the sign-in still does.
+const shut = (who, path) => who.startsWith('view user') && /^\/api\/(?:branches|ci|system|pipeline)(?:[/?]|$)/.test(path);
+const refused = async (d, who, path) => { const r = await d.callers[who]('GET', path); assert.deepEqual([r.status, r.json?.error, r.headers.etag], [403, 'view_only', undefined], `${who} ${path}`); };
 const said = (r) => `${r.status} ${r.headers.etag} ${r.text.slice(0, 120)}`;
 const rigs = (name, fn) => { for (const [signIn, cache] of [[false, false], [false, true], [true, true]]) test(`GVW-T8 ${name}, sign-in ${signIn ? 'on' : 'off'}${cache ? ', kept Flow list' : ''}`, async (t) => fn(t, await guestDesk(t, { signIn, cache }))); };
 
 rigs("s1 the owner's tag gives a guest his own body, never a 304", async (t, d) => {
   const wrong = [];
   for (const who of d.guests) for (const path of TAGGED) {
+    if (shut(who, path)) { await refused(d, who, path); continue; }
     const g = await d.callers[who]('GET', path); assert.ok(g.headers.etag, `${who} ${path}: a tag`);
     for (const owner of d.owners) {
       const o = await d.callers[owner]('GET', path); assert.ok(o.headers.etag);
@@ -30,7 +34,7 @@ rigs("s1 the owner's tag gives a guest his own body, never a 304", async (t, d) 
 
 // What a guest's page can compare from one poll to the next. The two clocks of the Flow answer are not in its tag.
 const WATCHED = ['/api/board', '/api/activity', '/api/flow', '/api/flow?window=48h', '/api/flow/agents?state=all', '/api/flow/tasks', '/api/ci/runs', '/api/tickets/T-0001', '/api/similar?q=lamp%20bright%20hall%20the%20for', '/api/system?peek=1', '/api/pipeline', '/api/reports'];
-const still = async (d, who) => Object.fromEntries(await Promise.all(WATCHED.map(async (p) => { const r = await d.callers[who]('GET', p); assert.equal(r.status, 200, `${who} ${p}: ${said(r)}`); const j = structuredClone(r.json); if (p.startsWith('/api/flow') && !Array.isArray(j)) { delete j.at; delete j.collector; } if (p.startsWith('/api/system')) delete j.now; return [p, `${r.headers.etag ?? ''} ${JSON.stringify(j)}`]; })));
+const still = async (d, who) => Object.fromEntries(await Promise.all(WATCHED.map(async (p) => { if (shut(who, p)) { await refused(d, who, p); return [p, 'refused']; } const r = await d.callers[who]('GET', p); assert.equal(r.status, 200, `${who} ${p}: ${said(r)}`); const j = structuredClone(r.json); if (p.startsWith('/api/flow') && !Array.isArray(j)) { delete j.at; delete j.collector; } if (p.startsWith('/api/system')) delete j.now; return [p, `${r.headers.etag ?? ''} ${JSON.stringify(j)}`]; })));
 const moved = (a, b) => WATCHED.filter((p) => a[p] !== b[p]);
 const PRIVATE = {
   'a private ticket is renamed': [(d) => d.store.update('T-0002', { name: 'zz another name' }, 'owner1'), '/api/board'],
@@ -54,7 +58,7 @@ rigs('s2 a private change moves nothing that a guest gets, an open one does', as
   for (const [list, open] of [[PRIVATE, false], [OPEN_ONES, true]]) for (const [what, [change, where]] of Object.entries(list)) {
     const before = Object.fromEntries(await Promise.all([owner, ...d.guests].map(async (who) => [who, await still(d, who)]))); change(d); await d.kept?.refresh();
     const seen = moved(before[owner], await still(d, owner)); if (!seen.includes(where)) wrong.push(`${what}: the owner's ${where} did not move (${seen}), so this case proves nothing`);
-    for (const who of d.guests) { const got = moved(before[who], await still(d, who)); if (open ? !got.includes(where) : got.length) wrong.push(`${what}: ${who} sees ${got.length ? got.join(', ') : 'nothing'} move`); }
+    for (const who of d.guests) { const got = moved(before[who], await still(d, who)); if (open ? !got.includes(where) && !shut(who, where) : got.length) wrong.push(`${what}: ${who} sees ${got.length ? got.join(', ') : 'nothing'} move`); }
   }
   assert.equal(wrong.length, 0, wrong.join('\n'));
 });
@@ -75,6 +79,7 @@ rigs("s4 a guest who asks in between changes nothing of the owner's answer", asy
 
 rigs('s5 CI: runs of open projects only, no log, no number of the machine', async (t, d) => {
   for (const who of d.guests) {
+    if (shut(who, '/api/ci/runs')) { for (const p of ['/api/ci/runs', '/api/ci/runs/r-open', '/api/ci/runs/r-open/log?job=a', `/api/ci/runs/${HIDDEN_RUNS[0]}`]) await refused(d, who, p); continue; }
     const get = (p) => d.callers[who]('GET', p); const list = (await get('/api/ci/runs')).json;
     assert.deepEqual(list.runs.map((r) => r.id).sort(), ['r-free', 'r-open'], who); assert.deepEqual([list.running, list.queued, list.logs], [1, 0, false], `${who}: the counts are of the runs he gets`);
     for (const k of ['load', 'threads', 'loadLimit', 'skipped', 'timings']) assert.equal(list[k] ?? null, null, `${who} ${k}`);

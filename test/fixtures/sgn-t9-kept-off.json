@@ -2098,6 +2098,19 @@
      "message": "only an owner changes a report",
      "reason": "Owner only"
     }
+   },
+   {
+    "status": 403,
+    "headers": {
+     "content-type": "application/json; charset=utf-8",
+     "cache-control": "no-store",
+     "vary": "accept-encoding"
+    },
+    "body": {
+     "error": "owner_only",
+     "message": "only an owner says what a view user sees",
+     "reason": "Owner only"
+    }
    }
   ],
   "calls": {
@@ -3151,7 +3164,27 @@
    "public person POST /api/reports/switch": 3,
    "public agent POST /api/reports/switch": 72,
    "public unknown POST /api/reports/switch": 72,
-   "public nobody POST /api/reports/switch": 72
+   "public nobody POST /api/reports/switch": 72,
+   "local owner GET /api/view-projects": 3,
+   "local owner POST /api/view-projects": 3,
+   "local person GET /api/view-projects": 81,
+   "local person POST /api/view-projects": 81,
+   "local agent GET /api/view-projects": 81,
+   "local agent POST /api/view-projects": 81,
+   "local unknown GET /api/view-projects": 61,
+   "local unknown POST /api/view-projects": 61,
+   "local nobody GET /api/view-projects": 62,
+   "local nobody POST /api/view-projects": 62,
+   "public owner GET /api/view-projects": 3,
+   "public owner POST /api/view-projects": 3,
+   "public person GET /api/view-projects": 81,
+   "public person POST /api/view-projects": 3,
+   "public agent GET /api/view-projects": 72,
+   "public agent POST /api/view-projects": 72,
+   "public unknown GET /api/view-projects": 72,
+   "public unknown POST /api/view-projects": 72,
+   "public nobody GET /api/view-projects": 72,
+   "public nobody POST /api/view-projects": 72
   }
  },
  "start": {

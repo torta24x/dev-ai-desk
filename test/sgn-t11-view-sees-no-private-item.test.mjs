@@ -2,7 +2,7 @@
 // Owner words (25 Dec, verbatim): "One is a view user who cannot make any change"
 // §1 the board answer says who looks: viewer { name, kind, guest }, me; a view user gets no private base name and no handover word
 // §2 every private read is refused to a view user (403 view_only, or 404 where the door has no such route); the open reads pass
-// §3 branches and CI: a view user on the LOCAL door reads what a guest of the public door reads (no private project, no screenshot, no log, no machine detail)
+// §3 branches, CI, machines and deploy are refused to a view user (1 Jan 2027)
 // §6 the chat (chat-api.mjs, the kind function): that owner uses it, a view user is refused, on real listeners
 // §4 an agent with its token: the board reads, not the pages, not the window sizes · §5 an owner whose name is in agents too is an admin with the passcode, and his token is void
 import { test } from 'node:test';
@@ -59,22 +59,12 @@ test('SGN-T11 what each kind reads on each door', { timeout: 120000 }, async (t)
     for (const d of DOORS) for (const p of ['/', '/index.html', '/viewer.js', '/board.css']) assert.equal((await get(d, p, { cookie: view[d] })).status, 200, `${d} ${p}`);
   });
 
-  await t.test('§3 branches and CI: a view user on the local door reads as a guest of the public door', async () => {
-    const paths = ['/api/branches', '/api/branches?peek=1', `/api/branches?repo=secret1`, `/api/branches/shot?id=${SECRET}&n=0`, `/api/branches/events?id=${SECRET}`, `/api/branches/run?id=${SECRET}&key=ci-1`, '/api/ci/runs/run1', '/api/ci/runs/run2', '/api/ci/runs/run1/log?job=a', '/api/ci/runs/run1/log/download'];
-    const still = (r) => JSON.stringify([r.status, r.json && { ...r.json, at: 0, startedAt: 0, endedAt: 0 }]);
-    for (const p of paths) {
-      const l = await get('local', p, { cookie: view.local }), pub = await get('public', p, { cookie: view.public });
-      assert.equal(still(l), still(pub), `${p}: local ${said(l)}, public ${said(pub)}`);
-      // Changed 26 Dec (T-0256, lead ruling, shown to the owner with S1): a CI run of a private project is hidden from him now, so its project and branch are looked for on the CI paths too.
-      for (const secret of ['secret1', 'omega-secret', 'the-secret-thing', '/made/up/secret', 'made-up-host', 'session-of-the-owner', 'maker@example.test', '"steps":[{']) assert.ok(!l.text.includes(secret), `local view ${p} holds ${secret}: ${l.text.slice(0, 300)}`);
+  // Changed 1 Jan 2027 (the owner's answer to S1: "Open projects only: board, tickets, activity, reports"): Branches, CI, Machines and Deploy are no page of a view user. Before, he read them as a guest; that guest is held by brn-t28 and gvw-t8.
+  await t.test('§3 branches, CI, machines and deploy: refused to a view user on both doors', async () => {
+    for (const d of DOORS) for (const p of ['/api/branches', '/api/branches?peek=1', `/api/branches/shot?id=${OPEN}&n=0`, `/api/branches/events?id=${OPEN}`, `/api/branches/run?id=${OPEN}&key=ci-1`, '/api/ci/runs', '/api/ci/runs/run2', '/api/ci/runs/run2/log?job=a', '/api/ci/runs/run2/log/download', '/api/system', '/api/pipeline']) {
+      const r = await get(d, p, { cookie: view[d], headers: { 'x-desk-user': 'owner1' } }); assert.deepEqual([r.status, r.json?.error], [403, 'view_only'], `${d} ${p}`); assert.doesNotMatch(r.text, /open1|lamps|secret/);
     }
-    const b = await get('local', '/api/branches', { cookie: view.local }); assert.deepEqual([b.status, b.json.repos.map((r) => r.name), b.json.shots, b.json.repos[0].rows[0].shots], [200, ['open1'], false, null]);
-    assert.deepEqual([(await get('local', `/api/branches/shot?id=${OPEN}&n=0`, { cookie: view.local })).json.error, (await get('local', `/api/branches/events?id=${SECRET}`, { cookie: view.local })).status], ['owner_only', 404]);
-    // Changed 26 Dec (T-0256, lead ruling, shown to the owner with S1): run1 is of a private project: the 404 of a run that is not there; run2 is of an open one and opens.
-    for (const d of DOORS) { const [hidden, nowhere] = [await get(d, '/api/ci/runs/run1', { cookie: view[d] }), await get(d, '/api/ci/runs/run9', { cookie: view[d] })]; assert.deepEqual([hidden.status, hidden.text], [404, nowhere.text], d); assert.equal(nowhere.status, 404, d); assert.deepEqual((await get(d, '/api/ci/runs', { cookie: view[d] })).json.runs.map((x) => x.id), ['run2'], d); }
-    const r = await get('local', '/api/ci/runs/run2', { cookie: view.local }); assert.deepEqual([r.status, r.json.logs, r.json.command, r.json.cwd, r.json.starter.session], [200, false, undefined, undefined, undefined]);
-    assert.deepEqual([(await get('local', '/api/ci/runs/run1/log?job=a', { cookie: view.local })).json.error], ['local_only']);
-    assert.equal((await get('local', '/api/ci/runs?user=owner1', { cookie: view.local })).status, 200, 'the old ?user= is not read: no refusal, no other name');
+    for (const p of ['/api/board', '/api/activity', '/api/reports', '/api/flow']) assert.notEqual((await get('local', p, { cookie: view.local })).status, 403, p);
     // The admin on the local door reads all of it, as before.
     const a = await get('local', '/api/branches', { cookie: admin.local }); assert.deepEqual(a.json.repos.map((x) => x.name), ['open1', 'secret1']); assert.ok(a.json.repos[1].rows[0].shots);
     const ar = await get('local', '/api/ci/runs/run1', { cookie: admin.local }); assert.deepEqual([ar.json.command, ar.json.logs], ['make the-secret-thing', true]);

@@ -19,13 +19,16 @@ export function guestOf(config, { who, publicMode = false, kind } = {}) {
 // Open = the Branches rows that carry the name (as `name` or as the last folder of `dir`) all say private: false.
 // A name in no row is private. Worked out once for each config object.
 const rowNames = (row) => [repoName(row?.name), repoName(row?.dir)].filter(Boolean);
-const known = new WeakMap();
+const known = new WeakMap(), ticked = new WeakMap();
+// Delta 2027-01-01 (T-0269): the projects that an owner ticked for view users (view-projects.mjs). The newest tick counts, also over a row of the config.
+export function tickOpen(config, { open = [], hidden = [] }) { ticked.set(config, { open, hidden }); known.delete(config); placesKept.delete(config); }
 function projectsOf(config) {
   if (!isObject(config)) return { words: null, openOf: { has: () => false } };
   if (known.has(config)) return known.get(config);
   const open = new Set(), hidden = new Set();
   for (const row of list(config.branches?.repos)) for (const n of rowNames(row)) (row.private === false ? open : hidden).add(n);
   for (const n of hidden) open.delete(n);
+  const t = ticked.get(config); for (const n of t?.hidden ?? []) if (!open.has(n)) hidden.add(n); for (const n of t?.open ?? []) { open.add(n); hidden.delete(n); }
   const found = { open, words: wordRule(open, hidden), openOf: { has: (name) => { const n = repoName(name); return n !== null && open.has(n); } } }; known.set(config, found); return found;
 }
 export const openOf = (config) => projectsOf(config).openOf;

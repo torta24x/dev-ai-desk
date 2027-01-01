@@ -1,0 +1,35 @@
+// JCL-T11 [sev:high] Dev Desk (T-0393, D1): an owner closes many tickets that wait on him with one press.
+// Owner answer (2027-01-01, on the blocker page): "Close all 48 and the 11". Close stays the owner's: each ticket goes through the door of JCL-T10 by itself, with a history row of its own.
+// JCL-T11 s1 the column offers it to an owner only; select, select all, close: one question, one move for each, one row for each. s2 No sends nothing. s3 a refused ticket stays and is named, the others close; a second press while it runs does nothing.
+// JCL-T11 s4 a link picks tickets before the press and closes nothing by itself; a key that does not wait is left out and counted. s5 a card that a filter hides is never closed. s6 a tick does not open the card; the picks live through a new draw; another person has none.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeDocument } from './fake-dom.mjs';
+import { at, fresh, junior, normal } from './helpers/jcl-kit.mjs';
+const M = await import('../public/close-many.js').catch((e) => ({ missing: e.message }));
+const rest = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+function page({ n = 3, who = 'owner', yes = true, ask = '', more = () => {} } = {}) {
+  assert.equal(M.missing, undefined); const s = fresh({ maxBuilding: 50 }), keys = []; for (let i = 0; i < n; i++) { const t = normal(s, {}, { name: `Lamp ${i}` }); at(s, t.key, 'waiting_owner'); keys.push(t.key); } const left = normal(s, {}, { name: 'In review' }); at(s, left.key, 'review'); more(s, keys);
+  const document = makeDocument(), board = document.createElement('div'); document.body.append(board); const w = { s, keys, left, board, document, who, asked: [], sent: [], opened: [], hide: new Set(), hold: null };
+  const list = () => s.list().filter((t) => !w.hide.has(t.key)); w.many = M.mountCloseMany({ document, board, ask, mayClose: () => w.who === 'owner', person: () => w.who, closable: (t) => t.status === 'waiting_owner' && t.category !== 'Junior issue', ticket: (k) => list().find((t) => t.key === k), confirm: (q) => { w.asked.push(q); return yes; }, reload: async () => w.draw(),
+    api: async (method, path, body) => { w.sent.push([method, path, body]); if (w.hold) await w.hold; const key = path.split('/')[3]; if (w.bad === key) { const e = new Error('x'); e.reason = 'Changed a moment ago'; throw e; } return s.move(key, body.to, w.who, body); } });
+  w.draw = () => { board.replaceChildren(...['review', 'waiting_owner'].map((st) => { const col = document.createElement('section'); col.className = 'col'; col.dataset.status = st; const h = document.createElement('h2'); col.append(h); for (const t of list().filter((x) => x.status === st)) { const c = document.createElement('div'); c.className = 'card'; c.dataset.key = t.key; const r = document.createElement('div'); r.className = 'jrow jhead'; c.append(r); c.addEventListener('click', () => w.opened.push(t.key)); col.append(c); } return col; })); w.many.paint(); };
+  w.draw(); w.btn = (re) => [...board.querySelectorAll('button')].find((b) => re.test(b.textContent)); w.ticks = () => [...board.querySelectorAll('input')]; w.press = async (re) => { const b = w.btn(re); assert.ok(b, `no button ${re}`); await document.fire(b, 'click'); await rest(); }; w.tick = async (key, on = true) => { const b = w.ticks().find((x) => x.dataset.key === key); b.checked = on; await document.fire(b, 'change'); }; return w;
+}
+test('JCL-T11 s1 one press, one door for each', async () => {
+  const w = page(); assert.equal(w.ticks().length, 0); await w.press(/^Select$/); assert.equal(w.ticks().length, 3, 'only cards that wait on the owner'); assert.equal(w.btn(/^Close/).disabled, true); await w.press(/^Select all$/); assert.equal(w.btn(/^Close 3 selected$/).disabled, false); await w.press(/^Close 3 selected$/);
+  assert.equal(w.asked.length, 1); assert.match(w.asked[0], /^Close 3 tickets\?/); assert.deepEqual(w.sent, w.keys.map((k) => ['POST', `/api/tickets/${k}/move`, { to: 'done', door: 'close' }])); for (const k of w.keys) { const t = w.s.get(k); assert.equal(t.status, 'done'); assert.equal(t.fields.closedBy, 'owner'); assert.equal(t.history.filter((h) => h.action === 'moved' && h.who === 'owner').length, 1); } assert.equal(w.s.get(w.left.key).status, 'review'); assert.match(w.board.textContent, /3 closed/);
+  for (const who of ['manager', 'lead']) { const v = page({ who, ask: '?close=T-0001' }); assert.equal(v.btn(/./), undefined, who); assert.equal(v.ticks().length, 0); }
+});
+test('JCL-T11 s2 No sends nothing', async () => { const w = page({ yes: false }); await w.press(/^Select$/); await w.press(/^Select all$/); await w.press(/^Close 3/); assert.deepEqual(w.sent, []); assert.equal(w.ticks().filter((x) => x.checked).length, 3, 'the picks stay'); });
+test('JCL-T11 s3 one is refused', async () => {
+  const w = page(); w.bad = w.keys[1]; await w.press(/^Select$/); await w.press(/^Select all$/); let free; w.hold = new Promise((r) => { free = r; }); const first = w.press(/^Close 3/); await rest(); await w.press(/^Closing/); assert.equal(w.sent.length, 1); assert.equal(w.asked.length, 1); free(); w.hold = null; await first; assert.equal(w.sent.length, 3); assert.deepEqual(w.keys.map((k) => w.s.get(k).status), ['done', 'waiting_owner', 'done']); assert.match(w.board.textContent, new RegExp(`2 closed.*${w.keys[1]}: Changed a moment ago`)); assert.deepEqual(w.ticks().filter((x) => x.checked).map((x) => x.dataset.key), [w.keys[1]]);
+});
+test('JCL-T11 s4 a link picks, the owner presses', async () => {
+  const w = page({ ask: '?close=T-0001,T-0003,T-0004,T-0999,<b>,T-0001' }); await rest(); assert.deepEqual(w.ticks().filter((x) => x.checked).map((x) => x.dataset.key), ['T-0001', 'T-0003']); assert.deepEqual([w.sent, w.asked], [[], []]); assert.match(w.board.textContent, /2 of the 4 in the link do not wait on you any more/); assert.ok(w.btn(/^Close 2 selected$/)); await w.press(/^Cancel$/); assert.equal(w.ticks().length, 0); w.draw(); assert.equal(w.ticks().length, 0, 'the link counts once');
+  for (const ask of ['', '?close=', '?x=T-0001', '?close=abc']) assert.equal(page({ ask }).ticks().length, 0, ask);
+});
+test('JCL-T11 s5 a hidden card is not closed', async () => { const w = page(); await w.press(/^Select$/); await w.press(/^Select all$/); w.hide.add(w.keys[0]); w.draw(); await w.press(/^Close 2 selected$/); assert.equal(w.s.get(w.keys[0]).status, 'waiting_owner'); assert.equal(w.sent.length, 2); });
+test('JCL-T11 s6 ticks', async () => {
+  const w = page({ more: (s) => { const j = junior(s, {}); at(s, j.key, 'waiting_owner'); } }); await w.press(/^Select$/); assert.equal(w.ticks().length, 3, 'a junior issue without an answer has no tick'); await w.document.fire(w.ticks()[0], 'click'); assert.deepEqual(w.opened, []); await w.tick(w.keys[2]); w.draw(); assert.deepEqual(w.ticks().map((x) => x.checked), [false, false, true]); assert.match(w.ticks()[2].getAttribute('aria-label'), new RegExp(w.keys[2])); w.who = 'lead'; w.draw(); w.who = 'owner'; w.draw(); assert.equal(w.ticks().length, 0);
+});

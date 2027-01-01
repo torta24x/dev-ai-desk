@@ -49,6 +49,7 @@ import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T
 import { signInParts } from './signin.mjs'; // Δ 2026-12-25 (T-0269): sign-in on both addresses; off unless config.signIn.enabled is true
 import { guestSee } from './guest-view.mjs'; // Delta 2026-12-25 (T-0256): the one door for what a guest gets
 import { ghSyncAnswer, startGhSync } from './gh-sync-start.mjs'; // T-0406
+import { openViewProjects } from './view-projects.mjs'; // 2027-01-01 (T-0269)
 import { setTeamNames } from './flow-chain.mjs'; // D24 (T-0405)
 import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
 
@@ -99,6 +100,7 @@ Object.assign(HTTP_FOR, { bad_layout: 400 }); // Δ 2026-12-22 (T-0218)
 Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/javascript', '/docs-menu.js': 'text/javascript', '/docs-map-place.js': 'text/javascript', '/docs-box.js': 'text/javascript', '/docs-flow.js': 'text/javascript', '/docs-flow-layout.js': 'text/javascript', '/docs.css': 'text/css', '/docs-box.css': 'text/css', '/docs-flow.css': 'text/css' }); // Δ 2026-12-24 (T-0241): the Docs tab files; Delta 2026-12-25 (T-0251): the box drawer, the placement and the menu in place of docs-map*
 Object.assign(ASSETS, { '/docs-graphs.js': 'text/javascript', '/docs-graphs-layout.js': 'text/javascript', '/docs-graphs.css': 'text/css' }); // Δ 2026-12-25 (T-0252): the diagrams of the Docs tab
 Object.assign(ASSETS, { '/docs-tree.js': 'text/javascript', '/docs-md.js': 'text/javascript', '/docs-chart.js': 'text/javascript', '/docs-persona.js': 'text/javascript', '/docs-file.js': 'text/javascript', '/docs-edit.js': 'text/javascript', '/docs-tree.css': 'text/css' }); // D23 (T-0404): the Atlas tree
+Object.assign(ASSETS, { '/close-many.js': 'text/javascript', '/close-many.css': 'text/css', '/view-projects.js': 'text/javascript' }); // 2027-01-01 (T-0393, T-0269)
 Object.assign(ASSETS, { '/gh-sync.js': 'text/javascript', '/gh-sync.css': 'text/css' }); // T-0406: the GitHub board sync
 Object.assign(HTTP_FOR, { bad_name: 400 }); // D24 (T-0405)
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503, not_saved: 500 }); // Δ 2026-12-24 (T-0241)
@@ -198,6 +200,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const ci = arguments[1]?.ci ?? null; // T-0112: openCi(...) or null (CI tab off); read here so the signature line stays as other branches edit it
   const inbox = arguments[1]?.inbox ?? null; // Δ 2026-12-19 (T-0143): openInbox(...) or null (door off); public listener only
   const claudeUsage = arguments[1]?.claudeUsage ?? null; // Δ 2026-12-21 (T-0158): createClaudeUsage(...) or null (usage route answers off)
+  const viewProjects = arguments[1]?.viewProjects ?? null; // 2027-01-01 (T-0269): openViewProjects(...) or null (nothing is ticked)
+  viewProjects?.serve(store.config);
   const branches = arguments[1]?.branches ?? null; // Δ 2026-12-22 (T-0208): openBranches(...) or null (Branches tab off)
   const chat = arguments[1]?.chat ?? null; // Δ 2026-12-22 (T-0210): openChat(...) or null (chat off)
   // Δ 2026-12-24 (T-0241): openDocs(...) or null (off). The public listener, and a local one whose host is not loopback, never hold it, whatever they are given: they only know that it is there.
@@ -454,6 +458,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, { mode: 'off', onAt: null, last: null, ...autoMove?.status(), report: autoMove?.report() ?? [], collectorMs: flow?.status?.().lastMs ?? null });
       }
       // Deployment architecture (T-0072): the two graphs and where each item is now, read fresh from the loop's state file
+      // 2027-01-01 (T-0269): the projects that a view user sees; an owner reads and ticks them
+      if (path === '/api/view-projects' && !store.config.owners.includes(who)) throw new DeskError('owner_only', 'only an owner says what a view user sees');
+      if (req.method === 'GET' && path === '/api/view-projects') return viewProjects ? send(res, 200, viewProjects.list()) : send(res, 404, { error: 'not_found' });
+      if (req.method === 'POST' && path === '/api/view-projects') {
+        if (!fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused'); const v = await readBody(req);
+        return viewProjects ? send(res, 200, viewProjects.set(v.name, v.open, who)) : send(res, 404, { error: 'not_found' });
+      }
       if (req.method === 'GET' && path === '/api/gh-sync') return send(res, 200, ghSyncAnswer(ghSync, { isOwner: store.config.owners.includes(who) })); // T-0406
       if (req.method === 'GET' && path === '/api/reports') return send(res, 200, reportsAnswer(reportsFile, { owner: store.config.owners.includes(who) && !see.guest })); // Δ 2026-12-22 (T-0205): an owner sees all rows, a guest the public ones (T-0256); Δ 2026-12-31 (T-0412): the owner also gets the run state, a guest no archived row
       if (req.method === 'POST' && path === '/api/reports/switch') { // Δ 2026-12-31 (T-0412): pause, play, run now, archive, restore; the runner reads the file (scripts/report-runner.mjs)
@@ -587,6 +598,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // config.system.claudeUsage true; the module loads only then. Label = system.name, else the word Desk (never a host name).
   const claudeUsage = await usageFromConfig(config, { example, flow, activityDir, flowDb, system, topSource: activityReader.top, topStatus: activityReader.status }); // Δ 2026-12-21 (T-0158 fix r1): gate tested in SYS-T6 j
   const ghSync = startGhSync({ config, store, file: join(H ?? join(ROOT, 'data'), 'gh-sync.sqlite'), home }); // T-0406: null unless githubSync.enabled
+  const viewProjects = openViewProjects({ file: join(H ?? join(ROOT, 'data'), 'view-projects.json'), config, repos: () => store.kept().map((t) => t.repo) }); // 2027-01-01 (T-0269): one for both listeners
   const limits = await limitsFromConfig(config, { example, home, accounts, restarter, claudeUsage, store, held, exec: realExec }); // Δ 2026-12-24 (T-0248): one instance for both listeners
   // Δ 2026-12-22 (T-0208): one Branches reader for both listeners, so one cache; its module loads only when the tab is on.
   const branches = branchesEnabled(config) ? (await import('./branches.mjs')).openBranches({ config, example, dataDir: H ?? join(ROOT, 'data'), home, tickets: () => store.kept(),
@@ -618,8 +630,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { ghSync, signIn: signIn?.signIn(true), inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs), held, limits })
+    createDeskServer(store, { viewProjects, ghSync, signIn: signIn?.signIn(true), inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs), held, limits })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { ghSync, signIn: signIn?.signIn(false), accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs, handover, held, passcodes, triesFile: handover?.triesFile ?? null, limits }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { viewProjects, ghSync, signIn: signIn?.signIn(false), accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs, handover, held, passcodes, triesFile: handover?.triesFile ?? null, limits }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

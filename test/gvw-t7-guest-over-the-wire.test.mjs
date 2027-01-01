@@ -24,17 +24,20 @@ const READS = [...new Set([...ROUTES.filter((r) => r.method === 'GET' && r.path.
   '/api/ci/runs?days=90&state=all', ...['r-open', 'r-free', ...HIDDEN_RUNS].flatMap((id) => [`/api/ci/runs/${id}`, `/api/ci/runs/${id}/log?job=a`, `/api/ci/runs/${id}/log/download`, `/api/ci/runs/${id}/log/download?job=a`]), '/api/accounts/live?fresh=1', '/api/docs/graph?id=ship'])];
 const HAS = { '/api/board': OPEN_WORDS, '/api/tickets/T-0001': OPEN_WORDS, '/api/tickets/T-0006': 'Lamp that moved in', '/api/similar?q=Bright%20lamp%20for%20the%20hall': 'T-0001', '/api/activity': '1111', '/api/flow?window=48h': 'zz-open-lead', '/api/flow/agents?state=all&limit=1000': 'zz-open-build',
   '/api/flow/tasks?window=48h': 'open task done', '/api/flow/agents/zz-open-lead': 'zz-open-lead', '/api/system?peek=1': 'Machine 1', '/api/pipeline': 'Local gate', '/api/reports': 'Open report', '/api/chainflow': 'advanced', '/api/branches': 'feature/open-lamp', '/api/ci/runs?days=90&state=all': 'r-open', '/api/ci/runs/r-open': 'r-open' };
+// Changed 1 Jan 2027 (the owner's answer to S1: "Open projects only: board, tickets, activity, reports"): a VIEW user no longer reads these; the refusal is checked. The guest of the public door without the sign-in still does.
+const SHUT = /^\/api\/(?:branches|ci|system|pipeline)(?:[/?]|$)/;
 const said = (r) => `${r.status} ${r.text.slice(0, 160)}`;
 const all = (r) => `${r.text}\n${JSON.stringify(r.headers)}`;
 const plain = (r) => { const { date: _d, 'content-length': _l, ...headers } = r.headers; return JSON.stringify([r.status, headers, r.text]); };
 const none = (wrong, what) => assert.equal(wrong.length, 0, `${what} (${wrong.length}):\n${wrong.slice(0, 40).join('\n')}`);
 const both = (name, fn) => { for (const signIn of [false, true]) test(`GVW-T7 ${name}, sign-in ${signIn ? 'on' : 'off'}`, async (t) => fn(t, await guestDesk(t, { signIn }), signIn)); };
 
-both('s1 no mark in any read of a guest, and the open project is there', async (t, d) => {
+both('s1 no mark in any read of a guest, and the open project is there', async (t, d, signIn) => {
   const wrong = []; assert.ok(READS.length > 90 && Object.keys(MARKS).length > 80);
   for (const who of d.guests) for (const path of READS) {
     const r = await d.callers[who]('GET', path); const hits = found(all(r)); if (hits.length) wrong.push(`${who} GET ${path} (${r.status}): ${hits.join(', ')}`);
     if (r.status >= 500) wrong.push(`${who} GET ${path}: ${said(r)}`);
+    if (signIn && SHUT.test(path)) { if (r.status !== 403 || r.json?.error !== 'view_only') wrong.push(`${who} GET ${path}: not refused: ${said(r)}`); continue; }
     if (HAS[path] && !(r.status === 200 && r.text.includes(HAS[path]))) wrong.push(`${who} GET ${path} has not "${HAS[path]}": ${said(r)}`);
   }
   none(wrong, 'reads of a guest');

@@ -31,23 +31,23 @@ export const ROUTES = T(`
   GET   /api/similar                            both   avg
   GET   /api/activity                           both   avg
   GET   /api/reports                            both   avg
-  GET   /api/pipeline                           both   avg
+  GET   /api/pipeline                           both   ag
   GET   /api/flow                               both   avg
   GET   /api/flow/agents                        both   avg
   GET   /api/flow/agents/x                      both   avg
   GET   /api/flow/tasks                         both   avg
   GET   /api/flow/usage                         both   avg
-  GET   /api/system                             both   avg
+  GET   /api/system                             both   ag
   GET   /api/chainflow                          both   avg
   GET   /api/layout                             both   av
-  GET   /api/branches                           both   av
-  GET   /api/branches/shot                      both   av
-  GET   /api/branches/events                    both   av
-  GET   /api/branches/run                       both   av
-  GET   /api/ci/runs                            both   av
-  GET   /api/ci/runs/x                          both   av
-  GET   /api/ci/runs/x/log                      both   av
-  GET   /api/ci/runs/x/log/download             both   av
+  GET   /api/branches                           both   a
+  GET   /api/branches/shot                      both   a
+  GET   /api/branches/events                    both   a
+  GET   /api/branches/run                       both   a
+  GET   /api/ci/runs                            both   a
+  GET   /api/ci/runs/x                          both   a
+  GET   /api/ci/runs/x/log                      both   a
+  GET   /api/ci/runs/x/log/download             both   a
   GET   /api/accounts                           both   a
   GET   /api/limits                             both   a
   GET   /api/accounts/live                      both   ag
@@ -59,6 +59,7 @@ export const ROUTES = T(`
   GET   /api/docs/graphs                        any    a
   GET   /api/docs/graph                         any    a
   GET   /api/gh-sync                            both   a
+  GET   /api/view-projects                      both   a
   GET   /api/docs/names                         any    a
   POST  /api/docs/names                         local  a    change
   POST  /api/docs/save                          local  a    change
@@ -93,6 +94,7 @@ export const ROUTES = T(`
   POST  /api/limits/save                        both   a    change
   POST  /api/limits/switch                      both   a    change
   POST  /api/reports/switch                     both   a    change
+  POST  /api/view-projects                      both   a    change
   POST  /api/limits/resume                      both   a    change
   POST  /api/accounts/login                     both   a    change
   POST  /api/accounts/login/<id>/code           both   a    change

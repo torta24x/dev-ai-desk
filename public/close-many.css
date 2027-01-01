@@ -1,0 +1,5 @@
+/* T-0393: close many tickets, in the column Waiting on you. Desk tokens only. */
+.cmbar{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-2);align-items:center;padding:0 0 var(--sp-2)}
+.cmbar .cmnote{flex:1 1 100%;margin:0;font-size:var(--fs-row);overflow-wrap:anywhere}
+.cmtick{width:18px;height:18px;margin:0 var(--sp-2) 0 0;vertical-align:middle;flex:none;accent-color:var(--brand);cursor:pointer}
+.vpbody{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4)} .vpbody .row{min-height:32px;cursor:pointer}

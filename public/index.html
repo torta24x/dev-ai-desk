@@ -64,7 +64,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 <link rel="stylesheet" href="/docs.css"><!-- Δ 2026-12-24 (T-0241): the Docs tab: page, map, flows -->
 <link rel="stylesheet" href="/docs-box.css"><!-- Delta 2026-12-25 (T-0251): the box drawer -->
 <link rel="stylesheet" href="/docs-flow.css">
-<link rel="stylesheet" href="/gh-sync.css"><!-- T-0406 -->
+<link rel="stylesheet" href="/close-many.css"><link rel="stylesheet" href="/gh-sync.css"><!-- T-0406 -->
 <link rel="stylesheet" href="/docs-tree.css"><!-- D23 (T-0404): the Atlas tree -->
 <link rel="stylesheet" href="/docs-graphs.css"><!-- Δ 2026-12-25 (T-0252): the diagrams -->
 <link rel="stylesheet" href="/handover.css"><!-- Δ 2026-12-24 (T-0247): the Handover tab -->
@@ -262,7 +262,7 @@ function render() {
     }
     return col;
   }));
-  bar?.sync?.(); globalThis.DeskGh?.paint?.(); // the GitHub link of each repo and card
+  bar?.sync?.(); globalThis.DeskGh?.paint?.(); globalThis.DeskCloseMany?.paint(); // the GitHub link of each repo and card
 }
 // Delta 2026-12-29 (T-0328): the Board's part of a beat. One read at a time: a call during a read shares it, and one more read follows. Resolves
 // false when there is no new board (the clock then draws nothing of this beat). The same answer again draws nothing: no card is made new.
@@ -563,6 +563,7 @@ globalThis.DeskBoard = { clock, signedOut, acc: { el, api, $, showDlg, leaveActi
     busy: () => Boolean($('dlg').open || DeskOverlay.isOpen(panel.el) || !lookBox.hidden), parts: [$('filters'), $('boardMain')],
     openTicket: openFromActivity, allTickets: () => data.tickets,
     bases: () => data.bases ?? [], isView: viewOnly, isGuest, clock } }; // Delta 2026-12-24 (T-0240): me is a name on the public listener only; a guest's card text is masked
+globalThis.DeskBoard.ticketOf = (key) => (data.tickets || []).find((t) => t.key === key); globalThis.DeskBoard.reload = () => load(); // T-0393
 globalThis.DeskBoard.isOwner = () => (data.config.owners || []).includes(me()); // T-0406: the person of now is an owner
 globalThis.DeskBoard.call = api; // Δ 2026-12-12 (T-0119): the flow switch posts as the picked person
 Object.assign(globalThis.DeskBoard, { ticket: { open: (key) => showTicket(key), close: () => panel.close(), current: () => panel.ticket?.key ?? null } }); // Delta 2026-12-29 (T-0326): what the address needs of the ticket panel
@@ -604,6 +605,7 @@ const views = {
   accounts: { can: () => seen('accBtn'), open: async () => { if (!begun) await pages.show('board'); byNav = true; try { document.getElementById('accBtn').click(); } finally { byNav = false; } return true; }, shut: () => document.getElementById('dlg').close() },
 };
 for (const [view, v] of Object.entries(views)) { const open = v.open; v.open = (parts) => { keep(view, parts); return open(parts); }; }
+const closeAsk = location.search; // read before the address is written anew
 const linked = Boolean(read(location.pathname, location.search) ?? fromHash(location.hash)); // the address names a place: it wins over the kept tab
 let begun = false; // after the first place is open
 const nav = mountAddress({ window, views, ticket: B.ticket });
@@ -644,6 +646,7 @@ import { mountTabs } from '/tabs.js';
 import { mountBranches } from '/branches.js'; // Δ 2026-12-22 (T-0208)
 import { mountReports } from '/reports.js'; // Δ 2026-12-22 (T-0205)
 import { mountGhSync } from '/gh-sync.js'; // T-0406
+import { mountCloseMany } from '/close-many.js'; // T-0393
 import { mountDocs } from '/docs.js'; // Δ 2026-12-24 (T-0241)
 import { mountHandover } from '/handover.js'; // Δ 2026-12-24 (T-0247)
 import { mountChat } from '/chat.js'; // Δ 2026-12-22 (T-0210)
@@ -691,6 +694,8 @@ brPage = mountBranches({ address: addressOf('branches'), document, root: documen
 const reports = mountReports({ document, root: document.getElementById('reportsMain'), count: document.getElementById('repN'), api: deskApi, storage, who: () => meSel().value, schedule: beatSchedule }); // Δ 2026-12-31 (T-0412): schedule: the clock of the page, for the state of a run; // Δ 2026-12-22 (T-0205); Δ 2026-12-29 (T-0332): the view each person chose
 document.getElementById('me').addEventListener('change', () => reports.person?.()); // Δ 2026-12-29 (T-0332): another person, their own view
 // T-0406: the GitHub button of the Board, asked for each minute; owners only, and hidden while the sync is off
+// T-0393 (2027-01-01): an owner closes many tickets that wait on him; ?close=T-0001,T-0002 in a link ticks them
+globalThis.DeskCloseMany = mountCloseMany({ document, board: document.getElementById('board'), api: deskApi, ticket: B.ticketOf, closable: (t) => t.status === 'waiting_owner' && DeskPanel.doorHint(t) === 'close', mayClose: () => B.isOwner?.() === true, person: () => meSel().value, reload: () => B.reload(), ask: closeAsk }); DeskCloseMany.paint();
 globalThis.DeskGh = mountGhSync({ document, bar: document.querySelector('#boardMain .bbar'), board: [document.getElementById('filters'), document.getElementById('boardMain')], api: deskApi, openTicket: (key) => openTicket(key), schedule: B.clock?.schedule, mayAsk: () => B.isOwner?.() === true }); DeskGh.poll(); document.getElementById('me').addEventListener('change', () => DeskGh.poll());
 docs = mountDocs({ document, root: document.getElementById('docsMain'), tab: document.getElementById('docsTab'), count: document.getElementById('docsN'), api: deskApi, watching, storage, win: window, onAddress: (tail, o) => addressOf('docs').set(tail.split('/').filter(Boolean), { replace: o?.replace === true }) }); // Δ 2026-12-24 (T-0241); Delta 2026-12-29 (T-0326)
 // Δ 2026-12-24 (T-0247): the board says if the tab is there, so no other address or person asks for a route that is closed to them

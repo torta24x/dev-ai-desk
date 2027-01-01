@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Close many tickets at once (T-0393): in the column Waiting on you an owner presses Select, ticks tickets (or all) and closes them with one press. Each ticket goes through
+  the owner's Close by itself. A link `/board?close=T-0001,T-0002` ticks tickets; it closes nothing.
+- What a view user sees (T-0269): Board, tickets, Activity and Reports, and only the projects that an owner ticked on the Accounts page. Nothing is ticked from the start.
 - GitHub board like the desk (T-0406): every ticket has a card, also the ended ones (closed) and, with `githubSync.noRepo` "draft", those whose repo is not on GitHub.
   Cards show the repo and the agent. A new board opens as a Board. Each repo filter and each card of the desk links to GitHub.
 - Branches, last 7 days (T-0397, D19): the desk can answer `GET /api/branches?window=today|7|30|all` with every branch that had a dated event in the window: pushed, committed, merged, closed, deleted or archived, also when its ref is gone (greyed, with its state and date). The desk keeps a ledger of the refs it has seen, so a deletion has a real date from now on; archive tags are read once a round. Today starts at midnight in the new `branches.dayZone` (default Asia/Kolkata). The answer without `window` is the same as before, byte for byte. At most 1,000 rows go out; a branch that exists only as an archive tag is counted apart (`archived`) and is cut first. The date of an archive tag is its first reading by the desk; tags that were there at the first good read keep their commit date. A guest gets no tag, no ledger fact and no private project.

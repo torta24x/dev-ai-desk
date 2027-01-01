@@ -11,10 +11,11 @@ One switch makes both addresses ask who you are. Off is the default: the desk th
 | Kind | Who | Sees | Changes |
 |---|---|---|---|
 | admin | a name in `owners` | everything | everything, as before |
-| view | a name in `users` that is no owner and no agent | board, activity, flow, machines, branches and CI as a guest | nothing |
+| view | a name in `users` that is no owner and no agent | Board, tickets, Activity and Reports, of ticked projects only | nothing |
 | agent | a name in `agents`, with a token | board, tickets, flow, its prompts | tickets, prompt replies |
 
-- A view user gets no Accounts, Docs, Prompts, Chat, Handover or usage page.
+- A view user gets no Machines, Branches, CI, Deploy, Accounts, Docs, Prompts, Chat, Handover or usage page.
+- He sees no project until an owner ticks it: Accounts, **What view users see**. The ticks and who made them are in `view-projects.json` in the data folder.
 - The page hides what a view user cannot use. The server refuses it in any case.
 - A view user's window sizes stay in that browser.
 - A token never counts as a person. A token under an owner's name is void.
@@ -125,5 +126,5 @@ Each of these switches the sign-in off. Sessions and tokens stay on the disk and
 
 ## Limits
 
-- A view user reads only open projects: rows of `branches.repos` with `"private": false` (T-0256). With no such row the board is empty for him.
+- A project is open for a view user when an owner ticked it, or when its row of `branches.repos` says `"private": false` (T-0256). With neither his board is empty.
 - More limits are in [SECURITY.md](../SECURITY.md), "Sign-in at both addresses".
