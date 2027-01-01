@@ -1,7 +1,7 @@
 // Delta 2026-12-22 (T-0208 round 9): how far one branch is. Owner 12-22: "it just is not comprehensible in terms of where we are for
 // that particular branch". The ONE place that says done, here, early and the sentence; the dial, the Stages view and the card only draw it.
-// Delta 2026-12-23 (T-0223): a merged branch waits for the deploy (`complete: false`) or is complete, all green to the end. Owner 12-23: "barnches that are
-// merged to dev adn deokoyed on aws should show all green". A project ends at dev when it has one: no step "main" for it.
+// Delta 2026-12-23 (T-0223): a merged branch waits for the deploy (`complete: false`) or is complete, all green to the end. Owner 12-23: a branch
+// that is merged to dev and in use shows all green. A project ends at dev when it has one: no step "main" for it.
 // Delta 2026-12-24 (T-0235): dialOf, where a branch stands on the turned dial. Owner 12-24: "we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying".
 // Pure: no DOM, no imports. row: a row of GET /api/branches, as the page hands it on (`noCi: true` when its project never had a CI run, see ciLess).
 //

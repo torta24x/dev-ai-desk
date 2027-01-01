@@ -213,3 +213,10 @@ test('§11 npm test and npm run test:file carry the preload, and CONTRIBUTING.md
   for (const name of ['test', 'test:file']) assert.match(scripts[name] ?? '', /^node --no-warnings --test --import \.\/test\/helpers\/own-tmp\.mjs( |$)/, name);
   assert.match(readFileSync(join(ROOT, 'CONTRIBUTING.md'), 'utf8'), /npm run test:file -- /);
 });
+
+// 2027-01-01 (T-0425): a desk of a test had read the last lines of a real tmux window of the machine.
+test('TST-T3 §12 a run has a tmux folder of its own, and a child gets it', () => {
+  const env = { ...process.env, TMUX: '/tmp/zz,1,0', TMUX_PANE: '%1' }; delete env.DESK_TEST_TMP; delete env.TMUX_TMPDIR; const dir = mkdtempSync(join(tmpdir(), 'tst-t3-tmux-')); env.TMPDIR = dir;
+  const say = "const c = require('node:child_process').execFileSync('sh', ['-c', 'echo \"$TMUX_TMPDIR|$TMUX|$TMUX_PANE\"'], { encoding: 'utf8' }); process.stdout.write(c)"; const r = spawnSync(process.execPath, ['--import', PRE, '-e', say], { env, encoding: 'utf8' });
+  const [folder, tmux, pane] = r.stdout.trim().split('|'); assert.ok(folder.startsWith(`${dir}/ddt-`), r.stdout + r.stderr); assert.deepEqual([tmux, pane], ['', '']); rmSync(dir, { recursive: true, force: true });
+});

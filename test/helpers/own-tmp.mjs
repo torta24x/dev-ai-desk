@@ -48,6 +48,8 @@ function start() {
   if (!dir) return debug(`no folder in ${base}`);
   process.env.TMPDIR = join(dir, 't');
   process.env.DESK_TEST_TMP = dir;
+  // 2027-01-01 (T-0425): and a tmux folder: no test, and no desk that a test starts with this env, sees or types into a window of this machine.
+  process.env.TMUX_TMPDIR = join(dir, 't'); delete process.env.TMUX; delete process.env.TMUX_PANE;
   process.on('exit', () => { if (process.pid === id.pid) debug(`${removeOwned(dir) ? 'removed' : 'left'} ${dir}`); });
   absoluteImport();
   const { removed, kept } = sweep(base, id);

@@ -159,6 +159,7 @@ export function mountModules({ document, root, connectors, connectorsBox, api, i
   }
   return {
     draw: drawStrip,
+    refresh: async () => (data ? read() : false),
     // One GET at load: which tabs are there. Only an owner asks; any other person and place has the tabs of today.
     async prime() { data = null; opened.clear(); drafts.clear(); tests.clear(); again.clear(); tabs.apply(null); if (!isOwner()) { drawStrip(); return false; } try { const out = await api('GET', '/api/modules'); data = Array.isArray(out?.modules) ? out : null; } catch (e) { drawStrip(); throw e; } tabs.apply(data?.modules ?? null); if (open && !data) turn('connectors'); drawStrip(); draw(); return Boolean(data); },
     page: {
