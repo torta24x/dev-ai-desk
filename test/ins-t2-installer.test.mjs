@@ -51,7 +51,7 @@ test('INS-T2 s3 no write rights: STOP, and the line says how to go on', { skip: 
 test('INS-T2 s4 a fresh folder: one small config, a closed data folder, and what comes next', async () => {
   here(); const m = machine(), port = await freePort(), r = await run(m, ['--port', String(port)]); assert.equal(r.code, 0, r.out + r.err);
   for (const l of r.lines) assert.match(l, /^(?:OK|MISSING|SKIP|STOP|NEXT) /, 'each line starts with one word');
-  assert.deepEqual(JSON.parse(readFileSync(m.file, 'utf8')), { title: 'Dev Desk', port, users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.25, models: {} });
+  assert.deepEqual(JSON.parse(readFileSync(m.file, 'utf8')), { title: 'Dev-orch', port, users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.25, models: {} });
   assert.deepEqual(readdirSync(m.desk).sort(), ['config.json', 'modules.json'], 'no try file is left'); assert.deepEqual(readdirSync(m.home), [], 'nothing in the home folder of the person'); assert.equal(statSync(m.desk).mode & 0o777, 0o700);
   line(r, /^OK wrote .*config\.json/); line(r, new RegExp(`^OK port ${port} is free`)); line(r, /^OK git version 2\.43\.0/);
   const next = r.lines.filter((l) => l.startsWith('NEXT ')); assert.deepEqual(next, [`NEXT DESK_HOME='${m.desk}' npm start`, `NEXT DESK_HOME='${m.desk}' node src/passcode.mjs owner`, `NEXT open http://127.0.0.1:${port}/settings/connectors`]);
@@ -97,7 +97,7 @@ test('INS-T2 s9 a real desk starts on exactly this config and takes a ticket', a
   here(); const m = machine(), port = await freePort(); assert.equal((await run(m, ['--port', String(port)])).code, 0);
   const env = { ...m.env, PATH: `${m.env.PATH}:/usr/bin:/bin`, DESK_HOME: m.desk, DESK_CONFIG: m.file, DESK_PORT: String(port), DESK_KEY_DIR: join(m.dir, 'keys') };
   const child = spawn(process.execPath, ['--no-warnings', join(ROOT, 'src', 'server.mjs')], { env, cwd: m.dir }); const gone = new Promise((r) => child.on('exit', r)); t.after(async () => { child.kill(); await gone; });
-  let out = ''; const up = await new Promise((done) => { const timer = setTimeout(() => done(false), 30_000); for (const s of [child.stdout, child.stderr]) s.on('data', (c) => { out += c; if (out.includes(`Dev Desk on http://127.0.0.1:${port}`)) { clearTimeout(timer); done(true); } }); child.on('exit', () => { clearTimeout(timer); done(false); }); });
+  let out = ''; const up = await new Promise((done) => { const timer = setTimeout(() => done(false), 30_000); for (const s of [child.stdout, child.stderr]) s.on('data', (c) => { out += c; if (out.includes(`Dev-orch on http://127.0.0.1:${port}`)) { clearTimeout(timer); done(true); } }); child.on('exit', () => { clearTimeout(timer); done(false); }); });
   assert.ok(up, out); const at = `http://127.0.0.1:${port}`, headers = { 'x-desk-user': 'owner', 'content-type': 'application/json' };
   assert.equal((await fetch(`${at}/`)).status, 200, 'step A5 of the prompt'); const board = await (await fetch(`${at}/api/board`, { headers })).json(); assert.deepEqual(board.tickets, []);
   const made = await fetch(`${at}/api/tickets`, { method: 'POST', headers, body: JSON.stringify({ ownerWords: 'Make the button blue', name: 'Blue button' }) }); assert.equal(made.status, 201, await made.clone().text()); const { key } = await made.json();

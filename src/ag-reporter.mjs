@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { snapshot } from './mac-reporter.mjs';
-import { NO_INBOX_TOKEN, siteOf } from './connectors-contract.mjs';
+import { NOT_MACHINES, siteOf } from './connectors-contract.mjs';
 
 const VALUE = new Set(['url', 'machine', 'project', 'projects', 'every', 'days', 'token-file']);
 const FLAG = new Set(['print', 'once', 'hash']);
@@ -75,7 +75,7 @@ export function inboxUrl(url, machine) {
 
 export async function report(o, { env = process.env, fetchImpl = fetch } = {}) {
   const machine = nameOf(o, env);
-  if (!MACHINE.test(machine) || NO_INBOX_TOKEN.includes(machine)) throw new Error('--machine must be a-z, 0-9, - (max 20) and not a name that the desk keeps for itself');
+  if (!MACHINE.test(machine) || NOT_MACHINES.includes(machine)) throw new Error('--machine must be a-z, 0-9, - (max 20) and not a name that the desk keeps for itself');
   const keep = projectMatcher(o.project);
   const projectsDir = o.projects ?? (env.CLAUDE_CONFIG_DIR ? join(env.CLAUDE_CONFIG_DIR, 'projects') : siteOf({}, { home: homedir() }).projectsDir);
   const sinceMs = Math.max(1, Number(o.days ?? 1) || 1) * DAY;

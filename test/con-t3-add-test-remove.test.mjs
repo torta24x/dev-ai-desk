@@ -90,7 +90,7 @@ test('CON-T3 §5: Public URL and Notify with a fake fetch: words, one POST with 
   const url = `https://hooks.example.com/${marker()}`; const note = { id: 'c_000000000002', kind: 'notify', name: 'phone' }; const calls = [];
   const w = await testConnector(note, { run: async () => '', fetch: fetchWith(204, calls), secrets: secrets(url), home, now: Date.now }); assert.equal(w.ok, true); assert.equal(w.why, 'works');
   assert.equal(calls.length, 1); assert.equal(calls[0].url, url); assert.equal(calls[0].opts.method, 'POST'); assert.equal(calls[0].opts.redirect, 'manual');
-  const sent = JSON.parse(calls[0].opts.body); assert.equal(sent.text, 'Dev Desk: test message'); assert.equal(sent.content, 'Dev Desk: test message');
+  const sent = JSON.parse(calls[0].opts.body); assert.equal(sent.text, 'The desk: test message'); assert.equal(sent.content, 'The desk: test message');
   for (const status of [302, 404, 500]) { const r = await testConnector(note, { run: async () => '', fetch: fetchWith(status), secrets: secrets(url), home, now: Date.now }); assert.equal(r.ok, false, `notify ${status}`); assert.equal(r.why, 'refused'); }
   const none = await testConnector(note, { run: async () => '', fetch: fetchWith(200), secrets: { withSecret: async () => { throw new Error('no secret'); }, state: () => 'not set' }, home, now: Date.now });
   assert.equal(none.ok, false); assert.equal(none.why, 'not set');

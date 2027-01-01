@@ -1,7 +1,7 @@
 // PRT-T4 [sev:critical] Dev Desk T-0425: our own desk, with the pins in its config, answers exactly as before the literals left the code.
 // Owner words (2027-01-01, verbatim): "as of now the dev desk is ... in hard way connected to our Q server, our Mac, our login IDs. So I want dev desk
 // in the future to be improved in such a way that anyone can start using it".
-// §1 with docs/pins-t0425.json in the config: board, flow, branches, CI, system, pipeline, sign-in page and page words equal the recording of ec4380c
+// §1 with test/fixtures/pins-t0425.json in the config: board, flow, branches, CI, system, pipeline, sign-in page and page words equal the recording of ec4380c
 // §2 without the pins the same data names nothing of ours; a row stored as "qserver" reads as this machine, whatever this machine is called
 // §3 scripts/pin-config.mjs: names only, only absent keys, a copy of before, and a second run adds nothing
 import { test } from 'node:test';
@@ -17,6 +17,8 @@ import { listAgents, getAgent } from '../src/collector.mjs';
 import { boardConfig } from '../src/board-config.mjs';
 import { strongTicket } from '../src/auto-move.mjs';
 
+// The names that the rows of an old desk carry are its own config too: with none, a row stored under such a name is another machine.
+const OLD_NAMES = { flow: { oldNames: PINS.flow.oldNames } };
 // 2027-01-01 (T-0425): the example graph names no cloud any more; the words of our own graph are a file of our own, named by the config.
 const OUR_GRAPH = join(ROOT, 'test', 'fixtures', 'prt-t4-graph.json');
 test('PRT-T4 §1 with the pins every answer is the one of before', { timeout: 120000 }, async (t) => {
@@ -30,11 +32,11 @@ test('PRT-T4 §1 the one new key of the board answer holds the names, and a gues
 });
 
 test('PRT-T4 §2 without the pins the same data names nothing of ours', { timeout: 120000 }, async (t) => {
-  const now = await recordAnswers(t, {}); assert.deepEqual(now['/api/pipeline'], { off: true });
+  const now = await recordAnswers(t, { config: OLD_NAMES }); assert.deepEqual(now['/api/pipeline'], { off: true });
   assert.deepEqual(now['/api/branches'].machines.map(({ name, label, state }) => [name, label, state]), [['local', 'This machine', 'live']]);
   assert.deepEqual(now['/api/ci/runs'].body.runs, [], 'no folder of ours is read'); assert.ok(now['/api/branches'].repos[0].rows.every((r) => r.cells.proof.s !== 'green'), 'no replay stamp of ours is read'); assert.deepEqual(now['machine labels'].slice(0, 1), ['This machine']);
   assert.deepEqual(now.listAgents.all.map(([, m]) => m), ['local', 'mac', 'agbox', 'local']); assert.deepEqual(now['the flow switch'], ['', '', '']);
-  assert.match(now['the sign-in page'], /<title>Dev Desk - sign in<\/title>[\s\S]*<h1>Dev Desk<\/h1>[\s\S]*Tickets, agents and activity\./); assert.doesNotMatch(now['the sign-in page'], /\{\{/);
+  assert.match(now['the sign-in page'], /<title>Dev-orch - sign in<\/title>[\s\S]*<h1>Dev-orch<\/h1>[\s\S]*Tickets, agents and activity\./); assert.doesNotMatch(now['the sign-in page'], /\{\{/);
   const { ['the flow switch']: _, ...rest } = now; assert.doesNotMatch(JSON.stringify(rest), /QServer|Maple|AC_ERP|my-ops|Asia\/Kolkata|"Mac /);
 });
 test('PRT-T4 §2 a CI folder that the config names, with no project: a run has the name of its own folder, or none', { timeout: 120000 }, async (t) => {
@@ -44,7 +46,7 @@ test('PRT-T4 §2 a CI folder that the config names, with no project: a run has t
 test('PRT-T4 §2 a row stored as "qserver" is this machine, under the id local and under the id qserver', (t) => {
   const db = openDb(); t.after(() => db.close()); const row = (id, machine) => putAgent(db, { id, state: 'active', machine, branch: 'feature/one' });
   row('zz-null', null); row('zz-alias', 'qserver'); row('zz-id', 'local'); row('zz-other', 'mac');
-  for (const [config, id, mine] of [[{}, 'local', ['zz-alias', 'zz-id', 'zz-null']], [withPins({}), 'qserver', ['zz-alias', 'zz-null']]]) {
+  for (const [config, id, mine] of [[OLD_NAMES, 'local', ['zz-alias', 'zz-id', 'zz-null']], [withPins({}), 'qserver', ['zz-alias', 'zz-null']]]) {
     const all = Object.fromEntries(listAgents(db, { config }).map((a) => [a.id, a.machine])); assert.deepEqual([all['zz-null'], all['zz-alias'], all['zz-other']], [id, id, 'mac'], id);
     for (const asked of [id, 'qserver']) assert.deepEqual(listAgents(db, { machine: asked, config }).map((a) => a.id).sort(), mine, `${id} asked as ${asked}`);
     assert.deepEqual(listAgents(db, { machine: 'mac', config }).map((a) => a.id), ['zz-other']); assert.equal(getAgent(db, 'zz-alias', { config }).machine, id);
@@ -53,7 +55,10 @@ test('PRT-T4 §2 a row stored as "qserver" is this machine, under the id local a
   }
 });
 
-const run = (...args) => spawnSync(process.execPath, ['--no-warnings', join(ROOT, 'scripts', 'pin-config.mjs'), ...args], { encoding: 'utf8' });
+const run = (...args) => spawnSync(process.execPath, ['--no-warnings', join(ROOT, 'scripts', 'pin-config.mjs'), ...args, ...(args.length ? ['--pins', PINS_FILE] : [])], { encoding: 'utf8' });
+test('PRT-T4 §2 with no old names in the config such a row is not this machine', (t) => {
+  const db = openDb(); t.after(() => db.close()); putAgent(db, { id: 'zz-alias', state: 'active', machine: 'qserver', branch: 'feature/one' }); assert.equal(getAgent(db, 'zz-alias', { config: {} }).machine, 'qserver'); assert.deepEqual(listAgents(db, { machine: 'local', config: {} }), []);
+});
 test('PRT-T4 §3 pin-config: names only, absent keys only, a copy of before, and nothing the second time', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'prt-t4-')); t.after(() => rmSync(dir, { recursive: true, force: true })); const file = join(dir, 'config.json');
   const mine = { users: ['owner'], title: 'Made-up Desk', locale: null, flow: { refreshMs: 5, localMachine: { id: 'zz-box', label: 'Box' } }, ci: false, paths: { claudeDir: '~/zz-private-folder' } }, text = JSON.stringify(mine); writeFileSync(file, text, { mode: 0o600 });
@@ -64,10 +69,10 @@ test('PRT-T4 §3 pin-config: names only, absent keys only, a copy of before, and
   const wrote = run('--config', file, '--write'); assert.equal(wrote.status, 0, wrote.stderr); assert.equal(readFileSync(`${file}.before-t0425`, 'utf8'), text);
   const after = JSON.parse(readFileSync(file, 'utf8')); assert.deepEqual(after, { ...withPins(mine), ci: false }); assert.equal(statSync(file).mode & 0o777, 0o600);
   const bytes = readFileSync(file, 'utf8'), again = run('--config', file, '--write'); assert.equal(again.status, 0); assert.match(again.stdout, /^nothing to add\n/); assert.equal(readFileSync(file, 'utf8'), bytes);
-  assert.equal(run('--config', join(dir, 'none.json')).status, 2); assert.equal(run().status, 2);
+  assert.equal(run('--config', join(dir, 'none.json')).status, 2); assert.equal(run().status, 2); const bare = spawnSync(process.execPath, ['--no-warnings', join(ROOT, 'scripts', 'pin-config.mjs'), '--config', file], { encoding: 'utf8' }); assert.equal(bare.status, 2, 'with no list it does nothing'); assert.match(bare.stderr, /--pins <list>/);
 });
 test('PRT-T4 §3 each pin is a key that a file of the desk reads', () => {
-  const src = execFileSync('grep', ['-rhoE', 'localMachine|machines|tagline|title|timeZone|locale|dayZone|replayHome|runsDir|replayRoots|nightlyDir|project|pipelineFile|pipelineGraphFile', join(ROOT, 'src')], { encoding: 'utf8', maxBuffer: 1 << 24 }), words = new Set(src.split('\n'));
+  const src = execFileSync('grep', ['-rhoE', 'localMachine|oldNames|machines|tagline|title|timeZone|locale|dayZone|replayHome|runsDir|replayRoots|nightlyDir|project|pipelineFile|pipelineGraphFile', join(ROOT, 'src')], { encoding: 'utf8', maxBuffer: 1 << 24 }), words = new Set(src.split('\n'));
   for (const key of Object.keys(JSON.parse(readFileSync(PINS_FILE, 'utf8')).config)) assert.ok(words.has(key.split('.').pop()), key);
 });
 
@@ -90,8 +95,8 @@ test('PRT-T4 §4 connectors-from-config: a good file, no secret, and the overlay
 
 // §5 the rules round the moved names: the inbox door, the machine whose flow word is read, the graph file, the end of a round, a zone that is none
 test('PRT-T4 §5 the inbox door: the two old names stop the start as before, a new reserved name is left out with one line', async (t) => {
-  const { openInbox } = await import('../src/inbox-api.mjs'), dir = mkdtempSync(join(tmpdir(), 'prt-t4-')); t.after(() => rmSync(dir, { recursive: true, force: true })); const hash = 'a'.repeat(64);
-  for (const m of ['mac', 'qserver', 'reports']) assert.throws(() => openInbox({ dir, hashes: { [m]: hash } }), /is reserved and is never written/, m);
+  const { openInbox } = await import('../src/inbox-api.mjs'), { siteOf } = await import('../src/connectors-contract.mjs'), dir = mkdtempSync(join(tmpdir(), 'prt-t4-')); t.after(() => rmSync(dir, { recursive: true, force: true })); const hash = 'a'.repeat(64);
+  for (const m of ['mac', 'qserver', 'reports']) assert.throws(() => openInbox({ dir, hashes: { [m]: hash }, old: siteOf(withPins({})).old }), /is reserved and is never written/, m);
   const said = [], door = openInbox({ dir, hashes: { local: hash, github: hash, zzbox: hash, other: hash }, local: 'zzbox', log: (l) => said.push(l) });
   assert.deepEqual(said, ['local', 'github', 'zzbox'].map((m) => `inbox.tokenHashes: ${m} is reserved, left out`)); assert.equal(door.on, true);
   assert.equal(openInbox({ dir, hashes: { zzbox: hash }, local: 'zzbox', log: () => {} }).on, false); assert.ok(!said.join().includes('aaaa'));

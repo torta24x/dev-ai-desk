@@ -48,7 +48,7 @@ function macFolder() {
 // if they are ther but not visible then make them suraface to UI else identify the gap and fix this"); the 12-03 "never sent: prompts" rule is reversed.
 test('the Mac snapshot keeps ids, project, model, a 100-char title and ask line, the whole prompt masked, state and times: no paths or secrets', async () => {
   const f = macFolder();
-  const s = await snapshot(f.projects, { now: NOW });
+  const s = await snapshot(f.projects, { machine: 'mac', now: NOW });
   assert.equal(s.machine, 'mac'); assert.equal(s.at, NOW);
   const lead = s.agents.find((a) => a.id === LEAD);
   assert.deepEqual(Object.keys(lead).sort(), ['ask', 'id', 'kind', 'last', 'machine', 'model', 'parent', 'project', 'prompt', 'session', 'started', 'state', 'title']); // Δ 2026-12-06 (T-0105): + prompt
@@ -68,10 +68,10 @@ test('a Mac session whose background task output changed in the last 90 s is act
   const tasks = join(f.root, 'tmp'); const td = join(tasks, '-Users-me-code-AC-ERP', LEAD, 'tasks'); mkdirSync(td, { recursive: true });
   writeFileSync(join(td, 'b1.output'), 'running'); touch(join(td, 'b1.output'), 30);
   symlinkSync(join(f.proj, `${OLD}.jsonl`), join(td, 'a1.output')); // a helper's transcript link is not a running task of its own
-  assert.equal((await snapshot(f.projects, { now: NOW })).agents.find((a) => a.id === LEAD).state, 'ended');
-  assert.equal((await snapshot(f.projects, { now: NOW, tasksDir: tasks })).agents.find((a) => a.id === LEAD).state, 'active');
+  assert.equal((await snapshot(f.projects, { machine: 'mac', now: NOW })).agents.find((a) => a.id === LEAD).state, 'ended');
+  assert.equal((await snapshot(f.projects, { machine: 'mac', now: NOW, tasksDir: tasks })).agents.find((a) => a.id === LEAD).state, 'active');
   touch(join(td, 'b1.output'), 300);
-  assert.equal((await snapshot(f.projects, { now: NOW, tasksDir: tasks })).agents.find((a) => a.id === LEAD).state, 'ended');
+  assert.equal((await snapshot(f.projects, { machine: 'mac', now: NOW, tasksDir: tasks })).agents.find((a) => a.id === LEAD).state, 'ended');
 });
 
 // The board side: the collector fixture as QServer's own folder (4 ended agents) plus an inbox holding mac.json.
@@ -87,7 +87,7 @@ function board(snap, arrivedAgoS = 20) {
 }
 
 test('collect merges the Mac snapshot into the agents list as machine mac, ids prefixed, QServer rows untouched', async () => {
-  const s = await snapshot(macFolder().projects, { now: NOW });
+  const s = await snapshot(macFolder().projects, { machine: 'mac', now: NOW });
   const b = board(s);
   await b.run();
   const all = listAgents(b.db, { config: PINS });
@@ -109,7 +109,7 @@ test('collect merges the Mac snapshot into the agents list as machine mac, ids p
 });
 
 test('stale rule: a Mac snapshot that arrived over 3 min ago shows every Mac agent as ended; a fresh one brings them back', async () => {
-  const s = await snapshot(macFolder().projects, { now: NOW });
+  const s = await snapshot(macFolder().projects, { machine: 'mac', now: NOW });
   const b = board(s, 181);
   await b.run();
   assert.deepEqual(listAgents(b.db, { config: PINS, state: 'active' }).map((a) => a.id), []);
@@ -120,7 +120,7 @@ test('stale rule: a Mac snapshot that arrived over 3 min ago shows every Mac age
 });
 
 test('Mac rows survive the config.repos filter; a bad or foreign inbox file is skipped, never thrown', async () => {
-  const s = await snapshot(macFolder().projects, { now: NOW });
+  const s = await snapshot(macFolder().projects, { machine: 'mac', now: NOW });
   const b = board(s);
   writeFileSync(join(b.inbox, 'junk.json'), '{not json'); writeFileSync(join(b.inbox, 'bad name!.json'), JSON.stringify(s));
   const r = await b.run({ repos: ['/somewhere/else'] });
@@ -143,7 +143,7 @@ test('the ask line skips IDE and command wrapper blocks and never carries a home
   writeFileSync(join(f.proj, `${id}.jsonl`), line({ type: 'user', cwd: '/Users/me/code/AC_ERP', timestamp: '2026-12-03T09:59:00Z',
     message: { role: 'user', content: '<ide_selection>The user selected lines 1 to 8 from /Users/me/.ssh/config:\nHost x</ide_selection>\nCheck /Users/me/code/AC_ERP/src/a.ts and /home/bob/x please' } }));
   writeFileSync(join(f.proj, `${OLD}.jsonl`), line({ type: 'user', cwd: '/Users/me/code/AC_ERP', timestamp: '2026-12-03T09:59:00Z', message: { role: 'user', content: '<command-name>/clear</command-name>\n<command-message>clear</command-message>' } }));
-  const s = await snapshot(f.projects, { now: NOW });
+  const s = await snapshot(f.projects, { machine: 'mac', now: NOW });
   assert.equal(s.agents.find((a) => a.id === id).ask, 'Check ~/code/AC_ERP/src/a.ts and ~/x please');
   assert.equal(s.agents.find((a) => a.id === OLD).ask, '/clear');
 });

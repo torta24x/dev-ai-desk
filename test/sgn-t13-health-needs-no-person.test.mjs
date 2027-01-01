@@ -64,7 +64,7 @@ test('SGN-T13 §3 §4 a real start with the sign-in on: first sign-in with no re
 
   // ---- §3 nobody has a passcode yet ----
   const page = await get(L, '/login');
-  assert.equal(page.status, 200); assert.match(page.text, /<title>[^<]*Dev Desk[^<]*<\/title>/, 'the title stays: the phone tunnel checks it');
+  assert.equal(page.status, 200); assert.match(page.text, /<title>[^<]*Dev Desk[^<]*<\/title>/, 'a desk with a title of its own keeps it: the phone tunnel checks it');
   assert.match(page.text, /No admin passcode is set[^<]*node src\/passcode\.mjs/); assert.doesNotMatch(page.text, /owner1|owner2|viewer1/, 'the note names no person');
   assert.deepEqual([(await get(L, '/')).status, (await get(L, '/')).headers.location, (await get(P, '/')).headers.location], [302, '/login', '/login']);
   for (const port of [L, P]) for (const [path, headers] of [['/api/board', {}], ['/api/board', { 'x-desk-user': 'owner1' }], ['/api/board?user=owner1', {}], ['/api/people', { 'x-desk-user': 'owner1' }], ['/api/tickets/T-1', { 'x-desk-user': 'owner1' }]]) {

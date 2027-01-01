@@ -57,7 +57,7 @@ try {
     const two = await inBox(['node', 'scripts/install.mjs']); must(two.code === 0 && /^SKIP .*config\.json/m.test(two.stdout), `the second run: ${two.out}`);
     const cfg = await inBox(['cat', `${DIR}/config.json`]); must(!/qserver|Maple|my-ops/i.test(cfg.stdout), 'the small config holds a word of ours');
     const start = await docker(['exec', '-d', '-w', DIR, DESK, 'sh', '-c', `npm start > ${RUNLOG} 2>&1`]); must(start.code === 0, `start: ${start.out}`);
-    let up = false; for (let i = 0; i < 40 && !up; i++) { await later(500); up = /Dev Desk on http:\/\/127\.0\.0\.1:\d+/.test((await inBox(['cat', RUNLOG])).stdout); } must(up, `the desk did not print "Dev Desk on": ${(await inBox(['cat', RUNLOG])).out}`);
+    let up = false; for (let i = 0; i < 40 && !up; i++) { await later(500); up = /Dev-orch on http:\/\/127\.0\.0\.1:\d+/.test((await inBox(['cat', RUNLOG])).stdout); } must(up, `the desk did not print "Dev Desk on": ${(await inBox(['cat', RUNLOG])).out}`);
     const code = await inBox(['curl', '-s', '-o', '/dev/null', '-w', '%{http_code}', 'http://127.0.0.1:4780/']); must(code.stdout.trim() === '200', `curl: ${code.out}`);
   });
   await step('03 the passcode on stdin, and a repo of the person', async () => {

@@ -13,7 +13,7 @@ const lines = (w) => card(w).querySelectorAll('li').filter((li) => !li.hidden).m
 test('MOD-T13 s1 no ticket: three ways to begin, each to its place', async (t) => {
   const w = await openDesk(t, '/', { tickets: [] }); assert.equal(card(w).hidden, false); assert.deepEqual(lines(w), ['Make a ticket', 'Connect a repo', 'Set a passcode']);
   for (const a of card(w).querySelectorAll('a')) assert.ok(isPage(a.getAttribute('href')), a.getAttribute('href')); await w.press('startNew'); assert.equal(w.$('dlg').open, true, 'the form of a new ticket');
-  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'); assert.match(html, /<h1 id="title">Dev Desk<\/h1>/);
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'); assert.match(html, /<h1 id="title">\{\{title\}\}<\/h1>/);
 });
 test('MOD-T13 s2 one ticket: the board of today', async (t) => { const w = await openDesk(t); assert.equal(card(w).hidden, true); assert.deepEqual(w.errors, []); });
 test('MOD-T13 s3 a view user gets no card', async (t) => { const w = await openDesk(t, '/', { tickets: [], viewer: 'viewer1' }); assert.equal(card(w).hidden, true); });

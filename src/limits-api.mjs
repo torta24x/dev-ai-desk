@@ -13,8 +13,8 @@ export const limitsEnabled = (config) => config?.limits?.on === true;
 // The one call of the account switch in the new files (check-r1 C10): the profile-checked switch of accounts.mjs.
 export const switchAccount = (accounts, slot, opts) => accounts.useVerified(slot, opts);
 
-const OWNER_FIX = 'Sign in as the owner on the public Dev Desk, then use Machines, Limits.';
-const ORIGIN_FIX = 'Use the Limits card on the Dev Desk page.';
+const OWNER_FIX = 'Sign in as the owner on the public address of the desk, then use Machines, Limits.';
+const ORIGIN_FIX = 'Use the Limits card on the page of the desk.';
 const answer = (status, error, fix) => ({ status, body: { error, ...(fix ? { fix, message: fix } : {}) } }); // message: the page's deskApi shows only that
 const plain = (b) => (b !== null && typeof b === 'object' && !Array.isArray(b) ? b : {});
 

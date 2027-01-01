@@ -29,5 +29,6 @@ test('MOD-T52 s2 without the hold the same calls get past it', async (t) => {
   const r = await d.call('POST', '/api/accounts/beta/use', {}); assert.ok(r.error && r.error !== 'handover_open', JSON.stringify(r)); assert.equal((await d.call('POST', '/api/accounts/restart-sessions', {})).status, 200); assert.equal(d.restarts(), 1);
 });
 test('MOD-T52 s3 while it is there no module goes on or off', async (t) => {
-  const d = await desk(t); writeFileSync(d.file, `${RUN}\n`); assert.equal((await d.m.disconnect('claude')).code, 'held'); assert.equal((await d.m.connect('handover')).code, 'held'); assert.equal(d.m.state('claude'), 'on');
+  const d = await desk(t); writeFileSync(d.file, `${RUN}\n`); assert.equal((await d.m.disconnect('claude')).code, 'held'); assert.equal((await d.m.connect('claude')).code, 'held'); assert.equal(d.m.state('claude'), 'on');
+  assert.notEqual((await d.m.connect('handover')).code, 'held', 'but the handover itself: it is how the run is brought to its end (MOD-T9)');
 });

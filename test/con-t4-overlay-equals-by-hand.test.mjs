@@ -16,7 +16,7 @@ import { startConnectorDesk, gitFolder, scratch, freePort, marker, call } from '
 const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const ROUTES = ['/api/board', '/api/branches', '/api/system', '/api/flow', '/api/accounts', '/api/ci', '/api/pipeline', '/api/chainflow'];
 const DROP = /^(?:cpu|load|load1|loadavg|ram|mem|memory|swap|disk|used|free|procs|processes|top|stale|samples|history)$|(^|_)(ms|at|time|elapsed|age|since|updated|checked|started)$|Ms$|At$/;
-const mask = (d, v) => { const deep = (x, k = '') => (typeof x === 'string' ? x.replaceAll(d.dir, '<dir>').replaceAll(String(d.L), '<port>').replaceAll(String(d.P), '<port>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>')
+const mask = (d, v) => { const deep = (x, k = '') => (typeof x === 'string' ? x.replaceAll(d.dir, '<dir>').replaceAll(String(d.L), '<port>').replaceAll(String(d.P), '<port>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>').replace(/since \d\d:\d\d/g, 'since <time>')
   : Array.isArray(x) ? x.map((y) => deep(y)) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([key]) => !DROP.test(key)).map(([key, y]) => [key, deep(y, key)])) : typeof x === 'number' && x > 1e11 ? '<ms>' : x); return deep(v); };
 const settle = async (d, needle) => { const end = Date.now() + 25000; while (Date.now() < end) { if (!needle || (await d.get('/api/branches')).text.includes(needle)) return; await later(400); } };
 const answers = async (d) => { const out = {}; for (const r of ROUTES) { const a = await d.get(r); out[r] = r === '/api/system' ? { status: a.status, machines: a.json?.machines?.map((m) => [m.name, m.local]), keys: Object.keys(a.json ?? {}).sort() } : { status: a.status, body: a.json ? mask(d, a.json) : mask(d, a.text.slice(0, 200)) }; } return out; };

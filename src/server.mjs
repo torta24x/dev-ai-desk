@@ -47,7 +47,7 @@ import { ghSyncAnswer } from './gh-sync-start.mjs'; // T-0406
 import { openViewProjects } from './view-projects.mjs'; // 2027-01-01 (T-0269)
 import { foldersOf, ghNameOf, openConnectors, keyDirOf } from './connectors.mjs'; // 2027-01-01 (T-0425): Settings > Connectors
 import { CONNECTORS_PAGE, connectorsHere, openConnectorsDoor } from './connectors-api.mjs';
-import { CLAUDE_HOME, overlay, siteOf } from './connectors-contract.mjs';
+import { PRODUCT, CLAUDE_HOME, overlay, siteOf } from './connectors-contract.mjs';
 import { MODULES_PAGE, openModulesDoor } from './modules/api.mjs'; // 2027-01-01 (T-0425): every outside link is a module
 import { findModules, openModules } from './modules/registry.mjs';
 import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
@@ -122,7 +122,7 @@ const REAL = Symbol('the accounts behind the words'); // 2027-01-01 (T-0425): as
 export const accountsBehind = (accounts) => (accounts == null ? null : REAL in accounts ? accounts[REAL] : accounts);
 export function accountsOrWords(open, { dir, log = console.error }) {
   let real = null; const words = (e) => `the accounts folder cannot be read (${e.code}): ${dir}`;
-  try { return open(); } catch (e) { if (typeof e?.code !== 'string' || !e.syscall) throw e; log(`Dev Desk runs without the accounts: ${words(e)}`); }
+  try { return open(); } catch (e) { if (typeof e?.code !== 'string' || !e.syscall) throw e; log(`${PRODUCT} runs without the accounts: ${words(e)}`); }
   return new Proxy({}, { get: (_, key) => (key === REAL ? real : typeof key !== 'string' || key === 'then' ? undefined : (...args) => {
     try { real ??= open(); } catch (e) { throw new DeskError('accounts_unreadable', words(e), 'Make it a folder that this user can read and write (mode 700), then open this page again.'); }
     return real[key](...args);
@@ -135,7 +135,7 @@ const ignoredAtStart = (n) => { try { return Boolean((BigInt(`0x${/^SigIgn:\s*([
 export function stopBySignal(opened, { proc = process, log = console.log, ignored = ignoredAtStart } = {}) {
   for (const [signal, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) if (!ignored(n)) proc.on(signal, function onSignal() {
     // The handler stays on until the clean-up is over (it has a deadline): a second signal must not end the desk half-way.
-    try { opened()?.stopLogins(); } catch { log('Dev Desk could not remove the sign-in folders at its stop'); } finally { proc.off(signal, onSignal); proc.kill(proc.pid, signal); }
+    try { opened()?.stopLogins(); } catch { log(`${PRODUCT} could not remove the sign-in folders at its stop`); } finally { proc.off(signal, onSignal); proc.kill(proc.pid, signal); }
   });
 }
 // Δ 2026-12-24 (T-0241): the Docs tab is opt in. Any value but false loads the module, whose check then stops the start on a bad one.
@@ -251,7 +251,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     const origin = req.headers.origin; if (origin === undefined) return true; // the desk command sends none
     try { return LOCAL.has(hostName(new URL(origin).host)); } catch { return false; }
   };
-  // Each board's own name (config.title) replaces the default one on the sign-in page.
+  // Each board's own name (config.title) replaces the name of the product on the page and on the sign-in page.
   const named = (html) => namedPage(html, store.config);
   const withTickets = (f) => ({ ...f, tickets: () => flowTickets(store, store.kept()) });
   // Δ 2026-12-22 (T-0215): the last finished result, never a scan inside a request. start() hands one worker reader to both
@@ -398,7 +398,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (req.method === 'GET' && ownerPage && connectorsDoor && !connectorsHereNow(req)) return send(res, 404, { error: 'not_found' }); // 2027-01-01 (T-0425): this machine or HTTPS only
       if (req.method === 'GET' && ownerPage && signIn && !store.config.owners.includes(who)) { res.writeHead(302, { location: '/' }); return res.end(); }
       if (req.method === 'GET' && (path === '/' || path === '/index.html' || page)) {
-        return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, await readFile(join(publicDir, 'index.html')));
+        return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, named(await readFile(join(publicDir, 'index.html'), 'utf8')));
       }
       if (req.method === 'GET' && Object.hasOwn(ASSETS, path)) {
         return writeAnswer(req, res, 200, { 'content-type': `${ASSETS[path]}; charset=utf-8`, 'cache-control': 'no-store' }, await readFile(join(publicDir, path.slice(1))));
@@ -586,7 +586,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   checkEmails(config);
   onlyOf(config); // Δ 2026-12-29 (T-0334): a bad list of account names stops the start here too
   checkClosers(config); // Δ 2026-12-29 (T-0393): closers name people, never an agent
-  console.log(`Dev Desk transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
+  console.log(`${PRODUCT} transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
   // Pause files (data/pause/<key>-<time>.md) sit in the board's own data folder; the store checks a linked file is there.
   config.pauseDir = join(dataDir, 'pause'); mkdirSync(config.pauseDir, { recursive: true, mode: 0o700 });
   const dbFile = process.env.DESK_DB ?? join(dataDir, 'desk.sqlite');
@@ -594,7 +594,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const store = openStore(dbFile, config);
   const host = config.host ?? '127.0.0.1'; const port = Number(process.env.DESK_PORT ?? config.port ?? 4780);
   if ((host === '0.0.0.0' || host === '::') && !config.allowedHosts?.length)
-    console.warn(`Dev Desk listens on ${host}, but the local listener trusts x-desk-user and is not for the network: set host to 127.0.0.1 and use the SSH tunnel or the public listener`);
+    console.warn(`${PRODUCT} listens on ${host}, but the local listener trusts x-desk-user and is not for the network: set host to 127.0.0.1 and use the SSH tunnel or the public listener`);
   let modules = null; stopBySignal(() => accountsBehind(modules?.part('claude')?.accounts)); // 2027-01-01 (T-0425): the accounts of that moment
   // Δ 2026-12-25 (T-0247): asked at each account door and before each prompt, whatever handover.enabled says: the shell can start a run without the tab.
   const runsDir = [config.handover?.runsDir, example.handover?.runsDir, join(dataDir, 'handover')].find((d) => typeof d === 'string' && d), held = openHolds({ runsDir: runsDir.startsWith('~/') ? join(home, runsDir.slice(2)) : runsDir }).heldBy;
@@ -640,15 +640,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // 2027-01-01 (T-0425): a public port that cannot be used costs the public listener only: one line, and the desk on this machine goes on, with the page that can fix it.
   const why = (e) => `${e?.code === 'EADDRINUSE' ? 'is in use' : 'cannot be used'} (${e?.code ?? 'error'})`;
   function openPublic() {
-    const { port: open } = config.public, at = config.public.host ?? '0.0.0.0', off = (e) => console.error(`Dev Desk public listener is off: port ${open} ${Number(open) === port ? "is the desk's own" : why(e)}. Give another public port, then start again; the desk on this machine goes on`);
+    const { port: open } = config.public, at = config.public.host ?? '0.0.0.0', off = (e) => console.error(`${PRODUCT} public listener is off: port ${open} ${Number(open) === port ? "is the desk's own" : why(e)}. Give another public port, then start again; the desk on this machine goes on`);
     try {
       createDeskServer(store, { ...both, signIn: signIn?.signIn(true), publicMode: true, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, access })
-        .on('error', off).listen(open, at, () => console.log(`Dev Desk public listener on ${at}:${open}`));
+        .on('error', off).listen(open, at, () => console.log(`${PRODUCT} public listener on ${at}:${open}`));
     } catch (e) { off(e); } // a number that is no port is thrown, not told
   }
   const samePort = publicOn && Number(config.public.port) === port; // then the local desk takes it first
   if (publicOn && !samePort) openPublic();
   createDeskServer(store, { ...both, signIn: signIn?.signIn(false) })
-    .on('error', (e) => { console.error(`Dev Desk cannot start: port ${port} on ${host} ${why(e)}. Stop the program that has it, or set another port in config.json`); process.exit(1); })
-    .listen(port, host, () => { console.log(`Dev Desk on http://${host}:${port}`); if (samePort) openPublic(); });
+    .on('error', (e) => { console.error(`${PRODUCT} cannot start: port ${port} on ${host} ${why(e)}. Stop the program that has it, or set another port in config.json`); process.exit(1); })
+    .listen(port, host, () => { console.log(`${PRODUCT} on http://${host}:${port}`); if (samePort) openPublic(); });
 }

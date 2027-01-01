@@ -26,7 +26,7 @@ async function shutButAlive(d) {
 
 test('a: no passcode yet: the page says what to do and names nobody, nothing is open, agents and health go on', async (t) => {
   const d = await signInDesk(t, { people: [] }); const html = await loginPage(d);
-  assert.match(html, NOTE); assert.match(html, /<title>Dev Desk - sign in<\/title>/); // T-0425 (plan 4b, public/login.html): the default name
+  assert.match(html, NOTE); assert.match(html, /<title>Dev-orch - sign in<\/title>/); // T-0425 (plan 4b, public/login.html): the default name
   assert.doesNotMatch(html, /lock sign-in/, 'the page speaks of the lock of the public door');
   for (const name of [...d.config.users, 'owner1@example.test']) assert.ok(!html.includes(name), `${name} is on the page`);
   await shutButAlive(d);

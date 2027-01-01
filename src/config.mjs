@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { ACCOUNTS_HOME, CLAUDE_HOME } from './connectors-contract.mjs';
+import { ACCOUNTS_HOME, CLAUDE_HOME, PRODUCT } from './connectors-contract.mjs';
 import { FLOWS } from '../public/chainflow.js'; // Δ 2026-12-21 (T-0172): the flow words, one source
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -13,7 +13,7 @@ const ID = /^[a-z0-9-]{1,40}$/;
 // New object with the defaults filled in; the input is never changed, unknown keys stay.
 export function applyDefaults(raw, { home = homedir() } = {}) {
   const c = structuredClone(raw ?? {});
-  c.title ??= 'Dev Desk';
+  c.title ??= PRODUCT;
   c.tagline ??= 'Tickets, agents and activity.';
   c.flow = isObj(c.flow) ? c.flow : (c.flow === undefined ? {} : c.flow);
   if (isObj(c.flow)) {

@@ -14,7 +14,7 @@ import { startConnectorDesk, gitFolder, scratch } from './fixtures/connectors-de
 
 const quiet = (name) => !/-(wal|shm|journal)$/.test(name) && !/^activity-last|^chain-flow-log/.test(name);
 const filesOf = (d) => readdirSync(d.board).filter(quiet).sort();
-const lineWords = (d) => d.out().split('\n').filter((l) => /sign-in|sign in|Dev Desk on|public listener|connector/i.test(l)).map((l) => l.replaceAll(String(d.L), '<port>').replaceAll(String(d.P), '<port>').replaceAll(d.dir, '<dir>')).sort();
+const lineWords = (d) => d.out().split('\n').filter((l) => /sign-in|sign in|Dev-orch on|public listener|connector/i.test(l)).map((l) => l.replaceAll(String(d.L), '<port>').replaceAll(String(d.P), '<port>').replaceAll(d.dir, '<dir>')).sort();
 const boardKeys = async (d) => { const r = await d.get('/api/board'); return { status: r.status, keys: Object.keys(r.json ?? {}).sort(), tickets: r.json?.tickets?.length }; };
 
 test('CON-T6 §1: no connectors.json: no file, no key folder, no line; an empty list makes only its own file', async (t) => {
@@ -45,7 +45,7 @@ test('CON-T6 §3 §4: each bad value: the desk starts, that connector is not use
   const area = scratch(); t.after(() => rmSync(area, { recursive: true, force: true })); const dir = await gitFolder(join(area, 'good-app'), { branches: [] });
   const shared = join(area, 'wide'); mkdirSync(shared); chmodSync(shared, 0o777); const hash = 'a'.repeat(64);
   const row = (n, c) => ({ id: `c_00000000000${n}`, addedAt: '2027-01-01T00:00:00.000Z', changedAt: '2027-01-01T00:00:00.000Z', ...c });
-  const rows = [row(1, { kind: 'server', name: 'host-dash', host: '-oProxyCommand=touch-zz' }), row(2, { kind: 'server', name: 'mac-hash', host: 'server.example.com', machine: 'mac', inboxHash: hash }),
+  const rows = [row(1, { kind: 'server', name: 'host-dash', host: '-oProxyCommand=touch-zz' }), row(2, { kind: 'server', name: 'reserved-name', host: 'server.example.com', machine: 'reports', inboxHash: hash }),
     row(3, { kind: 'repo', name: 'my app!', path: dir }), row(4, { kind: 'repo', name: 'dots', path: dir, dev: 'a..b' }), row(5, { kind: 'claude', name: 'wide-open', configDir: shared }),
     row(6, { kind: 'server', name: 'key-up', host: 'server.example.com', keyPath: '/home/someone/../other/key' }), row(7, { kind: 'repo', name: 'good-app', path: dir })];
   const want = { 1: 'bad_value', 2: 'reserved_machine', 3: 'bad_name', 4: 'bad_value', 5: 'unsafe_folder', 6: 'bad_value' };

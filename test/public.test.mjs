@@ -56,7 +56,7 @@ test('through the tunnel every visitor arrives from this machine, so the lockout
 test('the sign-in page names the board and logs out', async (t) => {
   const d = await publicDesk(t);
   const html = await (await d.go('/login')).text();
-  assert.match(html, /<title>Dev Desk - sign in/); // T-0425 (plan 4b, public/login.html): the page names no house; config.title is its name
+  assert.match(html, /<title>Dev-orch - sign in/); // T-0425 (plan 4b, public/login.html): the page names no house; config.title is its name
   const ok = await d.login('owner', 'correct horse battery'); const cookie = ok.headers.get('set-cookie').split(';')[0];
   const out = await d.go('/logout', { method: 'POST', headers: { cookie } });
   assert.equal(out.status, 200);

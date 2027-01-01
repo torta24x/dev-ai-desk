@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The product has a name: Dev-orch. The page, the sign-in page and the start line show it on a desk with no `title` in its config; a desk with a title keeps it. The repo and the command `desk` keep their names.
 - Modules (T-0425): each outside link of the desk is a module that connects and disconnects on the page Settings, Modules. A new install starts with none but System and
   reads nothing before you press Connect. A desk that has a `config.json` goes on as before. How to write one: `docs/modules.md`.
 - The public-safe check takes the allowed folder names from the word file outside the repo: a line `folder: <name>`. No name stands in the program.

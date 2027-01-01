@@ -2,7 +2,7 @@
 // Owner words (2027-01-01, verbatim): "as of now the dev desk is ... in hard way connected to our Q server, our Mac, our login IDs ... anyone can start using it"
 // s1 the measure itself (leftAfter): a program that hangs is seen, however it was started: spawn, execFile, exec, fork, and the promise form
 // s2 a program that ended is not counted, and after the measure the functions of Node are the real ones
-// The run over every kind comes with the last merge (W9's last pass): it needs the registry and all kinds.
+// s3 the real desk, every module on, then each one disconnected on the page: its process holds what a desk that started with none of them holds
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { leftAfter, nothingLeft } from './mod-kit.mjs';
+import { LIVE, everyModuleOn, heldBy } from './mod-t102-desk.mjs';
 
 const HANG = ['-e', 'setInterval(() => {}, 1000)'], NODE = process.execPath;
 const sleeper = () => { const f = join(mkdtempSync(join(tmpdir(), 'mod-t101-')), 'hang.mjs'); writeFileSync(f, 'setInterval(() => {}, 1000);\n'); return f; };
@@ -29,4 +30,12 @@ test('MOD-T101 s2 a program that ended is not counted, and the real functions ar
   const real = createRequire(import.meta.url)('node:child_process'), was = ['spawn', 'execFile', 'exec', 'fork'].map((n) => real[n]); let said = null;
   const left = await leftAfter(async () => { said = await promisify(cp.execFile)(NODE, ['-e', 'console.log("ok")']); const k = WAYS.execFile(); k.kill('SIGKILL'); }, { settleMs: 20_000 });
   assert.equal(nothingLeft(left), null); assert.equal(said.stdout, 'ok\n', 'the promise form still gives stdout and stderr'); assert.deepEqual(['spawn', 'execFile', 'exec', 'fork'].map((n) => real[n]), was); assert.equal(cp.execFile, was[1]);
+});
+
+test('MOD-T101 s3 the real desk: all on, all off, and nothing more than a desk that never had them', { timeout: 600_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mod-t101-')), env = (name) => ({ ZZ_LEFT: join(dir, name), NODE_OPTIONS: `--import ${new URL('./mod-t102-desk.mjs', import.meta.url).href}` }), sorted = (left) => Object.fromEntries(Object.entries(left).map(([k, v]) => [k, v.sort()]));
+  const never = await everyModuleOn({ off: LIVE, env: env('never.json') }); t.after(() => never.stop()); const had = await everyModuleOn({ env: env('had.json') }); t.after(() => had.stop());
+  for (const kind of LIVE) if ((await had.rows()).find((r) => r.kind === kind).state !== 'off') { const r = await had.disconnect(kind); assert.equal(r.ok, true, `${kind}: ${JSON.stringify(r)}`); }
+  assert.deepEqual((await had.rows()).filter((r) => LIVE.includes(r.kind) && (r.state !== 'off' || r.reason)).map((r) => `${r.kind} ${r.state} ${r.reason}`), []);
+  const [a, b] = await Promise.all([heldBy(never, join(dir, 'never.json')), heldBy(had, join(dir, 'had.json'))]); assert.deepEqual(sorted(b), sorted(a)); t.diagnostic(`held by the core: ${Object.entries(a).map(([k, v]) => `${v.length} ${k}`).join(', ')}`);
 });

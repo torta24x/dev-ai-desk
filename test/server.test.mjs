@@ -60,7 +60,7 @@ test('the board page is served and files outside it are not', async () => {
   const d = await desk();
   const res = await fetch(d.base + '/'); const html = await res.text();
   assert.equal(res.status, 200); assert.match(res.headers.get('content-type'), /text\/html/);
-  assert.match(html, /<title>Dev Desk<\/title>/);
+  assert.match(html, /<title>Dev-orch<\/title>/);
   assert.equal((await fetch(d.base + '/../src/store.mjs')).status, 404);
   await d.close();
 });

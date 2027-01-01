@@ -1,6 +1,7 @@
-{ "about": "T-0425: defaults that left the code. A desk that wants the old behaviour has these keys in its config.json (scripts/pin-config.mjs writes them).",
+{ "about": "T-0425: defaults that left the code. A desk that wants the old behaviour has these keys in its config.json (scripts/pin-config.mjs --pins <this file> writes them).",
   "config": {
     "flow.localMachine": { "old": {"id": "qserver", "label": "QServer"}, "from": "src/branches.mjs, src/collector.mjs, public/flow.js" },
+    "flow.oldNames": { "old": {"local": "qserver", "reporter": "mac"}, "from": "src/connectors-contract.mjs", "for": "rows and CI records from before the machines had ids, and the names that the inbox door refuses" },
     "flow.machines": { "old": [{"id": "mac", "label": "Mac"}], "from": "src/chain-flow.mjs, src/branches.mjs, public/flow.js" },
     "title": { "old": "Maple Dev Desk", "from": "public/login.html", "when": "the config has no title: then the sign-in page said this name" },
     "tagline": { "old": "Development board: tickets, agents and activity on QServer.", "from": "public/login.html" },

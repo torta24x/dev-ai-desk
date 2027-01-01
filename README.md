@@ -1,6 +1,6 @@
 # dev-ai-desk
 
-Dev Desk: one manager agent, one ticket board, every repo.
+Dev-orch (the repo is called dev-ai-desk): one manager agent, one ticket board, every repo. Each link to the outside is a module: a repo, a CI, a server, Claude Code, a chat.
 
 ## Install and update
 

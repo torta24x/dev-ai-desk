@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. Dev Desk is a small Node project with no runtime dependencies.
+Thanks for helping. Dev-orch is a small Node project with no runtime dependencies.
 
 ## Setup
 
@@ -11,7 +11,7 @@ Thanks for helping. Dev Desk is a small Node project with no runtime dependencie
 ## Tests
 
 - Test files live in `test/<slug>.test.mjs`.
-- Each file starts with a header line: `// <IDs> [sev:high] Dev Desk: <what>`, then one line per test ID section.
+- Each file starts with a header line: `// <IDs> [sev:high] Dev-orch: <what>`, then one line per test ID section.
 - Test IDs look like `AREA-T01`. Search the repo for the id before you use a new one.
 - Write the test first, see it fail, then write the code. Check each new assertion by breaking the code once and seeing it fail.
 - `npm test` runs `test/**/*.test.mjs` only. A helper under `test/` never ends in `.test.mjs`.

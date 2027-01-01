@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dev Desk</title>
+<title>{{title}}</title>
 <script id="themeBoot">try{document.documentElement.dataset.theme=localStorage.getItem('desk-theme')==='light'?'light':localStorage.getItem('desk-theme')==='warm'?'warm':'dark'}catch{document.documentElement.dataset.theme='dark'}</script><!-- Δ 2026-12-16 (ship): theme boot before every link, the T-0136 icons too (DSK-T07) -->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><!-- Δ 2026-12-15 (T-0136): tab icon -->
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -101,7 +101,7 @@ header nav.tabs{flex-wrap:wrap;max-width:100%} /* Δ 2026-12-15 (r14 integrate):
 </head>
 <body class="g-page">
 <header>
-  <h1 id="title">Dev Desk</h1>
+  <h1 id="title">{{title}}</h1>
   <!-- Δ 2026-12-13 (T-0122): Board, Activity, System lead the row; counts inside the labels -->
   <nav class="tabs" aria-label="Views"><button id="deskTab" aria-pressed="true" aria-selected="true">Board <span class="tabn" id="boardN"></span></button><button id="flowTab" data-mod="sessions" aria-pressed="false" aria-selected="false">Activity <span class="tabn" id="flowN"></span></button><button id="sysTab" data-mod="system" aria-pressed="false" aria-selected="false" data-testid="system-tab">Machines <span class="tabn" id="sysN"></span></button><button id="brTab" data-mod="repos" aria-pressed="false" aria-selected="false" data-testid="branches-tab" hidden>Branches <span class="tabn" id="brN"></span></button><button id="ciTab" data-mod="ci" type="button" data-tab="ci" aria-selected="false" hidden>CI</button><button id="depTab" data-mod="deploy" aria-pressed="false" aria-selected="false" data-testid="deploy-tab" hidden title="Deployment architecture: where each item is in development and deployment">Deploy</button><button id="promptTab" data-mod="chat" data-testid="prompt-tab" aria-pressed="false" aria-selected="false" hidden>Prompts <span class="tabn" id="promptN"></span></button><!-- Δ 2026-12-16 (T-0128): after Deploy --><button id="repTab" data-mod="reports" data-testid="reports-tab" aria-pressed="false" aria-selected="false">Reports <span class="tabn" id="repN"></span></button><!-- Δ 2026-12-24 (T-0241): hidden until the peek says on -->
     <button id="docsTab" data-mod="docs" data-testid="docs-tab" aria-pressed="false" aria-selected="false" hidden>Docs <span class="tabn" id="docsN"></span></button>

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkStarted, defineModule, FIELD_TYPES, LIMITS, STATES } from '../src/modules/contract.mjs';
+import { findModules } from '../src/modules/registry.mjs';
 import { fakeCtx, leftAfter, nothingLeft, openModules } from './mod-kit.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'), PAGE = join(ROOT, 'docs', 'modules.md');
@@ -66,4 +67,13 @@ test('MOD-T103 s7 the page says what the contract says', async (t) => {
   for (const [ms, re] of [[LIMITS.startMs, /at most (\d+) seconds \|/], [LIMITS.stopMs, /`stop\(\)` [^\n]* ends in (\d+) seconds/], [LIMITS.testMs, /changes nothing and ends in (\d+) seconds/]]) assert.equal(Number(re.exec(text)?.[1]) * 1000, ms, String(re));
   for (const [, to] of text.matchAll(/\]\(([^)#\s]+)[^)\s]*\)/g)) assert.ok(existsSync(join(ROOT, 'docs', to)), to);
   for (const [, f] of text.matchAll(/`((?:src|test)\/[\w./-]+\.mjs)`/g)) assert.ok(existsSync(join(ROOT, f)), f);
+});
+
+test('MOD-T103 s8 the table of the fields is the fields of the modules', async () => {
+  const { defs } = await findModules(), rows = [...text.matchAll(/^\| `([a-z-]+)` \|[^|]*\| ([^|]+) \|([^|]*)\|$/gm)].map(([, kind, names, keys]) => ({ kind, names: names.split(',').map((x) => x.trim()), keys: [...keys.matchAll(/`([^`]+)`/g)].map((m) => m[1]) }));
+  for (const d of defs) {
+    const mine = rows.filter((r) => r.kind === d.kind), want = d.fields.map((f) => [f.key, f.configKey ?? 'page only']); assert.ok(mine.length, `${d.kind} has no row`);
+    const got = mine.flatMap((r) => (/^none/.test(r.names[0]) ? [] : r.names.map((n, i) => [n, r.keys.length === 1 && r.keys[0].endsWith('.') ? r.keys[0] + n : r.keys[i] ?? 'page only']))); const by = (a, b) => a[0].localeCompare(b[0]);
+    assert.deepEqual(got.sort(by), want.sort(by), d.kind);
+  }
 });

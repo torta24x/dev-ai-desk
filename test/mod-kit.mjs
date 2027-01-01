@@ -1,5 +1,5 @@
 // test/mod-kit.mjs (T-0425 r2, C0): what the test of a module needs. A helper, not a test: no file name with .test in it.
-// fakeExec: the exec of the desk, counted. fakeCtx: the base that openModules of the stand-in takes. leftAfter: what still lives after fn.
+// fakeExec: the exec of the desk, counted. fakeCtx: the base that openModules takes. leftAfter: what still lives after fn.
 // check r2: process.getActiveResourcesInfo shows no worker thread and no timer with unref, so leftAfter counts by itself:
 // it stands in the place of the timers, the Worker and the child functions of Node while fn runs, and gives them back after.
 import { createRequire, syncBuiltinESMExports } from 'node:module';
@@ -9,8 +9,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const require = createRequire(import.meta.url);
-// The one door to the registry for every module test: the stand-in until W0 is merged; W9 turns this line to ../src/modules/registry.mjs and deletes the stand-in.
-export { openModules } from '../src/modules/standin.mjs';
+// The one door to the registry for every module test: the real one, in memory (no dataDir).
+export { openModules } from '../src/modules/registry.mjs';
 
 // exec(cmd, args, opts) -> { code, stdout, stderr }. answers: [[/words of the call/, { code, stdout } or a function], ...]; the first hit wins, none = code 0.
 export function fakeExec(answers = []) {

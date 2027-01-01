@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { startConnectorDesk, ROOT } from './fixtures/connectors-desk.mjs';
 import { ROUTES } from './sgn-t2-routes.mjs';
 
-export const SMALL = { title: 'Dev Desk', port: 4780, users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.25, models: {} };
+export const SMALL = { title: 'Dev-orch', port: 4780, users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.25, models: {} };
 const WORDS = [/QServer/i, /Qserver_IP/i, /Maple/, /AC_ERP/, /AC ERP/, /my-ops/, /ag-ci-replay/, /Asia\/Kolkata/, /en-IN/, /\bAWS\b/, /agerp/i, /ac-erp/i, /com\.maple/, /dev\.erp\.example\.com/,
   /['"`]mac['"`]/, /['"`]Mac['"`]/, /['"`]\.claude['"`]/, /['"`]\.claude-accounts['"`]/];
 const ALLOWED_FILES = new Set(['handover.js']); // R9: a change to those files is on its way; their words stand on the allow list of PRT-T1

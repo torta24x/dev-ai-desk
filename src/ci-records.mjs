@@ -2,7 +2,7 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { normaliseRecord, LIVE } from './ci-schema.mjs';
-import { isHere } from './connectors-contract.mjs';
+import { HERE, isHere } from './connectors-contract.mjs';
 import { MAX_JSON, MAX_ENTRIES, DIED, realOrNull, pinFolder, lsdir, readSmall, memo, alive } from './ci-files.mjs';
 
 export function runs(ctx) {
@@ -21,7 +21,8 @@ export function runs(ctx) {
     });
     if (!n.ok) { ctx.skipped += 1; continue; }
     const record = structuredClone(n.record);
-    if (ctx.machine && isHere(record.source, ctx)) record.source = ctx.machine.id; // T-0425: a record made here says what this machine is called now
+    // T-0425: a record made here says what this machine is called now
+    if (ctx.machine && (record.source === HERE || isHere(record.source, ctx))) record.source = ctx.machine.id;
     // A live state is believed only while its pid lives AND is the same process (pidStart guards pid reuse).
     if (LIVE.has(record.state) && !alive(ctx.procRoot, record.pid, record.pidStart)) {
       record.state = 'cancelled'; record.note = DIED;

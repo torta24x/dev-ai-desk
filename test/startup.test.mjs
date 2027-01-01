@@ -20,7 +20,7 @@ test('the server comes up on a board folder that does not exist yet', async (t) 
   const child = spawn(process.execPath, ['--no-warnings', join(SRC, 'server.mjs')], { env }); t.after(() => child.kill());
   let out = ''; child.stdout.on('data', (c) => (out += c)); child.stderr.on('data', (c) => (out += c));
   const up = await new Promise((resolve) => { const timer = setTimeout(() => resolve(false), 5000);
-    child.stdout.on('data', () => { if (/Dev Desk on/.test(out)) { clearTimeout(timer); resolve(true); } });
+    child.stdout.on('data', () => { if (/Dev-orch on/.test(out)) { clearTimeout(timer); resolve(true); } });
     child.on('exit', () => { clearTimeout(timer); resolve(false); }); });
   assert.ok(up, out);
   assert.ok(existsSync(join(dir, 'board', 'desk.sqlite')));
@@ -65,7 +65,7 @@ test('the server loads the transition table from the example config, with config
   writeFileSync(env.DESK_CONFIG, JSON.stringify(cfg));
   const child = spawn(process.execPath, ['--no-warnings', join(SRC, 'server.mjs')], { env: { ...env, DESK_PORT: '0' } }); t.after(() => child.kill());
   let out = ''; child.stdout.on('data', (c) => (out += c)); child.stderr.on('data', (c) => (out += c));
-  await new Promise((resolve) => { const timer = setTimeout(resolve, 5000); child.stdout.on('data', () => { if (/Dev Desk on/.test(out)) { clearTimeout(timer); resolve(); } }); });
+  await new Promise((resolve) => { const timer = setTimeout(resolve, 5000); child.stdout.on('data', () => { if (/Dev-orch on/.test(out)) { clearTimeout(timer); resolve(); } }); });
   assert.match(out, /transitions: \d+ rows/, out);
   const n = Number(/transitions: (\d+) rows/.exec(out)[1]);
   const example = JSON.parse(readFileSync(join(SRC, '..', 'config.example.json'), 'utf8')).transitions;

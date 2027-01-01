@@ -19,7 +19,7 @@ export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const WORD_RE = /^\s*switch account ([A-Za-z0-9_-]{1,40}) ([A-HJ-NP-Z2-9]{6})\s*$/i;
 export const STEPS = ['Detect', 'Tell', 'Save', 'Switch', 'Resume'];
 export const STATES = ['open', 'saved', 'told', 'switch_asked', 'switched', 'resumed', 'closed'];
-export const OWNER_SWITCH_FIX = 'Owner: open Dev Desk, Machines, Limits, Switch';
+export const OWNER_SWITCH_FIX = 'Owner: open the desk, Machines, Limits, Switch';
 export const FIXES = {
   owner_word_missing: 'The owner types: switch account <slot> <code shown in chat> (run tell first for a code)',
   bad_word: 'Use the exact form: switch account <slot> <6-character code>',
@@ -215,7 +215,7 @@ export function ownerMessage(rec, code = null, { policy = POLICY } = {}) {
   if (typeof rec?.scope === 'string' && rec.scope.startsWith('model:')) options.push({ option: 'B', what: 'Change model with /model', say: '/model in the stopped session', star: false });
   options.push({ option: 'C', what: 'Change account', say: word, star: false });
   const steps = [
-    { step: 1, do: skill ? `Type in chat: ${word}` : 'Open Dev Desk, Machines, Limits. Pick the slot. Press Switch.' },
+    { step: 1, do: skill ? `Type in chat: ${word}` : 'Open the desk, Machines, Limits. Pick the slot. Press Switch.' },
     { step: 2, do: `Sessions restarted: ${names}` },
     { step: 3, do: 'Check: cc-account list shows the new slot and the Limits card shows Resume' },
     { step: 4, do: 'Press Resume (desk) or run resume --stop <id> (skill). The same sessions continue.' },
@@ -231,7 +231,7 @@ export function ticketBlocker(rec, hit, { policy = POLICY } = {}) {
   return {
     what: cut(`Claude usage limit: ${h.session ?? '-'} stopped`, BLOCK_MAX),
     evidence: cut(`${h.line ?? '-'}; 5 h ${pctWord(u.fiveHourPct)}, 7 d ${pctWord(u.weekPct)}`, BLOCK_MAX),
-    solution: cut(`Wait for reset ${resetWord(rec)}, or the owner ${skill ? 'says the word' : 'switches on Dev Desk'}`, BLOCK_MAX),
+    solution: cut(`Wait for reset ${resetWord(rec)}, or the owner ${skill ? 'says the word' : 'switches on the desk'}`, BLOCK_MAX),
     word: cut(skill ? 'switch account <slot> <code shown in chat>' : OWNER_SWITCH_FIX, BLOCK_MAX),
   };
 }

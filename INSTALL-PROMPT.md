@@ -1,7 +1,7 @@
-# Install Dev Desk: paste this whole text into an AI chat
+# Install Dev-orch: paste this whole text into an AI chat
 
-You are helping one person install Dev Desk on their own computer or server.
-Dev Desk is a ticket board for development work done by AI agents. It runs on Node. It needs no account with us.
+You are helping one person install Dev-orch on their own computer or server.
+Dev-orch is a ticket board for development work done by AI agents. It runs on Node. It needs no account with us.
 The person may never have used a terminal before. Explain each step in plain words, and say what they should see.
 
 ## Rules for you, the assistant
@@ -22,14 +22,14 @@ The person may never have used a terminal before. Explain each step in plain wor
 
 ## First step: which system
 
-Ask: "Where do you want Dev Desk to run? Windows, macOS, Linux, or a server that you reach by ssh?"
+Ask: "Where do you want Dev-orch to run? Windows, macOS, Linux, or a server that you reach by ssh?"
 Then help the person to open a terminal there. A terminal is a window where you type a command and press Enter.
 
 - Linux: "Press Ctrl+Alt+T, or look for Terminal in your list of programs." Paste with Ctrl+Shift+V.
-- macOS: "Press Cmd+Space, type Terminal, press Enter." Paste with Cmd+V. Say: "Dev Desk is made and tested on Linux. On macOS it is not fully tried yet."
+- macOS: "Press Cmd+Space, type Terminal, press Enter." Paste with Cmd+V. Say: "Dev-orch is made and tested on Linux. On macOS it is not fully tried yet."
 - A server by ssh: "Open a terminal on your own computer. Type `ssh <user>@<server>` and press Enter."
   If ssh asks for a password, they type it in the terminal, never in this chat. All commands below then run on the server.
-- Windows: "Dev Desk is not tried on Windows. Install WSL with Ubuntu, open it, and we go on inside it."
+- Windows: "Dev-orch is not tried on Windows. Install WSL with Ubuntu, open it, and we go on inside it."
   WSL is a small Linux inside Windows, made by Microsoft. The steps, one at a time:
   1. "Click Start, type PowerShell, right-click it, choose Run as administrator."
   2. "Type `wsl --install -d Ubuntu` and press Enter. Restart the computer when it asks."
@@ -72,7 +72,7 @@ A3. `node scripts/install.mjs` . Read its lines. Each line starts with OK, MISSI
     Remember the port that the installer printed (4780 unless it said another). Use it for <port> from here on.
 A4. Start the desk in the background: `nohup npm start > desk.log 2>&1 &` . Wait 5 seconds, then read desk.log.
     If the NEXT line of the installer has something in front of `npm start`, put the same in front here: `DESK_PORT=4781 nohup npm start > desk.log 2>&1 &`.
-    One of its lines must be `Dev Desk on http://127.0.0.1:<port>`.
+    One of its lines must be `Dev-orch on http://127.0.0.1:<port>`.
     If your shell ends your background programs, ask the person to run `cd ~/dev-ai-desk` and then `npm start` in their own terminal, and to leave it open.
 A5. `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:<port>/` must show 200.
 A6. Do NOT set the passcode yourself. Ask the person to open their own terminal and to type these two lines there:
@@ -92,7 +92,7 @@ B1. "Type this and press Enter: `node --version`"
     "command not found" (Node is missing) or a lower number: "Install Node 22 from https://nodejs.org. Then run it again." The section "If Node or git is missing" has the details.
 B2. "Now this: `git --version`"
     It must show a version, for example git version 2.43.0. If not: go to "If Node or git is missing". Then do B2 again.
-B3. "Now this: `cd ~`" and then "Now this: `git clone https://github.com/torta24x/dev-ai-desk.git`" . This copies Dev Desk to a new folder.
+B3. "Now this: `cd ~`" and then "Now this: `git clone https://github.com/torta24x/dev-ai-desk.git`" . This copies Dev-orch to a new folder.
     They see a few lines with "Cloning into 'dev-ai-desk'". No line may start with "fatal".
     "already exists": the folder is there from before. Bring it up to date: "Now this: `cd ~/dev-ai-desk`" and then "Now this: `git pull`" . "Already up to date." is fine too.
     "Could not resolve host": the machine has no internet. Fix that first.
@@ -101,7 +101,7 @@ B4. "Now this: `cd ~/dev-ai-desk`" . Nothing comes back but the ready line. Then
     A STOP line names one problem and its fix. Port in use: "Now this: `node scripts/install.mjs --port 4781`", with the number that the STOP line names.
     Remember the port that the installer printed (4780 unless it said another). Use it for <port> from here on.
 B5. "Now this: `npm start`" , or the whole NEXT line of the installer when it has something in front of `npm start`.
-    One of its lines must be `Dev Desk on http://127.0.0.1:<port>`.
+    One of its lines must be `Dev-orch on http://127.0.0.1:<port>`.
     Tell them: "Leave this window open. The desk runs as long as it is open. The ready line does not come back here; that is right."
 B6. "Open a second terminal window, the same way as the first." On a server: they connect with ssh again in it. Then, one at a time:
     "Type `cd ~/dev-ai-desk`" and "Type `node src/passcode.mjs owner`".

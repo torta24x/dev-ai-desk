@@ -9,7 +9,7 @@ modules: they always run.
 | State | Means | Its tab and its addresses |
 |---|---|---|
 | `off` | nobody asked for it, or it waits for another module | the tab is away, the addresses give a quiet "off" answer |
-| `starting` | Connect was pressed; it takes at most 15 seconds | closed, like off |
+| `starting` | Connect was pressed; it takes at most 90 seconds | closed, like off |
 | `on` | it works. When its own check fails, the row says why | open |
 | `failed` | it did not start, or did not stop clean. The row gives the reason and the fix | closed, like off |
 
@@ -18,6 +18,7 @@ modules: they always run.
 - Disconnect keeps the data. "Delete data" is a button of its own, only there while the module is off.
 - A module may need another one. The page says "connect X first", or names the ones that must stop too.
 - While a handover runs, no module can be connected or disconnected.
+- A module that did not stop clean cannot be connected before its old run has ended. The row says so.
 - One module that fails never stops the desk or a module that does not need it.
 
 ## Where a setting comes from
@@ -39,14 +40,14 @@ The name in the code, its fields on the page, and where `config.json` holds the 
 
 | Module | On or off in `config.json` | Field | Key in `config.json` |
 |---|---|---|---|
-| `repos` | `branches.enabled` | refreshMs, stuckMs, windowDays, mergedHours, doneHours, gh, preflightDir, replayHome | `branches.` and the same name |
+| `repos` | `branches.enabled` | refreshMs, stuckMs, windowDays, mergedHours, doneHours, preflightDir, replayHome | `branches.` and the same name |
 | `github` | on, when the desk reads GitHub | none; its rows are [connectors](connectors.md) | |
 | `github-sync` | `githubSync.enabled` | mode, board, repos, notRepos, newAfter, noRepo, user, pollSeconds, perHour | `githubSync.` and the same name |
 | `ci` | `ci.enabled` | runsDir, replayRoots, replayHome, nightlyDir, project, days, limit, loadLimit, publicLogs | `ci.` and the same name |
 | `ci` | | github, perHour | `ci.github.enabled`, `ci.github.perHour` |
 | `server` | on, when there is a Server connector | none; its rows are connectors | |
 | `deploy` | `pipelineGraphFile` is there | graphFile, stateFile | `pipelineGraphFile`, `pipelineFile` |
-| `sessions` | always on | claudeDir, activityDir | `paths.claudeDir`, `activityDir` |
+| `sessions` | always on | activityDir | `activityDir` |
 | `sessions` | | flowDir, credentialsFile, refreshMs | `flow.projectsDir`, `flow.credentialsFile`, `flow.refreshMs` |
 | `claude` | `loginCommand`, `system.claudeUsage` or `limits.on` | claudeDir, accountsDir, usage, limits | `paths.claudeDir`, `paths.accountsDir`, `system.claudeUsage`, `limits.on` |
 | `chat` | always on | prompts, window, chat | `prompt.enabled`, `prompt.targets` (the first one), `chat.enabled` |
@@ -64,7 +65,8 @@ The name in the code, its fields on the page, and where `config.json` holds the 
 | `system` | always on | name, refreshMs, loadLimit, machines | `system.` and the same name |
 
 "Always on" is the rule for a desk that had a `config.json` before modules. On a new desk only `system` is on.
-`handover` needs `sessions` and `claude`; `chat` needs `sessions`.
+`handover` needs `sessions` and `claude`; `chat` needs `sessions`. The Claude folder is a field of `claude` alone; `sessions`, `chat` and `mytime` read the same one.
+The fields of `public` and `signin` are set in `config.json` only. So is `branches.gh`, for it names a program.
 
 What each key does: [config.md](config.md).
 
@@ -97,14 +99,15 @@ The example borrows the kind `mytime`. For a link of your own, first add its nam
 
 | Key | What it is |
 |---|---|
-| `kind`, `label`, `about` | the name in the code, the name on the page, one line of text |
+| `kind`, `label`, `about` | the name in the code, the name on the page, one line of text; `about` may be left out |
 | `needs` | kinds that must be on before this one starts |
 | `uses` | kinds that it asks when they are there. `ctx.part(kind)` gives `null` when one is off. The desk starts your module again when one of them goes on or off |
 | `fields` | the settings. `type` is one of `text`, `path`, `host`, `port`, `user`, `url`, `number`, `bool`, `list`, `choice`. `configKey` is its place in `config.json` |
 | `secrets` | `{ key, label }`. A person types the value on the page. Your module reads it with `ctx.secret(key)` |
 | `legacy(config)` | what an old `config.json` says: `{ on, values }`. It reads no file |
 | `test(values, ctx)` | the button Test: `{ ok: true }`, or `{ ok: false, why, fix }`. It changes nothing and ends in 10 seconds |
-| `start(ctx)` | starts the work and gives `{ stop, status, part }`. An error here makes the state `failed`, with its text as the reason |
+| `start(ctx)` | starts the work and gives `{ stop, status, part, busy }`. An error here makes the state `failed`, with its text as the reason |
+| `busy()` | may be left out: the words for a work that a stop would cut, or `null`. While it says words, the page does not stop this module |
 | `jobs` | the timers by name, for the page |
 | `tabs` | a tab of its own: `{ id, view, label, script }`. The script is `public/mod-<kind>.js`, with `export function mountTab({ document, root, api })` that gives `{ show(), hide() }`. Its address is `/m/<view>` |
 | `handle(req)` | answers the addresses under `/api/m/<kind>/`. It gets `{ method, path, query, who, isOwner, body }` and gives `{ status, body }` |

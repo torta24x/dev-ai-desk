@@ -1,11 +1,11 @@
-// The old behaviour of our own desk, as config keys (T-0425): docs/pins-t0425.json is the one source. A test that holds what OUR desk shows puts
+// The old behaviour of our own desk, as config keys (T-0425): pins-t0425.json beside this file is the one source. A test that holds what OUR desk shows puts
 // withPins(...) round its config and keeps its expectation; the lead pins the live config with the same file (scripts/pin-config.mjs).
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nested } from '../../scripts/pin-config.mjs';
 
-export const PINS_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'pins-t0425.json');
+export const PINS_FILE = join(dirname(fileURLToPath(import.meta.url)), 'pins-t0425.json');
 const freeze = (v) => { if (v && typeof v === 'object') Object.values(v).forEach(freeze); return Object.freeze(v); };
 export const PINS = freeze(nested(JSON.parse(readFileSync(PINS_FILE, 'utf8')).config));
 // What the pages read from the board answer of a pinned desk (globalThis.DeskSite).

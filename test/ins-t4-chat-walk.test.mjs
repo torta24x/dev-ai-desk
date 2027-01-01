@@ -25,7 +25,7 @@ const WALK = [
   { n: 2, names: [/git --version/], good: 'git version 2.43.0', rule: (o) => /^git version \d/.test(o.trim()) },
   { n: 3, names: [/git clone https:\/\/github\.com\/torta24x\/dev-ai-desk\.git/, /fatal/], good: "Cloning into 'dev-ai-desk'...\nremote: Enumerating objects: 100, done.", rule: (o) => !/^fatal/m.test(o.trim().split('\n').at(-1)) },
   { n: 4, names: [/node scripts\/install\.mjs/, /STOP/], good: 'OK node v22.23.2\nOK git 2.43.0\nOK folder /home/someone/dev-ai-desk\nOK can write /home/someone/dev-ai-desk\nOK port 4780 is free\nOK wrote config.json\nNEXT npm start', rule: (o) => !/^STOP/m.test(o) },
-  { n: 5, names: [/npm start/, /Dev Desk on http:\/\/127\.0\.0\.1:/], good: 'Dev Desk on http://127.0.0.1:4780', rule: (o) => /Dev Desk on http:\/\/127\.0\.0\.1:\d+/.test(o) },
+  { n: 5, names: [/npm start/, /Dev-orch on http:\/\/127\.0\.0\.1:/], good: 'Dev-orch on http://127.0.0.1:4780', rule: (o) => /Dev-orch on http:\/\/127\.0\.0\.1:\d+/.test(o) },
   { n: 6, names: [/node src\/passcode\.mjs owner/, /saved for owner/], good: 'Passcode (12+ characters): Again: saved for owner', rule: (o) => /saved for owner/.test(o) },
   { n: 7, names: [/127\.0\.0\.1/, /empty board/], good: 'I see a board with the tabs Board, Flow and no tickets.', rule: (o) => /board/i.test(o) },
 ];

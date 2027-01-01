@@ -1,4 +1,4 @@
-# Install Dev Desk
+# Install Dev-orch
 
 Two ways. Both end with a running desk of your own and nothing connected yet.
 
@@ -18,7 +18,7 @@ Never give a password, a token, a passcode or a private key to an AI chat. No st
 | claude, Claude Code | optional | no Accounts page |
 | ssh | optional | no Server connector |
 
-Dev Desk is made and tested on Linux. macOS is not fully tried. Windows is not tried: install WSL with Ubuntu, and do every step inside it.
+Dev-orch is made and tested on Linux. macOS is not fully tried. Windows is not tried: install WSL with Ubuntu, and do every step inside it.
 
 ## The steps
 
@@ -43,7 +43,7 @@ Dev Desk is made and tested on Linux. macOS is not fully tried. Windows is not t
    npm start
    ```
 
-   One of its lines is `Dev Desk on http://127.0.0.1:4780`.
+   One of its lines is `Dev-orch on http://127.0.0.1:4780`.
 
 4. Open a second terminal in the same folder and make your desk passcode, 12 signs or more. Nothing shows while you type.
 

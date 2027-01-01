@@ -63,7 +63,7 @@ test('s4 each type refuses what a reader would refuse or a child would take as a
   const bad = { host: ['-oProxyCommand=x', 'a@b', 'a b', '', 'a;b', 'a\nb', ' a'], user: ['-l', 'a@b', '1a', 'a b'], port: [0, 65536, '22', 1.5, null], path: ['-F/x', '/a/../b', 'a/b', '/', '~', '~other/x', '/a\nb', '/..'],
     sshpath: ['/a b', '/a/../b', '/a..b', '~/x', '-x', '/a$x'], ref: ['--upload-pack=x', 'a..b', 'a'.repeat(101), 'a//b', '/a', 'a b'], remote: ['-x', '', 'a/b', 'a'.repeat(41)], slug: ['-R/x', 'a', 'a/b/c', 'a/'], login: ['-x', 'a_b', 'a'.repeat(40)],
     url: ['https://user:pass@example.com', 'https://user@example.com', 'https://example.com/?x=1', 'https://example.com/#x', 'ftp://example.com', 'example.com', '-x@example.com:a/b', 'git@-x:a/b', 'javascript:alert(1)'],
-    machine: ['qserver', 'local', 'github', 'A', 'a_b', 'a'.repeat(21), '__proto__'], sha256: ['x', HASH.toUpperCase(), `${HASH}0`], text: ['-x', '', ' x', 'x'.repeat(61), 'a\u0000b'], words: [['-x'], ['a', ''], 'a', Array(21).fill('a')], flag: ['true', 1] };
+    machine: ['local', 'github', 'A', 'a_b', 'a'.repeat(21), '__proto__'], sha256: ['x', HASH.toUpperCase(), `${HASH}0`], text: ['-x', '', ' x', 'x'.repeat(61), 'a\u0000b'], words: [['-x'], ['a', ''], 'a', Array(21).fill('a')], flag: ['true', 1] };
   for (const [type, list] of Object.entries(bad)) for (const v of list) assert.equal(TYPES[type](v), false, `${type}: ${JSON.stringify(v)}`);
   assert.deepEqual(Object.keys(bad).sort(), Object.keys(TYPES).sort(), 'every type is looked at');
   const good = { host: 'server.example.com', user: 'some_one', port: 22, path: '~/a b/c', sshpath: '/srv/app/last-sha', ref: 'origin/release/1.0', remote: 'origin', slug: 'someone/my.app', login: 'some-one', url: 'git@example.com:someone/my-app.git', machine: 'mac', sha256: HASH, text: 'build box', words: ['CI', 'a b'], flag: false };
@@ -81,7 +81,7 @@ test('s5 kinds, names, keys, token shapes and secret fields', () => {
   const token = `ghp_${'a1B2'.repeat(9)}`; assert.deepEqual(codes({ ...github, name: token }), ['looks_secret']); assert.deepEqual(codes({ ...repo, ci: [token] }), ['looks_secret']); assert.equal(looksSecret('aB3'.repeat(14)), true); assert.equal(looksSecret('a-long-branch-name-that-says-what-it-does-2027'), false);
   for (const v of [token, '', 'later', 1, {}, true]) assert.deepEqual(codes({ ...github, token: v }), ['secret_in_file'], JSON.stringify(v));
   assert.deepEqual(codes({ kind: 'notify', name: 'x', url: 'https://hook.example.com/x' }), ['secret_in_file']);
-  assert.deepEqual(codes({ ...server, machine: 'mac' }), ['reserved_machine']); for (const machine of NOT_MACHINES) assert.ok(codes({ ...server, machine }).includes('reserved_machine'), machine);
+  for (const machine of NOT_MACHINES) assert.ok(codes({ ...server, machine }).includes('reserved_machine'), machine);
   assert.deepEqual(codes({ ...server, machine: undefined }), ['hash_needs_machine']); assert.deepEqual(codes({ kind: 'repo', name: 'x' }), ['need_path_or_url']); assert.deepEqual(codes({ kind: 'server', name: 'x' }), ['missing']);
   assert.deepEqual(codes({ ...github, id: 'c_1', secrets: {} }), ['unknown_key', 'unknown_key']); assert.deepEqual(codes({ ...github, id: 'c_1', secrets: {}, test: null, addedAt: 'x', changedAt: 'x' }, { stored: true }), []);
 });
@@ -96,8 +96,10 @@ test('s6 a file with one fault is refused whole, and no fault holds a value', ()
 });
 
 test('s7 this desk by name and folder', () => {
-  assert.deepEqual(siteOf({}, { home: '/home/someone', zone: 'Europe/Paris' }), { machine: { id: 'local', label: 'This machine' }, claudeDir: '/home/someone/.claude', accountsDir: '/home/someone/.claude-accounts', projectsDir: '/home/someone/.claude/projects', sessionsDir: '/home/someone/.claude/sessions', credentialsFile: '/home/someone/.claude/.credentials.json', timeZone: 'Europe/Paris', title: 'Dev Desk' });
+  assert.deepEqual(siteOf({}, { home: '/home/someone', zone: 'Europe/Paris' }), { machine: { id: 'local', label: 'This machine' }, old: { local: null, reporter: null }, claudeDir: '/home/someone/.claude', accountsDir: '/home/someone/.claude-accounts', projectsDir: '/home/someone/.claude/projects', sessionsDir: '/home/someone/.claude/sessions', credentialsFile: '/home/someone/.claude/.credentials.json', timeZone: 'Europe/Paris', title: 'Dev-orch' });
   const s = siteOf({ title: 'A desk', timeZone: 'UTC', paths: { claudeDir: '/opt/c/', accountsDir: '~/a' }, flow: { localMachine: { id: 'box', label: 'Box' } } }, { home: '/h' });
   assert.deepEqual([s.machine, s.projectsDir, s.accountsDir, s.timeZone, s.title], [{ id: 'box', label: 'Box' }, '/opt/c/projects', '/h/a', 'UTC', 'A desk']);
-  assert.deepEqual([null, undefined, 'box', 'qserver', 'other', 'local'].map((n) => isHere(n, s)), [true, true, true, true, false, false]);
+  assert.deepEqual([null, undefined, 'box', 'old-box', 'other', 'local'].map((n) => isHere(n, s)), [true, true, true, false, false, false]);
+  // an old name counts only when the config says it
+  const was = siteOf({ flow: { localMachine: { id: 'box' }, oldNames: { local: 'old-box', reporter: 'BAD NAME' } } }); assert.deepEqual(was.old, { local: 'old-box', reporter: null }); assert.equal(isHere('old-box', was), true); assert.equal(isHere('other', was), false);
 });

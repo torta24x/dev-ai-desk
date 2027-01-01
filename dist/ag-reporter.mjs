@@ -885,13 +885,15 @@ const __src_connectors_contract_mjs = (() => {
 // Pure. A fault is { at, code }: at = a place ("connectors[2].token"), never a value and never the name of an unknown key.
 // Where Claude Code keeps its files when nobody says otherwise: the one place of this name. No import in this file: the reporter of another machine carries it alone.
 const CLAUDE_HOME = '~/.claude', ACCOUNTS_HOME = `${CLAUDE_HOME}-accounts`;
-const VERSION = 1, LATER = 'set later', OLD_LOCAL = 'qserver';
+// The name of the product, in this one place. A desk with a title in its config shows that one.
+const PRODUCT = 'Dev-orch';
+const VERSION = 1, LATER = 'set later';
+// This machine in a record that names none. The names of before (flow.oldNames in the config) are read by siteOf and isHere.
+const HERE = 'local';
 const LIMITS = Object.freeze({ fileBytes: 200_000, connectors: 60, name: 60, text: 300, secretBytes: 4096,
   perKind: Object.freeze({ server: 10, repo: 30, github: 5, claude: 1, public: 1, notify: 1 }) });
 // Never the id of a connector's machine: the collector reads these names as this machine or as no machine (collector.mjs:410, :455; branch-stages.mjs:365).
-const NOT_MACHINES = Object.freeze([OLD_LOCAL, 'local', 'reports', 'reports-switch', 'reports-runs', 'github']);
-// A machine with these names may report, but never through the inbox door: openInbox throws on them and that would stop the start (inbox-api.mjs:14, :34).
-const NO_INBOX_TOKEN = Object.freeze(['mac', ...NOT_MACHINES]);
+const NOT_MACHINES = Object.freeze([HERE, 'reports', 'reports-switch', 'reports-runs', 'github']);
 
 const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -975,7 +977,6 @@ function checkConnector(c, { at = 'connector', stored = false } = {}) {
   }
   if (c.kind === 'repo' && c.path == null && c.url == null) say('path', 'need_path_or_url');
   if (c.kind === 'server' && c.inboxHash != null && c.machine == null) say('machine', 'hash_needs_machine');
-  if (c.kind === 'server' && c.inboxHash != null && NO_INBOX_TOKEN.includes(c.machine)) say('inboxHash', 'reserved_machine');
   return faults;
 }
 
@@ -1062,20 +1063,21 @@ function shadowed(config, list) {
 }
 
 // What this desk calls itself and where its Claude folders are. The caller gives the two things that are not pure: the home folder and the zone.
-// -> { machine: { id, label }, claudeDir, accountsDir, projectsDir, sessionsDir, credentialsFile, timeZone, title }
+// old: the names that rows from before the machines had ids carry: local = this machine, reporter = the one that pushes over ssh. null = none.
+// -> { machine: { id, label }, old: { local, reporter }, claudeDir, accountsDir, projectsDir, sessionsDir, credentialsFile, timeZone, title }
 function siteOf(config, { home = '', zone = 'UTC' } = {}) {
   const tilde = (p) => (p === '~' ? home : typeof p === 'string' && p.startsWith('~/') ? `${home.replace(/\/+$/, '')}/${p.slice(2)}` : p);
-  const text = (v, d) => (typeof v === 'string' && v && !CTRL.test(v) ? v : d), lm = config?.flow?.localMachine;
+  const text = (v, d) => (typeof v === 'string' && v && !CTRL.test(v) ? v : d), lm = config?.flow?.localMachine, was = config?.flow?.oldNames, name = (v) => (typeof v === 'string' && /^[a-z0-9-]{1,20}$/.test(v) ? v : null);
   const id = typeof lm?.id === 'string' && /^[a-z0-9-]{1,40}$/.test(lm.id) ? lm.id : 'local';       // as config.mjs:10, :19
   const claudeDir = tilde(text(config?.paths?.claudeDir, CLAUDE_HOME)), join = (a, b) => `${a.replace(/\/+$/, '')}/${b}`;
-  return { machine: { id, label: text(lm?.label, id === 'local' ? 'This machine' : id) }, claudeDir, accountsDir: tilde(text(config?.paths?.accountsDir, ACCOUNTS_HOME)),
+  return { machine: { id, label: text(lm?.label, id === 'local' ? 'This machine' : id) }, old: { local: name(was?.local), reporter: name(was?.reporter) }, claudeDir, accountsDir: tilde(text(config?.paths?.accountsDir, ACCOUNTS_HOME)),
     projectsDir: join(claudeDir, 'projects'), sessionsDir: join(claudeDir, 'sessions'), credentialsFile: join(claudeDir, '.credentials.json'),
-    timeZone: text(config?.timeZone, zone), title: text(config?.title, 'Dev Desk') };
+    timeZone: text(config?.timeZone, zone), title: text(config?.title, PRODUCT) };
 }
-// Is a stored machine name this machine? null (old rows), the id of today, and the alias of the rows written before T-0425.
-const isHere = (name, site) => name == null || name === site.machine.id || name === OLD_LOCAL;
+// Is a stored machine name this machine? null (old rows), the id of today, and its old name, when the config gives one.
+const isHere = (name, site) => name == null || name === site.machine.id || (site.old?.local != null && name === site.old.local);
 
-return { CLAUDE_HOME, VERSION, LIMITS, NOT_MACHINES, NO_INBOX_TOKEN, TYPES, KINDS, KIND_IDS, looksSecret, sameName, checkConnector, checkFile, overlay, shadowed, siteOf, isHere };
+return { CLAUDE_HOME, PRODUCT, VERSION, HERE, LIMITS, NOT_MACHINES, TYPES, KINDS, KIND_IDS, looksSecret, sameName, checkConnector, checkFile, overlay, shadowed, siteOf, isHere };
 })();
 
 // ---- src/collector.mjs ----
@@ -1093,7 +1095,7 @@ const { execFile } = __node_child_process;
 const { ticketFlow, modelMismatch } = __src_chain_flow_mjs; // Δ 2026-12-12 (T-0119): flow per ticket
 const { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_COLOURS, letterOf, whoOf } = __src_flow_chain_mjs;
 const { repoName, repoOfCwd } = __src_repos_mjs;
-const { NOT_MACHINES: RESERVED, OLD_LOCAL, isHere, siteOf } = __src_connectors_contract_mjs; // T-0425
+const { NOT_MACHINES: RESERVED, isHere, siteOf } = __src_connectors_contract_mjs; // T-0425
 
  // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
 
@@ -1493,14 +1495,15 @@ const MACHINE = /^[a-z0-9-]{1,20}$/, BATCH = /^([a-z0-9-]{1,20})\.bf-\d{1,15}-\d
 const num = (v) => (Number.isFinite(v) ? v : null);
 // Δ 2026-12-22 (T-0205): inbox files that are not a machine's snapshot. reports.json is the list for the Reports tab (src/reports.mjs).
 // T-0425: a file with the name of this machine (here, or the name of before), or a reserved one, is no other machine.
-const notOther = (machine, here) => !MACHINE.test(machine) || RESERVED.includes(machine) || machine === here;
+const hereNames = (config) => { const { machine, old } = siteOf(config); return [machine.id, old.local]; };
+const notOther = (machine, here) => !MACHINE.test(machine) || RESERVED.includes(machine) || here.includes(machine);
 const NOT_MACHINES = new Set(['reports', 'reports-switch', 'reports-runs']); // Δ 2026-12-31 (T-0412): the desk's switches and the runner's runs sit in the same folder
 // Δ 2026-12-24 (T-0237): a machine's file that did not change is not parsed or masked again; of one that did, a text is masked again only
 // when it is not the very text kept for that agent. Batch files are read once and removed: never kept. Whether an agent is
 // active comes from the clock each time. inboxSteps stops every INBOX_SLICE agents, so collect can let the event loop turn there.
 const inboxKept = new Map(); // machine file -> { key, list, texts }
 const INBOX_SLICE = 50;
-function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = null } = {}) {
+function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = [] } = {}) {
   const steps = inboxSteps(inboxDir, now, staleMs, null, here);
   for (;;) { const s = steps.next(); if (s.done) return s.value; }
 }
@@ -1531,7 +1534,7 @@ function* inboxAgents(machine, list, before, texts) {
   return agents;
 }
 const NO_TEXT = { raw: undefined, out: null };
-function* inboxSteps(inboxDir, now, staleMs, w, here = null) {
+function* inboxSteps(inboxDir, now, staleMs, w, here = []) {
   const agents = [], warnings = [], consumed = [], seen = new Set();
   // Δ 2026-12-14 (T-0105 r14): <machine>.bf-<run>-<n>.json are backfill batches: read first (sorted), always 'ended', removed by collect after COMMIT.
   const all = names(inboxDir).filter((x) => x.endsWith('.json')).sort();
@@ -1564,7 +1567,7 @@ function* inboxSteps(inboxDir, now, staleMs, w, here = null) {
 
 // Δ 2026-12-19 (T-0143): one row per reporting machine, with when its file last arrived (this machine's clock), for the
 // Activity chip's "last seen". The same names readInbox takes; backfill batches and half-written files are not machines.
-function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = null } = {}) {
+function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = [] } = {}) {
   const out = [];
   for (const f of names(inboxDir).filter((x) => x.endsWith('.json') && !BATCH.test(x)).sort()) {
     const machine = f.slice(0, -5); if (notOther(machine, here)) continue;
@@ -1697,7 +1700,7 @@ async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boa
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
   for (const a of agents) a.ticket = inherit(a);
   w.phase('inbox');
-  const remote = inboxDir ? await readInboxSliced(inboxDir, now, remoteStaleMs, w, siteOf(config).machine.id) : { agents: [], warnings: [], consumed: [] };
+  const remote = inboxDir ? await readInboxSliced(inboxDir, now, remoteStaleMs, w, hereNames(config)) : { agents: [], warnings: [], consumed: [] };
   warnings.push(...remote.warnings);
   w.phase('tickets');
   // Δ 2026-12-05 (T-0094): another machine's agent joins its ticket the same way (its name is the helper's description there)
@@ -1843,7 +1846,7 @@ function listAgents(db, { state = 'all', ticket = null, model = null, machine = 
   if (state === 'active' || state === 'ended') { where.push('state = ?'); args.push(state); }
   if (ticket) { where.push('ticket = ?'); args.push(ticket); }
   if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
-  const site = siteOf(config); if (machine && isHere(machine, site)) { where.push('(machine IS NULL OR machine IN (?, ?))'); args.push(site.machine.id, OLD_LOCAL); } else if (machine) { where.push('machine = ?'); args.push(machine); }
+  const site = siteOf(config); if (machine && isHere(machine, site)) { where.push('(machine IS NULL OR machine IN (?, ?))'); args.push(site.machine.id, site.old.local ?? site.machine.id); } else if (machine) { where.push('machine = ?'); args.push(machine); }
   if (since != null) { where.push("(state = 'active' OR coalesce(last, started, 0) >= ?)"); args.push(since); } // inWindow, in SQL
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));
@@ -2047,7 +2050,7 @@ function buildFlow(db, { config = {}, now = Date.now(), endedWithinMs = 3_600_00
   return { nodes, edges, chains: newest ? [] : chains, agents: newest ? [] : all, newest, matches: searchNodes(nodes, searchById, q) }; // a newest chain shown is not counted in the window
 }
 
-return { loopRole, modelColour, DEFAULT_COLOURS, PROMPT_MAX, lastWork, redact, homeless, evidenceBy, parse, sessionMemory, defaultRunGit, REMOTE_STALE_MS, NOT_MACHINES, readInbox, inboxMachines, collect, chainStage, getAgent, listNames, listAgents, listAgentsPage, agentRepoRows, newestSession, listTasks, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs, inWindow, searchNodes, buildFlow };
+return { loopRole, modelColour, DEFAULT_COLOURS, PROMPT_MAX, lastWork, redact, homeless, evidenceBy, parse, sessionMemory, defaultRunGit, REMOTE_STALE_MS, hereNames, NOT_MACHINES, readInbox, inboxMachines, collect, chainStage, getAgent, listNames, listAgents, listAgentsPage, agentRepoRows, newestSession, listTasks, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs, inWindow, searchNodes, buildFlow };
 })();
 
 // ---- src/system.mjs ----
@@ -2567,11 +2570,11 @@ const { spawn, execFile } = __node_child_process;
 const { fileURLToPath, pathToFileURL } = __node_url;
 const { parse, homeless, PROMPT_MAX } = __src_collector_mjs;
 const { SET_FLOWS, canSetFlow } = __public_chainflow_js; // Δ 2026-12-22 (T-0206): the settable flow words, one list
-const { NO_INBOX_TOKEN, siteOf } = __src_connectors_contract_mjs;
+const { siteOf } = __src_connectors_contract_mjs;
 const { createSampler } = __src_system_mjs; // Δ 2026-12-13 (T-0122): system numbers
 
-// The name that a reporter with no --machine always sent: its one home is the contract (the inbox door keeps it for this way in).
-const OLD_NAME = NO_INBOX_TOKEN[0];
+// The name of a reporter that was given none. One from before T-0425 had a fixed name: the updater wrote it into data/reporter.json.
+const OLD_NAME = 'other';
 const MAX = 100, DAY = 86_400_000, MAX_BYTES = 8_000_000;
 // The first line a person wrote: IDE and hook blocks go, command tags keep their text (/clear), home folders become ~.
 const WRAPPED = /<(ide_selection|ide_opened_file|system-reminder|local-command-stdout|local-command-caveat|command-message|command-args)>[\s\S]*?<\/\1>/g;
@@ -3005,7 +3008,7 @@ const { join } = __node_path;
 const { createHash } = __node_crypto;
 const { pathToFileURL } = __node_url;
 const { snapshot } = __src_mac_reporter_mjs;
-const { NO_INBOX_TOKEN, siteOf } = __src_connectors_contract_mjs;
+const { NOT_MACHINES, siteOf } = __src_connectors_contract_mjs;
 
 const VALUE = new Set(['url', 'machine', 'project', 'projects', 'every', 'days', 'token-file']);
 const FLAG = new Set(['print', 'once', 'hash']);
@@ -3065,7 +3068,7 @@ function inboxUrl(url, machine) {
 
 async function report(o, { env = process.env, fetchImpl = fetch } = {}) {
   const machine = nameOf(o, env);
-  if (!MACHINE.test(machine) || NO_INBOX_TOKEN.includes(machine)) throw new Error('--machine must be a-z, 0-9, - (max 20) and not a name that the desk keeps for itself');
+  if (!MACHINE.test(machine) || NOT_MACHINES.includes(machine)) throw new Error('--machine must be a-z, 0-9, - (max 20) and not a name that the desk keeps for itself');
   const keep = projectMatcher(o.project);
   const projectsDir = o.projects ?? (env.CLAUDE_CONFIG_DIR ? join(env.CLAUDE_CONFIG_DIR, 'projects') : siteOf({}, { home: homedir() }).projectsDir);
   const sinceMs = Math.max(1, Number(o.days ?? 1) || 1) * DAY;

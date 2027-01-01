@@ -82,7 +82,7 @@ const KIND = {
   },
   async notify(c, { fetch, secrets }) {
     const state = secrets?.state(c.id, 'url') ?? 'not set'; if (state !== 'set') return bad(state === 'again' ? 'must be entered again' : 'not set');
-    return secrets.withSecret(c.id, 'url', (url) => postHook(url, 'Dev Desk: test message', { fetch }));
+    return secrets.withSecret(c.id, 'url', (url) => postHook(url, 'The desk: test message', { fetch }));
   },
 };
 

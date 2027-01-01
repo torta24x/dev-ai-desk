@@ -21,8 +21,9 @@ export const ROOT = join(HERE, '..');
 export const KEPT_FILE = join(HERE, 'fixtures', 'sgn-t9-kept-off.json');
 export const PUBLIC_DIR = join(ROOT, 'public');
 // The people of the scratch desk. No signIn key: each variant of SGN-T9 adds its own.
+const OUR_GRAPH = join(ROOT, 'test', 'fixtures', 'prt-t4-graph.json');
 export const offConfig = (over = {}) => ({ users: ['owner1', 'owner2', 'viewer1', 'agent1', 'agent2'], owners: ['owner1', 'owner2'], agents: ['agent1', 'agent2'],
-  emails: { 'owner1@example.test': 'owner1' }, maxBuilding: 8, similarAt: 0.5, models: {}, ...PINS,
+  emails: { 'owner1@example.test': 'owner1' }, maxBuilding: 8, similarAt: 0.5, models: {}, ...PINS, pipelineGraphFile: OUR_GRAPH, // the old words of our own graph (PRT-T4)
   prompt: { enabled: true, publicOn: false, maxChars: 8000, maxReplyChars: 20000, perMinute: 6, deliverMs: 5000, queueMinutes: 60, pollMs: 10000, targets: { manager: 'desk-pane-1' }, inputLine: '^\\s*[\\u2502|]?\\s*>\\s?(.*?)\\s*[\\u2502|]?\\s*$' }, ...over });
 export const CALLERS = ['owner', 'person', 'agent', 'unknown', 'nobody'];
 const NAME = { owner: 'owner1', person: 'viewer1', agent: 'agent1', unknown: 'zz' };
@@ -43,7 +44,7 @@ export function masker({ ports = [], dirs = [], names = {} } = {}) {
     : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [text(k), k === 'collectorMs' && typeof x === 'number' ? '<ms>' : deep(x)])) : v); // collectorMs: how long the last round took
   return { text, deep };
 }
-const pageFiles = () => Object.fromEntries(readdirSync(PUBLIC_DIR).filter((f) => /\.\w+$/.test(f)).map((f) => [f, f === 'login.html' ? Buffer.from(namedPage(readFileSync(join(PUBLIC_DIR, f), 'utf8'), offConfig())) : readFileSync(join(PUBLIC_DIR, f))]));
+const pageFiles = () => Object.fromEntries(readdirSync(PUBLIC_DIR).filter((f) => /\.\w+$/.test(f)).map((f) => [f, ['login.html', 'index.html'].includes(f) ? Buffer.from(namedPage(readFileSync(join(PUBLIC_DIR, f), 'utf8'), offConfig())) : readFileSync(join(PUBLIC_DIR, f))]));
 export function shape(r, mask, files = pageFiles()) {
   const headers = {}; for (const h of KEEP) if (r.headers[h] !== undefined) headers[h] = h === 'etag' ? '<etag>' : mask.deep(r.headers[h]);
   let body; const type = String(r.headers['content-type'] ?? '');
@@ -165,7 +166,7 @@ export async function startDesk({ signIn = undefined, env = {}, people = ['owner
   const L = await freePort(), P = await freePort(); const config = join(dir, 'config.json');
   writeFileSync(config, JSON.stringify({ ...offConfig(signIn === undefined ? {} : { signIn }), prompt: undefined, public: { port: P, host: '127.0.0.1' }, ...more }));
   // No DESK_ key of the shell goes to the child: only the made-up ones here and those the test names.
-  const envAll = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DESK_'))), HOME: dir, DESK_CONFIG: config, DESK_HOME: board, DESK_PORT: String(L), ...env };
+  const envAll = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DESK_') && !['TMUX', 'TMUX_PANE'].includes(k))), TMUX_TMPDIR: dir, HOME: dir, DESK_CONFIG: config, DESK_HOME: board, DESK_PORT: String(L), ...env };
   const run = (file, args = [], input = '', more = {}) => new Promise((ok) => { const c = spawn(process.execPath, ['--no-warnings', join(root, file), ...args], { env: { ...envAll, ...more } }); let out = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (out += d)); c.on('exit', (status) => ok({ status, out })); c.stdin.end(input); });
   // A passcode, set by the real command.
   const passcode = async (name, words = PASS(name)) => { const set = await run('src/passcode.mjs', [name], `${words}\n${words}\n`); if (set.status !== 0) throw new Error(`desk-passcode: ${set.out}`); return set; };
@@ -175,7 +176,7 @@ export async function startDesk({ signIn = undefined, env = {}, people = ['owner
     for (const name of people) await passcode(name);
     child = spawn(process.execPath, ['--no-warnings', join(root, 'src', 'server.mjs')], { env: envAll });
     child.stdout.on('data', (c) => (out += c)); child.stderr.on('data', (c) => (out += c));
-    const up = await new Promise((ok) => { const timer = setTimeout(() => ok(false), 20000); const look = () => { if (/Dev Desk on http/.test(out) && /public listener/.test(out)) { clearTimeout(timer); ok(true); } };
+    const up = await new Promise((ok) => { const timer = setTimeout(() => ok(false), 20000); const look = () => { if (/Dev-orch on http/.test(out) && /public listener/.test(out)) { clearTimeout(timer); ok(true); } };
       child.stdout.on('data', look); child.on('exit', () => { clearTimeout(timer); ok(false); }); });
     if (!up) throw new Error(`the desk did not start: ${out}`);
   } catch (e) { await stop(); throw e; }
@@ -200,7 +201,7 @@ export async function recordStart({ signIn = undefined, env = {} } = {}) {
     await one('public owner1 POST /api/tickets', P, 'POST', '/api/tickets', { cookie, ...J }); await one('local, cookie of public GET /api/board', L, 'GET', '/api/board', { cookie }, 'keys');
     await one('public owner1 POST /logout', P, 'POST', '/logout', { cookie, ...J }); await one('public owner1 after sign-out GET /api/board', P, 'GET', '/api/board', { cookie }, 'keys');
     // The lines of the start that say something about sign-in or a listener; the rest (collector, reader) comes and goes.
-    const out = desk.out(); const lines = mask.text(out).split('\n').filter((l) => /sign-in|sign in|Dev Desk on|public listener/i.test(l)).sort();
+    const out = desk.out(); const lines = mask.text(out).split('\n').filter((l) => /sign-in|sign in|Dev-orch on|public listener/i.test(l)).map((l) => l.replace(/^Dev-orch /, 'Dev Desk ')).sort(); // 2027-01-01 (T-0425): the start lines got the new name; the kept file holds them as they were
     const data = readdirSync(board).filter((f) => !/-(wal|shm|journal)$/.test(f) && !/^activity-last/.test(f)).sort();
     return { answers, lines, files: data, out };
   } finally { await desk.stop(); }

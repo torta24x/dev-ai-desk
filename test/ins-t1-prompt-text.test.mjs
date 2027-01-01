@@ -41,7 +41,7 @@ test('INS-T1 s3 a step for the system, then two paths, and each step says what t
   const first = flat(part('First step')); for (const re of [/Windows/, /macOS/, /Linux/, /server/, /ssh/, /not tried on Windows/, /WSL/, /Ubuntu/, /open.{0,40}terminal/i]) assert.match(first, re);
   const a = steps('Path A', 'A'), b = steps('Path B', 'B'); assert.ok(a.length >= 7 && b.length >= 7, `${a.length} and ${b.length} steps`);
   for (const [i, s] of b.entries()) assert.match(flat(s), /They (?:must |should )?see|One of its lines must be|It must show/, `B${i + 1} says what comes back`);
-  for (const all of [a, b]) { const s = flat(all.join(' ')); for (const re of [/node --version/, /v22\.13/, /git --version/, /git clone/, /node scripts\/install\.mjs/, /npm start/, /Dev Desk on http:\/\/127\.0\.0\.1:/, /node src\/passcode\.mjs owner/, /saved for owner/]) assert.match(s, re); }
+  for (const all of [a, b]) { const s = flat(all.join(' ')); for (const re of [/node --version/, /v22\.13/, /git --version/, /git clone/, /node scripts\/install\.mjs/, /npm start/, /Dev-orch on http:\/\/127\.0\.0\.1:/, /node src\/passcode\.mjs owner/, /saved for owner/]) assert.match(s, re); }
   assert.doesNotMatch(text, /[Ii]t must print/, 'other lines come with it: "One of its lines must be"');
   assert.match(flat(part('The end')), /\/settings\/connectors/); assert.match(flat(part('The end')), /zero connectors/); assert.match(flat(part('The end')), /checklist/);
 });

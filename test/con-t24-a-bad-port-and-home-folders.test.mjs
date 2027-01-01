@@ -31,7 +31,7 @@ test('CON-T24 s3 a port that is no port', async (t) => {
 });
 test('CON-T24 s4 the local port is in use', async (t) => {
   const d = await startConnectorDesk({ startIt: false, withPublic: false }); t.after(() => d.stop()); await hold(t, d.L); const r = await d.run('src/server.mjs'); assert.equal(r.status, 1);
-  assert.match(r.out, new RegExp(`^Dev Desk cannot start: port ${d.L} .*in use.*EADDRINUSE`, 'm')); assert.doesNotMatch(r.out, /\n\s+at |Unhandled/);
+  assert.match(r.out, new RegExp(`^Dev-orch cannot start: port ${d.L} .*in use.*EADDRINUSE`, 'm')); assert.doesNotMatch(r.out, /\n\s+at |Unhandled/);
 });
 
 function session(d, id, folder) {

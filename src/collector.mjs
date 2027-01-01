@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process';
 import { ticketFlow, modelMismatch } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): flow per ticket
 import { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_COLOURS, letterOf, whoOf } from './flow-chain.mjs';
 import { repoName, repoOfCwd } from './repos.mjs';
-import { NOT_MACHINES as RESERVED, OLD_LOCAL, isHere, siteOf } from './connectors-contract.mjs'; // T-0425
+import { NOT_MACHINES as RESERVED, isHere, siteOf } from './connectors-contract.mjs'; // T-0425
 
 export { loopRole, modelColour, DEFAULT_COLOURS }; // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
 
@@ -411,14 +411,15 @@ const MACHINE = /^[a-z0-9-]{1,20}$/, BATCH = /^([a-z0-9-]{1,20})\.bf-\d{1,15}-\d
 const num = (v) => (Number.isFinite(v) ? v : null);
 // Δ 2026-12-22 (T-0205): inbox files that are not a machine's snapshot. reports.json is the list for the Reports tab (src/reports.mjs).
 // T-0425: a file with the name of this machine (here, or the name of before), or a reserved one, is no other machine.
-const notOther = (machine, here) => !MACHINE.test(machine) || RESERVED.includes(machine) || machine === here;
+export const hereNames = (config) => { const { machine, old } = siteOf(config); return [machine.id, old.local]; };
+const notOther = (machine, here) => !MACHINE.test(machine) || RESERVED.includes(machine) || here.includes(machine);
 export const NOT_MACHINES = new Set(['reports', 'reports-switch', 'reports-runs']); // Δ 2026-12-31 (T-0412): the desk's switches and the runner's runs sit in the same folder
 // Δ 2026-12-24 (T-0237): a machine's file that did not change is not parsed or masked again; of one that did, a text is masked again only
 // when it is not the very text kept for that agent. Batch files are read once and removed: never kept. Whether an agent is
 // active comes from the clock each time. inboxSteps stops every INBOX_SLICE agents, so collect can let the event loop turn there.
 const inboxKept = new Map(); // machine file -> { key, list, texts }
 const INBOX_SLICE = 50;
-export function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = null } = {}) {
+export function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = [] } = {}) {
   const steps = inboxSteps(inboxDir, now, staleMs, null, here);
   for (;;) { const s = steps.next(); if (s.done) return s.value; }
 }
@@ -449,7 +450,7 @@ function* inboxAgents(machine, list, before, texts) {
   return agents;
 }
 const NO_TEXT = { raw: undefined, out: null };
-function* inboxSteps(inboxDir, now, staleMs, w, here = null) {
+function* inboxSteps(inboxDir, now, staleMs, w, here = []) {
   const agents = [], warnings = [], consumed = [], seen = new Set();
   // Δ 2026-12-14 (T-0105 r14): <machine>.bf-<run>-<n>.json are backfill batches: read first (sorted), always 'ended', removed by collect after COMMIT.
   const all = names(inboxDir).filter((x) => x.endsWith('.json')).sort();
@@ -482,7 +483,7 @@ function* inboxSteps(inboxDir, now, staleMs, w, here = null) {
 
 // Δ 2026-12-19 (T-0143): one row per reporting machine, with when its file last arrived (this machine's clock), for the
 // Activity chip's "last seen". The same names readInbox takes; backfill batches and half-written files are not machines.
-export function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = null } = {}) {
+export function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = [] } = {}) {
   const out = [];
   for (const f of names(inboxDir).filter((x) => x.endsWith('.json') && !BATCH.test(x)).sort()) {
     const machine = f.slice(0, -5); if (notOther(machine, here)) continue;
@@ -615,7 +616,7 @@ async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boa
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
   for (const a of agents) a.ticket = inherit(a);
   w.phase('inbox');
-  const remote = inboxDir ? await readInboxSliced(inboxDir, now, remoteStaleMs, w, siteOf(config).machine.id) : { agents: [], warnings: [], consumed: [] };
+  const remote = inboxDir ? await readInboxSliced(inboxDir, now, remoteStaleMs, w, hereNames(config)) : { agents: [], warnings: [], consumed: [] };
   warnings.push(...remote.warnings);
   w.phase('tickets');
   // Δ 2026-12-05 (T-0094): another machine's agent joins its ticket the same way (its name is the helper's description there)
@@ -761,7 +762,7 @@ export function listAgents(db, { state = 'all', ticket = null, model = null, mac
   if (state === 'active' || state === 'ended') { where.push('state = ?'); args.push(state); }
   if (ticket) { where.push('ticket = ?'); args.push(ticket); }
   if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
-  const site = siteOf(config); if (machine && isHere(machine, site)) { where.push('(machine IS NULL OR machine IN (?, ?))'); args.push(site.machine.id, OLD_LOCAL); } else if (machine) { where.push('machine = ?'); args.push(machine); }
+  const site = siteOf(config); if (machine && isHere(machine, site)) { where.push('(machine IS NULL OR machine IN (?, ?))'); args.push(site.machine.id, site.old.local ?? site.machine.id); } else if (machine) { where.push('machine = ?'); args.push(machine); }
   if (since != null) { where.push("(state = 'active' OR coalesce(last, started, 0) >= ?)"); args.push(since); } // inWindow, in SQL
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));

@@ -1,5 +1,5 @@
 [Unit]
-Description=Dev Desk
+Description=Dev-orch
 After=network.target
 
 [Service]

@@ -28,7 +28,7 @@ Which outside links are on can also be chosen on the page Settings, Modules. Tha
 | activity | object | see example | The reader of the session logs; its key is below. | {"workerMaxMb": 1536} |
 | activity.workerMaxMb | integer | 1536 | Heap limit in MB of the thread that reads the session logs. Minimum 512: a lower value counts as 512. Over the limit the whole desk can stop (V8 aborts the process), not only the thread: keep it well over the heap one full read needs (about 370 MB on 2026-12-22). | 1536 |
 | pauseDir | string | data/pause | Set by the server at start (not read from the file). Where pause notes are saved. | "data/pause" |
-| title | string | "Dev Desk" | Name shown on the sign-in page and the header. | "My Desk" |
+| title | string | "Dev-orch" | Name shown on the sign-in page and the header. | "My Desk" |
 | tagline | string | "Tickets, agents and activity." | One line under the title. | "Tickets, agents and activity." |
 | clock | object | see example | The one refresh clock of the page; its key is below. | {"rateMs": 10000} |
 | clock.rateMs | integer | 10000 | How often an open page asks for new numbers, in ms. From 2000 to 60000; any other value counts as 10000. A hidden tab does not ask. | 10000 |
@@ -92,6 +92,7 @@ Prompts off (tabs.prompts):
 | flow.credentialsFile | string | per account | Credentials file the usage tab reads. | "/path/to/credentials.json" |
 | flow.inboxDir | string | data/inbox | Folder where remote snapshots land. | "/path/to/inbox" |
 | flow.localMachine | object | { "id": "local", "label": "This machine" } | Id (a-z, 0-9, dash, 1-40 chars) and label of this machine in the graph. | {"id": "laptop", "label": "Laptop"} |
+| flow.oldNames | object | none | Only for a desk that is older than these ids: the names that its stored rows carry. `local` = this machine, `reporter` = the machine that pushes over ssh. Rows with the `local` name count as this machine; the inbox door refuses both. | {"local": "box", "reporter": "laptop"} |
 | flow.machines | object[] | [] | The other machines that report to this desk, { id, label }, in the order of the page. The first one is also the machine whose chain flow word is read. No label: the id with a capital. | [{"id": "laptop", "label": "Laptop"}] |
 | flow.modelExceptions | object[] | [] | Tickets allowed to use other models: flow (medium, advanced, advanced2 or advanced3; fable only for old history), role, tickets, models. | [{"flow": "medium", "role": "build", "tickets": ["T-0001"], "models": ["sonnet"]}] |
 
@@ -662,7 +663,7 @@ The two-way sync of the tickets with one GitHub board (off by default). Named re
 |---|---|---|---|---|
 | githubSync.enabled | boolean | false | Turns the sync on. Needs a restart. | true |
 | githubSync.mode | string | none | `read` only looks and counts; `write` keeps both sides in step. | "read" |
-| githubSync.board | string | none | The title of the board. Each account gets its own, private, when its first ticket goes out: a personal board does not show its owner the private issues of another account. | "Dev Desk" |
+| githubSync.board | string | none | The title of the board. Each account gets its own, private, when its first ticket goes out: a personal board does not show its owner the private issues of another account. | "Dev-orch" |
 | githubSync.accounts | object[] | none | `{ login, dir }`. `dir` = the gh folder that holds the sign-in of that account; none = the usual one. | [{ "login": "ann" }, { "login": "bob", "dir": "~/.config/gh-bob" }] |
 | githubSync.repos | string[] | none | The repos that take part from the start. | ["ann/one"] |
 | githubSync.notRepos | string[] | [] | Repos that never take part, also when they are new or named above. Put each public repo here: no ticket goes out and no issue of a stranger comes in. | ["ann/open"] |
@@ -931,7 +932,7 @@ Environment variables override or locate things. Put them in `.env` (see `.env.e
 | DESK_KEY_DIR | Folder of the key that seals the secrets of the connectors (default ~/.config/dev-desk/connector-keys). Never inside the program or the data folder. |
 | DESK_REPORT_HOST | Host the remote reporter pushes to. |
 | DESK_REPORT_INBOX | Inbox folder on that host. |
-| DESK_REPORT_MACHINE | Machine id the reporter sends. |
+| DESK_REPORT_MACHINE | Machine name that a reporter sends, the ssh one and the HTTPS one. `--machine` wins. The ssh reporter then looks in `data/reporter.json` of its own folder: `{ "machine", "host", "inbox" }`. |
 | DESK_E2E_HOST | Host the browser tests drive. |
 | DESK_E2E_DIR | Folder for browser test output. |
 | DESK_OSS_DENY | File of private regexes for the secret scan. |

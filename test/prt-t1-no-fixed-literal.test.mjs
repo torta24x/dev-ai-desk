@@ -1,7 +1,7 @@
 // PRT-T1 [sev:high] Dev Desk T-0425: no name, path, zone, address or machine of one house is fixed in the code or the docs.
 // Owner words (2027-01-01, verbatim): "as of now the dev desk is ... in hard way connected to our Q server, our Mac, our login IDs ... anyone can start using it"
-// §1 the program and its texts (src, public, bin, scripts, examples, docs with every sub-folder, and four files of the root), comments of code left out, hold none of the words but those of ALLOW
-// §2 ALLOW only shrinks: an entry that no longer hits is red; each one names who takes it out
+// §1 the program and its texts (src, public, bin, scripts, examples, docs with every sub-folder, and four files of the root), comments of code left out, hold none of the words
+// §2 the list of exceptions is empty and stays empty
 // §3 the gate bites: a planted word, address, e-mail or repo is found, also two folders down, and the made-up values pass
 // §4 the one address of ours is the home of the desk: package.json says it, INSTALL-PROMPT.md gives the same one
 import { test } from 'node:test';
@@ -50,12 +50,8 @@ function hitsIn(root) {
   return { files, first };
 }
 
-// Each entry: who takes it out, and why it still stands. The list ends empty; an entry whose owner was cut stays and is named on the handoff.
-const row = (reason, file, ...words) => words.map((word) => ({ file, word, reason }));
-const OLD = 'nobody: the two machine names of rows, records and reporters from before T-0425. They are read where there is no config (a stored row, an old CI record, the reporter of another machine), and PRT-T4 s2 and s5 hold them for a config with no pins',
-  HAND = 'W4: one line of the table of programs', FAR = 'W6: the words of the page', OURS = 'the lead: the old words of our own desk, for its config; the file moves out of the repo when the live config has them';
-const ALLOW = [...row(OLD, 'src/connectors-contract.mjs', 'qserver', "'mac'"), ...row(HAND, 'docs/handover.md', 'Mac'), ...row(FAR, 'docs/remote-machines.md', 'qserver', "'mac'", 'Mac'),
-  ...row(OURS, 'docs/pins-t0425.json', 'QServer', 'qserver', 'Maple', 'AC_ERP', 'my-ops', 'ag-ci-replay', 'Asia/Kolkata', 'en-IN', "'mac'", 'Mac')];
+// Empty since 2027-01-01, and it stays so: a name of one house goes into a config, a fixture of the tests or a field of the page.
+const ALLOW = [];
 const key = (a) => `${a.file} | ${a.word}`;
 const now = hitsIn(ROOT);
 
@@ -64,10 +60,7 @@ test('PRT-T1 §1 the program and its texts name nothing of one house', () => {
   for (const f of ['src/modules/contract.mjs', 'examples/pipeline/graph.example.json', 'docs/config.md', 'README.md']) assert.ok(now.files.includes(f), `${f} is read`);
 });
 
-test('PRT-T1 §2 each entry of ALLOW still hits, says who takes it out, and stands there once', (t) => {
-  assert.deepEqual(ALLOW.filter((a) => !now.first.has(key(a))).map(key), []); assert.equal(new Set(ALLOW.map(key)).size, ALLOW.length);
-  for (const a of ALLOW) assert.match(a.reason, /^(?:W\d|the lead|nobody): .{10}/, key(a)); t.diagnostic(`ALLOW: ${ALLOW.length} entries in ${new Set(ALLOW.map((a) => a.file)).size} files`);
-});
+test('PRT-T1 §2 no exception', () => { assert.deepEqual(ALLOW, []); });
 
 test('PRT-T1 §3 a planted word is found in every folder, two folders down too; a made-up value is not', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'prt-t1-')); t.after(() => rmSync(root, { recursive: true, force: true }));

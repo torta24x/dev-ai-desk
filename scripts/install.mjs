@@ -33,9 +33,9 @@ export function places({ root = ROOT, home = null, env = process.env } = {}) {
 }
 
 // Only what the start reads without a default; everything else comes in on the Connectors page. Never a copy of the long sample file.
-export function smallConfig({ port, owner, claude = false, platform = process.platform }) {
+export function smallConfig({ title, port, owner, claude = false, platform = process.platform }) {
   const login = platform === 'darwin' ? ['script', '-q', '/dev/null', 'claude', 'auth', 'login'] : ['script', '-qfc', 'claude auth login', '/dev/null'];
-  return { title: 'Dev Desk', port, users: [owner, 'manager'], owners: [owner], agents: ['manager'], maxBuilding: 8, similarAt: 0.25, models: {}, ...(claude ? { loginCommand: login } : {}) };
+  return { title, port, users: [owner, 'manager'], owners: [owner], agents: ['manager'], maxBuilding: 8, similarAt: 0.25, models: {}, ...(claude ? { loginCommand: login } : {}) };
 }
 
 // filePort = the port in config.json. Another one reaches the start by DESK_PORT, because a config that is there is never changed.
@@ -73,7 +73,7 @@ async function nextFree(port) { for (let p = port + 1; p <= Math.min(port + TRIE
 const deskAt = (port) => new Promise((done) => {
   const req = get({ host: '127.0.0.1', port, path: '/', timeout: 3000 }, (res) => {
     if (res.statusCode === 302) { res.resume(); return done(/^\/login\b/.test(res.headers.location || '')); }
-    let text = ''; res.setEncoding('utf8'); res.on('data', (c) => { if (text.length < 20_000) text += c; }); res.on('end', () => done(res.statusCode === 200 && /<title>[^<]*Dev Desk/.test(text))); res.on('error', () => done(false));
+    let text = ''; res.setEncoding('utf8'); res.on('data', (c) => { if (text.length < 20_000) text += c; }); res.on('end', () => done(res.statusCode === 200 && /<h1 id="title">/.test(text))); res.on('error', () => done(false));
   });
   req.on('timeout', () => req.destroy()); req.on('error', () => done(false)); req.on('close', () => done(false));
 });
@@ -83,7 +83,7 @@ export async function install({ argv = [], env = process.env, root = ROOT, versi
   const args = readArgs(argv); if (args.stop) { say(args.stop); return 1; }
   let stopped = false; const line = (text) => { if (text.startsWith('STOP ')) stopped = true; say(text); };
 
-  if (platform === 'win32') line('STOP Dev Desk is not tried on Windows: install WSL with Ubuntu and run this inside it');
+  if (platform === 'win32') line('STOP this is not tried on Windows: install WSL with Ubuntu and run this inside it');
   line(nodeLine(version));
   const git = await versionOf('git', '--version', env); line(git ? `OK ${git}` : 'STOP git is missing: install git, see https://git-scm.com/downloads');
   let mine = false; try { mine = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name === 'dev-ai-desk' && existsSync(join(root, 'src', 'server.mjs')); } catch { /* not the folder */ }
@@ -120,11 +120,12 @@ export async function install({ argv = [], env = process.env, root = ROOT, versi
     catch (e) { line(`STOP ${file} cannot be used (${e.code || 'not valid JSON'}): move it to another place, then run this again`); return 1; }
   }
 
-  const claude = Boolean(onPath('claude', env)); let owner = args.owner || 'owner';
+  // not at the top of this file: an old Node cannot read that one, and its person must see the STOP line above
+  const { PRODUCT } = await import('../src/connectors-contract.mjs'), claude = Boolean(onPath('claude', env)); let owner = args.owner || 'owner';
   if (had) { line(`SKIP ${at.config} is there, not changed`); if (Array.isArray(old.owners) && typeof old.owners[0] === 'string') owner = old.owners[0]; }
   else {
     // 'wx': when somebody made the file in the meantime, theirs stays.
-    try { writeFileSync(at.config, `${JSON.stringify(smallConfig({ port, owner, claude, platform }), null, 2)}\n`, { flag: 'wx', mode: 0o600 }); line(`OK wrote ${at.config}${fresh ? ' (a new desk: nothing is connected until you press Connect)' : ''}`); }
+    try { writeFileSync(at.config, `${JSON.stringify(smallConfig({ title: PRODUCT, port, owner, claude, platform }), null, 2)}\n`, { flag: 'wx', mode: 0o600 }); line(`OK wrote ${at.config}${fresh ? ' (a new desk: nothing is connected until you press Connect)' : ''}`); }
     catch (e) { line(`STOP cannot write ${at.config} (${e.code || 'error'})`); return 1; }
   }
 

@@ -3,7 +3,7 @@
   {
    "id": "development",
    "title": "Development",
-   "note": "From the owner's ask to a feature ready to ship (Dev Desk board)",
+   "note": "From the owner's ask to a feature ready to ship (Dev-orch board)",
    "nodes": [
     {
      "id": "ask",

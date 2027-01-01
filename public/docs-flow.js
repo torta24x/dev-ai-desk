@@ -101,7 +101,7 @@ export function drawFlow(host, layout, { document, model, flow, inForce = model?
   const at = steps.filter((s) => s.src?.line).map((s) => s.src); if (at.length) { const l = at.map((s) => s.line), a = Math.min(...l), z = Math.max(...l); part('Models: ', source(at[0].key, a, `${nameOf(at[0].key)} ${lines(a, z)}`)); }
   if (steps.length) {
     if (model.order?.read) part('Order: ', source(model.order.src.key, model.order.src.line, `${nameOf(model.order.src.key)} ${lines(model.order.src.line, model.order.src.line)}`)); else part('Order: could not be read');
-    const said = (model.edges ?? []).map((e) => e.said).filter((s) => s?.line); const words = [source('desk', null, "Dev Desk's own list")];
+    const said = (model.edges ?? []).map((e) => e.said).filter((s) => s?.line); const words = [source('desk', null, "the desk's own list")];
     if (said.length) { const l = said.map((s) => s.line), a = Math.min(...l), z = Math.max(...l); words.push(', said at ', source(said[0].key, a, lines(a, z))); } part('Loops: ', ...words);
   }
   part('Level: ', source('word', null, inForce?.found ? (inForce.source === 'config' ? 'config' : 'word file') : 'not readable'));

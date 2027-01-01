@@ -30,11 +30,11 @@ import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse, homeless, PROMPT_MAX } from './collector.mjs';
 import { SET_FLOWS, canSetFlow } from '../public/chainflow.js'; // Δ 2026-12-22 (T-0206): the settable flow words, one list
-import { NO_INBOX_TOKEN, siteOf } from './connectors-contract.mjs';
+import { siteOf } from './connectors-contract.mjs';
 import { createSampler } from './system.mjs'; // Δ 2026-12-13 (T-0122): system numbers
 
-// The name that a reporter with no --machine always sent: its one home is the contract (the inbox door keeps it for this way in).
-const OLD_NAME = NO_INBOX_TOKEN[0];
+// The name of a reporter that was given none. One from before T-0425 had a fixed name: the updater wrote it into data/reporter.json.
+const OLD_NAME = 'other';
 const MAX = 100, DAY = 86_400_000, MAX_BYTES = 8_000_000;
 // The first line a person wrote: IDE and hook blocks go, command tags keep their text (/clear), home folders become ~.
 const WRAPPED = /<(ide_selection|ide_opened_file|system-reminder|local-command-stdout|local-command-caveat|command-message|command-args)>[\s\S]*?<\/\1>/g;

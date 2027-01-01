@@ -89,7 +89,7 @@ test('LIM-T3 /model option only for a model limit', () => {
 
 test('LIM-T3 default POLICY (skillSwitch false): the word points to Dev Desk, no typed switch word with a code', () => {
   const m = ownerMessage(rec({ codeHash: HASH }), null);
-  assert.ok(text(m).includes(OWNER_SWITCH_FIX) || /Dev Desk/.test(text(m)), 'points to Dev Desk');
+  assert.ok(text(m).includes(OWNER_SWITCH_FIX) || /the desk/.test(text(m)), 'points to Dev Desk');
   assert.doesNotMatch(text(m), /switch account \S+ [A-HJ-NP-Z2-9]{6}\b/);
 });
 

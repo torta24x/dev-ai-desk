@@ -8,12 +8,12 @@ import { createHash, timingSafeEqual, randomBytes } from 'node:crypto';
 import { writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { homeless, redact } from './collector.mjs';
-import { NO_INBOX_TOKEN, OLD_LOCAL } from './connectors-contract.mjs';
+import { NOT_MACHINES } from './connectors-contract.mjs';
 
 export const INBOX_PATH = /^\/api\/inbox\/([^/]*)$/;
 const MACHINE = /^[a-z0-9-]{1,20}$/; // the same names collector.readInbox takes
-const RESERVED = new Set(NO_INBOX_TOKEN); // Δ 2026-12-22 (T-0205): the reports list too
-const STOPS = new Set([NO_INBOX_TOKEN[0], OLD_LOCAL, 'reports', 'reports-switch', 'reports-runs']); // refused before T-0425: a config with one still does not start
+const RESERVED = new Set(NOT_MACHINES); // Δ 2026-12-22 (T-0205): the reports list too
+const STOPS = ['reports', 'reports-switch', 'reports-runs']; // refused before T-0425: a config with one still does not start; the old names of the config join them
 const HEX64 = /^[0-9a-f]{64}$/i;
 export const MAX_BODY = 1_000_000;
 const MAX_AGENTS = 2000, RID = /^[A-Za-z0-9_-]{1,60}$/;
@@ -28,13 +28,13 @@ const isTime = (v) => v === null || v === undefined || Number.isFinite(v);
 const tidy = (v, n) => (typeof v === 'string' ? homeless(redact(v.slice(0, n + 256))).slice(0, n) : null);
 
 // hashes: { <machine>: <sha256 hex of its token> }. Throws on a bad entry so a pasted token or a reserved name never runs.
-// local: the name of this machine.
-export function openInbox({ dir, hashes = {}, perMinute = 6, now = Date.now, local = null, log = console.error } = {}) {
-  const keys = new Map(), reserved = (m) => RESERVED.has(m) || m === local;
+// local: the name of this machine. old: its name of before and the one of the ssh reporter (siteOf(config).old): refused too.
+export function openInbox({ dir, hashes = {}, perMinute = 6, now = Date.now, local = null, old = null, log = console.error } = {}) {
+  const stops = new Set([...STOPS, old?.local, old?.reporter].filter(Boolean)), keys = new Map(), reserved = (m) => RESERVED.has(m) || m === local;
   for (const [m, h] of Object.entries(hashes ?? {})) {
     if (!MACHINE.test(m)) throw new Error(`inbox.tokenHashes: "${m}" is not a machine name (a-z, 0-9, -, max 20)`);
-    if (reserved(m) && !STOPS.has(m)) { log(`inbox.tokenHashes: ${m} is reserved, left out`); continue; }
-    if (STOPS.has(m)) throw new Error(`inbox.tokenHashes: ${m} is reserved and is never written through the inbox door`);
+    if (reserved(m) && !stops.has(m)) { log(`inbox.tokenHashes: ${m} is reserved, left out`); continue; }
+    if (stops.has(m)) throw new Error(`inbox.tokenHashes: ${m} is reserved and is never written through the inbox door`);
     if (typeof h !== 'string' || !HEX64.test(h)) throw new Error(`inbox.tokenHashes.${m}: give the sha256 hex of the token (64 characters), never the token`);
     keys.set(m, Buffer.from(h.toLowerCase(), 'hex'));
   }

@@ -178,7 +178,7 @@ and fails when a file is missing here. "asks" = it looks for `HOLD` right before
 | `src/handover-contract.mjs` | holds the words of each stop | no need | Text for a person; nothing runs it. |
 | `src/limit-process.mjs` | writes the start line of a session into the resume plan after a usage limit | no need | Text only; the restart itself goes through src/sessions.mjs, which asks. |
 | `src/server.mjs` | ends the desk itself with the signal it was given, after the clean-up | no need | It signals only its own process. |
-| `src/mac-reporter.mjs` | ends its own upload when it hangs | no need | It is the program that it started itself, on the Mac. |
+| `src/mac-reporter.mjs` | ends its own upload when it hangs | no need | It is the program that it started itself, on the other machine. |
 | `bin/ci-run.mjs` | starts and ends one test command | no need | It is the program that it started itself, outside tmux. |
 | `scripts/export-oss.mjs` | runs git and other tools for the public copy | no need | Started by hand; it knows no session. |
 | `scripts/handover-holds-install.mjs` | searches the crontab for these words | no need | It only reads them, and puts the question for `HOLD` into the lines. |

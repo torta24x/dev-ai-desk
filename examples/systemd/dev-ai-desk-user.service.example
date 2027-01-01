@@ -1,7 +1,7 @@
-# Dev Desk as a service of one person: no administrator rights. Steps: docs/install.md, "Let it start by itself".
+# Dev-orch as a service of one person: no administrator rights. Steps: docs/install.md, "Let it start by itself".
 # %h is your home folder. Replace /path/to/node with what "command -v node" prints.
 [Unit]
-Description=Dev Desk
+Description=Dev-orch
 
 [Service]
 WorkingDirectory=%h/dev-ai-desk

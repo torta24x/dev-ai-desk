@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 // T-0425: defaults of one house left the code. This puts them into the config.json of a desk that was running on them, so it answers as before.
-//   node scripts/pin-config.mjs --config <file>            says which keys it would add (names only, never a value)
-//   node scripts/pin-config.mjs --config <file> --write    adds them; the file of before is kept beside it as <file>.before-t0425
-// It adds only a key that the file does not have; a key that is there wins, also null or false. The list: docs/pins-t0425.json.
+//   node scripts/pin-config.mjs --config <file> --pins <list>            says which keys it would add (names only, never a value)
+//   node scripts/pin-config.mjs --config <file> --pins <list> --write    adds them; the file of before is kept beside it as <file>.before-t0425
+// It adds only a key that the file does not have; a key that is there wins, also null or false. The list is a JSON file: { "config": { "<key>": { "old": <value> } } }.
 import { copyFileSync, constants, chmodSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { saveWhole } from '../src/auth.mjs';
 
-const PINS = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'pins-t0425.json');
 // These keys had no reader before T-0425, so a value that has stood in the file for long begins to count now.
 export const READ_FROM_NOW = ['paths.claudeDir', 'paths.accountsDir', 'tagline', 'timeZone', 'locale', 'flow.machines', 'pipelineFile', 'pipelineGraphFile'];
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -29,11 +28,13 @@ export function pinConfig(config, pins) {
 }
 
 function main(args) {
-  const i = args.indexOf('--config'), file = i >= 0 ? args[i + 1] : null, write = args.includes('--write');
-  if (!file || file.startsWith('--') || args.length !== (write ? 3 : 2)) { console.error('usage: pin-config.mjs --config <file> [--write]'); return 2; }
+  const after = (name) => { const i = args.indexOf(name), v = i >= 0 ? args[i + 1] : null; return v && !v.startsWith('--') ? v : null; }, file = after('--config'), list0 = after('--pins'), write = args.includes('--write');
+  if (!file || !list0 || args.length !== (write ? 5 : 4)) { console.error('usage: pin-config.mjs --config <file> --pins <list> [--write]'); return 2; }
+  let pins; try { pins = JSON.parse(readFileSync(resolve(list0), 'utf8')).config; } catch (e) { console.error(`${list0} cannot be read: ${e.code ?? 'it is not JSON'}`); return 2; }
+  if (!isObj(pins)) { console.error(`${list0} holds no list of keys`); return 2; }
   const path = resolve(file); let config; try { config = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { console.error(`${path} cannot be read: ${e.code ?? 'it is not JSON'}`); return 2; }
   if (!isObj(config)) { console.error(`${path} holds no config object`); return 2; }
-  const got = pinConfig(config, JSON.parse(readFileSync(PINS, 'utf8')).config), list = (title, keys) => { if (keys.length) console.log(`${title}\n${keys.map((k) => `  ${k}`).join('\n')}`); };
+  const got = pinConfig(config, pins), list = (title, keys) => { if (keys.length) console.log(`${title}\n${keys.map((k) => `  ${k}`).join('\n')}`); };
   list(write ? 'added' : 'would add', got.added); if (!got.added.length) console.log('nothing to add');
   list('cannot add, the key above it is no object', got.blocked); list('read from now on: check these', got.readNow);
   if (write && got.added.length) {

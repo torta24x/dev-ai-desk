@@ -135,7 +135,7 @@ test('INB-T1 §8 no other route accepts the token', async (t) => {
 test('INB-T1 §9 config holds only a sha256 hash: anything else stops the start', () => {
   const dir = mkdtempSync(join(tmpdir(), 'inb-t1-'));
   assert.throws(() => openInbox({ dir, hashes: { 'ag-server': TOKEN } }), /sha256/);
-  assert.throws(() => openInbox({ dir, hashes: { mac: hash(TOKEN) } }), /mac/);
+  assert.throws(() => openInbox({ dir, hashes: { mac: hash(TOKEN) }, old: { local: null, reporter: 'mac' } }), /mac/);
   assert.throws(() => openInbox({ dir, hashes: { 'Bad Name': hash(TOKEN) } }), /machine name/);
   assert.equal(openInbox({ dir, hashes: {} }).on, false);
   assert.equal(openInbox({ dir, hashes: { 'ag-server': hash(TOKEN).toUpperCase() } }).on, true);

@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "One manager, one board, every repo: ticket store, API and board for agent-run development.",
+  "description": "Dev-orch: one manager, one board, every repo: ticket store, API and board for agent-run development.",
   "engines": { "node": ">=22.13" },
   "bin": { "ci-run": "bin/ci-run.mjs" },
   "scripts": {

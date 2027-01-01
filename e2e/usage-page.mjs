@@ -87,7 +87,7 @@ try {
   let up = false;
   for (let i = 0; i < 40 && !up; i++) { try { up = (await fetch(BASE + '/')).ok; } catch { await sleep(500); } }
   // Δ 2026-12-15 (T-0124 F2): the answer must come from OUR child: alive, and its own log says it listens here.
-  const ours = () => child.exitCode === null && child.signalCode === null && readFileSync(join(SCR, 'stack.log'), 'utf8').includes(`Dev Desk on ${BASE}`);
+  const ours = () => child.exitCode === null && child.signalCode === null && readFileSync(join(SCR, 'stack.log'), 'utf8').includes(`Dev-orch on ${BASE}`);
   if (up && !ours()) { console.log(`port ${PORT} answers but not from this run's server (child exited or never logged its listen); not testing someone else's build`); process.exitCode = 1; throw new Error('not ours'); }
   if (!up) { console.log('server did not answer in 20 s'); try { console.log(readFileSync(join(SCR, 'stack.log'), 'utf8').split('\n').slice(-15).join('\n')); } catch { /* none */ } process.exitCode = 1; throw new Error('boot'); }
 

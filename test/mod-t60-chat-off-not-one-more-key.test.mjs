@@ -72,7 +72,8 @@ test('MOD-T60 s6 a real tmux: a chat send that looks at the window is not pasted
 });
 test('MOD-T60 s6 a real tmux: a chat send that is pasted gets no Enter after', { skip }, async (t) => {
   const x = await chatUp(t); let pasted = false; x.box.hooks.push(async (a) => { if (a[0] === 'paste-buffer') pasted = true; }); const h = x.hold((a) => pasted && a[0] === 'capture-pane'); await x.send(); await h.seen(); await x.mods.disconnect('chat'); h.open(); await x.quiet('the Enter of a chat send'); assert.equal(x.c.did('submit').length, 0); assert.deepEqual(kept(x), ['sending'], 'on record; the next start says not confirmed and never types it again');
-  await x.mods.connect('chat'); assert.deepEqual(kept(x), ['not_confirmed']);
+  // 2027-01-01 (T-0425): the old run had not ended in its time, so Connect waits for that; then the row may be connected again.
+  await until('the old run has ended', async () => (await x.mods.connect('chat')).ok); assert.deepEqual(kept(x), ['not_confirmed']);
 });
 test('MOD-T60 s6 a real tmux: a Stop that looks at the window presses no Escape after', { skip }, async (t) => {
   const x = await chatUp(t, { ctl: { mode: 'busy' } }), h = x.hold((a) => a[0] === 'capture-pane'); const stop = x.ask('POST', '/api/chat/stop', { row: ROW, session: x.session }).then(() => 'pressed', (e) => e.code); await h.seen(); await x.mods.disconnect('chat'); h.open(); assert.equal(await stop, 'chat_off'); await x.quiet('a chat Stop'); assert.equal(x.c.did('escape').length, 0);

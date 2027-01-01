@@ -47,5 +47,5 @@ test('PSE-T10 §2 the same answer and tag as before', async () => {
 });
 test('PSE-T10 §3 the ticket list and the sweep of a round are two turns', () => {
   const src = startText();
-  assert.match(src, /const boardTickets = step\('ticket list', [^\n]*\); await new Promise\(\(r\) => setImmediate\(r\)\);[^\n]*await collect\(\{[^\n]*\bboardTickets\b/);
+  assert.match(src, /const boardTickets = step\('ticket list', [^\n]*\); await new Promise\(\(r\) => setImmediate\(r\)\);[^\n]*\n?[^\n]*await collect\(\{[^\n]*\bboardTickets\b/);
 });

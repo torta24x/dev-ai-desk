@@ -1,7 +1,7 @@
 // The kept answers of "our desk before T-0425" (PRT-T4 s1). No test in here. One scratch home with made-up data, and the answers of the board config,
 // the flow, the branches, the CI tab, the system tab, the pipeline, the chain flow, the sign-in page and the words of the page files.
 // Recorded once, on the code before T-0425 (test/fixtures/prt-t4-before.json, by test/prt-t4-record.mjs); PRT-T4 asks the same again with the pins
-// (docs/pins-t0425.json) in the config. The modules are asked, not the server: the server only hands the config on (SGN-T9 holds that).
+// (test/fixtures/pins-t0425.json) in the config. The modules are asked, not the server: the server only hands the config on (SGN-T9 holds that).
 import { cpSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +47,7 @@ export async function recordAnswers(t, { config: over = {} } = {}) {
   agent('zz-here', { n: 1, ticket: 'T-0001', name: 'build T-0001: one' }); agent('zz-mac', { n: 2, machine: 'mac' }); agent('zz-box', { n: 3, machine: 'agbox', ticket: 'T-0001' }); agent('zz-ended', { n: 4, state: 'ended' }); putTask(db, { id: 'zz-ended', finished: at(5), ticket: 'T-0001' });
   const collector = await src('collector.mjs'), { openFlowCache, flowRoute } = await src('flowapi.mjs');
   out['listAgents'] = Object.fromEntries([['all', {}], ['qserver', { machine: 'qserver' }], ['mac', { machine: 'mac' }], ['nobody', { machine: 'nobody' }]].map(([k, q]) => [k, collector.listAgents(db, { ...q, config }).map((a) => [a.id, a.machine])]));
-  out['inbox machines'] = collector.inboxMachines(inbox, now).map(({ name, stale }) => [name, stale]);
+  out['inbox machines'] = collector.inboxMachines(inbox, now, collector.hereNames ? { here: collector.hereNames(config) } : {}).map(({ name, stale }) => [name, stale]);
   const { openDeskChainFlow, chainFlowRoute } = await src('chainflow-api.mjs'); mkdirSync(join(home, '.claude', 'hooks'), { recursive: true }); writeFileSync(join(home, '.claude', 'hooks', 'chain-flow'), 'advanced\n');
   const chainFlow = openDeskChainFlow({ config, home, dataDir, inboxDir: inbox }); out.chainflow = chainFlowRoute({ method: 'GET', path: '/api/chainflow', who: 'owner', owners: ['owner'], chainFlow });
   const cache = openFlowCache({ db, config }); await cache.refresh(); const flow = { db, config, inboxDir: inbox, chainFlow, cache, tickets: () => [], status: () => ({ runs: 1, lastAt: now, running: false }) };

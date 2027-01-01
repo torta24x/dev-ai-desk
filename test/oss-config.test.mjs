@@ -16,7 +16,7 @@ const HOME = '/home/user';
 test('OSS-T01a empty config gets every contract default', async () => {
   const { applyDefaults } = await load();
   const c = applyDefaults({}, { home: HOME });
-  assert.equal(c.title, 'Dev Desk');
+  assert.equal(c.title, 'Dev-orch');
   assert.equal(c.tagline, 'Tickets, agents and activity.');
   assert.deepEqual(c.flow.localMachine, { id: 'local', label: 'This machine' });
   assert.deepEqual(c.flow.modelExceptions, []);

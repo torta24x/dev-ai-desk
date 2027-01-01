@@ -24,7 +24,7 @@ const configOf = (ctx) => overlay(ctx.config ?? {}, ctx.connectors?.list?.() ?? 
 const addressOf = (ctx, values) => values.address ?? configOf(ctx).public?.url ?? (ctx.connectors?.list?.() ?? []).find((c) => c?.kind === 'public')?.url ?? null;
 function openDoor(ctx, values, log) {
   const inbox = configOf(ctx).inbox, perMinute = Number(values.perMinute) > 0 ? Number(values.perMinute) : PER_MINUTE;
-  try { return openInbox({ dir: ctx.inboxDir, hashes: inbox?.tokenHashes ?? {}, local: ctx.site?.machine?.id ?? null, perMinute, log }); }
+  try { return openInbox({ dir: ctx.inboxDir, hashes: inbox?.tokenHashes ?? {}, local: ctx.site?.machine?.id ?? null, old: ctx.site?.old ?? null, perMinute, log }); }
   catch { // the message of openInbox repeats the name, and somebody may have pasted a token there
     throw Object.assign(new Error('a row of inbox.tokenHashes cannot be used'), { fix: 'each row: a machine name that is not reserved (a-z, 0-9, -, max 20) and the sha256 of its token, 64 characters' });
   }

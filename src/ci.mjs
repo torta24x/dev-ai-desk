@@ -56,7 +56,7 @@ export function openCi(config = {}, {
   // ---- the index: every source, merged (3.4), starters and tickets filled in (D9)
   async function scan() {
     const t = turns(onStep); // a long scan is cut in turns: between two files, and between two runs
-    const ctx = { cfg, machine: site.machine, now, tilde, expand, caches, procRoot, statFile: async (p) => { if (t.due()) await t.turn(); return statFile(p); }, skipped: 0 };
+    const ctx = { cfg, machine: site.machine, old: site.old, now, tilde, expand, caches, procRoot, statFile: async (p) => { if (t.due()) await t.turn(); return statFile(p); }, skipped: 0 };
     const replays = await replayRuns(ctx);
     ctx.runningShas = new Set(replays.filter((r) => r.record.state === 'running' && r.record.sha).map((r) => r.record.sha));
     const nightlies = await nightlyRuns(ctx);

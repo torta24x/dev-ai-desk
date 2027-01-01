@@ -28,7 +28,7 @@ function inbox() {
 }
 
 test('INB-T2 §1 inboxMachines: one row per machine file, stale after 3 min', () => {
-  assert.deepEqual(inboxMachines(inbox(), NOW), [
+  assert.deepEqual(inboxMachines(inbox(), NOW, { here: ['local', 'qserver'] }), [
     { name: 'ag-server', seenAt: NOW - 240_000, stale: true },
     { name: 'mac', seenAt: NOW - 30_000, stale: false },
   ]);
@@ -36,7 +36,7 @@ test('INB-T2 §1 inboxMachines: one row per machine file, stale after 3 min', ()
 });
 
 test('INB-T2 §2 GET /api/flow carries the machines block', () => {
-  const body = flowRoute({ db: null, config: {}, inboxDir: inbox(), now: () => NOW }, '/api/flow', new URLSearchParams());
+  const body = flowRoute({ db: null, config: { flow: { oldNames: { local: 'qserver' } } }, inboxDir: inbox(), now: () => NOW }, '/api/flow', new URLSearchParams());
   assert.deepEqual(body.machines.map((m) => [m.name, m.stale]), [['ag-server', true], ['mac', false]]);
   assert.deepEqual(flowRoute({ db: null, config: {}, now: () => NOW }, '/api/flow', new URLSearchParams()).machines, []);
 });

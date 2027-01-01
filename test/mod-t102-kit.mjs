@@ -30,4 +30,9 @@ export async function matrix({ kinds, reads, open, clean = (_, answer) => answer
   }
   return faults;
 }
-export const say = (faults) => faults.map((f) => `${f.kind} ${f.step}${f.read ? ` ${f.read}` : ''}: want ${JSON.stringify(f.want)}, got ${JSON.stringify(f.got)}`.slice(0, 400));
+// The first place where two answers differ, for the line of the red.
+export function differs(a, b, at = '') {
+  if (isDeepStrictEqual(a, b)) return null; const obj = (v) => v !== null && typeof v === 'object'; if (!obj(a) || !obj(b)) return `${at || 'all'}: want ${JSON.stringify(a)}, got ${JSON.stringify(b)}`.slice(0, 300);
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = differs(a[k], b[k], at ? `${at}.${k}` : k); if (d) return d; } return `${at}: another order`;
+}
+export const say = (faults) => faults.map((f) => `${f.kind} ${f.step}${f.read ? ` ${f.read}` : ''}: ${differs(f.want, f.got)}`);

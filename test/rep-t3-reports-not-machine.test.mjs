@@ -44,7 +44,7 @@ test('REP-T3 s3 the Machines page never shows it, also when the config names it'
 
 test('REP-T3 s4 no token can be set for it and the door answers 404', async (t) => {
   const dir = inbox(t, {}); const hash = 'ab'.repeat(32);
-  assert.throws(() => openInbox({ dir, hashes: { reports: hash } }), /reports is reserved/); assert.throws(() => openInbox({ dir, hashes: { mac: hash } }), /reserved/, 'the older names stay reserved');
+  assert.throws(() => openInbox({ dir, hashes: { reports: hash } }), /reports is reserved/); assert.throws(() => openInbox({ dir, hashes: { mac: hash }, old: { local: null, reporter: 'mac' } }), /reserved/, 'the older names stay reserved');
   assert.deepEqual(await openInbox({ dir, hashes: { 'other-box': hash } }).handle({ method: 'POST', headers: {} }, 'reports'), { status: 404, error: 'not_found' }); assert.deepEqual(readdirSync(dir), []);
 });
 

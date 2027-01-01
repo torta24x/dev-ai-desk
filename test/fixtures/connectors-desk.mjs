@@ -122,11 +122,13 @@ export async function startConnectorDesk({ signIn = false, people = ['owner1', '
   const dir = realTmp(); const board = join(dir, 'board'), home = join(dir, 'home'), keyDir = join(dir, 'keys'), fakeDir = join(dir, 'fake');
   mkdirSync(board, { mode: 0o700 }); mkdirSync(home, { mode: 0o700 });
   const L = await freePort(), P = await freePort(); const configFile = join(dir, 'config.json');
+  // 2027-01-01 (T-0425): a tmux folder of its own: no desk of a test sees, or types into, a window of this machine.
+  const tmuxDir = join(dir, 'tmux'); mkdirSync(tmuxDir, { mode: 0o700 });
   const fake = fakes ? fakeTools(fakeDir) : null;
   const cfg = { ...PEOPLE, emails: {}, maxBuilding: 8, similarAt: 0.5, models: {}, ...(signIn ? { signIn: { enabled: true } } : {}), ...(withPublic ? { public: { port: P, host: '127.0.0.1' } } : {}), ...more };
   writeFileSync(configFile, JSON.stringify(cfg));
   if (connectorsFile !== null) writeFileSync(join(board, 'connectors.json'), typeof connectorsFile === 'string' ? connectorsFile : JSON.stringify(connectorsFile), { mode: 0o600 });
-  const envAll = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DESK_'))), HOME: home, DESK_CONFIG: configFile, DESK_HOME: board,
+  const envAll = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DESK_') && !['TMUX', 'TMUX_PANE'].includes(k))), TMUX_TMPDIR: tmuxDir, HOME: home, DESK_CONFIG: configFile, DESK_HOME: board,
     DESK_PORT: String(L), DESK_KEY_DIR: keyDir, ...(fake ? { PATH: `${fakeDir}:${process.env.PATH}` } : {}), ...env };
   const sh = (file, args = [], input = '') => new Promise((ok) => { const c = spawn(process.execPath, ['--no-warnings', join(ROOT, file), ...args], { env: envAll }); let out = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (out += d)); c.on('exit', (status) => ok({ status, out })); c.stdin.end(input); });
   for (const name of people) { const r = await sh('src/passcode.mjs', [name], `${PASS(name)}\n${PASS(name)}\n`); if (r.status !== 0) throw new Error(`passcode ${name}: ${r.out}`); }
@@ -135,7 +137,7 @@ export async function startConnectorDesk({ signIn = false, people = ['owner1', '
   d.start = async () => {
     d.log = ''; const child = spawn(process.execPath, ['--no-warnings', join(ROOT, 'src', 'server.mjs')], { env: envAll }); d.child = child;
     child.stdout.on('data', (c) => (d.log += c)); child.stderr.on('data', (c) => (d.log += c));
-    const up = await new Promise((ok) => { const timer = setTimeout(() => ok(false), 20000); const look = () => { if (/Dev Desk on http/.test(d.log) && (!withPublic || /public listener/.test(d.log))) { clearTimeout(timer); ok(true); } };
+    const up = await new Promise((ok) => { const timer = setTimeout(() => ok(false), 20000); const look = () => { if (/Dev-orch on http/.test(d.log) && (!withPublic || /public listener/.test(d.log))) { clearTimeout(timer); ok(true); } };
       child.stdout.on('data', look); child.on('exit', () => { clearTimeout(timer); ok(false); }); });
     if (!up) { await d.halt(); throw new Error(`the desk did not start: ${d.log}`); }
     return d;

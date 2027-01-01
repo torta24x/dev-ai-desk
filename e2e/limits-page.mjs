@@ -133,7 +133,7 @@ const read = (f) => (existsSync(f) ? readFileSync(f, 'utf8') : '');
 try {
   let up = false;
   for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(PUBLIC + '/login')).ok; } catch { await sleep(500); } }
-  const ours = () => child.exitCode === null && child.signalCode === null && read(join(SCR, 'stack.log')).includes(`Dev Desk on ${BASE}`) && read(join(SCR, 'stack.log')).includes(`:${OPEN}`);
+  const ours = () => child.exitCode === null && child.signalCode === null && read(join(SCR, 'stack.log')).includes(`Dev-orch on ${BASE}`) && read(join(SCR, 'stack.log')).includes(`:${OPEN}`);
   if (up && !ours()) { console.log(`port ${OPEN} answers but not from this run's server; not testing someone else's build`); process.exitCode = 1; throw new Error('not ours'); }
   if (!up) { console.log('server did not answer in 30 s'); console.log(read(join(SCR, 'stack.log')).split('\n').slice(-15).join('\n')); process.exitCode = 1; throw new Error('boot'); }
 

@@ -1,7 +1,7 @@
 // The Flow card's data on the server: the 30 s collector run, the /api/flow/* answers, and the plan label.
 // Prompts and results go only to people the board already trusts (server.mjs checks who asks before any route here).
 import { readFileSync } from 'node:fs';
-import { chainStage, agentRepoRows, buildFlow, getAgent, inWindow, listAgents, listAgentsPage, listNames, listTasks, newestSession, inboxMachines, searchNodes, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
+import { chainStage, agentRepoRows, buildFlow, getAgent, inWindow, listAgents, listAgentsPage, listNames, listTasks, newestSession, hereNames, inboxMachines, searchNodes, DEFAULT_COLOURS, FLOW_WINDOWS, DEFAULT_WINDOW, windowMs } from './collector.mjs';
 import { whoOf } from './flow-chain.mjs'; // T-0389: the one caller of the agent names
 import { allStageModels } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): stage models per flow. Δ 2026-12-21 (T-0172): all flows in one call
 import { DeskError } from './store.mjs';
@@ -245,7 +245,7 @@ export function flowRoute(flow, path, params, { turn = null, see = null, stamp =
       yield; freeze(out.graph); yield; return freeze(out);
     };
     const collector = flow?.status ? flow.status() : null; // with the list: a round that ends during the build is in the next answer
-    const light = { round, figureAt: collector?.lastAt ?? null, machines: flow?.inboxDir ? inboxMachines(flow.inboxDir, now) : [], // Δ 2026-12-19 (T-0143): reporting machines, for "last seen"
+    const light = { round, figureAt: collector?.lastAt ?? null, machines: flow?.inboxDir ? inboxMachines(flow.inboxDir, now, { here: hereNames(config) }) : [], // Δ 2026-12-19 (T-0143): reporting machines, for "last seen"
       look: isLook(config.flow?.look) ? { look: config.flow.look } : {}, // Δ 2026-12-15 (T-0139): look switch
       chainFlow: flow?.chainFlow ? { chainFlow: { ...(table?.word ?? flow.chainFlow.current()), models: allStageModels() } } : {} }; // Δ 2026-12-12 (T-0119): chain flow block. Δ 2026-12-21 (T-0172): every flow's map (fable too)
     const finish = (kept) => { const { graph, summary, parts, detail } = kept;

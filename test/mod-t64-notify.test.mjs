@@ -21,7 +21,7 @@ test('MOD-T64 s1 s2 the def and legacy', () => {
   for (const config of [{}, { public: { enabled: false } }, { public: { enabled: true } }]) assert.deepEqual(notify.legacy(config, {}), { on: true, values: {} }, 'as today: always there, and quiet without a connector');
 });
 test('MOD-T64 s3 Test', async (t) => {
-  let status = 200; const calls = net(t, () => status), ask = (o) => notify.test({}, desk(store(o)).base); assert.deepEqual(await ask(), { ok: true }); assert.deepEqual(calls, [{ url: WEB, text: 'Dev Desk: test message' }]);
+  let status = 200; const calls = net(t, () => status), ask = (o) => notify.test({}, desk(store(o)).base); assert.deepEqual(await ask(), { ok: true }); assert.deepEqual(calls, [{ url: WEB, text: 'The desk: test message' }]);
   for (const [o, why] of [[{ there: false }, /no Notify connector/], [{ state: 'not set' }, /not set/], [{ state: 'again' }, /entered again/]]) { const r = await ask(o); assert.equal(r.ok, false); assert.match(r.why, why); assert.ok(r.fix); } assert.equal(calls.length, 1, 'no call without an address');
   status = 404; const r = await ask(); assert.equal(r.ok, false); assert.equal(r.why, 'refused'); assert.ok(!JSON.stringify(r).includes('hook.example')); assert.equal((await notify.test({}, desk(null).base)).ok, false);
 });

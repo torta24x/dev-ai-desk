@@ -2,13 +2,15 @@
 // Pure. A fault is { at, code }: at = a place ("connectors[2].token"), never a value and never the name of an unknown key.
 // Where Claude Code keeps its files when nobody says otherwise: the one place of this name. No import in this file: the reporter of another machine carries it alone.
 export const CLAUDE_HOME = '~/.claude', ACCOUNTS_HOME = `${CLAUDE_HOME}-accounts`;
-export const VERSION = 1, LATER = 'set later', OLD_LOCAL = 'qserver';
+// The name of the product, in this one place. A desk with a title in its config shows that one.
+export const PRODUCT = 'Dev-orch';
+export const VERSION = 1, LATER = 'set later';
+// This machine in a record that names none. The names of before (flow.oldNames in the config) are read by siteOf and isHere.
+export const HERE = 'local';
 export const LIMITS = Object.freeze({ fileBytes: 200_000, connectors: 60, name: 60, text: 300, secretBytes: 4096,
   perKind: Object.freeze({ server: 10, repo: 30, github: 5, claude: 1, public: 1, notify: 1 }) });
 // Never the id of a connector's machine: the collector reads these names as this machine or as no machine (collector.mjs:410, :455; branch-stages.mjs:365).
-export const NOT_MACHINES = Object.freeze([OLD_LOCAL, 'local', 'reports', 'reports-switch', 'reports-runs', 'github']);
-// A machine with these names may report, but never through the inbox door: openInbox throws on them and that would stop the start (inbox-api.mjs:14, :34).
-export const NO_INBOX_TOKEN = Object.freeze(['mac', ...NOT_MACHINES]);
+export const NOT_MACHINES = Object.freeze([HERE, 'reports', 'reports-switch', 'reports-runs', 'github']);
 
 const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -92,7 +94,6 @@ export function checkConnector(c, { at = 'connector', stored = false } = {}) {
   }
   if (c.kind === 'repo' && c.path == null && c.url == null) say('path', 'need_path_or_url');
   if (c.kind === 'server' && c.inboxHash != null && c.machine == null) say('machine', 'hash_needs_machine');
-  if (c.kind === 'server' && c.inboxHash != null && NO_INBOX_TOKEN.includes(c.machine)) say('inboxHash', 'reserved_machine');
   return faults;
 }
 
@@ -179,15 +180,16 @@ export function shadowed(config, list) {
 }
 
 // What this desk calls itself and where its Claude folders are. The caller gives the two things that are not pure: the home folder and the zone.
-// -> { machine: { id, label }, claudeDir, accountsDir, projectsDir, sessionsDir, credentialsFile, timeZone, title }
+// old: the names that rows from before the machines had ids carry: local = this machine, reporter = the one that pushes over ssh. null = none.
+// -> { machine: { id, label }, old: { local, reporter }, claudeDir, accountsDir, projectsDir, sessionsDir, credentialsFile, timeZone, title }
 export function siteOf(config, { home = '', zone = 'UTC' } = {}) {
   const tilde = (p) => (p === '~' ? home : typeof p === 'string' && p.startsWith('~/') ? `${home.replace(/\/+$/, '')}/${p.slice(2)}` : p);
-  const text = (v, d) => (typeof v === 'string' && v && !CTRL.test(v) ? v : d), lm = config?.flow?.localMachine;
+  const text = (v, d) => (typeof v === 'string' && v && !CTRL.test(v) ? v : d), lm = config?.flow?.localMachine, was = config?.flow?.oldNames, name = (v) => (typeof v === 'string' && /^[a-z0-9-]{1,20}$/.test(v) ? v : null);
   const id = typeof lm?.id === 'string' && /^[a-z0-9-]{1,40}$/.test(lm.id) ? lm.id : 'local';       // as config.mjs:10, :19
   const claudeDir = tilde(text(config?.paths?.claudeDir, CLAUDE_HOME)), join = (a, b) => `${a.replace(/\/+$/, '')}/${b}`;
-  return { machine: { id, label: text(lm?.label, id === 'local' ? 'This machine' : id) }, claudeDir, accountsDir: tilde(text(config?.paths?.accountsDir, ACCOUNTS_HOME)),
+  return { machine: { id, label: text(lm?.label, id === 'local' ? 'This machine' : id) }, old: { local: name(was?.local), reporter: name(was?.reporter) }, claudeDir, accountsDir: tilde(text(config?.paths?.accountsDir, ACCOUNTS_HOME)),
     projectsDir: join(claudeDir, 'projects'), sessionsDir: join(claudeDir, 'sessions'), credentialsFile: join(claudeDir, '.credentials.json'),
-    timeZone: text(config?.timeZone, zone), title: text(config?.title, 'Dev Desk') };
+    timeZone: text(config?.timeZone, zone), title: text(config?.title, PRODUCT) };
 }
-// Is a stored machine name this machine? null (old rows), the id of today, and the alias of the rows written before T-0425.
-export const isHere = (name, site) => name == null || name === site.machine.id || name === OLD_LOCAL;
+// Is a stored machine name this machine? null (old rows), the id of today, and its old name, when the config gives one.
+export const isHere = (name, site) => name == null || name === site.machine.id || (site.old?.local != null && name === site.old.local);

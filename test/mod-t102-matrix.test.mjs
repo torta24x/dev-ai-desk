@@ -3,11 +3,13 @@
 // The measure: after a disconnect, the board and the main read of every kind equal those of a desk started without that kind; connected again, those of the start.
 // s1 the harness on a made-up desk of toy kinds (one alone, one that uses another, one that needs another): no fault
 // s2 the harness bites: a module that keeps what it had, one that holds a part of a stopped one, a read that falls over, one that nobody reads, one that does not come back
-// The run on the real desk comes with the last merge (W9's last pass): it needs the registry and all kinds.
+// s3 the real desk, every module on: each of the 17 kinds that go off live. public (at the next start) and signin (a setting) have no off on a running desk.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeCtx, leftAfter, nothingLeft, openModules } from './mod-kit.mjs';
 import { matrix, say } from './mod-t102-kit.mjs';
+import { LIVE, everyModuleOn } from './mod-t102-desk.mjs';
+import { ROUTES } from './sgn-t2-routes.mjs';
 
 const good = async () => ({ ok: true }), on = () => ({ on: true, values: {} });
 // Three toys with the names of real kinds: repos stands alone, ci uses repos, chat needs sessions.
@@ -42,4 +44,19 @@ test('MOD-T102 s2 the harness finds each way to do it wrong', async () => {
   let first = true; const once = { ci: { start: async (ctx) => { if (!first) throw new Error('no second start'); first = false; return { stop: async () => {}, status: good, part: { ci: { runs: () => [] } } }; } } };
   assert.ok(steps(await run(once, { args: { kinds: ['ci'] } })).includes('ci connect'));
   const shut = await run({}, { args: { kinds: ['repos'], open: async (o) => ({ ...(await opener({})(o)), disconnect: async () => ({ ok: false, code: 'held' }) }) } }); assert.deepEqual(steps(shut), ['repos disconnect']);
+});
+
+// Every address that is read, but those that say something of the process itself or of the switch that was just pressed.
+const ALL = [...new Set(ROUTES.filter((r) => r.method === 'GET' && r.path.startsWith('/api/') && !/^\/api\/(?:health|modules|m\/|accounts\/live|accounts\/sessions)/.test(r.path)).map((r) => r.path))];
+// Numbers that no two reads share: how long a read took, the load of the machine, the age of a thing.
+const MOVES = new Set(['listMs', 'runMs', 'tailMs', 'load', 'ms', 'collectorMs', 'lastMs', 'ageMs', 'rssMb', 'heapMb', 'bytes', 'pid']);
+const words = (s) => s.replace(/\d{4}-\d\d-\d\d[T ][\d:.]+Z?/g, '<time>').replace(/\b(?:[a-z]_)?[0-9a-f]{7,40}\b/g, '<sum>');
+const clean = (d) => (name, r) => ({ status: r.status, body: JSON.parse(JSON.stringify(r.json ?? words(r.text.slice(0, 200))).replaceAll(d.dir, '<dir>').replaceAll(`127.0.0.1:${d.L}`, '127.0.0.1:<port>'),
+  // the figures of the machine move all the time: of /api/system only the keys count; the usage of /api/limits is read a while after the start
+  (k, v) => (MOVES.has(k) || (name === '/api/limits' && ['at', 'note'].includes(k)) || (typeof v === 'number' && (v > 1e9 || name === '/api/system')) ? '<n>' : name === '/api/system' && ['procs', 'top'].includes(k) ? '<list>' : typeof v === 'string' ? words(v) : v)) });
+test('MOD-T102 s3 the real desk: each kind off and on', { timeout: 1_200_000, skip: process.platform === 'win32' }, async (t) => {
+  const only = process.env.MATRIX_ONLY?.split(',') ?? LIVE, open = async (o) => { const d = await everyModuleOn(o), tidy = clean(d); return { read: async (p) => tidy(p, await d.get(p)), disconnect: d.disconnect, connect: d.connect, close: () => d.stop() }; };
+  const faults = []; for (let i = 0; i < only.length; i += 3) faults.push(...(await Promise.all(only.slice(i, i + 3).map((k) => matrix({ kinds: [k], reads: ALL, open })))).flat());
+  // These four have no address that is read on this listener: their off shows on the page and in their own tests (MOD-T64, T90, T22, T71).
+  const quiet = new Set(['notify', 'server', 'github', 'machines']); assert.deepEqual(say(faults.filter((f) => !(f.step === 'change' && quiet.has(f.kind)))), []); t.diagnostic(`${only.length} kinds, ${ALL.length} addresses each`);
 });

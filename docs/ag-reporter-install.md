@@ -1,6 +1,6 @@
 # Reporter of a machine that the desk cannot reach: install (T-0143)
 
-The reporter shows the agents of one folder on another machine in Dev Desk Activity.
+The reporter shows the agents of one folder on another machine in Dev-orch Activity.
 It sends only agent facts from that folder. The desk gets no login to the other machine.
 
 ## What it sends
@@ -36,7 +36,7 @@ node ag-reporter.mjs --url https://YOUR-DESK --machine YOUR-MACHINE --project "Y
 4. Paste the block and run it.
 5. Send the 64-character hash it shows to the desk owner. Do not send `token.txt`.
 6. The desk owner adds the hash to the desk (see "Desk side").
-7. Open Dev Desk Activity. Look for the chip with the name of the machine.
+7. Open Dev-orch Activity. Look for the chip with the name of the machine.
 
 ```powershell
 $url  = "https://YOUR-DESK"                     # step 3: the desk address
