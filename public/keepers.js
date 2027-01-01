@@ -32,10 +32,14 @@ export function mountKeepers({ document, root, api, now = () => Date.now() }) {
       const paused = r.state === 'paused', line = el('div', `keepers-row${paused ? ' paused' : ''}`); line.setAttribute('data-testid', `keeper-${r.id}`);
       const state = el('span', 'keepers-state'); state.setAttribute('data-testid', `keeper-${r.id}-state`);
       const dot = el('span', 'keepers-dot'); dot.setAttribute('aria-hidden', 'true'); state.append(dot, el('span', '', stateWords(r, now())));
-      const btn = el('button', 'keepers-btn', paused ? 'Play' : 'Pause'); btn.type = 'button'; btn.setAttribute('data-testid', `keeper-${r.id}-btn`);
-      btn.disabled = busy !== null; btn.addEventListener('click', () => press(r));
-      line.append(el('span', 'keepers-name', r.label), state, btn); return line;
+      // canSwitch false (door ruling): this door does not take the next press, so the row says where it goes, with no button.
+      let act; if (r.canSwitch === false) { act = el('span', 'keepers-local', 'Only on the machine itself'); act.setAttribute('data-testid', `keeper-${r.id}-local`); }
+      else { act = el('button', 'keepers-btn', paused ? 'Play' : 'Pause'); act.type = 'button'; act.setAttribute('data-testid', `keeper-${r.id}-btn`); act.disabled = busy !== null; act.addEventListener('click', () => press(r)); }
+      const name = el('span', 'keepers-name', r.label); name.title = r.label;
+      line.append(name, state, act); return line;
     }));
+    // the rows of a saved card layout that the block takes (keepers.css): title and Passcode, then one row for each keeper
+    box.style.setProperty('--keepers-span', String(Math.ceil((120 + rows.length * 36) / 64)));
   }
   const fail = (e) => { err.textContent = `Not done: ${e?.message ?? e}`; err.hidden = false; };
   async function load() {

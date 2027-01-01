@@ -20,6 +20,9 @@ const SAY = { owner_only: ['only an owner pauses or plays a keeper', 'choose an 
   locked: ['too many wrong passcodes: wait 15 minutes', 'wait 15 minutes, then try again'], tries_unknown: ['the file with the wrong tries cannot be used', 'make module-tries.log in the data folder of the desk a plain file that you can write'] };
 const STATUS = { not_found: 404, owner_only: 403, bad_origin: 403, bad_input: 400, no_passcode: 409, bad_passcode: 401, locked: 429, tries_unknown: 409, passcodes_unreadable: 503, phone_off: 403 };
 const MAX_ROWS = 20, READ_BYTES = 1024, HOUR = 3_600_000;
+// The one answer to "does this door take this press?" (door ruling): a keeper with "phone": false is paused at the local door only.
+// The press is refused with it (403 phone_off) and the read says it (canSwitch), so the two cannot disagree. Play goes at both doors.
+export const switchOpen = ({ phone, action, listener }) => !(action === 'pause' && listener === 'public' && phone === false);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // eslint-disable-next-line no-control-regex
 const text = (v, max) => typeof v === 'string' && v.length >= 1 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
@@ -78,8 +81,9 @@ export function openKeepers({ rows, logFile, passcodes = null, owners = [], peop
   const byId = new Map(rows.map((r) => [r.id, r]));
   // Final r1 item 5 (L1): who in a log line is an owner or a person of the config, 80 characters at most; else null. Never the caller's text.
   const whoOf = (who) => (text(who, 80) && (owners.includes(who) || people.includes(who)) ? who : null);
-  // Both doors get id, label, state and since (ruling). Never the path.
-  const list = () => rows.map((r) => { const st = stateOf(r); return { id: r.id, label: r.label, state: st.paused ? 'paused' : 'running', since: st.since }; });
+  // Both doors get id, label, state, since and canSwitch (ruling): can this door take the next press of the row. Never the path.
+  const list = (listener = 'local') => rows.map((r) => { const st = stateOf(r); return { id: r.id, label: r.label, state: st.paused ? 'paused' : 'running', since: st.since,
+    canSwitch: switchOpen({ phone: r.phone, action: st.paused ? 'play' : 'pause', listener }) }; });
   // One line for each press, in one write. id and action only when they are known values; no other text of the caller.
   function note({ who, id, action, result, listener }) {
     const line = { at: iso(now()), who: whoOf(who), id: byId.has(id) ? id : null, action: action === 'pause' || action === 'play' ? action : null, result, listener: listener === 'public' ? 'public' : 'local' };
@@ -112,7 +116,7 @@ export function openKeepers({ rows, logFile, passcodes = null, owners = [], peop
     press({ id, action, who, listener }) {
       const row = byId.get(id); if (!row) { note({ who, id, action, result: 'bad', listener }); return answer(404, { error: 'not_found', message: 'no such keeper' }); }
       const result = action === 'pause' ? pause(row, who) : play(row);
-      note({ who, id, action, result, listener }); return result === 'bad' ? flagFault() : answer(200, { rows: list() });
+      note({ who, id, action, result, listener }); return result === 'bad' ? flagFault() : answer(200, { rows: list(listener) });
     },
     has: (id) => byId.has(id), phoneOf: (id) => byId.get(id)?.phone !== false,
   };
@@ -124,7 +128,7 @@ export async function keepersRoute({ method, path, who = null, isOwner = false, 
   const say = (code, message, reason) => ({ status: STATUS[code] ?? 409, body: { error: code, message, ...(reason ? { reason } : {}) } });
   if (method === 'GET' && path === '/api/keepers') {
     if (!isOwner) return say('owner_only', SAY.owner_only[0]);
-    return { status: 200, body: keepers ? { rows: keepers.list() } : { off: true } };
+    return { status: 200, body: keepers ? { rows: keepers.list(listener) } : { off: true } };
   }
   if (!(method === 'POST' && path === '/api/keepers/switch') || !keepers) return say('not_found', 'no such route');
   const refuse = (code, message, reason, id = null, action = null) => { keepers.note({ who, id, action, result: 'refused', listener }); return say(code, message, reason); };
@@ -136,7 +140,7 @@ export async function keepersRoute({ method, path, who = null, isOwner = false, 
   if (!ok) { keepers.note({ who, id: isObj(b) ? b.id : null, action: isObj(b) ? b.state : null, result: 'bad', listener }); return say('bad_input', 'give id, state (pause or play) and passcode'); }
   const { id, state } = b, passcode = b.passcode; delete b.passcode;
   if (!keepers.has(id)) return keepers.press({ id, action: state, who, listener });
-  if (state === 'pause' && listener === 'public' && !keepers.phoneOf(id)) return refuse('phone_off', 'this keeper is paused on this machine only', 'Use the desk on this machine', id, state);
+  if (!switchOpen({ phone: keepers.phoneOf(id), action: state, listener })) return refuse('phone_off', 'this keeper is paused on this machine only', 'Use the desk on this machine', id, state);
   try {
     let has = false; try { has = passcodes?.has(who) === true; } catch { return refuse('passcodes_unreadable', 'the passcode file cannot be read', null, id, state); }
     if (!has) return refuse('no_passcode', 'you have no desk passcode yet', 'Set one with Forgot passcode, or in the folder of the desk: node src/passcode.mjs <name>', id, state);

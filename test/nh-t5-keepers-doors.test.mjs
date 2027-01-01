@@ -10,7 +10,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { ALPHA_LABEL, keepersDesk, look, paused } from './fixtures/keepers-desk.mjs';
 
 const DOORS = ['local', 'public'];
-const ROW_KEYS = ['id', 'label', 'since', 'state']; // door ruling: id, label, state, since and nothing else
+const ROW_KEYS = ['canSwitch', 'id', 'label', 'since', 'state']; // door ruling: id, label, state, since, canSwitch and nothing else
 const untouched = (d) => ['alpha', 'bravo', 'gone'].every((id) => look(d.flag(id)) === null) && !existsSync(d.flags + '/no-such-folder');
 
 test('NH-T5 s1 keepers off: GET says off, POST is 404, nothing is written', async (t) => {

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { keepersDesk, paused } from './fixtures/keepers-desk.mjs';
 
-const KEYS = ['id', 'label', 'since', 'state'];
+const KEYS = ['canSwitch', 'id', 'label', 'since', 'state'];
 const clean = (d, text) => { assert.ok(!text.includes(d.flags), 'no path'); assert.ok(!/stopped|command|cmd|flag|resumeHours|\/made|\/tmp/i.test(text), `a word of the config in: ${text.slice(0, 160)}`); };
 
 test('NH-T19 s1 each row holds id, label, state and since; no path, no command', async (t) => {

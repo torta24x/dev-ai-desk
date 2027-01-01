@@ -273,7 +273,9 @@ The Machines tab shows one row for each keeper, with its state and one button, t
 - Pause and Play go the way of Settings, Modules: the place (the public door only through https of this machine's proxy, with
   `public.secureCookie`), a signed-in owner, the desk's own page, the body `{ id, state, passcode }`, then the desk passcode at each press.
   5 wrong passcodes close the door for 15 minutes. The count is shared with Settings, Modules (`module-tries.log`).
-- `GET /api/keepers` gives id, label, state and since only, on both doors.
+- `GET /api/keepers` gives id, label, state, since and canSwitch only, on both doors.
+  canSwitch is false only for a running keeper with `"phone": false` at the public door: the page then shows
+  "Only on the machine itself" in place of Pause. The same check refuses such a press (403 `phone_off`).
 
 ## branches
 
