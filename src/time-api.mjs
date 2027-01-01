@@ -5,16 +5,17 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { VIEWS } from '../public/address.js';
 import { originCheck } from './layout-api.mjs';
-import { repoName, repoOfCwd } from './repos.mjs';
+import { notHome, repoName, repoOfCwd } from './repos.mjs';
 import { kindOf as kindToday } from './signin.mjs';
 import { DeskError } from './store.mjs';
 import { dayBounds, dayOf, minutes, reachMs, stagesOf, stateOf, timerEnd } from './time-calc.mjs';
 import { ADD_MAX, BEAT_PER_MINUTE, CONFIG, FILE, HOUR, HTTP_NEW, KEEP_DAY_DAYS, KEEP_MOMENT_DAYS, MACHINE_RE, MAX_BODY, MIN, MOMENTS_FILE_MAX, OTHER_KEEP_H, PER_MINUTE, STALE_MS, TICKET_RE,
   cleanGroups, cleanSettings, idAnswer, idLocal, idPage, momentsFile, stageAtMs, warnLine, zoneOk } from './time-contract.mjs';
-import { listTranscripts, openRelayLog, readStep } from './time-read.mjs';
+import { hasPrompt, listTranscripts, openRelayLog, readStep } from './time-read.mjs';
 import { newGroupId, openTimeStore } from './time-store.mjs';
 
 const DAY = 24 * HOUR, DAY_RE = /^\d{4}-\d{2}-\d{2}$/, STAGE_RE = /^[po]\d{1,4}$/;
+const ARG_FIRST_MS = 2 * MIN; // a prompt given as an argument is sent this soon after the start of its process
 const QUEUED_BACK_MS = 30 * MIN; // a queued message has the time it was delivered; a relay may have put it there this long before
 const HOOK_LATE_MS = 3000, HOOK_WAIT_MS = 1500; // the hook writes beside the message: a message this young waits once for its line
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v), bad = (what) => new DeskError('bad_time', what);
@@ -23,7 +24,7 @@ const ok = (body) => ({ status: 200, body });
 const nextDay = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
 // -> { route, tick, start, close, shows } or null (off). io: node:fs, for tests.
-export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = [], sessionsDir = null, tickets = () => [], kindOf = kindToday(config), now = Date.now, io: ioGiven = {}, log = console.error }) {
+export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = [], sessionsDir = null, tickets = () => [], kindOf = kindToday(config), now = Date.now, home = homedir(), io: ioGiven = {}, log = console.error }) {
   if (config.myTime?.enabled !== true) return null;
   const own = { ...CONFIG, ...config.myTime }, io = { ...fs, ...ioGiven }, keeper = own.person ?? config.owners?.[0];
   if (typeof keeper !== 'string' || !(config.owners ?? []).includes(keeper)) { log('my time is off: its person is not an owner'); return null; }
@@ -61,16 +62,16 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
   }
   function closeDue(s) { const t = store.running(keeper); if (!t) return; const end = timerEnd(t.from_at, s.used); if (end <= now()) { store.stopTimer(keeper, end); touch(t.from_at, s.used); } }
 
-  // ---- Stages: today only; each speaks once a day, and only when it is the highest so far ----
+  // ---- Stages: today only; each speaks once a day for a limit, and only when it is the highest so far. What spoke for a lower limit counts no more ----
   function stages(day, r, s) {
     const fired = store.fired(day, keeper);
     for (const [i, g] of s.groups.entries()) {
-      const usedMs = r.groups[i].ms, reached = stagesOf({ usedMs, limitMin: g.limitMin, settings: s.used }), had = fired.filter((f) => f.grp === g.id);
-      for (const f of had) if (f.closed_at === null && !reached.includes(f.stage)) store.dismiss(day, keeper, g.id, f.stage, now()); // a bar not reached any more goes
+      const usedMs = r.groups[i].ms, reached = stagesOf({ usedMs, limitMin: g.limitMin, settings: s.used }), all = fired.filter((f) => f.grp === g.id), had = all.filter((f) => f.limit_min === null || f.limit_min >= g.limitMin);
+      for (const f of all) if (f.closed_at === null && !reached.includes(f.stage)) store.dismiss(day, keeper, g.id, f.stage, now()); // a bar not reached any more goes
       const fresh = reached.filter((x) => !had.some((f) => f.stage === x)); if (!fresh.length) continue;
       const top = fresh.at(-1), speaks = had.every((f) => stageAtMs(f.stage, g.limitMin) < stageAtMs(top, g.limitMin));
       for (const x of fresh) {
-        const open = speaks && x === top, first = store.fire(day, keeper, g.id, x, now(), open ? null : now());
+        const open = speaks && x === top, first = store.fire(day, keeper, g.id, x, now(), open ? null : now(), g.limitMin);
         if (open && first && warnFile) try { io.appendFileSync(warnFile, warnLine({ name: g.name, usedMs, limitMin: g.limitMin, at: now() })); } catch { say('warn file'); }
       }
     }
@@ -92,14 +93,24 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
 
   // ---- Reading: names of sessions, transcripts, other machines ----
   const files = new Map(); // session files: name -> { stamp, id, tmux, repo, at }
+  const argued = new Map(); // session -> { at: when its process started, first: its first message }, only when that process got a prompt as an argument
+  function lookAtArgs(j) {
+    if (!Number.isInteger(j.pid) || !Number.isFinite(j.startedAt) || argued.get(j.sessionId)?.at === j.startedAt || now() - j.startedAt > DAY) return;
+    try { if (hasPrompt(io.readFileSync(`/proc/${j.pid}/cmdline`, 'utf8').split('\0').filter(Boolean))) argued.set(j.sessionId, { at: j.startedAt, first: null }); } catch { /* gone, or a system with no /proc */ }
+  }
+  function byArgument(l) {
+    const p = argued.get(l.sessionId); if (!p || l.at < p.at || l.at > p.at + ARG_FIRST_MS) return false;
+    const id = l.uuid ?? l.at; p.first ??= id; return p.first === id;
+  }
   function readSessions() {
+    for (const [id, p] of argued) if (now() - p.at > DAY) argued.delete(id);
     if (!sessionsDir) return;
     let names = []; try { names = io.readdirSync(sessionsDir).filter((x) => x.endsWith('.json')); } catch { return; }
     for (const x of files.keys()) if (!names.includes(x)) files.delete(x);
     for (const x of names) try {
       const st = io.statSync(join(sessionsDir, x)), stamp = `${st.mtimeMs} ${st.size}`; if (files.get(x)?.stamp === stamp) continue;
-      const j = JSON.parse(io.readFileSync(join(sessionsDir, x), 'utf8')); if (typeof j?.sessionId !== 'string') continue;
-      files.set(x, { stamp, id: j.sessionId, tmux: typeof j.tmux === 'string' && j.tmux ? j.tmux.replace(/:@\d+\.%\d+$/, '') : null, repo: repoOfCwd(j.cwd, { now: now() }), at: Number(j.statusUpdatedAt) || st.mtimeMs });
+      const j = JSON.parse(io.readFileSync(join(sessionsDir, x), 'utf8')); if (typeof j?.sessionId !== 'string') continue; lookAtArgs(j);
+      files.set(x, { stamp, id: j.sessionId, tmux: typeof j.tmux === 'string' && j.tmux ? j.tmux.replace(/:@\d+\.%\d+$/, '') : null, repo: notHome(repoOfCwd(j.cwd, { now: now() }), home), at: Number(j.statusUpdatedAt) || st.mtimeMs });
     } catch { /* being written: the next look has it */ }
     const newest = new Map(); for (const f of files.values()) { const had = newest.get(f.id); if (!had || f.at > had.at || (f.at === had.at && f.tmux)) newest.set(f.id, f); }
     for (const f of newest.values()) { const had = store.session(f.id); if (!had || had.tmux !== f.tmux || had.cwd_repo !== f.repo || now() - had.seen > DAY) store.setSession(f.id, f.tmux, f.repo); }
@@ -125,14 +136,15 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
     let left = readBytes, late = 0;
     for (const f of list) {
       const p = places.get(f.file); if (f.ino === p.ino && (f.size === p.pos || f.size === p.size)) continue;
-      if (left <= 0) { late += Math.max(0, f.size - p.pos); continue; }
+      if (left <= 0) { late += f.ino === p.ino && f.size >= p.pos ? f.size - p.pos : f.size; continue; }
       try {
         const got = await readStep({ file: f.file, cursor: p, budget: left, relayStarts: s.used.relayStarts, io }); if (closed) return;
         left -= got.bytes; late += got.left; const lines = got.lines.filter((l) => l.at >= since && l.at <= now() + 5 * MIN && l.at >= now() - KEEP_MOMENT_DAYS * DAY);
         if (lines.some((l) => l.sessionId && !store.session(l.sessionId))) readSessions();
         if (relay && lines.length) { if (lines.some((l) => Math.abs(now() - l.at) < HOOK_LATE_MS)) await new Promise((r) => setTimeout(r, HOOK_WAIT_MS)); if (closed) return; relay.look(); }
-        const moments = lines.map((l) => { const session = l.sessionId ? store.session(l.sessionId) : null;
-          return { id: idLocal(l.uuid, l.sessionId, l.at), at: l.at, person: keeper, machine: 'local', kind: 'message', session: session?.tmux ?? null, repo: repoOfCwd(l.cwd, { now: now() }) ?? session?.cwd_repo ?? repoName(l.cwd), ticket: l.ticket, page: null, relay: relayOf(l, session) }; });
+        const from = Number(store.kv('since')); // again: the time data may have been deleted during the read
+        const moments = lines.filter((l) => l.at >= from).map((l) => { const session = l.sessionId ? store.session(l.sessionId) : null, own = repoOfCwd(l.cwd, { now: now() });
+          return { id: idLocal(l.uuid, l.sessionId, l.at), at: l.at, person: keeper, machine: 'local', kind: 'message', session: session?.tmux ?? null, repo: notHome(own, home) ?? notHome(session?.cwd_repo, home) ?? (own ? null : notHome(repoName(l.cwd), home)), ticket: l.ticket, page: null, relay: relayOf(l, session) || (byArgument(l) ? 2 : 0) }; });
         store.addWithCursor(moments, { file: f.file, ...got.cursor }, { skipped: got.skipped }); for (const m of moments) touch(m.at, s.used);
         places.set(f.file, { ...got.cursor, size: got.left ? null : f.size });
       } catch { say('read'); }
@@ -184,7 +196,7 @@ export function openMyTime({ config, dataDir, inboxDir = null, projectsDirs = []
     const names = [...new Set([...expect, ...machines.keys()])].map((name) => { const m = machines.get(name); return { name, at: m?.at ?? null, stale: !m?.at || t0 - m.at > STALE_MS, ...(m?.fault ? { fault: m.fault } : {}) }; });
     const rows = store.days(keeper, nextDay(today, -6), today), week = Array.from({ length: 7 }, (_, i) => { const d = nextDay(today, i - 6), on = rows.filter((x) => x.day === d), g = on.filter((x) => x.grp);
       return { day: d, usedMs: on.reduce((n, x) => n + x.used_ms, 0), plannedMin: g.reduce((n, x) => n + (x.limit_min ?? 0), 0), groups: g.map((x) => ({ name: x.name, usedMs: x.used_ms, limitMin: x.limit_min ?? 0 })) }; });
-    return { on: true, day, today, now: t0, since: Number(store.kv('since')), rev: s.rev, settings: s.settings, zone: s.used.zone, planned: { min: groups.reduce((n, g) => n + g.limitMin, 0), ofMin: 1440 },
+    return { on: true, day, today, now: t0, since: Number(store.kv('since')), rev: s.rev, setup: { groups: s.groups, settings: s.settings }, settings: s.settings, zone: s.used.zone, planned: { min: groups.reduce((n, g) => n + g.limitMin, 0), ofMin: 1440 },
       totalMs: groups.reduce((n, g) => n + g.usedMs, 0) + other.usedMs, groups, other,
       notSeen: { ...(r?.notCounted ?? { relay: 0, unclear: 0, unclearUntil: null }), skipped: Number(store.kv('skipped') ?? 0), behindBytes: behind, relayLog: Boolean(relay && relay.since() !== null), machines: names },
       week, bars: bars(t), names: store.names(keeper) };

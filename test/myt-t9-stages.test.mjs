@@ -1,7 +1,7 @@
 // MYT-T9 [sev:critical] Dev Desk T-0429: the warning stages and the one line in the file (src/time-calc.mjs stagesOf(), src/time-api.mjs); E14, E15.
 // Owner words (2027-01-01, verbatim): "Once I have reached the limit for the day, it should give me warning at each stage that I should not continue"
 // MYT-T9 s1 E14: stagesOf at 191, 192, 240, 269, 270, 300 minutes of a limit of 240. s2 each stage speaks once: a bar and one line; the line is warnLine() of the contract.
-// MYT-T9 s3 two stages in one tick = one line, the highest. s4 a restart fires nothing again. s5 E15: a raised limit: state ok at once, the bar goes, old stages stay fired.
+// MYT-T9 s3 two stages in one tick = one line, the highest. s4 a restart fires nothing again. s5 E15: a raised limit: state ok at once, the bar goes, and the stages count again for the new limit (fix 8 after the review; E15 said: old stages stay fired).
 // MYT-T9 s6 R10: stagePcts gets 90 after p100 fired = silent. s7 no warnFile = no write, the bar stays. s8 no group or limit 0 = no stage. s9 a recount of yesterday fires nothing (R17).
 // Mutants: a stage fired again after a reopen; both stages of one tick written; p90 warns below p100; the line without LIMIT; a recount fires for a past day.
 import { test } from 'node:test';
@@ -35,10 +35,10 @@ test('MYT-T9 s4 a restart fires no stage again and the bar stays', async (t) => 
   const d = await r.post('/api/my-time/dismiss', { group: r.ids['Group A'], stage: 'p80' }); assert.equal(d.status, 200); assert.deepEqual(d.body, { ok: true }); assert.deepEqual(await bars(r), []); r.reopen(); await r.ticks(2); assert.deepEqual(await bars(r), [], 'closed stays closed after a restart'); assert.equal(lines(r).length, 1);
   await r.addMin('Group A', 40); await r.tick(); assert.deepEqual((await bars(r)).map((x) => x.stage), ['p100'], 'the bar returns with another stage');
 });
-test('MYT-T9 s5 E15: a raised limit is ok at once and the bar goes; fired stages stay fired; p100 fires once at the new limit', async (t) => {
+test('MYT-T9 s5 E15: a raised limit is ok at once and the bar goes; the stages count again for the new limit, each once', async (t) => {
   const r = await open(t, [{ ...GA, limitMin: 120 }]); await r.addMin('Group A', 100); await r.tick(); assert.equal((await bars(r)).length, 1); assert.equal(lines(r).length, 1);
   const v = await r.view(); const up = await r.post('/api/my-time/groups', { rev: v.rev, groups: [{ id: v.groups[0].id, ...GA, limitMin: 240 }] }); assert.equal(up.status, 200); assert.equal(up.body.groups[0].state, 'ok'); assert.deepEqual(up.body.bars, []);
-  await r.addMin('Group A', 92); await r.tick(); assert.equal(lines(r).length, 1, 'p80 of the new limit: it fired today already'); assert.deepEqual(await bars(r), []); await r.addMin('Group A', 48); await r.tick(); assert.equal(lines(r).length, 2); assert.deepEqual((await bars(r)).map((x) => x.stage), ['p100']);
+  await r.addMin('Group A', 92); await r.tick(); await r.tick(); assert.equal(lines(r).length, 2, 'p80 of the new limit, once'); assert.deepEqual((await bars(r)).map((x) => [x.stage, x.limitMin]), [['p80', 240]]); await r.addMin('Group A', 48); await r.ticks(2); assert.equal(lines(r).length, 3); assert.deepEqual((await bars(r)).map((x) => x.stage), ['p100']);
 });
 test('MYT-T9 s6 R10: stagePcts gets 90 after p100 fired: p90 is written fired and closed, with no bar and no line', async (t) => {
   const r = await open(t); await r.addMin('Group A', 245); await r.tick(); assert.equal(lines(r).length, 1); const v = await r.view();

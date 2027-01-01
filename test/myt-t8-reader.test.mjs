@@ -3,9 +3,9 @@
 // MYT-T8 s1 lineMoment: the two kinds of a person's line give a moment; agent, sidechain, meta, summary, tool result, other origin give none; the text is dropped.
 // MYT-T8 s2 a line that is no JSON throws nothing and no log or error holds a piece of it (R8). s3 first sight of an old file starts at its end; a file born after since from 0.
 // MYT-T8 s4 a restart reads 0 new. s5 a half line waits and is taken when whole. s6 a 6 MB line with readBytes 4 MB IS taken (R3); a 17 MB line is skipped and counted.
-// MYT-T8 s7 bytes per tick stay within readBytes but for one line. s8 a file cut shorter or replaced is read from its new end, nothing twice (R14).
+// MYT-T8 s7 bytes per tick stay within readBytes but for one line. s8 a file cut shorter or replaced is read again from its start, nothing twice (fix 4 after the review; R14 said: from its new end).
 // MYT-T8 s9 relay: a relay line 20 s before = relay 1; before hookSince or no relay log = unclear 2; a start of relayStarts = relay 1. s10 only a person's lines are counted.
-// Mutants: includes('human') dropped; pos reset to 0 on a shorter file; the byte budget checked inside a line; the relay window 20 s widened to 60 s; the text kept in the moment.
+// Mutants: includes('human') dropped; a shorter file read from its end; the byte budget checked inside a line; the relay window 20 s widened to 60 s; the text kept in the moment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
@@ -71,12 +71,12 @@ test('MYT-T8 s7 one tick reads about readBytes and no more (but for one line); t
   await r.tick(); const v = await r.view(); const n = r.count(v); assert.ok(n >= 1 && n <= 22, `one tick took ${n} lines of 200 KB with a budget of 4 MB`); assert.ok(v.notSeen.behindBytes > 3 * MB, 'the rest waits'); assert.ok(Number.isInteger(v.notSeen.behindBytes));
   for (let i = 0; i < 6; i++) await r.tick(); assert.equal(r.count(await r.view()), 40); assert.equal((await r.view()).notSeen.behindBytes, 0);
 });
-test('MYT-T8 s8 a file cut shorter or replaced is read from its new end, and 0 lines are counted twice (R14)', async (t) => {
+test('MYT-T8 s8 a file cut shorter or replaced is read again from its start, and 0 lines are counted twice (fix 4)', async (t) => {
   const r = await rig(t, { clock: at('09:00') }); await r.setup([{ name: 'Group A', limitMin: 0, members: [{ kind: 'repo', name: 'alpha' }] }]); r.clock.t = at('12:00');
   const l = (min, text) => person({ at: at(`10:${String(min).padStart(2, '0')}`), text }); r.session('s1', null); r.write('s1', [l(0, 'aaaaaaaaaaaaaaaaaaaa'), l(1, 'bbbbbbbbbbbbbbbbbbbb'), l(2, 'cccccccccccccccccccc')]); await r.ticks(2); assert.equal(r.count(await r.view()), 3);
-  const f = join(r.dirs.alpha, 's1.jsonl'); truncateSync(f, statSync(f).size - 30); await r.ticks(2); assert.equal(r.count(await r.view()), 3, 'cut shorter: from the new end, nothing again'); r.append('s1', [l(5, 'dd')]); await r.ticks(2);
+  const f = join(r.dirs.alpha, 's1.jsonl'); truncateSync(f, statSync(f).size - 30); await r.ticks(2); assert.equal(r.count(await r.view()), 3, 'cut shorter: read again, nothing twice'); r.append('s1', [l(5, 'dd')]); await r.ticks(2);
   const after = r.count(await r.view()); assert.ok(after === 4 || after === 3, 'the first piece after a cut may be half a line, and is dropped'); rmSync(f); r.write('s1', [l(10, 'new 1'), l(11, 'new 2'), l(12, 'new 3'), l(13, 'new 4')]); await r.ticks(2);
-  assert.equal(r.count(await r.view()), after, 'a replaced file: its old content is not read'); r.append('s1', [l(20, 'the next line')]); await r.ticks(2); assert.equal(r.count(await r.view()), after + 1);
+  assert.equal(r.count(await r.view()), after + 4, 'a replaced file: its four lines are new'); r.append('s1', [l(20, 'the next line')]); await r.ticks(2); assert.equal(r.count(await r.view()), after + 5);
 });
 // s9: one made-up session per case. tmux = the session's tmux address; installed = the seconds of the #installed line; relayAt = seconds of relay lines; text = the message.
 async function relayCase(t, { tmux = null, known = true, relay = true, installed = '09:30', relayAt = [], text = 'hello', moment = '10:00:10', kind = 'user' } = {}) {

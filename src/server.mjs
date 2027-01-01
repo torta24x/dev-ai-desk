@@ -639,7 +639,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-24 (T-0247): the engine that the CLI opens too, from the same files; opened only when on, given to the local listener only.
   const handover = handoverEnabled(config) ? await (await import('./handover-run.mjs')).openFromEnv() : null;
   const layouts = openLayouts({ file: join(H ?? join(ROOT, 'data'), 'layout.sqlite'), config, kindOf }); // Δ 2026-12-22 (T-0218): one store for both listeners
-  const myTime = config.myTime?.enabled === true ? openMyTime({ config, dataDir: H ?? join(ROOT, 'data'), inboxDir, projectsDirs: [claudeProjectsDir], sessionsDir: join(home, '.claude', 'sessions'), tickets: () => store.kept(), kindOf }) : null; myTime?.start(); // T-0429
+  const myTime = config.myTime?.enabled === true ? openMyTime({ config, dataDir: H ?? join(ROOT, 'data'), inboxDir, projectsDirs: [claudeProjectsDir], sessionsDir: join(home, '.claude', 'sessions'), tickets: () => store.kept(), kindOf, home }) : null; myTime?.start(); // T-0429
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });

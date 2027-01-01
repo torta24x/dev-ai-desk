@@ -1,5 +1,5 @@
 // T-0429: the tab "My time": a person's own time of today per group against a daily limit, and the thin warning bar on every tab.
-// mountMyTime({ document, root, tab, count, bar, api, there, schedule, watching, win, where, openTicket, now }) -> { prime, show, hide }.
+// mountMyTime({ document, root, tab, count, bar, api, there, schedule, watching, chosen, win, where, openTicket, now }) -> { prime, show, hide }.
 // Until there() says yes this file makes no call, adds no listener and starts no timer. Every name and message goes in with textContent.
 // Nodes are made once and then only written to, so a refresh never takes away what is being typed or pressed.
 
@@ -47,7 +47,7 @@ const dayDate = (day) => { const [y, m, d] = String(day).split('-').map(Number);
 const weekday = (day) => DAYS[dayDate(day).getUTCDay()];
 const dayWord = (day) => { const d = dayDate(day); return `${weekday(day)} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
 
-export function mountMyTime({ document, root, tab, count = null, bar, api, there = async () => false, watching = () => true, win = null,
+export function mountMyTime({ document, root, tab, count = null, bar, api, there = async () => false, watching = () => true, chosen = () => true, win = null,
   schedule = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); }, where = () => ({ view: 'board', ticket: null }), openTicket = () => {}, now = () => Date.now() }) {
   let on = false, visible = false, turn = 0, reads = 0, changes = 0, view = null, day = null, ui = null; // day = the past day that is shown, null = today
   let bars = [], lastInput = null, stops = [], stopView = null, queue = Promise.resolve(), moving = false, adding = false, timing = false;
@@ -100,10 +100,11 @@ export function mountMyTime({ document, root, tab, count = null, bar, api, there
     const done = queue.then(run); queue = done.catch(() => {}); return done;
   }
   const refuse = (id, text) => { notes.set(id, text); draw(); return false; };
-  const plain = () => view.groups.map(({ id, name, limitMin, members }) => ({ id, name, limitMin, members: list(members).map((m) => ({ kind: m.kind, name: m.name })) }));
+  // Made from the set-up of now, never from the shown rows: a past day has the names and limits of that day.
+  const plain = () => view.setup.groups.map(({ id, name, limitMin, members }) => ({ id, name, limitMin, members: list(members).map((m) => ({ kind: m.kind, name: m.name })) }));
   const groups = (id, edit) => change(id, () => { const next = edit(plain()); return next && ['groups', { rev: view.rev, groups: next }]; });
   const edit = (id, patch) => groups(id, (all) => { const g = all.find((x) => x.id === id); return g ? all.map((x) => (x === g ? { ...g, ...patch(g) } : x)) : null; });
-  const setting = (key, value) => change('settings', () => ['groups', { rev: view.rev, groups: plain(), settings: { ...view.settings, [key]: value } }]);
+  const setting = (key, value) => change('settings', () => ['groups', { rev: view.rev, groups: plain(), settings: { ...view.setup.settings, [key]: value } }]);
   const timer = async (id, body) => { if (timing) return false; timing = true; try { return await change(id, () => ['timer', body]); } finally { timing = false; } };
   async function addGroup(name, members = []) {
     const had = new Set(view.groups.map((g) => g.id)); const ok = await groups(adding ? 'new' : 'other', (all) => [...all, { name, limitMin: 0, members }]);
@@ -139,13 +140,13 @@ export function mountMyTime({ document, root, tab, count = null, bar, api, there
   function putIn(repo) { // a repo of Other goes into a group; with no group yet, into a new one of its name
     const node = el('select', 'mt-put', null, 'mt-put'); node.setAttribute('aria-label', `Put ${repo} in a group`); let drawn = null; const member = { kind: 'repo', name: repo };
     node.addEventListener('change', async () => { const to = node.value; if (!to) return; const ok = to === 'new' ? await addGroup(repo, [member]) : await groups('other', (all) => all.map((g) => (g.id === to ? { ...g, members: [...g.members, member] } : g))); if (!ok) node.value = ''; });
-    return { node, set() { const all = view.groups.length ? view.groups.map((g) => [g.id, g.name]) : [['new', 'New group']], sign = JSON.stringify(all); if (sign === drawn) return; drawn = sign; node.replaceChildren(option('', 'Put in a group'), ...all.map(([v, t]) => option(v, t))); node.value = ''; } };
+    return { node, set() { node.hidden = !isToday(); const all = view.setup.groups.length ? view.setup.groups.map((g) => [g.id, g.name]) : [['new', 'New group']], sign = JSON.stringify(all); if (sign === drawn) return; drawn = sign; node.replaceChildren(option('', 'Put in a group'), ...all.map(([v, t]) => option(v, t))); node.value = ''; } };
   }
   function groupRow({ id }) {
     const s = shell(id); let g = null;
     const input = el('input', 'mt-limit mt-num', null, 'mt-limit'); input.setAttribute('aria-label', 'Limit'); input.setAttribute('placeholder', '-'); input.setAttribute('autocomplete', 'off'); input.title = 'Hours a day, e.g. 4 or 1:30. Empty: no limit';
     const limit = field(input, async (text) => { const min = minutesOf(text); if (min === null) return refuse(id, 'write hours, e.g. 4 or 1:30'); if (min === g.limitMin) { notes.delete(id); draw(); return false; } return edit(id, () => ({ limitMin: min })); });
-    const track = cell('mt-track', null, s.flip), fill = el('span', 'mt-fill', null, 'mt-fill'), state = cell('mt-state', 'mt-state', s.flip); track.append(fill);
+    const limitText = cell('mt-num', 'mt-limit-text', s.flip), track = cell('mt-track', null, s.flip), fill = el('span', 'mt-fill', null, 'mt-fill'), state = cell('mt-state', 'mt-state', s.flip); track.append(fill);
     const start = button('mt-start', null, 'mt-start', () => timer(id, g.running ? { do: 'stop' } : { do: 'start', group: id }));
     const add = button('mt-add', '+ min', 'mt-add', () => { if (box) shut(); else openBox(); }); add.title = 'Add minutes by hand. With a minus: take away'; let box = null;
     const shut = () => { box?.remove(); box = null; add.setAttribute('aria-expanded', 'false'); };
@@ -155,11 +156,11 @@ export function mountMyTime({ document, root, tab, count = null, bar, api, there
       hand.append(mine); add.setAttribute('aria-expanded', 'true'); mine.focus();
     }
     const hand = el('span', 'mt-hand'); hand.append(start, add); shut();
-    s.line.append(s.name, s.used, input, s.left, track, state, hand, s.openBtn); const ed = editor(id); s.detail.append(ed.node);
+    s.line.append(s.name, s.used, input, limitText, s.left, track, state, hand, s.openBtn); const ed = editor(id); s.detail.append(ed.node);
     return { node: s.node, limit: input, set(next) {
-      g = next; const has = g.limitMin > 0; s.put(g, g.name); limit.put(has ? hm(g.limitMin * MIN) : ''); write(s.left, has ? hm(g.leftMs) : '-');
+      g = next; const has = g.limitMin > 0; s.put(g, g.name); const today = isToday(), limitHm = has ? hm(g.limitMin * MIN) : ''; input.hidden = !today; limitText.hidden = today; if (today) limit.put(limitHm); else write(limitText, limitHm || '-'); write(s.left, has ? hm(g.leftMs) : '-');
       tip(s.left, has && g.usedMs > g.limitMin * MIN ? `${hm(g.usedMs - g.limitMin * MIN)} over` : ''); fill.style.width = `${has ? Math.min(100, Math.round(g.usedMs / (g.limitMin * MIN) * 100)) : 0}%`; fill.dataset.state = state.dataset.state = g.state; write(state, STATE_WORD[g.state] ?? g.state);
-      hand.hidden = !isToday(); write(start, g.running ? `Stop ${hm(view.now - g.running)}` : 'Start'); start.dataset.on = String(Boolean(g.running)); if (opened.has(id)) ed.set(g);
+      hand.hidden = !today; write(start, g.running ? `Stop ${hm(view.now - g.running)}` : 'Start'); start.dataset.on = String(Boolean(g.running)); if (opened.has(id)) ed.set(g);
     } };
   }
   function editor(id) {
@@ -173,9 +174,9 @@ export function mountMyTime({ document, root, tab, count = null, bar, api, there
     const nameIn = el('input', 'mt-rename', null, 'mt-rename'); nameIn.setAttribute('aria-label', 'Name of the group'); const rename = field(nameIn, (v) => edit(id, () => ({ name: v })));
     const drop = button('mt-delete-group', 'Delete group', 'mt-delete-group', () => { if (win?.confirm?.(`Delete the group ${g.name}?`) !== true) return undefined; return groups(id, (all) => all.filter((x) => x.id !== id)); });
     line.append(kind, name, known); last.append(nameIn, drop); node.append(chips, line, last);
-    return { node, set(next) { g = next; rename.put(g.name); offer(); keep(chips, list(g.members), (m) => `${m.kind} ${m.name}`, (m) => {
+    return { node, set(next) { g = next; line.hidden = last.hidden = !isToday(); if (isToday()) rename.put(g.name); offer(); keep(chips, list(g.members), (m) => `${m.kind} ${m.name}`, (m) => {
       const chip = el('span', 'mt-member', null, 'mt-member'); chip.dataset.kind = m.kind; chip.title = MEMBER.find(([k]) => k === m.kind)?.[1] ?? m.kind;
-      const x = button('mt-member-x', null, 'mt-member-x', async () => { if (await edit(id, (q) => ({ members: q.members.filter((y) => !(y.kind === m.kind && y.name === m.name)) }))) name.focus(); }); x.setAttribute('aria-label', `Take ${m.name} out`); chip.append(el('span', 'mt-chipname', m.name), x); return { node: chip, set() {} };
+      const x = button('mt-member-x', null, 'mt-member-x', async () => { if (await edit(id, (q) => ({ members: q.members.filter((y) => !(y.kind === m.kind && y.name === m.name)) }))) name.focus(); }); x.setAttribute('aria-label', `Take ${m.name} out`); chip.append(el('span', 'mt-chipname', m.name), x); return { node: chip, set() { x.hidden = !isToday(); } };
     }); } };
   }
   function otherRow() {
@@ -213,15 +214,21 @@ export function mountMyTime({ document, root, tab, count = null, bar, api, there
       put.push((s) => { f.put(show(s[key])); if (key === 'zone') n.setAttribute('placeholder', view.zone ?? 'UTC'); });
     }
     for (const [key] of PAUSE) at[key].addEventListener('input', say);
-    const wipe = button('mt-delete', 'Delete my time data', 'mt-delete', async () => { if (win?.confirm?.('Delete all my time data, groups and limits?') !== true) return; if (await change('settings', () => ['delete', { sure: 'delete' }])) { opened.clear(); day = null; } });
+    const wipe = button('mt-delete', 'Delete my time data', 'mt-delete', async () => { if (win?.confirm?.('Delete all counted time? Groups and limits stay.') !== true) return; if (await change('settings', () => ['delete', { sure: 'delete' }])) { opened.clear(); day = null; } });
     node.append(grid, pause, line, why, wipe); return { node, first, set(s) { for (const f of put) f(s); say(); note(); } };
   }
   const pick = (d) => { if (!d) return undefined; day = d === view?.today ? null : d; return load(`${API}?day=${d}`); };
 
+  // A past day is only read: what changes the set-up goes away, and an open Settings closes.
+  function readOnly(past) {
+    const [, add, set] = ui.acts.children; add.hidden = set.hidden = past; if (!past) return;
+    adding = false; ui.settings.node.hidden = true; set.setAttribute('aria-expanded', 'false');
+  }
+
   /* ---- drawing ---- */
   function draw() {
     if (!visible || !on) return; frame(); const bad = notes.get('top'); ui.err.hidden = !bad; write(ui.err, bad ?? ''); ui.back.hidden = isToday(); ui.body.hidden = !view; if (!view) return;
-    const v = view, n = v.notSeen ?? {}; for (const b of ui.acts.children) b.disabled = false; write(ui.total, hm(v.totalMs)); write(ui.planned, `${hm((v.planned?.min ?? 0) * MIN)} of 24:00 planned`); write(ui.when, dayWord(v.day));
+    const v = view, n = v.notSeen ?? {}; for (const b of ui.acts.children) b.disabled = false; readOnly(!isToday()); write(ui.total, hm(v.totalMs)); write(ui.planned, `${hm((v.planned?.min ?? 0) * MIN)} of 24:00 planned`); write(ui.when, dayWord(v.day));
     keep(ui.machines, list(n.machines).filter((m) => m.fault || m.stale || m.at === null), (m) => m.name, () => { const node = el('span', 'mt-machine', null, 'mt-machine'); return { node, set(m) { write(node, `${m.name}: ${m.fault ? 'file not taken' : m.at === null ? 'no data yet' : `no data since ${clock(m.at)}`}`); tip(node, m.fault ? `${node.textContent} (${m.fault})` : node.textContent); } }; });
     write(ui.notseen, `${(n.relay ?? 0) + (n.unclear ?? 0) + (n.skipped ?? 0)} not counted`);
     tip(ui.notseen, [`relay ${n.relay ?? 0}`, `unclear ${n.unclear ?? 0}${n.unclearUntil ? ` until ${clock(n.unclearUntil)}` : ''}`, `skipped ${n.skipped ?? 0}`, `behind ${Math.ceil((n.behindBytes ?? 0) / 1048576)} MB`, 'question pages, calls, other machines: by hand', ...(n.relayLog === false ? ['tmux sessions: not counted'] : [])].join('\n'));
@@ -233,13 +240,14 @@ export function mountMyTime({ document, root, tab, count = null, bar, api, there
       return { node, set(x) { write(text, `${hm(x.usedMs)}/${hm(x.plannedMin * MIN)}`); fill.style.width = `${x.plannedMin ? Math.min(100, Math.round(x.usedMs / (x.plannedMin * MIN) * 100)) : x.usedMs ? 100 : 0}%`; fill.dataset.over = String(x.plannedMin > 0 && x.usedMs > x.plannedMin * MIN); node.setAttribute('aria-pressed', String(x.day === view.day)); tip(node, [dayWord(x.day), ...list(x.groups).map((g) => `${g.name} ${hm(g.usedMs)}${g.limitMin ? `/${hm(g.limitMin * MIN)}` : ''}`)].join('\n')); } }; });
     if (!ui.settings.node.hidden) ui.settings.set(v.settings);
   }
+  const saidAs = (b) => `${b.stage} of ${b.limitMin}`; // the same stage for another limit is another warning
   function paintBar(usedMs) {
     if (count && usedMs !== undefined) write(count, hm(usedMs));
-    for (const [g, stage] of closed) if (!bars.some((b) => b.group === g && b.stage === stage)) closed.delete(g); // the desk keeps it closed by itself now; the same stage of another day shows again
-    const open = on ? bars.filter((b) => closed.get(b.group) !== b.stage) : [];
-    keep(bar, open, (b) => `${b.group} ${b.stage}`, (b) => {
+    for (const [g, said] of closed) if (!bars.some((b) => b.group === g && saidAs(b) === said)) closed.delete(g); // the desk keeps it closed by itself now; the same stage of another day shows again
+    const open = on ? bars.filter((b) => closed.get(b.group) !== saidAs(b)) : [];
+    keep(bar, open, (b) => `${b.group} ${saidAs(b)}`, (b) => {
       const node = el('span', 'mt-bar-item', null, 'mt-bar-item'), text = el('span', 'mt-num'), word = el('span', 'mt-state'), go = button('mt-bar-go', null, null, () => tab.click()), name = el('span', 'mt-bar-name');
-      const x = button('mt-bar-close', null, 'mt-bar-close', async () => { closed.set(b.group, b.stage); paintBar(); try { await api('POST', `${API}/dismiss`, { group: b.group, stage: b.stage }); } catch { if (closed.get(b.group) === b.stage) closed.delete(b.group); } }); x.setAttribute('aria-label', `Close ${b.name}`);
+      const x = button('mt-bar-close', null, 'mt-bar-close', async () => { const said = saidAs(b); closed.set(b.group, said); paintBar(); try { await api('POST', `${API}/dismiss`, { group: b.group, stage: b.stage }); } catch { if (closed.get(b.group) === said) closed.delete(b.group); } }); x.setAttribute('aria-label', `Close ${b.name}`);
       go.append(name, '  ', text, '  ', word); node.append(go, x); return { node, set(q) { const over = q.usedMs >= q.limitMin * MIN; write(name, q.name); write(text, `${hm(q.usedMs)} of ${hm(q.limitMin * MIN)}`); word.dataset.state = over ? 'over' : 'near'; write(word, over ? STATE_WORD.over : STATE_WORD.near); } };
     });
     bar.hidden = open.length === 0;
@@ -250,7 +258,8 @@ export function mountMyTime({ document, root, tab, count = null, bar, api, there
     const who = turn, mine = changes; try { const got = await api('GET', `${API}/bar`); if (who !== turn || mine !== changes) return; bars = list(got.bars); paintBar(got.usedMs); }
     catch (e) { if (who === turn && (e?.status === 403 || e?.status === 404)) off(); } // not for this person any more; any other fault leaves the last bar
   }
-  async function beat() { if (!on || !watching() || lastInput === null || now() - lastInput >= IDLE_MS) return; try { await api('POST', `${API}/beat`, where()); } catch { /* the next one tells */ } }
+  // Only a person looks: not a browser that a program drives, and not one where nobody was ever chosen.
+  async function beat() { if (!on || !watching() || win?.navigator?.webdriver === true || !chosen() || lastInput === null || now() - lastInput >= IDLE_MS) return; try { await api('POST', `${API}/beat`, where()); } catch { /* the next one tells */ } }
   const heard = () => { lastInput = now(); };
   const poll = () => { if (!stopView) stopView = schedule(() => load(), VIEW_MS); };
   function off() {
