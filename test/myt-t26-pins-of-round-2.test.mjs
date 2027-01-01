@@ -24,7 +24,7 @@ test('MYT-T26 s2 signin-roles: a row for /slots, local, for an admin and an agen
 });
 test('MYT-T26 s3 the list of sgn-t2-routes.mjs has the row: POST /api/my-time/slots local, admin and agent, a change', () => {
   const r = LIST.filter((x) => x.path === P); assert.equal(r.length, 1); assert.deepEqual([r[0].method, r[0].doors, r[0].kinds, r[0].change, r[0].own], ['POST', 'local', ['admin', 'agent'], true, false]);
-  assert.equal(LIST.filter((x) => x.path.startsWith('/api/my-time')).length, 10, 'routes 1 to 9 and the bar');
+  assert.equal(LIST.filter((x) => x.path.startsWith('/api/my-time')).length, 9, 'the eight routes of round 1 and this one');
 });
 test('MYT-T26 s4 the module pattern of mytime takes /slots as a change and the claim is the module\'s; no neighbour is taken', async () => {
   const def = (await import('../src/modules/mytime/index.mjs')).default, d = defineModule(def); assert.deepEqual(claimOf([d], 'POST', P), { kind: 'mytime', off: null });

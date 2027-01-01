@@ -10,7 +10,7 @@ import { A, DAY, addsUp, at, groupMs, mom, ms, settings } from './fixtures/my-ti
 import { GB, TR, rowMs, seeded, timer } from './fixtures/my-time/focus.mjs';
 import { row, slotRow } from './fixtures/my-time/focus.mjs';
 
-const run = ({ moments = [], spans = [], manual = [], day = DAY, now = at('23:30', day), groups = [A, GB] } = {}) => minutes({ day, now, moments, manual, groups, settings: settings(), ticketRepo: TR, spans });
+const run = ({ moments = [], spans = [], manual = [], day = DAY, now = at('23:30', day), groups = [A, GB] } = {}) => minutes({ day, now, moments, manual, groups, settings: settings({ dayStart: '00:00' }), ticketRepo: TR, spans });
 const msgs = (...hms) => hms.map((h) => mom({ at: at(h), repo: 'alpha' }));
 const part = (g, kind, name) => g.parts.find((p) => p.kind === kind && p.name === name);
 const rowOf = (r, g) => r.groups.find((x) => x.id === g.id);
@@ -63,7 +63,7 @@ test('MYT-T20 s8 F18: timer, focus, slot, messages and a focus with no group in 
   assert.deepEqual(r.other.parts.map((p) => [p.kind, p.name, p.ms]), [['focus', '(no rule)', ms(5)]]);
 });
 test('MYT-T20 s9 with spans = [] or no argument the answer of round 1 does not change', () => {
-  const moments = msgs('10:00', '10:06', '10:20'), a = run({ moments }), b = minutes({ day: DAY, now: at('23:30'), moments, manual: [], groups: [A, GB], settings: settings(), ticketRepo: TR });
+  const moments = msgs('10:00', '10:06', '10:20'), a = run({ moments }), b = minutes({ day: DAY, now: at('23:30'), moments, manual: [], groups: [A, GB], settings: settings({ dayStart: '00:00' }), ticketRepo: TR });
   assert.deepEqual(a, b); assert.deepEqual(Object.keys(b).sort(), ['day', 'groups', 'notCounted', 'other', 'running', 'totalMs']);
   for (const g of b.groups) for (const p of g.parts) assert.deepEqual(Object.keys(p).sort(), ['first', 'kind', 'last', 'ms', 'n', 'name'], 'no new key in a part');
 });
@@ -89,7 +89,7 @@ function made(rnd, day) {
   const messages = Array.from({ length: pick(45) }, () => sec());
   return { timers: flat, spans, messages };
 }
-const total = ({ day, timers, spans, messages }) => minutes({ day, now: at('00:00', day) + 3 * 86400000, moments: messages.map((t, i) => mom({ id: `m${day}${i}`, at: t * 1000, repo: 'alpha' })), manual: timers.map(([a, b]) => ({ grp: A.id, kind: 'timer', from_at: a * 1000, to_at: b * 1000, min: null })), groups: [A, GB], settings: settings(), ticketRepo: { 'T-0001': 'beta-app' }, spans });
+const total = ({ day, timers, spans, messages }) => minutes({ day, now: at('00:00', day) + 3 * 86400000, moments: messages.map((t, i) => mom({ id: `m${day}${i}`, at: t * 1000, repo: 'alpha' })), manual: timers.map(([a, b]) => ({ grp: A.id, kind: 'timer', from_at: a * 1000, to_at: b * 1000, min: null })), groups: [A, GB], settings: settings({ dayStart: '00:00' }), ticketRepo: { 'T-0001': 'beta-app' }, spans });
 
 test('MYT-T20 s10 200 made-up days: the total is the marked seconds of a plain array; one more span changes it by 0 to its own length', () => {
   const rnd = seeded(20260101);

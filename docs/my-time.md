@@ -96,7 +96,7 @@ Limits:
 
 - Minutes added by hand are not placed in time. A late file can bring them again; take them off with + min.
 - A slot stands at the start of its 5 minutes, not where the beats were.
-- When the store of the other machine lost a part, the desk cannot see that.
+- A partly lost store of the other machine cannot be seen.
 - Everybody who opens a page with the time block counts as the time keeper, and can read its slot numbers.
 
 ## Warnings

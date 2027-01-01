@@ -11,8 +11,8 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS moments (id TEXT PRIMARY KEY, at INTEGER NOT NULL, person TEXT NOT NULL, machine TEXT NOT NULL, kind TEXT NOT NULL,
     session TEXT, repo TEXT, ticket TEXT, page TEXT, relay INTEGER NOT NULL DEFAULT 0);
   CREATE INDEX IF NOT EXISTS moments_at ON moments (person, at);
-  CREATE TABLE IF NOT EXISTS spans (id TEXT PRIMARY KEY, person TEXT NOT NULL, machine TEXT NOT NULL, source TEXT NOT NULL,
-    from_at INTEGER NOT NULL, to_at INTEGER NOT NULL, name TEXT);
+  CREATE TABLE IF NOT EXISTS spans (id TEXT NOT NULL, person TEXT NOT NULL, machine TEXT NOT NULL, source TEXT NOT NULL,
+    from_at INTEGER NOT NULL, to_at INTEGER NOT NULL, name TEXT, PRIMARY KEY (person, id));
   CREATE INDEX IF NOT EXISTS spans_to ON spans (person, to_at);
   CREATE TABLE IF NOT EXISTS manual (id INTEGER PRIMARY KEY, person TEXT NOT NULL, grp TEXT NOT NULL, kind TEXT NOT NULL, from_at INTEGER NOT NULL, to_at INTEGER, min INTEGER);
   CREATE TABLE IF NOT EXISTS setup (person TEXT PRIMARY KEY, body TEXT NOT NULL, rev INTEGER NOT NULL, at TEXT NOT NULL);
@@ -66,10 +66,10 @@ export function openTimeStore({ file, now = Date.now }) {
       const was = lines(kept), is = lines(next.values()), differ = [...[...was].filter(([k]) => !is.has(k)), ...[...is].filter(([k]) => !was.has(k))].map(([, l]) => l);
       if (!differ.length) return null;
       const old = new Map(kept.map((r) => [r.id, r]));
-      for (const r of kept) if (!next.has(r.id)) sql('DELETE FROM spans WHERE id = ?').run(r.id);
+      for (const r of kept) if (!next.has(r.id)) sql('DELETE FROM spans WHERE person = ? AND id = ?').run(person, r.id);
       for (const r of next.values()) {
         if (!old.has(r.id)) sql('INSERT OR IGNORE INTO spans (id, person, machine, source, from_at, to_at, name) VALUES (?,?,?,?,?,?,?)').run(r.id, person, machine, source, r.from_at, r.to_at, r.name);
-        else if (old.get(r.id).to_at !== r.to_at) sql('UPDATE spans SET to_at = ? WHERE id = ?').run(r.to_at, r.id);
+        else if (old.get(r.id).to_at !== r.to_at) sql('UPDATE spans SET to_at = ? WHERE person = ? AND id = ?').run(r.to_at, person, r.id);
       }
       return { from: differ.reduce((n, l) => Math.min(n, l[0]), Infinity), to: differ.reduce((n, l) => Math.max(n, l[1]), -Infinity) };
     }),
@@ -77,8 +77,8 @@ export function openTimeStore({ file, now = Date.now }) {
     putSlots: (person, list) => tx(() => {
       const r = { added: 0, changed: 0, from: null, to: null };
       for (const s of list) {
-        const had = sql('SELECT to_at FROM spans WHERE id = ?').get(s.id); if (had && had.to_at >= s.to) continue;
-        sql("INSERT INTO spans (id, person, machine, source, from_at, to_at, name) VALUES (?,?,'local','page',?,?,?) ON CONFLICT (id) DO UPDATE SET to_at = MAX(to_at, excluded.to_at)").run(s.id, person, s.from, s.to, s.name);
+        const had = sql('SELECT to_at FROM spans WHERE person = ? AND id = ?').get(person, s.id); if (had && had.to_at >= s.to) continue;
+        sql("INSERT INTO spans (id, person, machine, source, from_at, to_at, name) VALUES (?,?,'local','page',?,?,?) ON CONFLICT (person, id) DO UPDATE SET to_at = MAX(to_at, excluded.to_at)").run(s.id, person, s.from, s.to, s.name);
         r[had ? 'changed' : 'added']++; r.from = Math.min(r.from ?? s.from, s.from); r.to = Math.max(r.to ?? s.to, s.to);
       }
       return r;
