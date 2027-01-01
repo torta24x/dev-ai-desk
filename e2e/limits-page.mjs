@@ -215,7 +215,7 @@ try {
     else { const r = await page.evaluate(async () => { const x = await fetch('/api/limits/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); return { status: x.status, body: await x.json().catch(() => null) }; });
       // 201 = a new record, 200 = a repeat run; both must carry the record id. Any other status fails.
       if (!((r.status === 201 || r.status === 200) && typeof r.body?.record?.id === 'string')) throw new Error(`save answered ${r.status} ${JSON.stringify(r.body)?.slice(0, 120)}`); }
-    await page.click('[data-testid="deploy-tab"]'); await page.click('[data-testid="system-tab"]'); // leave and come back: a fresh read
+    await page.click('#deskTab'); await page.click('[data-testid="system-tab"]'); // leave and come back: a fresh read
     await page.waitForFunction(() => document.querySelector('[data-lim-e1="card"] select, [data-testid="limits-slot"]'), null, { timeout: 15000 }).catch(() => {});
     if (!(await limitsCard())) throw new Error('card gone after the save');
   });
@@ -245,7 +245,8 @@ try {
   });
   await step('08 clean run: no errors, no other host, no switch, no keys typed', async () => {
     if (pageErrors.length) throw new Error(`page errors: ${pageErrors[0]}`);
-    if (consoleErrors.length) throw new Error(`console errors: ${consoleErrors[0]}`);
+    // 2027-01-01 (T-0425): over plain http these two answer 404: connectors and modules are changed on this machine or over https only. The browser writes that down.
+    const other = consoleErrors.filter((e) => !/404 \(Not Found\) http:\/\/127\.0\.0\.1:\d+\/api\/(?:connectors|modules)$/.test(e)); if (other.length) throw new Error(`console errors: ${other[0]}`);
     if (aborted.length) throw new Error(`a request to another host: ${aborted[0]}`);
     const acc = read(ACC_LOG).split('\n').filter(Boolean); if (acc.some((l) => !/^list\b/.test(l))) throw new Error(`cc-account got: ${acc.find((l) => !/^list\b/.test(l))}`);
     const tm = read(TMUX_LOG).split('\n').filter(Boolean).map((l) => JSON.parse(l)[0]);

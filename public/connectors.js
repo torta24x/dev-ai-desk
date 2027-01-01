@@ -39,11 +39,11 @@ export function passcodeDialog({ document, root }) {
   return { el, button, input, hidden, take, ask, closeDialog, faultLines, now: () => dialog };
 }
 
-export function mountConnectors({ document, root, tab, api, isOwner = () => false, openAccounts = () => {}, copy = null, win = globalThis, onDraw = () => {} }) {
+export function mountConnectors({ document, root, tab, api, isOwner = () => false, openAccounts = () => {}, copy = null, win = globalThis, onDraw = () => {}, onChange = () => {} }) {
   const { el, button, input, hidden, take, ask, closeDialog, faultLines, now } = passcodeDialog({ document, root });
   let data = null, open = false; const busy = new Set(); // ids of the connectors that are tested now
 
-  const taken = (out) => { if (out?.connectors) data = out; draw(); };
+  const taken = (out) => { if (out?.connectors) { data = out; onChange(); } draw(); }; // a new desk: a connector can switch its module on
   function edit(kind, c = null) {
     const k = data.kinds[kind], fields = k.fields.filter((f) => !f.secret), name = input('text', 'con-f-name', 'Name *', c?.name ?? ''), made = fields.map((f) => {
       const v = c?.[f.key]; return { f, ...input(f.type === 'flag' ? 'checkbox' : 'text', `con-f-${f.key}`, `${f.label}${f.required ? ' *' : ''}`, f.type === 'flag' ? v !== false : Array.isArray(v) ? v.join(', ') : v ?? '', HINT[f.key]) };

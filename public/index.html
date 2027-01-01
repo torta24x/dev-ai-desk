@@ -735,7 +735,7 @@ asks.add('deploy', { prime: there('/api/pipeline', 'depTab'), tab: document.getE
 asks.add('usage', { prime: there('/api/usage', 'usageTab'), tab: document.getElementById('usageTab') });
 // 2027-01-01 (T-0425): Settings > Connectors. Only an owner asks; the answer shows the button
 let modules = {};
-const settings = mountConnectors({ document, root: document.getElementById('conBox'), onDraw: () => modules.draw?.(), tab: document.getElementById('setBtn'), isOwner: () => B.isOwner?.() === true, openAccounts: () => document.getElementById('accBtn').click(), win: window,
+const settings = mountConnectors({ document, root: document.getElementById('conBox'), onDraw: () => modules.draw?.(), onChange: () => modules.refresh?.(), tab: document.getElementById('setBtn'), isOwner: () => B.isOwner?.() === true, openAccounts: () => document.getElementById('accBtn').click(), win: window,
   api: asks.watch((method, path, body) => deskApi(method, path, body), (method, path) => method === 'GET' && path === '/api/connectors') });
 asks.add('settings', { prime: () => settings.prime(), tab: document.getElementById('setBtn'), onAnswer: (yes) => { if (yes) pages?.restore('settings'); } });
 // Is the name one that a person chose (or signed in as), and not the first of the list that the page took by itself?
