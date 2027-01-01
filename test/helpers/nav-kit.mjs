@@ -12,7 +12,7 @@ export const BR = '0123456789abcdef', BR2 = 'fedcba9876543210', AG = '0123456789
 // [path, view, parts]: one or more of each row of the list (nav-plan-r2 section 4, contract C11), written by hand.
 export const PAGES = [
   ['/board', 'board', []], ['/activity', 'activity', []], ['/machines', 'machines', []], ['/branches', 'branches', []], ['/ci', 'ci', []], ['/deploy', 'deploy', []],
-  ['/reports', 'reports', []], ['/docs', 'docs', []], ['/handover', 'handover', []], ['/usage', 'usage', []], ['/accounts', 'accounts', []],
+  ['/reports', 'reports', []], ['/docs', 'docs', []], ['/handover', 'handover', []], ['/usage', 'usage', []], ['/accounts', 'accounts', []], ['/my-time', 'my-time', []],
   [`/activity/${AG}`, 'activity', [AG]], [`/activity/${UUID}`, 'activity', [UUID]], ['/activity/a', 'activity', ['a']], [`/activity/${'a'.repeat(64)}`, 'activity', ['a'.repeat(64)]],
   [`/branches/${BR}`, 'branches', [BR]],
   ['/ci/run1', 'ci', ['run1']], ['/ci/run1/job2', 'ci', ['run1', 'job2']], ['/ci/2026-12-29_1.a/E2E_Shard-1.x', 'ci', ['2026-12-29_1.a', 'E2E_Shard-1.x']], ['/ci/run1/.summary', 'ci', ['run1', '.summary']],
@@ -24,7 +24,7 @@ export const PAGES = [
 // Not a page, for the list and for the server. '//x' is apart: new URL() makes it '/', the old answer of the server.
 export const NOT_PAGES = ['/nope', '/board/', '/board/x', '/board/T-', '/board/T-1234567890', '/board/T-1/x', '/board/t-1', '/ci/', '/ci/a/b/c', '/ci/Run1', '/ci/run1/', '/ci/run1/a%2Fb', '/prompts', '/threads', '/prompt', '/src/server.mjs', '/Board', '/boards', '/xboard', '/board.html',
   '/index.html/board', '/docs/map/p_1', `/docs/file/p_${HEX12}`, '/docs/none', '/docs/uml/UP', '/docs/flows/a/b', '/docs/graphs/1a', '/branches/xyz', `/branches/${BR.slice(1)}`, `/branches/${BR}0`, `/branches/${BR.toUpperCase()}`, '/branches/feature%2Fone', '/branches/feature/one',
-  '/activity/a/b', '/activity/-a', `/activity/${'a'.repeat(65)}`, '/activity/a%2Fb', '/machines/x', '/reports/x', '/handover/x', '/usage/x', '/accounts/x', '/deploy/a/b', '/deploy/', '/login/x', '/api', '/config.json'];
+  '/activity/a/b', '/activity/-a', `/activity/${'a'.repeat(65)}`, '/activity/a%2Fb', '/machines/x', '/reports/x', '/handover/x', '/usage/x', '/accounts/x', '/my-time/x', '/deploy/a/b', '/deploy/', '/login/x', '/api', '/config.json'];
 
 // ---- the address bar ----
 // A window with one tab's history as a browser keeps it: pushState cuts the entries in front, go() lands later with a popstate, and a new hash

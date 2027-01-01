@@ -9,7 +9,7 @@ import { fakeWindow, settle as rest } from './nav-kit.mjs';
 
 const file = (f) => readFileSync(new URL(`../../public/${f}`, import.meta.url), 'utf8');
 const VOID = new Set(['link', 'meta', 'input', 'br', 'img']);
-const VIEW_HIDES = ['[data-change]', '[data-private]', '#accBtn', '#docsTab', '#promptTab', '#hoTab', '#usageTab']; // viewer.js, by its CSS
+const VIEW_HIDES = ['[data-change]', '[data-private]', '#accBtn', '#docsTab', '#promptTab', '#hoTab', '#usageTab', '#mtTab', '#mtBar']; // viewer.js, by its CSS
 
 // The body of the page as nodes. The scripts are given back as text.
 function grow(p, html) {
@@ -66,6 +66,7 @@ export async function openDesk(t, url = '/', { config = {}, viewer = null, stora
     '/prompt.js': { mountPrompt(o) { calls.push('prompt mounted'); const recheck = async () => { const a = await api('/api/prompts'); o.tab.hidden = a.enabled !== true; if (o.count) o.count.textContent = '0'; }; recheck(); return { ...seen('prompt'), recheck }; } },
     '/branches.js': { mountBranches(o) { w.brOpts = o; let id = null; w.branch = (x) => { id = x; o.address?.set(x ? [x] : []); }; return { ...closing('branches', o), prime: async () => { if (late) await new Promise((r) => setTimeout(r, late)); o.tab.hidden = !there.branches; }, open: async (parts) => { calls.push(`branch ${parts.join(' ')}`.trim()); if (parts.length && w.gone.includes(parts[0])) return false; id = parts[0] ?? null; return true; } }; } },
     '/reports.js': { mountReports: () => ({ ...seen('reports'), prime() {} }) }, '/handover.js': { mountHandover: (o) => ({ ...seen('handover'), prime: async () => { o.tab.hidden = !(there.handover && !viewer); }, there: () => there.handover && !viewer, shown() {}, show() { calls.push('handover show'); return api('/api/handover'); } }) },
+    '/my-time.js': { mountMyTime: (o) => ({ ...seen('my-time'), prime: async () => { o.tab.hidden = !(there.myTime && !viewer); } }) }, // T-0429
     '/close-many.js': { mountCloseMany: () => ({ paint: () => {} }) }, // T-0393
     '/connectors.js': { mountConnectors: (o) => ({ ...seen('settings'), prime: async () => { o.tab.hidden = there.settings !== true; return !o.tab.hidden; } }) }, // T-0425
     '/gh-sync.js': { mountGhSync: () => ({ poll: async () => {}, of: () => null }) }, // T-0406
@@ -90,7 +91,7 @@ export async function openDesk(t, url = '/', { config = {}, viewer = null, stora
   for (const j of jobs) await j.catch((e) => errors.push(`script: ${e.message}`));
 
   const settle = async (n = 14) => { for (let i = 0; i < 3; i++) { await rest(Math.ceil(n / 3)); for (const e of [...eyes]) e.see(); } await rest(2); };
-  const shown = () => { const on = ['cards', 'usageMain', 'ciMain', 'systemMain', 'branchesMain', 'deployMain', 'promptMain', 'reportsMain', 'docsMain', 'handoverMain'].filter((id) => $(id) && !$(id).hidden); assert.equal(on.length, 1, `one page on the screen, not ${on.join(', ')}`); return on[0] === 'cards' ? w.cardsOpts.root.dataset.front ?? w.dualFront() : on[0].replace('Main', '').replace('system', 'machines'); };
+  const shown = () => { const on = ['cards', 'usageMain', 'ciMain', 'systemMain', 'branchesMain', 'deployMain', 'promptMain', 'reportsMain', 'docsMain', 'handoverMain', 'myTimeMain'].filter((id) => $(id) && !$(id).hidden); assert.equal(on.length, 1, `one page on the screen, not ${on.join(', ')}`); return on[0] === 'cards' ? w.cardsOpts.root.dataset.front ?? w.dualFront() : on[0].replace('Main', '').replace('system', 'machines').replace('myTime', 'my-time'); };
   w.dualFront = () => kept.get(`desk-dual:${viewer ?? 'owner1'}`) ?? 'board';
   Object.assign(w, { p, doc, win, bar, clock, $, settle, shown, B: win.DeskBoard, visible: (id) => { for (let n = $(id); n?.tagName; n = n.parentNode) if (computed(n).display === 'none') return false; return Boolean($(id)); },
     press: async (id) => { p.press(typeof id === 'string' ? $(id) : id); await settle(); }, key: async (key, init = {}, target = null) => { const n = target ?? doc.activeElement ?? doc.body; const ev = fire(n?.tagName ? n : doc.body, 'keydown', { key, ...init }); if ((key === 'Enter' || key === ' ') && n?.tagName === 'BUTTON' && !ev.defaultPrevented) fire(n, 'click', { button: 0 }); await settle(); return ev; } });

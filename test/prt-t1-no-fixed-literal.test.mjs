@@ -16,7 +16,7 @@ const DRY = 'T-0247 dry run in flight', TOOL = 'tool: run by hand for one job, n
   CLAUDE = "the folder of Claude Code itself, the same on any machine: a default under a config key";
 const row = (reason, file, ...words) => words.map((word) => ({ file, word, reason }));
 const ALLOW = [...row(ALIAS, 'src/connectors-contract.mjs', 'qserver', "'mac'", '.claude', '.claude-accounts'),
-  ...row(CLAUDE, 'src/config.mjs', '.claude', '.claude-accounts'), ...row(CLAUDE, 'config.example.json', '.claude'), ...row(CLAUDE, 'src/server.mjs', '.claude'),
+  ...row(CLAUDE, 'src/config.mjs', '.claude', '.claude-accounts'), ...row(CLAUDE, 'config.example.json', '.claude'), ...row(CLAUDE, 'src/mac-moments.mjs', '.claude'), ...row(CLAUDE, 'src/server.mjs', '.claude'),
   ...row(DRY, 'src/handover-run.mjs', '.claude-accounts'), ...row(DRY, 'src/handover-snapshot.mjs', '.claude'), ...row(DRY, 'src/handover.mjs', '.claude'), ...row(DRY, 'scripts/handover-holds-install.mjs', 'qserver'),
   ...row(OWN, 'src/ag-reporter.mjs', 'qserver', "'mac'", '.claude'), ...row(OWN, 'src/mac-reporter.mjs', 'Qserver_IP', 'my-ops', "'mac'", '.claude'), ...row(OWN, 'scripts/mac-reporter-update.sh', 'Qserver_IP'), ...row(OWN, 'bin/ci-run.mjs', 'qserver'),
   ...row(TOOL, 'scripts/public-safe.mjs', 'AC_ERP', 'my-ops'), ...row(TOOL, 'scripts/t0215-collector-block.mjs', '.claude'), ...row(TOOL, 'scripts/t0215-parity.mjs', '.claude'), ...row(TOOL, 'scripts/t0215-proof.mjs', '.claude'), ...row(TOOL, 'scripts/t0237-round.mjs', "'mac'", '.claude')];

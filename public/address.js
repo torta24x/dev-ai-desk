@@ -23,6 +23,7 @@ const SHAPES = {
   docs: ['', '/(map|uml|flows|graphs)', '/(map)/(p_[0-9a-f]{12})', '/(uml|flows)/([a-z0-9]{1,20})', '/(file|near)/(f_[0-9a-f]{12})', '/(graphs)/([a-z][a-z0-9-]{0,30})', '/(atlas)', '/(atlas)/([a-z0-9][a-z0-9-]{0,39})'], // D23 (T-0404): the Atlas tree
   handover: [''],
   usage: [''],
+  'my-time': [''], // T-0429
   accounts: [''],
   settings: ['/(connectors)'], // 2027-01-01 (T-0425)
 };

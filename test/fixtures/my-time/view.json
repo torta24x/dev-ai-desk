@@ -1,0 +1,253 @@
+{
+ "on": true,
+ "day": "2026-12-30",
+ "today": "2026-12-30",
+ "now": 1798632000000,
+ "since": 1796083200000,
+ "rev": 3,
+ "settings": {
+  "gapMin": 10,
+  "leadMin": 2,
+  "eachMin": 0,
+  "dayStart": "04:00",
+  "zone": null,
+  "stagePcts": [
+   80,
+   100
+  ],
+  "overEveryMin": 30,
+  "pageRule": "last",
+  "timerMaxMin": 120,
+  "relayStarts": [
+   "<pasted_content"
+  ]
+ },
+ "zone": "UTC",
+ "planned": {
+  "min": 480,
+  "ofMin": 1440
+ },
+ "totalMs": 22217000,
+ "groups": [
+  {
+   "id": "g0000000a",
+   "name": "Group A",
+   "limitMin": 240,
+   "usedMs": 6017000,
+   "leftMs": 8383000,
+   "state": "ok",
+   "running": null,
+   "members": [
+    {
+     "kind": "repo",
+     "name": "alpha"
+    }
+   ],
+   "parts": [
+    {
+     "kind": "repo",
+     "name": "alpha",
+     "ms": 3600000,
+     "n": 12,
+     "first": 1798621200000,
+     "last": 1798624200000
+    },
+    {
+     "kind": "ticket",
+     "name": "T-0001",
+     "ms": 2417000,
+     "n": 3,
+     "first": 1798624800000,
+     "last": 1798626000000
+    }
+   ]
+  },
+  {
+   "id": "g0000000b",
+   "name": "Group B",
+   "limitMin": 120,
+   "usedMs": 6000000,
+   "leftMs": 1200000,
+   "state": "near",
+   "running": null,
+   "members": [
+    {
+     "kind": "repo",
+     "name": "beta"
+    }
+   ],
+   "parts": [
+    {
+     "kind": "repo",
+     "name": "beta",
+     "ms": 6000000,
+     "n": 20,
+     "first": 1798617600000,
+     "last": 1798623600000
+    }
+   ]
+  },
+  {
+   "id": "g0000000c",
+   "name": "Group C",
+   "limitMin": 120,
+   "usedMs": 7800000,
+   "leftMs": 0,
+   "state": "over",
+   "running": 1798630200000,
+   "members": [
+    {
+     "kind": "repo",
+     "name": "tools"
+    }
+   ],
+   "parts": [
+    {
+     "kind": "timer",
+     "name": "timer",
+     "ms": 1800000,
+     "n": 1,
+     "first": 1798630200000,
+     "last": 1798632000000
+    },
+    {
+     "kind": "repo",
+     "name": "tools",
+     "ms": 6000000,
+     "n": 9,
+     "first": 1798626600000,
+     "last": 1798630200000
+    }
+   ]
+  }
+ ],
+ "other": {
+  "usedMs": 2400000,
+  "parts": [
+   {
+    "kind": "repo",
+    "name": "gamma",
+    "ms": 2400000,
+    "n": 4,
+    "first": 1798628400000,
+    "last": 1798630800000
+   }
+  ]
+ },
+ "notSeen": {
+  "relay": 2,
+  "unclear": 1,
+  "unclearUntil": 1798628400000,
+  "skipped": 0,
+  "behindBytes": 0,
+  "relayLog": true,
+  "machines": [
+   {
+    "name": "m2",
+    "at": null,
+    "stale": false
+   }
+  ]
+ },
+ "week": [
+  {
+   "day": "2026-12-24",
+   "usedMs": 3600000,
+   "plannedMin": 480,
+   "groups": [
+    {
+     "name": "Group A",
+     "usedMs": 3600000,
+     "limitMin": 240
+    }
+   ]
+  },
+  {
+   "day": "2026-12-25",
+   "usedMs": 3660000,
+   "plannedMin": 480,
+   "groups": [
+    {
+     "name": "Group A",
+     "usedMs": 3600000,
+     "limitMin": 240
+    }
+   ]
+  },
+  {
+   "day": "2026-12-26",
+   "usedMs": 7800000,
+   "plannedMin": 480,
+   "groups": [
+    {
+     "name": "Group A",
+     "usedMs": 3600000,
+     "limitMin": 240
+    }
+   ]
+  },
+  {
+   "day": "2026-12-27",
+   "usedMs": 3780000,
+   "plannedMin": 480,
+   "groups": [
+    {
+     "name": "Group A",
+     "usedMs": 3600000,
+     "limitMin": 240
+    }
+   ]
+  },
+  {
+   "day": "2026-12-28",
+   "usedMs": 3840000,
+   "plannedMin": 480,
+   "groups": [
+    {
+     "name": "Group A",
+     "usedMs": 3600000,
+     "limitMin": 240
+    }
+   ]
+  },
+  {
+   "day": "2026-12-29",
+   "usedMs": 3900000,
+   "plannedMin": 480,
+   "groups": [
+    {
+     "name": "Group A",
+     "usedMs": 3600000,
+     "limitMin": 240
+    }
+   ]
+  },
+  {
+   "day": "2026-12-30",
+   "usedMs": 3960000,
+   "plannedMin": 480,
+   "groups": [
+    {
+     "name": "Group A",
+     "usedMs": 3600000,
+     "limitMin": 240
+    }
+   ]
+  }
+ ],
+ "bars": [],
+ "names": {
+  "repos": [
+   "alpha",
+   "beta",
+   "tools",
+   "gamma"
+  ],
+  "sessions": [
+   "lead"
+  ],
+  "tickets": [
+   "T-0001"
+  ]
+ }
+}

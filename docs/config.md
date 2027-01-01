@@ -864,6 +864,19 @@ A stop record must exist before limits.on: add the skill watch cron line or run 
 | limits.dir | string or null | null (= ~/.claude/limit-stops) | Folder of the stop records, one JSON file per stop. ~ allowed. | "~/.claude/limit-stops" |
 | limits.scanMs | integer | 30000 | Least time between two live scans of the panes. Floor 30000. No look at the card = no scan. | 30000 |
 
+## myTime
+
+The owner's own time: how long he worked today for each group of repos, and the day's limits. Off by default. The long form is in [my-time.md](my-time.md).
+
+| Key | What it does |
+|---|---|
+| myTime.enabled | true turns it on. Off = no tab, no reader, no file. |
+| myTime.person | Whose time it is (default: the first owner). Nobody else sees it. |
+| myTime.relayLog | File that the tmux hook of scripts/time-relay-install.mjs writes. Without it, messages in a tmux window are not counted. |
+| myTime.warnFile | File that gets one line at each warning. Empty = none. |
+| myTime.expect | Names of other machines that should report, for "no data yet". |
+| myTime.tickMs, myTime.readBytes | How often it reads, and how many bytes at most each time. |
+
 ## Reports that run
 
 Delta 2026-12-31 (T-0412). The Reports tab can show pause, play, run now and archive for each report. Three files sit in the inbox folder (the folder of reports.json). Each file has one writer.

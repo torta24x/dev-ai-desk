@@ -91,6 +91,14 @@ export const ROUTES = T(`
   POST  /api/chat/cancel                        both   a    change
   POST  /api/chainflow                          both   a    change
   POST  /api/layout                             both   a    change
+  GET   /api/my-time                            both   a
+  GET   /api/my-time/bar                        both   a
+  POST  /api/my-time/groups                     both   a    change
+  POST  /api/my-time/timer                      both   a    change
+  POST  /api/my-time/beat                       both   a    change
+  POST  /api/my-time/dismiss                    both   a    change
+  POST  /api/my-time/delete                     both   a    change
+  POST  /api/my-time/moment                     local  ag   change
   POST  /api/system/refresh                     both   a    change
   POST  /api/usage/refresh                      both   a    change
   POST  /api/limits/save                        both   a    change
