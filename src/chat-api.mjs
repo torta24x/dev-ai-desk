@@ -73,7 +73,8 @@ export function openChat({ config, example = {}, file, dataDir, home, projectsDi
     tmuxVersion: parts.tmuxVersion ?? (async () => { const r = await exec('tmux', ['-V']); return r.code === 0 ? r.stdout : ''; }) });
 
   const publicOpen = c.publicOn === true && (c.publicAccess === 'not_required' || config.access?.enabled === true);
-  const on = (publicMode) => c.enabled === true && Boolean(branches) && branches.enabled !== false && (publicMode ? publicOpen : true);
+  let shut = false; const flying = new Set(); // 2027-01-01 (T-0425): off for good, and the requests that are under way
+  const on = (publicMode) => !shut && c.enabled === true && Boolean(branches) && branches.enabled !== false && (publicMode ? publicOpen : true);
   // On the closed public side a signed-in person learns one thing: the chat is there, at the local address.
   const board = (publicMode) => (publicMode && !publicOpen && on(false) ? { on: false, why: 'address' } : { on: on(publicMode), send: on(publicMode) && sender.sendOn() && sender.proof().ok });
 
@@ -114,5 +115,10 @@ export function openChat({ config, example = {}, file, dataDir, home, projectsDi
     const { title, ...rows } = await (after !== null ? reader.after(session.sessionId, after, viewer) : before !== null ? reader.before(session.sessionId, before, viewer) : reader.first(session.sessionId, viewer));
     return ok({ session: { ref: session.ref, name: maskText(session.name).slice(0, 80), state: session.state, title: title ?? session.title ?? null }, ...rows, sends: log.sends(session.sessionId, viewer).map((s) => (s.state === 'queued' ? { ...s, why: sender.whyOf(s.id) } : s)) });
   }
-  return { route, on, board, ready: sender.ready, tick: sender.tick, active: sender.active, close: () => { sender.close(); log.close(); } };
+  // 2027-01-01 (T-0425): a request that is under way when the chat goes off may fall over its closed store: it says that the chat is off.
+  const asked = (req) => { const work = route(req).catch((e) => { throw shut ? off() : e; }), done = () => flying.delete(work); flying.add(work); work.then(done, done); return work; };
+  const shutNow = () => { shut = true; sender.close(); }; let closed = false;
+  // shut: nothing begins any more. idle: the round and the requests under way have ended. close: shut, and the store is let go.
+  return { route: asked, on, board, ready: sender.ready, tick: sender.tick, active: sender.active, shut: shutNow, idle: async () => { await Promise.allSettled([sender.idle(), ...flying]); },
+    close: () => { shutNow(); if (!closed) { closed = true; log.close(); } } };
 }
