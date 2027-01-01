@@ -10,6 +10,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { ASK, ROOT, cliBox, engine, parts, store, tempDir, until, cleanEnv } from './hnd-engine-box.mjs';
 import { UNIT } from '../src/handover-contract.mjs';
 
+if (!process.env.XDG_RUNTIME_DIR && existsSync(`/run/user/${process.getuid()}/bus`)) process.env.XDG_RUNTIME_DIR = `/run/user/${process.getuid()}`; // a shell of tmux has none: §3 and §4 ran nowhere on such a machine
 const noSystemd = (() => { try { execFileSync('systemd-run', ['--user', '--wait', '--collect', '--quiet', '/bin/true'], { stdio: 'ignore', timeout: 15_000 }); return false; } catch { return 'no user systemd here'; } })();
 async function launched(t, more = {}) { const p = parts(tempDir(t)); Object.assign(p.opts, more); const e = await engine(p.opts); t.after(() => e.end()); const run = await e.begin(ASK); return { ...p, e, run }; }
 // Refuses to run anything but a user service with this file's own unit name.
@@ -42,4 +43,17 @@ test('HND-T6 §4 the real engine in a real unit finds its own desk folder and cl
   const r = await really(p.launches[0].map((x) => (x === `--unit=${UNIT.dry}` ? `--unit=${unit}` : x))); assert.equal(r.code, 0, r.err); assert.ok(p.launches[0].some((x) => x.startsWith(ROOT)));
   t.after(() => { try { execFileSync('systemctl', ['--user', 'stop', `${unit}.service`], { stdio: 'ignore' }); } catch { /* it ended by itself */ } });
   const s = await store(b.file); t.after(() => s.end()); await until('the run closed', () => s.run(run.id).closedAt, 30_000); assert.equal(s.run(run.id).failed, null); assert.equal(s.run(run.id).counts.sessions, 1); assert.ok(existsSync(join(s.run(run.id).dir, 'CARD.txt')));
+});
+// §5 and §6 (1 January 2027, the owner's Dry run ended with "the engine could not be started"): a desk that was started in tmux at boot has no XDG_RUNTIME_DIR, so systemd-run and systemctl do not find the
+// user services that do run. The box names the folder of this user for these two commands. §3 and §4 skip in such a shell, which is why nobody saw it; §6 is the real button path and skips only where the folder is not there.
+const { realBox, serviceEnv } = await import('../src/handover.mjs'); const BUS = `/run/user/${process.getuid()}`;
+test('HND-T6 §5 the two commands of the user services get the folder of this user, and no other command does', async () => {
+  const there = (p) => p === '/run/user/77/bus'; assert.equal(serviceEnv({ A: '1' }, 77, there).XDG_RUNTIME_DIR, '/run/user/77'); assert.equal(serviceEnv({ A: '1' }, 77, there).A, '1'); assert.equal(serviceEnv({ XDG_RUNTIME_DIR: '' }, 77, there).XDG_RUNTIME_DIR, '/run/user/77');
+  assert.equal(serviceEnv({ XDG_RUNTIME_DIR: '/made/up' }, 77, there).XDG_RUNTIME_DIR, '/made/up', 'one that is set stays'); assert.equal(serviceEnv({ A: '1' }, 78, there).XDG_RUNTIME_DIR, undefined, 'no such folder: nothing is made up');
+  const seen = [], box = realBox({ home: '/made/up', config: { runsDir: '/made/up/runs' }, exec: async (...a) => { seen.push(a); return { code: 0, stdout: '', stderr: '' }; } }); for (const c of ['systemd-run', 'systemctl', 'tmux', 'crontab']) await box.exec(c, ['x']);
+  assert.deepEqual(seen.map((a) => [a[0], a[1], Boolean(a[2]?.env)]), [['systemd-run', ['x'], true], ['systemctl', ['x'], true], ['tmux', ['x'], false], ['crontab', ['x'], false]]);
+});
+test('HND-T6 §6 the real command starts from a shell without XDG_RUNTIME_DIR', { skip: existsSync(`${BUS}/bus`) ? false : 'no user services here' }, async (t) => {
+  const was = { ...process.env }; t.after(() => { for (const k of ['XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']) if (was[k] !== undefined) process.env[k] = was[k]; }); delete process.env.XDG_RUNTIME_DIR; delete process.env.DBUS_SESSION_BUS_ADDRESS;
+  const box = realBox({ home: tempDir(t), config: { runsDir: '/made/up/runs' } }), r = await box.exec('systemd-run', ['--user', `--unit=hndtest-${process.pid}-c`, '--wait', '--collect', '--quiet', '/bin/true']); assert.equal(r.code, 0, r.stderr); assert.match((await box.exec('systemctl', ['--user', 'is-system-running'])).stdout, /running|degraded/);
 });

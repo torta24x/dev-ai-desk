@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dry run of a handover (T-0247): the button starts its engine also when the desk itself was started in tmux at boot. Before, it ended with "the engine could not be started".
 - Close many tickets at once (T-0393): in the column Waiting on you an owner presses Select, ticks tickets (or all) and closes them with one press. Each ticket goes through
   the owner's Close by itself. A link `/board?close=T-0001,T-0002` ticks tickets; it closes nothing.
 - What a view user sees (T-0269): Board, tickets, Activity and Reports, and only the projects that an owner ticked on the Accounts page. Nothing is ticked from the start.

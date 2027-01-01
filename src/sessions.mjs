@@ -20,10 +20,10 @@ export const BG_EXIT = /Move to background and exit/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const err = (code, message) => new DeskError(code, message, FIX[code]());
 
-export function realExec(cmd, args) {
+export function realExec(cmd, args, { env } = {}) { // env: the whole environment of the command; none = this process's own
   return new Promise((resolve) => {
     try {
-      execFile(cmd, args, { timeout: 10_000, maxBuffer: 16 * 1024 * 1024, shell: false }, (e, stdout, stderr) => {
+      execFile(cmd, args, { timeout: 10_000, maxBuffer: 16 * 1024 * 1024, shell: false, ...(env ? { env } : {}) }, (e, stdout, stderr) => {
         if (!e) return resolve({ code: 0, stdout: String(stdout), stderr: String(stderr) });
         const code = typeof e.code === 'number' ? e.code : (e.code === 'ENOENT' ? 127 : 1);
         resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr || e.message) });

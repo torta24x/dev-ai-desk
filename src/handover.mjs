@@ -30,7 +30,13 @@ const ENV = PLACES; // the desk's own places, handed on to the service
 const tilde = (p, home) => (p === '~' ? home : String(p).startsWith('~/') ? join(home, p.slice(2)) : p);
 const homely = (v, home) => (typeof v === 'string' ? tilde(v, home) : Array.isArray(v) ? v.map((x) => homely(x, home)) : v);
 
-export function realBox({ home, config, exec = realExec }) {
+// 2027-01-01 (T-0247): systemd-run and systemctl find the user services by XDG_RUNTIME_DIR. A desk that started in tmux at boot has none, so the Dry run button could not start its engine.
+export function serviceEnv(env = process.env, uid = process.getuid?.(), there = existsSync) {
+  const dir = `/run/user/${uid}`; return env.XDG_RUNTIME_DIR || uid === undefined || !there(`${dir}/bus`) ? { ...env } : { ...env, XDG_RUNTIME_DIR: dir };
+}
+const SERVICES = new Set(['systemd-run', 'systemctl']);
+export function realBox({ home, config, exec: run = realExec }) {
+  const exec = (cmd, args) => (SERVICES.has(cmd) ? run(cmd, args, { env: serviceEnv() }) : run(cmd, args));
   const claudeDir = join(home, '.claude');
   return { exec, home, claudeDir, procDir: '/proc', runsDir: tilde(config.runsDir, home), now: Date.now, load: () => loadavg()[0],
     crontab: async () => { const r = await exec('crontab', ['-l']); if (r.code === 0) return r.stdout;
