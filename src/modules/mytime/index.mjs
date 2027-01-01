@@ -37,7 +37,7 @@ export default defineModule({
     const api = await code(); if (!api) throw fault(NO_CODE);
     const own = given(ctx.values), { config, site } = ctx; if (!isOwner(own.person, config)) throw fault(NO_PERSON);
     const mine = api.openMyTime({ config: { ...config, myTime: { ...config.myTime, ...own, enabled: true } }, dataDir: ctx.dataDir, inboxDir: ctx.inboxDir,
-      projectsDirs: [config.flow?.projectsDir ?? config.activityDir ?? site.projectsDir], sessionsDir: site.sessionsDir, tickets: () => ctx.store.kept(), ...(ctx.kindOf ? { kindOf: ctx.kindOf } : {}), log: ctx.log });
+      projectsDirs: [config.flow?.projectsDir ?? config.activityDir ?? site.projectsDir], sessionsDir: site.sessionsDir, home: ctx.home, tickets: () => ctx.store.kept(), ...(ctx.kindOf ? { kindOf: ctx.kindOf } : {}), log: ctx.log });
     if (!mine) throw fault({ why: 'its data file cannot be opened or closed to others', fix: 'look at the rights of the data folder' });
     live = mine;
     // Its own start() would make a timer that the registry does not see.

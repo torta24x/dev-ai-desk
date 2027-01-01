@@ -6,7 +6,7 @@ import { closeToOthers } from './chat-api.mjs';
 import { GROUP_ID_RE, KEEP_DAY_DAYS, KEEP_MOMENT_DAYS, cleanGroups, cleanSettings, fault } from './time-contract.mjs';
 
 const DAY = 86400000;
-// warned.grp + stage is the key of a day: a stage speaks once, also after a restart. days.grp '' = Other.
+// warned.grp + stage is the key of a day: a stage speaks once, also after a restart; limit_min is the limit it spoke for, and a higher one lets it speak again. days.grp '' = Other.
 const TABLES = `
   CREATE TABLE IF NOT EXISTS moments (id TEXT PRIMARY KEY, at INTEGER NOT NULL, person TEXT NOT NULL, machine TEXT NOT NULL, kind TEXT NOT NULL,
     session TEXT, repo TEXT, ticket TEXT, page TEXT, relay INTEGER NOT NULL DEFAULT 0);
@@ -14,7 +14,7 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS manual (id INTEGER PRIMARY KEY, person TEXT NOT NULL, grp TEXT NOT NULL, kind TEXT NOT NULL, from_at INTEGER NOT NULL, to_at INTEGER, min INTEGER);
   CREATE TABLE IF NOT EXISTS setup (person TEXT PRIMARY KEY, body TEXT NOT NULL, rev INTEGER NOT NULL, at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS days (day TEXT NOT NULL, person TEXT NOT NULL, grp TEXT NOT NULL, name TEXT NOT NULL, limit_min INTEGER, used_ms INTEGER NOT NULL, PRIMARY KEY (day, person, grp));
-  CREATE TABLE IF NOT EXISTS warned (day TEXT NOT NULL, person TEXT NOT NULL, grp TEXT NOT NULL, stage TEXT NOT NULL, at INTEGER NOT NULL, closed_at INTEGER, PRIMARY KEY (day, person, grp, stage));
+  CREATE TABLE IF NOT EXISTS warned (day TEXT NOT NULL, person TEXT NOT NULL, grp TEXT NOT NULL, stage TEXT NOT NULL, at INTEGER NOT NULL, closed_at INTEGER, limit_min INTEGER, PRIMARY KEY (day, person, grp, stage));
   CREATE TABLE IF NOT EXISTS cursors (file TEXT PRIMARY KEY, ino INTEGER NOT NULL, pos INTEGER NOT NULL, skip INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, tmux TEXT, cwd_repo TEXT, seen INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);`;
@@ -26,6 +26,7 @@ export function openTimeStore({ file, now = Date.now }) {
   const db = new DatabaseSync(file, { timeout: 5000 });
   try {
     db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;'); db.exec(TABLES);
+    if (!db.prepare('PRAGMA table_info(warned)').all().some((c) => c.name === 'limit_min')) db.exec('ALTER TABLE warned ADD COLUMN limit_min INTEGER'); // a file from before the column: null = any limit
     const open = closeToOthers(dirname(file), file); if (open) throw new Error(open);
   } catch (e) { db.close(); throw e; }
   const made = new Map(), sql = (text) => { let s = made.get(text); if (!s) made.set(text, s = db.prepare(text)); return s; };
@@ -82,8 +83,9 @@ export function openTimeStore({ file, now = Date.now }) {
     }),
     days: (person, fromDay, toDay) => sql('SELECT day, grp, name, limit_min, used_ms FROM days WHERE person = ? AND day >= ? AND day <= ? ORDER BY day, rowid').all(person, fromDay, toDay),
 
-    fired: (day, person) => sql('SELECT grp, stage, at, closed_at FROM warned WHERE day = ? AND person = ? ORDER BY at, rowid').all(day, person),
-    fire: (day, person, grp, stage, at, closedAt = null) => Number(sql('INSERT OR IGNORE INTO warned (day, person, grp, stage, at, closed_at) VALUES (?,?,?,?,?,?)').run(day, person, grp, stage, at, closedAt).changes) > 0,
+    fired: (day, person) => sql('SELECT grp, stage, at, closed_at, limit_min FROM warned WHERE day = ? AND person = ? ORDER BY at, rowid').all(day, person),
+    fire: (day, person, grp, stage, at, closedAt = null, limitMin = null) => Number(sql(`INSERT INTO warned (day, person, grp, stage, at, closed_at, limit_min) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT (day, person, grp, stage) DO UPDATE SET at = excluded.at, closed_at = excluded.closed_at, limit_min = excluded.limit_min WHERE warned.limit_min < excluded.limit_min`).run(day, person, grp, stage, at, closedAt, limitMin).changes) > 0,
     dismiss: (day, person, grp, stage, at) => { sql('UPDATE warned SET closed_at = ? WHERE day = ? AND person = ? AND grp = ? AND stage = ? AND closed_at IS NULL').run(at, day, person, grp, stage); },
 
     // files: the transcripts that are there now; not given = their places stay.

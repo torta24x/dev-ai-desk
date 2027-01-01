@@ -58,10 +58,10 @@ export function minutes({ day, now, moments, manual = [], groups, settings, tick
   const give = (row, kind, name, ms) => { const p = partIn(row, kind, name); p.ms += ms; row.ms += ms; return p; };
   const seen = (p, at, end = at) => { p.n++; p.first = Math.min(p.first ?? at, at); p.last = Math.max(p.last ?? end, end); };
 
-  // Timers first: they win over every moment of the same minutes.
+  // Timers first: they win over every moment of the same minutes. Only a running one is cut at its longest time.
   const timers = []; let running = null, free = -Infinity;
   for (const t of manual.filter((x) => x.kind === 'timer' && rows.has(x.grp)).sort((a, b) => a.from_at - b.from_at)) {
-    const last = timerEnd(t.from_at, s), end = Math.min(t.to_at ?? now, last), a = Math.max(t.from_at, from, free), b = Math.min(end, to);
+    const last = timerEnd(t.from_at, s), end = t.to_at ?? Math.min(now, last), a = Math.max(t.from_at, from, free), b = Math.min(end, to);
     if (t.to_at == null && now >= t.from_at && now < last) running = { grp: t.grp, from: t.from_at };
     if (b > a) { timers.push([a, b]); free = b; seen(give(rows.get(t.grp), 'timer', 'timer', b - a), a, b); }
   }

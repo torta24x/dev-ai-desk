@@ -294,7 +294,7 @@ async function readBoard() {
   loadAgentRepos(); // asked beside the board, never awaited
   let res; try { res = await cut(cond.fetch('/api/board', { ...(cut.signal ? { signal: cut.signal } : {}), headers: { 'x-desk-user': who } })); } catch (e) { return notRead(e.message === 'Slow answer' ? e.message : 'The desk did not answer'); } // Δ 2026-12-06 (T-0099): 304 when unchanged
   if (res.status === 401) { signedOut(); return false; } // signed out, or the session ended
-  if (res.status === 403 && (!me() || me() === bootName)) { bootName = ''; await pickPerson(); try { if (me()) localStorage.setItem('desk-user', me()); } catch {} // Δ 2026-12-15 (T-0124 R1): remember the pick, no 403 on every load
+  if (res.status === 403 && (!me() || me() === bootName)) { bootName = ''; await pickPerson(); try { if (me()) { if (me() !== localStorage.getItem('desk-user')) localStorage.setItem('desk-user-auto', '1'); localStorage.setItem('desk-user', me()); } } catch {} // Δ 2026-12-15 (T-0124 R1): remember the pick, no 403 on every load
     if (me()) return readBoard(); $('count').className = 'count'; $('count').textContent = 'No person on this desk\'s user list to pick.'; return notRead('No person to ask as'); }
   if (!res.ok) { let why = ''; try { why = (await res.json()).message; } catch {} $('count').className = 'count'; $('count').textContent = 'The desk refused: ' + (why || res.status); return notRead('The desk refused: ' + (why || res.status)); } // keep the last board on screen
   let text, next = null; try { text = await cut(res.text()); } catch (e) { return notRead(e.message === 'Slow answer' ? e.message : 'The desk did not answer'); }
@@ -548,7 +548,7 @@ async function activityPage() {
 const THREADS_HINT = 'Threads: open asks and the sessions on this machine';
 $('actBtn').onclick = activityPage; $('actBtn').title = THREADS_HINT;
 $('newBtn').onclick = newTicket;
-$('me').onchange = () => { try { localStorage.setItem('desk-user', me()); } catch {} };
+$('me').onchange = () => { try { localStorage.setItem('desk-user', me()); localStorage.removeItem('desk-user-auto'); } catch {} };
 $('dlg').addEventListener('close', () => { DeskOverlay.forget($('dlgBody')); activityOpen = false; });
 // The activity view's live update: only while it is the page shown, and only its threads are redrawn.
 async function refreshActivity() {
@@ -738,7 +738,9 @@ let modules = {};
 const settings = mountConnectors({ document, root: document.getElementById('conBox'), onDraw: () => modules.draw?.(), tab: document.getElementById('setBtn'), isOwner: () => B.isOwner?.() === true, openAccounts: () => document.getElementById('accBtn').click(), win: window,
   api: asks.watch((method, path, body) => deskApi(method, path, body), (method, path) => method === 'GET' && path === '/api/connectors') });
 asks.add('settings', { prime: () => settings.prime(), tab: document.getElementById('setBtn'), onAnswer: (yes) => { if (yes) pages?.restore('settings'); } });
-const myTime = mountMyTime({ document, root: document.getElementById('myTimeMain'), tab: document.getElementById('mtTab'), count: document.getElementById('mtN'), bar: document.getElementById('mtBar'), api: deskApi, schedule: beatSchedule, watching, win: window, there: asks.watch(async () => (await B.get('/api/board')).myTime?.on === true, () => true), where: () => ({ view: VIEW[pages?.current()] ?? pages?.current() ?? 'board', ticket: new URLSearchParams(location.search).get('ticket') ?? (/^\/board\/(T-\d+)$/.exec(location.pathname)?.[1] ?? null) }), openTicket: (k) => B.openTicket(k) }); // T-0429
+// Is the name one that a person chose (or signed in as), and not the first of the list that the page took by itself?
+const chosen = () => { try { return meSel().disabled || Boolean(localStorage.getItem('desk-user') && !localStorage.getItem('desk-user-auto')); } catch { return meSel().disabled; } };
+const myTime = mountMyTime({ chosen, document, root: document.getElementById('myTimeMain'), tab: document.getElementById('mtTab'), count: document.getElementById('mtN'), bar: document.getElementById('mtBar'), api: deskApi, schedule: beatSchedule, watching, win: window, there: asks.watch(async () => (await B.get('/api/board')).myTime?.on === true, () => true), where: () => ({ view: VIEW[pages?.current()] ?? pages?.current() ?? 'board', ticket: new URLSearchParams(location.search).get('ticket') ?? (/^\/board\/(T-\d+)$/.exec(location.pathname)?.[1] ?? null) }), openTicket: (k) => B.openTicket(k) }); // T-0429
 asks.add('my-time', { prime: () => myTime.prime(), tab: document.getElementById('mtTab'), onAnswer: (yes) => { if (yes) pages?.restore('my-time'); } }); // T-0429
 // 2027-01-01 (T-0425): Settings > Modules, and the tabs of the modules: one GET /api/modules at load, asked by an owner only; no answer = the tabs of today
 const ASK_OF = { repos: 'branches', ci: 'ci', docs: 'docs', handover: 'handover', deploy: 'deploy', usage: 'usage', mytime: 'my-time' }; let newPages = []; // newPages: what came before the tabs were wired

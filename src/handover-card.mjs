@@ -143,7 +143,7 @@ CHANGE THE ACCOUNT BY HAND (${run.kind === 'real' ? 'only when the engine cannot
   7. Start the sessions again: read ${run.dir}/${FILES.resume}
 
 SIGN IN AGAIN, when an account no longer works
-  1. Accounts page, Add account, name ${run.to}. Untick Use now when a run is open: the run does the switch.
+  1. Accounts page, Add account, name ${run.to}. Leave Use now unticked: the run does the switch.
   2. Open the link in a browser where ${run.to} is the signed-in Claude account. Check the name at the top right first.
   3. Paste the code, press Save account and wait until the page shows the account.
      If it says that the browser was at another account: sign in to ${run.to} there and begin again. Use "Replace what is saved" only when that account is right.

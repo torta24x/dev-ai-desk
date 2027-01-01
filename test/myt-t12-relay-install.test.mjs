@@ -2,12 +2,13 @@
 // Owner words (2027-01-01, verbatim): "this is my time, not the time of agents."
 // MYT-T12 s1 no flag: nothing changes (no conf, no log, no hook). s2 --apply: a send-keys to a session named "two words" writes one line "<epoch> two words"; paste-buffer too.
 // MYT-T12 s3 --undo --apply removes the hooks and the marker block and leaves the log. s4 the tick trims the relay log to 31 days.
+// MYT-T12 s5 a log that cannot be written: no window goes into view mode, and the next typed line arrives. s6 copy mode: its keys, q and cancel write no line; a relay after them does, and so does a paste into a pane in copy mode.
 // Never the default tmux server and never a real conf file: every call names its own socket, conf and log. Skipped with a reason when tmux is not on this machine (as CHT-T7).
 // Mutants: the name unquoted in the run-shell line; --undo leaves the marker block; no flag applies; the trim keeps 40 days.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { guardEnv } from './helpers/no-real-home.mjs';
@@ -48,4 +49,25 @@ test('MYT-T12 s4 the tick trims the relay log to 31 days and keeps the recent li
   const r = await rig(t, { clock: at('12:00'), relay: true }); const sec = (ms) => Math.floor(ms / 1000); const D = 86400000;
   writeFileSync(r.files.relayLog, [`${sec(at('12:00') - 40 * D)} two words`, `${sec(at('12:00') - 32 * D)} two words`, `${sec(at('12:00') - 5 * D)} #installed`, `${sec(at('12:00') - 30 * D)} two words`, `${sec(at('12:00') - 60000)} two words`].join('\n') + '\n'); await r.ticks(2);
   const kept = rows(r.files.relayLog); assert.equal(kept.length, 3, kept.join('|')); assert.ok(kept.every((l) => Number(l.split(' ')[0]) >= sec(at('12:00') - 31 * D)));
+});
+// The person: a client in an outer tmux server of our own, attached to the inner one. A key sent to the outer one is a key pressed in the inner one.
+async function person(t, b, session) {
+  const sock = `${b.sock}-outer`; const o = (...a) => spawnSync('tmux', ['-L', sock, '-f', '/dev/null', ...a], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: b.top, TMUX_TMPDIR: b.top, LANG: 'C.UTF-8' } }); t.after(() => o('kill-server'));
+  assert.equal(o('new-session', '-d', '-s', 'seat', '-x', '100', '-y', '30', `TMUX= tmux -L ${b.sock} attach -t ${session}`).status, 0); assert.ok(await until(() => b.tmux('list-clients').stdout.trim()), 'the client is attached'); return { press: (...k) => o('send-keys', '-t', 'seat', ...k) };
+}
+const modeOf = (b, s) => b.tmux('display-message', '-p', '-t', s, '#{pane_in_mode}').stdout.trim();
+test('MYT-T12 s5 a log that cannot be written: no window goes into view mode, and the next typed line arrives', { skip }, async (t) => {
+  const b = box(t), got = join(b.top, 'got.txt'); assert.equal(b.tmux('new-session', '-d', '-s', 'plain', `cat > ${got}`).status, 0); const r = b.install('--apply'); assert.equal(r.status, 0, r.stderr + r.stdout);
+  rmSync(b.f.log); mkdirSync(b.f.log); const me = await person(t, b, 'plain');
+  b.tmux('send-keys', '-t', 'plain', 'one', 'Enter'); b.tmux('set-buffer', 'two\n'); b.tmux('paste-buffer', '-t', 'plain'); const modes = new Set(); for (const end = Date.now() + 2500; Date.now() < end; await new Promise((x) => setTimeout(x, 100))) modes.add(modeOf(b, 'plain'));
+  assert.deepEqual([...modes], ['0'], 'never in a mode'); me.press('three', 'Enter'); await until(() => rows(got).length >= 3); assert.deepEqual(rows(got), ['one', 'two', 'three']);
+});
+test('MYT-T12 s6 copy mode: its keys, q and cancel write no line; the next relay does, and a paste into a pane in copy mode does', { skip }, async (t) => {
+  const b = box(t); assert.equal(b.tmux('new-session', '-d', '-s', 'plain', 'cat').status, 0); assert.equal(b.tmux('new-session', '-d', '-s', 'other', 'cat').status, 0); const r = b.install('--apply'); assert.equal(r.status, 0, r.stderr + r.stdout); const me = await person(t, b, 'plain');
+  const names = () => rows(b.f.log).filter((l) => !l.includes('#')).map((l) => l.replace(/^\d+ /, '')); const mark = async (s, n) => { b.tmux('send-keys', '-t', s, 'x'); await until(() => names().length >= n); }; // a relay that must write: after it, an earlier line would be there too
+  b.tmux('copy-mode', '-t', 'plain'); me.press('Up'); me.press('Up'); me.press('q'); assert.ok(await until(() => modeOf(b, 'plain') === '0'), 'q leaves the mode'); await mark('other', 1); await new Promise((x) => setTimeout(x, 400)); assert.deepEqual(names(), ['other'], 'Up and q write nothing');
+  me.press('C-b', '['); assert.ok(await until(() => modeOf(b, 'plain') === '1')); me.press('C-c'); assert.ok(await until(() => modeOf(b, 'plain') === '0')); b.tmux('copy-mode', '-t', 'plain'); b.tmux('send-keys', '-t', 'plain', '-X', 'cancel'); await mark('other', 2); await new Promise((x) => setTimeout(x, 400)); assert.deepEqual(names(), ['other', 'other'], 'cancel writes nothing');
+  await mark('plain', 3); assert.deepEqual(names(), ['other', 'other', 'plain'], 'the relay after the mode is written');
+  b.tmux('copy-mode', '-t', 'plain'); b.tmux('set-buffer', 'hello'); b.tmux('paste-buffer', '-t', 'plain'); await until(() => names().length >= 4); assert.deepEqual(names(), ['other', 'other', 'plain', 'plain'], 'a paste goes to the program also while the pane is in copy mode');
+  assert.equal(b.install('--undo', '--apply').status, 0); assert.ok(!/run-shell|desk/.test(b.tmux('show-hooks', '-g').stdout), 'undo takes every hook of ours out');
 });

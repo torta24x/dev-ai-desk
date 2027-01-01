@@ -29,7 +29,8 @@ Do this at a quiet hour, with time to stay near for about an hour.
    A dry run and `node bin/handover.mjs doctor` warn about each one that is missing.
 2. **Sign in to both accounts.** On the Accounts page both names must be there. The one that is live now is your From.
    To sign in: press Add account, open the link in a browser where that account is the signed-in Claude account (check the name at the
-   top right first), and paste the code.
+   top right first), and paste the code. Leave **Use now** unticked: the run does the switch.
+   Each row shows the day its sign-in ends. Sign in again before that day, about once a month for each account.
 3. **Close the Claude sessions on other computers that type into this machine**, or tell each one to wait.
    They could type `claude --continue` into a window that has just been closed.
 4. **Look at what the helpers do.** `node scripts/handover-holds-install.mjs` prints how cc-watchdog and the crontab lines learn to wait
@@ -120,6 +121,7 @@ Never force a session to end. While a run is open do not start Claude in a close
 
 A dry run reads the sessions, their branches and helpers, what else types into tmux, a running proof or push, the load, and who is
 signed in. It sends nothing and stops, starts and switches nothing. The desk never chooses To for you.
+It also asks whether the saved sign-in of To works now, and says the day it ends. With 10 days or less left that line is a WARN. It renews nothing.
 
 ## The folder of a run
 

@@ -1,7 +1,7 @@
 import { guardEnv, REAL_HOME } from '../test/helpers/no-real-home.mjs';
 // ACS e2e [sev:high] Dev Desk T-0334: in a real browser at 1920x1080, keyboard only, the accounts page with two names.
 // 01 two rows, Sign in again on each, no name field (day and night) · 02 Hidden 2 opened and closed · 03 Sign in again on the live row: the new sign-in is live, two rows
-// 04 Sign in again on the other row, the tick is on: it is live, the first one is filed · 05 the browser is signed in to the other account: refused, nothing changed
+// 04 Sign in again on the other row, the tick pressed (off from the start since 2027-01-01, T-0431): it is live, the first one is filed · 05 the browser is signed in to the other account: refused, nothing changed
 // 06 no error, nothing asked outside this machine · 07 (with DESK_E2E_OLD) one picture 1920 wide: before left, after right, each with its commit
 // Run by hand: node e2e/accounts-two-page.mjs
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (default the temp folder), DESK_E2E_SHOTS (default <worktree>/.playwright-mcp),
@@ -72,7 +72,7 @@ const picture = async (name) => { if (BOOT) return; await page.waitForTimeout(40
 // One sign-in again: by the page, or by the routes. -> the answer of the code route (routes only)
 async function again(name, text, says) {
   if (BOOT) { const { id } = (await ask('POST', '/api/accounts/login', { name })).body; return ask('POST', `/api/accounts/login/${id}/code`, { code: text, useNow: true }); }
-  await enter(`#accAgain-${name}`); await page.locator('#accCode').waitFor(); if (name === 'second') eq(await page.getByRole('checkbox', { name: 'Use now' }).count(), 1, 'the tick by its name'); await focusOn('#accCode'); await page.keyboard.type(text); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.locator('#accErr, #accNote', { hasText: says }).first().waitFor(); return null; // a note of the step before can still stand there
+  await enter(`#accAgain-${name}`); await page.locator('#accCode').waitFor(); if (name === 'second') eq(await page.getByRole('checkbox', { name: /^Use now/ }).isChecked(), false, 'the tick by its name, off'); await focusOn('#accCode'); await page.keyboard.type(text); if (await page.locator('#accUseNow').count()) { await page.keyboard.press('Tab'); await page.keyboard.press('Space'); eq(await page.locator('#accUseNow').isChecked(), true, 'the tick, pressed'); } await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.locator('#accErr, #accNote', { hasText: says }).first().waitFor(); return null; // a note of the step before can still stand there
 }
 
 try {

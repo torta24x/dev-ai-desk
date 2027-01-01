@@ -38,7 +38,7 @@ export async function readStep({ file, cursor, budget, relayStarts = [], io = fs
   const fd = io.openSync(file, 'r');
   try {
     const st = io.fstatSync(fd); let { pos, skip = 0 } = cursor ?? { pos: 0 }, bytes = 0, skipped = 0;
-    const lines = []; if ((cursor?.ino != null && cursor.ino !== st.ino) || st.size < pos) { pos = st.size; skip = 0; } // another file now: from its end, nothing twice
+    const lines = []; if ((cursor?.ino != null && cursor.ino !== st.ino) || st.size < pos) { pos = 0; skip = 0; } // another file now: from its start; the ids keep a line from counting twice
     let parts = [], held = 0, moved = false; // parts: the started line, held: its bytes
     const take = (buf) => { if (buf.includes(HUMAN_BYTES)) { const m = personLine(buf.toString('utf8'), relayStarts); if (m) lines.push(m); } };
     while (pos + held < st.size) {
@@ -59,6 +59,14 @@ export async function readStep({ file, cursor, budget, relayStarts = [], io = fs
     }
     return { lines, cursor: { ino: st.ino, pos, skip }, bytes, skipped, left: bytes >= budget ? st.size - pos : 0 };
   } finally { io.closeSync(fd); }
+}
+
+// A session can start with its first message as an argument (claude "<prompt>"); its transcript marks that line as typed by a person.
+// args: the whole command line. One word after a flag is that flag's value; a few flags take words with spaces.
+const TAKES_WORDS = new Set(['--append-system-prompt', '--system-prompt', '--settings', '--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--mcp-config', '--agents', '--add-dir', '--plugin-dir', '--name', '-n', '--remote-control']);
+export function hasPrompt(args) {
+  const own = args.slice(/(?:^|\/)(?:node|bun)$/.test(args[0] ?? '') ? 2 : 1);
+  return own.some((a, i) => a && a[0] !== '-' && (own[i - 1]?.[0] !== '-' || (/\s/.test(a) && !TAKES_WORDS.has(own[i - 1]))));
 }
 
 // The transcripts of whole conversations: <folder>/*/*.jsonl, no helper files below. -> [{ file, ino, size, mtimeMs, birthtimeMs }]
@@ -84,6 +92,7 @@ export const isRelay = (moment, relays) => relays.some((r) => r.session === mome
 
 // Kept in memory; the file is read from its last place on, and whole after a start or a change of the file.
 export function openRelayLog({ file, io = fs }) {
+  // first: the oldest line that is no mark; the last mark is always kept, so its age says nothing about what there is to trim.
   let of = new Map(), since = null, ino = null, pos = 0, first = null;
   const forget = () => { of = new Map(); since = null; pos = 0; first = null; };
   function look() {
@@ -92,7 +101,7 @@ export function openRelayLog({ file, io = fs }) {
       const st = io.fstatSync(fd); if (st.ino !== ino || st.size < pos) { forget(); ino = st.ino; }
       if (st.size <= pos) return;
       const buf = Buffer.alloc(st.size - pos), n = io.readSync(fd, buf, 0, buf.length, pos), end = buf.subarray(0, n).lastIndexOf(NL) + 1, text = buf.toString('utf8', 0, end); pos += end;
-      for (const l of text.split('\n')) { const m = LINE.exec(l); if (!m) continue; const at = Number(m[1]) * 1000; first ??= at; if (m[2] === '#installed') since = at; else if (m[2] === '#removed') since = null; }
+      for (const l of text.split('\n')) { const m = LINE.exec(l); if (!m) continue; const at = Number(m[1]) * 1000; if (m[2][0] !== '#') first ??= at; if (m[2] === '#installed') since = at; else if (m[2] === '#removed') since = null; }
       for (const r of relayLines(text)) { const list = of.get(r.session); if (list) list.push(r.at); else of.set(r.session, [r.at]); }
     } finally { io.closeSync(fd); }
   }

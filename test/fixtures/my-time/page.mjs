@@ -13,10 +13,12 @@ export const attr = (n, k) => n.getAttribute?.(k) ?? n.dataset?.[k.replace(/^dat
 export const settle = () => new Promise((r) => setTimeout(r, 12));
 export const hmOf = (s) => { const m = /(\d+):(\d\d)/.exec(s); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 
-export async function mount({ view = VIEW, bar = { bars: [], usedMs: VIEW.totalMs }, there = async () => true, watching = () => true, where = () => ({ view: 'board', ticket: null }), post = null, get = null, clock = { t: VIEW.now }, confirm = () => true } = {}) {
+export async function mount({ view = VIEW, bar = { bars: [], usedMs: VIEW.totalMs }, there = async () => true, watching = () => true, where = () => ({ view: 'board', ticket: null }), post = null, get = null, clock = { t: VIEW.now }, confirm = () => true, chosen = undefined } = {}) {
   const document = makeDocument(); const root = document.createElement('main'), tab = document.createElement('button'), count = document.createElement('span'), barEl = document.createElement('div');
   tab.hidden = true; barEl.hidden = true; document.body.append(root, tab, barEl); tab.append(count);
   const calls = [], timers = [], listeners = [], opened = []; const state = { view: clone(view), bar: clone(bar) };
+  // every answer of the desk carries the set-up of now beside the shown day
+  state.view.setup ??= { groups: state.view.groups.map(({ id, name, limitMin, members }) => ({ id, name, limitMin, members: clone(members) })), settings: clone(state.view.settings) };
   const api = async (method, path, body) => {
     calls.push({ method, path, body: body === undefined ? undefined : clone(body) });
     if (method === 'GET' && path === '/api/my-time/bar') return clone(state.bar);
@@ -28,7 +30,7 @@ export async function mount({ view = VIEW, bar = { bars: [], usedMs: VIEW.totalM
   const win = { listeners, addEventListener: (type, fn, opt) => listeners.push({ type, fn, opt }), removeEventListener: (type, fn) => { const i = listeners.findIndex((l) => l.type === type && l.fn === fn); if (i >= 0) listeners.splice(i, 1); }, confirm: (...a) => { win.asked = (win.asked ?? 0) + 1; return confirm(...a); }, asked: 0,
     fire: (type, ev = {}) => listeners.filter((l) => l.type === type).forEach((l) => l.fn({ type, ...ev })) };
   const { mountMyTime } = await import('../../../public/my-time.js');
-  const page = mountMyTime({ document, root, tab, count, bar: barEl, api, there, schedule, watching: (...a) => watching(...a), win, where: () => where(), openTicket: (k) => opened.push(k), now: () => clock.t });
+  const page = mountMyTime({ document, root, tab, count, bar: barEl, api, there, schedule, watching: (...a) => watching(...a), win, where: () => where(), chosen, openTicket: (k) => opened.push(k), now: () => clock.t });
   const press = async (n) => { await document.fire(n, 'click'); await settle(); }; const key = async (n, k) => { await document.fire(n, 'keydown', { key: k }); await settle(); };
   const live = (ms) => timers.filter((t) => t.live && (ms === undefined || t.ms === ms));
   const run = async (ms) => { for (const t of live(ms)) await t.fn(); await settle(); };

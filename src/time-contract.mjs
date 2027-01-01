@@ -151,7 +151,8 @@ export const HTTP_NEW = Object.freeze({ bad_time: 400, limit_range: 400, over_24
 // The page makes NO call to /api/my-time* unless that flag is there.
 
 // ---- 7. Answers --------------------------------------------------------------------------------------------------------------
-// View = { on: true, day, today, now, since, rev, settings, zone (the zone in use), planned: { min, ofMin: 1440 }, totalMs,
+// View = { on: true, day, today, now, since, rev, setup: { groups: [{ id, name, limitMin, members }], settings } (always the set-up of now: a change is made from this, also when a past day is shown),
+//   settings, zone (the zone in use), planned: { min, ofMin: 1440 }, totalMs,
 //   groups: [{ id, name, limitMin, usedMs, leftMs (never below 0), state, running: from ms | null, members, parts: Part[] }],
 //   other: { usedMs, parts: Part[] },
 //   notSeen: { relay, unclear, unclearUntil: ms | null, skipped, behindBytes, relayLog: bool, machines: [{ name, at: ms | null, stale: bool, fault?: word }] },

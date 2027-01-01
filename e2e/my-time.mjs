@@ -4,6 +4,7 @@
 // 04 a limit edit; a small limit that is passed. 05 a refusal: the limits add up over 24 h, the old value comes back. 06 the bar shows on the Board tab, and closes. 07 "I am" another person: no tab, no bar, no request to /api/my-time*.
 // 08 dark and light. 09 header pin at 1366x768 and 1920x1080, tab shown and hidden: one height, one row, "I am" and New ticket inside the window. 10 work area: the first table row starts under 15 % of 1080.
 // 11 no console error, no request to another host. 12 a second desk with myTime off: no /api/my-time* request, no console error, a header of the same height.
+// 13 a past day is only read. 14 a plain browser of Playwright (navigator.webdriver) sends no beat; the one of this script says that it is a person, and sends one.
 // Run: PLAYWRIGHT_DIR=<folder that holds @playwright/test> node e2e/my-time.mjs     Env: DESK_E2E_SHOTS (default <worktree>/.playwright-mcp), DESK_E2E_SCRATCH.
 // Shots (1920): my-time-dark.png, my-time-light.png, my-time-row-open.png, my-time-bar-on-board.png, my-time-1366.png. Prints "steps passed: n of N". Exit 0 only when all passed; 2 = could not start.
 // Own HOME, data and ports; each desk is stopped by this process. Invented names only. A scratch transcript is the only message text, and it says nothing real.
@@ -19,15 +20,16 @@ const { chromium } = createRequire(E.PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@play
 const EX = JSON.parse(readFileSync(join(ROOT, 'config.example.json'), 'utf8'));
 const must = (ok, why) => { if (!ok) throw new Error(why); }; const eq = (a, b, why) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${why}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); };
 let passed = 0, total = 0, page = null, browser = null; const desks = [], errors = [], outside = [], asked = [];
-const N = 12;
+const N = 14;
 async function step(name, fn) { total++; try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}: ${String(e.message).split('\n').slice(0, 10).join(' ').slice(0, 800)}`); await page?.screenshot({ path: join(SHOTS, `my-time-failed-${name.slice(0, 2)}.png`) }).catch(() => {}); } }
 const T = (id, from = page) => from.locator(`[data-testid="${id}"]`);
 const ROW = (name) => page.locator('[data-testid="mt-row"]').filter({ hasText: name });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const heightOf = (p) => p.evaluate(() => Math.round(document.querySelector('header').getBoundingClientRect().height));
-const context = async (size = { width: 1920, height: 1080 }, user = 'owner1', theme = 'dark') => {
+const context = async (size = { width: 1920, height: 1080 }, user = 'owner1', theme = 'dark', person = true) => {
   const c = await browser.newContext({ viewport: size }); c.setDefaultTimeout(9000);
   await c.route((u) => u.hostname !== '127.0.0.1' && u.protocol.startsWith('http'), (r) => { const u = new URL(r.request().url()); if (!/^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) outside.push(u.href); return r.abort(); });
+  if (person) await c.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false }));
   await c.addInitScript(([u, th]) => { try { if (sessionStorage.getItem('mtE2e')) return; sessionStorage.setItem('mtE2e', '1'); localStorage.setItem('desk-user', u); localStorage.setItem('desk-theme', th); } catch { /* blank page */ } }, [user, theme]); return c;
 };
 const watch = (p) => { p.on('console', (m) => { const u = m.location()?.url ?? ''; if (m.type() === 'error' && !/\/api\/my-time\/groups/.test(u) && !/fonts\.(googleapis|gstatic)\.com|favicon/.test(u)) errors.push(`${m.text()} ${u}`); }); p.on('pageerror', (e) => errors.push(e.message)); p.on('request', (r) => asked.push(new URL(r.url()).pathname)); return p; };
@@ -83,6 +85,15 @@ try {
     const before = errors.length; const c = await context(); const p = watch(await c.newPage()); const from = asked.length; await p.goto(`${off.url}/board`); await p.waitForSelector('header'); await wait(2500); await p.goto(`${off.url}/my-time`); await wait(1200);
     eq(asked.slice(from).filter((x) => x.startsWith('/api/my-time')), [], 'requests to /api/my-time'); must(!(await p.locator('#mtTab').isVisible()), 'the tab shows when off'); eq(errors.slice(before), [], 'console errors when off'); eq(new URL(p.url()).pathname, '/board', 'the address falls to the Board');
     const offHeight = await heightOf(p); const onHeight = await heightOf(page); eq(onHeight, offHeight, 'header height, on against off'); must(!existsSync(join(off.scratch, 'my-time.sqlite')), 'no file when off');
+  });
+  await step('13 a past day is only read, and today has its controls again', async () => {
+    await page.click('#mtTab'); await T('mt-row').first().waitFor(); if (await T('mt-week').isHidden()) await T('mt-week-btn').click(); await T('mt-week-day').nth(4).click(); await T('mt-today').waitFor();
+    for (const id of ['mt-limit', 'mt-start', 'mt-add', 'mt-put', 'mt-rename', 'mt-delete-group', 'mt-member-name', 'mt-member-x', 'mt-new-group', 'mt-settings-btn', 'mt-settings']) eq(await page.locator(`[data-testid="${id}"]:visible`).count(), 0, `${id} on a past day`); await shot('my-time-past-day.png');
+    await T('mt-today').click(); await T('mt-new-group').waitFor(); await page.locator('[data-testid="mt-limit"]:visible').first().waitFor(); eq(await page.locator('[data-testid="mt-limit-text"]:visible').count(), 0, 'the text of a limit on today');
+  });
+  await step('14 a plain driven browser sends no beat; one that says it is a person does', async () => {
+    const beats = async (person) => { const c = await context(undefined, 'owner1', 'dark', person), p = await c.newPage(); let n = 0; p.on('request', (r) => { if (new URL(r.url()).pathname === '/api/my-time/beat') n++; }); await p.goto(`${on.url}/board`); await p.waitForSelector('#mtTab:not([hidden])'); eq(await p.evaluate(() => navigator.webdriver), !person, 'navigator.webdriver'); await p.bringToFront(); for (let i = 0; i < 80 && !(person && n); i++) { await p.mouse.move(300 + i, 400); await wait(500); } await c.close(); return n; };
+    must(await beats(true) >= 1, 'a person sends a beat'); eq(await beats(false), 0, 'beats of a plain driven browser');
   });
 } finally { await browser?.close().catch(() => {}); for (const d of desks) await d.stop().catch(() => {}); }
 console.log(`steps passed: ${passed} of ${N}`); process.exit(passed === N && total === N ? 0 : 1);

@@ -12,14 +12,14 @@ export const kindOfConfig = (c) => (w) => (c.agents.includes(w) ? 'agent' : !c.u
 const STATUS = { owner_only: 403, not_found: 404, bad_origin: 403, rate_limited: 429, stale_rev: 409, too_big: 413, ...HTTP_NEW };
 export { line, uuid } from './lines.mjs';
 
-export async function rig(t, { clock = Date.parse('2026-12-30T09:00:00Z'), myTime = {}, relay = false, warn = false, tickets = [{ key: 'T-0001', repo: 'beta' }], top = null } = {}) {
+export async function rig(t, { clock = Date.parse('2026-12-30T09:00:00Z'), myTime = {}, relay = false, warn = false, tickets = [{ key: 'T-0001', repo: 'beta' }], top = null, io = {}, home } = {}) {
   const root = top ?? mkdtempSync(join(tmpdir(), 'myt-')); if (!top) t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const dirs = { data: join(root, 'data'), inbox: join(root, 'inbox'), projects: join(root, 'projects'), sessions: join(root, 'sessions') }; dirs.alpha = join(dirs.projects, '-work-alpha');
   for (const d of [dirs.data, dirs.inbox, dirs.alpha, dirs.sessions]) mkdirSync(d, { recursive: true });
   const files = { relayLog: relay ? join(root, 'relay.log') : null, warnFile: warn ? join(root, 'warn.txt') : null };
   const config = CONFIG({ relayLog: files.relayLog, warnFile: files.warnFile, tickMs: 20000, readBytes: 4194304, expect: [], ...myTime });
   const r = { root, dirs, files, config, clock: { t: clock }, tickets, svc: null };
-  const open = () => openMyTime({ config, dataDir: dirs.data, inboxDir: dirs.inbox, projectsDirs: [dirs.projects], sessionsDir: dirs.sessions, tickets: () => r.tickets, kindOf: kindOfConfig(config), now: () => r.clock.t });
+  const open = () => openMyTime({ config, dataDir: dirs.data, inboxDir: dirs.inbox, projectsDirs: [dirs.projects], sessionsDir: dirs.sessions, tickets: () => r.tickets, kindOf: kindOfConfig(config), now: () => r.clock.t, io, home });
   r.open = () => { r.svc = open(); return r.svc; }; r.open();
   t.after(() => { try { r.svc?.close(); } catch { /* closed */ } });
   r.reopen = () => { r.svc.close(); return r.open(); };

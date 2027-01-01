@@ -872,9 +872,11 @@ function repoOfCwd(cwd, { now = Date.now() } = {}) {
   known.set(cwd, name); return name;
 }
 // A repo as a person wrote it on a ticket: a path is its last folder, and "personal-" is dropped, as for folders.
+// T-0429: the home folder is named after its user, so that name is never the name of a repo.
+const notHome = (name, home) => (name && name !== repoName(home) ? name : null);
 const repoName = (s) => (typeof s === 'string' && s.trim() ? clean(basename(s.trim().replace(/\/+$/, ''))) : null);
 
-return { repoOfCwd, repoName };
+return { repoOfCwd, notHome, repoName };
 })();
 
 // ---- src/connectors-contract.mjs ----

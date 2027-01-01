@@ -13,7 +13,7 @@ import { accountsRoute } from '../src/accounts-api.mjs';
 import * as A from '../src/accounts.mjs'; // as a namespace: a missing onlyOf fails its own test, not the file
 import { codeOf, pair, tokenIn } from './helpers/accounts-two-box.mjs';
 
-const KEYS = ['checkedAt', 'current', 'email', 'masked', 'plan', 'problem', 'slot', 'verified'];
+const KEYS = ['accessEndsAt', 'checkedAt', 'current', 'email', 'masked', 'plan', 'problem', 'signInEndsAt', 'slot', 'verified']; // the two dates: 2027-01-01 (T-0431)
 const hide = (e) => { e.stranger('old', 'c'); e.stranger('before-desk-x', 'd'); return e; };
 const live = (acc, isOwner) => accountsRoute({ method: 'GET', path: '/api/accounts/live', query: new URLSearchParams(), isOwner, accounts: acc, readBody: async () => ({}) }).then((r) => r.body);
 
@@ -49,9 +49,9 @@ test('ACS-T46 §5 a hidden name that is put in the list is back, with its sign-i
 });
 
 test('ACS-T46 §6 a listed name with no sign-in has its row, and Sign in again makes it', async (t) => {
-  const e = await pair(t, { only: ['a', 'b', 'c'] }); assert.deepEqual(e.acc.list()[2], { name: 'c', active: false, plan: null, email: null, addedAt: null, signedIn: false });
+  const e = await pair(t, { only: ['a', 'b', 'c'] }); assert.deepEqual(e.acc.list()[2], { name: 'c', active: false, plan: null, email: null, addedAt: null, signedIn: false, accessEndsAt: null, signInEndsAt: null });
   e.mark('c\n'); assert.deepEqual([e.acc.list().map((a) => a.active), e.acc.currentName(), e.open({ only: ['c'] }).list()[0].active], [[false, false, false], null, false], 'a mark alone makes no name the live one'); e.mark('a\n');
-  symlinkSync(e.slot('b'), e.slot('c')); assert.deepEqual(e.acc.list()[2], { name: 'c', active: false, plan: null, email: null, addedAt: null, signedIn: false }, 'a link is not read');
+  symlinkSync(e.slot('b'), e.slot('c')); assert.deepEqual(e.acc.list()[2], { name: 'c', active: false, plan: null, email: null, addedAt: null, signedIn: false, accessEndsAt: null, signInEndsAt: null }, 'a link is not read');
   renameSync(e.slot('c'), join(e.dir, 'link')); await e.press('c'); assert.deepEqual([e.shown(), e.acc.list()[2].signedIn], [['a', 'b', 'c'], true]);
 });
 

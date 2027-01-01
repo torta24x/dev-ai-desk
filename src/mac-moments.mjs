@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { pushCommand, sleep, sshRunner } from './mac-reporter.mjs';
-import { repoName, repoOfCwd } from './repos.mjs';
+import { notHome, repoName, repoOfCwd } from './repos.mjs';
 import { DEFAULTS, HOUR, MACHINE_RE, MIN, MOMENTS_FILE_MAX, MOMENTS_MAX, OTHER_KEEP_H, REPO_SENT_RE } from './time-contract.mjs';
 import { listTranscripts, readStep } from './time-read.mjs';
 
@@ -20,7 +20,7 @@ const h16 = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 // Cursors and moments live in memory: a new start reads the changed files of the last 48 hours again, the desk takes each moment once.
 export function openMoments({ projects, machine, relayStarts = DEFAULTS.relayStarts, home = homedir(), now = Date.now, wait = sleep, stepBytes = STEP }) {
   const places = new Map(), kept = new Map();
-  const repoOf = (cwd) => { if (!cwd || cwd === home) return null; const name = repoOfCwd(cwd) ?? repoName(cwd); return name && REPO_SENT_RE.test(name) ? name : null; }; // the home folder is named after its user: no repo
+  const repoOf = (cwd) => { const name = cwd ? notHome(repoOfCwd(cwd) ?? repoName(cwd), home) : null; return name && REPO_SENT_RE.test(name) ? name : null; };
   async function look(endAt = Infinity) { // stops early at endAt; the rest waits for the next look
     const from = now() - KEEP_MS, list = (await listTranscripts(projects)).filter((f) => f.mtimeMs >= from).sort((a, b) => b.mtimeMs - a.mtimeMs);
     for (const f of list) for (;;) {
