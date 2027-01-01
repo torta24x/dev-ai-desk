@@ -84,6 +84,8 @@ export function openSystem({ config = {}, inboxDir = null, sampler = null, now =
   const doTouch = touch ?? ((p, t, text) => { writeFileSync(p, text); utimesSync(p, t / 1000, t / 1000); }); // C1: one integer line
   let last = null, sampledAt = null, inFlight = null;
   let watchStart = null, lastViewer = null, touchedAt = null;
+  // 2027-01-01 (T-0425): after stop() nobody samples; what was read last is still shown to whoever holds this.
+  let ended = false, pendingRead = null;
   let forcedAt = null; // Δ 2026-12-21 (T-0171): start of the last forced local sample
   const stamps = new Map(); // Δ 2026-12-21 (T-0171): stamp path -> { at: mtimeMs, askedAt }; read only when its mtime moves
   const parsed = new Map(); // file path -> { at: mtimeMs, clean, usage }; mac.json can be MBs, so parse only when its mtime moves
@@ -185,6 +187,7 @@ export function openSystem({ config = {}, inboxDir = null, sampler = null, now =
   const view = () => ({ refreshMs, now: now(), procN, loadLimit, watching: watchingNow(), machines: [local(), ...inbox()], pending: pending ? pending.view() : EMPTY_PENDING() });
 
   async function watch() {
+    if (ended) return view();
     const t = now();
     if (lastViewer === null || t - lastViewer > windowMs) watchStart = t;
     lastViewer = t;
@@ -193,7 +196,7 @@ export function openSystem({ config = {}, inboxDir = null, sampler = null, now =
       if (!inFlight) inFlight = sample().finally(() => { inFlight = null; }); // one sample in flight; a second viewer waits on it
       await inFlight;
     }
-    if (pending) { try { await pending.refresh(); } catch { /* last counts stay */ } }
+    if (pending && !ended) { try { await (pendingRead = pending.refresh()); } catch { /* last counts stay */ } }
     return { ...view(), watching: true };
   }
 
@@ -201,6 +204,7 @@ export function openSystem({ config = {}, inboxDir = null, sampler = null, now =
   // shared, one started under 2 s ago reused), no stamp. Inbox machine: stamp written aside then renamed, kept when under 5 s old.
   // The stamp path is built only after the name passed MACHINE_RE and names(). Anything else: not_found, nothing written.
   async function refresh(machineName) {
+    if (ended) return view();
     if (typeof machineName !== 'string' || machineName.length < 1) throw new DeskError('not_found', 'no such machine');
     const m = machineName.toLowerCase();
     // Δ 2026-12-21 (T-0171, review finding 4): the local name is matched before the 20-char gate (a long host name refreshes itself)
@@ -235,7 +239,7 @@ export function openSystem({ config = {}, inboxDir = null, sampler = null, now =
   return {
     sample, view, watch, accounts, refresh,
     start() { /* Δ 2026-12-21 (T-0158): no timer and no boot sample; a viewer call samples */ },
-    stop() { /* nothing to clear */ },
+    async stop() { ended = true; try { await inFlight; } catch { /* its reader was told */ } try { await pendingRead; } catch { /* the last counts stay */ } },
   };
 }
 

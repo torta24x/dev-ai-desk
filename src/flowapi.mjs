@@ -15,8 +15,9 @@ import { figureOf } from './auto-move.mjs'; // Δ 2026-12-22 (T-0214): the one a
 // Runs `run` every everyMs, first soon after start, never two at once. A failure is logged once per distinct
 // message and never thrown, so a bad transcript or a full disk cannot take the board down.
 export function flowRefresher({ run, everyMs = 30000, log = console.error, setTimer = setInterval, clearTimer = clearInterval }) {
-  let busy = null, runs = 0, skipped = 0, lastError = null, lastMs = null, lastAt = null;
+  let busy = null, ended = false, runs = 0, skipped = 0, lastError = null, lastMs = null, lastAt = null;
   const tick = () => {
+    if (ended) return Promise.resolve();
     if (busy) { skipped++; return busy; }
     busy = (async () => {
       const t0 = Date.now();
@@ -30,7 +31,8 @@ export function flowRefresher({ run, everyMs = 30000, log = console.error, setTi
   };
   const first = setTimeout(tick, 0); first.unref?.();
   const id = setTimer(tick, everyMs); id?.unref?.();
-  return { tick, stop: () => { clearTimeout(first); clearTimer(id); }, status: () => ({ runs, skipped, lastError, lastMs, lastAt, running: Boolean(busy) }) };
+  // 2027-01-01 (T-0425): after stop() no round begins; its promise ends with the round in flight.
+  return { tick, stop: () => { ended = true; clearTimeout(first); clearTimer(id); return busy ?? Promise.resolve(); }, status: () => ({ runs, skipped, lastError, lastMs, lastAt, running: Boolean(busy) }) };
 }
 
 // Δ 2026-12-24 (T-0237): one reading of flow_agent for each round, and what /api/flow and usage make of it, kept for all pages.
