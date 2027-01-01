@@ -1,0 +1,103 @@
+/* T-0429: the My time tab and the warning bar. Tokens of the theme file only. The top line is one row, the table starts right under it. */
+#myTimeMain{display:flex;flex-direction:column;height:calc(100vh - var(--head-h, 44px));padding:0;overflow:clip;font-size:var(--fs-row);color:var(--text)}
+#mtBar:not([hidden]) ~ #myTimeMain{height:calc(100vh - var(--head-h, 44px) - var(--ctl-sm))}
+.mt-top{flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);height:var(--ctl);margin:var(--sp-1) var(--page-r) var(--sp-1) var(--page-l);white-space:nowrap}
+.mt-info{flex:1 1 auto;display:flex;align-items:baseline;gap:var(--sp-4);min-width:0;overflow:hidden}
+.mt-acts{flex:none;display:flex;gap:var(--sp-2)}
+.mt-acts button{height:var(--ctl-sm)}
+.mt-acts button[aria-expanded="true"]{background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface)}
+.mt-total{font-size:var(--fs-title);font-weight:600;font-variant-numeric:tabular-nums}
+.mt-day{font-weight:600}
+.mt-today{height:auto;padding:0;line-height:inherit}
+.mt-dim{color:var(--text-muted);font-variant-numeric:tabular-nums}
+.mt-machines{display:flex;gap:var(--sp-4);min-width:0}
+.mt-machines:empty{display:none}
+.mt-machine{color:var(--status-warn);overflow:hidden;text-overflow:ellipsis}
+.mt-alert{color:var(--status-critical);font-weight:500}
+.mt-num{text-align:right;font-variant-numeric:tabular-nums}
+
+.mt-body{flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;padding:0 var(--page-r) var(--sp-4) var(--page-l)}
+.mt-table{min-width:calc(var(--sp-8) * 22);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
+.mt-line{display:grid;align-items:center;gap:var(--sp-4);height:var(--row);padding:0 var(--sp-3);
+  grid-template-columns:minmax(0,2fr) calc(var(--sp-8) * 1.75) calc(var(--sp-8) * 2) calc(var(--sp-8) * 1.75) minmax(0,5fr) calc(var(--sp-8) * 3.25) calc(var(--sp-8) * 7) var(--ctl-sm)}
+.mt-head{position:sticky;top:0;z-index:1;height:var(--ctl);border-bottom:1px solid var(--border);border-radius:var(--radius) var(--radius) 0 0;background:var(--surface-2);font-size:var(--fs-xs);font-weight:600;color:var(--text-muted)}
+.mt-row + .mt-row,.mt-empty + .mt-row{border-top:1px solid var(--border)}
+.mt-row{display:flow-root}
+.mt-row:focus-visible{outline-offset:-2px}
+.mt-row > .mt-line:hover{background:var(--hover-tint)}
+.mt-name,.mt-used,.mt-left,.mt-track,.mt-state{cursor:pointer}
+.mt-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.mt-used{font-weight:600}
+.mt-left,.mt-nolimit{color:var(--text-muted)}
+#myTimeMain .mt-limit{width:100%;height:var(--ctl-sm);border-color:var(--border);background:transparent}
+#myTimeMain .mt-row:hover .mt-limit,#myTimeMain .mt-limit:focus{border-color:var(--border-strong);background:var(--bg)}
+.mt-track{display:block;height:var(--sp-2);border-radius:var(--radius);background:var(--border);overflow:hidden}
+.mt-fill{display:block;height:100%;border-radius:inherit;background:var(--status-good)}
+.mt-fill[data-state="near"]{background:var(--status-warn)}
+.mt-fill[data-state="over"]{background:var(--status-critical)}
+.mt-state{white-space:nowrap;font-weight:500;color:var(--text-muted)}
+.mt-state::before{display:inline-block;width:var(--sp-5)}
+.mt-state[data-state="none"]::before{content:"\2013"}
+.mt-state[data-state="ok"]{color:var(--status-good)}
+.mt-state[data-state="ok"]::before{content:"\2713"}
+.mt-state[data-state="near"]{color:var(--status-warn)}
+.mt-state[data-state="near"]::before{content:"\25B2"}
+.mt-state[data-state="over"]{color:var(--status-critical);font-weight:600}
+.mt-state[data-state="over"]::before{content:"\2715"}
+.mt-hand{display:flex;align-items:center;gap:var(--sp-1)}
+#myTimeMain .mt-hand > *{height:var(--ctl-sm);padding:0 var(--sp-2);font-variant-numeric:tabular-nums}
+.mt-start{min-width:calc(var(--sp-8) * 2.5)}
+.mt-start[data-on="true"]{border-color:var(--brand);color:var(--brand);font-weight:600}
+#myTimeMain .mt-hand .mt-add-min{width:calc(var(--sp-8) * 1.75)}
+.mt-open{width:var(--ctl-sm);height:var(--ctl-sm);padding:0;border-color:transparent;background:transparent;color:var(--text-muted)}
+.mt-open::before{content:"\25B8"}
+.mt-open[aria-expanded="true"]::before{content:"\25BE"}
+.mt-why > .mt-alert{padding:0 var(--sp-3) var(--sp-2)}
+.mt-empty{display:flex;align-items:center;height:var(--row);padding:0 var(--sp-3);color:var(--text-muted)}
+
+/* The detail of a row: its parts at the left, the group itself at the right. */
+.mt-detail{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(var(--sp-8) * 15),1fr));gap:var(--sp-3) var(--sp-8);margin:0 var(--sp-3) var(--sp-3);padding-left:var(--sp-4);border-left:1px solid var(--border-strong)}
+.mt-part{display:grid;align-items:center;gap:var(--sp-3);height:var(--ctl);grid-template-columns:calc(var(--sp-8) * 2) minmax(0,1fr) calc(var(--sp-8) * 1.5) calc(var(--sp-8) * 3.5) calc(var(--sp-8) * 4) auto;white-space:nowrap}
+.mt-row[data-group="other"] .mt-detail{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.mt-row[data-group="other"] .mt-part{grid-template-columns:calc(var(--sp-8) * 2) minmax(0,1fr) calc(var(--sp-8) * 1.5) calc(var(--sp-8) * 3.5) calc(var(--sp-8) * 4) calc(var(--sp-8) * 4.5)}
+.mt-none{line-height:var(--ctl);color:var(--text-muted)}
+#myTimeMain .mt-partname{justify-content:flex-start;height:auto;padding:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.mt-n{text-align:right}
+.mt-put{height:var(--ctl-sm)}
+.mt-edit{display:flex;flex-direction:column;gap:var(--sp-2);min-width:0}
+.mt-members{display:flex;flex-wrap:wrap;gap:var(--sp-1)}
+.mt-members:empty{display:none}
+.mt-member{display:inline-flex;align-items:center;max-width:100%;height:var(--ctl-sm);padding-left:var(--sp-2);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2)}
+.mt-chipname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mt-member-x,.mt-bar-close{width:var(--ctl-sm);height:100%;padding:0;border-color:transparent;background:transparent;color:var(--text-muted)}
+.mt-member-x::before,.mt-bar-close::before{content:"\00d7";font-size:var(--fs-base)}
+.mt-pair{display:flex;gap:var(--sp-2)}
+#myTimeMain .mt-pair > *{height:var(--ctl-sm)}
+.mt-pair > input{flex:1 1 0;min-width:0;max-width:calc(var(--sp-8) * 9)}
+.mt-member-kind{width:calc(var(--sp-8) * 3)}
+.mt-delete-group,.mt-delete{border-color:transparent;background:transparent;color:var(--status-critical)}
+
+.mt-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--sp-2);margin-top:var(--sp-4)}
+.mt-week-day{display:flex;flex-wrap:wrap;justify-content:space-between;align-content:center;gap:var(--sp-1);height:auto;padding:var(--sp-2);background:var(--surface);font-variant-numeric:tabular-nums}
+.mt-week-day[aria-pressed="true"]{border-color:var(--brand);background:linear-gradient(var(--sel-tint),var(--sel-tint)),var(--surface)}
+.mt-weekbar{flex:0 0 100%;height:var(--sp-1);border-radius:var(--radius);background:var(--border);overflow:hidden}
+.mt-weekfill{display:block;height:100%;background:var(--brand)}
+.mt-weekfill[data-over="true"]{background:var(--status-critical)}
+
+.mt-settings{margin-top:var(--sp-4);padding:var(--sp-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
+.mt-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(var(--sp-8) * 6),1fr));gap:var(--sp-3) var(--sp-4);margin-bottom:var(--sp-3)}
+.mt-gap-line{margin:0 0 var(--sp-3);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.mt-field{display:flex;flex-direction:column;gap:var(--sp-1);min-width:0;font-size:var(--fs-sm);color:var(--text-muted)}
+.mt-field > :is(input,select,textarea){width:100%}
+.mt-starts{resize:vertical;min-height:var(--ctl)}
+.mt-delete{padding:0}
+
+/* The warning bar, on every tab: one line under the header. Hidden = no space. */
+.mt-bar{display:flex;align-items:center;gap:var(--sp-5);height:var(--ctl-sm);padding:0 var(--page-x);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--border);background:var(--surface-2);font-size:var(--fs-row);white-space:nowrap}
+.mt-bar-item{flex:none;display:inline-flex;align-items:center;height:100%}
+.mt-bar-go{height:100%;padding:0;gap:var(--sp-3);border:0;background:transparent}
+.mt-bar-name{font-weight:600}
+/* The views that fill the window leave the line its room. */
+body:has(> #mtBar:not([hidden])) > #cards{--dual-height:calc(100vh - var(--head-h, 44px) - var(--ctl-sm))}
+body:has(> #mtBar:not([hidden])) > #handoverMain{height:calc(100vh - var(--head-h, 44px) - var(--ctl-sm))}
+body:has(> #mtBar:not([hidden])) > [class~="sidetab"]{top:calc(var(--head-h, 44px) + var(--ctl-sm) + var(--sp-2))}

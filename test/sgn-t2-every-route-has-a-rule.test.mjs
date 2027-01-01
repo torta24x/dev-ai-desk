@@ -143,7 +143,8 @@ test('SGN-T2 s7 only the server and the desk command read or send the name in x-
 test('SGN-T2 s8 every call of the desk command is open to an agent on the local door', async () => {
   const { decide } = await load(); const calls = [...code()['cli.mjs'].matchAll(/(?:call|ask)\('([A-Z]+)', ['`](\/api\/[^'`]*)/g)].map(([, method, p]) => ({ method, path: p.replace(/\?.*$/, '').replace(/\$\{[^}]*\}/, p.startsWith('/api/prompts') ? 'P-1111' : 'T-1') }));
   assert.ok(calls.length >= 10, 'the calls are found');
-  assert.deepEqual(calls.filter((c) => !decide({ kind: 'agent', ...c, publicMode: false }).ok), []);
+  const OWNERS = ['/api/my-time']; // T-0429: "desk time" with no word shows the owner his own day; no agent reads it
+  assert.deepEqual(calls.filter((c) => !OWNERS.includes(c.path) && !decide({ kind: 'agent', ...c, publicMode: false }).ok), []);
 });
 
 // Read from the text, pinned by name. READS change no record. CHANGES = file, call, how many times: in a POST branch of several lines, or in the
@@ -151,13 +152,16 @@ test('SGN-T2 s8 every call of the desk command is open to an agent on the local 
 const READS = new Set(`store.get store.levels store.list store.kept store.movesFor store.similar accounts.list accounts.liveNow accounts.loginIsLive restarter.scan autoMove.report autoMove.status
   branches.eventSource branches.runSource branches.shotSource branches.view branches.watch branches.windowed chainFlow.current chainFlow.flowAt chainFlow.log chainFlow.mac chat.board chat.route inbox.handle layouts.route
   prompts.on prompts.route log.audit log.search log.sends log.close sender.close sender.proof sender.sendOn sender.whyOf sessions.byRef sessions.forRow sessions.user sessions.locked sessions.cookies system.view system.watch
-  claudeUsage.watch usage.view usage.map handover.card handover.choices handover.history handover.view`.split(/\s+/));
+  claudeUsage.watch usage.view usage.map handover.card handover.choices handover.history handover.view
+  store.cursor store.days store.fired store.kv store.momentsBetween store.names store.running store.session store.setup store.timers`.split(/\s+/));
 // sessions.cookies (T-0269, phase 2): the Set-Cookie texts of the public sign-in and sign-out, made from a token it is given; it writes nothing.
+// time-api.mjs (T-0429) is the service as well: its changes are made by its own tick and by its POST routes, which lie in functions of several lines. Counted here, so that a new one is looked at.
 const LOCAL_SET = 'flowapi.mjs sessions.add'; // a Set made in the function, not the sign-in sessions
 const CHANGES = `prompts.mjs UPDATE.prompt_messages 4 | prompts.mjs UPDATE.prompt_threads 1 | prompts.mjs INSERT.prompt_threads 1 | prompts.mjs DELETE.prompt_threads 1 | prompts.mjs INSERT.prompt_messages 1
   | prompts.mjs INSERT.prompt_audit 1 | prompts.mjs store.createTicket 1 | server.mjs sessions.failed 1 | server.mjs sessions.start 1 | chainflow-api.mjs chainFlow.set 1 | accounts-api.mjs restarter.restart 1
   | layout-api.mjs INSERT.layouts 1 | inbox-api.mjs writeFileSync 1 | inbox-api.mjs renameSync 1 | inbox-api.mjs unlinkSync 1 | system-api.mjs writeFileSync 2 | system-api.mjs renameSync 1 | chat-api.mjs sender.submit 1
-  | chat-api.mjs sender.stop 1 | chat-api.mjs sender.setSwitch 1 | chat-api.mjs sender.cancel 1 | chat-api.mjs sessions.pick 1 | chat-api.mjs log.note 1 | limits-api.mjs accounts.useVerified 1`; // UPDATE.prompt_messages: 1 is GET /api/prompts/P-n (an agent's read marks delivered), 3 are deliver(), a timer
+  | chat-api.mjs sender.stop 1 | chat-api.mjs sender.setSwitch 1 | chat-api.mjs sender.cancel 1 | chat-api.mjs sessions.pick 1 | chat-api.mjs log.note 1 | limits-api.mjs accounts.useVerified 1
+  | time-api.mjs appendFileSync 1 | time-api.mjs store.addMinutes 1 | time-api.mjs store.addMoments 3 | time-api.mjs store.addWithCursor 1 | time-api.mjs store.clean 1 | time-api.mjs store.close 1 | time-api.mjs store.dismiss 2 | time-api.mjs store.fire 1 | time-api.mjs store.putDay 1 | time-api.mjs store.saveSetup 1 | time-api.mjs store.setCursors 1 | time-api.mjs store.setKv 1 | time-api.mjs store.setSession 1 | time-api.mjs store.startTimer 1 | time-api.mjs store.stopTimer 2 | time-api.mjs store.wipe 1`; // UPDATE.prompt_messages: 1 is GET /api/prompts/P-n (an agent's read marks delivered), 3 are deliver(), a timer
 const T0247 = ` | accounts-api.mjs accounts.useVerified 1 | accounts-api.mjs accounts.finishLogin 1 | handover-api.mjs handover.begin 2 | handover-api.mjs handover.launch 2`; // before it, these stand on a line that asks for POST
 const CALL = /\b(store|prompts|accounts|restarter|chat|sender|sessions|log|layouts|usage|system|claudeUsage|handover|chainFlow|autoMove|branches|inbox)\??\.(\w+)\(|\b(INSERT|UPDATE|DELETE)(?: INTO| FROM)? (?!SET\b)(\w+)|\b((?:write|append|copy)File(?:Sync)?|(?:rename|unlink|rm|mkdir)Sync)\(/g;
 function newCalls(files) {

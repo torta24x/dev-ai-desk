@@ -179,6 +179,7 @@ and fails when a file is missing here. "asks" = it looks for `HOLD` right before
 | `scripts/export-oss.mjs` | runs git and other tools for the public copy | no need | Started by hand; it knows no session. |
 | `scripts/handover-holds-install.mjs` | searches the crontab for these words | no need | It only reads them, and puts the question for `HOLD` into the lines. |
 | `scripts/report-runner.mjs` | opens a window of its own for each report and ends that window | no need | It types into no session: the words go in at the start of its own window, and it ends only the name it gave. |
+| `scripts/time-relay-install.mjs` | sets two tmux hooks that run one printf into a log file | no need | It types into no session: it only writes down that somebody else typed, with the time and the name of the session. |
 | `scripts/t0215-proof.mjs` | starts and ends a test desk | no need | It is the program that it started itself, in a scratch folder. |
 
 Programs outside the desk (cc-watchdog, the crontab lines) ask because `scripts/handover-holds-install.mjs --apply` put the question there.

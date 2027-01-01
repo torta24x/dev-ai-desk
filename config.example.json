@@ -214,6 +214,7 @@
     "windowOptions": {}
   },
   "limits": { "on": false, "dir": null, "scanMs": 30000 },
+  "myTime": { "enabled": false, "person": null, "relayLog": null, "warnFile": null, "expect": [], "tickMs": 20000, "readBytes": 4194304 },
   "access": {
     "enabled": false,
     "teamDomain": null,

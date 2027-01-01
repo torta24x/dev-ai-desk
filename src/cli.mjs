@@ -14,6 +14,8 @@
 //   desk prompts                            threads waiting for your answer (from the desk page)
 //   desk prompt P-0001                      one thread with every message (marks queued ones as read)
 //   desk reply P-0001 <text ...>            answer in the thread; `desk reply P-0001 -` reads the text from stdin
+//   desk time                               your own time of today: each group, used and limit, and what is not seen
+//   desk time answer T-0001 [iso time]      one answered question counts as a moment (no time = now); never its text
 // DESK_USER says who you are (must be on the user list). DESK_URL defaults to http://127.0.0.1:4780.
 // A desk with sign-in on wants a token as well: DESK_TOKEN_FILE, or <DESK_USER> in DESK_TOKEN_DIR
 // (~/.config/dev-desk/tokens). `desk-signin token <name>` makes it. No token file = the call goes out without one.
@@ -79,5 +81,10 @@ switch (cmd) {
   case 'reply': { if (!/^P-\d{4,}$/.test(a[0] ?? '') || a.length < 2) { console.error('usage: desk reply P-n <text ...> | desk reply P-n -'); process.exit(2); }
     let text = a.slice(1).join(' '); if (a.length === 2 && a[1] === '-') { text = ''; for await (const c of process.stdin) text += c; }
     await call('POST', `/api/prompts/${a[0]}/reply`, { text }); break; }
-  default: console.error('usage: desk board|show|similar|new|set|autofill|move|close|reopen|claim|prompts|prompt|reply (see the top of src/cli.mjs)'); process.exit(2);
+  case 'time': // T-0429
+    if (!a.length) { const v = await ask('GET', '/api/my-time'), h = (ms) => `${Math.floor(ms / 3600000)}:${String(Math.floor(ms / 60000) % 60).padStart(2, '0')}`;
+      console.log(JSON.stringify({ day: v.day, total: h(v.totalMs), groups: v.groups.map((g) => ({ name: g.name, used: h(g.usedMs), limit: g.limitMin ? h(g.limitMin * 60000) : null, state: g.state })), other: h(v.other.usedMs), notSeen: v.notSeen }, null, 1)); break; }
+    if (a[0] !== 'answer' || !/^T-\d{1,9}$/.test(a[1] ?? '') || a.length > 3 || (a[2] !== undefined && (!/^\d{4}-\d\d-\d\dT\S*(?:Z|[+-]\d\d:?\d\d)$/.test(a[2]) || Number.isNaN(Date.parse(a[2]))))) { console.error('usage: desk time | desk time answer T-n [iso time with its zone]'); process.exit(2); }
+    await call('POST', '/api/my-time/moment', { at: a[2] ?? new Date().toISOString(), kind: 'answer', ticket: a[1] }); break;
+  default: console.error('usage: desk board|show|similar|new|set|autofill|move|close|reopen|claim|prompts|prompt|reply|time (see the top of src/cli.mjs)'); process.exit(2);
 }

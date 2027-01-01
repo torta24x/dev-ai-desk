@@ -46,6 +46,8 @@ import { handoverRoute } from './handover-api.mjs'; // Δ 2026-12-24 (T-0247)
 import { openDoor } from './handover-door.mjs'; // Δ 2026-12-25 (T-0247)
 import { openHolds } from './handover-holds.mjs';
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
+import { openMyTime } from './time-api.mjs'; // T-0429: the owner's own time
+import { HTTP_NEW } from './time-contract.mjs';
 import { signInParts } from './signin.mjs'; // Δ 2026-12-25 (T-0269): sign-in on both addresses; off unless config.signIn.enabled is true
 import { guestSee } from './guest-view.mjs'; // Delta 2026-12-25 (T-0256): the one door for what a guest gets
 import { ghSyncAnswer, startGhSync } from './gh-sync-start.mjs'; // T-0406
@@ -110,6 +112,7 @@ Object.assign(HTTP_FOR, { bad_request: 400, no_run: 404 }); // Δ 2026-12-24 (T-
 // Δ 2026-12-25 (T-0269): the refusals of the sign-in (its rules are in signin.mjs and signin-roles.mjs) and the page file that hides what a view user may not use.
 Object.assign(HTTP_FOR, { not_signed_in: 401, bad_token: 401, view_only: 403, agent_scope: 403, no_rule: 403, passcodes_unreadable: 503 });
 Object.assign(ASSETS, { '/viewer.js': 'text/javascript' });
+Object.assign(ASSETS, { '/my-time.js': 'text/javascript', '/my-time.css': 'text/css' }); Object.assign(HTTP_FOR, HTTP_NEW); // T-0429
 // Δ 2026-12-24 (T-0247): the Handover tab is opt in: only `"handover": { "enabled": true }` opens its engine.
 export const handoverEnabled = (config) => config?.handover?.enabled === true;
 
@@ -214,6 +217,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const held = arguments[1]?.held ?? null; // Δ 2026-12-25 (T-0247): held() -> the id of the handover run that holds the accounts, or null; on both listeners, for both change the same sign-in
   const docsThere = arguments[1]?.docsThere === true || Boolean(arguments[1]?.docs);
   const layouts = arguments[1]?.layouts ?? null; // Δ 2026-12-22 (T-0218): openLayouts(...) or null (sizes are not kept)
+  const myTime = arguments[1]?.myTime ?? null; // T-0429: openMyTime(...) or null (off)
   const autoMove = arguments[1]?.autoMove ?? null; // Δ 2026-12-22 (T-0214): openAutoMove(...) or null (off)
   const branchShots = branches ? shotSettings(store.config.branches?.shots, { home: process.env.HOME }) : null; // Δ 2026-12-22 (T-0208)
   const ticketShots = shotSettings(store.config.tickets?.shots, { home: process.env.HOME, warn: (m) => console.warn(m.replace('branches.', 'tickets.')) }); // Delta 2026-12-29 (T-0324): no root = off
@@ -435,6 +439,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const r = await layouts.route({ method: req.method, path, who, headers: req.headers, readBody: (max) => readBody(req, max) });
         return send(res, r.status, r.body);
       }
+      if (path === '/api/my-time' || path.startsWith('/api/my-time/')) { const mt = myTime && !see.guest ? await myTime.route({ method: req.method, path, query: url.searchParams, who, local: !publicMode && !RELAYED.some((h) => h in req.headers), headers: req.headers, readBody: (max) => readBody(req, max) }) : { status: 404, body: { error: 'not_found' } }; return send(res, mt.status, mt.body); } // T-0429
       // Δ 2026-12-16 (ship, lead "ci probe A"): CI off answers the tab probe 200 { enabled: false, runs: [] }, not a 404 the console logs
       if (!ci && path === '/api/ci/runs' && req.method === 'GET') return await writeCi(req, res, { status: 200, body: { enabled: false, runs: [] } });
       if (path === '/api/ci' || path.startsWith('/api/ci/')) return await writeCi(req, res, ci ? await ciRoute(ci, req, url, { publicMode: outside, see, isOwner: store.config.owners.includes(who) }) : null);
@@ -450,7 +455,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const tickets = all.map((t) => ({ ...(full ? t : leanTicket(t)), tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
         // Delta 2026-12-25 (T-0194): the config goes out through the allow list of board-config.mjs; store.config keeps every key.
         const bases = basesOf(store.config, see.guest); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
-        return await sendBoard(res, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure, ...(full || fb?.round === undefined ? {} : { round: fb.round }) }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req) && store.config.owners.includes(who) ? { handover: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
+        return await sendBoard(res, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config), activity: { ...summary, ...read, agentsRunning: live, figure, ...(full || fb?.round === undefined ? {} : { round: fb.round }) }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req) && store.config.owners.includes(who) ? { handover: { on: true } } : {}), ...(myTime?.shows(who) && !see.guest ? { myTime: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity()));
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
@@ -633,12 +638,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Δ 2026-12-24 (T-0247): the engine that the CLI opens too, from the same files; opened only when on, given to the local listener only.
   const handover = handoverEnabled(config) ? await (await import('./handover-run.mjs')).openFromEnv() : null;
   const layouts = openLayouts({ file: join(H ?? join(ROOT, 'data'), 'layout.sqlite'), config, kindOf }); // Δ 2026-12-22 (T-0218): one store for both listeners
+  const myTime = config.myTime?.enabled === true ? openMyTime({ config, dataDir: H ?? join(ROOT, 'data'), inboxDir, projectsDirs: [claudeProjectsDir], sessionsDir: join(home, '.claude', 'sessions'), tickets: () => store.kept(), kindOf }) : null; myTime?.start(); // T-0429
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set.
   // Δ 2026-12-19 (T-0143): the inbox door, on the public listener only; config.inbox.tokenHashes holds sha256 hex, never a token.
   const inbox = openInbox({ dir: inboxDir, hashes: config.inbox?.tokenHashes ?? {}, perMinute: Number(config.inbox?.perMinute) > 0 ? Number(config.inbox.perMinute) : 6 });
   if (config.public) {
-    createDeskServer(store, { viewProjects, ghSync, signIn: signIn?.signIn(true), inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs), held, limits })
+    createDeskServer(store, { myTime, viewProjects, ghSync, signIn: signIn?.signIn(true), inbox, accounts, activityDir, activityReader, activityRepos: config.repos ?? null, restarter, publicMode: true, passcodes, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, flow, usage, ci, system, claudeUsage, access, prompts, branches, chat, autoMove, layouts, docsThere: Boolean(docs), held, limits })
       .listen(config.public.port, config.public.host ?? '0.0.0.0', () => console.log(`Dev Desk public listener on ${config.public.host ?? '0.0.0.0'}:${config.public.port}`));
   }
-  createDeskServer(store, { viewProjects, ghSync, signIn: signIn?.signIn(false), accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs, handover, held, passcodes, triesFile: handover?.triesFile ?? null, limits }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
+  createDeskServer(store, { myTime, viewProjects, ghSync, signIn: signIn?.signIn(false), accounts, activityDir, activityReader, activityRepos: config.repos ?? null, flow, usage, restarter, ci, system, claudeUsage, prompts, branches, chat, autoMove, layouts, docs, handover, held, passcodes, triesFile: handover?.triesFile ?? null, limits }).listen(port, host, () => console.log(`Dev Desk on http://${host}:${port}`));
 }

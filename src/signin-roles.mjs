@@ -124,6 +124,12 @@ export const RULES = Object.freeze([
   row('handover-start', 'POST', /^\/api\/handover\/start$/, ADMIN, LOCAL),
   row('handover-dry-run', 'POST', /^\/api\/handover\/dry-run$/, ADMIN, LOCAL),
   row('handover-order', 'POST', /^\/api\/handover\/H-[0-9a-f-]+\/(?:continue|abort|accept-all|close|back-out|back|session)$/, ADMIN, LOCAL),
+
+  // T-0429: the owner's own time. No view user and no agent reads it; an agent may only hand in the time of an answer, on this machine.
+  row('my-time', 'GET', /^\/api\/my-time$/, ADMIN),
+  row('my-time-bar', 'GET', /^\/api\/my-time\/bar$/, ADMIN),
+  row('my-time-set', 'POST', /^\/api\/my-time\/(?:groups|timer|beat|dismiss|delete)$/, ADMIN),
+  row('my-time-moment', 'POST', /^\/api\/my-time\/moment$/, WORK, LOCAL),
 ]);
 
 const asRead = (method) => (method === 'HEAD' ? 'GET' : method);
