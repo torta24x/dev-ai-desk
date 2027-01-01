@@ -5,6 +5,7 @@
 // People = the org's users WITH an email (the trial owner and whoever they add); the copied history of a trial copy
 // belongs to people with no email, so it is never counted as use.
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 
 export const USAGE_DAYS = 7;
 export const USAGE_REFRESH_MS = 30 * 60 * 1000;
@@ -85,14 +86,27 @@ export function usageScript(opts) {
 
 /** Runs the script through a one-shot postgres client; the env file is read by docker, never by this process. */
 export function dockerPsql({ envFile, image = 'postgres:16-alpine', dockerHost = 'unix:///var/run/docker.sock', timeoutMs = 120_000 }) {
-  return (script) => new Promise((resolve, reject) => {
-    const args = ['run', '--rm', '-i', '--env-file', envFile, image, 'sh', '-c', 'exec psql "$DATABASE_URL" -X -q -tA -v ON_ERROR_STOP=1'];
-    const child = execFile('docker', args, { env: { ...process.env, DOCKER_HOST: dockerHost }, timeout: timeoutMs, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
+  const env = { ...process.env, DOCKER_HOST: dockerHost }, live = new Map(); let over = false;
+  const run = (script) => new Promise((resolve, reject) => {
+    if (over) return reject(new Error('the read was stopped'));
+    const name = `desk-usage-${randomUUID()}`, args = ['run', '--rm', '-i', '--name', name, '--env-file', envFile, image, 'sh', '-c', 'exec psql "$DATABASE_URL" -X -q -tA -v ON_ERROR_STOP=1'];
+    const child = execFile('docker', args, { env, timeout: timeoutMs, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
       if (err) return reject(new Error(cleanError(stderr || err.message)));
       resolve(stdout);
     });
+    const gone = new Promise((r) => { child.once('close', r); child.once('error', r); }); live.set(name, { child, gone }); gone.then(() => live.delete(name));
+    child.stdin.on('error', () => { /* docker went before it read the script: the answer above says it */ });
     child.stdin.end(script);
   });
+  // 2027-01-01 (T-0425): ends the read in flight and its container. The container has a name, for the end of the docker client does not end it.
+  run.stop = async () => {
+    over = true;
+    await Promise.all([...live].map(async ([name, { child, gone }]) => {
+      child.kill('SIGKILL'); await gone;
+      await new Promise((r) => { execFile('docker', ['rm', '-f', name], { env, timeout: 4000, killSignal: 'SIGKILL' }, () => r()); });
+    }));
+  };
+  return run;
 }
 
 /** A database error line, with anything that looks like a connection string taken out. */
@@ -116,8 +130,9 @@ export function parseUsage(stdout) {
 /** The cache the server holds: last good orgs, when they were read, the last error. Refreshes on a timer. */
 export function createUsage({ run, now = () => new Date(), intervalMs = USAGE_REFRESH_MS, tz = USAGE_TZ, setTimer = setInterval, clearTimer = clearInterval } = {}) {
   let state = { orgs: [], readAt: null, error: null, reading: false, nextAt: null };
-  let inflight = null;
+  let inflight = null, over = false;
   async function refresh() {
+    if (over) return view();
     if (inflight) return inflight;
     state = { ...state, reading: true };
     inflight = (async () => {
@@ -137,5 +152,6 @@ export function createUsage({ run, now = () => new Date(), intervalMs = USAGE_RE
   function view() { return { orgs: state.orgs, readAt: state.readAt, error: state.error, reading: state.reading, nextAt: state.nextAt, refreshMinutes: intervalMs / 60000 }; }
   const timer = setTimer(() => { refresh(); }, intervalMs);
   timer?.unref?.();
-  return { refresh, view, stop: () => clearTimer(timer) };
+  // 2027-01-01 (T-0425): stop() waits for the read in flight, which ends with its child; after it nothing reads.
+  return { refresh, view, async stop() { over = true; clearTimer(timer); await run.stop?.(); await inflight; } };
 }

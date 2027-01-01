@@ -157,6 +157,8 @@ and fails when a file is missing here. "asks" = it looks for `HOLD` right before
 
 | File | What it does | Rule | Why |
 |---|---|---|---|
+| `src/modules/ci/index.mjs` | ends its own gh and git reads when CI is disconnected | no need | It ends only children that it started itself. |
+| `src/usage.mjs` | ends its own docker read when the use of your app is disconnected | no need | It ends only the docker client that it started itself. |
 | `src/prompts.mjs` | types the line of a queued prompt; looks at the pane mode before each key | asks | It would wake a session that has just been told to stop. |
 | `src/chat-api.mjs` | opens the pane for the chat | asks | It hands the question on to the sender of the chat. |
 | `src/chat-pane.mjs` | pastes a chat prompt, presses Enter or Escape | asks | Stop asks here; a prompt is asked for by the sender, src/chat-send.mjs, before its first byte. |
