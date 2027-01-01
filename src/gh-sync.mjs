@@ -28,6 +28,7 @@ export function openGhSync({ store, clients, file, config: set, now = Date.now, 
   const drafts = () => set.noRepo === 'draft' && accounts.length > 0 && accounts.every((a) => a.state === 'ok') && !open.has(home.client.login); // an account that is not read could hold that repo
   const never = new Set((set.notRepos ?? []).map(shortOf)), stays = (t) => { const s = shortOf(t.repo); return never.has(s) || known.has(s); };
   const repoOf = (t) => repos.find((r) => shortOf(r.name) === shortOf(t.repo)) ?? (drafts() && !stays(t) ? home : null);
+  const mayGo = (t) => repoOf(t)?.private === true; // owner, 2027-01-01: "keep everything private for now": a public repo gets no issue, whatever the config says
 
   async function look() {
     if (now() - reposAt < REPOS_EVERY) return; const seen = [], list = [], all = new Set();
@@ -47,6 +48,7 @@ export function openGhSync({ store, clients, file, config: set, now = Date.now, 
 
   // An issue and a card for one ticket, from wherever the last try stopped.
   async function make(t, l, repo) {
+    if (repo.private !== true) throw stop('public repo');
     const c = repo.client, want = deskSide(t), board = await boardOf(c, true); if (repo.draft && open.has(c.login)) return;
     if (!l) { l = { ticket: t.key, repo: repo.name, own: 1, since: now(), ask: 0, missed: 0 }; save(l); // on record first: a stop in the middle is found by the mark in the issue
       const body = bodyOf(t, { open: !repo.private }), made = await put(() => (repo.draft ? c.createDraft(board, { title: want.title, body }) : c.createIssue({ repo: repo.id, title: want.title, body, board: board.id }))); Object.assign(l, { issue: made.issue, number: made.number, url: made.url, item: made.item ?? null, body: hashOf(body) }); save(l); }
@@ -54,6 +56,7 @@ export function openGhSync({ store, clients, file, config: set, now = Date.now, 
     if (!l.base) { const texts = open.has(c.login) ? null : textsOf(t); await paint(c, l, { state: want.state, key: t.key, ...texts }); if (ENDED.has(want.state) && !repo.draft) await put(() => c.editIssue(l.issue, { closed: true, why: want.state === 'duplicate' ? 'DUPLICATE' : 'COMPLETED' })); if (texts) l.shown = JSON.stringify(texts); l.base = { desk: want, gh: l.own ? want : { title: l.seen ?? want.title, state: want.state } }; save(l); }
   }
   async function step(t, l, card, repo) {
+    if (repo.private !== true) { const body = bodyOf(t, { open: true }), h = hashOf(body); if (l.own && h !== l.body) { await put(() => repo.client.editIssue(l.issue, { body })); save({ ...l, body: h }); } return; } // it turned public: its acceptance text goes, and nothing more is written
     const desk = deskSide(t), gh = { title: card.title, state: stateOf(card) }, d = decide({ desk, gh, base: l.base }), c = repo.client; const next = { desk: { ...desk }, gh: { ...gh } }; let ask = l.ask;
     const edit = async (v) => { await put(() => (repo.draft ? c.editDraft(l.issue, v) : c.editIssue(l.issue, v))); };
     const shut = async (state) => { if (!repo.draft && ENDED.has(state) !== card.closed) await edit({ closed: ENDED.has(state), why: state === 'duplicate' ? 'DUPLICATE' : 'COMPLETED' }); };
@@ -74,7 +77,7 @@ export function openGhSync({ store, clients, file, config: set, now = Date.now, 
   async function strays(byKey, cards) {
     for (const x of cards.values()) { const l = x.draft ? links.get(markOf(x.body)) : null; if (l && !l.issue && l.repo === home.name) save({ ...l, issue: x.issue, item: x.item, url: x.url }); } // a draft card that was made and not recorded
     const open = [...links.values()].filter((l) => !l.issue); if (!open.length && now() - issuesAt < SLOW) return; const logins = new Set(clients.map((c) => c.login.toLowerCase())), have = new Set([...links.values()].map((l) => l.issue).filter(Boolean));
-    for (const r of repos.filter((x) => ok(x.client.login))) for (const i of await r.client.recent(r.name, set.newAfter)) {
+    for (const r of repos.filter((x) => x.private === true && ok(x.client.login))) for (const i of await r.client.recent(r.name, set.newAfter)) {
       if (have.has(i.issue) || !logins.has(String(i.author ?? '').toLowerCase())) continue; const key = markOf(i.body), l = key ? links.get(key) : null;
       if (key) { if (l && !l.issue && byKey.has(key)) { have.add(i.issue); save({ ...l, issue: i.issue, number: i.number, url: i.url, body: null }); } continue; }
       if (i.closed || !(Date.parse(i.at) >= newAfter)) continue; const t = store.createTicket({ name: String(i.title).slice(0, 200), repo: byRepo(r.name), receivedFrom: 'GitHub', receivedVia: i.url }, set.user); have.add(i.issue); save({ ticket: t.key, repo: r.name, own: 0, since: now(), ask: 0, missed: 0, issue: i.issue, number: i.number, url: i.url, seen: i.title }); byKey.set(t.key, t);
@@ -85,7 +88,7 @@ export function openGhSync({ store, clients, file, config: set, now = Date.now, 
   const byRepo = (name) => store.list().find((t) => shortOf(t.repo) === shortOf(name))?.repo ?? name.split('/').at(-1);
 
   async function go() {
-    await look(); let list = store.list(); const waits = () => list.filter((t) => !links.get(t.key)?.base && repoOf(t)).sort((a, b) => ENDED.has(b.status) - ENDED.has(a.status)); toCreate = waits().length; // taken from the end: the open ones first
+    await look(); let list = store.list(); const waits = () => list.filter((t) => !links.get(t.key)?.base && mayGo(t)).sort((a, b) => ENDED.has(b.status) - ENDED.has(a.status)); toCreate = waits().length; // taken from the end: the open ones first
     if (!write) return; const cards = new Map(), looked = new Set(); // looked: the accounts whose board was read in this round
     for (const c of clients) { if (!ok(c.login)) continue; const board = await boardOf(c, false); if (board) for (const x of await c.items(board)) cards.set(x.issue, x); looked.add(c.login); }
     const byKey = new Map(list.map((t) => [t.key, t])); faults = new Map();

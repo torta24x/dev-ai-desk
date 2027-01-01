@@ -649,7 +649,7 @@ what the session gets. Answers are stored masked, and everything shown in the pa
 
 ## githubSync
 
-The two-way sync of the tickets with one GitHub board (off by default). Named repos and every repo made after `newAfter` take part. Title, state, key and acceptance go out; a public repo gets no acceptance. GitHub never closes a ticket: Done there waits for the owner. Tickets that ended go out too, closed. A card also has the repo and the agent (fields `Desk repo` and `Agent`); a new board opens as a Board with the columns of the desk. On the Board of the desk, each repo filter and each card has a link to GitHub.
+The two-way sync of the tickets with one GitHub board (off by default). Named repos and every repo made after `newAfter` take part. Title, state, key and acceptance go out; a public repo never gets an issue. A repo that turns public later loses the acceptance text of its issues and gets nothing more. GitHub never closes a ticket: Done there waits for the owner. Tickets that ended go out too, closed. A card also has the repo and the agent (fields `Desk repo` and `Agent`); a new board opens as a Board with the columns of the desk. On the Board of the desk, each repo filter and each card has a link to GitHub.
 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
