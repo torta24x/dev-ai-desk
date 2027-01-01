@@ -177,13 +177,13 @@ export const secretRun = (run, { secrets, gh, tokenFor }) => (file, args, opts =
 // Who changed what, and each refused try: in the board's own database, through its own connection, made at the first row. It has no place for a value.
 export function openConnectorAudit({ file, now = Date.now }) {
   let db = null, made = false;
-  const open = () => (db ??= new DatabaseSync(file, { timeout: 5000 }));
-  const ready = () => { if (made) return; open().exec(`CREATE TABLE IF NOT EXISTS connector_audit (at TEXT NOT NULL, who TEXT, door TEXT NOT NULL, action TEXT NOT NULL,
+  const auditDb = () => (db ??= new DatabaseSync(file, { timeout: 5000 }));
+  const ready = () => { if (made) return; auditDb().exec(`CREATE TABLE IF NOT EXISTS connector_audit (at TEXT NOT NULL, who TEXT, door TEXT NOT NULL, action TEXT NOT NULL,
     connector TEXT, kind TEXT, field TEXT, ok INTEGER NOT NULL, reason TEXT)`); made = true; };
   return {
     ready, close: () => { db?.close(); db = null; },
-    add({ who = null, door, action, connector = null, kind = null, field = null, ok, reason = null }) { ready(); open().prepare('INSERT INTO connector_audit (at, who, door, action, connector, kind, field, ok, reason) VALUES (?,?,?,?,?,?,?,?,?)').run(new Date(now()).toISOString(), who, door, action, connector, kind, field, ok ? 1 : 0, reason); },
-    last(n = 20) { if (!db && !existsSync(file)) return []; if (!made && !open().prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connector_audit'").get()) return [];
-      return open().prepare('SELECT at, who, door, action, connector, kind, field, ok, reason FROM connector_audit ORDER BY rowid DESC LIMIT ?').all(n).map((r) => ({ ...r, ok: r.ok === 1 })); },
+    add({ who = null, door, action, connector = null, kind = null, field = null, ok, reason = null }) { ready(); auditDb().prepare('INSERT INTO connector_audit (at, who, door, action, connector, kind, field, ok, reason) VALUES (?,?,?,?,?,?,?,?,?)').run(new Date(now()).toISOString(), who, door, action, connector, kind, field, ok ? 1 : 0, reason); },
+    last(n = 20) { if (!db && !existsSync(file)) return []; if (!made && !auditDb().prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connector_audit'").get()) return [];
+      return auditDb().prepare('SELECT at, who, door, action, connector, kind, field, ok, reason FROM connector_audit ORDER BY rowid DESC LIMIT ?').all(n).map((r) => ({ ...r, ok: r.ok === 1 })); },
   };
 }
