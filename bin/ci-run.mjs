@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
 import { KINDS, normaliseRecord, prepushParser, preflightParser, genericParser } from '../src/ci-schema.mjs';
 import { redactText, redactCommand } from '../src/ci-redact.mjs';
+import { OLD_LOCAL } from '../src/connectors-contract.mjs';
 
 const USAGE = 'usage: ci-run [--kind <kind>] [--name <text>] [--ticket T-n] [--dir <runs dir>] -- <command> [args…]';
 const TICKET_RE = /^T-\d{1,6}$/;
@@ -157,8 +158,9 @@ function main(argv) {
   const started = new Date();
   const name = (opts.name !== null ? redactText(opts.name) : text).slice(0, 80);
   const job = { key: 'run', name, group: name, state: 'running', startedAt: started.toISOString(), endedAt: null, seconds: null, approx: false, log: 'log.txt', steps: [] };
+  // 2027-01-01 (T-0425): OLD_LOCAL = made on this machine; the desk shows it under the name that the machine has now (ci-records.mjs).
   const record = {
-    schema: 1, id: `${kind}-${stamp(started)}-${process.pid}`, source: 'qserver', kind, name,
+    schema: 1, id: `${kind}-${stamp(started)}-${process.pid}`, source: OLD_LOCAL, kind, name,
     repo: top ? basename(top) : null, cwd,
     branch: branch && branch !== 'HEAD' ? branch : null, sha: sha && /^[0-9a-f]{40}$/.test(sha) ? sha : null,
     command: text.slice(0, 4000),

@@ -1,14 +1,16 @@
 // Mac reporter (owner 2026-12-03: "also even show the agents running on mac on the dev desk"). Runs on the Mac, reads
 // the Mac's Claude transcripts with the board's own parser, and pushes a short snapshot over ssh into the board's
-// inbox (data/inbox/mac.json), every 30 s. QServer cannot dial the Mac (its address changes), so the Mac pushes.
+// inbox (data/inbox/<machine>.json), every 30 s. The desk cannot dial the Mac (its address changes), so the Mac pushes.
 // Sent per agent: ids, project folder name, model, title and first ask line (100 chars), the whole prompt (up to
 // PROMPT_MAX, all lines), state and times. Secrets and emails are masked, home folders become ~, IDE and hook blocks go.
 // Δ 2026-12-06 (T-0105, owner: "prompts in dev desk nodes are not visibale ... identify the gap and fix this"): the
-// 12-03 design sent no prompt; the whole prompt now travels Mac to QServer over ssh only, masked.
+// 12-03 design sent no prompt; the whole prompt now travels from the Mac to the desk over ssh only, masked.
 // Sent also (T-0122): system = cpu, RAM, load and the top 10 command names (never their arguments).
 // Δ 2026-12-14 (T-0105 r14): --backfill sends every ended agent's whole prompt in batches (mac.bf-<run>-<n>.json), never over the size guard.
 // Never sent: results, tool calls, files, tokens, emails.
-// Run: node src/mac-reporter.mjs [--once] [--print] [--backfill] [--every 30] [--days 1] [--max-bytes 8000000] [--host Qserver_IP] [--inbox code/my-ops/dev-desk/data/inbox]
+// Run: node src/mac-reporter.mjs --host <ssh host> --inbox <inbox folder on that host> [--machine <name>] [--once] [--print] [--backfill] [--every 30] [--days 1] [--max-bytes 8000000]
+// 2027-01-01 (T-0425): host, inbox and machine come from the option, else DESK_REPORT_HOST, DESK_REPORT_INBOX, DESK_REPORT_MACHINE, else
+// data/reporter.json. scripts/mac-reporter-update.sh writes that file once, from the defaults of the reporter that it replaces: an old start line goes on.
 // Sent also: the one chain-flow word. Read back: the desk's chain-flow line (one SET_FLOWS word).
 // Δ 2026-12-21 (T-0158, owner: "qserver status like htop , btop" and "refresh rate should be 10s only when someone is
 // watching the page also disaply current accpunt usage (claude)"): two loops. Agents loop every --every (30 s), with no
@@ -17,7 +19,7 @@
 // One kept ssh connection (ControlMaster). --accounts (default none) adds the Mac's Claude usage rows, numbers only.
 // Run also: [--sys-every 10] [--print-sys] [--accounts "Mac company=~/.claude,Mac personal=~/.claude-x"]
 // Δ 2026-12-21 (T-0171, owner: "use public ip only for qserver information transmission, make this as a service on mac to
-// check and send at lower frequency lets say 1 min with manual refresh option on dev desk"): one host (Qserver_IP), no
+// check and send at lower frequency lets say 1 min with manual refresh option on dev desk"): one host (--host), no
 // fallback. Agents every 60 s. Sys loop: a check every --sys-every (10 s); a .sys push every --sys-push (60 s), at once when
 // the desk's refresh-<machine> stamp is newer than the last one served; the 10 s push while watched only with --watch-push.
 // Run (T-0171): node src/mac-reporter.mjs --every 60 --sys-every 10 (check) --sys-push 60 [--watch-push]
@@ -25,11 +27,14 @@ import { lstatSync, readdirSync, readFileSync, writeFileSync, renameSync, mkdirS
 import { homedir, userInfo } from 'node:os';
 import { join, basename, dirname, win32 } from 'node:path';
 import { spawn, execFile } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse, homeless, PROMPT_MAX } from './collector.mjs';
 import { SET_FLOWS, canSetFlow } from '../public/chainflow.js'; // Δ 2026-12-22 (T-0206): the settable flow words, one list
+import { NO_INBOX_TOKEN, siteOf } from './connectors-contract.mjs';
 import { createSampler } from './system.mjs'; // Δ 2026-12-13 (T-0122): system numbers
 
+// The name that a reporter with no --machine always sent: its one home is the contract (the inbox door keeps it for this way in).
+const OLD_NAME = NO_INBOX_TOKEN[0];
 const MAX = 100, DAY = 86_400_000, MAX_BYTES = 8_000_000;
 // The first line a person wrote: IDE and hook blocks go, command tags keep their text (/clear), home folders become ~.
 const WRAPPED = /<(ide_selection|ide_opened_file|system-reminder|local-command-stdout|local-command-caveat|command-message|command-args)>[\s\S]*?<\/\1>/g;
@@ -138,7 +143,7 @@ function fit(snap, maxBytes) {
 // Δ 2026-12-19 (T-0143): keep(agent) sends only the agents it passes (the AG reporter's --project); withPrompt: false sends no
 // whole prompt (the AG server keeps the 12-03 rule: title and first ask line only). A Windows folder name is its last part.
 const folderName = (p) => (p.includes('\\') ? win32.basename(p) : basename(p));
-export async function snapshot(projectsDir, { now = Date.now(), activeMs = 90_000, sinceMs = DAY, tasksDir = null, machine = 'mac', maxBytes = MAX_BYTES, flowFile = null, sampler = null, keep = null, withPrompt = true } = {}) {
+export async function snapshot(projectsDir, { now = Date.now(), activeMs = 90_000, sinceMs = DAY, tasksDir = null, machine = OLD_NAME, maxBytes = MAX_BYTES, flowFile = null, sampler = null, keep = null, withPrompt = true } = {}) {
   const parsed = (await parse(projectsDir, now, { activeMs, since: now - sinceMs })).agents;
   const agents = keep ? parsed.filter(keep) : parsed;
   const busy = busySessions(tasksDir, now, activeMs);
@@ -234,7 +239,7 @@ const readKeychain = (item) => new Promise((resolve, reject) => {
 // any failure = note "not readable". The leaf reader is loaded only when an account is set.
 // Δ 2026-12-21 (T-0158 fix r1): the keychain item must be distinct. Only the first account may use the default item;
 // an account with no item of its own, or an item an earlier account used, says "not readable" (never shared numbers).
-export function makeReadUsage({ accounts = [], machine = 'mac', now = Date.now, fetch = null, url = USAGE_URL, usageMs = USAGE_MS,
+export function makeReadUsage({ accounts = [], machine = OLD_NAME, now = Date.now, fetch = null, url = USAGE_URL, usageMs = USAGE_MS,
   readFile = (f) => readFileSync(f, 'utf8'), exists = existsSync, keychain = readKeychain, load = () => import('./claude-usage-read.mjs') } = {}) {
   if (!accounts.length) return async () => [];
   let cache = null, at = -Infinity;
@@ -265,16 +270,18 @@ export function makeReadUsage({ accounts = [], machine = 'mac', now = Date.now, 
 }
 
 // The command line. Times in ms. --sys-every 0 turns the sys loop off (system goes back into mac.json).
-export function parseArgs(argv = []) {
+// saved: data/reporter.json. host and inbox are null when nobody gave them: notGiven() says so before a send.
+export function parseArgs(argv = [], { env = process.env, saved = {} } = {}) {
   const opt = (k, d) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
+  const given = (k) => opt(k, null) || env[`DESK_REPORT_${k.toUpperCase()}`] || saved?.[k] || null, { claudeDir, projectsDir } = siteOf({}, { home: homedir() });
   const backfill = argv.includes('--backfill');
   const se = Number(opt('sys-every', SYS_EVERY)), sp = Number(opt('sys-push', SYS_PUSH));
   const sysEvery = se === 0 ? 0 : Math.max(SYS_FLOOR, Number.isFinite(se) && se > 0 ? se : SYS_EVERY) * 1000;
   return {
-    machine: opt('machine', 'mac'), host: opt('host', 'Qserver_IP'), inbox: opt('inbox', 'code/my-ops/dev-desk/data/inbox'),
-    projectsDir: opt('projects', join(homedir(), '.claude', 'projects')),
+    machine: given('machine') ?? OLD_NAME, host: given('host'), inbox: given('inbox'),
+    projectsDir: opt('projects', projectsDir),
     tasksDir: opt('tasks', `/private/tmp/claude-${userInfo().uid}`),
-    flowFile: opt('flow-file', join(homedir(), '.claude', 'hooks', 'chain-flow')),
+    flowFile: opt('flow-file', join(claudeDir, 'hooks', 'chain-flow')),
     every: Math.max(10, Number(opt('every', EVERY))) * 1000, // Δ 2026-12-21 (T-0171): default 60 (was 30)
     sysEvery, // Δ 2026-12-21 (T-0171): the CHECK period
     // Δ 2026-12-21 (T-0171): --sys-push seconds, never under the check period; --watch-push = the T-0158 10 s push while watched
@@ -289,6 +296,11 @@ export function parseArgs(argv = []) {
     once: argv.includes('--once'), print: argv.includes('--print'), printSys: argv.includes('--print-sys'),
   };
 }
+
+// What a send needs and nobody gave -> one line, or null.
+const notGiven = (o) => ['host', 'inbox'].filter((k) => !o[k]).map((k) => `--${k} (or DESK_REPORT_${k.toUpperCase()})`).join(' and ') || null;
+// Beside the program, so it is found whatever folder the start line runs in.
+const savedNames = () => { try { return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'reporter.json'), 'utf8')); } catch { return {}; } };
 
 // One payload, no push. mode 'print' (--print) ALWAYS carries system; 'once' (--once) is what the agents loop sends
 // (no system while the sys loop is on); 'print-sys' is one sys payload. Takes an argv array or an options object.
@@ -400,7 +412,9 @@ export function runLoops({ ssh, now = Date.now, sleep: wait = sleep, sampler = n
 }
 
 async function main(argv) {
-  const o = parseArgs(argv);
+  const o = parseArgs(argv, { saved: savedNames() });
+  const lacks = o.print || o.printSys ? null : notGiven(o);
+  if (lacks) { console.error(`mac reporter: nothing is sent, give ${lacks}; see docs/remote-machines.md`); process.exitCode = 2; return; }
   const ssh = sshRunner(o.host);
   const sampler = createSampler({ topN: o.top, maxGapMs: samplerGapMs(o.sysPush) }); // Δ 2026-12-13 (T-0122); Δ 2026-12-21 (T-0171): gap
   const readUsage = makeReadUsage({ accounts: o.accounts, machine: o.machine, url: o.usageUrl, fetch: o.accounts.length ? globalThis.fetch : null });

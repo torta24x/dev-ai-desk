@@ -5,7 +5,7 @@
 // system information 50% smaller in height and 30% by width to accommodate account usage information to the right"
 // Owner words (2026-12-22): the Mac reporter sends to QServer over the PUBLIC IP only (ssh alias Qserver_IP); no LAN address and
 // no LAN fallback anywhere.
-// SYS-T18 a  parseArgs defaults: every 60000, sysEvery 10000 (the check), sysPush 60000, watchPush false, host Qserver_IP;
+// SYS-T18 a  parseArgs defaults: every 60000, sysEvery 10000 (the check), sysPush 60000, watchPush false, no host of its own (T-0425);
 //            --every 5 = 10000; --sys-push 3 = sysEvery; runLoops' own default every = 60 s.
 // SYS-T18 b  host only: sshRunner(host, { spawn }) argv = [...SSH_ARGS, host, command], one spawn; no LAN address, no .local,
 //            one host literal in the reporter, its script, doc and plist example.
@@ -25,7 +25,7 @@
 //            ONE check, not a push with no check (the T-0158 rule watching = !r.err && reply.watching).
 // SYS-T18 m  a refresh-due push that fails while the checks work: one failed line per outage text, no flip-flop between
 //            "back" and "failed" each tick; a back line only after a good PUSH.
-// SYS-T18 n  scripts/mac-reporter-update.sh step 5 asks ssh -G for the host the reporter uses (default Qserver_IP), not only $1,
+// SYS-T18 n  scripts/mac-reporter-update.sh step 5 asks ssh -G for the host the reporter uses (here the one of the old reporter, T-0425), not only $1,
 //            and warns or fails when that host resolves into 10/8, 172.16/12 or 192.168/16; no address literal in the file.
 //
 // Seam (plan r1 section 4.1 + check r1 A3; prompt p1): runLoops({ ssh, now, sleep, sampler, snapshot, opts, log }) -> { stop, state };
@@ -136,13 +136,13 @@ function macOs() {
 }
 
 // ---- a ----
-test('SYS-T18 a parseArgs defaults: every 60 s, check 10 s, push 60 s, no watch push, host Qserver_IP; floors hold', () => {
+test('SYS-T18 a parseArgs defaults: every 60 s, check 10 s, push 60 s, no watch push, no host of its own; floors hold', () => {
   const o = R.parseArgs([]);
   assert.equal(o.every, 60_000, 'agents every 60 s (was 30 s)');
   assert.equal(o.sysEvery, 10_000, 'the check period');
   assert.equal(o.sysPush, 60_000, 'the .sys push period');
   assert.equal(o.watchPush, false);
-  assert.equal(o.host, 'Qserver_IP');
+  assert.equal(R.parseArgs([], { env: {} }).host, null, '2027-01-01 (T-0425): the host is given, MOD-T73 holds the order');
   assert.equal(R.parseArgs(['--every', '5']).every, 10_000, 'floor 10 s');
   assert.equal(R.parseArgs(['--sys-push', '3']).sysPush, R.parseArgs([]).sysEvery, 'never under the check period');
   assert.equal(R.parseArgs(['--sys-push', '90']).sysPush, 90_000);
@@ -193,8 +193,7 @@ test('SYS-T18 b no LAN address, no .local name and one host literal in the repor
   for (const f of files) assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), LAN, `${f}: LAN address`);
   for (const f of files.slice(0, 2)) assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), /[\w-]\.local\b/, `${f}: .local name`);
   const src = readFileSync(join(ROOT, 'src/mac-reporter.mjs'), 'utf8');
-  assert.equal(src.match(/'Qserver_IP'/g)?.length ?? 0, 1, 'one host default');
-  assert.equal(src.match(/opt\('host'/g)?.length ?? 0, 1, 'one --host read');
+  assert.equal(src.match(/given\('host'\)/g)?.length ?? 0, 1, 'one read of the host'); // 2027-01-01 (T-0425): no default of its own
 });
 
 // ---- c ----
@@ -481,7 +480,7 @@ function updateRun(hostname) {
   for (const f of UPD_FILES) {
     const base = f.split('/').pop();
     writeFileSync(join(remote, base), f === 'src/mac-reporter.mjs' ? 'console.log(JSON.stringify({system:{mem:{total:1}}}));\n' : `// new ${f}\n`);
-    writeFileSync(join(work, f), f === 'src/mac-reporter.mjs' ? 'console.log("{}")\n' : `// old ${f}\n`);
+    writeFileSync(join(work, f), f === 'src/mac-reporter.mjs' ? "console.log('{}') // host: opt('host', 'old-desk'),\n" : `// old ${f}\n`);
   }
   writeFileSync(join(bin, 'scp'), '#!/usr/bin/env bash\nsrc="${2#*:}"; cp "$REMOTE/$(basename "$src")" "${3}"\n');
   // ssh stub: logs its argv; -G prints a config with the hostname the test gives (never a real lookup)
@@ -496,10 +495,10 @@ function updateRun(hostname) {
 const ip = (...p) => p.join('.'); // built here, so no address literal sits in any file
 const WARN = /warn|private|\bLAN\b/i;
 
-test('SYS-T18 n the update script asks ssh -G for the host the reporter uses (default Qserver_IP), not only $1', () => {
+test('SYS-T18 n the update script asks ssh -G for the host the reporter uses, not only $1', () => {
   const r = updateRun(ip(203, 0, 113, 7));
   assert.equal(r.status, 0, r.text);
-  assert.match(r.ssh, /^-G Qserver_IP\b/m, `ssh -G calls: ${JSON.stringify(r.ssh)}`);
+  assert.match(r.ssh, /^-G old-desk\b/m, `ssh -G calls: ${JSON.stringify(r.ssh)}`);
 });
 
 test('SYS-T18 n the update script warns or fails on a 10/8, 172.16/12 or 192.168/16 hostname and stays quiet on a public one', () => {
