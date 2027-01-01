@@ -79,7 +79,8 @@ Prompts off (tabs.prompts):
 | flow.finalReviews | string[] | [] | Names of the final review steps shown at the end of a chain. | ["code-review"] |
 | flow.colours | object | {} | Model name fragments per colour. | {"green": ["opus"]} |
 | flow.contextWindow | integer | 200000 | Token window used for the context bar. | 200000 |
-| flow.windows | object | {} | Per-model window overrides. | {} |
+| flow.windows | object | 1000000 for opus, sonnet, haiku and fable | Token window of a model, by a word in its name. A `windows` of your own replaces the whole list. | {"opus": 1000000} |
+| flow.steps | string[] | see example | The steps of a ticket, drawn under its chain on the Activity page. 1 to 14 names, 24 characters each. A ticket can have a list of its own in `fields.steps`; `fields.step` and `fields.stepAt` say where it is. | ["Brief", "Build", "Ship"] |
 | flow.activeMs | integer | 90000 | A session counts as active if it wrote in this many ms. | 90000 |
 | flow.projectsDir | string | paths.claudeDir/projects | Transcript folder for the collector. | "/path/to/projects" |
 | flow.credentialsFile | string | per account | Credentials file the usage tab reads. | "/path/to/credentials.json" |

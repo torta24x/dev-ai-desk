@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Steps of a ticket on the Activity page (T-0007): under each ticket's chain a row of steps (Brief to Deploy), done ones filled, the current one pulsing with its time, a blocked one
+  red with the reason; also in the side panel of an agent. The step follows the board and what the agents ran (tests, a push, a pull request, CI checks). A guest does not get it.
+  A "doing now" line no longer shows a bare code fence, and the context of a model is measured against 1,000,000 tokens.
 - Close many tickets at once (T-0393): in the column Waiting on you an owner presses Select, ticks tickets (or all) and closes them with one press. Each ticket goes through
   the owner's Close by itself. A link `/board?close=T-0001,T-0002` ticks tickets; it closes nothing.
 - What a view user sees (T-0269): Board, tickets, Activity and Reports, and only the projects that an owner ticked on the Accounts page. Nothing is ticked from the start.

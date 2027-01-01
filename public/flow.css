@@ -269,3 +269,17 @@
 .fhrow + .fhrow{margin-top:4px}
 .fhk{color:var(--muted);font-size:calc(11px + var(--fs-bump));font-weight:600}
 .fhv{overflow-wrap:anywhere}
+/* T-0007: the steps of a ticket, at the foot of its band and in the side panel of an agent. Done filled, current pulsing, blocked red with a drawn sign, next hollow. */
+.fsline{fill:var(--line)} .fspill{stroke-width:1.4} .fsname{font:600 calc(11px + var(--fs-bump)) var(--f);pointer-events:none}
+.s-done .fspill{fill:var(--qs);stroke:var(--qs)} .s-done .fsname,.s-blocked .fsname{fill:var(--bg)}
+.s-current .fspill{fill:var(--surface);stroke:var(--qs);stroke-width:2.2;animation:fsteppulse 1.6s ease-in-out infinite} .s-current .fsname{fill:var(--ink)}
+.s-blocked .fspill{fill:var(--status-critical);stroke:var(--status-critical)} .s-next .fspill{fill:none;stroke:var(--muted);stroke-dasharray:3 3} .s-next .fsname{fill:var(--muted);font-weight:500}
+.fswarn{fill:var(--bg)} .fswarnmark{stroke:var(--status-critical);stroke-width:1.6;stroke-linecap:round}
+.fsnow{font:600 calc(12px + var(--fs-bump)) var(--f);fill:var(--ink)} .fsreason{font:calc(12px + var(--fs-bump)) var(--f)} .fsnow.warn,.fsreason{fill:var(--status-critical)}
+.hstrip{display:flex;flex-direction:column;gap:6px;min-width:0} .hsteps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px}
+.hsteps li{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;border:1.5px solid var(--muted);font:600 calc(11px + var(--fs-bump)) var(--f);color:var(--muted);max-width:24ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hsteps li.s-done{background:var(--qs);border-color:var(--qs);color:var(--bg)} .hsteps li.s-current{border-color:var(--qs);color:var(--ink);border-width:2px} .hsteps li.s-blocked{background:var(--status-critical);border-color:var(--status-critical);color:var(--bg)} .hsteps li.s-next{border-style:dashed;font-weight:500}
+.swarn{flex:none;width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid currentColor}
+.hsnow{font:600 calc(12px + var(--fs-bump)) var(--f);color:var(--ink);overflow-wrap:anywhere} .hsnow.warn{color:var(--status-critical)}
+@keyframes fsteppulse{0%,100%{stroke-opacity:1}50%{stroke-opacity:.3}}
+@media (prefers-reduced-motion:reduce){.s-current .fspill{animation:none;stroke-width:3.4}}

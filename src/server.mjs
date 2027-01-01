@@ -248,7 +248,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const ENT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ENT[c]);
   const named = (html) => (store.config.title ? html.replaceAll('Maple Dev Desk', esc(store.config.title)) : html);
-  const withTickets = (f) => ({ ...f, tickets: () => store.kept().map(flowTicket) });
+  const withTickets = (f) => ({ ...f, tickets: () => flowTickets(store, store.kept()) });
   // Δ 2026-12-22 (T-0215): the last finished result, never a scan inside a request. start() hands one worker reader to both
   // listeners; the inline one is for a server made without it (tests). No result yet = null sums and reading (or failed), never 0.
   if (activityDir && !arguments[1]?.activityReader && !toldInline) { toldInline = true; console.error('activity: no activityReader given, the session logs are read inside each request'); }
@@ -444,7 +444,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
         // Delta 2026-12-29 (T-0328): the figure and the tickets are of one ticket list; round says of which agent list; ?pictures=1 is the answer of before: pictures, no round.
         const all = step('board list', () => store.kept()), full = url.searchParams.get('pictures') === '1';
-        const fb = flow ? await flowRoute({ ...flow, tickets: () => all.map(flowTicket) }, '/api/flow', new URLSearchParams(), { see, stamp: true, ...(flow.cache ? { turn } : {}) }) : null, seen = fb?.summary ?? null; if (flow?.cache) await turn(); // Δ 2026-12-24 (T-0237): the build may be the round's first
+        const fb = flow ? await flowRoute({ ...flow, tickets: () => flowTickets(store, all) }, '/api/flow', new URLSearchParams(), { see, stamp: true, ...(flow.cache ? { turn } : {}) }) : null, seen = fb?.summary ?? null; if (flow?.cache) await turn(); // Δ 2026-12-24 (T-0237): the build may be the round's first
         const live = seen ? seen.active : summary?.agentsRunning ?? null; const figure = seen?.figure ?? null;
         // Δ 2026-12-22 (T-0214): running = the live agents of the ticket, from the same figure object the Activity card shows
         const tickets = all.map((t) => ({ ...(full ? t : leanTicket(t)), tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
@@ -529,6 +529,13 @@ const flowTicket = (t) => ({ key: t.key, agent: t.agent, branch: t.branch, repo:
   promptLoop: Array.isArray(t.fields?.promptLoop) ? t.fields.promptLoop : null, // Δ 2026-12-04 (Dev Desk prompt loop): verdicts for the graph
   createdAt: t.createdAt ?? null, chainSkips: Array.isArray(t.fields?.chainSkips) ? t.fields.chainSkips : null, chainFlow: t.fields?.chainFlow ?? null }); // Δ 2026-12-05 (T-0094): every chain step drawn; Δ 2026-12-12 (T-0119): ticket flow word
 
+// T-0007: the same with what the stage strip needs: the last move and the step fields; of a blocker its words only, cut short.
+const wordsOf = (b) => (typeof b === 'string' ? b : typeof b?.what === 'string' ? b.what : null)?.slice(0, 300) ?? null;
+function flowTickets(store, list) {
+  const moved = store.movedAt?.() ?? {};
+  return list.map((t) => ({ ...flowTicket(t), movedAt: moved[t.key] ?? t.startedAt ?? t.createdAt ?? null, stage: { steps: t.fields?.steps ?? null, step: t.fields?.step ?? null, stepAt: t.fields?.stepAt ?? null, blocker: t.fields?.blocker ? { what: wordsOf(t.fields.blocker) } : null } }));
+}
+
 // Started directly: `node src/server.mjs`. Config and data sit beside the code, outside git.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // One code copy, many boards: DESK_HOME is a board's own folder (config.json, desk.sqlite, passcodes.json).
@@ -582,7 +589,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await flowCache.refresh().catch((e) => console.error(`flow list not read: ${e?.message ?? e}`));
   let afterCollect = () => {}; // Δ 2026-12-22 (T-0214): set below, once the Branches reader is open
   const flowStatus = flowRefresher({ everyMs: Number(flowConfig.flow.refreshMs) > 0 ? Number(flowConfig.flow.refreshMs) : 30000,
-    run: async () => { try { const boardTickets = step('ticket list', () => store.kept().map(flowTicket)); await new Promise((r) => setImmediate(r)); /* Delta 2026-12-29 (T-0237): the list and the sweep are two turns */ await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets, repos: Array.isArray(config.repos) ? config.repos : null, note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
+    run: async () => { try { const boardTickets = step('ticket list', () => flowTickets(store, store.kept())); await new Promise((r) => setImmediate(r)); /* Delta 2026-12-29 (T-0237): the list and the sweep are two turns */ await collect({ db: flowDb, claudeProjectsDir, inboxDir, config: flowConfig, boardTickets, repos: Array.isArray(config.repos) ? config.repos : null, note }); } finally { await flowCache.refresh(); } step('chain flow', () => chainFlow.current()); step('after round', afterCollect); } }).status; // Δ 2026-12-12 (T-0119): reconcile flow log
   const flow = { inboxDir, db: flowDb, config: flowConfig, credentialsFile: config.flow?.credentialsFile ?? join(home, '.claude', '.credentials.json'), status: flowStatus, chainFlow, cache: flowCache }; // Δ 2026-12-12 (T-0119)
   // Δ 2026-12-10 (T-0117): the Trial usage tab reads the ERP dev database through a one-shot psql container that is
   // handed the env FILE (config.usage.envFile or DESK_USAGE_ENV); this process never opens it. Off when neither is set.

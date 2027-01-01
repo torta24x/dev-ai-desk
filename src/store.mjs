@@ -1,5 +1,6 @@
 // Ticket store: the one place every rule of the board lives. The API, the CLI and the manager
 // agent all go through these functions, so a rule enforced here cannot be skipped from the UI.
+import { validSteps, STEP_MAX, STEPS_MAX } from './stage.mjs'; // T-0007
 import { DatabaseSync } from 'node:sqlite';
 import { posix, join as joinPath, dirname as dirOf } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
@@ -143,6 +144,11 @@ function checkValues(input) {
     if (k === 'name' || k === 'priority') { if (typeof v !== 'string' || blank(v)) bad(k, 'must be some text'); }
     else if (v !== null && typeof v !== 'string') bad(k, 'must be text or null');
   }
+  // The stage strip's fields (T-0007): drawn on the Activity page, so bounded here.
+  const f = plainObject(input.fields) ? input.fields : {};
+  if (f.steps != null && !validSteps(f.steps)) bad('fields.steps', `must be 1 to ${STEPS_MAX} plain step names of up to ${STEP_MAX} characters`);
+  if (f.step != null && (typeof f.step !== 'string' || f.step.length > STEP_MAX)) bad('fields.step', `must be a step name of up to ${STEP_MAX} characters`);
+  if (f.stepAt != null && (typeof f.stepAt !== 'string' || !Number.isFinite(Date.parse(f.stepAt)))) bad('fields.stepAt', 'must be a date and time');
   for (const k of ['version', 'category', 'feature']) {
     if (input[k] !== undefined && typeof input[k] !== 'string') bad(k, 'must be text');
     if (typeof input[k] === 'string' && input[k].trim().length > 120) bad(k, 'is longer than 120 characters');
@@ -252,6 +258,7 @@ export function openStore(file, config) {
     duplicateOf: r.duplicate_of ? keyOf(r.duplicate_of) : null, startedAt: r.started_at, endedAt: r.ended_at,
     fields: JSON.parse(r.fields), createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at,
   });
+  let movesKept = null; // movedAt(): { top: the newest history row it knows, at }
   let keptAt = new Map(), keptList = Object.freeze([]); // kept(): id -> { at, t }
   const getRow = (key) => db.prepare(`${SELECT} WHERE t.id=?`).get(idOf(key)) ?? fail('not_found', `no ticket ${key}`);
 
@@ -542,6 +549,11 @@ export function openStore(file, config) {
 
     // Delta 2026-12-29 (T-0237): every ticket, for a reader that only looks. A ticket whose own stamp did not change is not read again, and nothing changed
     // gives the same list. Frozen: ticket and fields are shared by all readers.
+    // Each ticket's last status move (T-0007: the time in a step); a ticket never moved is left out. Read again only when a history row came.
+    movedAt() {
+      const top = db.prepare('SELECT max(id) AS n FROM history').get().n ?? 0; if (movesKept?.top === top) return movesKept.at;
+      movesKept = { top, at: Object.fromEntries(db.prepare("SELECT ticket_id, max(at) AS at FROM history WHERE action='moved' GROUP BY ticket_id").all().map((r) => [keyOf(r.ticket_id), r.at])) }; return movesKept.at;
+    },
     kept() {
       const rows = db.prepare('SELECT id, updated_at AS at FROM tickets ORDER BY id').all(); let same = rows.length === keptList.length; const next = new Map();
       for (const { id, at } of rows) { const had = keptAt.get(id); if (had?.at === at) next.set(id, had); else { same = false; const t = shape(getRow(keyOf(id))); Object.freeze(t.fields); next.set(id, { at, t: Object.freeze(t) }); } }

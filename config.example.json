@@ -84,7 +84,13 @@
       ]
     },
     "contextWindow": 200000,
-    "windows": {},
+    "windows": {
+      "opus": 1000000,
+      "sonnet": 1000000,
+      "haiku": 1000000,
+      "fable": 1000000
+    },
+    "steps": ["Brief", "Plan", "Build", "Test", "Review", "Push", "PR", "CI", "Merge", "Deploy"],
     "activeMs": 90000
   },
   "activity": {
