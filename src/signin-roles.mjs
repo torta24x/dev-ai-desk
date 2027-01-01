@@ -146,7 +146,7 @@ export const RULES = Object.freeze([
   row('my-time', 'GET', /^\/api\/my-time$/, ADMIN),
   row('my-time-bar', 'GET', /^\/api\/my-time\/bar$/, ADMIN),
   row('my-time-set', 'POST', /^\/api\/my-time\/(?:groups|timer|beat|dismiss|delete)$/, ADMIN),
-  row('my-time-moment', 'POST', /^\/api\/my-time\/moment$/, WORK, LOCAL),
+  row('my-time-moment', 'POST', /^\/api\/my-time\/(?:moment|slots)$/, WORK, LOCAL),
 ]);
 
 const asRead = (method) => (method === 'HEAD' ? 'GET' : method);
