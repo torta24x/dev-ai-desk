@@ -24,6 +24,10 @@ const ORIGINS = 'Not from this page. If the address is rewritten on the way, nam
 // The environment can only switch it off, for one start after a mishap.
 export const signInOn = (config, env = process.env) => config?.signIn?.enabled === true && env.DESK_SIGNIN !== 'off';
 
+// 2027-01-01 (T-0425): may the public listener open? null = yes, else why not and what to do. A new install (fresh) waits for the sign-in;
+// only a desk that is surely not fresh (false, nothing else) keeps the way of before. Asked by the public module and where the listener opens.
+export const publicDoor = (config, { fresh, env = process.env } = {}) => (fresh === false || signInOn(config, env) ? null : { why: 'the sign-in is off', fix: 'turn the sign-in on first' });
+
 // Delta 2026-12-25 (T-0269 r3): what the start says of the switch. Nothing at all while no key and no DESK_SIGNIN is there (today's output);
 // else one line, on or off, and a warning for each thing that looks like a switch and is none. Names only, never a value.
 export function switchWords(config, env = process.env) {
@@ -37,6 +41,18 @@ export function switchWords(config, env = process.env) {
   if (word !== undefined && word !== 'off') lines.push('WARNING: DESK_SIGNIN knows one word only, off: as it stands it changes nothing');
   if (config?.signIn?.enabled === true && word === 'off') lines.push('sign-in is OFF by DESK_SIGNIN');
   return lines;
+}
+
+// Has an owner a passcode? A file that cannot be read counts as none.
+const ownerReady = (config, passcodes) => { try { return config.owners.some((n) => personKind(config, n) === 'admin' && passcodes.has(n)); } catch { return false; } };
+// 2027-01-01 (T-0425): the sign-in as the Modules page shows it: { on, why, fix }. why null = nothing is wrong (off is a choice). It opens and writes nothing.
+export function signInState(config, { passcodes = null, env = process.env } = {}) {
+  const on = signInOn(config, env), no = (why, fix) => ({ on, why, fix }), word = config?.signIn?.enabled;
+  if (on) return ownerReady(config, passcodes) ? no(null, null) : no('no owner has a passcode', 'In the folder of the running desk run: node src/passcode.mjs <name>');
+  if (word === true) return no('switched off by DESK_SIGNIN', 'Start the desk without DESK_SIGNIN');
+  if (config && 'signIn' in config && typeof word !== 'boolean') return no('signIn.enabled must be true or false', 'Write it in config.json without quotes, then start the desk again');
+  if (Object.keys(config ?? {}).some((k) => k !== 'signIn' && k.toLowerCase() === 'signin')) return no('the key in config.json must be written signIn', 'Write the key as signIn, then start the desk again');
+  return no(null, null);
 }
 
 // The one place that says what a checked name is: 'admin', 'view', 'agent' or null. The window sizes, the chat and the prompts are handed it.
@@ -66,7 +82,7 @@ export function openSignIn({ config, publicMode, passcodes, tokens, sessions, lo
   const sayOnce = (code) => { const t = Date.now(); if (t - (said.get(code) ?? 0) >= 60_000) { said.set(code, t); log(`sign-in refused: ${code}`); } };
 
   // Read at each look, so a first passcode needs no restart. A file that cannot be read counts as none.
-  const adminReady = () => { try { return config.owners.some((n) => personKind(config, n) === 'admin' && passcodes.has(n)); } catch { return false; } };
+  const adminReady = () => ownerReady(config, passcodes);
   // The person's name, or null. One rule for both doors; it throws only passcodes_unreadable.
   function person(user, passcode) {
     const name = nameOf(config, user);
