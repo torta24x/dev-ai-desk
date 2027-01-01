@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Dry run of a handover (T-0247): the button starts its engine also when the desk itself was started in tmux at boot. Before, it ended with "the engine could not be started".
+- Dry run of a handover (T-0247): the button starts its engine also when the desk itself was started in tmux at boot. Before, it ended with "the engine could not be started". It also sees the sessions when the language of the machine is no UTF-8.
 - Steps of a ticket on the Activity page (T-0007): under each ticket's chain a row of steps (Brief to Deploy), done ones filled, the current one pulsing with its time, a blocked one
   red with the reason; also in the side panel of an agent. The step follows the board and what the agents ran (tests, a push, a pull request, CI checks). A guest does not get it.
   A "doing now" line no longer shows a bare code fence, and the context of a model is measured against 1,000,000 tokens.

@@ -216,7 +216,7 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
   // Its own user service: not a child of the desk, of tmux or of a Claude session, so none of them can end it.
   async function launch(id) {
     const row = store.run(id); if (!row) throw refuse('no_run');
-    const set = { HOME: box.home, PATH: [dirname(process.execPath), env.PATH].filter(Boolean).join(':'), ...Object.fromEntries(ENV.filter((k) => env[k]).map((k) => [k, env[k]])) };
+    const set = { LC_ALL: 'C.UTF-8' /* without UTF-8 tmux writes the tabs of its lists as _, and the engine sees no session (1 Jan 2027) */, HOME: box.home, PATH: [dirname(process.execPath), env.PATH].filter(Boolean).join(':'), ...Object.fromEntries(ENV.filter((k) => env[k]).map((k) => [k, env[k]])) };
     const start = () => launchExec('systemd-run', ['--user', `--unit=${UNIT[row.kind]}`, '--collect', '-p', 'Restart=on-failure', '-p', 'RestartSec=15', '-p', 'StartLimitIntervalSec=300', '-p', 'StartLimitBurst=5',
       ...Object.entries(set).map(([k, v]) => `--setenv=${k}=${v}`), process.execPath, '--no-warnings', RUNNER, id]);
     let r = await start(); const taken = () => r.code !== 0 && /already (?:exists|loaded)/i.test(`${r.stderr}${r.stdout}`);

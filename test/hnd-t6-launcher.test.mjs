@@ -57,3 +57,10 @@ test('HND-T6 §6 the real command starts from a shell without XDG_RUNTIME_DIR', 
   const was = { ...process.env }; t.after(() => { for (const k of ['XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']) if (was[k] !== undefined) process.env[k] = was[k]; }); delete process.env.XDG_RUNTIME_DIR; delete process.env.DBUS_SESSION_BUS_ADDRESS;
   const box = realBox({ home: tempDir(t), config: { runsDir: '/made/up/runs' } }), r = await box.exec('systemd-run', ['--user', `--unit=hndtest-${process.pid}-c`, '--wait', '--collect', '--quiet', '/bin/true']); assert.equal(r.code, 0, r.stderr); assert.match((await box.exec('systemctl', ['--user', 'is-system-running'])).stdout, /running|degraded/);
 });
+// §7 (1 January 2027, the first dry run that started saw no session at all): the user services run with the LANG of the machine; without UTF-8 in it tmux writes each tab of a list as _, and no line can be read.
+test('HND-T6 §7 the engine reads the lists of tmux inside the service', { skip: noSystemd }, async (t) => {
+  const { e, run, launches } = await launched(t); await e.launch(run.id); const sets = launches[0].filter((x) => x.startsWith('--setenv=')); assert.ok(sets.includes('--setenv=LC_ALL=C.UTF-8'), sets.map((x) => x.split('=')[1]).join());
+  const sock = `hndtest-${process.pid}`, tmux = (...a) => execFileSync('tmux', ['-L', sock, ...a], { encoding: 'utf8', timeout: 10_000, env: cleanEnv({ TMUX: '' }) }); tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'zz-one', 'sleep 60'); t.after(() => { try { tmux('kill-server'); } catch { /* gone */ } });
+  const read = (more) => execFileSync('systemd-run', ['--user', '--wait', '--collect', '--quiet', '--pipe', `--unit=hndtest-${process.pid}-${more.length ? 'e' : 'd'}`, '--setenv=LANG=en_IN', ...more, 'tmux', '-L', sock, 'list-panes', '-a', '-F', '#{pane_id}\t#{session_name}'], { encoding: 'utf8', timeout: 20_000 }).trim();
+  assert.deepEqual(read(sets.filter((x) => /LC_ALL|PATH/.test(x))).split('\t'), ['%0', 'zz-one']);
+});
