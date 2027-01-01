@@ -143,6 +143,7 @@ export const ROUTES = Object.freeze([
   { n: 6, method: 'POST', path: '/api/my-time/dismiss', who: 'person', doors: 'both' }, // { group, stage } -> { ok: true }
   { n: 7, method: 'POST', path: '/api/my-time/delete', who: 'person', doors: 'both' },  // { sure: 'delete' } -> View (empty)
   { n: 8, method: 'POST', path: '/api/my-time/moment', who: 'person+agent', doors: 'local' }, // { at: ISO text | ms, kind: 'answer', ticket } -> { ok: true, added: bool }
+  { n: 9, method: 'POST', path: '/api/my-time/slots', who: 'person+agent', doors: 'local' },  // { ticket, slots: [[slot, beats]] } -> { ok: true, added, changed, dropped }
 ]);
 // New codes for HTTP_FOR in server.mjs (stale_rev is 409 by the default; too_big is an answer object as layout-api.mjs tooBig).
 export const HTTP_NEW = Object.freeze({ bad_time: 400, limit_range: 400, over_24h: 400, twice: 400 });
@@ -161,3 +162,83 @@ export const HTTP_NEW = Object.freeze({ bad_time: 400, limit_range: 400, over_24
 // Part = { kind: 'ticket' | 'repo' | 'session' | 'page' | 'timer' | 'added', name, ms, n, first: ms | null, last: ms | null }
 // Bar  = { group, name, stage, usedMs, limitMin }   // today, per group the newest fired stage that is not closed and is still reached
 // Sums are exact in whole ms: parts = their row, rows + other = totalMs. The page rounds only what it shows (hm).
+
+// ---- 8." to the end is appended.
+// It uses what the file already has: h16, whole, isObject, key, fault, MIN, HOUR, STALE_MS, MACHINE_RE, TICKET_RE, NOT_MACHINES.
+// ROUTE9:  { n: 9, method: 'POST', path: '/api/my-time/slots', who: 'person+agent', doors: 'local' },  // { ticket, slots: [[slot, beats]] } -> { ok: true, added, changed, dropped }
+
+// ---- 8. Spans: the focus of another machine and the slots of our own pages (round 2) ------------------------------------------
+// Span (kept) = { id, person, machine (inbox name | 'local' for a page slot), source, from_at, to_at (ms, to > from), name (what was sent: a group name, a ticket | null) }
+// NEVER in a span, a log or an answer: a window title, an address, an app name. A name is the fixed word of a rule on the other machine.
+// Order of sources in minutes(), strongest first: timer > focus with a group > page slot > messages and beats (one chain) > focus with no group.
+// New Part kinds: 'focus' (name = the sent name, or NO_RULE) and 'ourpage' (name = the ticket). No new key in Part.
+// View.notSeen.focus = [{ name (machine), at: ms | null, why: word | null, since: ms | null }], one per machine with a .focus file.
+export const SPAN_SOURCES = Object.freeze(['mac-focus', 'page']);
+export const FOCUS_FILE_MAX = 2097152, SPANS_MAX = 20000, FOCUS_HOURS_MAX = 72, FOCUS_SILENT_MS = 600000, CLOCK_OFF_MS = 300000;
+export const SLOT_MS = 300000, SLOT_BEATS = 10, SLOT_KEEP_H = 168, SLOTS_MAX = 288;
+export const NO_RULE = '(no rule)';
+export const FOCUS_WHY = Object.freeze(['file', 'windows', 'titles', 'away', 'window']); // after the fault words shape, machine, source, time, clock, old, note, count, value, size, json
+export const GROUP_SENT = (v) => v === null || (typeof v === 'string' && v.trim().length >= 1 && [...v].length <= 60 && !/\p{Cc}/u.test(v));
+export const idSpan = (machine, source, from, name) => h16('span', machine, source, from, name ?? '');
+export const idSlot = (ticket, slot) => h16('slot', ticket, slot);
+
+// The file <inbox>/<machine>.focus. arrived = the time this machine got the file (its mtime); lastAt = `at` of the last file taken from that machine, or null.
+// -> { at, spans: [{ from, to, name }] (ms, sorted by from), window: { from, to }, note, empty } or { fault: word }. Strict: a wrong key or value = the file is not taken.
+export function focusFile(obj, fileMachine, now, { arrived = now, lastAt = null } = {}) {
+  const bad = (w) => ({ fault: w }), time = (v) => v === null || Number.isInteger(v);
+  if (!isObject(obj) || Object.keys(obj).sort().join() !== 'at,hours,machine,note,source,spans') return bad('shape');
+  if (obj.machine !== fileMachine || !MACHINE_RE.test(fileMachine) || NOT_MACHINES.includes(fileMachine)) return bad('machine');
+  if (obj.source !== 'mac-focus') return bad('source');
+  if (!Number.isInteger(obj.at) || obj.at > now + 5 * MIN || !whole(obj.hours, 1, FOCUS_HOURS_MAX)) return bad('time');
+  if (obj.at < arrived - CLOCK_OFF_MS) return bad('clock'); // the clock of that machine is behind: every span would stand in the wrong minutes
+  if (lastAt !== null && obj.at < lastAt) return bad('old');  // an older file after a newer one would take the newer spans away
+  const n = obj.note;
+  if (!isObject(n) || Object.keys(n).sort().join() !== 'lastAway,lastWindow,titled,windows' || !whole(n.windows, 0, Number.MAX_SAFE_INTEGER) || !whole(n.titled, 0, Number.MAX_SAFE_INTEGER) || !time(n.lastAway) || !time(n.lastWindow)) return bad('note');
+  if (!Array.isArray(obj.spans) || obj.spans.length > SPANS_MAX) return bad('count');
+  const window = { from: obj.at - obj.hours * HOUR, to: obj.at }, end = Math.min(obj.at, now), spans = [];
+  for (const s of obj.spans) {
+    if (!isObject(s) || Object.keys(s).sort().join() !== 'group,seconds,start') return bad('value');
+    if (!GROUP_SENT(s.group) || !Number.isSafeInteger(s.start) || !whole(s.seconds, 1, obj.hours * 3600)) return bad('value');
+    const from = Math.max(s.start * 1000, window.from), to = Math.min((s.start + s.seconds) * 1000, end);
+    if (to > from) spans.push({ from, to, name: s.group === null ? null : s.group.trim() }); // outside the window or after `at`: dropped, not a fault
+  }
+  spans.sort((a, b) => a.from - b.from || a.to - b.to || String(a.name).localeCompare(String(b.name)));
+  return { at: obj.at, spans, window, note: { windows: n.windows, titled: n.titled, lastWindow: n.lastWindow, lastAway: n.lastAway }, empty: n.windows === 0 };
+}
+// What the page says about the focus of a machine. at, note = of the last file that was TAKEN (null = none yet); fault = the word of the newest file when it was not taken.
+// -> { why: word | null, since: ms | null }. The first that fits.
+export function focusWhy({ at = null, note = null, fault: word = null }, now) {
+  if (word) return { why: word, since: at };
+  if (at === null || !note) return { why: 'file', since: null };
+  if (now - at > STALE_MS) return { why: 'file', since: at };
+  if (note.windows === 0) return { why: 'windows', since: at };
+  if (note.titled === 0) return { why: 'titles', since: at };
+  if (note.lastAway === null || at - note.lastAway * 1000 > FOCUS_SILENT_MS) return { why: 'away', since: note.lastAway === null ? at : note.lastAway * 1000 };
+  if (note.lastWindow === null || at - note.lastWindow * 1000 > FOCUS_SILENT_MS) return { why: 'window', since: note.lastWindow === null ? at : note.lastWindow * 1000 };
+  return { why: null, since: null };
+}
+// The body of route 9. floor = nothing before this is taken (the time of the last "Delete"; 0 = none).
+// -> { ticket, spans: [{ id, from, to, name }], dropped } or throws bad_time. A wrong shape refuses the whole body; a slot outside the kept time is dropped and counted.
+export function slotsBody(b, now, floor = 0) {
+  const no = (what) => { throw fault('bad_time', what); };
+  if (!isObject(b) || Object.keys(b).sort().join() !== 'slots,ticket') no('send a ticket and slots');
+  if (typeof b.ticket !== 'string' || !TICKET_RE.test(b.ticket)) no('a ticket is written T-0001');
+  if (!Array.isArray(b.slots) || b.slots.length < 1 || b.slots.length > SLOTS_MAX) no(`send 1 to ${SLOTS_MAX} slots`);
+  const seen = new Set(), spans = []; let dropped = 0;
+  for (const p of b.slots) {
+    if (!Array.isArray(p) || p.length !== 2 || !Number.isSafeInteger(p[0]) || p[0] < 0 || !whole(p[1], 1, SLOT_BEATS)) no(`a slot is [number, beats], beats 1 to ${SLOT_BEATS}`);
+    if (seen.has(p[0])) no('a slot is sent once'); seen.add(p[0]);
+    const from = p[0] * SLOT_MS;
+    if (!Number.isSafeInteger(from) || from > now || from < now - SLOT_KEEP_H * HOUR || from < floor) { dropped++; continue; }
+    spans.push({ id: idSlot(b.ticket, p[0]), from, to: Math.min(from + p[1] * (SLOT_MS / SLOT_BEATS), from + SLOT_MS), name: b.ticket });
+  }
+  return { ticket: b.ticket, spans, dropped };
+}
+// The group of a span: by what was sent. -> group id | null (null = Other, and the span is of the weakest kind).
+// A ticket: its ticket member, else the repo of the ticket. A name: the group of that name, else a member of that name (repo, then session, then a free part).
+export function spanGroup(name, { groups, ticketRepo = {} }) {
+  if (typeof name !== 'string' || !key(name)) return null;
+  const member = (kind, n) => groups.find((g) => (g.members ?? []).some((m) => m.kind === kind && key(m.name) === key(n)))?.id;
+  if (TICKET_RE.test(name)) return member('ticket', name) ?? (Object.hasOwn(ticketRepo, name) ? member('repo', ticketRepo[name]) : undefined) ?? null;
+  return groups.find((g) => key(g.name) === key(name))?.id ?? member('repo', name) ?? member('session', name) ?? member('name', name) ?? null;
+}
