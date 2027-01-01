@@ -157,7 +157,7 @@
 
 /* phone width: the narrow card keeps a strip and the focused card takes the rest */
 @media (max-width:700px){.dual .dcard.narrow{flex-basis:46px} .dual .dcard:not(.narrow){flex:1 1 0} .frow{grid-template-columns:12px minmax(0,1fr) 80px} .frow > :nth-child(n+4){display:none}}
-/* machine tag on each agent row (owner 12-03): QServer plain, Mac in the Mac colour */
+/* machine tag on each agent row (owner 12-03): this machine plain, another one in its colour */
 .fmach{margin-left:6px;font:calc(10px + var(--fs-bump)) var(--m);font-weight:400;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 6px;vertical-align:1px}
 .fmach.other{color:var(--mac);border-color:var(--mac)}
 /* time window, window summary strip and graph search (owner 12-04) */

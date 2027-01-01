@@ -1,4 +1,4 @@
-// Delta 2026-12-25 (T-0251): where each box of the Docs map stands, in the look of the AC ERP System Map. Takes the place of docs-map-layout.js.
+// Delta 2026-12-25 (T-0251): where each box of the Docs map stands, in the look of a system map. Takes the place of docs-map-layout.js.
 // Pure: the map of /api/docs/map and the view state go in, boxes, frames and lines for docs-box.js come out. The input is never changed.
 //   layoutHomes(map, state, { w, h })          the start: one box for each folder group, a frame round each home
 //   layoutPackage(map, state, { w, h })        one open folder: its files with their headings; the folders it links with on top

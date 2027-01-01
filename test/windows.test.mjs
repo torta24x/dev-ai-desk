@@ -4,6 +4,7 @@
 // task" + "Second: a search functionality in the graph."
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINS } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { DatabaseSync } from 'node:sqlite';
 import { listAgents, FLOW_WINDOWS, DEFAULT_WINDOW, inWindow } from '../src/collector.mjs';
 import { flowRoute } from '../src/flowapi.mjs';
@@ -27,7 +28,7 @@ function db() {
   d.prepare('INSERT INTO flow_task (id, title, agent, model, finished, took_ms, tokens) VALUES (?,?,?,?,?,?,?)').run('t2', 'older task', 'x', 'claude-opus-5-5', NOW - 5 * H, 1000, '{}');
   return d;
 }
-const route = (d, path, qs = '') => flowRoute({ db: d, config: {}, now: () => NOW, tickets: () => [{ key: 'T-0100', name: 'Login', ownerWords: 'make login work' }] }, path, new URLSearchParams(qs));
+const route = (d, path, qs = '') => flowRoute({ db: d, config: PINS, now: () => NOW, tickets: () => [{ key: 'T-0100', name: 'Login', ownerWords: 'make login work' }] }, path, new URLSearchParams(qs));
 const agentIds = (g) => g.nodes.filter((n) => n.kind === 'lead' || n.kind === 'helper').map((n) => n.id).sort();
 
 test('the windows live in one list: 5 min, 30 min, 2 h, 6 h, 12 h, 24 h, 48 h, default 2 h; the graph answer carries them', () => {

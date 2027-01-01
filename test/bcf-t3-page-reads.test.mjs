@@ -6,6 +6,7 @@
 // BCF-T3 s4 the card split, "n of cap" and the owner check get their values.
 // Delta 2026-12-29 (T-0331, T-0333, owner "Remove the prompt for now, the prompt tab" and "archive it. We can activate it again when required"): tabs joins the keys
 // (s1, s2). It holds two on or off words and nothing else, so the ask of T-0194 holds: s2 checks that only true and false of it go out.
+// T-0425 (plan 4b, board-config.mjs): one new key, site: what the machines are called, the zone and the language. index.html hands it to the page files as DeskSite.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -42,7 +43,7 @@ const TEXTS = ['set usage.envFile in config.json.', 'Set docs.homes in the confi
 
 test('BCF-T3 s1 the pages read these config keys and no other', () => {
   const all = pages(); assert.ok(all.length > 40 && all.some((p) => p.file === 'index.html'), 'the pages are found');
-  assert.deepEqual(topReads(all), ['clock', 'maxBuilding', 'owners', 'repos', 'tabs', 'title', 'transitions'], FIX);
+  assert.deepEqual(topReads(all), ['clock', 'maxBuilding', 'owners', 'repos', 'site', 'tabs', 'title', 'transitions'], FIX);
   // a comment behind code goes too, but only when no quote follows, so a text with // in it hides nothing
   const left = all.map(({ file, code }) => ({ file, code: code.replace(/\s\/\/\s[^'"`\n]*$/gm, '') }));
   const takeOut = (use) => { const p = left.find(({ code }) => code.includes(use)); if (p) p.code = p.code.replace(use, () => ''); return Boolean(p); };

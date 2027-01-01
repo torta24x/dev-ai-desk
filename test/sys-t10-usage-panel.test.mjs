@@ -18,10 +18,12 @@
 // SYS-T10 §15 fix r1 in-flight guard: a tick while a call is in flight makes no second call.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINNED_SITE } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeDocument } from './fake-dom.mjs';
+globalThis.DeskSite = PINNED_SITE; // as index.html does with the board answer of our desk
 
 process.env.TZ = 'UTC'; // reset times are local clock: name the zone so the literals hold anywhere
 

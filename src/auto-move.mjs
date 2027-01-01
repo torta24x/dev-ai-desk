@@ -4,6 +4,7 @@
 // card (fields.autoMove). Nothing goes backward, nothing goes to Done, and what a person wrote or moved back stays.
 // No network, git or timer in here: the caller hands in the readers and the clock. The one file is the config (configReader).
 import { readFileSync, statSync } from 'node:fs';
+import { isHere, siteOf } from './connectors-contract.mjs';
 import { DeskError, MOVES, alike } from './store.mjs';
 import { homeless, redact } from './collector.mjs';
 import { redactText } from './ci-redact.mjs';
@@ -22,7 +23,7 @@ const FILLED = ['agent', 'model', 'branch', 'prompt'];
 
 const blank = (v) => typeof v !== 'string' || !v.trim();
 const ownBranch = (b) => !blank(b) && !SHARED_BRANCH.test(b);
-const here = (a) => a.machine == null || a.machine === 'qserver'; // listAgents names this machine's rows qserver
+const hereOf = (config) => { const site = siteOf(config); return (a) => isHere(a.machine, site); }; // T-0425: this machine, by its name of today or of before
 const timeOf = (v) => (typeof v === 'number' ? v : Date.parse(String(v ?? '')));
 // One project, however it is spelled: my_app or my-app, My App or MY APP.
 const plain = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -34,7 +35,8 @@ const newestFirst = (x, y) => (y.started ?? 0) - (x.started ?? 0);
 // The ticket an agent may start, or null: its own name or description begins with a work step and the key, or it helps
 // such an agent, or it sits on the branch a ticket already names. Its prompt never counts. Another machine: names only.
 // tickets: the board's; without them any key counts and the branch rule is off.
-export function strongTicket(agent, byId, tickets = null) {
+export function strongTicket(agent, byId, tickets = null, config = {}) {
+  const here = hereOf(config);
   const known = tickets && new Set(tickets.map((t) => t.key));
   let mention = null; const seen = new Set();
   const found = (key) => ((!known || known.has(key)) && (!mention || mention === key) ? key : null);
@@ -128,8 +130,8 @@ const needs = (lacks) => `Needs ${lacks.map((k) => (k === 'agent' ? 'an agent' :
 // ones, plus quiet parents and plan agents; worktrees: see branchOf; config: the store's, with the autoMove block; merged: rows or null.
 export function decide({ tickets, agents: all, worktrees = null, merged, config, onAt, now }) {
   const agents = all.filter((a) => !skipped(a, config));
-  const byId = new Map(agents.map((a) => [a.id, a])), work = new Map(), starts = [], merges = [];
-  for (const a of agents) { const k = strongTicket(a, byId, tickets); if (k) work.set(k, [...(work.get(k) ?? []), a]); }
+  const byId = new Map(agents.map((a) => [a.id, a])), work = new Map(), starts = [], merges = [], here = hereOf(config);
+  for (const a of agents) { const k = strongTicket(a, byId, tickets, config); if (k) work.set(k, [...(work.get(k) ?? []), a]); }
   const user = config.autoMove?.user ?? 'auto';
   // New work ends a hold: an agent that says so itself, began after the ticket was taken back, under no agent that was on it
   // before, and with a name that was not on it before (the same agent started again is no new work).
@@ -240,7 +242,7 @@ export function openAutoMove({ store, config = {}, listActive, listAll = () => [
     // A build agent that waits for its helper is quiet: its row is fetched, so the helper still counts for its ticket.
     for (const a of active) if (a.parent && !byId.has(a.parent) && START_FROM.includes(tickets[byKey.get(a.ticket)]?.status)) more(a.ticket);
     const may = new Set();
-    for (const a of active) { if (skipped(a, rules)) continue; const k = strongTicket(a, byId, tickets), t = tickets[byKey.get(k)]; if (t && START_FROM.includes(t.status)) { may.add(k); if (blank(t.prompt)) more(k); } }
+    for (const a of active) { if (skipped(a, rules)) continue; const k = strongTicket(a, byId, tickets, rules), t = tickets[byKey.get(k)]; if (t && START_FROM.includes(t.status)) { may.add(k); if (blank(t.prompt)) more(k); } }
     let dirs = null; if (worktrees && may.size) try { dirs = worktrees(); } catch (e) { say(e); }
     let rows = null; const waiting = tickets.filter((t) => MERGE_FROM.includes(t.status) && ownBranch(t.branch));
     if (merged && waiting.length) try { rows = merged(); } catch (e) { say(e); }

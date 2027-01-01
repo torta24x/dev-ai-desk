@@ -1,0 +1,112 @@
+// Settings > Connectors (T-0425): what this desk is connected to, one card for each kind. An owner adds, tests and removes here.
+// A secret is typed here only: the value goes from its input into one request, the input is emptied before the answer comes, and nothing keeps it.
+//   mountConnectors({ document, root, tab, api, isOwner, openAccounts, copy, win }) -> { prime(), show(), hide() }
+const CODES = { bad_name: 'not a good name', unknown_key: 'an unknown field', bad_value: 'not a good value', missing: 'is missing', secret_in_file: 'a secret is set on this page only', looks_secret: 'looks like a secret', need_path_or_url: 'a folder or a git URL is needed',
+  reserved_machine: 'this name is taken by the desk', hash_needs_machine: 'a machine id is needed', double_name: 'this name is there already', too_many_of_kind: 'no more of this kind', too_many: 'too many', bad_kind: 'an unknown kind', bad_file: 'not a connectors file', bad_version: 'another version', not_object: 'not a connector' };
+const STATE = { set: 'set', 'not set': 'not set', again: 'must be entered again' };
+const TIPS = { github: 'The GitHub board sync keeps its own setting', public: 'Test shows that the address answers, not who is behind it', repo: 'The desk runs git and gh in this folder: give only folders that you trust' };
+const HINT = { host: 'server.example.com', port: '22', user: 'someone', keyPath: '~/.ssh/id_desk', deployFile: '/srv/app/last-sha', machine: 'buildbox', path: '~/my-app', url: 'https://...', remote: 'origin', github: 'someone/my-app', dev: 'origin/dev', main: 'origin/main', ci: 'CI, Deploy', configDir: '', login: 'someone' };
+const ACTS = { add: 'added', change: 'changed', remove: 'removed', secret_set: 'secret set', secret_changed: 'secret changed', secret_removed: 'secret removed', secret_dropped: 'secret taken out, the address changed', import: 'taken in from a file', set_aside: 'file set aside' };
+
+export function mountConnectors({ document, root, tab, api, isOwner = () => false, openAccounts = () => {}, copy = null, win = globalThis }) {
+  const el = (tag, cls = '', text, attrs = {}) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = text; for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+  const button = (text, id, fn, cls = '') => { const b = el('button', cls, text, { type: 'button', 'data-testid': id }); b.addEventListener('click', fn); return b; };
+  let data = null, open = false, dialog = null, opener = null; const busy = new Set(); // ids of the connectors that are tested now
+
+  /* ---- the one dialog: fields when there are some, and always the desk passcode ---- */
+  const input = (type, id, label, value = '', hint = '') => {
+    const line = el('label', 'confield'), name = el('span', '', label), n = el('input', '', undefined, { type, 'data-testid': id, autocomplete: 'off', spellcheck: 'false', ...(hint ? { placeholder: hint } : {}) });
+    if (type === 'checkbox') n.checked = value === true; else n.value = value; line.append(name, n); return { line, n };
+  };
+  const hidden = (id, label) => { const x = input('text', id, label); Object.assign(x.n, { type: 'password', autocomplete: 'off' }); return x; }; // a passcode or a secret
+  const take = (n) => { const v = n.value; n.value = ''; return v; };
+  function closeDialog() { const d = dialog; if (!d) return; dialog = null; d.drop?.(); for (const n of d.querySelectorAll('input')) n.value = ''; d.close?.(); d.remove(); opener?.focus?.(); opener = null; }
+  const faultLines = (e) => [[e.message, e.reason].filter(Boolean).join('. '), ...(Array.isArray(e.faults) ? e.faults.map((f) => `${f.at}: ${CODES[f.code] ?? f.code}`) : [])];
+  // send(passcode) -> a promise. The passcode is asked at each change and is not kept.
+  function ask({ title, parts = [], say = [], send, done = () => {}, drop = () => {} }) {
+    closeDialog(); opener = document.activeElement; const d = dialog = Object.assign(el('dialog', 'condlg', undefined, { 'data-testid': 'con-dlg', 'aria-label': title }), { drop }), fault = el('div', 'confault', undefined, { role: 'alert', 'data-testid': 'con-fault' }), pass = hidden('con-pass', 'Desk passcode');
+    const save = button('Save', 'con-save', async () => {
+      if (save.disabled) return; if (!pass.n.value) { fault.replaceChildren(el('p', '', 'Type your desk passcode')); pass.n.focus(); return; }
+      save.disabled = true; fault.replaceChildren();
+      try { const wait = send(take(pass.n)); const out = await wait; if (dialog === d) closeDialog(); done(out); }
+      catch (e) { if (dialog !== d) return; fault.replaceChildren(...faultLines(e).map((t) => el('p', '', t))); save.disabled = false; pass.n.focus(); }
+    }, 'go');
+    const row = el('div', 'conacts'); row.append(button('Cancel', 'con-cancel', closeDialog), save); d.append(el('h2', '', title), ...say.map((t) => el('p', 'consay', t)), ...parts, pass.line, fault, row);
+    d.addEventListener('cancel', (ev) => { ev.preventDefault(); closeDialog(); }); d.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeDialog(); } else if (ev.key === 'Enter' && ev.target?.tagName === 'INPUT') { ev.preventDefault(); save.click(); } });
+    root.append(d); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); (d.querySelector('input') ?? save).focus();
+  }
+
+  const taken = (out) => { if (out?.connectors) data = out; draw(); };
+  function edit(kind, c = null) {
+    const k = data.kinds[kind], fields = k.fields.filter((f) => !f.secret), name = input('text', 'con-f-name', 'Name *', c?.name ?? ''), made = fields.map((f) => {
+      const v = c?.[f.key]; return { f, ...input(f.type === 'flag' ? 'checkbox' : 'text', `con-f-${f.key}`, `${f.label}${f.required ? ' *' : ''}`, f.type === 'flag' ? v !== false : Array.isArray(v) ? v.join(', ') : v ?? '', HINT[f.key]) };
+    });
+    const read = () => {
+      const out = { ...(c ? { id: c.id } : {}), kind, name: name.n.value.trim() };
+      for (const { f, n } of made) { if (f.type === 'flag') { if (!n.checked || c?.[f.key] !== undefined) out[f.key] = n.checked; continue; } const v = n.value.trim(); if (!v) continue; out[f.key] = f.type === 'port' && /^\d+$/.test(v) ? Number(v) : f.type === 'words' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v; } return out;
+    };
+    const moves = c && k.fields.some((f) => f.secret && c.secrets[f.key] !== 'not set') && k.fields.some((f) => f.address);
+    ask({ title: `${c ? 'Edit' : 'Add'} ${k.label}`, parts: [name.line, ...made.map((m) => m.line)], say: moves ? ['A new login or gh folder takes the token out.'] : [], send: (passcode) => api('POST', '/api/connectors', { connector: read(), passcode }), done: taken });
+  }
+  // The input on the card is emptied at the press; the value waits for the passcode in this one call and goes at a cancel. A refused one is typed again.
+  function setSecret(c, f, n) {
+    let value = take(n); if (!value) return n.focus(); const body = () => { const b = { id: c.id, field: f.key, value }; value = ''; return b; };
+    return ask({ title: `Set the ${f.label.toLowerCase()} of ${c.name}`, done: () => load(), drop: () => { value = ''; }, send: async (passcode) => { if (!value) { closeDialog(); return null; } const b = body(); try { return await api('POST', '/api/connectors/secret', { ...b, passcode }); } catch (e) { if (dialog && ['bad_passcode', 'no_passcode'].includes(e.code)) value = b.value; throw e; } } });
+  }
+  const dropSecret = (c, f) => ask({ title: `Take out the ${f.label.toLowerCase()} of ${c.name}`, done: () => load(), send: (passcode) => api('POST', '/api/connectors/secret', { id: c.id, field: f.key, remove: true, passcode }) });
+  const remove = (c) => ask({ title: `Remove ${c.name}`, say: Object.values(c.secrets).some((s) => s !== 'not set') ? ['Its secret goes too.'] : [], done: taken, send: (passcode) => api('POST', '/api/connectors/remove', { id: c.id, passcode }) });
+  const startNew = () => ask({ title: 'Set the file aside and start new', say: ['The old file is kept beside the new one.'], done: taken, send: (passcode) => api('POST', '/api/connectors/remove', { setAside: true, passcode }) });
+  async function test(c) {
+    if (busy.has(c.id)) return; busy.add(c.id); draw(); let t; try { t = (await api('POST', '/api/connectors/test', { id: c.id })).test; } catch (e) { t = { ok: false, why: e.message, fix: e.reason ?? null }; }
+    busy.delete(c.id); const row = data?.connectors.find((x) => x.id === c.id); if (row) row.test = t; draw();
+  }
+  async function importFile(file) {
+    let parsed; const bad = (lines) => note(lines.join(' ')); try { if (file.size > 200_000) throw new Error('big'); parsed = JSON.parse(await file.text()); } catch { return bad(['This is not a desk-connectors.json file.']); }
+    let plan; try { plan = await api('POST', '/api/connectors/import', { file: parsed, dryRun: true }); } catch (e) { return bad(faultLines(e).map((t) => `${t}.`)); }
+    const names = (list) => list.map((x) => `${data.kinds[x.kind]?.label ?? x.kind}: ${x.name}`).join(', '), say = [['New', plan.added], ['Changed', plan.changed], ['The same', plan.same]].filter(([, l]) => l.length).map(([w, l]) => `${w} (${l.length}): ${names(l)}`); note('');
+    if (!plan.added.length && !plan.changed.length) return note('All of it is here already.'); return ask({ title: 'Import the file', say, done: () => load(), send: (passcode) => api('POST', '/api/connectors/import', { file: parsed, passcode }) });
+  }
+  async function copyPrompt(b) {
+    try { const { text } = await api('GET', '/api/connectors/prompt'); await (copy ?? ((t) => win.navigator.clipboard.writeText(t)))(text); b.textContent = 'Copied'; } catch (e) { b.textContent = e?.code === 'not_found' ? 'No prompt file' : 'Not copied'; }
+    setTimeout(() => { b.textContent = 'Copy install prompt'; }, 2000);
+  }
+
+  /* ---- the page ---- */
+  let said = ''; function note(text) { said = text; draw(); }
+  function rowOf(c, k) {
+    const row = el('li', 'conrow', undefined, { 'data-testid': 'con-row', 'data-id': c.id }), t = busy.has(c.id) ? null : c.test, tone = busy.has(c.id) ? 'run' : !t ? 'none' : t.ok ? 'ok' : 'bad';
+    const head = el('div', 'conhead'), state = el('span', 'constate', busy.has(c.id) ? 'testing' : !t ? 'not tested' : t.ok ? 'works' : 'fails', { 'data-tone': tone, 'data-testid': 'con-state' }); head.append(state, el('b', 'conname', c.name));
+    if (c.fromConfig?.length) head.append(el('span', 'chip', 'from config.json', { title: 'config.json has this already, and it wins' })); row.append(head);
+    if (!c.unused && k) { const shown = k.fields.filter((f) => !f.secret && c[f.key] !== undefined).map((f) => `${f.label}: ${Array.isArray(c[f.key]) ? c[f.key].join(', ') : f.type === 'flag' ? (c[f.key] ? 'yes' : 'no') : c[f.key]}`); if (shown.length) { const p = el('p', 'conaddr'); for (const s of shown) p.append(el('span', '', s)); row.append(p); } }
+    if (t && !t.ok) { row.append(el('p', 'conwhy', t.why, { 'data-testid': 'con-why' })); if (t.fix) row.append(el('p', 'confix', t.fix[0].toUpperCase() + t.fix.slice(1), { 'data-testid': 'con-fix' })); }
+    if (!c.unused && k) for (const f of k.fields.filter((x) => x.secret)) { const s = el('div', 'consecret'), now = c.secrets[f.key] ?? 'not set'; const v = hidden('con-secret', f.label).n; v.setAttribute('aria-label', f.label); s.append(el('span', '', `${f.label}: `), el('b', '', STATE[now] ?? now, { 'data-testid': `con-secret-${f.key}`, 'data-state': now }), v, button('Set', `con-set-${f.key}`, () => setSecret(c, f, v))); if (now !== 'not set') s.append(button('Take out', `con-drop-${f.key}`, () => dropSecret(c, f))); row.append(s); }
+    const acts = el('div', 'conacts'); if (!c.unused) { const b = button('Test', 'con-test', () => test(c)); b.disabled = busy.has(c.id); acts.append(b); if (!c.fromConfig?.length) acts.append(button('Edit', 'con-edit', () => edit(c.kind, c))); } acts.append(button('Remove', 'con-remove', () => remove(c))); row.append(acts); return row;
+  }
+  function firstRun() {
+    const box = el('div', 'confirst', undefined, { 'data-testid': 'con-checklist' }); box.append(el('h2', '', 'No connectors yet', { 'data-testid': 'con-empty' })); const list = el('ol');
+    for (const s of data.checklist) { const li = el('li', s.done ? 'done' : ''); li.append(el('span', '', s.id === 'passcode' ? 'Set a desk passcode' : data.kinds[s.kind].label)); if (s.done) li.append(el('b', '', 'done')); else if (s.id === 'passcode') li.append(el('code', '', 'node src/passcode.mjs <your name>')); else li.append(button('Add', `con-first-${s.kind}`, () => edit(s.kind))); list.append(li); } box.append(list); return box;
+  }
+  function draw() {
+    if (!open || !data) return; const at = document.activeElement?.getAttribute?.('data-testid'), atRow = document.activeElement?.closest?.('.conrow')?.getAttribute('data-id'), bar = el('div', 'conbar'), file = el('input', '', undefined, { type: 'file', accept: '.json,application/json', hidden: '', 'data-testid': 'con-file' });
+    file.addEventListener('change', () => { const f = file.files?.[0]; if (f) importFile(f); }); const cp = button('Copy install prompt', 'con-copy-prompt', () => copyPrompt(cp)), h = el('h1', '', 'Connectors '); h.append(el('span', 'tabn', String(data.connectors.length), { 'data-testid': 'con-n' }));
+    bar.append(h, button('Import file', 'con-import', () => file.click()), file, cp); if (data.restart) bar.append(el('span', 'connote', 'Start the desk again to use the last change', { role: 'status', 'data-testid': 'con-restart' })); const parts = [bar];
+    if (said) parts.push(el('p', 'confault', said, { role: 'alert', 'data-testid': 'con-said' }));
+    if (data.broken) { const b = el('section', 'confirst', undefined, { 'data-testid': 'con-broken' }); b.append(el('h2', '', `connectors.json cannot be used (${data.broken.code})`), button('Set it aside and start new', 'con-set-aside', startNew)); parts.push(b); }
+    else if (!data.connectors.length) parts.push(firstRun());
+    const grid = el('div', 'congrid');
+    for (const [kind, k] of Object.entries(data.kinds)) {
+      const card = el('section', 'concard', undefined, { 'data-testid': `con-kind-${kind}`, ...(TIPS[kind] ? { title: TIPS[kind] } : {}) }), top = el('div', 'contop'), rows = data.connectors.filter((c) => c.kind === kind); const h2 = el('h2', '', `${k.label} `); if (k.optional) h2.append(el('span', 'conopt', 'optional')); top.append(h2, el('span', 'tabn', String(rows.length)));
+      if (!data.broken) top.append(button('Add', `con-add-${kind}`, () => edit(kind))); card.append(top); if (rows.length) { const ul = el('ul'); for (const c of rows) ul.append(rowOf(c, k)); card.append(ul); } if (kind === 'claude') card.append(button('Sign in or add an account', 'con-accounts', () => openAccounts(), 'conlink')); grid.append(card);
+    }
+    const odd = data.connectors.filter((c) => !c.kind); if (odd.length) { const card = el('section', 'concard'), ul = el('ul'); card.append(el('h2', '', 'Not readable')); for (const c of odd) ul.append(rowOf(c, null)); card.append(ul); grid.append(card); } parts.push(grid);
+    if (data.audit?.length) { const d = el('details', 'conlog', undefined, { 'data-testid': 'con-audit' }), ul = el('ul'); d.append(el('summary', '', `Last changes (${data.audit.length})`)); for (const a of data.audit) { const name = data.connectors.find((c) => c.id === a.connector)?.name; ul.append(el('li', '', [new Date(a.at).toLocaleString(), a.who, [a.kind && data.kinds[a.kind]?.label, name].filter(Boolean).join(' '), `${ACTS[a.action] ?? a.action}${a.ok ? '' : `: refused (${a.reason})`}`].filter(Boolean).join(' - '))); } d.append(ul); d.open = root.querySelector('.conlog')?.open === true; parts.push(d); }
+    const d = dialog; root.replaceChildren(...parts, ...(d ? [d] : [])); if (!d && at) ((atRow ? root.querySelector(`.conrow[data-id="${atRow}"] [data-testid="${at}"]`) : null) ?? (atRow ? null : root.querySelector(`[data-testid="${at}"]`)))?.focus?.();
+  }
+  async function load() { try { data = await api('GET', '/api/connectors'); } catch (e) { if (open && !data) root.replaceChildren(el('p', 'confault', [e.message, e.reason].filter(Boolean).join('. '), { role: 'alert' })); return false; } draw(); return true; }
+  return {
+    // Only an owner asks; a place that is neither this machine nor HTTPS answers 404, and the button stays away.
+    async prime() { if (!isOwner()) { tab.hidden = true; data = null; return false; } try { data = await api('GET', '/api/connectors'); tab.hidden = false; draw(); return true; } catch (e) { tab.hidden = true; data = null; throw e; } },
+    show() { open = true; said = ''; draw(); return load(); },
+    hide() { open = false; closeDialog(); root.replaceChildren(); },
+  };
+}

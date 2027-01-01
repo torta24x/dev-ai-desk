@@ -2,6 +2,7 @@
 // and the stage parsers the ci-run wrapper feeds. Pure: no file system, no clock, no process access,
 // so the server (src/ci.mjs), the wrapper (bin/ci-run.mjs) and the tests all share one truth.
 // public/tabs.js keeps its own copies of ID_RE and KEY_RE (it cannot import src/); DCI-T15 pins them equal.
+import { OLD_LOCAL } from './connectors-contract.mjs';
 import { redactText } from './ci-redact.mjs'; // pure too: the run name cut from a command is filtered first
 
 export const RUN_STATES = Object.freeze(['queued', 'running', 'passed', 'failed', 'cancelled']);
@@ -160,7 +161,7 @@ export function normaliseRecord(raw, { folder } = {}) {
     const endedAt = iso(r.endedAt, 'endedAt');
     let sha = str(r.sha, 'sha', 40);
     if (sha !== null) { if (!SHA_RE.test(sha)) bad('sha: not 40 hex'); sha = sha.toLowerCase(); }
-    const source = str(r.source, 'source', 40) ?? 'qserver';
+    const source = str(r.source, 'source', 40) ?? OLD_LOCAL; // a record from before there was a source
     if (!/^[a-z][a-z0-9-]*$/.test(source)) bad('source: not a source name');
     if (r.jobs !== undefined && r.jobs !== null && !Array.isArray(r.jobs)) bad('jobs: not a list');
     let jobs = (r.jobs ?? []).map(normJob);

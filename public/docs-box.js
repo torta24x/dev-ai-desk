@@ -1,4 +1,4 @@
-// Delta 2026-12-25 (T-0251, T-0252): the one drawer of the Docs tab, in the look of the AC ERP System Map: boxes with rows, and lines from row to row.
+// Delta 2026-12-25 (T-0251, T-0252): the one drawer of the Docs tab, in the look of a system map: boxes with rows, and lines from row to row.
 // It draws what it is given: no layout, no fetch, no motion, no word of a ticket. The contract is frozen; the files map and the diagrams both use it.
 // drawBoxes(host, placed, { document, maxRows, toneOf, hueOf, sigilOf, lookOf, picked, dim, hops, onPick, onOpen, onMenu })
 //   -> { box(id), update(placed, opts), destroy() }

@@ -14,10 +14,16 @@
 //   desk prompts                            threads waiting for your answer (from the desk page)
 //   desk prompt P-0001                      one thread with every message (marks queued ones as read)
 //   desk reply P-0001 <text ...>            answer in the thread; `desk reply P-0001 -` reads the text from stdin
+//   desk connector list                     what this desk is connected to (owner only)
+//   desk connector add '<json>'             add one; with an "id" in it, change that one
+//   desk connector test <id>                one look at it; desk connector remove <id> takes it out, with its secret
+//   desk connector import <file> [--dry-run]   desk-connectors.json; a dry run saves nothing and asks for no passcode
+//                                           each change asks for your desk passcode, hidden; piped input = its first line. A secret is set on the page only
 // DESK_USER says who you are (must be on the user list). DESK_URL defaults to http://127.0.0.1:4780.
 // A desk with sign-in on wants a token as well: DESK_TOKEN_FILE, or <DESK_USER> in DESK_TOKEN_DIR
 // (~/.config/dev-desk/tokens). `desk-signin token <name>` makes it. No token file = the call goes out without one.
 import { readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +65,35 @@ async function ask(method, path, body) {
 async function call(method, path, body) { const out = await ask(method, path, body); console.log(JSON.stringify(out, null, 1)); return out; }
 const json = (s) => { try { return JSON.parse(s); } catch { console.error('not JSON: ' + s); process.exit(2); } };
 
+// 2027-01-01 (T-0425): the desk passcode: typed hidden, or the first line of stdin when that is no terminal. Never an argument, never a name in the environment.
+async function askPasscode() {
+  const tty = process.stdin.isTTY === true, rl = createInterface({ input: process.stdin, output: process.stderr, terminal: tty });
+  if (tty) rl._writeToOutput = () => {}; // typed signs are not shown
+  if (tty) process.stderr.write('Desk passcode: ');
+  const line = await new Promise((done) => { rl.once('line', done); rl.once('close', () => done(null)); }); rl.close(); process.stdin.unref?.(); if (tty) process.stderr.write('\n');
+  if (!line) refuse({ error: 'bad_passcode', message: 'no passcode was given' }); return line;
+}
+const quietJson = (s) => { try { const v = JSON.parse(s); if (v !== null && typeof v === 'object' && !Array.isArray(v)) return v; } catch { /* below */ } console.error('not a JSON object'); return process.exit(2); }; // the text is not said again: it can hold what does not belong there
+// An owner's routes, unlike the other calls of this command: an agent is refused by the desk.
+const CONNECTOR = {
+  list: ['GET', '/api/connectors'],
+  add: ['POST', '/api/connectors'],
+  test: ['POST', '/api/connectors/test'],
+  remove: ['POST', '/api/connectors/remove'],
+  import: ['POST', '/api/connectors/import'],
+};
+async function connector([verb, ...rest]) {
+  if (verb === 'set-secret') { console.log(JSON.stringify({ error: 'page_only', message: `A secret is set on the page only: ${BASE}/settings/connectors` }, null, 1)); process.exit(2); }
+  const dry = verb === 'import' && rest.includes('--dry-run'), args = dry ? rest.filter((x) => x !== '--dry-run') : rest;
+  if (!Object.hasOwn(CONNECTOR, verb ?? '') || args.length !== (verb === 'list' ? 0 : 1)) refuse({ error: 'bad_arguments', message: "usage: desk connector list | add '<json>' | test <id> | remove <id> | import <file> [--dry-run]. The passcode is asked, it is never an argument" });
+  const send = (body) => call(...CONNECTOR[verb], body);
+  if (verb === 'list') return send(); if (verb === 'test') return send({ id: args[0] });
+  if (verb === 'remove') return send({ id: args[0], passcode: await askPasscode() });
+  if (verb === 'add') { const given = quietJson(args[0]); return send({ connector: given, passcode: await askPasscode() }); }
+  let text; try { text = readFileSync(args[0], 'utf8'); } catch (e) { refuse({ error: 'no_file', message: `the file cannot be read (${e.code ?? 'error'})` }); }
+  const file = quietJson(text); return send(dry ? { file, dryRun: true } : { file, passcode: await askPasscode() });
+}
+
 switch (cmd) {
   case 'board': { const b = await ask('GET', '/api/board');
     console.log(JSON.stringify(b.tickets.filter((t) => !a[0] || t.status === a[0]).map((t) => ({ key: t.key, status: t.status, name: t.name, feature: t.feature, agent: t.agent, blocker: t.fields.blocker?.what })), null, 1)); break; }
@@ -79,5 +114,6 @@ switch (cmd) {
   case 'reply': { if (!/^P-\d{4,}$/.test(a[0] ?? '') || a.length < 2) { console.error('usage: desk reply P-n <text ...> | desk reply P-n -'); process.exit(2); }
     let text = a.slice(1).join(' '); if (a.length === 2 && a[1] === '-') { text = ''; for await (const c of process.stdin) text += c; }
     await call('POST', `/api/prompts/${a[0]}/reply`, { text }); break; }
-  default: console.error('usage: desk board|show|similar|new|set|autofill|move|close|reopen|claim|prompts|prompt|reply (see the top of src/cli.mjs)'); process.exit(2);
+  case 'connector': await connector(a); break;
+  default: console.error('usage: desk connector|board|show|similar|new|set|autofill|move|close|reopen|claim|prompts|prompt|reply (see the top of src/cli.mjs)'); process.exit(2);
 }

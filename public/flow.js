@@ -28,9 +28,13 @@ export function took(ms) {
 const repoOf = (cwd) => (cwd ? String(cwd).split('/').filter(Boolean).pop() : '');
 
 // ---- lists: agents (Active, Ended, All) and done tasks (by ticket and by model) ----
-// machine: null for every machine; a row with no machine is from this one (QServer).
-const machineOf = (a) => a.machine ?? 'qserver';
-export const machineLabel = (m) => (!m || m === 'qserver' ? 'QServer' : m === 'mac' ? 'Mac' : String(m).charAt(0).toUpperCase() + String(m).slice(1));
+// machine: null for every machine; a row with no machine is from this one.
+// T-0425: what the machines are called comes with the board answer (config.site); the page keeps it in DeskSite. Before the first board: the plain words.
+const HERE = { id: 'local', label: 'This machine' };
+const siteNow = () => { const s = globalThis.DeskSite; return { here: s?.machine?.id ? s.machine : HERE, others: Array.isArray(s?.machines) ? s.machines : [] }; };
+export const isHere = (m) => !m || m === siteNow().here.id;
+const machineOf = (a) => a.machine ?? siteNow().here.id;
+export const machineLabel = (m) => { const { here, others } = siteNow(); return isHere(m) ? here.label : others.find((x) => x.id === m)?.label ?? String(m).charAt(0).toUpperCase() + String(m).slice(1); };
 export const filterAgents = (agents, state, machine = null) => agents.filter((a) => (state === 'all' || a.state === state) && (machine == null || machineOf(a) === machine));
 // Δ 2026-12-19 (T-0143): machines = GET /api/flow's machines block ({ name, seenAt, stale }): a machine that reports in keeps
 // its chip with no agents, and its label adds "last seen" when its file is older than 3 min.
@@ -38,10 +42,11 @@ export function machineChips(agents, machines = [], now = Date.now()) {
   const n = new Map(); for (const a of agents) n.set(machineOf(a), (n.get(machineOf(a)) ?? 0) + 1);
   const seen = new Map((Array.isArray(machines) ? machines : []).map((m) => [m.name, m]));
   for (const m of seen.keys()) if (!n.has(m)) n.set(m, 0);
-  const order = (m) => (m === 'qserver' ? 0 : m === 'mac' ? 1 : 2);
+  // this machine first, then the others as the desk lists them, then the rest by name
+  const { others } = siteNow(), order = (m) => (isHere(m) ? -1 : others.findIndex((x) => x.id === m) + 1 || Infinity);
   const label = (m) => (seen.get(m)?.stale ? `${machineLabel(m)}, last seen ${ago(seen.get(m).seenAt, now)}` : machineLabel(m));
   return [{ value: null, label: 'All', count: agents.length },
-    ...[...n].sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b)).map(([value, count]) => ({ value, label: label(value), count }))];
+    ...[...n].sort(([a], [b]) => (order(a) === order(b) ? 0 : order(a) - order(b)) || a.localeCompare(b)).map(([value, count]) => ({ value, label: label(value), count }))];
 }
 export function agentChips(agents) {
   const n = (s) => filterAgents(agents, s).length;

@@ -7,12 +7,14 @@
 // FLW-T51 §4 flowswitch.css fills the chip and the pressed button.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINNED_SITE } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeDocument } from './fake-dom.mjs';
 import { mountFlowSwitch } from '../public/flowswitch.js';
 import { stageModels } from '../src/chain-flow.mjs';
+globalThis.DeskSite = PINNED_SITE; // as index.html does with the board answer of our desk
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const settle = () => new Promise((r) => setTimeout(r, 10));

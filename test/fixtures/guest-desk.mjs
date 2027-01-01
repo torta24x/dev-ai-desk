@@ -3,6 +3,7 @@
 // no list; zzkeyless has a row without the word private. A mark (MARKS) stands in each thing that a guest may not get.
 // Two ways in: signIn false = today's desk (x-desk-user on the local door), true = the sign-in of T-0269 on both doors (test/fixtures/signin-doors.mjs).
 import { request } from 'node:http';
+import { PINS } from './pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { gunzipSync } from 'node:zlib';
 import { mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +24,7 @@ export const MARKS = marks;
 Object.assign(marks, { 'private project': VAULT, 'project in no list': ATTIC, 'project with no private key': KEYLESS, 'home folder': '/home/zz-maker', 'work folder': 'zz-checkouts', 'machine address': '192.0.2.17',
   'plain link': 'zz-inner.example.test', 'machine in the inbox': BOX, 'this machine': HOST, 'hidden agents': 'zz-hid-', 'private tokens': '8181818', 'tokens in no list': '9292929' });
 
-export const guestConfig = (over = {}) => signInConfig({ signIn: undefined, title: 'Made-up Desk', branches: { enabled: true, repos: [
+export const guestConfig = (over = {}) => signInConfig({ signIn: undefined, title: 'Made-up Desk', pipelineGraphFile: PINS.pipelineGraphFile, branches: { enabled: true, repos: [
   { name: OPEN, dir: `${HOME}/${OPEN}`, private: false, dev: 'origin/zz-open-trunk', main: 'origin/main', remote: 'origin' },
   { name: VAULT, dir: `${HOME}/${VAULT}`, private: true, dev: `origin/${m('private-base')}`, main: 'origin/main', remote: 'origin' },
   { name: KEYLESS, dir: `${HOME}/${KEYLESS}`, dev: 'origin/dev', main: 'origin/main', remote: 'origin' }] }, ...over });

@@ -11,6 +11,7 @@ import { execFile } from 'node:child_process';
 import { ticketFlow, modelMismatch } from './chain-flow.mjs'; // Δ 2026-12-12 (T-0119): flow per ticket
 import { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_COLOURS, letterOf, whoOf } from './flow-chain.mjs';
 import { repoName, repoOfCwd } from './repos.mjs';
+import { NOT_MACHINES as RESERVED, OLD_LOCAL, isHere, siteOf } from './connectors-contract.mjs'; // T-0425
 
 export { loopRole, modelColour, DEFAULT_COLOURS }; // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
 
@@ -407,18 +408,20 @@ export const REMOTE_STALE_MS = 3 * 60_000;
 const MACHINE = /^[a-z0-9-]{1,20}$/, BATCH = /^([a-z0-9-]{1,20})\.bf-\d{1,15}-\d{1,4}\.json$/, RID = /^[A-Za-z0-9_-]{1,60}$/, TITLE_MAX = 100;
 const num = (v) => (Number.isFinite(v) ? v : null);
 // Δ 2026-12-22 (T-0205): inbox files that are not a machine's snapshot. reports.json is the list for the Reports tab (src/reports.mjs).
+// T-0425: a file with the name of this machine (here, or the name of before), or a reserved one, is no other machine.
+const notOther = (machine, here) => !MACHINE.test(machine) || RESERVED.includes(machine) || machine === here;
 export const NOT_MACHINES = new Set(['reports', 'reports-switch', 'reports-runs']); // Δ 2026-12-31 (T-0412): the desk's switches and the runner's runs sit in the same folder
 // Δ 2026-12-24 (T-0237): a machine's file that did not change is not parsed or masked again; of one that did, a text is masked again only
 // when it is not the very text kept for that agent. Batch files are read once and removed: never kept. Whether an agent is
 // active comes from the clock each time. inboxSteps stops every INBOX_SLICE agents, so collect can let the event loop turn there.
 const inboxKept = new Map(); // machine file -> { key, list, texts }
 const INBOX_SLICE = 50;
-export function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {}) {
-  const steps = inboxSteps(inboxDir, now, staleMs, null);
+export function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = null } = {}) {
+  const steps = inboxSteps(inboxDir, now, staleMs, null, here);
   for (;;) { const s = steps.next(); if (s.done) return s.value; }
 }
-async function readInboxSliced(inboxDir, now, staleMs, w) {
-  const steps = inboxSteps(inboxDir, now, staleMs, w);
+async function readInboxSliced(inboxDir, now, staleMs, w, here) {
+  const steps = inboxSteps(inboxDir, now, staleMs, w, here);
   for (;;) { const s = steps.next(); if (s.done) return s.value; if (s.value === 'young') await w.wait(nextTick()); else if (s.value === 'turn') await w.turn(); else if (w.due()) await w.breath(); }
 }
 // The agents of one machine's file; texts (agent id -> the raw texts and their masked forms) come from the last read of it.
@@ -444,7 +447,7 @@ function* inboxAgents(machine, list, before, texts) {
   return agents;
 }
 const NO_TEXT = { raw: undefined, out: null };
-function* inboxSteps(inboxDir, now, staleMs, w) {
+function* inboxSteps(inboxDir, now, staleMs, w, here = null) {
   const agents = [], warnings = [], consumed = [], seen = new Set();
   // Δ 2026-12-14 (T-0105 r14): <machine>.bf-<run>-<n>.json are backfill batches: read first (sorted), always 'ended', removed by collect after COMMIT.
   const all = names(inboxDir).filter((x) => x.endsWith('.json')).sort();
@@ -452,7 +455,7 @@ function* inboxSteps(inboxDir, now, staleMs, w) {
   for (const f of files) {
     const bm = BATCH.exec(f); const machine = bm ? bm[1] : f.slice(0, -5); const file = join(inboxDir, f);
     if (!bm && NOT_MACHINES.has(machine)) continue;
-    if (!MACHINE.test(machine) || machine === 'qserver' || NOT_MACHINES.has(machine)) { warnings.push(`skipped ${file}: not a machine name`); continue; }
+    if (notOther(machine, here)) { warnings.push(`skipped ${file}: not a machine name`); continue; }
     let st, key, kept, sure, snap = null;
     try {
       st = statSync(file); kept = bm ? undefined : inboxKept.get(file);
@@ -477,10 +480,10 @@ function* inboxSteps(inboxDir, now, staleMs, w) {
 
 // Δ 2026-12-19 (T-0143): one row per reporting machine, with when its file last arrived (this machine's clock), for the
 // Activity chip's "last seen". The same names readInbox takes; backfill batches and half-written files are not machines.
-export function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {}) {
+export function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = null } = {}) {
   const out = [];
   for (const f of names(inboxDir).filter((x) => x.endsWith('.json') && !BATCH.test(x)).sort()) {
-    const machine = f.slice(0, -5); if (!MACHINE.test(machine) || machine === 'qserver' || NOT_MACHINES.has(machine)) continue;
+    const machine = f.slice(0, -5); if (notOther(machine, here)) continue;
     const st = statOf(join(inboxDir, f)); if (!st) continue;
     out.push({ name: machine, seenAt: Math.round(st.mtimeMs), stale: now - st.mtimeMs > staleMs });
   }
@@ -610,7 +613,7 @@ async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boa
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
   for (const a of agents) a.ticket = inherit(a);
   w.phase('inbox');
-  const remote = inboxDir ? await readInboxSliced(inboxDir, now, remoteStaleMs, w) : { agents: [], warnings: [], consumed: [] };
+  const remote = inboxDir ? await readInboxSliced(inboxDir, now, remoteStaleMs, w, siteOf(config).machine.id) : { agents: [], warnings: [], consumed: [] };
   warnings.push(...remote.warnings);
   w.phase('tickets');
   // Δ 2026-12-05 (T-0094): another machine's agent joins its ticket the same way (its name is the helper's description there)
@@ -726,11 +729,12 @@ function contextWindow(model, config) {
   return f.contextWindow ?? 200_000;
 }
 function agentRow(r, config) {
+  const site = siteOf(config); // T-0425
   return { id: r.id, session: r.session, parent: r.parent, kind: r.kind, name: r.name, description: r.description, ticket: r.ticket,
     model: r.model, colour: modelColour(r.model, config), state: r.state, blocked: r.blocked, doing: r.doing, prompt: r.prompt,
     ...(typeof r.prompt === 'string' && r.prompt.length >= PROMPT_MAX ? { promptCut: true } : {}),
     ...(r.machine != null && typeof r.prompt === 'string' && r.prompt.length > 0 && r.prompt_full !== 1 && r.prompt.length <= TITLE_MAX ? { promptPartial: true } : {}), result: r.result,
-    machine: r.machine ?? 'qserver', cwd: r.cwd, repo: r.repo ?? null, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
+    machine: isHere(r.machine, site) ? site.machine.id : r.machine, cwd: r.cwd, repo: r.repo ?? null, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
     context: { tokens: r.context ?? 0, window: contextWindow(r.model, config) }, memKb: r.mem_kb, peakMemKb: r.peak_mem_kb, started: r.started, last: r.last };
 }
 export function getAgent(db, id, { config = {} } = {}) {
@@ -755,7 +759,7 @@ export function listAgents(db, { state = 'all', ticket = null, model = null, mac
   if (state === 'active' || state === 'ended') { where.push('state = ?'); args.push(state); }
   if (ticket) { where.push('ticket = ?'); args.push(ticket); }
   if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
-  if (machine === 'qserver') where.push('machine IS NULL'); else if (machine) { where.push('machine = ?'); args.push(machine); }
+  const site = siteOf(config); if (machine && isHere(machine, site)) { where.push('(machine IS NULL OR machine IN (?, ?))'); args.push(site.machine.id, OLD_LOCAL); } else if (machine) { where.push('machine = ?'); args.push(machine); }
   if (since != null) { where.push("(state = 'active' OR coalesce(last, started, 0) >= ?)"); args.push(since); } // inWindow, in SQL
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));

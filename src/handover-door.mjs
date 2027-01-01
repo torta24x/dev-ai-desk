@@ -12,9 +12,10 @@ const SAY = {
   locked: ['too many wrong passcodes', 'wait 15 minutes, then try again'],
   tries_unknown: ['the file with the wrong tries cannot be used', 'make handover-tries.log in the data folder of the desk a plain file that you can write'],
 };
-const no = (code) => { throw new DeskError(code, ...SAY[code]); };
 
-export function openDoor({ passcodes, owners, file, now = Date.now }) {
+// 2027-01-01 (T-0425): say = the words of another door with the same rule (the connectors).
+export function openDoor({ passcodes, owners, file, now = Date.now, say = SAY }) {
+  const no = (code) => { throw new DeskError(code, ...say[code]); };
   const memory = []; // only without a file
   const wrong = (who) => {
     if (!file) return memory.filter((l) => l.who === who && now() - l.at < LOCK_MS).length;

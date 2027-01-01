@@ -1,6 +1,8 @@
 // The chain flow switch API (T-0119): GET /api/chainflow for any board user, POST for an owner. Rules live in chain-flow.mjs.
 import { join } from 'node:path';
 import { DeskError } from './store.mjs';
+import { siteOf } from './connectors-contract.mjs';
+import { machinesOf } from './board-config.mjs';
 import { openChainFlow, isFlow, allStageModels } from './chain-flow.mjs';
 
 export function chainFlowRoute({ method, path, who, owners = [], body = null, chainFlow = null }) {
@@ -20,10 +22,10 @@ export function chainFlowRoute({ method, path, who, owners = [], body = null, ch
 
 export function openDeskChainFlow({ config = {}, home, dataDir, inboxDir }) {
   return openChainFlow({
-    file: config.chainFlowFile ?? config.paths?.chainFlowFile ?? join(home, '.claude', 'hooks', 'chain-flow'),
+    file: config.chainFlowFile ?? config.paths?.chainFlowFile ?? join(siteOf(config, { home }).claudeDir, 'hooks', 'chain-flow'),
     logFile: join(dataDir, 'chain-flow-log.jsonl'),
     outboxFile: join(inboxDir, 'chain-flow'),
-    inboxDir,
+    inboxDir, other: machinesOf(config)[0]?.id ?? null,
     staleMs: Number(config.system?.staleMs) > 0 ? Number(config.system.staleMs) : 90000, // Δ 2026-12-13 (T-0122 R3): same clock as /api/system
     pinned: isFlow(config.chainFlow) ? config.chainFlow : null, // a pinned fable is ignored by openChainFlow (T-0172)
     before: config.flow?.chainFlowBefore ?? 'advanced' });

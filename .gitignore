@@ -8,3 +8,5 @@ node_modules/
 scratch/
 .playwright-mcp/
 test-results/
+desk-connectors.json
+desk.log

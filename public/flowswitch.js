@@ -1,4 +1,4 @@
-// Header switch for the chain flow (T-0119): Medium and Advanced levels 1 to 3, owner only, plus the Mac sync word.
+// Header switch for the chain flow (T-0119): Medium and Advanced levels 1 to 3, owner only, plus the sync word of the other machine.
 // Δ 2026-12-22 (T-0206, owner: "Fable-only with timer : not needed ... 3 level in advance"): one press = one switch;
 // the hours field, the countdown and the "End Fable early?" question are gone. Words and labels come from chainflow.js.
 import { SET_FLOWS, FLOW_LABELS } from './chainflow.js';
@@ -31,7 +31,8 @@ export function mountFlowSwitch({ document, el, call, schedule = every, refreshM
     const m = v.models?.[v.flow];
     label.title = m ? `plan ${m.plan}, then ${m.planLater}; check ${m.check}; context ${m.context}; build ${m.build}; test ${m.test}; run ${m.run}; review ${m.review}; final ${m.final}; rework ${m.rework}` : '';
     el.title = v.pinned ? 'Set in config' : '';
-    status.textContent = v.mac?.synced ? 'Mac synced' : (v.mac?.flow == null || v.mac?.stale) ? 'Mac not reporting' : 'Mac waiting';
+    const other = globalThis.DeskSite?.machines?.[0]?.label; // T-0425: the first other machine of the config; none = nothing is said
+    status.textContent = !other ? '' : v.mac?.synced ? `${other} synced` : (v.mac?.flow == null || v.mac?.stale) ? `${other} not reporting` : `${other} waiting`;
   };
   const refresh = async () => {
     try { draw(await call('GET', '/api/chainflow')); el.hidden = false; } catch { el.hidden = true; }

@@ -14,6 +14,7 @@ import { ROUTES } from './sgn-t2-routes.mjs';
 import { PASS } from './fixtures/signin-desk.mjs';
 import { fakeExec, SCREENS } from './fixtures/fake-pane.mjs';
 import { fakeEngine } from './fixtures/handover-desk.mjs';
+import assert from 'node:assert/strict'; import { PINS, PINNED_SITE } from './fixtures/pins.mjs'; import { namedPage } from '../src/signin.mjs'; // T-0425
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const ROOT = join(HERE, '..');
@@ -21,7 +22,7 @@ export const KEPT_FILE = join(HERE, 'fixtures', 'sgn-t9-kept-off.json');
 export const PUBLIC_DIR = join(ROOT, 'public');
 // The people of the scratch desk. No signIn key: each variant of SGN-T9 adds its own.
 export const offConfig = (over = {}) => ({ users: ['owner1', 'owner2', 'viewer1', 'agent1', 'agent2'], owners: ['owner1', 'owner2'], agents: ['agent1', 'agent2'],
-  emails: { 'owner1@example.test': 'owner1' }, maxBuilding: 8, similarAt: 0.5, models: {},
+  emails: { 'owner1@example.test': 'owner1' }, maxBuilding: 8, similarAt: 0.5, models: {}, ...PINS,
   prompt: { enabled: true, publicOn: false, maxChars: 8000, maxReplyChars: 20000, perMinute: 6, deliverMs: 5000, queueMinutes: 60, pollMs: 10000, targets: { manager: 'desk-pane-1' }, inputLine: '^\\s*[\\u2502|]?\\s*>\\s?(.*?)\\s*[\\u2502|]?\\s*$' }, ...over });
 export const CALLERS = ['owner', 'person', 'agent', 'unknown', 'nobody'];
 const NAME = { owner: 'owner1', person: 'viewer1', agent: 'agent1', unknown: 'zz' };
@@ -42,7 +43,7 @@ export function masker({ ports = [], dirs = [], names = {} } = {}) {
     : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [text(k), k === 'collectorMs' && typeof x === 'number' ? '<ms>' : deep(x)])) : v); // collectorMs: how long the last round took
   return { text, deep };
 }
-const pageFiles = () => Object.fromEntries(readdirSync(PUBLIC_DIR).filter((f) => /\.\w+$/.test(f)).map((f) => [f, readFileSync(join(PUBLIC_DIR, f))]));
+const pageFiles = () => Object.fromEntries(readdirSync(PUBLIC_DIR).filter((f) => /\.\w+$/.test(f)).map((f) => [f, f === 'login.html' ? Buffer.from(namedPage(readFileSync(join(PUBLIC_DIR, f), 'utf8'), offConfig())) : readFileSync(join(PUBLIC_DIR, f))]));
 export function shape(r, mask, files = pageFiles()) {
   const headers = {}; for (const h of KEEP) if (r.headers[h] !== undefined) headers[h] = h === 'etag' ? '<etag>' : mask.deep(r.headers[h]);
   let body; const type = String(r.headers['content-type'] ?? '');
@@ -51,6 +52,7 @@ export function shape(r, mask, files = pageFiles()) {
   else if (!r.buf.length) body = '';
   else if (type.startsWith('application/json')) { try { body = mask.deep(JSON.parse(r.buf.toString('utf8'))); } catch { body = `<not JSON> ${mask.text(r.buf.toString('utf8')).slice(0, 300)}`; } }
   else body = r.buf.length > 600 ? `<${r.buf.length} bytes sha256 ${createHash('sha256').update(r.buf).digest('hex').slice(0, 16)}>` : mask.text(r.buf.toString('utf8'));
+  if (body?.config?.site) { const { site, title, ...rest } = body.config; if (site.machine) assert.deepEqual(site, PINNED_SITE); assert.equal(title, PINS.title); body = { ...body, config: rest }; } // T-0425: the one new key, and the title that the pin says
   return { status: r.status, headers, body };
 }
 

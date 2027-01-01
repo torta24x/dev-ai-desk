@@ -5,6 +5,8 @@
 // BCF-T2 s3 the config is the literal written here. s4 the desk's own config is unchanged after the reads.
 // BCF-T2 s5 what stays private still works: sign-in by e-mail, a move with its prompt. s6 a desk with no title and no dual.
 // BCF-T2 s7 the rest of the answer is not narrowed (every key of 513d9d3 is there; bases only when the desk has one).
+// T-0425 (plan 4b, board-config.mjs): one new key, site: what the machines are called, the zone and the language. It is the same for each caller who is no
+// guest; a guest gets the zone only. The other keys are as before.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -16,6 +18,7 @@ import { createDeskServer } from '../src/server.mjs';
 import { openPasscodes } from '../src/auth.mjs';
 
 const SIX = ['dual', 'maxBuilding', 'owners', 'title', 'transitions', 'users'];
+const own = ({ site, ...config }) => { assert.ok(site?.timeZone); return config; };
 const REST = ['tickets', 'levels', 'statuses', 'moves', 'config', 'activity', 'me', 'prompt', 'chat']; // the keys of the answer on 513d9d3, desk without a base
 const PASS = { own1: 'made up owner words', guest1: 'made up guest words' };
 const MAIL = 'zz' + `mark-emails-key${'@'}example.com`;
@@ -75,12 +78,12 @@ test('BCF-T2 s1 no private config value in the raw answer, for any of the five c
 
 test('BCF-T2 s2 exactly the six keys, and one config for all five callers', async (t) => {
   const boards = Object.entries(await (await desk(t, marked().config)).boards());
-  for (const [caller, { body }] of boards) assert.deepEqual(Object.keys(body.config).sort(), SIX, caller);
-  for (const [caller, { body }] of boards) assert.deepEqual(body.config, boards[0][1].body.config, caller);
+  for (const [caller, { body }] of boards) assert.deepEqual(Object.keys(own(body.config)).sort(), SIX, caller);
+  for (const [caller, { body }] of boards) assert.deepEqual(own(body.config), own(boards[0][1].body.config), caller);
 });
 
 test('BCF-T2 s3 the config of the answer is exactly this', async (t) => {
-  for (const [caller, { body }] of Object.entries(await (await desk(t, marked().config)).boards())) assert.deepEqual(body.config, {
+  for (const [caller, { body }] of Object.entries(await (await desk(t, marked().config)).boards())) assert.deepEqual(own(body.config), {
     title: 'Made-up Desk', maxBuilding: 8, users: ['own1', 'guest1', 'manager'], owners: ['own1'], dual: { focused: 0.8, refreshMs: 12345, animateMs: 250 },
     transitions: [{ from: 'inbox', to: 'ready', shows: 'The prompt is checked.' }, { from: 'building', to: 'paused', shows: 'The agent saves {key} and stops.' }] }, caller);
 });
@@ -105,7 +108,7 @@ test('BCF-T2 s5 after a read, sign-in by e-mail and a move with its prompt still
 test('BCF-T2 s6 a desk with no title and no dual answers without them', async (t) => {
   const { config } = marked(); delete config.title; delete config.dual;
   for (const [caller, { body }] of Object.entries(await (await desk(t, config)).boards())) {
-    assert.deepEqual(Object.keys(body.config).sort(), ['maxBuilding', 'owners', 'transitions', 'users'], caller);
+    assert.deepEqual(Object.keys(own(body.config)).sort(), ['maxBuilding', 'owners', 'transitions', 'users'], caller);
     for (const k of REST) assert.ok(k in body, `${caller}: ${k} is missing`);
   }
 });

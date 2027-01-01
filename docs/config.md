@@ -1,6 +1,6 @@
 # Configuration
 
-The server reads `config.json`. Copy `config.example.json` to start. File order: `DESK_CONFIG`, else `DESK_HOME/config.json`, else `config.json` next to the code. Defaults for the keys marked with a default below are filled in when the key is absent.
+The server reads `config.json`. `node scripts/install.mjs` writes a small one to start; `config.example.json` holds every key with its default. File order: `DESK_CONFIG`, else `DESK_HOME/config.json`, else `config.json` next to the code. Defaults for the keys marked with a default below are filled in when the key is absent.
 
 ## Top level
 
@@ -35,6 +35,10 @@ The server reads `config.json`. Copy `config.example.json` to start. File order:
 | tabs.prompts | boolean | false | true = the Prompts tab. It also needs prompt.enabled. | true |
 | tabs.threads | boolean | false | true = the Threads button in the header. | true |
 | pipelineNames | object | none | Words to show in place of the made-up ones in the texts of the deploy graph: `{ "AC ERP": "Shop" }`. | see left |
+| pipelineFile | string | the data folder/pipeline-state.json | The state file of the deploy graph, written by scripts/pipeline-state.mjs. DESK_PIPELINE wins. | "~/release/pipeline-state.json" |
+| pipelineGraphFile | string | none: no Deploy tab | JSON file with the deploy graphs, { "graphs": [...] }. A path that is not absolute starts at the folder of the program. | "examples/pipeline/graph.example.json" |
+| timeZone | string | the zone of the machine | The zone for the times of the Trial usage tab, and for the days of Branches when branches.dayZone is absent. | "Europe/Berlin" |
+| locale | string | the language of the browser | The language that the Trial usage tab writes a date in. | "de-DE" |
 
 ## What the board answer sends
 
@@ -86,6 +90,7 @@ Prompts off (tabs.prompts):
 | flow.credentialsFile | string | per account | Credentials file the usage tab reads. | "/path/to/credentials.json" |
 | flow.inboxDir | string | data/inbox | Folder where remote snapshots land. | "/path/to/inbox" |
 | flow.localMachine | object | { "id": "local", "label": "This machine" } | Id (a-z, 0-9, dash, 1-40 chars) and label of this machine in the graph. | {"id": "laptop", "label": "Laptop"} |
+| flow.machines | object[] | [] | The other machines that report to this desk, { id, label }, in the order of the page. The first one is also the machine whose chain flow word is read. No label: the id with a capital. | [{"id": "laptop", "label": "Laptop"}] |
 | flow.modelExceptions | object[] | [] | Tickets allowed to use other models: flow (medium, advanced, advanced2 or advanced3; fable only for old history), role, tickets, models. | [{"flow": "medium", "role": "build", "tickets": ["T-0001"], "models": ["sonnet"]}] |
 
 ## public
@@ -105,7 +110,7 @@ The inbox door (T-0143): `POST /api/inbox/<machine>` on the public listener, for
 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
-| inbox.tokenHashes | object | {} (door off, 404) | Per machine, the sha256 hex of its bearer token. Never the token. mac and qserver are refused. | {"ag-server": "<64 hex>"} |
+| inbox.tokenHashes | object | {} (door off, 404) | Per machine, the sha256 hex of its bearer token. Never the token. Two names of old desks stop the start ("mac", "qserver"); local, github and the id of this machine are left out with one line. | {"ag-server": "<64 hex>"} |
 | inbox.perMinute | integer | 6 | Sends per machine per minute; more get 429. | 6 |
 
 ## usage
@@ -122,13 +127,13 @@ The CI tab (off by default). Keys sit under `ci` in config.json.
 |---|---|---|---|---|
 | enabled | boolean | false | Turns on the CI tab and every /api/ci route. | true |
 | publicLogs | boolean | false | false keeps log text and downloads off the public listener. | false |
-| runsDir | string | see example | Folder of runs recorded by ci-run. | "/path/to/ci-runs" |
-| replayRoots | string[] | see example | Folders (globs allowed) holding CI replay reports. | ["/path/to/reports/ci"] |
-| replayHome | string | see example | Cache folder of replay clones. | "/path/to/ci-replay" |
-| nightlyDir | string | see example | Folder of nightly run logs. | "/path/to/nightly/logs" |
+| runsDir | string | the data folder/ci-runs | Folder of runs recorded by ci-run (its --dir or CI_RUNS_DIR must name the same one). | "/path/to/ci-runs" |
+| replayRoots | string[] | [] | Folders (globs allowed) holding CI replay reports. | ["/path/to/reports/ci"] |
+| replayHome | string | null (not read) | Cache folder of replay clones. | "/path/to/ci-replay" |
+| nightlyDir | string | null (not read) | Folder of nightly run logs. | "/path/to/nightly/logs" |
 | days | integer | 14 | How many days of runs the list shows. | 14 |
 | limit | integer | 200 | Most runs of each source (local, GitHub) the list returns. | 200 |
-| project | string | "AC_ERP" | The project name of a replay that ran in a worktree, and of a nightly run. | "shop" |
+| project | string | none | The project name of a replay that ran in a worktree (none: the name of its folder), and of a nightly run. | "shop" |
 | loadLimit | number | 18 | Load average shown as the machine's limit. | 18 |
 | listMs | integer | 10000 | How often the run list reloads. | 10000 |
 | runMs | integer | 5000 | How often an open run reloads. | 5000 |
@@ -218,11 +223,11 @@ A leading ~ in a folder expands to the home folder.
 | windowDays | number | 7 | Open branches that did not move for this many days are hidden behind a count. Shapes the answer without `window` only; `?window=` has its own rule (see dayZone). | 7 |
 | mergedHours | number | 24 | A complete branch stays in sight this many hours after it turned complete. Shapes the answer without `window` only. | 24 |
 | doneHours | number | 48 | The page gets every branch that turned complete in this many hours, at most 200 for each project, for the Done switch on the dial. Stages still uses mergedHours. Shapes the answer without `window` only. | 48 |
-| dayZone | string | "Asia/Kolkata" | The time zone whose midnight starts the Today window of Branches (D19, T-0397). A name that is not a time zone falls back to the default. 7 days and 30 days are rolling. | "Asia/Kolkata" |
+| dayZone | string | timeZone, else the zone of the machine | The time zone whose midnight starts the Today window of Branches (D19, T-0397). A name that is not a time zone falls back to the default. 7 days and 30 days are rolling. | "Asia/Kolkata" |
 | helperPrefixes | string[] | ["backup/", "ci-try/", "e2e-try/", "tmp/"] | Branches whose name starts so only mark a commit of another branch, so they do not end its line when its tickets are counted. [] = none; the names of hidePrefixes always count here too. | ["backup/"] |
 | hidePrefixes | string[] | ["ci-try/", "e2e-try/"] | Branches whose name starts so make no row and no count, before and after their merge. A proof of the same commit still counts for the real branch. The start is compared as written, with case; an entry without "/" hides every name that begins so. A value that is no text is left out. [] = none. dev, main, master, develop and the project's own base branches are never hidden. | ["ci-try/"] |
 | gh | string | "gh" | GitHub command: a name on PATH or a full path. | "gh" |
-| replayHome | string | ~/.cache/ag-ci-replay | Folder with the green/ and tried/ replay stamps (Local CI column). | "/path/to/ci-replay" |
+| replayHome | string | null (not read) | Folder with the green/ and tried/ replay stamps (Local CI column). | "/path/to/ci-replay" |
 | preflightDir | string or null | null | Folder with local proof results, one file per commit (Local CI column); null = not read. | "/path/to/preflight" |
 | replayRoots | string[] | the list of `ci.replayRoots` | Folders with replay reports (`replay-<8 digits>-<6 digits>.json`), for the local proof runs. A `*` stands for one whole folder name. | ["/path/to/reports"] |
 | shots.roots | string[] | [] | Folders whose worktrees may show a screenshot; [] = screenshots off. | ["/path/to/worktrees"] |
@@ -907,7 +912,8 @@ Environment variables override or locate things. Put them in `.env` (see `.env.e
 | DESK_TOKEN_DIR | Folder with one token file for each agent (default ~/.config/dev-desk/tokens). |
 | DESK_SIGNIN | off = start once without the sign-in although signIn.enabled is true. Any other word changes nothing; the start warns of it. |
 | DESK_USAGE_ENV | Env file for the usage helper; overrides usage.envFile. |
-| DESK_PIPELINE | State file of the deploy graph (default ~/code/my-ops/scratch/release/pipeline-state.json). |
+| DESK_PIPELINE | State file of the deploy graph (default: pipelineFile, else pipeline-state.json in the data folder). |
+| DESK_KEY_DIR | Folder of the key that seals the secrets of the connectors (default ~/.config/dev-desk/connector-keys). Never inside the program or the data folder. |
 | DESK_REPORT_HOST | Host the remote reporter pushes to. |
 | DESK_REPORT_INBOX | Inbox folder on that host. |
 | DESK_REPORT_MACHINE | Machine id the reporter sends. |

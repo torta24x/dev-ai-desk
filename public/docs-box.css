@@ -1,4 +1,4 @@
-/* Delta 2026-12-25 (T-0251, T-0252): the box drawer of the Docs tab in the look of the AC ERP System Map. docs-box.js counts head 32, row 19, foot 1 or 19 px of
+/* Delta 2026-12-25 (T-0251, T-0252): the box drawer of the Docs tab in the look of a system map. docs-box.js counts head 32, row 19, foot 1 or 19 px of
    scale 1 with the borders inside, so sizes and letters are px here too. Classes only, never tags: the chain steps wear the same classes on a button.
    Colours are tokens of theme.css, and one hue (--uh) for each box. The tokens made of --uh stand on the box: at :root there is no --uh. */
 .uml-drawing{position:relative;user-select:none;-webkit-user-select:none}

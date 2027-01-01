@@ -4,13 +4,16 @@
 // BCF-T1 s1 exactly six keys; a new key stays private. s2 only the named fields inside dual and a row. s3 the values are the config's own.
 // BCF-T1 s4 a missing key is left out, never null. s5 a wrong shape is left out, and nothing rides along inside a named key.
 // BCF-T1 s6 no config at all gives {}. s7 the config itself is never changed. s8 __proto__, constructor and inherited keys add nothing.
+// T-0425 (plan 4b, board-config.mjs): one new key, site: what the machines are called, the zone and the language. Every case asks for the
+// config's own keys as before (the helper takes site off); s9 holds what site may say.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const SIX = ['dual', 'maxBuilding', 'owners', 'title', 'transitions', 'users'];
 const M = 'zz' + 'mark-'; const mail = (name) => `${M}${name}${'@'}example.com`;
 // Loaded in each case, so a missing file fails every case by its name.
-const load = async () => (await import('../src/board-config.mjs')).boardConfig;
+const whole = async () => (await import('../src/board-config.mjs')).boardConfig;
+const load = async () => { const f = await whole(); return (config) => { const out = f(config); delete out.site; return out; }; };
 // A desk with a marker in every private place; the six sent fields hold none.
 const marked = () => ({
   title: 'Made-up Desk', maxBuilding: 8, users: ['own1', 'guest1', 'manager'], owners: ['own1'],
@@ -93,4 +96,15 @@ test('BCF-T1 s8 a key named __proto__ or constructor, or an inherited key, adds 
   assert.equal(answer.maxBuilding, undefined); assert.equal(answer.dual.focused, undefined);
   assert.equal(Object.getPrototypeOf(answer), Object.prototype); assert.equal({}.maxBuilding, undefined);
   assert.deepEqual(boardConfig(Object.create({ title: `${M}parent` })), {}, 'a key of the parent object is not the config\'s own');
+});
+
+test('BCF-T1 s9 site: made from five named keys, always there, and nothing rides along', async () => {
+  const boardConfig = await whole(); const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  assert.deepEqual(Object.keys(boardConfig(marked())).sort(), [...SIX, 'site'].sort()); quiet(boardConfig(marked()), 'the marked config');
+  assert.deepEqual(boardConfig({}), { site: { machine: { id: 'local', label: 'This machine' }, machines: [], timeZone: zone } }, 'no key at all');
+  const named = { timeZone: 'Asia/Tokyo', locale: 'de-DE', flow: { localMachine: { id: 'zzbox', label: 'Box', path: `${M}path` }, machines: [{ id: 'two', label: 'Number two', host: `${M}host` }, { id: 'three' }, { id: 'two', label: 'again' }, { id: `${M}BAD` }, 7, null], projectsDir: `${M}flow` }, site: { machine: { id: `${M}own` } } };
+  const site = { machine: { id: 'zzbox', label: 'Box' }, machines: [{ id: 'two', label: 'Number two' }, { id: 'three', label: 'Three' }], timeZone: 'Asia/Tokyo', locale: 'de-DE' };
+  assert.deepEqual(boardConfig(named), { site }); const before = structuredClone(named); boardConfig(named).site.machines.push(1); assert.deepEqual(named, before);
+  assert.deepEqual(boardConfig(named, { guest: true }), { site: { timeZone: 'Asia/Tokyo', locale: 'de-DE' } }, 'a guest is told no machine');
+  assert.deepEqual(boardConfig({ timeZone: 'No/Such', locale: '!!', flow: { machines: {} } }).site, { machine: { id: 'local', label: 'This machine' }, machines: [], timeZone: zone }, 'a word that is no zone or no language never reaches the page');
 });

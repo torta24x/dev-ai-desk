@@ -316,7 +316,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     const row = (a) => h('button', { className: 'frow' + (a.state === 'active' ? '' : ' ended') + (a.blocked ? ' blocked' : ''), attrs: { type: 'button', title: a.description ?? a.name ?? '' }, data: { agentRow: a.id },
       on: { click: () => openAgent(a.id) } },
       dot(a.colour, a.state === 'active' ? 'live' : ''),
-      h('span', { className: 'fname' }, h('b', { text: a.who?.row ?? a.name ?? a.id }, a.machine === undefined && guestHere(browser) ? '' : h('span', { className: 'fmach' + (a.machine && a.machine !== 'qserver' ? ' other' : ''), text: F.machineLabel(a.machine) })), h('span', { className: 'fsub', text: a.blocked ? `Blocked: ${a.blocked}` : a.doing || (a.ticket ? a.ticket : '') })),
+      h('span', { className: 'fname' }, h('b', { text: a.who?.row ?? a.name ?? a.id }, a.machine === undefined && guestHere(browser) ? '' : h('span', { className: 'fmach' + (F.isHere(a.machine) ? '' : ' other'), text: F.machineLabel(a.machine) })), h('span', { className: 'fsub', text: a.blocked ? `Blocked: ${a.blocked}` : a.doing || (a.ticket ? a.ticket : '') })),
       badge(a.model, a.colour),
       h('span', { className: 'fstate' + (a.blocked ? ' warn' : ''), text: a.blocked ? 'Blocked' : a.state === 'active' ? 'Active' : 'Ended' }),
       h('span', { className: 'fmono', text: a.kind === 'helper' ? 'in session' : F.fmtMem(a.memKb) }));

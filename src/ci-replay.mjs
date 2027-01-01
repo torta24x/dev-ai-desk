@@ -94,7 +94,7 @@ export async function runs(ctx) {
   try { const raw = readSmall(join(rhome, 'last.json'), MAX_JSON); if (raw) last = JSON.parse(raw.toString('utf8')); } catch { last = null; }
   let lastReal = null; try { if (last && typeof last.json === 'string') lastReal = realpathSync(last.json); } catch { lastReal = null; }
   const lastAlive = Boolean(last) && alive(ctx.procRoot, last.pid, null);
-  const stamp = (sha, kind) => typeof sha === 'string' && SHA_RE.test(sha) && isFile(join(rhome, kind, `${sha.toLowerCase()}.json`));
+  const stamp = (sha, kind) => Boolean(rhome) && typeof sha === 'string' && SHA_RE.test(sha) && isFile(join(rhome, kind, `${sha.toLowerCase()}.json`));
   const seen = new Map(); const out = [];
   for (const root of (Array.isArray(ctx.cfg.replayRoots) ? ctx.cfg.replayRoots : []).flatMap(ctx.expand)) {
     const rootReal = realOrNull(root); if (!rootReal) continue;
@@ -179,8 +179,8 @@ async function replayRecord(ctx, { id, file, root, rootReal, report, running, li
         approx: b === null, log: e, steps: open ? [{ index: 0, name: open.label, state: running ? 'running' : 'failed', why: running ? null : DIED, logFrom: open.from, logTo: null }] : [] });
     }
   }
-  const raw = { schema: 1, id, source: 'qserver', kind: 'replay', name: `ci:replay${workflow === '.github/workflows/ci.yml' ? '' : ` (${basename(workflow)})`}`,
-    repo: inWorktrees ? ctx.cfg?.project ?? 'AC_ERP' : basename(checkout), cwd: inWorktrees ? `worktrees/${basename(checkout)}` : basename(checkout),
+  const raw = { schema: 1, id, source: ctx.machine?.id, kind: 'replay', name: `ci:replay${workflow === '.github/workflows/ci.yml' ? '' : ` (${basename(workflow)})`}`,
+    repo: inWorktrees ? ctx.cfg?.project ?? basename(checkout) : basename(checkout), cwd: inWorktrees ? `worktrees/${basename(checkout)}` : basename(checkout),
     branch: typeof report.branch === 'string' ? report.branch : null,
     sha: typeof report.sha === 'string' && SHA_RE.test(report.sha) ? report.sha : null, command: 'pnpm ci:replay', starter: null, host: null,
     state: runState, startedAt, endedAt: result === null ? null : report.endedAt ?? null, note: result === null && !running ? DIED : null, stamps, jobs };

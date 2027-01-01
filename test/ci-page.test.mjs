@@ -15,7 +15,9 @@
 //   The made-up server knows state=noskip (the page starts at "All but skipped").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINNED_SITE } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { makeDocument } from './fake-dom.mjs';
+globalThis.DeskSite = PINNED_SITE; // as index.html does with the board answer of our desk
 
 const doc = makeDocument();
 globalThis.document = doc; // overlay.js (pulled in by dual.js for the Activity test) binds to the page it finds

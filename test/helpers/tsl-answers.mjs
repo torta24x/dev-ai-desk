@@ -2,6 +2,7 @@
 // head's answers can be held against the ones the base gave for the same made-up data. `root` is the folder with src/ in it.
 // Times are made equal by hand (a time of the clock becomes TIME); nothing else is changed.
 import { mkdtempSync, rmSync } from 'node:fs';
+import { PINS } from '../fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -16,7 +17,7 @@ export async function answers(root) {
   const dir = mkdtempSync(join(tmpdir(), 'tsl9-')); const url = (f) => 'file://' + join(root, 'src', f);
   const { openStore } = await import(url('store.mjs')); const { createDeskServer } = await import(url('server.mjs'));
   const { listAgents } = await import(url('collector.mjs')); const { guestSee } = await import(url('guest-view.mjs'));
-  const config = { users: ['zz-owner', 'zz-agent1', 'zz-viewer'], owners: ['zz-owner'], agents: ['zz-agent1'], maxBuilding: 8, similarAt: 0.5, models: {}, flow: FLOW };
+  const config = { users: ['zz-owner', 'zz-agent1', 'zz-viewer'], owners: ['zz-owner'], agents: ['zz-agent1'], maxBuilding: 8, similarAt: 0.5, models: {}, flow: { ...PINS.flow, ...FLOW } };
   const store = openStore(join(dir, 'desk.sqlite'), config); const db = new DatabaseSync(':memory:'); listAgents(db);
   try {
     const mk = (name, more = {}) => store.createTicket({ version: 'V', category: 'C', feature: 'F', name, ownerWords: `${name} words`, prompt: `Do ${name}`, repo: 'zzopen', ...more }, 'zz-owner').key;

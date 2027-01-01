@@ -8,6 +8,7 @@
 // FLW-T45 serving: /flowshapes.js and /flowshapes.css on both listeners, linked from index.html; test helpers stay private.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINS } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -87,7 +88,7 @@ test('FLW-T40 no rewrite: graph equals the base fixture', () => {
   const rows = ['a-plan1|plan T-0200 r1: x|claude-fable-5-2|1', 'a-check1|check T-0200 r1: x|claude-fable-5-2|2', 'a-build|build T-0200: W1 x|claude-sonnet-5-5|3',
     'a-test|test T-0200: W1 x|claude-sonnet-5-5|4', 'a-run|run T-0200 r1: W1 x|claude-haiku-4-5|5'].map((s) => s.split('|')).map(([id, d, m, i]) => ag(id, d, T, Number(i), m));
   const tickets = [{ key: T, name: 'x', status: 'in_progress' }, { key: 'T-0201', name: 'no agents', status: 'inbox', createdAt: '2026-12-13T07:00:00Z' }];
-  const got = K.buildFlow(seed(rows), { now: NOW, config: { flow: { chainSince: '2026-12-01' } }, tickets });
+  const got = K.buildFlow(seed(rows), { now: NOW, config: { flow: { ...PINS.flow, chainSince: '2026-12-01' } }, tickets });
   assert.deepEqual(JSON.parse(JSON.stringify(got)), JSON.parse(readFileSync(join(HERE, 'fixtures', 't0121-flow-before.json'), 'utf8')));
 });
 

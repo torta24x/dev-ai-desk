@@ -185,6 +185,7 @@ async function pipeLog(res, h, st) {
   if (partLen && !res.destroyed && !h.running) await write(filterPiece(Buffer.concat(parts).toString('utf8'), st, true));
 }
 
+const hereWord = (ci) => { const label = ci.machine?.label; return !label || ci.machine.id === 'local' ? 'this machine' : label; }; // T-0425
 async function download(ci, id, key, max) {
   const keys = key === null ? await ci.jobKeys(id) : [key];
   if (!keys) return NOT_FOUND;
@@ -192,7 +193,7 @@ async function download(ci, id, key, max) {
   for (const k of keys) { const h = await ci.openLog(id, k); if (h?.refuse) return h.refuse; if (h) handles.push(h); else if (key !== null) return NOT_FOUND; }
   const closeAll = () => { for (const h of handles) try { closeLog(h); } catch { /* closed */ } };
   if (!handles.length) return NOT_FOUND;
-  if (handles.reduce((a, h) => a + h.size, 0) > max) { closeAll(); return { status: 413, body: { error: 'too_big', message: `the log is over ${max} bytes; read it on QServer` } }; }
+  if (handles.reduce((a, h) => a + h.size, 0) > max) { closeAll(); return { status: 413, body: { error: 'too_big', message: `the log is over ${max} bytes; read it on ${hereWord(ci)}` } }; }
   return {
     status: 200,
     async download(res) {
@@ -320,7 +321,7 @@ export async function ciRoute(ci, req, url, { publicMode = false, see = null, is
   const id = m[1]; const gh = parseGhId(id) !== null;
   const ghLogs = logs && !publicMode && isOwner; // Delta (T-0329): a log of GitHub names machines and folders: an owner on the local address, whatever publicLogs says
   if (!m[2]) return runAnswer(ci, id, { logs, ghLogs, publicMode, see });
-  if (!logs || (gh && publicMode)) return { status: 403, body: { error: 'local_only', message: 'Logs are readable on QServer only' } };
+  if (!logs || (gh && publicMode)) return { status: 403, body: { error: 'local_only', message: `Logs are readable on ${hereWord(ci)} only` } };
   if (gh && !ghLogs) return { status: 403, body: { error: 'owner_only', message: 'Logs of GitHub are for an owner' } };
   const key = url.searchParams.getAll('job').at(-1) ?? null; // a repeated parameter: the last one counts (M2)
   if (gh && !ci.github) return NOT_FOUND;

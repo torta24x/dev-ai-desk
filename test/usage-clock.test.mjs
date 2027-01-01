@@ -7,21 +7,22 @@
 // §4 usageScript carries the clock inside the read-only transaction
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PINS } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { usageSql, usageScript } from '../src/usage.mjs';
 
 const FIXED = '2026-12-13T19:00:00Z';
 const FIXED_SQL = "'2026-12-13T19:00:00.000Z'::timestamptz at time zone 'Asia/Kolkata'";
 
 test('USG-T2 s1 default clock is now() in IST, not current_date', () => {
-  const sql = usageSql();
+  const sql = usageSql({ tz: PINS.timeZone });
   assert.ok(sql.includes("(now() at time zone 'Asia/Kolkata')::date"));
   assert.ok(!sql.includes('current_date'));
 });
 
 test('USG-T2 s2 a fixed clock is a timestamptz in IST; Date equals ISO text', () => {
-  const sql = usageSql({ now: FIXED });
+  const sql = usageSql({ tz: PINS.timeZone, now: FIXED });
   assert.ok(sql.includes(FIXED_SQL));
-  assert.equal(usageSql({ now: new Date(FIXED) }), sql);
+  assert.equal(usageSql({ tz: PINS.timeZone, now: new Date(FIXED) }), sql);
 });
 
 test('USG-T2 s3 a bad clock throws', () => {
@@ -30,7 +31,7 @@ test('USG-T2 s3 a bad clock throws', () => {
 });
 
 test('USG-T2 s4 usageScript keeps the clock inside the read-only transaction', () => {
-  const s = usageScript({ now: FIXED });
+  const s = usageScript({ tz: PINS.timeZone, now: FIXED });
   assert.ok(s.startsWith('begin transaction read only;'));
   assert.ok(s.includes(FIXED_SQL));
 });

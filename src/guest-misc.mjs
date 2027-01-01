@@ -47,6 +47,7 @@ const EDGE = { from: text, to: text, label: text, back: bool, red: bool, cross: 
 // The two graphs as a drawing. An item or a run names no project, so none is shown, and updatedAt (it moves with each of
 // them) is null. An unreadable state file is not told: its error holds the path.
 export function guestPipeline(body) {
+  if (body?.off) return { off: true }; // T-0425: a desk with no graph has no Deploy tab, for a guest too
   const graphs = list(body?.graphs).filter(isObj).map((g) => ({ ...pick(g, { id: text, title: text }),
     nodes: list(g.nodes).filter(isObj).map((n) => pick(n, NODE)), edges: list(g.edges).filter(isObj).map((e) => pick(e, EDGE)) }));
   return { graphs, states: list(body?.states).filter((s) => typeof s === 'string'), items: [], runs: {}, red: { nodes: [], edges: [] }, updatedAt: null };

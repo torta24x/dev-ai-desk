@@ -2,6 +2,7 @@
 // release loop calls at every step). The graph only reads the file; nothing on it is typed by hand.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINS } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -84,7 +85,7 @@ test('PS-6 the writer script: set, show and drop through the file, written whole
 test('PS-7 GET /api/pipeline serves the view of the state file to anyone on the user list', async () => {
   const { openStore } = await import('../src/store.mjs'); const { createDeskServer } = await import('../src/server.mjs');
   const f = tmp(); run(f, 'set', 'T-0072', 'ui', 'build', 'running', '--ticket', 'T-0072');
-  const server = createDeskServer(openStore(':memory:', { users: ['owner', 'manager'], owners: ['owner'], maxBuilding: 2, similarAt: 0.5, models: {} }), { pipelineFile: f });
+  const server = createDeskServer(openStore(':memory:', { users: ['owner', 'manager'], owners: ['owner'], maxBuilding: 2, similarAt: 0.5, models: {}, pipelineGraphFile: PINS.pipelineGraphFile }), { pipelineFile: f });
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const ok = await fetch(base + '/api/pipeline', { headers: { 'x-desk-user': 'owner' } });

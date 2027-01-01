@@ -3,6 +3,7 @@
 // The frozen side is a NEW module instance in every check (its own cache is empty): it always answers from the bytes on
 // disk now. That matters for one case only: same size, same mtime, new text, where a warm frozen collector is stale itself.
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync, readFileSync, statSync, existsSync, symlinkSync, renameSync, unlinkSync } from 'node:fs';
+import { withPins } from '../fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,7 @@ const SRC = pathToFileURL(join(ROOT, 'src', 'collector.mjs')).href;
 const FROZEN = pathToFileURL(join(ROOT, 'test', 'fixtures', 'pse', 'collector-cbcd13b.mjs')).href;
 export const NOW = Date.parse('2026-12-20T09:00:00Z');
 export const S = 1000, MIN = 60 * S, HOUR = 60 * MIN;
-export const CONFIG = { flow: { activeMs: 90_000 } };
+export const CONFIG = withPins({ flow: { activeMs: 90_000 } });
 
 let n = 0;
 const load = async (href) => { const url = `${href}?pse=${process.pid}-${++n}`; return Object.assign({ url }, await import(url)); };

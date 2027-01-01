@@ -1,4 +1,4 @@
-// BWN-T7 [sev:high] Dev Desk T-0397 (D19): "Today" is since midnight in branches.dayZone (default Asia/Kolkata), whatever zone the machine runs in; 7 and 30 days roll.
+// BWN-T7 [sev:high] Dev Desk T-0397 (D19): "Today" is since midnight in branches.dayZone (default: the zone of the desk, T-0425; here India by the pins), whatever zone the machine runs in; 7 and 30 days roll.
 // Owner words (2026-12-30, verbatim): "on dev desk I need to abeable to see the last 7 days branche s"
 // BWN-T7 s1 dayStart and windowStart by hand: India, Nepal, New York; the second after midnight; the second before.
 // BWN-T7 s2 a day of 23 or 25 hours (the New York changes of clock): midnight is still midnight.
@@ -13,7 +13,7 @@ import { DAY, MIN, NOW, box, desk, namesOf, repoRow } from './helpers/bwn-box.mj
 const Z = (s) => Date.parse(s);
 
 test('BWN-T7 s1 midnight by hand', () => {
-  assert.equal(DEFAULT_ZONE, 'Asia/Kolkata');
+  assert.equal(DEFAULT_ZONE, 'UTC', 'T-0425 (plan 4b, src/branch-when.mjs): no zone of one house; the reader gives dayZone, else the zone of the desk');
   assert.equal(windowStart('today', Z('2026-12-30T20:00:00Z'), 'Asia/Kolkata'), Z('2026-12-30T18:30:00Z'), '01:30 on 31 Dec in India: the day began 18:30 UTC');
   assert.equal(windowStart('today', Z('2026-12-30T10:00:00Z'), 'Asia/Kolkata'), Z('2026-12-29T18:30:00Z'), '15:30 on 30 Dec in India');
   assert.equal(windowStart('today', Z('2026-12-30T18:30:00Z'), 'Asia/Kolkata'), Z('2026-12-30T18:30:00Z'), 'exactly at midnight: the day just began');
@@ -23,7 +23,7 @@ test('BWN-T7 s1 midnight by hand', () => {
   assert.equal(windowStart('today', Z('2026-12-30T20:00:00Z'), 'America/New_York'), Z('2026-12-30T05:00:00Z'), 'New York in winter is -5');
   assert.equal(windowStart('today', Z('2026-07-01T12:00:00Z'), 'America/New_York'), Z('2026-07-01T04:00:00Z'), 'and in summer -4');
   assert.equal(dayStart(Z('2026-12-30T20:00:00Z'), 'Asia/Kolkata'), Z('2026-12-30T18:30:00Z'));
-  assert.equal(windowStart('today', Z('2026-12-30T20:00:00Z')), Z('2026-12-30T18:30:00Z'), 'no zone given: India');
+  assert.equal(windowStart('today', Z('2026-12-30T20:00:00Z')), Z('2026-12-30T00:00:00Z'), 'no zone given: UTC (T-0425)');
 });
 
 test('BWN-T7 s2 a day of 23 or 25 hours', () => {
@@ -35,7 +35,7 @@ test('BWN-T7 s3 rolling days, all, and a bad zone', () => {
   const now = Z('2026-12-30T20:00:00Z');
   assert.equal(windowStart('7', now), now - 7 * DAY); assert.equal(windowStart('30', now), now - 30 * DAY); assert.equal(windowStart('all', now), null);
   assert.equal(windowStart('7', now, 'America/New_York'), now - 7 * DAY, 'the zone changes only today');
-  for (const bad of ['Mars/Base', '', 'asia/nowhere', 'GMT+5', null, undefined, 7, {}]) { assert.doesNotThrow(() => zoneOf(bad), String(bad)); assert.equal(zoneOf(bad), 'Asia/Kolkata', `a bad zone ${String(bad)} means India`); assert.equal(windowStart('today', now, bad), Z('2026-12-30T18:30:00Z'), String(bad)); }
+  for (const bad of ['Mars/Base', '', 'asia/nowhere', 'GMT+5', null, undefined, 7, {}]) { assert.doesNotThrow(() => zoneOf(bad), String(bad)); assert.equal(zoneOf(bad), 'UTC', `a bad zone ${String(bad)} means the default`); assert.equal(zoneOf(bad, 'Asia/Kolkata'), 'Asia/Kolkata', 'or the zone of the desk'); assert.equal(windowStart('today', now, bad), Z('2026-12-30T00:00:00Z'), String(bad)); }
   assert.equal(zoneOf('America/New_York'), 'America/New_York'); assert.equal(zoneOf('Asia/Kolkata'), 'Asia/Kolkata');
 });
 

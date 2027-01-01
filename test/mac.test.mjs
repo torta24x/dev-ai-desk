@@ -4,6 +4,7 @@
 // Owner 2026-12-03: "also even show the agents running on mac on the dev desk".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINNED_SITE, PINS } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { cpSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, utimesSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -13,6 +14,7 @@ import { snapshot } from '../src/mac-reporter.mjs';
 import { collect, listAgents, getAgent } from '../src/collector.mjs';
 import { flowRoute } from '../src/flowapi.mjs';
 import * as F from '../public/flow.js';
+globalThis.DeskSite = PINNED_SITE; // as index.html does with the board answer of our desk
 
 const NOW = Date.parse('2026-12-03T10:00:00Z');
 const LEAD = '22222222-aaaa-4bbb-8ccc-000000000002';
@@ -80,7 +82,7 @@ function board(snap, arrivedAgoS = 20) {
   const inbox = join(root, 'inbox'); mkdirSync(inbox);
   writeFileSync(join(inbox, 'mac.json'), JSON.stringify(snap)); touch(join(inbox, 'mac.json'), arrivedAgoS);
   const db = new DatabaseSync(':memory:');
-  const run = (extra = {}) => collect({ db, claudeProjectsDir: projects, procRoot: join(root, 'proc'), now: NOW, config: {}, runGit: async () => null, inboxDir: inbox, ...extra });
+  const run = (extra = {}) => collect({ db, claudeProjectsDir: projects, procRoot: join(root, 'proc'), now: NOW, config: PINS, runGit: async () => null, inboxDir: inbox, ...extra });
   return { db, inbox, run };
 }
 
@@ -88,7 +90,7 @@ test('collect merges the Mac snapshot into the agents list as machine mac, ids p
   const s = await snapshot(macFolder().projects, { now: NOW });
   const b = board(s);
   await b.run();
-  const all = listAgents(b.db);
+  const all = listAgents(b.db, { config: PINS });
   const lead = all.find((a) => a.id === `mac-${LEAD}`);
   assert.ok(lead, 'Mac lead listed');
   assert.deepEqual([lead.machine, lead.session, lead.kind, lead.name, lead.model, lead.colour, lead.state], ['mac', `mac-${LEAD}`, 'lead', 'Login page fix', 'claude-opus-5-5', 'green', 'active']);
@@ -98,23 +100,23 @@ test('collect merges the Mac snapshot into the agents list as machine mac, ids p
   const mp = getAgent(b.db, `mac-${LEAD}`).prompt;
   assert.ok(mp.length > 100 && /second line never sent/.test(mp), 'the whole prompt, every line');
   assert.doesNotMatch(mp, /me@example\.com|sk-abcdefghijklmnop123/);
-  assert.deepEqual(listAgents(b.db, { machine: 'mac' }).length, 3);
-  assert.deepEqual(listAgents(b.db, { machine: 'qserver' }).map((a) => a.machine), ['qserver', 'qserver', 'qserver', 'qserver']);
+  assert.deepEqual(listAgents(b.db, { config: PINS, machine: 'mac' }).length, 3);
+  assert.deepEqual(listAgents(b.db, { config: PINS, machine: 'qserver' }).map((a) => a.machine), ['qserver', 'qserver', 'qserver', 'qserver']);
   const api = flowRoute({ db: b.db, config: {} }, '/api/flow/agents', new URLSearchParams('state=active&machine=mac'));
   assert.deepEqual(api.map((a) => a.id).sort(), [`mac-${LEAD}`, 'mac-a9000000000000009']);
   // a second run with the same snapshot does not double rows
-  await b.run(); assert.equal(listAgents(b.db).length, 7);
+  await b.run(); assert.equal(listAgents(b.db, { config: PINS }).length, 7);
 });
 
 test('stale rule: a Mac snapshot that arrived over 3 min ago shows every Mac agent as ended; a fresh one brings them back', async () => {
   const s = await snapshot(macFolder().projects, { now: NOW });
   const b = board(s, 181);
   await b.run();
-  assert.deepEqual(listAgents(b.db, { state: 'active' }).map((a) => a.id), []);
-  assert.equal(listAgents(b.db, { machine: 'mac' }).length, 3, 'ended rows stay listed');
+  assert.deepEqual(listAgents(b.db, { config: PINS, state: 'active' }).map((a) => a.id), []);
+  assert.equal(listAgents(b.db, { config: PINS, machine: 'mac' }).length, 3, 'ended rows stay listed');
   touch(join(b.inbox, 'mac.json'), 179);
   await b.run();
-  assert.equal(listAgents(b.db, { state: 'active' }).length, 2);
+  assert.equal(listAgents(b.db, { config: PINS, state: 'active' }).length, 2);
 });
 
 test('Mac rows survive the config.repos filter; a bad or foreign inbox file is skipped, never thrown', async () => {
@@ -122,8 +124,8 @@ test('Mac rows survive the config.repos filter; a bad or foreign inbox file is s
   const b = board(s);
   writeFileSync(join(b.inbox, 'junk.json'), '{not json'); writeFileSync(join(b.inbox, 'bad name!.json'), JSON.stringify(s));
   const r = await b.run({ repos: ['/somewhere/else'] });
-  assert.equal(listAgents(b.db, { machine: 'mac' }).length, 3);
-  assert.equal(listAgents(b.db).length, 3, 'QServer rows outside repos go, Mac rows stay');
+  assert.equal(listAgents(b.db, { config: PINS, machine: 'mac' }).length, 3);
+  assert.equal(listAgents(b.db, { config: PINS }).length, 3, 'QServer rows outside repos go, Mac rows stay');
   assert.ok(r.warnings.some((w) => /junk\.json/.test(w)));
 });
 

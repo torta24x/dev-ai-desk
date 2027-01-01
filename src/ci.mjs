@@ -14,13 +14,13 @@ export { parsePidStart } from './ci-files.mjs';
 import { scrubRecord, redactText } from './ci-redact.mjs';
 import { masked } from './branches-api.mjs';
 import { SHA } from './branch-read.mjs';
+import { siteOf } from './connectors-contract.mjs';
 import { openCiGithub, turns } from './ci-github.mjs'; // Delta 2026-12-29 (T-0329): the GitHub runs of the same tab
 import { SUMMARY_KEY, eventOfLocal, parseGhId, projectOf, workflowOfLocal } from './ci-view.mjs';
 
 export const CI_DEFAULTS = Object.freeze({
-  publicLogs: false, runsDir: '~/code/my-ops/ci-runs',
-  replayRoots: ['~/code/AC_ERP/testing/reports/ci', '~/code/my-ops/worktrees/*/testing/reports/ci'],
-  replayHome: '~/.cache/ag-ci-replay', nightlyDir: '~/code/my-ops/dev-nightly/logs', project: 'AC_ERP', // the project of a replay in a worktree and of a nightly run
+  publicLogs: false, runsDir: null, // T-0425: null = <data folder>/ci-runs; no replay and no nightly folder is read until the config names one
+  replayRoots: Object.freeze([]), replayHome: null, nightlyDir: null, project: null, // the project of a replay in a worktree (null = its folder name) and of a nightly run
   days: 14, limit: 200, loadLimit: 18, listMs: 10000, runMs: 5000, tailMs: 2000,
   tailBytes: 262144, downloadMaxBytes: 209715200, rescanMs: 5000,
   // GitHub runs (src/ci-github.mjs): counted calls an hour, how often the list is read (slowed), an open live run, logs in memory.
@@ -28,9 +28,11 @@ export const CI_DEFAULTS = Object.freeze({
 });
 export function openCi(config = {}, {
   home = os.homedir(), now = Date.now, procRoot = '/proc', statFile = statSync, tickets = () => [], loadavg = os.loadavg, threads = os.availableParallelism,
+  site = siteOf(null), // T-0425: what this machine is called
   hub = () => null, dataDir = null, onStep = null, // hub() = the GitHub and git tools of the Branches reader, or null; asked by a route only
 } = {}) {
   const cfg = { ...CI_DEFAULTS, ...(config ?? {}), github: { ...CI_DEFAULTS.github, ...(config?.github ?? {}) } };
+  cfg.runsDir ??= dataDir ? join(dataDir, 'ci-runs') : null;
   const tilde = (p) => (typeof p === 'string' && (p === '~' || p.startsWith('~/')) ? join(home, p.slice(1)) : p);
   // A root may hold `*` as a whole path segment (every worktree): expanded one level, sorted, capped.
   const expand = (p) => {
@@ -53,7 +55,7 @@ export function openCi(config = {}, {
   // ---- the index: every source, merged (3.4), starters and tickets filled in (D9)
   async function scan() {
     const t = turns(onStep); // a long scan is cut in turns: between two files, and between two runs
-    const ctx = { cfg, now, tilde, expand, caches, procRoot, statFile: async (p) => { if (t.due()) await t.turn(); return statFile(p); }, skipped: 0 };
+    const ctx = { cfg, machine: site.machine, now, tilde, expand, caches, procRoot, statFile: async (p) => { if (t.due()) await t.turn(); return statFile(p); }, skipped: 0 };
     const replays = await replayRuns(ctx);
     ctx.runningShas = new Set(replays.filter((r) => r.record.state === 'running' && r.record.sha).map((r) => r.record.sha));
     const nightlies = await nightlyRuns(ctx);
@@ -201,7 +203,7 @@ export function openCi(config = {}, {
   }
 
   return {
-    config: cfg, now, github, facts,
+    config: cfg, machine: site.machine, now, github, facts,
     // The tickets of the branches come from a scan: a GitHub run is shown, or hidden from a guest, only after one.
     async scanned() { await current(); },
     // The newest run of a commit, for the link between the two sources: { id, repo, state, ticketKey, starter } or null.

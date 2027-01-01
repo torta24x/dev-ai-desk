@@ -7,6 +7,7 @@
 // §4 the Activity card hands the machines block to the chips
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINNED_SITE } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { mkdtempSync, writeFileSync, utimesSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -14,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { inboxMachines } from '../src/collector.mjs';
 import { flowRoute } from '../src/flowapi.mjs';
 import * as F from '../public/flow.js';
+globalThis.DeskSite = PINNED_SITE; // as index.html does with the board answer of our desk
 
 const NOW = Date.parse('2026-12-19T10:00:00Z');
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');

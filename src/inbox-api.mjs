@@ -2,17 +2,19 @@
 // data need to be visbale her"): the inbox door. A machine the desk cannot reach (the AG server) POSTs its agent snapshot
 // to /api/inbox/<machine> on the public listener with its own bearer token; the collector reads the file like mac.json.
 // Rules: config holds only a sha256 of each token, compared in constant time; no token set = the route is off (404);
-// a token writes only its own machine file; mac and qserver are never written here (mac pushes over ssh, qserver is this
-// box); body max 1 MB; strict shape; per-machine rate limit; write aside then rename; the answer carries no board data.
+// a token writes only its own machine file; two old names stop the start (one pushes over ssh, one was this machine), the other
+// reserved names and the name of this machine are left out with one line (T-0425); body max 1 MB; strict shape; per-machine rate limit; write aside then rename; the answer carries no board data.
 // The token is checked here only: every other route still needs a signed-in session, so the token opens nothing else.
 import { createHash, timingSafeEqual, randomBytes } from 'node:crypto';
 import { writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { homeless, redact, NOT_MACHINES } from './collector.mjs';
+import { homeless, redact } from './collector.mjs';
+import { NO_INBOX_TOKEN, OLD_LOCAL } from './connectors-contract.mjs';
 
 export const INBOX_PATH = /^\/api\/inbox\/([^/]*)$/;
 const MACHINE = /^[a-z0-9-]{1,20}$/; // the same names collector.readInbox takes
-const RESERVED = new Set(['mac', 'qserver', ...NOT_MACHINES]); // Δ 2026-12-22 (T-0205): the reports list too
+const RESERVED = new Set(NO_INBOX_TOKEN); // Δ 2026-12-22 (T-0205): the reports list too
+const STOPS = new Set([NO_INBOX_TOKEN[0], OLD_LOCAL, 'reports', 'reports-switch', 'reports-runs']); // refused before T-0425: a config with one still does not start
 const HEX64 = /^[0-9a-f]{64}$/i;
 export const MAX_BODY = 1_000_000;
 const MAX_AGENTS = 2000, RID = /^[A-Za-z0-9_-]{1,60}$/;
@@ -27,11 +29,13 @@ const isTime = (v) => v === null || v === undefined || Number.isFinite(v);
 const tidy = (v, n) => (typeof v === 'string' ? homeless(redact(v.slice(0, n + 256))).slice(0, n) : null);
 
 // hashes: { <machine>: <sha256 hex of its token> }. Throws on a bad entry so a pasted token or a reserved name never runs.
-export function openInbox({ dir, hashes = {}, perMinute = 6, now = Date.now } = {}) {
-  const keys = new Map();
+// local: the name of this machine.
+export function openInbox({ dir, hashes = {}, perMinute = 6, now = Date.now, local = null, log = console.error } = {}) {
+  const keys = new Map(), reserved = (m) => RESERVED.has(m) || m === local;
   for (const [m, h] of Object.entries(hashes ?? {})) {
     if (!MACHINE.test(m)) throw new Error(`inbox.tokenHashes: "${m}" is not a machine name (a-z, 0-9, -, max 20)`);
-    if (RESERVED.has(m)) throw new Error(`inbox.tokenHashes: ${m} is reserved and is never written through the inbox door`);
+    if (reserved(m) && !STOPS.has(m)) { log(`inbox.tokenHashes: ${m} is reserved, left out`); continue; }
+    if (STOPS.has(m)) throw new Error(`inbox.tokenHashes: ${m} is reserved and is never written through the inbox door`);
     if (typeof h !== 'string' || !HEX64.test(h)) throw new Error(`inbox.tokenHashes.${m}: give the sha256 hex of the token (64 characters), never the token`);
     keys.set(m, Buffer.from(h.toLowerCase(), 'hex'));
   }
@@ -86,7 +90,7 @@ export function openInbox({ dir, hashes = {}, perMinute = 6, now = Date.now } = 
     // One answer per request: { status, error? }. Never any board data.
     // ip: the sender's address (the visitor's, behind the tunnel), for the wrong-token limit.
     async handle(req, machine, ip = '') {
-      if (req.method !== 'POST' || !MACHINE.test(machine) || RESERVED.has(machine) || !keys.has(machine)) return { status: 404, error: 'not_found' };
+      if (req.method !== 'POST' || !MACHINE.test(machine) || reserved(machine) || !keys.has(machine)) return { status: 404, error: 'not_found' };
       if (!tokenOk(machine, req.headers.authorization)) {
         const bad = windowOf(`bad:${ip}`); if (bad.n >= perMinute) return { status: 429, error: 'rate_limited' };
         bad.n++; return { status: 401, error: 'bad_token' };

@@ -7,7 +7,7 @@
 // Delta 2026-12-29 (T-0329, owner: "This CI view need to be exactly like GitHub view"): the same parts for both sources.
 import { SOURCE_WORD, isErrorLine, splitLines, fmtAge, fmtDuration, stateClass, stateLabel, iconOf, originOf, titleOf, workflowOf, numberOf,
   sha7, eventWords, githubUrl, every, makeH } from './ci-log.js';
-import { branchChip, createList } from './ci-list.js';
+import { branchChip, createList, onHere } from './ci-list.js';
 import { ID_RE, KEY_RE, parseHash, hashFor } from './tabs.js';
 
 const RUN_MS = 5000; const TAIL_MS = 2000; const TICK_MS = 1000;
@@ -130,7 +130,7 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
         if (!timers.run) { S.runEvery = ms; timers.run = schedule(() => { if (doc.visibilityState !== 'hidden') loadRun(); }, ms); }
       }
     } else {
-      runErr.textContent = r.status !== 404 ? failText(r) : `This run is no longer ${/^gh-/.test(id) ? 'in the list' : 'on QServer'}.`;
+      runErr.textContent = r.status !== 404 ? failText(r) : `This run is no longer ${/^gh-/.test(id) ? 'in the list' : onHere()}.`;
       runErr.hidden = false;
       if (first) { const back = h('button', { className: 'chip', text: 'Back to all runs', attrs: { type: 'button' }, on: { click: () => go({}) } }); runBody.replaceChildren(back); }
     }
@@ -197,7 +197,7 @@ export function createCi({ document: doc, api, now = () => Date.now(), schedule 
       h('span', { className: 'cisrc', text: SOURCE_WORD[origin], data: { origin } }),
       branchChip(h, run.branch ? String(run.branch) : '', run.repo, '0'),
       h('div', { className: 'ciheadside' }, attempts(run),
-        run.logs === false ? h('span', { className: 'cinote cilocal', text: local ? 'Logs are readable on QServer only' : 'Read the logs on GitHub' }) : null,
+        run.logs === false ? h('span', { className: 'cinote cilocal', text: local ? `Logs are readable ${onHere()} only` : 'Read the logs on GitHub' }) : null,
         local ? null : hubLink(run.url, 'Open on GitHub'), local && run.logs !== false ? dlLink(run.id, null, 'Download all logs') : null));
   }
   function attempts(run) {

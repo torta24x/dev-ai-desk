@@ -368,7 +368,7 @@ function ticketFlow({ fieldFlow = null, agents = [], createdAt = null, flowAt, n
 }
 
 // Δ 2026-12-22 (T-0206): untilFile (<chain-flow>-until) is a leftover of the fable timer: it is only ever removed
-function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile = null, inboxDir = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 90000 }) {
+function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile = null, inboxDir = null, other = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 90000 }) {
   const pin = canSetFlow(pinned) ? pinned : null;
   const bef = canSetFlow(before) ? before : 'advanced';
   let entries = null;
@@ -436,11 +436,12 @@ function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile 
     return current();
   };
   const none = { flow: null, at: null, synced: false };
+  // `mac` is the name of the answer key since T-0119; the machine is `other`: the first one of flow.machines (T-0425), or none.
   const mac = () => {
     const fw = fileWord();
-    if (!inboxDir) return none;
+    if (!inboxDir || !other) return none;
     try {
-      const p = join(inboxDir, 'mac.json');
+      const p = join(inboxDir, `${other}.json`);
       const j = JSON.parse(readFileSync(p, 'utf8'));
       const at = statSync(p).mtimeMs;
       const flow = isFlow(j?.chainFlow) ? j.chainFlow : null;
@@ -876,6 +877,200 @@ const repoName = (s) => (typeof s === 'string' && s.trim() ? clean(basename(s.tr
 return { repoOfCwd, repoName };
 })();
 
+// ---- src/connectors-contract.mjs ----
+const __src_connectors_contract_mjs = (() => {
+// Connectors (T-0425): the one shape that the store, the page, the command, the installer prompt and the tests share.
+// Pure. A fault is { at, code }: at = a place ("connectors[2].token"), never a value and never the name of an unknown key.
+const VERSION = 1, LATER = 'set later', OLD_LOCAL = 'qserver';
+const LIMITS = Object.freeze({ fileBytes: 200_000, connectors: 60, name: 60, text: 300, secretBytes: 4096,
+  perKind: Object.freeze({ server: 10, repo: 30, github: 5, claude: 1, public: 1, notify: 1 }) });
+// Never the id of a connector's machine: the collector reads these names as this machine or as no machine (collector.mjs:410, :455; branch-stages.mjs:365).
+const NOT_MACHINES = Object.freeze([OLD_LOCAL, 'local', 'reports', 'reports-switch', 'reports-runs', 'github']);
+// A machine with these names may report, but never through the inbox door: openInbox throws on them and that would stop the start (inbox-api.mjs:14, :34).
+const NO_INBOX_TOKEN = Object.freeze(['mac', ...NOT_MACHINES]);
+
+const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const str = (v, max = LIMITS.text) => typeof v === 'string' && v.length >= 1 && v.length <= max && !CTRL.test(v) && v === v.trim();
+const noDots = (v) => !v.split('/').includes('..');
+// type -> true when the value may be stored. No type takes a text that starts with "-" (an argument of a child).
+const plain = (v, max) => str(v, max) && !v.startsWith('-');
+const TYPES = Object.freeze({
+  text: (v) => plain(v, LIMITS.name),
+  host: (v) => str(v, 253) && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v),                     // as SSH_HOST, branch-read.mjs:281
+  port: (v) => Number.isInteger(v) && v >= 1 && v <= 65535,
+  user: (v) => str(v, 32) && /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(v),                         // an ssh user; no "@"
+  login: (v) => str(v, 39) && /^[A-Za-z0-9](?:[A-Za-z0-9-]*)$/.test(v),                    // a GitHub login, gh-sync-start.mjs:8
+  path: (v) => str(v) && (/^\/[^\n]+$/.test(v) || /^~\/[^\n]+$/.test(v)) && noDots(v),     // this machine: from the root or from ~
+  sshpath: (v) => str(v) && /^\/[A-Za-z0-9._/-]+$/.test(v) && !v.includes('..'),           // the other machine, as sshAllowed: no ".." anywhere
+  url: (v) => str(v) && cleanUrl(v) !== null,
+  slug: (v) => str(v, 121) && /^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}\/[A-Za-z0-9._-]{1,60}$/.test(v), // as SLUG, branches.mjs:30
+  ref: (v) => str(v, 100) && /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v) && !v.includes('..') && !v.includes('//'), // as REF and checkRepo, branches.mjs
+  remote: (v) => str(v, 40) && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v),
+  machine: (v) => str(v, 20) && /^[a-z0-9-]+$/.test(v) && !NOT_MACHINES.includes(v),       // inbox-api.mjs:14
+  sha256: (v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v),                         // the hash of a token, never the token
+  words: (v) => Array.isArray(v) && v.length <= 20 && v.every((x) => plain(x, 100)),
+  flag: (v) => typeof v === 'boolean',
+});
+// https://host[:port][/path] or http://..., or git@host:owner/name(.git). No user:password@, no ?query, no #part: a token hides there.
+function cleanUrl(v) {
+  if (/^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}@[A-Za-z0-9][A-Za-z0-9.-]{0,252}:[A-Za-z0-9._/-]{1,200}$/.test(v)) return v;
+  let u; try { u = new URL(v); } catch { return null; }
+  if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || u.search || u.hash) return null;
+  return v;
+}
+const f = (key, label, type, more = {}) => Object.freeze({ key, label, type, required: false, secret: false, address: false, ...more });
+// address: true = where a secret would be sent. A change of such a field drops the secret of the connector (A17).
+const KINDS = Object.freeze({
+  server: Object.freeze({ label: 'Server', optional: false, restart: true, fields: Object.freeze([
+    f('host', 'Host', 'host', { required: true }), f('port', 'Port', 'port'), f('user', 'User', 'user'), f('keyPath', 'Key file', 'path'),
+    f('deployFile', 'File with the live commit', 'sshpath'), f('machine', 'Machine id', 'machine'), f('inboxHash', 'Inbox token (sha256)', 'sha256')]) }),
+  repo: Object.freeze({ label: 'Repo', optional: false, restart: false, fields: Object.freeze([
+    f('path', 'Folder', 'path'), f('url', 'Git URL', 'url'), f('remote', 'Remote', 'remote'), f('github', 'GitHub repo', 'slug'),
+    f('dev', 'Dev branch', 'ref'), f('main', 'Main branch', 'ref'), f('ci', 'CI workflows', 'words'), f('server', 'Server', 'text'), f('private', 'Private', 'flag')]) }),
+  github: Object.freeze({ label: 'GitHub', optional: false, restart: true, fields: Object.freeze([
+    f('login', 'Login', 'login', { required: true, address: true }), f('configDir', 'gh folder', 'path', { address: true }),
+    f('token', 'Token', 'text', { secret: true })]) }),
+  claude: Object.freeze({ label: 'Claude account', optional: false, restart: true, fields: Object.freeze([
+    f('configDir', 'Claude folder', 'path', { required: true }), f('accountsDir', 'Saved accounts folder', 'path')]) }),
+  public: Object.freeze({ label: 'Public URL', optional: true, restart: true, fields: Object.freeze([
+    f('url', 'Address', 'url', { required: true }), f('port', 'Port of the public listener', 'port')]) }),
+  notify: Object.freeze({ label: 'Notify', optional: true, restart: false, fields: Object.freeze([
+    f('url', 'Webhook address', 'url', { secret: true })]) }),
+});
+const KIND_IDS = Object.freeze(Object.keys(KINDS));
+const REPO_NAME = /^[A-Za-z0-9._ -]{1,40}$/;       // as NAME, branches.mjs: Branches leaves out a project with any other name
+const OWN = new Set(['kind', 'name']);            // every connector; the store adds id, secrets, test, addedAt, changedAt
+const STORE_KEYS = new Set(['id', 'secrets', 'test', 'addedAt', 'changedAt']);
+
+// A value that looks like a secret, in a field that is none. Fixed shapes only; the store adds ci-redact.mjs on top (it is not pure to import here).
+const TOKEN = [/gh[pousr]_[A-Za-z0-9]{20,}/, /github_pat_[A-Za-z0-9_]{20,}/, /AKIA[A-Z0-9]{16}/, /AIza[A-Za-z0-9_-]{30}/, /sk-[A-Za-z0-9_-]{20,}/,
+  /xox[abprs]-[A-Za-z0-9-]{10,}/, /dsk_[A-Za-z0-9_-]{43}/, /-----BEGIN [A-Z ]*PRIVATE KEY/, /hooks\.slack\.com\/services\//i, /discord(?:app)?\.com\/api\/webhooks\//i,
+  /api\.telegram\.org\/bot/i];
+// 40 or more signs of one run with a digit, a small and a capital letter: a key, not a name (a long branch name has "/" or no capital).
+const RANDOM = (v) => /^[A-Za-z0-9+_=-]{40,}$/.test(v) && /\d/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v);
+const looksSecret = (v) => (Array.isArray(v) ? v.some(looksSecret) : typeof v === 'string' && (TOKEN.some((re) => re.test(v)) || RANDOM(v)));
+const sameName = (a, b) => String(a).toLowerCase().replace(/[\s_]+/g, '-') === String(b).toLowerCase().replace(/[\s_]+/g, '-'); // as view-projects.mjs:10
+
+// One connector as a person or a file gives it. stored: true = a row of connectors.json (id, secrets, test are allowed and not looked at here).
+// -> [{ at, code }]; empty = good. Codes: not_object, bad_kind, bad_name, unknown_key, bad_value, missing, secret_in_file, looks_secret,
+//    need_path_or_url, reserved_machine, hash_needs_machine.
+function checkConnector(c, { at = 'connector', stored = false } = {}) {
+  const faults = [], say = (key, code) => faults.push({ at: key ? `${at}.${key}` : at, code });
+  if (!isObj(c)) return [{ at, code: 'not_object' }];
+  const kind = KINDS[c.kind]; if (typeof c.kind !== 'string' || !Object.hasOwn(KINDS, c.kind)) return [{ at: `${at}.kind`, code: 'bad_kind' }];
+  if (!TYPES.text(c.name) || (c.kind === 'repo' && !REPO_NAME.test(c.name))) say('name', 'bad_name'); else if (looksSecret(c.name)) say('name', 'looks_secret');
+  const fields = new Map(kind.fields.map((x) => [x.key, x]));
+  for (const key of Object.keys(c)) if (!OWN.has(key) && !fields.has(key) && !(stored && STORE_KEYS.has(key))) say('?', 'unknown_key');
+  for (const x of kind.fields) {
+    const v = c[x.key], there = v !== undefined && v !== null;
+    if (x.secret) { if (there && v !== LATER) say(x.key, 'secret_in_file'); continue; }   // a secret comes in by the page only
+    if (!there) { if (x.required) say(x.key, 'missing'); continue; }
+    if (!TYPES[x.type](v)) { say(x.key, x.type === 'machine' && typeof v === 'string' && NOT_MACHINES.includes(v) ? 'reserved_machine' : 'bad_value'); continue; }
+    if (x.type !== 'sha256' && x.type !== 'flag' && x.type !== 'port' && looksSecret(v)) say(x.key, 'looks_secret');
+  }
+  if (c.kind === 'repo' && c.path == null && c.url == null) say('path', 'need_path_or_url');
+  if (c.kind === 'server' && c.inboxHash != null && c.machine == null) say('machine', 'hash_needs_machine');
+  if (c.kind === 'server' && c.inboxHash != null && NO_INBOX_TOKEN.includes(c.machine)) say('inboxHash', 'reserved_machine');
+  return faults;
+}
+
+// desk-connectors.json, parsed. -> { ok, connectors, faults }. One fault = the whole file is refused (A20). connectors hold no secret key at all.
+// More codes: bad_file, bad_version, too_many, too_many_of_kind, double_name.
+function checkFile(data) {
+  const bad = (at, code) => ({ ok: false, connectors: [], faults: [{ at, code }] });
+  if (!isObj(data)) return bad('file', 'bad_file');
+  if (Object.keys(data).some((k) => k !== 'version' && k !== 'connectors')) return bad('file.?', 'unknown_key');
+  if (data.version !== VERSION) return bad('file.version', 'bad_version');
+  if (!Array.isArray(data.connectors)) return bad('file.connectors', 'bad_file');
+  if (data.connectors.length > LIMITS.connectors) return bad('file.connectors', 'too_many');
+  const faults = [], seen = [], count = {};
+  data.connectors.forEach((c, i) => {
+    const at = `connectors[${i}]`, own = checkConnector(c, { at }); faults.push(...own); if (own.length) return;
+    count[c.kind] = (count[c.kind] ?? 0) + 1; if (count[c.kind] > LIMITS.perKind[c.kind]) faults.push({ at, code: 'too_many_of_kind' });
+    if (seen.some((s) => s.kind === c.kind && sameName(s.name, c.name))) faults.push({ at: `${at}.name`, code: 'double_name' }); seen.push(c);
+  });
+  if (faults.length) return { ok: false, connectors: [], faults };
+  const secretKeys = (kind) => new Set(KINDS[kind].fields.filter((x) => x.secret).map((x) => x.key));
+  return { ok: true, faults: [], connectors: data.connectors.map((c) => Object.fromEntries(Object.entries(c).filter(([k, v]) => v !== null && !secretKeys(c.kind).has(k)))) };
+}
+
+// The config that the readers get. config = config.json parsed; list = the connectors of the store, in their saved order.
+// No connector that gives a key = the SAME object back (nothing is cloned, nothing changes). Else a deep copy; the input is never changed.
+// Rules: (1) a value that config.json has wins, (2) a list gets the rows of config.json first, then the connectors in list order,
+// (3) a connector that fails checkConnector gives nothing, (4) "~/" is left as it is: the readers expand it as they do today.
+// -> the config. shadowed() below says which connector lost to config.json.
+function overlay(config, list) {
+  const rows = (Array.isArray(list) ? list : []).filter((c) => checkConnector(c, { stored: true }).length === 0);
+  const gives = rows.some((c) => c.kind !== 'notify' && !(c.kind === 'repo' && c.path == null));
+  if (!gives) return config;
+  const out = structuredClone(config), of = (kind) => rows.filter((c) => c.kind === kind), set = (obj, key, v) => { if ((!Object.hasOwn(obj, key) || obj[key] === undefined) && v !== undefined && v !== null) obj[key] = v; };
+  const part = (key) => (isObj(out[key]) ? out[key] : (out[key] = {}));
+  // Claude account: the two folders. Every other Claude path follows from them in siteOf().
+  for (const c of of('claude')) { const p = part('paths'); set(p, 'claudeDir', c.configDir); set(p, 'accountsDir', c.accountsDir); }
+  // Server: a machine that reports, and the hash of its inbox token.
+  for (const c of of('server')) {
+    if (c.machine && Array.isArray(out.system?.machines) && !out.system.machines.includes(c.machine)) out.system.machines.push(c.machine); // not a list = every machine shows (system-api.mjs:80): left so
+    if (c.machine && c.inboxHash && c.machine !== (out.flow?.localMachine?.id ?? 'local')) { const inbox = part('inbox'); if (!isObj(inbox.tokenHashes)) inbox.tokenHashes = {}; set(inbox.tokenHashes, c.machine, c.inboxHash); }
+  }
+  // Repo: one row of branches.repos for each connector with a folder. A row of config.json with the same name stays and the connector gives none.
+  const repos = of('repo').filter((c) => c.path != null);
+  if (repos.length) {
+    const b = part('branches'), have = Array.isArray(b.repos) ? b.repos : (b.repos = []);
+    const hubs = of('github'), ghOf = (slug) => hubs.find((g) => slug && sameName(g.login, slug.split('/')[0])) ?? (hubs.length === 1 ? hubs[0] : null);
+    for (const c of repos) {
+      if (have.some((r) => r && sameName(r.name, c.name))) continue;
+      const server = c.server ? of('server').find((s) => sameName(s.name, c.server)) : null, hub = c.github ? ghOf(c.github) : null;
+      const row = { name: c.name, dir: c.path };
+      for (const k of ['remote', 'github', 'dev', 'main', 'ci']) if (c[k] != null) row[k] = structuredClone(c[k]);
+      row.private = c.private !== false;
+      if (hub?.configDir) row.ghDir = hub.configDir;
+      if (server?.deployFile) row.deploy = { kind: 'ssh', host: server.host, path: server.deployFile, from: c.dev ? 'dev' : 'main',
+        ...(server.port != null ? { port: server.port } : {}), ...(server.user != null ? { user: server.user } : {}), ...(server.keyPath != null ? { keyPath: server.keyPath } : {}) };
+      have.push(row);
+      if (Array.isArray(out.repos) && !out.repos.some((n) => sameName(n, c.name))) out.repos.push(c.name); // a list = a filter of the activity; no list = all, left so
+    }
+    set(b, 'enabled', true); // a false of config.json stays false
+  }
+  // Public URL: its host may send changes; https sets the secure cookie; a port opens the public listener on this machine only.
+  for (const c of of('public')) {
+    let u; try { u = new URL(c.url); } catch { continue; }
+    if (!isObj(out.public) && c.port == null) continue; // no listener asked: the address is kept in the store only
+    const p = part('public'); set(p, 'port', c.port); set(p, 'host', '127.0.0.1'); set(p, 'url', c.url);
+    if (u.protocol === 'https:') set(p, 'secureCookie', true);
+    p.origins = [...new Set([...(Array.isArray(p.origins) ? p.origins : []), u.host.toLowerCase()])];
+  }
+  return JSON.stringify(out) === JSON.stringify(config) ? config : out; // every connector lost to config.json, or gave nothing: the same object back
+}
+// Which connectors lost to config.json, for the mark "from config.json" (A5). -> [{ id, keys: ['branches.repos'] }]
+function shadowed(config, list) {
+  const out = [], note = (c, key) => { const row = out.find((x) => x.id === c.id) ?? out[out.push({ id: c.id ?? null, name: c.name, keys: [] }) - 1]; row.keys.push(key); };
+  for (const c of Array.isArray(list) ? list : []) {
+    if (c.kind === 'repo' && (config?.branches?.repos ?? []).some((r) => r && sameName(r.name, c.name))) note(c, 'branches.repos');
+    if (c.kind === 'claude') { if (config?.paths?.claudeDir !== undefined) note(c, 'paths.claudeDir'); if (c.accountsDir != null && config?.paths?.accountsDir !== undefined) note(c, 'paths.accountsDir'); }
+    if (c.kind === 'public') { if (c.port != null && config?.public?.port !== undefined) note(c, 'public.port'); }
+    if (c.kind === 'server' && c.machine && c.inboxHash && isObj(config?.inbox?.tokenHashes) && Object.hasOwn(config.inbox.tokenHashes, c.machine)) note(c, 'inbox.tokenHashes');
+  }
+  return out;
+}
+
+// What this desk calls itself and where its Claude folders are. The caller gives the two things that are not pure: the home folder and the zone.
+// -> { machine: { id, label }, claudeDir, accountsDir, projectsDir, sessionsDir, credentialsFile, timeZone, title }
+function siteOf(config, { home = '', zone = 'UTC' } = {}) {
+  const tilde = (p) => (p === '~' ? home : typeof p === 'string' && p.startsWith('~/') ? `${home.replace(/\/+$/, '')}/${p.slice(2)}` : p);
+  const text = (v, d) => (typeof v === 'string' && v && !CTRL.test(v) ? v : d), lm = config?.flow?.localMachine;
+  const id = typeof lm?.id === 'string' && /^[a-z0-9-]{1,40}$/.test(lm.id) ? lm.id : 'local';       // as config.mjs:10, :19
+  const claudeDir = tilde(text(config?.paths?.claudeDir, '~/.claude')), join = (a, b) => `${a.replace(/\/+$/, '')}/${b}`;
+  return { machine: { id, label: text(lm?.label, id === 'local' ? 'This machine' : id) }, claudeDir, accountsDir: tilde(text(config?.paths?.accountsDir, '~/.claude-accounts')),
+    projectsDir: join(claudeDir, 'projects'), sessionsDir: join(claudeDir, 'sessions'), credentialsFile: join(claudeDir, '.credentials.json'),
+    timeZone: text(config?.timeZone, zone), title: text(config?.title, 'Dev Desk') };
+}
+// Is a stored machine name this machine? null (old rows), the id of today, and the alias of the rows written before T-0425.
+const isHere = (name, site) => name == null || name === site.machine.id || name === OLD_LOCAL;
+
+return { VERSION, LIMITS, NOT_MACHINES, NO_INBOX_TOKEN, TYPES, KINDS, KIND_IDS, looksSecret, sameName, checkConnector, checkFile, overlay, shadowed, siteOf, isHere };
+})();
+
 // ---- src/collector.mjs ----
 const __src_collector_mjs = (() => {
 // Flow collector: who is working, on what, with which model, how much memory, read every 30 s with no model tokens.
@@ -891,6 +1086,7 @@ const { execFile } = __node_child_process;
 const { ticketFlow, modelMismatch } = __src_chain_flow_mjs; // Δ 2026-12-12 (T-0119): flow per ticket
 const { loopRole, chainEdges, chainStages, finalReviews, modelColour, DEFAULT_COLOURS, letterOf, whoOf } = __src_flow_chain_mjs;
 const { repoName, repoOfCwd } = __src_repos_mjs;
+const { NOT_MACHINES: RESERVED, OLD_LOCAL, isHere, siteOf } = __src_connectors_contract_mjs; // T-0425
 
  // Δ 2026-12-05 (T-0094): the colour map moved beside the chain's stage models
 
@@ -1287,18 +1483,20 @@ const REMOTE_STALE_MS = 3 * 60_000;
 const MACHINE = /^[a-z0-9-]{1,20}$/, BATCH = /^([a-z0-9-]{1,20})\.bf-\d{1,15}-\d{1,4}\.json$/, RID = /^[A-Za-z0-9_-]{1,60}$/, TITLE_MAX = 100;
 const num = (v) => (Number.isFinite(v) ? v : null);
 // Δ 2026-12-22 (T-0205): inbox files that are not a machine's snapshot. reports.json is the list for the Reports tab (src/reports.mjs).
+// T-0425: a file with the name of this machine (here, or the name of before), or a reserved one, is no other machine.
+const notOther = (machine, here) => !MACHINE.test(machine) || RESERVED.includes(machine) || machine === here;
 const NOT_MACHINES = new Set(['reports', 'reports-switch', 'reports-runs']); // Δ 2026-12-31 (T-0412): the desk's switches and the runner's runs sit in the same folder
 // Δ 2026-12-24 (T-0237): a machine's file that did not change is not parsed or masked again; of one that did, a text is masked again only
 // when it is not the very text kept for that agent. Batch files are read once and removed: never kept. Whether an agent is
 // active comes from the clock each time. inboxSteps stops every INBOX_SLICE agents, so collect can let the event loop turn there.
 const inboxKept = new Map(); // machine file -> { key, list, texts }
 const INBOX_SLICE = 50;
-function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {}) {
-  const steps = inboxSteps(inboxDir, now, staleMs, null);
+function readInbox(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = null } = {}) {
+  const steps = inboxSteps(inboxDir, now, staleMs, null, here);
   for (;;) { const s = steps.next(); if (s.done) return s.value; }
 }
-async function readInboxSliced(inboxDir, now, staleMs, w) {
-  const steps = inboxSteps(inboxDir, now, staleMs, w);
+async function readInboxSliced(inboxDir, now, staleMs, w, here) {
+  const steps = inboxSteps(inboxDir, now, staleMs, w, here);
   for (;;) { const s = steps.next(); if (s.done) return s.value; if (s.value === 'young') await w.wait(nextTick()); else if (s.value === 'turn') await w.turn(); else if (w.due()) await w.breath(); }
 }
 // The agents of one machine's file; texts (agent id -> the raw texts and their masked forms) come from the last read of it.
@@ -1324,7 +1522,7 @@ function* inboxAgents(machine, list, before, texts) {
   return agents;
 }
 const NO_TEXT = { raw: undefined, out: null };
-function* inboxSteps(inboxDir, now, staleMs, w) {
+function* inboxSteps(inboxDir, now, staleMs, w, here = null) {
   const agents = [], warnings = [], consumed = [], seen = new Set();
   // Δ 2026-12-14 (T-0105 r14): <machine>.bf-<run>-<n>.json are backfill batches: read first (sorted), always 'ended', removed by collect after COMMIT.
   const all = names(inboxDir).filter((x) => x.endsWith('.json')).sort();
@@ -1332,7 +1530,7 @@ function* inboxSteps(inboxDir, now, staleMs, w) {
   for (const f of files) {
     const bm = BATCH.exec(f); const machine = bm ? bm[1] : f.slice(0, -5); const file = join(inboxDir, f);
     if (!bm && NOT_MACHINES.has(machine)) continue;
-    if (!MACHINE.test(machine) || machine === 'qserver' || NOT_MACHINES.has(machine)) { warnings.push(`skipped ${file}: not a machine name`); continue; }
+    if (notOther(machine, here)) { warnings.push(`skipped ${file}: not a machine name`); continue; }
     let st, key, kept, sure, snap = null;
     try {
       st = statSync(file); kept = bm ? undefined : inboxKept.get(file);
@@ -1357,10 +1555,10 @@ function* inboxSteps(inboxDir, now, staleMs, w) {
 
 // Δ 2026-12-19 (T-0143): one row per reporting machine, with when its file last arrived (this machine's clock), for the
 // Activity chip's "last seen". The same names readInbox takes; backfill batches and half-written files are not machines.
-function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS } = {}) {
+function inboxMachines(inboxDir, now = Date.now(), { staleMs = REMOTE_STALE_MS, here = null } = {}) {
   const out = [];
   for (const f of names(inboxDir).filter((x) => x.endsWith('.json') && !BATCH.test(x)).sort()) {
-    const machine = f.slice(0, -5); if (!MACHINE.test(machine) || machine === 'qserver' || NOT_MACHINES.has(machine)) continue;
+    const machine = f.slice(0, -5); if (notOther(machine, here)) continue;
     const st = statOf(join(inboxDir, f)); if (!st) continue;
     out.push({ name: machine, seenAt: Math.round(st.mtimeMs), stale: now - st.mtimeMs > staleMs });
   }
@@ -1490,7 +1688,7 @@ async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boa
   const inherit = (a, depth = 0) => a.ticket ?? (depth < 20 && byId.has(a.parent) ? inherit(byId.get(a.parent), depth + 1) : null);
   for (const a of agents) a.ticket = inherit(a);
   w.phase('inbox');
-  const remote = inboxDir ? await readInboxSliced(inboxDir, now, remoteStaleMs, w) : { agents: [], warnings: [], consumed: [] };
+  const remote = inboxDir ? await readInboxSliced(inboxDir, now, remoteStaleMs, w, siteOf(config).machine.id) : { agents: [], warnings: [], consumed: [] };
   warnings.push(...remote.warnings);
   w.phase('tickets');
   // Δ 2026-12-05 (T-0094): another machine's agent joins its ticket the same way (its name is the helper's description there)
@@ -1606,11 +1804,12 @@ function contextWindow(model, config) {
   return f.contextWindow ?? 200_000;
 }
 function agentRow(r, config) {
+  const site = siteOf(config); // T-0425
   return { id: r.id, session: r.session, parent: r.parent, kind: r.kind, name: r.name, description: r.description, ticket: r.ticket,
     model: r.model, colour: modelColour(r.model, config), state: r.state, blocked: r.blocked, doing: r.doing, prompt: r.prompt,
     ...(typeof r.prompt === 'string' && r.prompt.length >= PROMPT_MAX ? { promptCut: true } : {}),
     ...(r.machine != null && typeof r.prompt === 'string' && r.prompt.length > 0 && r.prompt_full !== 1 && r.prompt.length <= TITLE_MAX ? { promptPartial: true } : {}), result: r.result,
-    machine: r.machine ?? 'qserver', cwd: r.cwd, repo: r.repo ?? null, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
+    machine: isHere(r.machine, site) ? site.machine.id : r.machine, cwd: r.cwd, repo: r.repo ?? null, branch: r.branch, files: json(r.files, []), tokens: json(r.tokens, EMPTY()), byModel: json(r.by_model, {}),
     context: { tokens: r.context ?? 0, window: contextWindow(r.model, config) }, memKb: r.mem_kb, peakMemKb: r.peak_mem_kb, started: r.started, last: r.last };
 }
 function getAgent(db, id, { config = {} } = {}) {
@@ -1635,7 +1834,7 @@ function listAgents(db, { state = 'all', ticket = null, model = null, machine = 
   if (state === 'active' || state === 'ended') { where.push('state = ?'); args.push(state); }
   if (ticket) { where.push('ticket = ?'); args.push(ticket); }
   if (model) { where.push("lower(model) LIKE '%' || lower(?) || '%'"); args.push(model); }
-  if (machine === 'qserver') where.push('machine IS NULL'); else if (machine) { where.push('machine = ?'); args.push(machine); }
+  const site = siteOf(config); if (machine && isHere(machine, site)) { where.push('(machine IS NULL OR machine IN (?, ?))'); args.push(site.machine.id, OLD_LOCAL); } else if (machine) { where.push('machine = ?'); args.push(machine); }
   if (since != null) { where.push("(state = 'active' OR coalesce(last, started, 0) >= ?)"); args.push(since); } // inWindow, in SQL
   const rows = db.prepare(`SELECT * FROM flow_agent ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY last DESC`).all(...args);
   return rows.map((r) => agentRow(r, config));

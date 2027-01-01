@@ -1,5 +1,5 @@
 // Delta 2026-12-24 (T-0235): the geometry of the turned circle. Owner 12-24: "we start off with the feature branch on top, and as we move towards center, we're
-// progressing towards deploying to AWS. So the center part would be, let's say, deployed. Before that would be dev". A branch starts at the rim (R) and moves in.
+// progressing towards deploying to [the server]. So the center part would be, let's say, deployed. Before that would be dev". A branch starts at the rim (R) and moves in.
 // Pure: no DOM, no imports. All lengths are px, all shares are parts of R. The one place that knows how far in a stage stands; branch-dial.js draws it.
 //   along a band, from its inner edge outward:  [gate mark, Local proof only]  [seat: the marker]  [the ticks of the runs, the newest first]  outer edge
 

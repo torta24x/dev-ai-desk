@@ -15,7 +15,8 @@ import { countWords, RUN_NAMES, runCount, runMark, runTime, runWord } from './br
 import { KIND_WORDS } from './branch-cats.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
-const MACHINE = { qserver: 'QServer', mac: 'Mac', github: 'Only on GitHub' };
+// T-0425: the names come with the board answer (config.site); a name it does not have is shown as it is.
+const machineWord = (m) => { const s = globalThis.DeskSite; return m === 'github' ? 'Only on GitHub' : m === (s?.machine?.id ?? 'local') ? s?.machine?.label ?? 'This machine' : s?.machines?.find((x) => x.id === m)?.label ?? m; };
 const CAMERA = ['M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z', 'M12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z']; // Lucide camera
 const NEWER = 'M15 18l-6-6 6-6'; const OLDER = 'M9 18l6-6-6-6'; const UNREAD = 'The screenshot could not be read';
 const SOURCES = 'From a3 and a4 logs, replay reports and green stamps on this server. A re-run of a commit can replace an older log.';
@@ -75,7 +76,7 @@ export function drawDetail(row, opts) {
     // Where the branch is and what is next, in the words of the Stages row (branch-progress.js).
     const s = sentenceOf(row, now()); const at = s.next ? s.text.lastIndexOf(s.next) : -1; sayLine.replaceChildren(mark(signOf(s)), at < 0 ? el('span', '', s.text) : el('span', '', s.text.slice(0, at), el('b', 'bdsaynext', s.next), s.text.slice(at + s.next.length)));
     sayLine.dataset.tone = s.tone; sayLine.dataset.case = s.id; if (s.cannot) sayLine.title = s.cannot; else sayLine.removeAttribute('title');
-    meta.replaceChildren(...[project, kind, el('span', 'bdwhere', (row.machines ?? []).map((m) => MACHINE[m] ?? m).join(', '))].filter(Boolean));
+    meta.replaceChildren(...[project, kind, el('span', 'bdwhere', (row.machines ?? []).map(machineWord).join(', '))].filter(Boolean));
     about.replaceChildren(...(row.about?.text ? [el('p', '', row.about.text)] : []), ...(row.about?.missing ? [el('p', 'bdmissing', ABOUT_MISSING)] : [])); about.hidden = !about.children.length;
     const back = dialOf(row, now())?.fellBack; fell.hidden = !back; fell.textContent = back ? `new commit ${String(row.tip ?? '').slice(0, 8)}${{ failed: ': local proof failed', passed: ' passed local proof', open: ', not proven' }[fellTo(row, dialOf(row, now()))]}; ${back.sha8} passed ${back.from === 'ci' ? 'CI' : 'local proof'}`.replace(/commit (?=[,: ])/, 'commit') : '';
     what.textContent = row.title ?? row.subject ?? ''; what.hidden = !what.textContent;

@@ -8,9 +8,11 @@
 // available() probing on every call -> 1 fail (one probe).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINNED_SITE } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { readFileSync } from 'node:fs';
 import { makeDocument } from './fake-dom.mjs';
 import { ID_RE, KEY_RE } from '../src/ci-schema.mjs';
+globalThis.DeskSite = PINNED_SITE; // as index.html does with the board answer of our desk
 
 const doc = makeDocument();
 globalThis.document = doc; // overlay.js binds to the page it finds when dual.js loads it

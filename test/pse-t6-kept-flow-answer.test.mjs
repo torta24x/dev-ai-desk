@@ -10,6 +10,7 @@
 // §11 before the first round the answer is not an empty board · §12 the real server: a fault in a round leaves list and database in step
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINS } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -284,7 +285,7 @@ test('PSE-T6 §12 a fault in the middle of a round: the page and the database sa
   const dir = tmp(); const logs = join(dir, 'logs', 'zz-project'); mkdirSync(logs, { recursive: true }); const N = 450, long = new Date(Date.now() - 3 * H); const port = await freePort();
   const line = (i, input) => `${JSON.stringify({ type: 'user', timestamp: long.toISOString(), cwd: `${dir}/none`, gitBranch: 'main', message: { role: 'user', content: `job ${i}` } })}\n${JSON.stringify({ type: 'assistant', timestamp: long.toISOString(), message: { id: `m${i}`, model: 'claude-opus-zz', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: input, output_tokens: 1 } } })}\n`;
   for (let i = 0; i < N; i++) { const f = join(logs, `zz-session-${i}.jsonl`); writeFileSync(f, line(i, 10)); utimesSync(f, long, long); }
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...CONFIG, activityDir: join(dir, 'logs'), flow: { refreshMs: 300 } }));
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...CONFIG, activityDir: join(dir, 'logs'), flow: { ...PINS.flow, refreshMs: 300 } }));
   let d = await start(t, dir, port); const file = join(dir, 'board', 'desk.sqlite'); await until('the first round', async () => (await d.get('/api/flow/usage')).agents === N);
   const db = new DatabaseSync(file, { timeout: 5000 }); t.after(() => db.close()); const at = (n) => db.prepare('SELECT id FROM flow_agent ORDER BY rowid LIMIT 1 OFFSET ?').get(n).id;
   const inStep = async (what) => { const flow = { db, config: { flow: FLOW_CONFIG().flow } }; const part = (x) => { const { counts, active, tokens, ids, figure } = x.summary; return { counts, active, tokens, ids, byTicket: figure.byTicket, none: figure.none, nodes: x.nodes.map((n) => [n.id, n.state, n.label]), repos: x.repos }; };

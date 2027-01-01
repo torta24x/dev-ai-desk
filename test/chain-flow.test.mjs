@@ -168,7 +168,7 @@ test('FLW-T05 set writes file, outbox and log; refuses bad words and pin; mirror
   const di = tmp(); const fi = join(di, 'chain-flow'); writeFileSync(fi, 'advanced\n');
   const inbox = join(di, 'inbox'); mkdirSync(inbox);
   const mk = (body, ageMs = 0) => { const p = join(inbox, 'mac.json'); writeFileSync(p, body); setMtime(p, NOW - ageMs); };
-  const ci = CF.openChainFlow({ file: fi, logFile: join(di, 'log.jsonl'), inboxDir: inbox, now: () => NOW });
+  const ci = CF.openChainFlow({ file: fi, logFile: join(di, 'log.jsonl'), inboxDir: inbox, other: 'mac', now: () => NOW }); // other: T-0425, the machine of flow.machines
   mk('{"chainFlow":"advanced","agents":[]}', 0);
   const m1 = ci.mac(); assert.equal(m1.flow, 'advanced'); assert.equal(m1.synced, true);
   mk('{"chainFlow":"advanced","agents":[]}', 4 * MIN);

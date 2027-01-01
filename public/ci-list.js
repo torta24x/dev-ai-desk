@@ -4,6 +4,8 @@
 import { SOURCE_WORD, eventWords, fmtAge, fmtWhen, githubLine, iconOf, originOf, runLine2, sha7, stateClass, stateLabel, titleOf } from './ci-log.js';
 import { ID_RE } from './tabs.js';
 
+// T-0425: where the local runs and their logs are: the name of this machine in the board answer, else plain words.
+export const onHere = () => { const m = globalThis.DeskSite?.machine; return `on ${m?.label && m.id !== 'local' ? m.label : 'this machine'}`; };
 const LIST_MS = 10000; const STEP = 200; const MAX = 500; // of each source; the server takes no more than 500
 const KEEP = 'desk-ci-filter';
 const SOURCES = [['', 'All'], ['local', SOURCE_WORD.local], ['github', SOURCE_WORD.github]];
@@ -166,7 +168,7 @@ export function createList({ h, doc, getJson, now, schedule, storage = null, clo
     tbody.replaceChildren(...runs.map(row));
     if (had) [...tbody.children].find((r) => r.dataset.run === had)?.focus?.({ preventScroll: true });
     const days = Number(S.list?.days) > 0 ? Number(S.list.days) : 14;
-    empty.textContent = isFresh() ? `No CI run${S.list?.github ? '' : ' on QServer'} in the last ${days} days.` : 'No run matches these filters.';
+    empty.textContent = isFresh() ? `No CI run${S.list?.github ? '' : ` ${onHere()}`} in the last ${days} days.` : 'No run matches these filters.';
     empty.hidden = runs.length > 0; table.hidden = runs.length === 0;
     const m = S.list?.more ?? {}; const left = S.filter.source ? m[S.filter.source] ?? 0 : (m.local ?? 0) + (m.github ?? 0);
     foot.hidden = left <= 0; more.hidden = S.limit >= MAX;

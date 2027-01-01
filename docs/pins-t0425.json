@@ -1,0 +1,20 @@
+{ "about": "T-0425: defaults that left the code. A desk that wants the old behaviour has these keys in its config.json (scripts/pin-config.mjs writes them).",
+  "config": {
+    "flow.localMachine": { "old": {"id": "qserver", "label": "QServer"}, "from": "src/branches.mjs, src/collector.mjs, public/flow.js" },
+    "flow.machines": { "old": [{"id": "mac", "label": "Mac"}], "from": "src/chain-flow.mjs, src/branches.mjs, public/flow.js" },
+    "title": { "old": "Maple Dev Desk", "from": "public/login.html", "when": "the config has no title: then the sign-in page said this name" },
+    "tagline": { "old": "Development board: tickets, agents and activity on QServer.", "from": "public/login.html" },
+    "timeZone": { "old": "Asia/Kolkata", "from": "src/usage.mjs, public/usage.js" },
+    "locale": { "old": "en-IN", "from": "public/usage.js" },
+    "branches.dayZone": { "old": "Asia/Kolkata", "from": "src/branch-when.mjs, config.example.json" },
+    "branches.replayHome": { "old": "~/.cache/ag-ci-replay", "from": "src/branches.mjs, config.example.json" },
+    "ci.replayHome": { "old": "~/.cache/ag-ci-replay", "from": "src/ci.mjs, config.example.json" },
+    "ci.runsDir": { "old": "~/code/my-ops/ci-runs", "from": "src/ci.mjs, config.example.json" },
+    "ci.replayRoots": { "old": ["~/code/AC_ERP/testing/reports/ci", "~/code/my-ops/worktrees/*/testing/reports/ci"], "from": "src/ci.mjs, config.example.json" },
+    "ci.nightlyDir": { "old": "~/code/my-ops/dev-nightly/logs", "from": "src/ci.mjs, config.example.json" },
+    "ci.project": { "old": "AC_ERP", "from": "src/ci.mjs, src/ci-nightly.mjs, src/ci-replay.mjs" },
+    "handover.runsDir": { "old": "~/code/my-ops/handover", "from": "config.example.json" },
+    "pipelineFile": { "old": "~/code/my-ops/scratch/release/pipeline-state.json", "from": "src/pipeline.mjs" },
+    "pipelineGraphFile": { "old": "examples/pipeline/graph.example.json", "from": "src/pipeline.mjs" } },
+  "env": {
+    "PIPELINE_STATE": { "old": "~/code/my-ops/scratch/release/pipeline-state.json", "from": "scripts/pipeline-state.mjs", "for": "each script that calls pipeline-state.mjs with no DESK_CONFIG and no DESK_HOME" } } }

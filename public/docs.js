@@ -1,7 +1,7 @@
 // The Docs tab (T-0241): the page round the map of the md files, round the chain flows and round the diagrams (Δ 2026-12-25, T-0252). It joins the parts; it draws neither.
 // Δ 2026-12-24 (T-0241): new file. Owner 12-24 "I want you to add doc section in dev desk with UML like diagram for all MD file and links".
-// Δ 2026-12-25 (T-0251): the map in the look of the AC ERP System Map. Owner 12-25 "even improvis ethe doc with better view to undersntad relation better
-//   use AC ERP uml diagram stup". docs-map-place.js says where each box stands, docs-box.js draws; this page holds the picks, the filters and the gestures.
+// Δ 2026-12-25 (T-0251): the map in the look of a system map. Owner 12-25 "even improvis ethe doc with better view to undersntad relation better
+//   use [one app] uml diagram stup". docs-map-place.js says where each box stands, docs-box.js draws; this page holds the picks, the filters and the gestures.
 // Delta 2026-12-29 (T-0330): Docs opens on Agent levels, a simple graph of the four levels; the UML drawing is one press away (Full diagram), the Map is second.
 //   Owner 12-29 "I think documentation needs an update. So we have the advanced L1, L2, L3 versions of things that is not reflected anywhere. I need it to be like
 //   a graph format. Like how we have created a deployment graph, the similar way it has to be there with slight level of animation. Think it from a customer
@@ -36,6 +36,7 @@ const TAIL = /^(?:(map)\/(p_[0-9a-f]{12})|(file|near)\/(f_[0-9a-f]{12})|flows(?:
 const AT_ONCE = /^(?:map|(?:flows|uml)(?:\/.*)?)?$/; // a place that needs no map
 const TALL = 880; // px of window: from here the table of the levels starts open
 const W = LEVEL_WORDS;
+const COPY_PROMPT = 'Copy install prompt';
 const number = (n) => Number(n ?? 0).toLocaleString('en-US');
 
 export function mountDocs({ document, root, tab, count, api, watching = () => true, storage = null, win = globalThis, box = docsBox, onAddress = null }) {
@@ -64,6 +65,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
   let first = null, menu = null, passing = null, pointed = null, pointing = null; // first: the box of the first click; pointed: the box under the pointer or the focus
   let mid = null; // { id, detail } of the middle file, for the names of what it does not find; the panel may show another file
   let poll = null, quick = null, wait = null, busy = null, turn = 0, opened = null, askedAt = 0;
+  let copyBack = null; // the clock that puts the words of the copy button back
   let hits = null, active = 0, listOpen = false; // hits = ids in the order of the list, null without a search
 
   /* ---- the model ---- */
@@ -102,7 +104,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     for (const [k, v] of [['aria-label', 'Search files'], ['role', 'combobox'], ['aria-expanded', 'false'], ['aria-controls', 'docsList'], ['aria-autocomplete', 'list'], ['autocomplete', 'off'], ['spellcheck', 'false']]) search.setAttribute(k, v);
     const only = el('span', 'docsonly', 'docs-only'); only.hidden = true;
     const match = el('span', 'docsmatch', 'docs-match'); const list = el('ul', 'docslist', 'docs-search-list'); list.setAttribute('id', 'docsList'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Files found'); list.hidden = true;
-    find.append(match, search, list); bar.append(seg, crumb, only, chips, find, swap);
+    const copyIt = button('docsswap', 'docs-copy-install', COPY_PROMPT, () => copyPrompt(copyIt)); find.append(match, search, list); bar.append(seg, crumb, only, chips, find, swap, copyIt);
     const body = el('div', 'docsbody'); const stage = el('div', 'docsstage', 'docs-stage'); const says = el('p', 'docssays'); says.hidden = true; const flow = el('div', 'docsflow'); flow.hidden = true; const levels = el('div', 'docslevels'); levels.hidden = true; const diagrams = el('div', 'docsdiagrams'); diagrams.hidden = true; body.append(stage, levels, flow, diagrams, says);
     const status = el('div', 'docsstatus', 'docs-status'); const key = el('span', 'docskey'); const files = el('span', '', 'docs-status-count'); const left = button('docslink', 'docs-status-left', '', showLeft);
     const [hops, way, lines] = ['hops', 'way', 'lines'].map((x) => el('span', '', `docs-status-${x}`)); const kinds = el('div', 'docskinds'); kinds.setAttribute('role', 'group'); kinds.setAttribute('aria-label', 'Kinds of files');
@@ -110,7 +112,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     const live = el('div', 'docslive', 'docs-live'); live.setAttribute('aria-live', 'polite');
     root.replaceChildren(bar, body, status, live);
     const atlas = el('div', 'docstree', 'docs-tree'); atlas.hidden = true; body.append(atlas); tree = mountTree({ document, host: atlas, copy: toClipboard, save, drafts, onAddress: (name) => { state.leaf = name; address(); }, ask: (id, alive) => ask(id, () => alive() && visible && state.view === 'atlas'), names: () => api('GET', '/api/docs/names'), rename: (role, name) => api('POST', '/api/docs/names', { role, name }) });
-    ui = { atlas, toAtlas, bar, toMap, toFlows, toGraphs, swap, crumb, only, chips, find, search, match, list, body, stage, levels, flow, diagrams, says, status, key, files, left, hops, way, lines, kinds, extra, slow, live };
+    ui = { atlas, toAtlas, bar, toMap, toFlows, toGraphs, swap, copyIt, crumb, only, chips, find, search, match, list, body, stage, levels, flow, diagrams, says, status, key, files, left, hops, way, lines, kinds, extra, slow, live };
     ui.panel = mountPanel({ document, host: body, overlay: overlay(), onPick: goTo, onNear: near, onReload: reload, onClose: closed, copy: toClipboard, save, drafts, onSaved: (file) => { tree?.took(file); if (opened?.id === file.id) opened = { id: file.id, rev: file.rev, was: fileAt(file.id)?.rev, detail: file }; } });
     ui.zoom = attachZoom(stage, { document, win, covered, onMove: (why) => { if (why === 'pan' || why === 'zoom') still(); }, // the reader moves the picture: the step does not take it away
       takes: (ev) => ['Escape', 'n', 'N', '/', 'Backspace'].includes(ev.key) });
@@ -227,6 +229,7 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     root.dataset.view = state.view; for (const [b, on] of [[ui.toMap, onMap()], [ui.toFlows, onLevels()], [ui.toGraphs, state.view === 'graphs'], [ui.toAtlas, state.view === 'atlas']]) b.setAttribute('aria-pressed', String(on));
     const g = graphs.state(); ui.toGraphs.hidden = !g.on && state.view !== 'graphs'; ui.toGraphs.textContent = g.count ? `Diagrams ${number(g.count)}` : 'Diagrams';
     ui.toAtlas.hidden = !treeFiles().length && state.view !== 'atlas'; ui.swap.hidden = !onLevels(); ui.swap.textContent = state.view === 'uml' ? W.page.simple : W.page.full;
+    ui.copyIt.style.setProperty('margin-left', ui.swap.hidden ? 'auto' : '0'); // one of the two takes the free space of the row
     for (const n of [ui.crumb, ui.chips, ui.find, ui.key, ui.kinds]) n.hidden = !onMap() || !map; ui.only.hidden = !onMap() || !map || !state.only;
     if (!map) { ui.files.textContent = ''; ui.left.hidden = true; ui.extra.textContent = note; return; }
     const step = (text, to, act, now) => { const b = button('docsstep', null, text, act); b.dataset.to = to; if (now) b.setAttribute('aria-current', 'page'); return b; }; const plain = (text) => el('span', 'docsstep', null, text);
@@ -360,6 +363,11 @@ export function mountDocs({ document, root, tab, count, api, watching = () => tr
     const t = document.createElement('textarea'); t.value = text; t.setAttribute('aria-hidden', 'true'); t.style.setProperty('position', 'fixed'); t.style.setProperty('left', '-9999px'); document.body.append(t); t.select?.();
     let done = false; try { done = document.execCommand('copy') === true; } catch { /* the button says so */ }
     t.remove(); return done;
+  }
+  // 2027-01-01 (T-0425): the install prompt for somebody else. One text: the file at the root of the repo, by the route that the Connectors page asks too.
+  async function copyPrompt(b) {
+    let done = false; try { const { text } = await api('GET', '/api/connectors/prompt'); done = typeof text === 'string' && text !== '' && await toClipboard(text); } catch { /* the button says so */ }
+    b.textContent = done ? 'Copied' : 'Not copied'; if (ui) tell(done ? 'Install prompt copied' : 'The install prompt was not copied'); cancel(copyBack); copyBack = later(() => { b.textContent = COPY_PROMPT; }, 2000);
   }
   /* ---- the panel ---- */
   function onPanel(file, detail, how) { ui.panel.open(file, detail, map, how); aside(); }

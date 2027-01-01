@@ -60,6 +60,8 @@ export const ROUTES = T(`
   GET   /api/docs/graph                         any    a
   GET   /api/gh-sync                            both   a
   GET   /api/view-projects                      both   a
+  GET   /api/connectors                         both   a
+  GET   /api/connectors/prompt                  both   a
   GET   /api/docs/names                         any    a
   POST  /api/docs/names                         local  a    change
   POST  /api/docs/save                          local  a    change
@@ -95,6 +97,11 @@ export const ROUTES = T(`
   POST  /api/limits/switch                      both   a    change
   POST  /api/reports/switch                     both   a    change
   POST  /api/view-projects                      both   a    change
+  POST  /api/connectors                         both   a    change
+  POST  /api/connectors/test                    both   a    change
+  POST  /api/connectors/remove                  both   a    change
+  POST  /api/connectors/secret                  both   a    change
+  POST  /api/connectors/import                  both   a    change
   POST  /api/limits/resume                      both   a    change
   POST  /api/accounts/login                     both   a    change
   POST  /api/accounts/login/<id>/code           both   a    change

@@ -43,7 +43,7 @@ export function ticketFlow({ fieldFlow = null, agents = [], createdAt = null, fl
 }
 
 // Δ 2026-12-22 (T-0206): untilFile (<chain-flow>-until) is a leftover of the fable timer: it is only ever removed
-export function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile = null, inboxDir = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 90000 }) {
+export function openChainFlow({ file, untilFile = file + '-until', logFile, outboxFile = null, inboxDir = null, other = null, pinned = null, before = 'advanced', now = Date.now, staleMs = 90000 }) {
   const pin = canSetFlow(pinned) ? pinned : null;
   const bef = canSetFlow(before) ? before : 'advanced';
   let entries = null;
@@ -111,11 +111,12 @@ export function openChainFlow({ file, untilFile = file + '-until', logFile, outb
     return current();
   };
   const none = { flow: null, at: null, synced: false };
+  // `mac` is the name of the answer key since T-0119; the machine is `other`: the first one of flow.machines (T-0425), or none.
   const mac = () => {
     const fw = fileWord();
-    if (!inboxDir) return none;
+    if (!inboxDir || !other) return none;
     try {
-      const p = join(inboxDir, 'mac.json');
+      const p = join(inboxDir, `${other}.json`);
       const j = JSON.parse(readFileSync(p, 'utf8'));
       const at = statSync(p).mtimeMs;
       const flow = isFlow(j?.chainFlow) ? j.chainFlow : null;

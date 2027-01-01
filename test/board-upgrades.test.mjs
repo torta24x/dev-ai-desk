@@ -6,9 +6,11 @@
 // tests below drive r14's controls (showAll, the Colours key) and pin the same T-0043 behaviour.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINNED_SITE } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { readFileSync } from 'node:fs';
 import { makeDocument } from './fake-dom.mjs';
 import { createActivity } from '../public/activity.js';
+globalThis.DeskSite = PINNED_SITE; // as index.html does with the board answer of our desk
 
 const NOW = new Date(2026, 11, 7, 9, 0).getTime();
 const agent = (id, repo, extra = {}) => ({ id, session: id, kind: 'lead', name: `${id} agent`, model: 'claude-opus-5-5', colour: 'green', state: 'active',

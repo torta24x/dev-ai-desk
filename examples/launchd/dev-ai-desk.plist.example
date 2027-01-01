@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- NOT TRIED YET. Dev Desk as a program that macOS starts when you sign in. Steps: docs/install.md.
+     Replace /path/to/node with what "command -v node" prints, and /path/to/dev-ai-desk with the full path of the folder. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev-ai-desk</string>
+  <key>WorkingDirectory</key><string>/path/to/dev-ai-desk</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/path/to/node</string>
+    <string>--no-warnings</string>
+    <string>--env-file-if-exists=.env</string>
+    <string>src/server.mjs</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/path/to/dev-ai-desk/desk.log</string>
+  <key>StandardErrorPath</key><string>/path/to/dev-ai-desk/desk.log</string>
+</dict>
+</plist>

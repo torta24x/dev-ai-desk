@@ -5,6 +5,7 @@
 // DDN-T43 backfillBatches + the --backfill command line (src/mac-reporter.mjs): non-active agents with a prompt, newest first, each batch within maxBytes, under 500 agents, no prompt dropped or cut, masked, no chainFlow; --days defaults to 30.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINS } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -102,7 +103,7 @@ test('DDN-T41 e: an empty ask (no prompt) and a QServer transcript agent never c
   touchAt(f, NOW, 400);
   await b.run();
   assert.equal('promptPartial' in b.get('em'), false, 'no prompt, no key');
-  const qs = K.listAgents(b.db).filter((x) => x.machine === 'qserver');
+  const qs = K.listAgents(b.db, { config: PINS }).filter((x) => x.machine === 'qserver');
   assert.ok(qs.length >= 1, 'the transcript agent was collected');
   for (const x of qs) assert.equal('promptPartial' in x, false, `${x.id}: a QServer agent never carries the key`);
 });

@@ -97,7 +97,8 @@ test('SYS-T2 e config.example.json system block is plan 7.6 (staleMs still 90000
   const cfg = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'config.example.json'), 'utf8'));
   // Δ 2026-12-21 (T-0171, owner: "check and send at lower frequency lets say 1 min with manual refresh option on dev desk"): re-pin,
   // sysStaleMs 30000 -> 150000 (a 60 s Mac push must stay live) and new refreshWaitMs 45000; refreshMs 10000 kept (A1).
+  // T-0425 (plan 4b, config.example.json): machines left the example; absent = every machine that reports, as in the code.
   assert.deepEqual(cfg.system, { refreshMs: 10000, topN: 10, procN: 15, staleMs: 90000, sysStaleMs: 150000, refreshWaitMs: 45000, name: null, loadLimit: 18,
-    machines: ['mac'], claudeUsage: false, usageMs: 60000, usageLimitPct: 91, usageUrl: 'https://' + 'api.anthropic' + '.com/api/oauth/usage', relayMeterFile: null });
+    claudeUsage: false, usageMs: 60000, usageLimitPct: 91, usageUrl: 'https://' + 'api.anthropic' + '.com/api/oauth/usage', relayMeterFile: null });
   assert.equal(openSystem({ config: {} }).view().refreshMs, 30000);
 });

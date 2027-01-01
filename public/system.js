@@ -38,7 +38,7 @@ export const RETRY_MS = 10000;
 export const FAST_MS = 2000;
 export const AGE_TICK_MS = 1000;
 
-// Δ 2026-12-21 (T-0158): owner 12-21 "qserver status like htop , btop , pending" and "refresh rate should be 10s only when
+// Δ 2026-12-21 (T-0158): owner 12-21 "[the server] status like htop , btop , pending" and "refresh rate should be 10s only when
 // someone is watching the page": the Machines tab. Load against its ceiling, disk, net, gpu, process groups, the Pending strip.
 // loadBand: over the ceiling = crit; under 60% of it = good; else warn. No ceiling = null (today's tile).
 export const loadBand = (load, ceiling) => {

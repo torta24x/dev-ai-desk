@@ -118,7 +118,7 @@ export function mountSysUsage({ document, usageRoot, tokensRoot, api, openAgent 
     const list = el('div', 'sysu-rows');
     for (const r of rows.slice(0, rowsShown())) list.append(tokenRow(r));
     if (rows.length) body.push(list);
-    if (view?.macShare && Number.isFinite(Number(view.macShare.pct))) body.push(el('div', 'sysu-mac', `Mac share 7 d ${pctText(view.macShare.pct)}`));
+    if (view?.macShare && Number.isFinite(Number(view.macShare.pct))) body.push(el('div', 'sysu-mac', `${globalThis.DeskSite?.machines?.[0]?.label ?? 'Other machine'} share 7 d ${pctText(view.macShare.pct)}`));
     T.b.replaceChildren(...body);
   };
   const draw = () => { drawUsage(); drawTokens(); };

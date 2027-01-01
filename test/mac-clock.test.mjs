@@ -5,6 +5,7 @@
 // FLW-T60 c e2e/desk-revamp-page.mjs counts steps as they run and exits on passed < total.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINNED_SITE, withPins } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -12,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { openDeskChainFlow } from '../src/chainflow-api.mjs';
 import { mountFlowSwitch } from '../public/flowswitch.js';
 import { makeDocument } from './fake-dom.mjs';
+globalThis.DeskSite = PINNED_SITE; // as index.html does with the board answer of our desk
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -21,7 +23,7 @@ function rig(config = {}) {
   writeFileSync(join(home, '.claude', 'hooks', 'chain-flow'), 'medium\n');
   const macFile = join(inboxDir, 'mac.json');
   const age = (s, body = { machine: 'mac', chainFlow: 'medium' }) => { writeFileSync(macFile, JSON.stringify(body)); const d = new Date(Date.now() - s * 1000); utimesSync(macFile, d, d); };
-  return { cf: openDeskChainFlow({ config, home, dataDir: tmp, inboxDir }), age };
+  return { cf: openDeskChainFlow({ config: withPins(config), home, dataDir: tmp, inboxDir }), age };
 }
 
 test('FLW-T60 a mac() carries stale; 100 s old is stale on the shared 90 s clock, 60 s is not; config.system.staleMs moves both', () => {

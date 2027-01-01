@@ -278,11 +278,15 @@ export function findGh(name, { env, home }) {
 }
 
 // The commit a server says it runs: one file, one value of 40 hex characters, nothing else is ever asked.
-export const SSH_HOST = /^[A-Za-z0-9][A-Za-z0-9._-]*$/, SSH_PATH = /^\/[A-Za-z0-9._/-]+$/;
-export const sshAllowed = (host, path) => SSH_HOST.test(host ?? '') && SSH_PATH.test(path ?? '') && !path.includes('..');
-export async function sshSha(at, { host, path }) {
-  if (!sshAllowed(host, path)) throw no('bad config');
-  return needSha(text(await at.run('ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host, 'cat', path], { cwd: at.dir, env: at.env, timeoutMs: 20 * SEC, maxBytes: 4096 })).trim());
+export const SSH_HOST = /^[A-Za-z0-9][A-Za-z0-9._-]*$/, SSH_PATH = /^\/[A-Za-z0-9._/-]+$/, SSH_USER = /^[A-Za-z_][A-Za-z0-9_.-]{0,31}$/, SSH_KEY = /^\/[^\u0000-\u001f\u007f]{1,299}$/;
+// 2027-01-01 (T-0425): a user, a port and a key file of a Server connector, each may be absent. keyPath is a full path: the caller has expanded "~/".
+export const sshAllowed = (host, path, { user = null, port = null, keyPath = null } = {}) => SSH_HOST.test(host ?? '') && SSH_PATH.test(path ?? '') && !path.includes('..')
+  && (user == null || SSH_USER.test(user)) && (port == null || (Number.isInteger(port) && port >= 1 && port <= 65535)) && (keyPath == null || (SSH_KEY.test(keyPath) && !keyPath.split('/').includes('..')));
+export const sshArgs = ({ host, user = null, port = null, keyPath = null }, command) => ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+  ...(port != null ? ['-p', String(port)] : []), ...(user != null ? ['-l', user] : []), ...(keyPath != null ? ['-i', keyPath, '-o', 'IdentitiesOnly=yes'] : []), '--', host, ...command];
+export async function sshSha(at, { host, path, user = null, port = null, keyPath = null }) {
+  if (!sshAllowed(host, path, { user, port, keyPath })) throw no('bad config');
+  return needSha(text(await at.run('ssh', sshArgs({ host, user, port, keyPath }, ['cat', path]), { cwd: at.dir, env: at.env, timeoutMs: 20 * SEC, maxBytes: 4096 })).trim());
 }
 
 const fileStat = (path) => { try { const st = lstatSync(path); return st.isFile() ? st : null; } catch { return null; } };

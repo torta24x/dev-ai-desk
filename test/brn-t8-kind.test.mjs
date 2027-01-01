@@ -9,6 +9,7 @@
 // BRN-T8 s7 both reach the page, also for a person who sees only some projects.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { withPins } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -106,7 +107,7 @@ function rig(t, models, { config = {}, repo = {}, hook, data = null, tickets = [
   const clock = { now: NOW }; const log = []; const dataDir = data ?? join(top, 'data');
   const cfg = { users: ['owner1'], owners: ['owner1'], agents: [], branches: { enabled: true, replayHome: join(top, 'replay'), ...config,
     repos: Object.keys(models).map((name) => ({ name, dir: join(top, name), remote: 'gh', github: `acme/${name}`, dev: 'gh/dev', main: 'gh/main', ci: ['ci'], ...(repo[name] ?? {}) })) } };
-  const open = () => B.openBranches({ config: cfg, example: {}, dataDir, home: join(top, 'home'), tickets: () => tickets, run: R.makeRun({ execFile: fakeExec(repos, log, hook && ((x) => hook(x, clock))) }), now: () => clock.now, env: { PATH: `${join(top, 'bin')}:${process.env.PATH}`, SECRET_KEY: 'do-not-pass', HOME: join(top, 'home') } });
+  const open = () => B.openBranches({ config: withPins(cfg), example: {}, dataDir, home: join(top, 'home'), tickets: () => tickets, run: R.makeRun({ execFile: fakeExec(repos, log, hook && ((x) => hook(x, clock))) }), now: () => clock.now, env: { PATH: `${join(top, 'bin')}:${process.env.PATH}`, SECRET_KEY: 'do-not-pass', HOME: join(top, 'home') } });
   const b = open(); const g = { b, top, clock, log, dataDir, cfg, open };
   g.done = async (x = g.b) => { for (let i = 0; i < 5000 && x.view().reading; i++) await nap(2); assert.equal(x.view().reading, false, 'the read ended'); };
   g.read = async (x = g.b) => { await x.watch(); await nap(5); await g.done(x); };

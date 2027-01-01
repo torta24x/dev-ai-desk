@@ -1,18 +1,26 @@
 #!/usr/bin/env node
 // The one writer of the pipeline state file the Dev Desk deployment graph reads (T-0072). The release loop calls it
-// at every step, so the graph shows where each item and chunk is now. File: $PIPELINE_STATE, or
-// ~/code/my-ops/scratch/release/pipeline-state.json.
+// at every step, so the graph shows where each item and chunk is now. File: $PIPELINE_STATE, else $DESK_PIPELINE, else the one the desk reads:
+// pipelineFile of the config.json (DESK_CONFIG, DESK_HOME, or beside the program), else pipeline-state.json in its data folder (T-0425).
+// The nodes are those of its pipelineGraphFile, or of the example.
 //   pipeline-state.mjs set <item> <chunk> <node> <state> [--branch b] [--sha s] [--ticket T-n] [--link name=url ...]
 //   pipeline-state.mjs drop <item> [chunk]      the item left the pipeline (live, or given up)
 //   pipeline-state.mjs show                     the file as the board reads it
 //   pipeline-state.mjs nodes                    the node ids and states it takes
 // A refused write prints why, exits 2 and leaves the file as it was.
-import { DEFAULT_FILE, GRAPHS, STATES, readState, writeState, setItem, dropItem } from '../src/pipeline.mjs';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
+import { GRAPHS, openPipeline, STATES, readState, writeState, setItem, dropItem } from '../src/pipeline.mjs';
 
-const FILE = process.env.PIPELINE_STATE || DEFAULT_FILE;
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'), H = process.env.DESK_HOME;
+let config = {}; try { config = JSON.parse(readFileSync(process.env.DESK_CONFIG ?? join(H ?? ROOT, 'config.json'), 'utf8')) ?? {}; } catch { /* no desk here: the data folder */ }
+const desk = openPipeline({ config, file: process.env.PIPELINE_STATE || process.env.DESK_PIPELINE || null, dataDir: H ?? join(ROOT, 'data'), home: homedir() });
+const FILE = desk.file, graphs = desk.graphs ?? GRAPHS;
 const [cmd, ...args] = process.argv.slice(2);
 const usage = () => { console.error('usage: pipeline-state.mjs set <item> <chunk> <node> <state> [--branch b] [--sha s] [--ticket T-n] [--link name=url] | drop <item> [chunk] | show | nodes'); process.exit(2); };
-const current = () => { const s = readState(FILE); if (s.error) { console.error(s.error + '; fix or move it first'); process.exit(2); } return s; };
+const current = () => { const s = readState(FILE, graphs); if (s.error) { console.error(s.error + '; fix or move it first'); process.exit(2); } return s; };
 
 try {
   if (cmd === 'set') {
@@ -25,14 +33,14 @@ try {
     }
     if (pos.length !== 4) usage();
     const [item, chunk, node, state] = pos;
-    const next = setItem(current(), { item, chunk, node, state, ...opt });
+    const next = setItem(current(), { item, chunk, node, state, ...opt }, undefined, graphs);
     writeState(FILE, next);
     const row = next.items.find((r) => r.item === item && r.chunk === (chunk || 'all'));
     console.log(JSON.stringify(row));
   } else if (cmd === 'drop') {
     if (!args[0]) usage();
     writeState(FILE, dropItem(current(), args[0], args[1] ?? null)); console.log(`dropped ${args[0]}${args[1] ? ' ' + args[1] : ''}`);
-  } else if (cmd === 'show') console.log(JSON.stringify(readState(FILE), null, 1));
-  else if (cmd === 'nodes') console.log(GRAPHS.map((g) => `${g.title}: ${g.nodes.map((n) => n.id).join(' ')}`).join('\n') + `\nstates: ${STATES.join(' ')}`);
+  } else if (cmd === 'show') console.log(JSON.stringify(readState(FILE, graphs), null, 1));
+  else if (cmd === 'nodes') console.log(graphs.map((g) => `${g.title}: ${g.nodes.map((n) => n.id).join(' ')}`).join('\n') + `\nstates: ${STATES.join(' ')}`);
   else usage();
 } catch (e) { console.error(e.message); process.exit(2); }

@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 
 export const USAGE_DAYS = 7;
 export const USAGE_REFRESH_MS = 30 * 60 * 1000;
-export const USAGE_TZ = 'Asia/Kolkata';
+export const USAGE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone; // T-0425: the zone of this machine; the start gives the zone of the desk (config timeZone)
 export const NOT_TRACKED = 'not tracked';
 // Δ 2026-12-10 (T-0117, owner via lead): sign-ins by our own tests are internal. Told apart by the browser's user agent;
 // the IP cannot tell them apart (every sign-in reaches the ERP from its proxy's address). Fixed text, never request input.
@@ -114,7 +114,7 @@ export function parseUsage(stdout) {
 }
 
 /** The cache the server holds: last good orgs, when they were read, the last error. Refreshes on a timer. */
-export function createUsage({ run, now = () => new Date(), intervalMs = USAGE_REFRESH_MS, setTimer = setInterval, clearTimer = clearInterval } = {}) {
+export function createUsage({ run, now = () => new Date(), intervalMs = USAGE_REFRESH_MS, tz = USAGE_TZ, setTimer = setInterval, clearTimer = clearInterval } = {}) {
   let state = { orgs: [], readAt: null, error: null, reading: false, nextAt: null };
   let inflight = null;
   async function refresh() {
@@ -122,7 +122,7 @@ export function createUsage({ run, now = () => new Date(), intervalMs = USAGE_RE
     state = { ...state, reading: true };
     inflight = (async () => {
       try {
-        const orgs = parseUsage(await run(usageScript()));
+        const orgs = parseUsage(await run(usageScript({ tz })));
         state = { ...state, orgs, readAt: now().toISOString(), error: null };
       } catch (e) {
         state = { ...state, error: cleanError(e?.message ?? e) };

@@ -4,7 +4,9 @@ Dev Desk: one manager agent, one ticket board, every repo.
 
 ## Install and update
 
-- Install: `git clone https://github.com/torta24x/dev-ai-desk.git`, copy `config.example.json` to `config.json`, then `npm start` (Node 22).
+- Install with an AI chat: copy the whole text of [INSTALL-PROMPT.md](INSTALL-PROMPT.md) into any AI chat. It takes you through each step, also when you have never used a terminal. Never paste a password or a token there.
+- Install by hand: `git clone https://github.com/torta24x/dev-ai-desk.git`, `cd dev-ai-desk`, `node scripts/install.mjs`, then the NEXT lines that it prints (Node 22.13 or higher). All steps: [docs/install.md](docs/install.md).
+- Then connect your repos, server and accounts in the browser, under Settings, Connectors. Tokens go in there and nowhere else.
 - Update: `git pull` on `main`, then start again. This repo is the only source; no copy of it is a source.
 - To push: run `node scripts/public-safe.mjs --install` once. Each push is then checked for private words, paths, addresses and pictures.
 
@@ -13,7 +15,7 @@ Dev Desk: one manager agent, one ticket board, every repo.
 - `src/cli.mjs` the `desk` command the manager agent uses
 - `public/index.html` the board
 - `manager/CLAUDE.md` the manager's rules
-- `config.json` users, owners, agent cap, model names, port (copy of `config.example.json`, not in git)
+- `config.json` users, owners, agent cap, model names, port (the installer writes a small one; every key is in `config.example.json`; not in git)
 - `allowedHosts` (in `config.json`, default `[]`) extra host names the local listener answers to. It trusts the `x-desk-user` header, so it answers only requests whose Host (and Origin, when sent) is 127.0.0.1, localhost, [::1] or `host`, which stops a web page that rebinds its own name to this machine. Keep `host` on 127.0.0.1: the local listener is never for the network; reach it through the SSH tunnel below, or use the `public` listener, which needs a sign-in. A name added here (case-insensitive, IPv6 with or without brackets, no port) is one more name this machine is reached by locally, never a network name.
 
 - `src/mac-reporter.mjs` runs on the Mac (owner 2026-12-03): reads the Mac's Claude sessions every 60 s (T-0171) and pushes a snapshot (ids, project, model, 100-char title and ask line, the whole prompt up to 20,000 characters, state, times; secrets and emails masked, home folders as `~`; no results, tool calls or files) over ssh into `data/inbox/mac.json`. Prompts are sent since T-0105 (2026-12-06, owner: "prompts in dev desk nodes are not visibale"); the board masks them again on arrival. Over `--max-bytes` (default 8 MB) ended agents go without their prompt, oldest first; `--days N` (default 1) widens the window for a one-off backfill. The board lists those agents with a Mac label and a machine filter; a snapshot older than 3 min shows them as ended. On the Mac: `node src/mac-reporter.mjs --print` to see what would be sent, `--once` for one push; launchd job `com.maple.devdesk-mac-reporter` keeps it running. After a change in the reporter or a file it imports, run `scripts/mac-reporter-update.sh` on the Mac: it copies the eight files together and restarts the job (see System tab below).
@@ -23,7 +25,7 @@ Dev Desk: one manager agent, one ticket board, every repo.
 - Rewrite step (T-0121): Opus at effort medium, drawn first in the chain graph before plan; step shapes come from the catalog `public/flowshapes.js` (+ legend in `flowshapes.css`).
   After pulling on the Mac, restart the launchd job `com.maple.devdesk-mac-reporter`.
 
-Run: `npm start`. Test: `npm test`. Reach from another machine through an SSH tunnel: `ssh -L 4780:127.0.0.1:4780 Qserver_IP`.
+Run: `npm start`. Test: `npm test`. Reach from another machine through an SSH tunnel: `ssh -L 4780:127.0.0.1:4780 <user>@<server>`.
 
 ## CI tab and ci-run
 

@@ -6,17 +6,17 @@
 
 // Delta 2026-12-31 (T-0402, D20): the day windows 1, 2, 3, 7, 14 and 30 roll; today stays for a page left open.
 export const WINDOW_IDS = ['1', '2', '3', '7', '14', '30', 'all', 'today'];
-export const DEFAULT_ZONE = 'Asia/Kolkata';
+export const DEFAULT_ZONE = 'UTC'; // T-0425: for a caller that names none; the reader gives branches.dayZone, else the zone of the desk
 export const WHEN_KINDS = ['merged', 'closed', 'deleted', 'archived', 'archived-commit', 'pushed', 'commit', 'created'];
 // Equal times: the earlier in this list wins (R5).
 export const PRIORITY = ['deleted', 'archived', 'merged', 'closed', 'pushed', 'commit', 'created'];
 const DAY = 86_400_000;
 
 export const isWindowId = (id) => typeof id === 'string' && WINDOW_IDS.includes(id);
-// A bad zone name falls back to the default, never throws (R13).
-export function zoneOf(name) {
-  if (typeof name !== 'string' || !name) return DEFAULT_ZONE;
-  try { new Intl.DateTimeFormat('en-GB', { timeZone: name }); return name; } catch { return DEFAULT_ZONE; }
+// A bad zone name falls back to `other`, never throws (R13).
+export function zoneOf(name, other = DEFAULT_ZONE) {
+  if (typeof name !== 'string' || !name) return other;
+  try { new Intl.DateTimeFormat('en-GB', { timeZone: name }); return name; } catch { return other; }
 }
 // The start of the day that `now` falls in, in `zone`: ms since the epoch. A day of 23 or 25 hours is handled: the offset is read at the midnight itself.
 const partsOf = (t, zone) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(t)).map((x) => [x.type, Number(x.value)]));

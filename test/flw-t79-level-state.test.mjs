@@ -103,7 +103,7 @@ test('FLW-T79 §6 a pinned level holds, a pinned fable is ignored; the Mac word 
   const f = box(t, { word: 'medium', last: 'medium' }); const cp = open(f, { pinned: 'fable' });
   assert.equal(cp.current().flow, 'medium'); assert.equal(cp.current().source, 'file');
   const inbox = join(b.d, 'in'); mkdirSync(inbox); writeFileSync(join(inbox, 'mac.json'), '{"chainFlow":"advanced3","agents":[]}'); utimesSync(join(inbox, 'mac.json'), new Date(NOW), new Date(NOW));
-  const m = open(b, { inboxDir: inbox }); assert.equal(m.mac().synced, false); m.set('advanced3', 'owner');
+  const m = open(b, { inboxDir: inbox, other: 'mac' /* T-0425: the machine of flow.machines */ }); assert.equal(m.mac().synced, false); m.set('advanced3', 'owner');
   assert.equal(m.mac().flow, 'advanced3'); assert.equal(m.mac().synced, true);
 });
 

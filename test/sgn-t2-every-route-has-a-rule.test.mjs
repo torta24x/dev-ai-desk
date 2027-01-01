@@ -31,6 +31,7 @@ const ELSEWHERE = [
   ['server.mjs', "if (path === '/api/system' || path === '/api/system/usage' || path === '/api/system/refresh') return send(", []],
   ['server.mjs', "if (path === '/api/chainflow') return send(", []],
   ['limits-api.mjs', "if (method !== 'POST') return answer(404, 'not_found');", ['/api/limits/save', '/api/limits/switch', '/api/limits/resume']],
+  ['connector-tests.mjs', "const r = await fetch(url, { method: 'POST', redirect: 'manual', ", []], // T-0425: the webhook of Notify, a call out of the desk
   ['ag-reporter.mjs', "await fetchImpl(target, { method: 'POST', ", ['/api/inbox/x']], // a caller on another machine
   ['handover-api.mjs', "const order = method === 'POST' ? ORDER.exec(path) : null;", ROUTES.filter((r) => /handover\/H-.*\//.test(r.path)).map((r) => r.path)],
 ];

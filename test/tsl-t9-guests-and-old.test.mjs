@@ -107,6 +107,7 @@ test('TSL-T9 s5 a ticket with no sheet: board, ticket, flow and guest answers ar
   const want = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'tsl', 'old-ticket-answers.json'), 'utf8'));
   const got = await answers(ROOT); assert.equal(JSON.stringify(got.guest).includes('"strip"'), false);
   got.flow.nodes = got.flow.nodes.map(({ strip, ...n }) => { assert.ok(strip === undefined || n.kind === 'ask'); return n; }); // 2027-01-01 (T-0007): the row of steps is new on the ask box of a ticket, and only there (SOT-T1)
+  for (const b of [got.board.body, got.guest.board.body ?? got.guest.board]) { assert.ok(b.config?.site, JSON.stringify(Object.keys(b))); delete b.config.site; } // T-0425: the one new key of the board config (BCF-T1 s9)
   for (const part of Object.keys(want)) assert.deepEqual(got[part], want[part], `${part} is as the base gave it`);
   assert.deepEqual(Object.keys(got).sort(), Object.keys(want).sort());
   assert.equal(JSON.stringify(got).includes('"testing"'), false); assert.equal(JSON.stringify(got).includes('testVerdict'), false);

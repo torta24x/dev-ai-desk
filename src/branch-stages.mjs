@@ -362,7 +362,7 @@ export function rowOf(facts, repo, ctx) {
   const movedAt = newest([f.tipAt, state === 'merged' ? null : ms(p?.updatedAt), ...cellTimes]);
   const subject = cleanText(f.subject, 100), kind = kindOf(f.branch, t, f.trunk), features = featuresOf(f, ctx.tickets, foreign);
   return {
-    id: rowId(repo.name, f.branch), branch: f.branch, machines: [f.local === false ? 'github' : ctx.machine ?? 'qserver'],
+    id: rowId(repo.name, f.branch), branch: f.branch, machines: [f.local === false ? 'github' : ctx.machine ?? 'local'],
     tip: f.tip, tipAt: f.tipAt ?? null, by: cleanText(f.by, 40), subject,
     title: cleanText(p?.title, 120) || cleanText(t?.name, 120) || subject, ticket: t ? { key: t.key, by: t.by } : null, about: f.trunk ? { text: null, missing: null } : aboutOf(f.branch, ctx.tickets, true, names), kind,
     features: features.map((x) => x.key), shots: shotsOf(shotNeed(kind, state, f.trunk, features, f.screen)),

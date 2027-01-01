@@ -30,12 +30,12 @@ export function ticketIndex(tickets) {
 export const namedIn = (branch, ix) => [...String(branch).matchAll(/(?:^|[/_-])t-?(\d{3,4})(?=$|[/_-])/gi)].map((m) => ix.byKey.get(`T-${m[1].padStart(4, '0')}`)).filter(Boolean);
 // Each project has a main, so no ticket is about one: a base branch takes no text and owes none. bases = more names that the config calls a base.
 export const isBase = (name, bases = []) => /^(main|master|dev|develop|trunk|HEAD)$/.test(name) || bases.includes(name);
-// T-0150 of this board is not the t150 of another project. A project is written in many ways ("AC ERP", "ac_erp", a folder, owner/name), so the last part counts,
+// T-0150 of this board is not the t150 of another project. A project is written in many ways ("My App", "my_app", a folder, owner/name), so the last part counts,
 // letters and figures only. Two known projects must agree; one that nobody named is no reason to refuse.
 export const repoKey = (v) => (typeof v === 'string' ? v.trim().replace(/\/+$/, '').split('/').at(-1).replace(/^personal-/i, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') : '');
 export const agrees = (repos) => { const keys = [repos].flat().map(repoKey).filter(Boolean); return (t) => !keys.length || !repoKey(t.repo) || keys.includes(repoKey(t.repo)); };
 // Delta 2026-12-25 (T-0246): the test of a link: is the ticket one of ANOTHER configured project. own = the names of the branch's project, all = those of every
-// project. Tickets also carry words that name no project ("qserver", "none"): those are not foreign, so their links stay.
+// project. Tickets also carry words that name no project ("server", "none"): those are not foreign, so their links stay.
 export const foreignTo = (own, all) => { const keys = (v) => new Set([v ?? []].flat().map(repoKey).filter(Boolean)), mine = keys(own), known = keys(all); return (t) => { const k = repoKey(t.repo); return known.has(k) && !mine.has(k); }; };
 // The first text: the branch's own entry in a branchDescriptions map, the branchDescription of a ticket whose branch field is this branch, then that of a ticket its
 // name names. A ticket with a map has one text for each branch, so its single text may be about another one. repos = the name, or the names, of the branch's project.

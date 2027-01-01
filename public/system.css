@@ -1,5 +1,5 @@
 /* Δ 2026-12-13 (T-0122): System tab panels. Page tokens only; every font size on --fs-bump. */
-/* Δ 2026-12-14 (T-0134): owner 12-14 "a dedicated page for monitoring htop ... AC ERP design": AC ERP tokens (tokens.ts), Plex set here because the main page --f/--m stay Inter and system mono; per-core bars, process table; no width media rule. */
+/* Δ 2026-12-14 (T-0134): owner 12-14 "a dedicated page for monitoring htop ... [one app] design": its tokens (tokens.ts), Plex set here because the main page --f/--m stay Inter and system mono; per-core bars, process table; no width media rule. */
 .sysmain{--sys-brand:#0969dd;--sys-good:#007e41;--sys-warn:#a86000;--sys-crit:#c62f2f;
   --sys-f:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--sys-m:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
   font-family:var(--sys-f);font-variant-numeric:tabular-nums;font-weight:400;padding:12px 16px}
@@ -40,7 +40,7 @@
 .systable th{color:var(--muted);font-weight:400} .syscmd{overflow-wrap:anywhere}
 .sysoff{color:var(--muted);font-size:calc(14px + var(--fs-bump));padding:8px 4px}
 .syserr{color:var(--sys-warn);font-size:calc(12px + var(--fs-bump));margin-top:8px}
-/* Delta 2026-12-21 (T-0158): owner 12-21 "qserver status like htop , btop , pending": the Machines tab. The page column
+/* Delta 2026-12-21 (T-0158): owner 12-21 "[the server] status like htop , btop , pending": the Machines tab. The page column
    ends at the window bottom: strip 32 px, panes take the rest (T-0171: the compact grid below places the slots).
    The process table wrap shrinks (flex), no fixed max-height. Icons are CSS masks; status is icon + label. */
 .sysmain{height:calc(100vh - var(--sys-top, 64px));display:flex;flex-direction:column;gap:12px;overflow-y:auto;overflow-x:hidden}
@@ -74,7 +74,7 @@
 .sysmain .sysprocbox{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 .sysmain .sysprocwrap{flex:1 1 auto;overflow:auto;min-height:calc(20px * 4)} /* Δ 2026-12-21 (T-0171): 4 rows (was 9); the rest by inner scroll */
 .sysslot{min-height:0;min-width:0;overflow:hidden}
-/* Δ 2026-12-21 (T-0171, owner: "make the qserver and mac system information 50% smaller in height and 30% by width to accommodate
+/* Δ 2026-12-21 (T-0171, owner: "make the [two machines'] system information 50% smaller in height and 30% by width to accommodate
    account usage information to the right"): the compact start layout, what a person sees with nothing saved. Machine cards side
    by side on the left, usage on the right in full height, top token use under the cards.
    Δ 2026-12-22 (T-0171 join with T-0218): it stands on the edges of the card grid, so the first drag moves no card: thirds = 4 of

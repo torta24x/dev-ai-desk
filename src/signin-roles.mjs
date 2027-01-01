@@ -77,6 +77,14 @@ export const RULES = Object.freeze([
   row('view-projects', 'GET', /^\/api\/view-projects$/, ADMIN), // 2027-01-01
   row('view-projects-set', 'POST', /^\/api\/view-projects$/, ADMIN),
   row('gh-sync', 'GET', /^\/api\/gh-sync$/, ADMIN), // T-0406
+  // 2027-01-01 (T-0425): Settings > Connectors. Its route asks for the place, the owner and the passcode as well.
+  row('connectors', 'GET', /^\/api\/connectors$/, ADMIN),
+  row('connectors-prompt', 'GET', /^\/api\/connectors\/prompt$/, ADMIN),
+  row('connector-save', 'POST', /^\/api\/connectors$/, ADMIN),
+  row('connector-test', 'POST', /^\/api\/connectors\/test$/, ADMIN),
+  row('connector-remove', 'POST', /^\/api\/connectors\/remove$/, ADMIN),
+  row('connector-secret', 'POST', /^\/api\/connectors\/secret$/, ADMIN),
+  row('connector-import', 'POST', /^\/api\/connectors\/import$/, ADMIN),
   row('docs-names', 'GET', /^\/api\/docs\/names$/, ADMIN, LOCAL), // D24 (T-0405): the names of the teams
   row('docs-rename', 'POST', /^\/api\/docs\/names$/, ADMIN, LOCAL),
   row('docs-save', 'POST', /^\/api\/docs\/save$/, ADMIN, LOCAL), // D27 (T-0408): an MD file is changed on the page

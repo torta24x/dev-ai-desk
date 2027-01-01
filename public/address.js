@@ -24,7 +24,9 @@ const SHAPES = {
   handover: [''],
   usage: [''],
   accounts: [''],
+  settings: ['/(connectors)'], // 2027-01-01 (T-0425)
 };
+const FIRST = { settings: ['connectors'] }; // a view whose first screen has a name of its own
 export const VIEWS = Object.freeze(Object.keys(SHAPES));
 const RULES = VIEWS.flatMap((view) => SHAPES[view].map((rest) => ({ view, re: new RegExp(`^/${view}${rest}$`) })));
 const TICKET_PATH = new RegExp(`^/board/(${TICKET})$`);
@@ -64,7 +66,7 @@ export function read(pathname, search = '') {
 // Always a path of the list, or '/' for a view that has none. Parts that are not on the list give the first screen of the view.
 export function write({ view, parts = [], ticket = null } = {}) {
   if (!VIEWS.includes(view)) return '/';
-  const path = pathOf(view, parts) ?? `/${view}`;
+  const path = pathOf(view, parts) ?? `/${[view, ...(FIRST[view] ?? [])].join('/')}`;
   if (view === 'accounts' || !isTicket(ticket)) return path;
   return view === 'board' ? `/board/${ticket}` : `${path}?ticket=${ticket}`;
 }

@@ -13,6 +13,8 @@ import * as rn from './branch-runs.mjs';
 import { KEPT_MS, LEDGER_GONE_MAX, cleanAnswers, cleanComplete, cleanLedger, cleanLooks, cleanMerged, cleanRunlog, fromKept, ledgerKey, toKeep } from './branch-kept.mjs';
 import { countShots, shotSettings } from './branch-shots.mjs';
 import { step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
+import { siteOf } from './connectors-contract.mjs'; // T-0425: what this machine is called, and its zone
+import { machinesOf } from './board-config.mjs';
 import { cleanNote, offOf, readCiState } from './branch-ci-state.mjs'; // Delta (T-0276): is the CI of a project off, and why
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
@@ -39,7 +41,8 @@ function checkDeploy(d, home) {
   const from = d.from === 'main' ? 'main' : 'dev';
   if (kind === 'ssh') {
     const fallback = d.fallback && d.fallback.kind !== 'ssh' ? checkDeploy(d.fallback, home) : { kind: 'none' };
-    return { kind, from, ok: rd.sshAllowed(d.host, d.path), host: d.host, path: d.path, everyMs: num(d.everyMs, 5 * MIN, MIN), fallback };
+    const more = { user: d.user ?? null, port: d.port ?? null, keyPath: d.keyPath == null ? null : tilde(d.keyPath, home) }; // T-0425: absent = the host alone, as before
+    return { kind, from, ok: rd.sshAllowed(d.host, d.path, more), host: d.host, path: d.path, ...more, everyMs: num(d.everyMs, 5 * MIN, MIN), fallback };
   }
   const dir = tilde(d.dir, home);
   if (!['head', 'log'].includes(kind) || typeof dir !== 'string' || !isAbsolute(dir)) return { kind: 'bad', from };
@@ -65,9 +68,9 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   const refreshMs = num(c.refreshMs, MIN, 30_000), stuckMs = num(c.stuckMs, 120 * MIN);
   const windowDays = num(c.windowDays, 7), mergedHours = num(c.mergedHours, 24), doneHours = num(c.doneHours, 48);
   const { helpers, hide } = branchPrefixes(c); // helpers only mark a commit of another branch; hide = these make no row (T-0246)
-  const replayHome = tilde(c.replayHome ?? '~/.cache/ag-ci-replay', home), preflightDir = tilde(c.preflightDir ?? null, home);
+  const replayHome = tilde(c.replayHome ?? null, home) /* null = no replay stamps are read */, preflightDir = tilde(c.preflightDir ?? null, home);
   const replayRoots = c.replayRoots ?? config.ci?.replayRoots ?? example?.ci?.replayRoots ?? [];
-  const machine = config.flow?.localMachine ?? { id: 'qserver', label: 'QServer' };
+  const site = siteOf(config, { home, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }), machine = site.machine, others = machinesOf(config);
   const kidEnv = rd.childEnv(env, home), envOf = (repo) => (repo.ghDir ? { ...kidEnv, GH_CONFIG_DIR: repo.ghDir } : kidEnv), gh = rd.findGh(typeof c.gh === 'string' && c.gh && !c.gh.startsWith('-') ? c.gh : 'gh', { env, home });
   const shotSet = shotSettings(c.shots, { home, warn: () => {} }), shots = shotSet.roots.length > 0; // the server says what it refused
   let roundAt = 0; const late = () => now() - roundAt > READ_MAX_MS; // one round of reads ends after this long
@@ -353,7 +356,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     const { repo, git } = p, hub = answered(p, 'gh') && p.prs, heads = answered(p, 'remote') ? p.heads : null, open = hub ? p.prs.open : [], done = hub ? p.prs.done : [];
     const devs = ['dev', 'main'].filter((k) => repo[k]), trunks = new Set(devs.map((k) => refName(repo[k], repo.remote)));
     p.read.base.behindRemote = p.read.remote.ok && p.heads && git.base ? (p.heads.get(refName(p.read.base.ref, repo.remote)) ?? git.base) !== git.base : null;
-    const stamps = repo.proof ? rd.readStamps({ replayHome, preflightDir, now: now(), cache: p.logs }) : null;
+    const stamps = repo.proof && (replayHome || preflightDir) ? rd.readStamps({ replayHome: replayHome ?? preflightDir /* there, and with no stamps in it */, preflightDir, now: now(), cache: p.logs }) : null;
     const ctx = { now: now(), stuckMs, windowDays, mergedHours, tickets: board, projects: allNames, machine: machine.id, read: { ...p.read, gh: { ...p.read.gh, ok: answered(p, 'gh') }, remote: { ...p.read.remote, ok: answered(p, 'remote') } }, seen: seenIn(repo.name), ci: ciOffOf(p) };
     p.headOf = new Map(); p.notIn = new Set(); for (const [k, x] of p.keep) if (k.startsWith('merge ') && x.key !== p.liveSha) p.keep.delete(k); // an answer of an older version
     const list = [], dirs = new Map(), common = repo.bad ? null : rd.commonDir(repo.dir); p.skipped = 0;
@@ -675,7 +678,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   }
 
   // The window answer. windowed(id, { peek, guest, ownersOnly }) never builds the plain view. The part that costs (the repos) is kept per window, viewer class and day start.
-  const WIN_CAP = 1000, PORTION = 50, WIN_KEEP_MS = 15_000, WIN_BUSY_MS = 5000, DAY_ZONE = zoneOf(c.dayZone);
+  const WIN_CAP = 1000, PORTION = 50, WIN_KEEP_MS = 15_000, WIN_BUSY_MS = 5000, DAY_ZONE = zoneOf(c.dayZone, zoneOf(site.timeZone));
   const turn = () => new Promise((ok) => { setImmediate(ok); });
   const winCache = new Map(), ZERO = '0'.repeat(40), NA = () => ({ s: 'na', word: '-', tone: 'na', at: null, note: '' });
   // pushed (the last "update by push" of the remote reflog) and created (the first line of the branch's reflog, when it starts at nothing); read again only when a reflog file changed.
@@ -816,7 +819,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   function topOf() {
     const gitAt = projects.reduce((m, p) => Math.max(m, p.read.git.at ?? 0), 0) || null;
     return { enabled, now: now(), refreshMs: everyMs(), stuckMs, windowDays, doneHours, reading: busy !== null, shots, stages: STAGES.map((s) => ({ ...s })),
-      machines: [{ name: machine.id, label: machine.label, state: 'live', at: gitAt }, { name: 'mac', label: 'Mac', state: 'not_reporting', at: null, note: 'Mac: not reporting branches yet' }] };
+      machines: [{ name: machine.id, label: machine.label, state: 'live', at: gitAt }, ...others.map(({ id, label }) => ({ name: id, label, state: 'not_reporting', at: null, note: `${label}: not reporting branches yet` }))] };
   }
   // ---- what the page gets ----
   function view(want) { return step('branches view', () => viewNow(want)); }
@@ -895,5 +898,6 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     return pr && typeof pr.url === 'string' && pr.url.startsWith(`https://github.com/${p.repo.github}/`) ? { number: pr.number, url: pr.url } : null;
   }
   const hub = () => (enabled ? { repos: projects.filter(({ repo }) => !repo.bad).map(({ repo }) => ({ name: repo.name, github: repo.github, dir: repo.dir, ...(repo.ghDir ? { env: { ...envOf(repo) } } : {}) })), run, gh, env: { ...kidEnv }, prOf: prKnown } : null);
-  return { merged, worktrees, look, enabled, watch, view, windowed, fresh: async () => { await steps?.fresh?.(); }, calls: () => calls, hub, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
+  const idle = async () => { while (busy) await busy; }; // T-0425: ends when no round runs, so another reader may take over the state file
+  return { merged, worktrees, look, idle, enabled, watch, view, windowed, fresh: async () => { await steps?.fresh?.(); }, calls: () => calls, hub, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
 }

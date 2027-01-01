@@ -1,4 +1,4 @@
-// Delta 2026-12-24 (T-0235): the circle is turned. Owner 12-24: "we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying to AWS",
+// Delta 2026-12-24 (T-0235): the circle is turned. Owner 12-24: "we start off with the feature branch on top, and as we move towards center, we're progressing towards deploying to [the server]",
 // "whatever iteration happened, we should show it in detail there", "once the branch is completed, it should be green". A line starts at the rim and moves in through five bands
 // (branch-rings.js): Feature branch, Local proof, GitHub CI, Merged, Deployed = the centre. Every run is a mark of its own in the band of its stage; a done branch is one green line.
 // The dial of the Branches page: solid up to where the branch is, dashed after it, its wedge filled in the colour of its category up to the same place. Where a branch is, is said by
@@ -22,7 +22,7 @@ const LEAST = 240; const FOOT = 50; const SHORT = 600; const ROOMY = 1200; // px
 const TIGHT = 3.6; // px between two lines at the inner edge of GitHub CI beside open windows: less than GUARD, for the whole circle must stay in view there
 export const ringOf = (id, R) => Math.round(seatOf(id, R)); // where a branch that stands on this ring has its marker
 const BAND = 13; const OUT = 22; // px outside the lines: the middle of the coloured band, its outer edge
-// Delta 2026-12-29 (T-0392): the name of a project on its band. Owner 12-29: "it is very essential in the branches section to one highlight the name of the repo, even if it is a small space. So I think in current space AC ERP is not visible."
+// Delta 2026-12-29 (T-0392): the name of a project on its band. Owner 12-29: "it is very essential in the branches section to one highlight the name of the repo, even if it is a small space. So I think in current space [one app] is not visible."
 const NAME_CHAR = 7.8; const NAME_PAD = 12; const NAME_EDGE = 6; const NAME_SLOT = 450; const NAME_SEP = 24; const NAME_SHORT = 600; const NAME_FLAT = 30; const CHIP_PAD = 18; // px: one character of 13 px bold, the room around a name, from the end of a part, a name every 450 px, from an inner slot end, an arc that has one name, a tilt that costs the same, a chip
 export const needOf = (name) => name.length * NAME_CHAR + NAME_PAD;
 const tiltOf = (deg) => Math.abs((((deg + 90) % 180) + 180) % 180 - 90); // 0 = level, 90 = upright
@@ -432,7 +432,7 @@ export function drawDial(view, given, opts = {}) {
   const hub = svg('g', { class: 'brhub' }, svg('circle', { cx, cy, r: lay.hub })); hub.dataset.hub = '1';
   for (const q of lay.sectors) {
     const repo = naOf.get(zoom ?? q.key); if (!repo) continue; const none = repo.na?.includes('deployed') === true; const [from, to] = lay.sectors.length > 1 ? [q.from, q.to] : [0.01, 359.99]; const edge = svg('g', { class: 'brhubedge' }); if (none) edge.dataset.none = '1'; const title = svg('title');
-    title.textContent = `${repo.name}: ${none ? 'no server: merged is done' : /folder/.test(repo.read?.deploy?.source ?? '') || repo.na?.includes('dev') ? 'live copy' : 'on the AWS dev server'}`; edge.append(title, ...(none ? [svg('path', { class: 'brhubgap', d: arc(from, to, lay.hub) })] : []), svg('path', { class: 'brhubline', d: arc(from, to, lay.hub) })); hub.append(edge);
+    title.textContent = `${repo.name}: ${none ? 'no server: merged is done' : /folder/.test(repo.read?.deploy?.source ?? '') || repo.na?.includes('dev') ? 'live copy' : 'on the dev server'}`; edge.append(title, ...(none ? [svg('path', { class: 'brhubgap', d: arc(from, to, lay.hub) })] : []), svg('path', { class: 'brhubline', d: arc(from, to, lay.hub) })); hub.append(edge);
   }
   lines.forEach((text, i) => { const t = words(cx, first + i * 16, i ? `brhubsub${text === 'Show all' ? '' : ' brhubdone'}` : `brringname${lay.hub < 60 ? '' : ' brhubname'}`, text); if (i) { hub.append(t); return; } t.dataset.ring = 'live'; const title = svg('title'); title.textContent = DIAL_RINGS.at(-1).tip; hub.append(svg('g', { class: 'brringword' }, title, t)); }); if (zoom) hub.dataset.back = '1';
   // One project chosen: its name stands over the number, when it fits inside the circle (the first text of the hub stays "5 Deployed").

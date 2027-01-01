@@ -2,10 +2,11 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { normaliseRecord, LIVE } from './ci-schema.mjs';
+import { isHere } from './connectors-contract.mjs';
 import { MAX_JSON, MAX_ENTRIES, DIED, realOrNull, pinFolder, lsdir, readSmall, memo, alive } from './ci-files.mjs';
 
 export function runs(ctx) {
-  const runs = ctx.tilde(ctx.cfg.runsDir); const out = []; const runsReal = realOrNull(runs);
+  const out = []; if (!ctx.cfg.runsDir) return out; const runs = ctx.tilde(ctx.cfg.runsDir); const runsReal = realOrNull(runs);
   // L6: the cap keeps the newest folders by time (folder mtime), not by name.
   const mtime = (n) => { try { return lstatSync(join(runs, n)).mtimeMs; } catch { return 0; } };
   const folders = lsdir(runs).filter((e) => e.isDirectory()).map((e) => ({ name: e.name, at: mtime(e.name) }))
@@ -20,6 +21,7 @@ export function runs(ctx) {
     });
     if (!n.ok) { ctx.skipped += 1; continue; }
     const record = structuredClone(n.record);
+    if (ctx.machine && isHere(record.source, ctx)) record.source = ctx.machine.id; // T-0425: a record made here says what this machine is called now
     // A live state is believed only while its pid lives AND is the same process (pidStart guards pid reuse).
     if (LIVE.has(record.state) && !alive(ctx.procRoot, record.pid, record.pidStart)) {
       record.state = 'cancelled'; record.note = DIED;

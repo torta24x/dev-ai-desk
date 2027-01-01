@@ -3,6 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { siteOf } from './connectors-contract.mjs';
 import { DeskError } from './store.mjs';
 import { decide, personKind } from './signin-roles.mjs';
 import { ownPage } from './signin-origin.mjs';
@@ -52,6 +53,11 @@ const refuse = (status, error, message = SAYS[error]) => ({ answer: { status, bo
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
 const ENT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ENT[c]);
+// T-0425: the page file holds {{title}} and {{tagline}}; both listeners put the words of this desk there, as text.
+export function namedPage(html, config) {
+  const words = { title: siteOf(config).title, tagline: typeof config?.tagline === 'string' && config.tagline ? config.tagline : 'Tickets, agents and activity.' };
+  return html.replace(/\{\{(title|tagline)\}\}/g, (_, key) => esc(words[key]));
+}
 // A parse error of the passcode file quotes its text, hashes included, and the server logs errors: only a code leaves here.
 const guarded = (read) => { try { return read(); } catch { throw new Error('passcodes_unreadable'); } };
 export function openSignIn({ config, publicMode, passcodes, tokens, sessions, log = console.warn, publicDir = PUBLIC, hold = later, alive = null }) {
@@ -74,7 +80,7 @@ export function openSignIn({ config, publicMode, passcodes, tokens, sessions, lo
     const note = adminReady() ? '' : '<div class="note on" role="status">No admin passcode is set. In the server shell, in the folder of the running desk, run: node src/passcode.mjs &lt;name&gt;</div>';
     const html = (await readFile(join(publicDir, 'login.html'), 'utf8')).replace('<!--sign-in-note-->', () => note)
       .replace(/<footer>[^<]*<\/footer>/, () => '<footer>A wrong passcode takes one second. A session lasts 7 days.</footer>');
-    return config.title ? html.replaceAll('Maple Dev Desk', () => esc(config.title)) : html;
+    return namedPage(html, config);
   }
   async function signIn(req, readBody) {
     if (!fromOwnPage(req)) return refuse(403, 'bad_origin');

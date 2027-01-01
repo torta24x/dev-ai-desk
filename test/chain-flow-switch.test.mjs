@@ -8,6 +8,7 @@
 // FLW-T21 static assets, index.html wiring, graph ticket flow hook.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PINNED_SITE } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -22,6 +23,7 @@ import { chainFlowRoute } from '../src/chainflow-api.mjs';
 import { applyFlow, pushCommand, snapshot } from '../src/mac-reporter.mjs';
 import { mountFlowSwitch } from '../public/flowswitch.js';
 import { makeDocument } from './fake-dom.mjs';
+globalThis.DeskSite = PINNED_SITE; // as index.html does with the board answer of our desk
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG = { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
@@ -38,7 +40,7 @@ function rig(t, { word = 'medium', pinned = null, flowOpts = {}, store = openSto
   const inbox = join(tmp, 'inbox'); mkdirSync(inbox, { recursive: true });
   mkdirSync(dirname(qsFile), { recursive: true });
   if (word) writeFileSync(qsFile, word + '\n');
-  const chainFlow = openChainFlow({ file: qsFile, logFile: join(tmp, 'log.jsonl'), outboxFile: join(inbox, 'chain-flow'), inboxDir: inbox, ...(pinned ? { pinned } : {}) });
+  const chainFlow = openChainFlow({ file: qsFile, logFile: join(tmp, 'log.jsonl'), outboxFile: join(inbox, 'chain-flow'), inboxDir: inbox, other: 'mac' /* T-0425: the machine of flow.machines */, ...(pinned ? { pinned } : {}) });
   const db = new DatabaseSync(':memory:'); listAgents(db);
   return { tmp, qsFile, inbox, outbox: join(inbox, 'chain-flow'), chainFlow, db, store, flow: { db, config: {}, chainFlow, ...flowOpts } };
 }

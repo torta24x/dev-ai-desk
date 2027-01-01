@@ -1,0 +1,16 @@
+# Dev Desk as a service of one person: no administrator rights. Steps: docs/install.md, "Let it start by itself".
+# %h is your home folder. Replace /path/to/node with what "command -v node" prints.
+[Unit]
+Description=Dev Desk
+
+[Service]
+WorkingDirectory=%h/dev-ai-desk
+ExecStart=/path/to/node --no-warnings --env-file-if-exists=.env src/server.mjs
+# Another port, or a home of the desk in another folder:
+# Environment=DESK_PORT=4781
+# Environment=DESK_HOME=/path/to/desk-home
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

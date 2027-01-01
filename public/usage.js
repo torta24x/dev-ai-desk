@@ -3,10 +3,12 @@
 // last 7 days. The server reads every 30 minutes; Refresh reads now and the page shows when the last read was.
 // Every value is placed with textContent, never as markup.
 
+// T-0425: the language and the zone of the desk (config locale and timeZone, in the board answer); without them, those of the browser.
+const tongue = () => globalThis.DeskSite?.locale ?? undefined, zone = () => globalThis.DeskSite?.timeZone ?? undefined;
 const fmtTime = (iso) => {
   if (!iso) return 'never';
   const d = new Date(iso); if (Number.isNaN(d.getTime())) return 'never';
-  return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
+  return d.toLocaleString(tongue(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: zone() });
 };
 const ago = (iso, now) => {
   if (!iso) return '';
@@ -15,7 +17,7 @@ const ago = (iso, now) => {
   const h = Math.round(m / 60); if (h < 48) return `${h} h ago`;
   return `${Math.round(h / 24)} days ago`;
 };
-const dayLabel = (day) => { const d = new Date(`${day}T00:00:00`); return Number.isNaN(d.getTime()) ? String(day) : d.toLocaleDateString('en-IN', { weekday: 'short' }); };
+const dayLabel = (day) => { const d = new Date(`${day}T00:00:00`); return Number.isNaN(d.getTime()) ? String(day) : d.toLocaleDateString(tongue(), { weekday: 'short' }); };
 const who = (o) => (o.emails?.length ? o.emails.join(', ') : o.company || o.orgId);
 
 /** The cards for one read. view = the server's /api/usage answer. */

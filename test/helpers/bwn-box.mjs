@@ -3,6 +3,7 @@
 //   box(t)            -> { top, env, git, init, cut, commit, leave, remote, push, tag, tagged, bulk, sha }
 //   desk(x, repos, o) -> { b, read, route, move, at, calls, say, gh, restart, state }   one reader with a clock that only moves when told
 import assert from 'node:assert/strict';
+import { withPins } from '../fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,7 +70,7 @@ export function desk(t, x, repos, { start = NOW, branches = {}, prs = {}, wrap =
     if (/gh$/.test(file)) throw Object.assign(new Error('no gh here'), { code: 1 });
     return real(file, args, o);
   };
-  const make = (rs = repos) => openBranches({ config: { branches: { enabled: true, replayHome: join(x.top, 'replay'), repos: rs, ...branches } }, example: {}, dataDir: join(x.top, 'data'), home: join(x.top, 'home'), env: x.env, tickets: () => [], now: () => at, run });
+  const make = (rs = repos) => openBranches({ config: withPins({ branches: { enabled: true, replayHome: join(x.top, 'replay'), repos: rs, ...branches } }), example: {}, dataDir: join(x.top, 'data'), home: join(x.top, 'home'), env: x.env, tickets: () => [], now: () => at, run });
   const d = { b: make(), ctl, calls, real, errors: () => err.mock.calls.map((c) => c.arguments.join(' ')), at: () => at, move: (ms) => { at += ms; }, say: (fn) => { ctl.say = fn; }, state: () => JSON.parse(readFileSync(join(x.top, 'data', 'branches-state.json'), 'utf8')) };
   d.restart = (rs) => { d.b = make(rs); return d.b; }; // a new process over the same data folder, with the same config or another
   // One round: the clock moves on (so a read is due), then the read ends.

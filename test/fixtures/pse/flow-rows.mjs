@@ -1,10 +1,11 @@
 // Made-up agents, tasks and tickets for PSE-T6 and PSE-T7 (T-0237), written straight into the collector's tables.
 import { DatabaseSync } from 'node:sqlite';
+import { PINS } from '../pins.mjs'; // T-0425: this test holds what OUR desk shows
 import { listAgents } from './collector-cbcd13b.mjs';
 
 export const MIN = 60_000, H = 60 * MIN;
 export const CONFIG = { users: ['zz-owner', 'manager'], owners: ['zz-owner'], agents: ['manager'], maxBuilding: 8, similarAt: 0.5, models: {} };
-export const FLOW_CONFIG = () => ({ flow: { chainSince: '2026-12-04', moduleSince: '2026-12-05T09:00:00Z', rewriteSince: '2026-12-13', refreshMs: 30000, finalReviews: ['code-review'],
+export const FLOW_CONFIG = () => ({ flow: { ...PINS.flow, chainSince: '2026-12-04', moduleSince: '2026-12-05T09:00:00Z', rewriteSince: '2026-12-13', refreshMs: 30000, finalReviews: ['code-review'],
   colours: { orange: ['fable'], green: ['opus'] }, contextWindow: 200000, activeMs: 90000 } });
 const COLS = ['id', 'session', 'parent', 'kind', 'name', 'description', 'ticket', 'model', 'state', 'blocked', 'doing', 'prompt', 'result', 'cwd', 'branch', 'files', 'tokens', 'by_model',
   'context', 'mem_kb', 'peak_mem_kb', 'started', 'last', 'seen_at', 'repo', 'machine', 'prompt_full'];
