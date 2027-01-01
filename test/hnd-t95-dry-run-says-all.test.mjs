@@ -2,7 +2,7 @@
 // Owner (2027-01-01): "Dry run first, then the real run at a quiet hour". Lead: the next dry run must say all of it.
 // HND-T95 s1 a session that sits in one folder and works in another shows the branch where it works; the folder it starts in stays the one for the way back; no such place = nothing made up.
 // HND-T95 s2 a cron made long before the end of a big conversation is listed, a deleted one is not, one from before this Claude started is not; no prompt text. s3 a conversation that cannot be read is named.
-// HND-T95 s4 the dry run asks whether the other account works: fine, or a FAIL with the step; nothing is saved, switched or renewed. s5 the page shows the working branch. s7 the same with the runner of the desk itself, which answers 1 for nothing found and for out of time.
+// HND-T95 s4 the dry run asks whether the other account works: fine, or a FAIL with the step; nothing is saved, switched or renewed. s5 the page shows the working branch. s8 the door of the page lets it through. s7 the same with the runner of the desk itself, which answers 1 for nothing found and for out of time.
 // HND-T95 s6 the hold guard goes into every crontab line and named script that the look calls a typer, also one that only calls such a script; held = nothing of it runs; undo gives the bytes back; the keeper of tmux is left alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,4 +51,9 @@ test('HND-T95 s5 the page shows where a session works', async (t) => {
 test('HND-T95 s7 with the runner of the desk itself: a big conversation with no cron is read, one that runs out of time is not', async (t) => {
   const { realExec } = await import('../src/sessions.mjs'); const b = makeBox(); t.after(() => b.end()); const of = b.box.exec, pad = b.said('claude-opus-5-5', 'x'.repeat(900_000)); let late = false; b.claude('one', { id: U(1), more: pad });
   b.box.exec = (cmd, a, o) => (['grep', 'sed'].includes(cmd) ? (late ? { code: 1, stdout: '', stderr: 'Command failed: made up' } : realExec(cmd, a)) : of(cmd, a, o)); const fine = await look(b); assert.equal(fine.notLooked.some((x) => /cron/.test(x)), false, fine.notLooked.join()); late = true; const s = await look(b); assert.ok(s.notLooked.some((x) => x.includes('crons of one')), s.notLooked.join());
+});
+test('HND-T95 s8 the working folder passes the door of the page, and nothing else of it', async () => {
+  const { handoverRoute } = await import('../src/handover-api.mjs'), view = { run: { id: 'H-20270101-020000-a1b2', kind: 'dry' }, sessions: [{ name: 'one', branch: 'feature/home', worksIn: { dir: '/made/up/pear', branch: 'feature/pear', more: 'x' } }, { name: 'two', branch: 'main', worksIn: null }] };
+  const handover = { history: () => [], choices: async () => ({}), view: () => view, card: () => null, real: false }, r = await handoverRoute({ method: 'GET', path: '/api/handover', who: 'owner', isOwner: true, headers: {}, sameOrigin: () => true, handover, door: null });
+  assert.deepEqual(r.body.last.sessions[0].worksIn, { dir: '/made/up/pear', branch: 'feature/pear' }); assert.ok(!r.body.last.sessions[1].worksIn?.branch);
 });

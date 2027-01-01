@@ -22,8 +22,8 @@ function only(v, shape) {
 const keys = (words, more = {}) => ({ ...Object.fromEntries(words.split(' ').map((k) => [k, true])), ...more });
 const HOLDER = keys('pid session detached');
 const RUN = keys('id kind from to flowBefore flowAfter startedBy door state result wait failed backOf dir contract engineSha createdAt beatAt closedAt', { counts: keys('sessions agents others strays typers') });
-const SESSION = keys('name pane panePid claudePid procStart sessionId why cwd args argsHidden model branch sha worksIn ticket status dialog workflows statusFile',
-  { children: [keys('pid comm ticks detached')], agents: [keys('id description running')], crons: [keys('id when durable')], transcript: keys('path bytes') });
+const SESSION = keys('name pane panePid claudePid procStart sessionId why cwd args argsHidden model branch sha ticket status dialog workflows statusFile',
+  { children: [keys('pid comm ticks detached')], agents: [keys('id description running')], crons: [keys('id when durable')], transcript: keys('path bytes'), worksIn: keys('dir branch') });
 const SNAPSHOT = keys('at load notLooked', { others: [keys('name command')], strays: [keys('pid parent session stopped')], typers: [keys('where line what kind held')],
   proof: { held: true, holder: HOLDER, waiting: [HOLDER] }, pushes: [keys('pid session')], versions: keys('tmux claude clients') });
 const VIEW = { run: RUN, cli: true, phases: [keys('n name label state')], alive: true, sessions: [SESSION], snapshot: SNAPSHOT, checks: [keys('code level words fix about')], steps: [keys('seq phase session step what code at')],
