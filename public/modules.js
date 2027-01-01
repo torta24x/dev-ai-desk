@@ -101,6 +101,8 @@ export function mountModules({ document, root, connectors, connectorsBox, api, i
 
   /* ---- the rows ---- */
   const next = (m) => m.live === false || m.onSeed === true;
+  // What is kept for the next start, when it is not what runs now: the answer says it (want), so it is still there after a reload.
+  const keptOf = (m) => (!next(m) ? undefined : typeof m.want !== 'boolean' ? again.get(m.kind) : ['on', 'off'].includes(m.state) && m.want !== (m.state === 'on') ? (m.want ? 'connect' : 'disconnect') : undefined);
   function look(m) {
     const t = tests.get(m.kind), bad = (why, fix) => ({ why, fix });
     const [word, tone, said] = m.state === 'failed' ? ['failed', 'bad', bad(m.reason, m.fix)] : m.state === 'starting' ? ['starting', 'run', null] : m.state === 'on' ? (m.status?.ok === false ? ['on', 'warn', bad(m.status.why, m.status.fix)] : ['on', 'ok', null]) : m.found ? ['found', 'found', null] : ['off', 'none', null];
@@ -132,10 +134,11 @@ export function mountModules({ document, root, connectors, connectorsBox, api, i
     const mid = el('div', 'modmid'), off = (m.needs ?? []).filter((k) => by(k)?.state !== 'on');
     if (said?.why) mid.append(el('span', 'modwhy', said.why, { 'data-testid': 'mod-why', 'data-tone': tone === 'warn' ? 'warn' : 'bad' })); if (said?.fix) mid.append(el('span', 'modfix', upper(said.fix), { 'data-testid': 'mod-fix' }));
     if (works) mid.append(el('span', 'modworks', 'test works', { 'data-testid': 'mod-tested' })); if (off.length) mid.append(el('span', 'modnote', `${String(m.reason ?? '').startsWith('waits for') ? 'waits for' : 'needs'} ${names(off)}`, { 'data-testid': 'mod-needs' }));
-    if (next(m) && !m.fixed) mid.append(el('span', again.has(m.kind) ? 'modnote now' : 'modnote', NEXT, { 'data-testid': 'mod-next' }));
+    if (m.state === 'off' && m.reason && !String(m.reason).startsWith('waits for')) mid.append(el('span', 'modnote', m.reason, { 'data-testid': 'mod-hint' }));
+    if (next(m) && !m.fixed) mid.append(el('span', keptOf(m) ? 'modnote now' : 'modnote', NEXT, { 'data-testid': 'mod-next' }));
     if (m.instances === 'many' && MANY[m.kind]) acts.append(button('Open list', 'mod-many', () => turn('connectors', { card: MANY[m.kind] })));
     const t = button(busy.has(m.kind) ? 'Testing' : 'Test', 'mod-test', () => test(m)); t.disabled = busy.has(m.kind); acts.append(t);
-    const kept = again.get(m.kind); if (!m.fixed && (kept ? kept === 'disconnect' : ['off', 'failed'].includes(m.state))) acts.append(button('Connect', 'mod-connect', () => connect(m), 'go')); if (!m.fixed && (kept ? kept === 'connect' : ['on', 'failed'].includes(m.state))) acts.append(button('Disconnect', 'mod-disconnect', () => disconnect(m)));
+    const kept = keptOf(m); if (!m.fixed && (kept ? kept === 'disconnect' : ['off', 'failed'].includes(m.state))) acts.append(button('Connect', 'mod-connect', () => connect(m), 'go')); if (!m.fixed && (kept ? kept === 'connect' : ['on', 'failed'].includes(m.state))) acts.append(button('Disconnect', 'mod-disconnect', () => disconnect(m)));
     head.append(name, el('span', 'modstate', word, { 'data-tone': tone, 'data-testid': 'mod-state' }), mid, acts); head.addEventListener('click', (ev) => { if (!ev.target?.closest?.('button') && !String(win.getSelection?.() ?? '')) flip(); });
     row.append(head); if (isOpen) row.append(bodyOf(m)); return row;
   }

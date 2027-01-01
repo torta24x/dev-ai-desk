@@ -39,12 +39,12 @@ export function connectorsHere(config, { publicMode = false } = {}) {
 }
 
 // One for both listeners. connectors = openConnectors(...); config = the live config; fileConfig() = config.json as it was read.
-export function openConnectorsDoor({ connectors, config, fileConfig = () => config, passcodes, dbFile, dataDir, root, home = process.env.HOME ?? '', env = process.env, run = makeRun(), fetch = globalThis.fetch, now = Date.now, deskPort = null, onChange = async () => {}, log = console.error, gh = () => findGh('gh', { env: childEnv(env, home), home }),
+export function openConnectorsDoor({ connectors, config, fileConfig = () => config, passcodes, dbFile, dataDir, root, home = process.env.HOME ?? '', env = process.env, run = makeRun(), fetch = globalThis.fetch, now = Date.now, deskPort = null, reposOn = () => undefined, onChange = async () => {}, log = console.error, gh = () => findGh('gh', { env: childEnv(env, home), home }),
   audit = openConnectorAudit({ file: dbFile, now }), door = openDoor({ passcodes, owners: config.owners ?? [], file: join(dataDir, 'connector-tries.log'), now, say: SAY }) }) {
   const testing = new Map(), refusedAt = new Map(); // testing: id -> when its last test began, and whether it runs
   const has = (who) => { try { return passcodes?.has(who) === true; } catch { return no('passcodes_unreadable', 'the passcode file cannot be read', 'In a terminal, in the folder of the desk: node src/passcode.mjs <name>'); } };
   const answer = (who) => {
-    const v = connectors.view(fileConfig()), kinds = new Set(v.connectors.filter((c) => !c.unused).map((c) => c.kind)); let passcode = false, rows = []; try { passcode = has(who); } catch { /* said at the first change */ } try { rows = audit.last(20); } catch { /* the list stays empty */ }
+    const v = connectors.view(fileConfig(), { reposOn: reposOn() }), kinds = new Set(v.connectors.filter((c) => !c.unused).map((c) => c.kind)); let passcode = false, rows = []; try { passcode = has(who); } catch { /* said at the first change */ } try { rows = audit.last(20); } catch { /* the list stays empty */ }
     return { on: true, version: VERSION, kinds: KINDS, ...v, checklist: [{ id: 'passcode', done: passcode }, ...KIND_IDS.filter((k) => !KINDS[k].optional).map((kind) => ({ kind, done: kinds.has(kind) }))], audit: rows, passcode };
   };
   const prompt = () => { const file = join(root, 'INSTALL-PROMPT.md'); try { if (statSync(file).size <= PROMPT_BYTES) return { text: readFileSync(file, 'utf8') }; } catch { /* not there */ } return no('not_found', 'the install prompt is not there'); };

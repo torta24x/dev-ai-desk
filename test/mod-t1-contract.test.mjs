@@ -14,7 +14,7 @@ import { mk } from './fixtures/modules-desk.mjs';
 
 const fault = (more, kind = 'docs') => { try { defineModule({ ...mk(kind), ...more }); return null; } catch (e) { return `${e.at} ${e.code}`; } };
 test('MOD-T1 s1 each fault has its place', () => {
-  assert.equal(fault({}), null); assert.equal(fault({ kind: 'mine' }), 'module mine.kind unknown_kind');
+  assert.equal(fault({}), null); const once = defineModule(mk('docs')); assert.equal(once.about, ''); assert.deepEqual(defineModule(once), once, 'its own result is taken again'); assert.equal(fault({ about: ' x' }), 'module docs.about bad_text'); assert.equal(fault({ kind: 'mine' }), 'module mine.kind unknown_kind');
   for (const [more, want] of [[{ label: '' }, 'label bad_text'], [{ needs: ['docs'] }, 'needs[0] unknown_kind'], [{ uses: ['x'] }, 'uses[0] unknown_kind'], [{ instances: 'two' }, 'instances bad_choice'], [{ byDefault: true }, 'byDefault bad_choice'], [{ fields: [{ key: 'A', label: 'a', type: 'text' }] }, 'fields[0].key bad_key'],
     [{ fields: [{ key: 'a', label: 'a', type: 'secret' }] }, 'fields[0].type bad_type'], [{ fields: [{ key: 'a', label: 'a', type: 'choice' }] }, 'fields[0].options missing'], [{ fields: [{ key: 'a', label: 'a', type: 'text' }], secrets: [{ key: 'a', label: 'b' }] }, 'secrets[0].key bad_key'],
     [{ routes: [{ method: 'DELETE', path: /^\/api\/x$/ }] }, 'routes[0].method bad_choice'], [{ routes: [{ method: 'GET', path: /\/api\/x/ }] }, 'routes[0].path not_anchored'], [{ routes: [{ method: 'GET', path: /^\/api\/x$/, off: 404 }] }, 'routes[0].off bad_shape'], [{ jobs: [{ name: 'a', everyMs: 1 }] }, 'jobs[0] bad_shape'],

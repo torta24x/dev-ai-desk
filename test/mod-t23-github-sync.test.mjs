@@ -40,6 +40,8 @@ test('MOD-T23 s4 s5 its life', async (t) => {
     await sync.round(); await new Promise((r) => { setTimeout(r, 200); }); assert.equal(gh.calls(), n, 'no call after the stop'); assert.equal(sync.status().at, at, 'no round after the stop');
     assert.equal((await m.connect('github-sync')).ok, true, m.list()[0].reason); const again = m.part('github-sync').ghSync; await until(() => again.status().at); assert.ok(gh.calls() > n); await m.stopAll(); assert.equal(m.state('github-sync'), 'off');
   });
+  // no Delete data: the file holds which ticket is which issue. Without it the next start in write mode makes every issue a second time.
+  assert.deepEqual(def.data, [], 'the pairs of tickets and issues are never offered for deletion');
   assert.equal(nothingLeft(left), null); assert.deepEqual(names, PARTS['github-sync']); assert.ok(existsSync(join(b.dataDir, 'gh-sync.sqlite')));
 });
 test('MOD-T23 s6 a gh that hangs', async (t) => {

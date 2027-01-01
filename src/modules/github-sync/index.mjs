@@ -40,6 +40,7 @@ export default defineModule({
     { key: 'pollSeconds', label: 'Seconds between two rounds', type: 'number', fallback: 60, configKey: 'githubSync.pollSeconds' },
     { key: 'perHour', label: 'Changes in an hour, at most', type: 'number', fallback: 400, configKey: 'githubSync.perHour' }],
   routes: [{ method: 'GET', path: /^\/api\/gh-sync$/, off: 'pass' }], jobs: [{ name: 'round', everyMs: 60_000 }],
-  data: ['gh-sync.sqlite', 'gh-sync.sqlite-wal', 'gh-sync.sqlite-shm'],
+  // Nothing to delete by a press: gh-sync.sqlite holds which ticket is which issue. Without it the next start in write mode makes every issue a second time.
+  data: [],
   legacy: (config) => ({ on: config?.githubSync?.enabled === true, values: given(config?.githubSync) }), test, start,
 });

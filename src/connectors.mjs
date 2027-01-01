@@ -122,8 +122,9 @@ export function openConnectors({ dataDir, keyDir = keyDirOf(), root, home = proc
 
   // Activity and the chat list read config.repos once, at the start: does a repo that came or went change that list? No list = no.
   const atStart = good().map((e) => e.raw), folders = (config, rows) => JSON.stringify(foldersOf(overlay(config, rows)?.repos, home)?.sort() ?? null);
-  const view = (config) => {
-    const lost = shadowed(config, good().map((e) => e.raw));
+  // reposOn: is the module that reads the repos on? It wins over branches.enabled of the file, both ways. Not given = the word of the file.
+  const view = (config, { reposOn } = {}) => {
+    const lost = shadowed(typeof reposOn === 'boolean' ? { ...config, branches: { ...config?.branches, enabled: reposOn } } : config, good().map((e) => e.raw));
     return { broken, restart: pending || folders(config, atStart) !== folders(config, good().map((e) => e.raw)), shadowed: lost.map(({ id, keys }) => ({ id, keys })), connectors: entries.map((e) => {
       if (e.code) { const r = isObj(e.raw) ? e.raw : {}, kind = typeof r.kind === 'string' && Object.hasOwn(KINDS, r.kind) ? r.kind : null; return { id: e.id, kind, name: kind && typeof r.name === 'string' && !checkConnector({ kind, name: r.name }).some((f) => f.at.endsWith('.name')) && redactText(r.name) === r.name ? r.name : 'not readable', secrets: {},
         test: { at: null, ok: false, why: e.code, fix: e.code === 'secret_in_file' ? 'A secret stood in the file: remove this connector and make a new secret at its service' : 'Remove it, then add it again' }, fromConfig: [], live: false, unused: e.code }; }

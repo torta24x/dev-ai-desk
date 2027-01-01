@@ -22,6 +22,8 @@ async function openReader(ctx) {
 }
 
 async function start(ctx) {
+  // No project left and not on in the file: nobody gets a reader, so each page answers as a desk with no Branches. Asked anew each time, for a connector comes and goes.
+  const left = () => ctx.config.branches?.enabled === true || (Array.isArray(ctx.config.branches?.repos) && ctx.config.branches.repos.length > 0);
   let reader = await openReader(ctx), ended = false, swap = Promise.resolve();
   async function change() {
     if (ended) return; await reader.idle();
@@ -34,11 +36,12 @@ async function start(ctx) {
     try { return await Promise.race([mine.then(() => true), new Promise((r) => { timer = setTimeout(r, REOPEN_WAIT_MS, false); })]); } finally { clearTimeout(timer); }
   }
   function status() {
+    if (!left()) return { ok: true, note: 'no project yet: add a Repo under Connectors' };
     const all = reader.health(), bad = all.find((x) => x.why); if (bad) return { ok: false, why: `${bad.name}: ${bad.why}`, fix: 'Check the folder of this project' };
     const note = `${all.length} project${all.length === 1 ? '' : 's'}`;
-    return { ok: true, note: ctx.config.branches?.enabled === false ? `${note}; config.json has branches.enabled false: the page wins, set it to true there too` : note };
+    return { ok: true, note: ctx.config.branches?.enabled === false ? `${note}; config.json has branches.enabled false, Connect here wins` : note };
   }
-  return { part: { branchesHold: { now: () => ({ branches: reader }) }, reopen }, status, stop: async () => { ended = true; await reader.stop(); await swap; } };
+  return { part: { branchesHold: { now: () => ({ branches: left() ? reader : null }) }, reopen }, status, stop: async () => { ended = true; await reader.stop(); await swap; } };
 }
 
 async function test(_values, ctx) {
@@ -65,5 +68,5 @@ export default defineModule({
     { key: 'replayHome', label: 'Folder of replay stamps', type: 'path', configKey: 'branches.replayHome' }],
   routes: [route(/^\/api\/branches$/), route(/^\/api\/branches\/shot$/), route(/^\/api\/branches\/events$/), route(/^\/api\/branches\/run$/)],
   tabs: [{ id: 'brTab', view: 'branches', label: 'Branches' }], data: ['branches-state.json'],
-  legacy: (config) => ({ on: config?.branches?.enabled === true, values: given(config?.branches, KEYS) }), test, start,
+  legacy: (config) => ({ on: config?.branches?.enabled === true, values: given(config?.branches, KEYS), ...(config?.branches?.enabled === false ? { hint: 'config.json has branches.enabled false; Connect here wins' } : {}) }), test, start,
 });

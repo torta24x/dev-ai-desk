@@ -39,7 +39,7 @@ const USES = ['let data = { tickets: [], config: { users: [], maxBuilding: 0 } }
   'function splitFor(config = {})', 'mountDual({ root, cards, config = {}, ', 'const split = splitFor(config);', "(inForce.source === 'config' ? 'config' : 'word file')",
   "(model.inForce.source === 'config' ? S.config : S.file)"];
 // the word in a text for people; a new such text goes here
-const TEXTS = ['set usage.envFile in config.json.', 'Set docs.homes in the config of this desk.', "'Set in config'", 'window set in config.flow`', "config: 'the config'", '(config key docs.flows.skill)', "'from config.json'", "'config.json has branches.enabled false: set it to true, then start again'", "'config.json has this already, and it wins'",
+const TEXTS = ['set usage.envFile in config.json.', 'Set docs.homes in the config of this desk.', "'Set in config'", 'window set in config.flow`', "config: 'the config'", '(config key docs.flows.skill)', "'from config.json'", "'config.json has this already, and it wins'",
   // 2027-01-01 (T-0425): Settings > Modules: where a value comes from, a word of the answer and not a read
   "f.required && f.from !== 'config.json'", "f.from === 'config.json' ? 'div'", "f.from === 'config.json' ||", "f.from === 'config.json' ? `from config.json: ", "f.from !== 'config.json' && !isBig"];
 

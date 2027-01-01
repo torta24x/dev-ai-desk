@@ -53,7 +53,7 @@ export function defineModule(def) {
   const at = `module ${typeof def.kind === 'string' ? def.kind : '?'}`;
   if (!KINDS.includes(def.kind)) fail(`${at}.kind`, 'unknown_kind');
   if (!word(def.label, 40)) fail(`${at}.label`, 'bad_text');
-  if (def.about !== undefined && !word(def.about, 120)) fail(`${at}.about`, 'bad_text');
+  if (def.about !== undefined && def.about !== '' && !word(def.about, 120)) fail(`${at}.about`, 'bad_text');
   for (const list of ['needs', 'uses']) for (const [i, k] of (def[list] ?? []).entries())
     if (!KINDS.includes(k) || k === def.kind) fail(`${at}.${list}[${i}]`, 'unknown_kind');
   if (![undefined, 'one', 'many'].includes(def.instances)) fail(`${at}.instances`, 'bad_choice');

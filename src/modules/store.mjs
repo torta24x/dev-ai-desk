@@ -30,7 +30,8 @@ export function openModuleStore({ dataDir, log = console.error }) {
   const file = join(dataDir, DATA_FILE), got = readObject(file); let fault = got.fault;
   if (!fault && got.data && !isObj(got.data.modules ?? {})) fault = 'bad_file';
   if (fault) log(`modules: ${file} cannot be used (${fault}); the desk starts as its config says`);
-  const data = fault ? null : got.data, fresh = data?.fresh === true; let modules = {};
+  const data = fault ? null : got.data, fresh = fault ? undefined : data?.fresh === true; // undefined = not known: the public address then stays closed without a sign-in
+   let modules = {};
   // Only what is known is taken: a kind of this version, on as true or false, values as an object.
   for (const [kind, m] of Object.entries(data?.modules ?? {})) if (KINDS.includes(kind) && isObj(m)) modules[kind] = { ...(typeof m.on === 'boolean' ? { on: m.on } : {}), ...(isObj(m.values) ? { values: m.values } : {}) };
   return {

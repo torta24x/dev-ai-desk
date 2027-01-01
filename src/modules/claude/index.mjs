@@ -28,7 +28,8 @@ export default defineModule({
     { key: 'limits', label: 'Help at a usage limit', type: 'bool', fallback: false, configKey: 'limits.on' },
   ],
   // On as today: each of the three parts runs by its own key, so a desk with only usage or only limits keeps it.
-  legacy: (config) => ({ on: Boolean(config?.loginCommand) || usageOn(config) || limitsEnabled(config),
+  // 2027-01-01 (T-0425): and with the handover on, for that one needs this module and ran without a sign-in command.
+  legacy: (config) => ({ on: Boolean(config?.loginCommand) || usageOn(config) || limitsEnabled(config) || config?.handover?.enabled === true,
     values: { claudeDir: config?.paths?.claudeDir, accountsDir: config?.paths?.accountsDir, usage: config?.system?.claudeUsage, limits: config?.limits?.on } }),
   async test(values, ctx) {
     const { claudeDir } = foldersNow({ ...ctx, values });

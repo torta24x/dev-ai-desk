@@ -6,7 +6,7 @@ const CODES = { bad_name: 'not a good name', unknown_key: 'an unknown field', ba
 const STATE = { set: 'set', 'not set': 'not set', again: 'must be entered again' };
 const TIPS = { github: 'The GitHub board sync keeps its own setting', public: 'Test shows that the address answers, not who is behind it', repo: 'The desk runs git and gh in this folder: give only folders that you trust' };
 const HINT = { host: 'server.example.com', port: '22', user: 'someone', keyPath: '~/.ssh/id_desk', deployFile: '/srv/app/last-sha', machine: 'buildbox', path: '~/my-app', url: 'https://...', remote: 'origin', github: 'someone/my-app', dev: 'origin/dev', main: 'origin/main', ci: 'CI, Deploy', configDir: '', login: 'someone' };
-const OFF = 'branches.enabled', OFF_SAYS = 'config.json has branches.enabled false: set it to true, then start again'; // no name clash: the connector is right, the tab is off
+const OFF = 'branches.enabled', OFF_SAYS = 'Branches is off: press Connect at Repos and branches, under Modules'; // no name clash: the connector is right, the module is off
 const ACTS = { add: 'added', change: 'changed', remove: 'removed', secret_set: 'secret set', secret_changed: 'secret changed', secret_removed: 'secret removed', secret_dropped: 'secret taken out, the address changed', import: 'taken in from a file', set_aside: 'file set aside' };
 
 // 2027-01-01 (T-0425): the dialog of the settings screens (Connectors, Modules): one at a time, and always the desk passcode. root = where it hangs.

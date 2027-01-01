@@ -23,7 +23,7 @@ test('MOD-T50 s2 legacy: absent, off, on', () => {
   const on = (c) => def.legacy(c, {}).on;
   assert.deepEqual([on({}), on({ loginCommand: null, limits: { on: false }, system: { claudeUsage: false } }), on({ loginCommand: ['x'] })], [false, false, true]);
   assert.deepEqual([on({ limits: { on: true } }), on({ system: { claudeUsage: true } }), on({ limits: { on: 'yes' } })], [true, true, false], 'usage and limits run today with no sign-in command');
-  assert.equal(def.legacy({ paths: { claudeDir: '/srv/c' } }, {}).values.claudeDir, '/srv/c');
+  assert.equal(on({ handover: { enabled: true } }), true, 'the handover needs it, also with no sign-in command'); assert.equal(def.legacy({ paths: { claudeDir: '/srv/c' } }, {}).values.claudeDir, '/srv/c');
 });
 test('MOD-T50 s3 test(): the folder and the program, each in words', async () => {
   const base = world(), ctx = { ...base }, bad = { ...base, exec: fakeExec([[/^claude /, { code: 127 }]]) };

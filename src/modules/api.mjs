@@ -11,6 +11,7 @@ import { ownPage } from '../signin-origin.mjs';
 import { DeskError } from '../store.mjs';
 import { GENERIC } from './contract.mjs';
 
+export const MODULES_PAGE = '/settings/modules'; // the same place and owner check as the page of the connectors
 export const MODULES_PATH = /^\/api\/modules(?:\/([a-z][a-z0-9-]{0,30})\/(connect|disconnect|test|secret|delete-data))?$/;
 // held, needed_by and the others say "not now": nothing was changed. start_failed is an answer (200): the choice is kept, the module says why it is not on.
 const STATUS = { ...SAME, unknown_kind: 404, held: 409, needed_by: 409, needs_off: 409, fixed: 409, not_off: 409 };
@@ -40,7 +41,7 @@ export function openModulesDoor({ modules, config, passcodes, dbFile, dataDir, n
   const refusedAt = new Map(), testing = new Map(), write = (row) => { try { audit.add(row); } catch { log('modules: a row of the list of changes is not written'); } };
   // A refused try has a row too, at most one a minute for each person and word: a program of this machine must not fill the database.
   function refused(who, row, code) { const key = `${who}|${code}`, t = now(); if (t - (refusedAt.get(key) ?? -Infinity) < MINUTE) return; if (refusedAt.size > 500) refusedAt.clear(); refusedAt.set(key, t); write({ ...row, ok: false, reason: code }); }
-  const answer = () => ({ fresh: modules.fresh, modules: modules.list() });
+  const answer = () => ({ fresh: modules.fresh === true, modules: modules.list() });
   async function look(kind, b) {
     const last = testing.get(kind), t = now(); if (last && (last.runs || t - last.at < GAP_MS)) no('busy', 'this module was tested just now', 'Wait 2 seconds, then press Test again');
     const mine = { at: t, runs: true }; testing.set(kind, mine); try { return await modules.test(kind, { values: b.values }); } finally { mine.runs = false; }

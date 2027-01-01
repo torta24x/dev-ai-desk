@@ -40,7 +40,7 @@ import { handoverRoute } from './handover-api.mjs'; // Δ 2026-12-24 (T-0247)
 import { openDoor } from './handover-door.mjs'; // Δ 2026-12-25 (T-0247)
 import { openHolds } from './handover-holds.mjs';
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
-import { namedPage, signInParts } from './signin.mjs'; // Δ 2026-12-25 (T-0269): sign-in on both addresses; off unless config.signIn.enabled is true
+import { namedPage, publicDoor, signInParts } from './signin.mjs'; // Δ 2026-12-25 (T-0269): sign-in on both addresses; off unless config.signIn.enabled is true
 import { HTTP_NEW } from './time-contract.mjs';
 import { guestSee } from './guest-view.mjs'; // Delta 2026-12-25 (T-0256): the one door for what a guest gets
 import { ghSyncAnswer } from './gh-sync-start.mjs'; // T-0406
@@ -48,7 +48,7 @@ import { openViewProjects } from './view-projects.mjs'; // 2027-01-01 (T-0269)
 import { foldersOf, ghNameOf, openConnectors, keyDirOf } from './connectors.mjs'; // 2027-01-01 (T-0425): Settings > Connectors
 import { CONNECTORS_PAGE, connectorsHere, openConnectorsDoor } from './connectors-api.mjs';
 import { CLAUDE_HOME, overlay, siteOf } from './connectors-contract.mjs';
-import { openModulesDoor } from './modules/api.mjs'; // 2027-01-01 (T-0425): every outside link is a module
+import { MODULES_PAGE, openModulesDoor } from './modules/api.mjs'; // 2027-01-01 (T-0425): every outside link is a module
 import { findModules, openModules } from './modules/registry.mjs';
 import { seedDefs } from './modules/seed.mjs';
 import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
@@ -395,8 +395,9 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       }
       // Δ 2026-12-25 (T-0269): on, both doors: the rule of this route for this kind of caller, before any page file or route. It only adds a refusal.
       if (signIn) { kind ??= signIn.kind(who); signIn.gate({ kind, method: req.method, path, req }); }
-      if (req.method === 'GET' && path === CONNECTORS_PAGE && connectorsDoor && !connectorsHereNow(req)) return send(res, 404, { error: 'not_found' }); // 2027-01-01 (T-0425): this machine or HTTPS only
-      if (req.method === 'GET' && path === CONNECTORS_PAGE && signIn && !store.config.owners.includes(who)) { res.writeHead(302, { location: '/' }); return res.end(); }
+      const ownerPage = path === CONNECTORS_PAGE || path === MODULES_PAGE;
+      if (req.method === 'GET' && ownerPage && connectorsDoor && !connectorsHereNow(req)) return send(res, 404, { error: 'not_found' }); // 2027-01-01 (T-0425): this machine or HTTPS only
+      if (req.method === 'GET' && ownerPage && signIn && !store.config.owners.includes(who)) { res.writeHead(302, { location: '/' }); return res.end(); }
       if (req.method === 'GET' && (path === '/' || path === '/index.html' || page)) {
         return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, await readFile(join(publicDir, 'index.html')));
       }
@@ -563,6 +564,10 @@ export function flowTickets(store, list) {
   return list.map((t) => ({ ...flowTicket(t), movedAt: moved[t.key] ?? t.startedAt ?? t.createdAt ?? null, stage: { steps: t.fields?.steps ?? null, step: t.fields?.step ?? null, stepAt: t.fields?.stepAt ?? null, blocker: t.fields?.blocker ? { what: wordsOf(t.fields.blocker) } : null } }));
 }
 
+// 2027-01-01 (T-0425): may the public listener open at this start? Its module is on, config.json names it, and a desk that is or may be new has its sign-in on.
+// Asked here too, beside the module's own start: a row that says failed closes no port by itself.
+export const publicOpens = (config, modules, env = process.env) => modules.state('public') === 'on' && Boolean(config.public) && publicDoor(config, { fresh: modules.fresh, env }) === null;
+
 // Started directly: `node src/server.mjs`. Config and data sit beside the code, outside git.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // One code copy, many boards: DESK_HOME is a board's own folder (config.json, desk.sqlite, passcodes.json).
@@ -614,21 +619,23 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // A Repo connector came, changed or went: the config takes it in place (the store and both listeners hold this object), then the module reads with a new reader.
   const wait = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); });
   async function reposChanged() {
+    const any = () => Boolean(modules.part('repos')?.branchesHold.now().branches), had = any();
     if (fileConfig === config) fileConfig = structuredClone(config); // from now on the desk writes into config, so the words of the file are kept apart
     const next = overlay(fileConfig, connectors.list()); for (const key of ['branches', 'repos']) { if (next[key] === undefined) delete config[key]; else config[key] = structuredClone(next[key]); }
     viewProjects.serve(config);
-    const repos = modules.part('repos'); if (repos?.reopen) await repos.reopen(); else await Promise.race([modules.follow('repos'), wait(2000)]); // the answer does not wait for a long read
+    const repos = modules.part('repos'); // the answer does not wait for a long read
+    if (!repos?.reopen) await Promise.race([modules.follow('repos'), wait(2000)]); else { await repos.reopen(); if (any() !== had) await Promise.race([modules.renew('repos'), wait(2000)]); } // the first project came, or the last one went
   }
   const onChange = async (kind) => {
     if (kind === 'repo') await reposChanged(); const name = kind === 'repo' ? 'repos' : kind;
     if (modules.fresh && !modules.chosen(name) && connectors.list().some((c) => c.kind === kind)) await modules.connect(name); // a new desk: who adds a connector wants its module
   };
-  const connectorsDoor = openConnectorsDoor({ connectors, config, fileConfig: () => fileConfig, passcodes, dbFile, dataDir, root: ROOT, home, gh: () => ghNameOf(config, example, home), deskPort: port, onChange }); // 2027-01-01 (T-0425): one for both listeners; it makes no file before the first change
+  const connectorsDoor = openConnectorsDoor({ connectors, config, fileConfig: () => fileConfig, passcodes, dbFile, dataDir, root: ROOT, home, gh: () => ghNameOf(config, example, home), deskPort: port, reposOn: () => modules.state('repos') === 'on', onChange }); // 2027-01-01 (T-0425): one for both listeners; it makes no file before the first change
   const modulesDoor = openModulesDoor({ modules, config, passcodes, dbFile, dataDir });
   const layouts = openLayouts({ file: join(dataDir, 'layout.sqlite'), config, kindOf }); // Δ 2026-12-22 (T-0218): one store for both listeners
   const both = { modules, modulesDoor, dataDir, inboxDir, logsDir: config.activityDir ?? site.projectsDir, viewProjects, passcodes, connectors: connectorsDoor, layouts, held };
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set, and its module is on at this moment.
-  const publicOn = modules.state('public') === 'on' && Boolean(config.public);
+  const publicOn = publicOpens(config, modules);
   // Δ 2026-12-13 (T-0128): the Access gate. Bad config throws: never silently open.
   const access = publicOn && config.access?.enabled ? openAccess({ ...config.access, fetchJson: httpsJson }) : null;
   // 2027-01-01 (T-0425): a public port that cannot be used costs the public listener only: one line, and the desk on this machine goes on, with the page that can fix it.
