@@ -5,7 +5,7 @@ export const STATES = Object.freeze(['off', 'starting', 'on', 'failed']);
 export const KINDS = Object.freeze(['repos', 'github', 'github-sync', 'ci', 'server', 'deploy', 'sessions', 'claude', 'chat', 'handover',
   'machines', 'docs', 'reports', 'notify', 'public', 'signin', 'usage', 'mytime', 'system']);
 export const FIELD_TYPES = Object.freeze(['text', 'path', 'host', 'port', 'user', 'url', 'number', 'bool', 'list', 'choice']);
-export const LIMITS = Object.freeze({ startMs: 15000, stopMs: 5000, testMs: 10000, reason: 200, fields: 30, routes: 40 });
+export const LIMITS = Object.freeze({ startMs: 90000, stopMs: 5000, testMs: 10000, reason: 200, fields: 30, routes: 40 });
 // <data folder>/modules.json, 0600: { version, fresh?, modules: { <kind>: { on, values } } }; never a secret.
 // fresh true (written by the installer only): a kind is on only when this file says so; legacy() gives values, never on.
 export const DATA_FILE = 'modules.json';
