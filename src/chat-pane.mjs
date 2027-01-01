@@ -11,7 +11,7 @@ import { linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, wr
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { ASKING, BUSY } from './sessions.mjs';
-import { procStat } from './proc-stat.mjs';
+import { procStat, wrapped } from './proc-stat.mjs';
 import { readScreen } from './pane-screen.mjs';
 export { readScreen };
 
@@ -92,7 +92,7 @@ export function openChatPane({ exec, execIn = realExecIn, inputLine, inputFrame,
     if (!PANE.test(s?.pane ?? '')) return no('not_running');
     const r = await tmux('display-message', '-p', '-t', s.pane, INFO); const file = fileOf(s); if (!file) return no('not_running');
     const [dead, mode, off, panePid, command, where, more] = r.code === 0 ? String(r.stdout).trim().split('|') : [];
-    if (more !== undefined || dead !== '0' || off !== '0' || where !== file.tmux || !['claude', 'node'].includes(command)) return no('not_running');
+    if (more !== undefined || dead !== '0' || off !== '0' || where !== file.tmux || (!['claude', 'node'].includes(command) && !wrapped(s.pid, readStat))) return no('not_running');
     if (mode !== '0') return no('copy_mode');
     const st = readStat(s.pid);
     if (!st || st.start !== String(file.procStart) || !['R', 'S', 'D'].includes(st.state) || !(st.pgrp > 0) || st.pgrp !== st.tpgid) return no('not_running');

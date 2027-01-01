@@ -17,7 +17,7 @@ import { faults, LINE, menuWith, MENU, open, parkBox, U } from './fixtures/hando
 const K = () => import('../src/handover-keys.mjs'), BIN = '/home/user/.local/bin/claude';
 const exe = (w, p, to) => { const d = join(w.procDir, String(p.pid)); mkdirSync(d, { recursive: true }); symlinkSync(to, join(d, 'exe')); return p; };
 const kinds = async (w) => new Map([...(await (await K()).processes(w.box)).values()].map((p) => [p.pid, p]));
-const statOf = (w, p, pgrp, tpgid) => writeFileSync(join(w.procDir, String(p.pid), 'stat'), `${p.pid} (x) S ${p.ppid} ${pgrp} ${p.sid} 34816 ${tpgid} 0 0 0 0 0 1 1 0 0 20 0 1 0 ${p.start} 1 1\n`);
+const statOf = (w, p, pgrp, tpgid, comm = 'x') => writeFileSync(join(w.procDir, String(p.pid), 'stat'), `${p.pid} (${comm}) S ${p.ppid} ${pgrp} ${p.sid} 34816 ${tpgid} 0 0 0 0 0 1 1 0 0 20 0 1 0 ${p.start} 1 1\n`);
 
 const SOON = { 'the start script with flags before the id': ['bash', BIN, '--remote-control', 'a', '--resume', U(1)], 'the start script alone': ['/usr/bin/bash', BIN],
   'sh -c with -r': ['sh', '-c', `claude -r ${U(1)}`], 'sh -c with --continue': ['sh', '-c', 'cd /x && claude --continue'], 'a login shell that starts it later': ['bash', '-lc', `sleep 5; '${BIN}' --model opus --resume ${U(1)}`],
@@ -52,9 +52,11 @@ test('HND-T75 s3 other names', async (t) => {
   const m = await kinds(w); assert.deepEqual(yes.map((p) => m.get(p).kind), yes.map(() => 'claude')); assert.deepEqual(no.map((p) => m.get(p).kind), no.map(() => null));
 });
 
-test('HND-T75 s4 tmux calls the window "sh": window_shape, no key', async (t) => {
+// Δ 2027-01-01 (lead: "find claude as a child of the pane process, not only pane_current_command"): with only its own shells above it keys go in (HND-T80 s6); another program there = no key, as before.
+test('HND-T75 s4 tmux calls the window by another name: its own shells are fine, anything else is window_shape and gets no key', async (t) => {
   const { windowShape } = await K(), w = parkBox(t), v = w.session('alder', 1); assert.equal(windowShape(w.procDir, v.main.pid), null); // a plain shell started it
-  v.pane.cmd = 'sh'; for (const p of [v.shell, v.main]) statOf(w, p, v.shell.pid, v.shell.pid); assert.equal(windowShape(w.procDir, v.main.pid), 'window_shape');
+  v.pane.cmd = 'sh'; for (const p of [v.shell, v.main]) statOf(w, p, v.shell.pid, v.shell.pid, p === v.shell ? 'sh' : 'claude'); assert.equal(windowShape(w.procDir, v.main.pid), null);
+  v.pane.cmd = 'script'; statOf(w, v.shell, v.shell.pid, v.shell.pid, 'script'); assert.equal(windowShape(w.procDir, v.main.pid), 'window_shape');
   const { park, keys } = await open(w); assert.deepEqual(await keys.claude(v.row).exit(), { state: 'stuck', code: 'window_shape' });
   await assert.rejects(park.park(v.row).act({ resting: [] }), (e) => e.code === 'window_shape' && e.state === 'PARK_STUCK'); assert.deepEqual(w.keys(), []); assert.ok(w.alive(v)); assert.equal(windowShape(w.procDir, 99), null);
 });
