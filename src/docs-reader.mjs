@@ -4,6 +4,7 @@
 //     docs = the checked block of docsConfig; inForce() = the flow word of now; now = a clock that never steps back
 // Interface: peek(), map(have), flows(), graphs(), graph(id) answer at once from the last finished scan; file(id) is a promise.
 //   A map or flows answer is { text } (the thread's own string, handed on as it is) or a small object.
+//   2027-01-01 (T-0425): child(thread) is told of each thread that is made, so the registry of the modules can end it too.
 //   Refusals are DeskErrors: not_found, docs_busy, docs_slow. No answer, error or log line holds a path or file text.
 //   Δ 2026-12-25 (T-0251): a file asked for while a scan runs waits for it, scanWaitMs at most; fileMs counts from its end. Then,
 //   or when the thread stops in the scan, the answer is { on, reading: true } as for the map, and the page asks again.
@@ -19,7 +20,7 @@ const noGraph = () => new DeskError('not_found', 'no such diagram');
 export const notThere = () => new DeskError('not_found', 'no such file'); // one wording: never there, gone, or no longer allowed
 
 export function createDocsReader({ docs, home, inForce = () => null, workerFile = WORKER, backoffMs = 1000, fileMs = 5000, scanWaitMs = 15_000, scanMs = 120_000, saveMs = 60_000, maxFiles = 4,
-  log = console.error, now = () => performance.now() } = {}) {
+  log = console.error, now = () => performance.now(), child = (w) => w } = {}) {
   let last = null, worker = null, flight = null, backoff = null, endedAt = null, seq = 0, stopped = false;
   const stale = (text) => (failed ? `{"stale":${JSON.stringify(failed)},${text.slice(1)}` : text); // Δ 2026-12-25 (T-0252): the last scan failed; `at` in the text stays that of the good one
   let failures = 0, failed = null, told = null, scans = 0, restarts = 0;
@@ -35,7 +36,7 @@ export function createDocsReader({ docs, home, inForce = () => null, workerFile 
   function spawn() {
     try {
       const w = new Worker(workerFile, { workerData: { docs, home }, resourceLimits: { maxOldGenerationSizeMb: HEAP_MB } });
-      worker = w; known = false;
+      worker = w; known = false; child(w);
       w.on('message', (m) => { if (w === worker) message(m); });
       w.on('error', (e) => crashed(w, codeOf(e)));
       w.on('messageerror', (e) => crashed(w, codeOf(e)));
