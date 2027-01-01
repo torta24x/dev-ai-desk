@@ -27,6 +27,8 @@ export const RULES = Object.freeze([
   row('login-page', 'GET', /^\/login$/, [], { own: true }),
   row('login', 'POST', /^\/login$/, [], { own: true }),
   row('logout', 'POST', /^\/logout$/, [], { own: true }),
+  row('forgot', 'POST', /^\/login\/forgot$/, [], { own: true, doors: 'public' }), // 2027-01-01 (T-0437)
+  row('reset', 'POST', /^\/login\/reset$/, [], { own: true, doors: 'public' }),
   row('health', 'GET', /^\/api\/health$/, [], { own: true, doors: 'local' }),
   row('inbox', 'POST', /^\/api\/inbox\/[^/\s]*$/, [], { own: true, doors: 'public' }),
 

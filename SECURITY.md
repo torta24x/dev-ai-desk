@@ -35,6 +35,23 @@ Good to know:
 - A change of `owners`, `users` or `agents` needs a new start.
 - A roll back to a build without the sign-in opens the local address again. Switch off first.
 
+## The reset link for a forgotten passcode
+
+Off unless `public.reset.command` is set. It is on the public sign-in page only. Steps: [docs/sign-in.md](docs/sign-in.md#forgot-passcode).
+
+- The answer to an ask is the same for every name and goes out before the desk looks at the name. The token is 256 random bits; the disk keeps its sha256. It stands behind the # of the link, so no server log and no Referer has it.
+- The address in the link comes from the config or from the file it names, never from a request.
+
+What it does not stop:
+
+- Who knows a name can have a link sent to its owner: one in 20 minutes for a name, up to 6 an hour for the whole desk. In those 20 minutes the owner gets no second link, but the one that came works for him. Links that could not be sent are counted apart, also 6 an hour.
+- A flood of more than 300 asks and wrong links in an hour, from many addresses, stops every new ask for that hour. A link that was sent still works. `node src/passcode.mjs <name>` in the server shell stays the way out.
+- The link is in the hands of the sender for 15 minutes. Whoever reads that channel in that time can use it.
+- The passcode that a link sets is the one that also gates prompt sends, the chat and the handover.
+- The start of the command costs the desk a few milliseconds, and it starts only for a name that may reset. A caller who times other requests at that moment may see it.
+- Two desk processes on one data folder are not made safe against each other.
+- When the link file cannot be written after a use, the used link is dead only until the desk starts again, so for 15 minutes at most.
+
 ## What a guest sees
 
 A guest is a person at the public address who is not an owner, or a view user at either address. One rule decides it: `guestOf` in `src/guest-view.mjs`. Every JSON answer after the sign-in passes that file. A route that has no row there answers a guest 404. With the sign-in on, the sign-in is asked first, so an address that it does not know answers a view user 403.

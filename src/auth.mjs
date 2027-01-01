@@ -68,6 +68,7 @@ export function openSessions({ ttlMs = 12 * 3600_000, maxFails = 5, lockMs = 15 
   return {
     locked(ip, now = Date.now()) { const f = fails.get(ip); return Boolean(f && f.count >= maxFails && now - f.since < lockMs); },
     failed(ip, now = Date.now()) { sweep(now); const f = fails.get(ip); if (!f || now - f.since >= lockMs) fails.set(ip, { count: 1, since: now }); else f.count++; },
+    forgive(ip) { fails.delete(ip); }, // 2027-01-01 (T-0437): after a good reset link
     // A session lives only while its person's stamp is still the one it started under.
     start(user, ip) { sweep(Date.now()); fails.delete(ip); const token = randomBytes(32).toString('hex'); sessions.set(token, { user, stamp: stampOf(user), until: Date.now() + ttlMs }); return token; },
     end(cookieHeader) { const token = tokenOf(cookieHeader); if (token) sessions.delete(token); },

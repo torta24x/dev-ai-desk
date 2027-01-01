@@ -41,6 +41,8 @@ import { openDoor } from './handover-door.mjs'; // Δ 2026-12-25 (T-0247)
 import { openHolds } from './handover-holds.mjs';
 import { openLayouts, originCheck } from './layout-api.mjs'; // Δ 2026-12-22 (T-0218): each person's window sizes
 import { namedPage, publicDoor, signInParts } from './signin.mjs'; // Δ 2026-12-25 (T-0269): sign-in on both addresses; off unless config.signIn.enabled is true
+import { ownPage } from './signin-origin.mjs';
+import { openReset } from './signin-reset.mjs'; // 2027-01-01 (T-0437): the reset link of the public sign-in page; off unless config.public.reset is set
 import { HTTP_NEW } from './time-contract.mjs';
 import { guestSee } from './guest-view.mjs'; // Delta 2026-12-25 (T-0256): the one door for what a guest gets
 import { ghSyncAnswer } from './gh-sync-start.mjs'; // T-0406
@@ -233,6 +235,13 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   // Δ 2026-12-25 (T-0269): signIn = the sign-in of this listener, or null: off, and every line below runs as before. On, the sessions are its own, kept on disk.
   const signIn = arguments[1]?.signIn ?? null;
   const sessions = signIn ? signIn.sessions : openSessions({ ttlMs: hours * 3600_000, stampOf: (u) => (passcodes && isPerson(store.config, u) ? passcodes.stamp(u) : null) });
+  // 2027-01-01 (T-0437): openReset(...) or null (off): its two routes are then not there. The public listener only.
+  const reset = publicMode ? (arguments[1]?.reset ?? null) : null, resetPage = ownPage(store.config, { publicMode: true });
+  // The sign-in page with the reset: no other site may show it in a frame, and its address goes to nobody.
+  const RESET_HEADERS = { 'referrer-policy': 'no-referrer', 'content-security-policy': "frame-ancestors 'none'", 'x-frame-options': 'DENY' };
+  const objectOf = (b) => (b !== null && typeof b === 'object' ? b : {});
+  // The answer goes first and is the same for every name; the look at the name comes after it.
+  const askReset = (res, user, from) => { send(res, 200, { ok: true, message: 'If the name is known, a reset link was sent.' }); setImmediate(() => { try { reset.ask({ typed: typeof user === 'string' && user.length <= 200 ? user : '', ...from }); } catch { console.warn('reset_ask'); } }); };
   // The Set-Cookie of the public sign-in (a token) and sign-out (null): the sign-in's own lines when it is on, else the one line of before.
   const publicCookie = (token) => (signIn ? sessions.cookies(token, { secure: secureCookie })
     : token ? `desk_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.round(hours * 3600)}${secureCookie ? '; Secure' : ''}` : 'desk_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
@@ -368,7 +377,10 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
           jwtUser = v.user;
         }
         if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', publicCookie(null)); return send(res, 200, { ok: true }); }
-        if (path === '/login' && req.method === 'GET') return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, named(await readFile(join(publicDir, 'login.html'), 'utf8')));
+        if (path === '/login' && req.method === 'GET') return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...(reset ? RESET_HEADERS : {}) }, (reset?.page ?? String)(named(await readFile(join(publicDir, 'login.html'), 'utf8'))));
+        // 2027-01-01 (T-0437): a forgotten passcode: ask for a link, then set a new one with it. Each is one line, so that the readers of the routes see its method and its calls.
+        if (reset && path === '/login/forgot' && req.method === 'POST') { if (!resetPage(req)) return send(res, 403, { error: 'bad_origin', message: 'refused' }); return askReset(res, objectOf(await readBody(req, 4096)).user, { ip, jwtUser, accessOn: Boolean(access) }); }
+        if (reset && path === '/login/reset' && req.method === 'POST') { if (!resetPage(req)) return send(res, 403, { error: 'bad_origin', message: 'refused' }); const { token, passcode, again } = objectOf(await readBody(req, 4096)); const r = reset.use({ token, passcode, again, ip, jwtUser, accessOn: Boolean(access), locked: sessions.locked, failed: sessions.failed, forgive: sessions.forgive }); return send(res, r.status, r.body); }
         if (path === '/login' && req.method === 'POST') {
           const got = await readBody(req); const b = got !== null && typeof got === 'object' ? got : {};
           // Checked after the body is in and counted before the passcode work, so tries sent together are each counted.
@@ -635,6 +647,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const both = { modules, modulesDoor, dataDir, inboxDir, logsDir: config.activityDir ?? site.projectsDir, viewProjects, passcodes, connectors: connectorsDoor, layouts, held };
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set, and its module is on at this moment.
   const publicOn = publicOpens(config, modules);
+  const reset = openReset({ config, dataDir, dbFile, passcodes, signInOn: Boolean(signIn), publicOpens: publicOn }); // 2027-01-01 (T-0437): for the public listener only
   // Δ 2026-12-13 (T-0128): the Access gate. Bad config throws: never silently open.
   const access = publicOn && config.access?.enabled ? openAccess({ ...config.access, fetchJson: httpsJson }) : null;
   // 2027-01-01 (T-0425): a public port that cannot be used costs the public listener only: one line, and the desk on this machine goes on, with the page that can fix it.
@@ -642,7 +655,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   function openPublic() {
     const { port: open } = config.public, at = config.public.host ?? '0.0.0.0', off = (e) => console.error(`${PRODUCT} public listener is off: port ${open} ${Number(open) === port ? "is the desk's own" : why(e)}. Give another public port, then start again; the desk on this machine goes on`);
     try {
-      createDeskServer(store, { ...both, signIn: signIn?.signIn(true), publicMode: true, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, access })
+      createDeskServer(store, { ...both, reset, signIn: signIn?.signIn(true), publicMode: true, secureCookie: Boolean(config.public.secureCookie), sessionHours: config.public.sessionHours, access })
         .on('error', off).listen(open, at, () => console.log(`${PRODUCT} public listener on ${at}:${open}`));
     } catch (e) { off(e); } // a number that is no port is thrown, not told
   }

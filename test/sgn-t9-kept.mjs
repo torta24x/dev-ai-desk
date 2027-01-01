@@ -64,7 +64,9 @@ const EXTRA = [['HEAD', '/'], ['GET', '/board.css'], ['GET', '/panes.js'], ['GET
   ['GET', '/api/ci/runs?user=owner1'], ['PUT', '/api/tickets'], ['DELETE', '/api/tickets/T-1'], ['POST', '/api/zz'], ['POST', '//api/tickets'], ['GET', '/api/tickets/T-999'], ['OPTIONS', '/api/board']];
 // Delta 2026-12-29 (T-0326): the page addresses (/board, /board/T-1) did not exist when the answers were kept; they are
 // proved by NAV-T2 (each door, also with the sign-in off) and SGN-T2 (who may ask), so they are left out here. All that was kept is asked as before.
-const SINCE = ['/board', '/board/T-1'];
+// Delta 2027-01-01 (T-0437, owner "Forgot the password , please add forgot password option on the page"): /login/forgot and /login/reset did not exist when the
+// answers were kept; with no public.reset they answer as an unknown address, which FGT-T1 holds byte for byte. No kept answer is recorded again.
+const SINCE = ['/board', '/board/T-1', '/login/forgot', '/login/reset'];
 export const callList = () => [...ROUTES.filter((r) => !SINCE.includes(r.path) && !(r.method === 'POST' && (r.path === '/login' || r.path === '/logout'))).map((r) => [r.method, r.path]), ...EXTRA];
 
 // What the caller sends on each door, while the sign-in is off: local = the x-desk-user header; public = the session cookie of a person

@@ -16,6 +16,13 @@ The public listener ignores `x-desk-user`; the signed-in person comes from the s
 
 With `signIn.enabled` true the public listener also follows the kinds of [sign-in.md](sign-in.md): an owner is an admin, any other person is a view user and changes nothing. Its sessions are then kept on the disk, so a new start of the desk signs nobody out.
 
+## Forgot passcode
+
+The sign-in page shows **Forgot passcode?** when `public.reset.command` names a program that sends the link, and the desk knows its own https address. The keys are in [config.md](config.md#the-reset-command), the steps for a person in [sign-in.md](sign-in.md#forgot-passcode).
+
+- An ask and a reset must come from the desk's own page. Does the proxy or tunnel rewrite the Host? Then put the address that the browser shows in `public.origins`. Without it both answer `bad_origin`.
+- It works the same with the sign-in on and off.
+
 ## On the Modules page
 
 Two rows of Settings, Modules belong here.

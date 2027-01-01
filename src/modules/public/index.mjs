@@ -4,6 +4,7 @@
 import { testConnector } from '../../connector-tests.mjs';
 import { TYPES } from '../../connectors-contract.mjs';
 import { publicDoor } from '../../signin.mjs';
+import { lastFailedSend } from '../../signin-reset.mjs';
 import { LIMITS, defineModule } from '../contract.mjs';
 
 const NO_PORT = { why: 'port missing', fix: 'Give the port of the public listener, another one than the desk uses, then start the desk again' };
@@ -43,6 +44,8 @@ export default defineModule({
   },
   async start(ctx) {
     const shut = shutOf(ctx); if (shut) throw Object.assign(new Error(shut.why), { fix: shut.fix });
-    return { stop: async () => {}, status: () => { const port = ctx.config?.public?.port ?? ctx.values?.port, bad = portFault(port, ctx.config); return bad ? { ok: false, ...bad } : { ok: true, note: `port ${Number(port)}; a change takes effect at the next start` }; } };
+    return { stop: async () => {}, status: () => { const port = ctx.config?.public?.port ?? ctx.values?.port, bad = portFault(port, ctx.config); if (bad) return { ok: false, ...bad };
+      // 2027-01-01 (T-0437): the page says the same to every asker, so only here an owner learns that no link goes out. No name in it.
+      const lost = ctx.config?.public?.reset ? lastFailedSend({ dbFile: ctx.dbFile, zone: ctx.site?.timeZone }) : null; return lost ? { ok: false, why: `the last reset link could not be sent, ${lost}` } : { ok: true, note: `port ${Number(port)}; a change takes effect at the next start` }; } };
   },
 });

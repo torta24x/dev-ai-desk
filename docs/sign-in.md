@@ -121,12 +121,30 @@ This part is about the Accounts page: which Claude account the sessions use. It 
 | What you see | Do this |
 |---|---|
 | "No admin passcode is set" on the sign-in page | `node src/passcode.mjs <name>` in the server shell, in the folder of the running desk, with its `DESK_HOME` and `DESK_CONFIG`. No new start is needed. |
-| Passcode lost | The same command. It sets a new one. |
+| Passcode lost | **Forgot passcode?** on the public sign-in page, when this desk has it (next part). Else the same command. It sets a new one. |
 | "the passcode file cannot be read" (503) | The same command. It sets a broken file aside and writes a new one; an entry that is no passcode it writes new. |
 | You set a passcode and it does not work | Read the `written:` line of the command. Another file than the desk's = `DESK_HOME` was missing. |
 | A change at the public address says `bad_origin` | Name the address in `public.origins`, see "Switch on", step 6. |
 | `desk` says "no valid token" | `node bin/desk-signin.mjs token <agent>` |
 | Anything else | Go back, see below. |
+
+## Forgot passcode
+
+The public sign-in page can send a reset link. It works with `signIn.enabled` on and off. The local address has no reset: use the command there.
+
+1. Press **Forgot passcode?**, give your name or email, press **Send reset link**. The page says the same for every name.
+2. Open the link that reaches you. To open it uses nothing up, so a preview does no harm.
+3. Give the new passcode two times, 12 characters or more. Then sign in with it.
+
+- A link is good for 15 minutes and for one use. One use ends every link of that person.
+- The new passcode ends the sessions of that person and the lock of the address that you are at.
+- Only a person who has a passcode already gets a link. An agent never does. With the Access gate on, only for the person that Access knows.
+- One link for a name in 20 minutes; the link of before stays good. Each hour: 3 asks for an address, 6 links for the whole desk. Over that the page says the same and nothing is sent.
+- A link that could not be sent does not count for the name. After 6 of them in an hour the desk waits.
+- Each ask, link, refusal and use is a row of the table `reset_audit` in the board database: time, name, address, result. Never the link or a passcode. Rows older than 90 days go at the next ask.
+- The last link could not be sent? An owner sees it, with the time, in Settings, Modules, on the row **Public address**. The reason is in `reset_audit`.
+
+An owner switches it on with `public.reset.command`, see [config.md](config.md#the-reset-command).
 
 ## Go back
 

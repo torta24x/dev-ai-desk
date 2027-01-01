@@ -106,6 +106,41 @@ Set `public` to open the second listener. See [public-access.md](public-access.m
 | public.host | string | 0.0.0.0 | Address it binds to. | "127.0.0.1" |
 | public.secureCookie | boolean | false | Mark the session cookie Secure. Set it behind https. | true |
 | public.sessionHours | number | server default | Sign-in lifetime in hours. | 12 |
+| public.reset.command | string | none (off) | The program that sends a reset link of "Forgot passcode?" to the person. An absolute path; it gets no argument. Needs an address too: `public.reset.urlFile` or `public.url`. | "/opt/desk/send-reset" |
+| public.reset.urlFile | string | none | An absolute path of a text file with one line: the public https address, for example `https://desk.example`. Read at each send. It wins over `public.url`. | "/opt/desk/public-url.txt" |
+
+### The reset command
+
+"Forgot passcode?" stands on the public sign-in page only when `public.reset.command` is set and the public listener opens.
+The address of the link comes from `public.reset.urlFile` or `public.url`, never from a request. It is `https://` and a host, with no path and no slash at the end.
+A wrong key gives one line at the start, `sign-in reset is off: <key>`. The desk reads the keys at its start.
+
+The desk starts the command without a shell, one at a time, with only `PATH` and `HOME` in its environment. It gets one JSON line on stdin:
+
+```json
+{"v":1,"kind":"link","name":"ann","link":"https://desk.example/login#reset=...","expires":"2027-01-01T10:15:00.000Z","minutes":15}
+{"v":1,"kind":"changed","name":"ann","at":"2027-01-01T10:03:00.000Z"}
+```
+
+- `link`: send this link to that person, on a way that only this person reads.
+- `changed`: a link was used. Tell the person that the passcode is another one now.
+- End with code 0 when it is sent. Any other code, or more than 10 seconds, and the link is no good any more. `reset_audit` says why: `command_exit_4`, `command_timeout` or `command_missing`.
+- Write the link into no log and into no argument of another program.
+
+A sample, `/opt/desk/send-reset` (mode 700). It sends mail with a `sendmail` that is set up already:
+
+```sh
+#!/bin/sh
+words=$(cat)
+field() { printf '%s' "$words" | python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1"; }
+case "$(field name)" in
+  ann) to="the address of ann" ;;
+  *) exit 1 ;;
+esac
+{ printf 'To: %s\nSubject: Desk passcode\n\n' "$to"
+  if [ "$(field kind)" = link ]; then printf 'Set a new passcode, good for 15 minutes:\n'; field link; else echo 'Your desk passcode was changed.'; fi
+} | sendmail -t
+```
 
 ## inbox
 

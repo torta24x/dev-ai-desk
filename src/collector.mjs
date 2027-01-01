@@ -70,9 +70,11 @@ const SECRET = [
   /\b([A-Za-z_]{0,40}?(?:password|passwd|passcode|secret|token|api[_-]?key))(["']?\s*[:=]\s*["']?)[^\s"']+/gi, // also accessToken=, "refreshToken": "..."
   /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}/g, // bounded, so a long run of letters is scanned in linear time
 ];
+// 2027-01-01 (T-0437): the token of a passcode reset link, also when the # and the = are encoded, or a line break or a backtick stands after the =. First of all, for a token can look like another secret.
+const RESET_LINK = /(#|%(?:25)*23|&(?:#35|#x23|num);)reset(=|%(?:25)*3[d]|&(?:#61|#x3d|equals);)((?:\s|`|\\[nr]){0,8})[A-Za-z0-9_-]{16,}/gi;
 export function redact(s) {
   if (!s) return s;
-  return s.replace(SECRET[0], '[secret]').replace(SECRET[1], '$1 [secret]').replace(SECRET[2], '$1$2[secret]').replace(SECRET[3], '[email]');
+  return s.replace(RESET_LINK, '$1reset$2$3[hidden]').replace(SECRET[0], '[secret]').replace(SECRET[1], '$1 [secret]').replace(SECRET[2], '$1$2[secret]').replace(SECRET[3], '[email]');
 }
 // Δ 2026-12-06 (T-0105): home folders become ~ (the user name is not sent or kept); the Mac reporter and readInbox share it.
 // Δ 2026-12-19 (T-0143): Windows home folders too (C:\\Users\\<name>, any case, either slash). A Windows user name may hold

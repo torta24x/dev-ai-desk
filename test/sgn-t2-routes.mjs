@@ -21,6 +21,8 @@ export const ROUTES = T(`
   GET   /login                                  both   own
   POST  /login                                  both   own  change
   POST  /logout                                 both   own  change
+  POST  /login/forgot                           public own  change
+  POST  /login/reset                            public own  change
   GET   /api/health                             local  own
   POST  /api/inbox/x                            public own  change
   GET   /api/people                             local  a
@@ -135,6 +137,7 @@ export const ROUTES = T(`
   POST  /api/handover/<run>/back                local  a    change
   POST  /api/handover/<run>/session             local  a    change`);
 
+// Delta 2027-01-01 (T-0437): the two rows of the reset link (public listener only, own gate); literals read /login/forgot and /login/reset too.
 // file -> its code without comments; lines stay lines. dir can be a copy. 2027-01-01 (T-0425): with the two files that open the addresses of the modules. The
 // folders src/modules/<kind>/ and the seed only name addresses that server.mjs answers already; MOD-T5 holds them to this table.
 const OF_MODULES = ['modules/api.mjs', 'modules/contract.mjs'];
@@ -165,7 +168,7 @@ export function samples(source) {
 const REGEX = /\/(\^?\\\/api\\\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\n[])*)\/[a-z]*/g;
 const NOT_GET = /'(POST|PATCH|PUT|DELETE)'/g;
 const fill = (p) => p.replace(/\?.*$/, '').replace(/\$\{[^}]*\}/g, () => (p.startsWith('/api/prompts') ? 'P-1111' : p.startsWith('/api/tickets') ? 'T-1' : 'x'));
-const literals = (line) => [...line.matchAll(/(startsWith\()?(['"`])(?:(?:GET|POST|PATCH) )?(\/api\/[^'"`]*|\/log(?:in|out))\2/g)].map((m) => ({ prefix: Boolean(m[1]), path: fill(m[3]) }));
+const literals = (line) => [...line.matchAll(/(startsWith\()?(['"`])(?:(?:GET|POST|PATCH) )?(\/api\/[^'"`]*|\/log(?:in|out)(?:\/(?:forgot|reset))?)\2/g)].map((m) => ({ prefix: Boolean(m[1]), path: fill(m[3]) }));
 
 // -> { paths: [{ file, line, path }], prefixes: [...], changes: [{ file, line, method, path }], unread: ['file: line'] }
 // paths = each address in the code. changes = each address a line asks for together with a method that is not GET.

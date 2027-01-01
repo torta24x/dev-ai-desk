@@ -78,6 +78,7 @@ export function openDiskSessions({ file, stampOf, now = Date.now, log = console.
         for (const [k, f] of fails) if (!recent(f.since, at, LOCK_MS)) fails.delete(k);
         const f = fails.get(ip); if (f) f.count++; else fails.set(ip, { count: 1, since: at });
       },
+      forgive(ip) { fails.delete(ip); }, // 2027-01-01 (T-0437): after a good reset link
       // How long the caller holds this one wrong answer, in ms. Call it once for each wrong answer: it takes a
       // place. With 20 answers held, the next one goes out at once.
       wait() {

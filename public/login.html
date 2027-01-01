@@ -7,7 +7,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#0b1016;--s:#151c26;--i:#e6ebf2;--m:#96a3b4;--l:#2b3644;--a:#2dd4bf;--a2:#5eead4;--w:#f87171;--wb:#2a1515;--n:#fbbf24;--nb:#2a2110;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--i);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px}
-main{width:min(380px,100%)}
+main{width:min(380px,100%);display:flex;flex-direction:column}
 .card{background:var(--s);border:1px solid var(--l);border-radius:12px;padding:28px 24px;box-shadow:0 8px 30px rgba(15,23,42,.08)}
 .brand{display:flex;align-items:center;gap:12px;margin-bottom:6px}
 .mark{width:40px;height:40px;border-radius:10px;background:var(--a);display:grid;place-items:center;flex:none}
@@ -24,7 +24,10 @@ button.go:hover{background:var(--a2)}button.go:disabled{opacity:.6;cursor:wait}
 .e.on{display:block}
 .note{color:var(--n);background:var(--nb);border-radius:6px;font-size:12px;padding:8px 10px;margin-top:14px;display:none}
 .note.on{display:block}
-footer{color:var(--m);font-size:12px;text-align:center;margin-top:14px}
+footer{color:var(--m);font-size:12px;text-align:center;margin-top:14px;order:1}
+.alt{font-size:13px;text-align:center;margin:16px 0 0}.alt a{color:var(--a);display:inline-block;padding:6px}
+.hint{color:var(--m);font-size:12px;margin:6px 0 0}
+#fc{order:-1;color:var(--a);background:var(--s);border:1px solid var(--a);font-size:14px;margin:0 0 14px}
 </style></head>
 <body><main>
 <form class="card" id="f" novalidate>
@@ -58,4 +61,31 @@ $('f').onsubmit = async (ev) => {
   } catch { e.textContent = 'The board did not answer. Try again.'; }
   e.classList.add('on'); $('b').disabled = false; $('b').textContent = 'Sign in'; $('p').select();
 };
+// 2027-01-01 (T-0437): the forgotten passcode. Its parts are on the page only when this desk can send a link.
+if ($('fl')) {
+  let token = '';
+  const LOST = 'The board did not answer. Try again.';
+  const show = (id) => { for (const k of ['f', 'fa', 'fr']) $(k).hidden = k !== id; $('fc').classList.remove('on'); };
+  const say = (id, text) => { $(id).textContent = text; $(id).classList.add('on'); };
+  const json = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const read = async (sent) => { const r = await sent; const out = await r.json(); return { ok: r.ok, message: out.message || LOST }; };
+  const once = async (button, id, work, lost = LOST) => { $(id).classList.remove('on'); $(button).disabled = true; try { await work(); } catch { say(id, lost); } $(button).disabled = false; };
+  $('fl').onclick = $('fn').onclick = () => { $('fu').value = $('u').value; show('fa'); $('fu').focus(); return false; };
+  $('fk').onclick = $('fo').onclick = () => { show('f'); $('u').focus(); return false; };
+  $('fa').onsubmit = (ev) => { ev.preventDefault(); return once('fb', 'fm', async () => {
+    const user = $('fu').value.trim().toLowerCase(); say('fm', user ? (await read(fetch('/login/forgot', json({ user })))).message : 'Enter your name or email.');
+  }); };
+  $('fr').onsubmit = (ev) => { ev.preventDefault(); return once('fs', 'fx', async () => {
+    const r = await read(fetch('/login/reset', json({ token, passcode: $('fp').value, again: $('fq').value }))); if (!r.ok) { say('fx', r.message); return; }
+    token = ''; $('fp').value = ''; $('fq').value = ''; $('p').value = ''; show('f'); say('fc', 'Passcode changed. Sign in'); $('u').focus();
+  }, 'No answer came. Your passcode may be changed already: try to sign in with the new one.'); };
+  // The token leaves the address bar at once. A link opened in a tab that shows this page already only changes the part after #.
+  const openLink = () => {
+    const { hash } = location; if (!hash.startsWith('#reset=')) return; window.history?.replaceState(null, '', location.pathname + location.search);
+    // A chat app can put the end of its sentence into the link.
+    token = /^#reset=([A-Za-z0-9_-]{43})(?:[.,)\]> ]|%20|%3E)*$/i.exec(hash)?.[1] ?? '';
+    if (token) { show('fr'); $('fx').classList.remove('on'); $('fp').focus(); } else { show('fa'); say('fm', 'This link is not good any more. Ask for a new one.'); $('fu').focus(); }
+  };
+  openLink(); window.onhashchange = openLink;
+}
 </script></body></html>
