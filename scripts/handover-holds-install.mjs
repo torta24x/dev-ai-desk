@@ -17,12 +17,13 @@ import { parseArgs } from 'node:util';
 import { quote } from '../src/handover-card.mjs';
 import { RUN_ID } from '../src/handover-contract.mjs';
 import { HOLD_FILE } from '../src/handover-holds.mjs';
+import { claudeSite, runsDirOf } from '../src/handover-places.mjs';
 import { realBox } from '../src/handover.mjs';
 import { openSnapshot } from '../src/handover-snapshot.mjs';
 
 const ME = fileURLToPath(import.meta.url), ROOT = join(dirname(ME), '..'), HOME = process.env.HOME || homedir();
 const CRON_MAX = 998; // man 5 crontab: a longer command is not taken
-const TYPES = /\b(?:send-keys|paste-buffer)\b/, BOOT = /\bstart-qserver-sessions\.sh\b/;
+const TYPES = /\b(?:send-keys|paste-buffer)\b/, BOOT = /\bstart-(?:[\w-]+-)?sessions\.sh\b/;
 const me = `${quote(process.execPath)} ${quote(ME)}`;
 const print = (s) => process.stdout.write(`${s}\n`);
 const stop = (code, s) => { process.stderr.write(`${s}\n`); process.exit(code); };
@@ -30,13 +31,14 @@ const stop = (code, s) => { process.stderr.write(`${s}\n`); process.exit(code); 
 let o; try { o = parseArgs({ options: { apply: { type: 'boolean' }, undo: { type: 'boolean' }, 'runs-dir': { type: 'string' } } }).values; }
 catch (e) { stop(2, `${e.message}\nusage: handover-holds-install.mjs [--undo] [--apply] [--runs-dir <folder>]`); }
 
-let conf = {};
+let conf = {}, desk = {}; const DATA = process.env.DESK_HOME || join(ROOT, 'data');
 function runsFolder() {
-  const read = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')).handover ?? {}; } catch { return stop(3, `cannot read ${f}: make it readable, valid JSON`); } };
+  const read = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return stop(3, `cannot read ${f}: make it readable, valid JSON`); } };
   const own = process.env.DESK_CONFIG || join(process.env.DESK_HOME || ROOT, 'config.json');
   if (process.env.DESK_CONFIG && !existsSync(own)) stop(3, `cannot read ${own}: DESK_CONFIG names a file that is not there`);
-  conf = { ...read(join(ROOT, 'config.example.json')), ...(existsSync(own) ? read(own) : {}) }; const dir = o['runs-dir'] ?? conf.runsDir;
-  return dir.startsWith('~/') ? join(HOME, dir.slice(2)) : dir;
+  const example = read(join(ROOT, 'config.example.json')); if (existsSync(own)) desk = read(own); conf = { ...example.handover, ...desk.handover };
+  // 2027-01-01 (T-0425): the same look as the engine, also when the config names no folder.
+  return runsDirOf({ desk: o['runs-dir'] ? { handover: { runsDir: o['runs-dir'] } } : desk, example, data: DATA, home: HOME });
 }
 const runsDir = runsFolder(), hold = join(runsDir, HOLD_FILE);
 if (!/^\/[\w.@+/ -]+$/.test(hold)) stop(3, `the folder ${runsDir} cannot be written into a crontab line: use a full path of plain signs`);
@@ -46,7 +48,7 @@ const fileGuard = `[ -e "${hold}" ] && exit 0 # account handover: nothing may ty
 
 // What the dry run would name now: crontab lines (by number) and scripts that type into tmux or start Claude with no guard before it.
 async function loose() {
-  const config = { ...conf, runsDir }, missed = new Set(), all = await openSnapshot({ box: realBox({ home: HOME, config }), config, scan: async () => ({ panes: [] }) }).typers(missed); return all.filter((x) => !x.held);
+  const config = { ...conf, runsDir }, missed = new Set(), all = await openSnapshot({ box: realBox({ home: HOME, config, claudeDir: claudeSite({ desk, data: DATA, home: HOME, root: ROOT }).claudeDir }), config, scan: async () => ({ panes: [] }) }).typers(missed); return all.filter((x) => !x.held);
 }
 const open = o.undo ? [] : await loose(), lineOf = (n) => open.filter((x) => x.where === 'crontab' && x.line === n && x.what !== 'cc-watchdog');
 
@@ -111,7 +113,7 @@ if (!cronChanges && !dogChanges && !changed.length) { print('\nNothing to change
 if (!o.apply) { print('\nNothing was changed. Add --apply to make this change.'); process.exit(0); }
 // A run looks at the typers before it holds, so the HOLD file alone does not say that none is open. Read only.
 function openRun() {
-  const data = process.env.DESK_HOME || join(ROOT, 'data'), file = process.env.DESK_DB || join(data, 'desk.sqlite');
+  const file = process.env.DESK_DB || join(DATA, 'desk.sqlite');
   if (!existsSync(file)) {
     const runs = existsSync(runsDir) && readdirSync(runsDir).some((f) => RUN_ID.test(f)); if (!runs) return null;
     return stop(3, `\nRefused: there are runs in ${runsDir}, but no board file at ${file}. Set DESK_HOME to the data folder of the desk. Nothing was changed.`);

@@ -12,6 +12,7 @@ import { maskText } from './chat-read.mjs';
 import { refuse, say } from './handover-contract.mjs';
 import { helperEnded } from './handover-idle.mjs';
 import { isSignIn, processes as allProcesses } from './handover-keys.mjs';
+import { FOLDER } from './modules/claude/folder.mjs';
 import { parseStat } from './proc-stat.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -209,7 +210,7 @@ export function openSnapshot({ box, config, scan, statusDirs = [join(dirname(box
     if (!main) missed.add(`process of ${name}`); else if (unread) missed.add(`start flags of ${name}`);
     const hidden = unread || Boolean(flags?.loose) || argsHidden(p.args); let statusFile = null;
     for (const d of statusDirs) statusFile ??= (await names(join(d, name))).filter((f) => /^STATUS.*\.md$/i.test(f)).sort().map((f) => join(d, name, f))[0] ?? null;
-    const durable = await planned([join(p.cwd, '.claude'), box.claudeDir]);
+    const durable = await planned([join(p.cwd, FOLDER), box.claudeDir]);
     const flows = [...await names(join(base, 'workflows')), ...await names(join(base, 'subagents', 'workflows'))]
       .map((f) => /^(wf_[\w-]+?)(?:\.json)?$/.exec(f)?.[1]).filter(Boolean);
     return { name, pane: p.pane, panePid: p.pid, claudePid: p.claudePid, procStart: main?.start ?? null, sessionId,

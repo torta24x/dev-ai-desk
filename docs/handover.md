@@ -97,7 +97,7 @@ Exit: 0 fine, 2 wrong use, 3 something fails, 4 it waits for you.
 | The live sign-in is older than the saved one | Nothing was overwritten. Press **Continue** once. If it stays, do the row above. |
 | The browser was at another account | Nothing was changed. Sign in to the right account and begin again. Use **Replace what is saved** only when that account is right for the name. |
 | The Accounts page says that a handover is open | Right: only the run may switch now. Finish or stop it. |
-| The Accounts page says that its folder cannot be read | The desk runs, only the accounts do not. Make `~/.claude-accounts` a folder that your user can read and write (mode 700), then open the page again. |
+| The Accounts page says that its folder cannot be read | The desk runs, only the accounts do not. Make the folder that the page names (`paths.accountsDir` in `config.json`) one that your user can read and write (mode 700), then open the page again. |
 | A prompt on the Prompts tab or in the chat stays Queued | Right while a handover is open: the desk types nothing into a session. It is sent when the handover has ended. |
 | The desk is down | `node bin/handover.mjs status`, then `node bin/handover.mjs continue`. |
 | "Ended, 1 session is not open" | The run is over, but that session is down. The page, the card and `status` show its lines, one command each. Copy and type them one at a time. |
@@ -182,6 +182,17 @@ and fails when a file is missing here. "asks" = it looks for `HOLD` right before
 | `scripts/t0215-proof.mjs` | starts and ends a test desk | no need | It is the program that it started itself, in a scratch folder. |
 
 Programs outside the desk (cc-watchdog, the crontab lines) ask because `scripts/handover-holds-install.mjs --apply` put the question there.
+
+## On, off, and the folders
+
+- The handover is a module. It is on when `config.json` says `"handover": { "enabled": true }`, or when you connect it on the Modules page. The page wins.
+- It needs two other modules: Sessions and Claude. Claude goes off only together with the handover.
+- While a run is open, no module goes on or off.
+- Handover off takes the tab away. It does not take the hold away: a run that the shell began still holds the accounts.
+- The engine, the shell and `scripts/handover-holds-install.mjs` read the same folders:
+  - Claude: `paths.claudeDir` and `paths.accountsDir` of the config, then a Claude connector, then the Modules page.
+  - Runs: `handover.runsDir` of the config, then of `config.example.json`. Set it in `config.json` only.
+- `handover-holds-install.mjs` knows the script that starts your sessions at boot by its name: `start-sessions.sh` or `start-<word>-sessions.sh`.
 
 ## Who can do it
 
