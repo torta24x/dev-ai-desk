@@ -214,6 +214,11 @@ export const GUEST_ROUTES = Object.freeze([
   own('GET', /^\/api\/accounts\/(?:live|sessions)$/, 'accounts-switch'),
   own('GET', /^\/api\/auto-move$/, 'bmv-t15-mode'),
   own('GET', /^\/api\/people$/, 'public'),
+  // 2027-01-01 (T-0425): the modules: the route answers an owner only, 404 to a guest
+  own('GET', /^\/api\/modules$/, 'mod-t6-routes'),
+  own('POST', /^\/api\/modules\/[a-z][a-z0-9-]{0,30}\/(?:connect|disconnect|test|secret|delete-data)$/, 'mod-t6-routes'),
+  own('GET', /^\/api\/m\/[a-z][a-z0-9-]{0,30}(?:\/[A-Za-z0-9._~/-]{0,200})?$/, 'mod-t6-routes'),
+  own('POST', /^\/api\/m\/[a-z][a-z0-9-]{0,30}(?:\/[A-Za-z0-9._~/-]{0,200})?$/, 'mod-t6-routes'),
   row('POST', /^\/api\/usage\/refresh$/, 'refuse'), // it reads the customer database
 ]);
 export const routeOf = (method, path) => GUEST_ROUTES.find((r) => r.method === method && r.path.test(path)) ?? null;

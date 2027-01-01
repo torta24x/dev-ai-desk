@@ -211,6 +211,8 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
     if (stored === view && !(b && b.hidden)) return show(view);
     mark(cur); return Promise.resolve();
   }
+  // 2027-01-01 (T-0425): the page of a new module goes with its module. The page on the screen is left first (the caller shows the Board).
+  function drop(view) { extra.delete(view); delete TAB[view]; }
   // Δ 2026-12-31 (T-0220): the kept tab comes back after a late yes, only when nothing was shown or pressed since the load.
   const first = noted;
   async function restoreView(view) {
@@ -218,7 +220,7 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
     const b = $(TAB[view]); if (b && b.hidden) return false;
     await show(view); return true;
   }
-  return Object.assign(handle, { show, current: () => cur, leave, add, restore: restoreView });
+  return Object.assign(handle, { show, current: () => cur, leave, add, drop, restore: restoreView });
 }
 
 // Delta 2026-12-29 (T-0336): the side tabs. Owner 12-29 "once I click on activity, activity shows up, and then there should be another
@@ -307,10 +309,10 @@ export function tabAsks({ later, cancel, now, out = () => false, win = null }) {
     e.timer = later(() => { e.timer = null; if (mine !== turn || e.ended) return; if (out()) { finish(e); return; } run(e); }, gap);
   }
   async function run(e) {
-    const mine = turn; e.ask += 1; e.outcome = null; let p;
+    const mine = turn; e.ask += 1; const ask = e.ask; e.outcome = null; let p;
     cur = e; try { p = e.prime(); } finally { cur = null; }
     let ret; try { ret = await p; } catch { /* the module hides its tab itself */ }
-    if (mine !== turn || e.ended) return;
+    if (mine !== turn || e.ended || ask !== e.ask) return;
     // A prime that made no watched ask has nothing to ask again: what it left on the tab stands.
     if (e.outcome === 'answer' || e.outcome === null) {
       e.done = true; const yes = typeof ret === 'boolean' ? ret : Boolean(e.tab) && e.tab.hidden === false;
@@ -331,6 +333,8 @@ export function tabAsks({ later, cancel, now, out = () => false, win = null }) {
     release,
     // Every first ask has ended, or ms is over. A name added with early: false (CI: the tab strip waits for it by itself) is not waited on here.
     first(ms) { return new Promise((res) => { const t = later(res, ms); Promise.all([...list.values()].filter((e) => e.early).map((e) => e.firstP)).then(() => { cancel(t); res(); }); }); },
+    // 2027-01-01 (T-0425): one tab asks again (its module went on or off); the others keep their answer. The later ask answers.
+    one(name) { const e = list.get(name); if (!started || !e) return; const w = e.waiters; begin(e); e.waiters = w; startAt = now(); run(e); },
     // Another person: the old answers and timers go, the tabs hide, all is asked anew.
     again() {
       if (!started) return;

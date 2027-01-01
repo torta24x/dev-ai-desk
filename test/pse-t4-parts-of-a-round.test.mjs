@@ -6,6 +6,7 @@
 // §4 the disk: FULL before a batch file is removed, the former value back after it; no checkpoint inside a part
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { startText } from './helpers/start-text.mjs'; // 2027-01-01 (T-0425): the start lies in server.mjs and in the modules
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { world, watchDb, perTurn, oldCollector, same, rowsOf, TABLES, user, said, macAgent, macFile, NOW, S, HOUR } from './helpers/pse-fixture.mjs';
@@ -51,7 +52,7 @@ test('PSE-T4 §3 after a fault the kept list is the table; nothing waits after t
   same('the kept list after the fault', w.nu.listAgents(w.dbs[1], { config: w.config }), cache.rows()); assert.ok(new Set(cache.rows().map(version)).size === 2, 'the first part is in it');
   w.now += 30 * S; await w.collectNew(); const was = cache.rows(); let early = false, over = false; await perTurn(() => cache.refresh().then(() => { over = true; }), () => { if (!over && cache.rows() !== was) early = true; }); assert.equal(early, false, 'the new list was in while refresh() still waited'); assert.notEqual(cache.rows(), was);
   // The desk's own run (main() starts a whole desk, so its text is read here): refresh sits in the finally of the collect.
-  const text = readFileSync(new URL('../src/server.mjs', import.meta.url), 'utf8'); assert.match(text, /try\s*\{[^{}]*await collect\([\s\S]{0,600}?\}\s*finally\s*\{[^}]*await [\w.?]+\.refresh\(\)/);
+  const text = startText(); assert.match(text, /try\s*\{[^{}]*await collect\([\s\S]{0,600}?\}\s*finally\s*\{[^}]*await [\w.?]+\.refresh\(\)/);
 });
 
 test('PSE-T4 §4 the disk: FULL only for a round with batch files; one checkpoint after the last part', async (t) => {

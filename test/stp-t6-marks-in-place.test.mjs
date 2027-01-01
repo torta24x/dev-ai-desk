@@ -6,23 +6,24 @@
 // Re-pin 12-29 (T-0389): step('flow list') stands 3 times in flowapi.mjs, not 2: the third measures the read of the agent names (listNames(db), one row for each named agent, 9,000 in a big desk) that the kept list takes with the rows. Plan names-plan-r2.md section 5 asks for it inside a step so that a slow read shows in the line as its own slice (NAM-T4 s3 holds it under 100 ms). Without the mark that read would be the one unmeasured turn of the refresh. The earlier ask holds: every long step of the desk is marked in place.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { startText } from './helpers/start-text.mjs'; // 2027-01-01 (T-0425): the start lies in server.mjs and in the modules
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SRC, deskWith } from './helpers/frz-fixture.mjs';
 
 const text = (f) => readFileSync(join(SRC, f), 'utf8'), files = readdirSync(SRC, { recursive: true }).filter((f) => f.endsWith('.mjs'));
 const PLACES = { 'flowapi.mjs': [['flow build', 2], ['flow list', 3]], 'branches.mjs': [['branches build', 1], ['branches view', 1], ['branches save', 1]],
-  'server.mjs': [['auto-move', 1], ['send', 1], ['board text', 1], ['board tag', 1], ['ticket list', 1], ['chain flow', 1], ['after round', 1]] };
+  'server.mjs': [['auto-move', 1], ['send', 1], ['board text', 1], ['board tag', 1]], 'the start': [['ticket list', 1], ['chain flow', 1], ['after round', 1]] };
 
 for (const [file, names] of Object.entries(PLACES)) test(`STP-T6 §1 ${file} has its marks`, () => {
-  for (const [name, times] of names) assert.equal(text(file).split(`step('${name}', `).length - 1, times, `step('${name}', ...) in ${file}`);
+  for (const [name, times] of names) assert.equal((file === 'the start' ? startText() : text(file)).split(`step('${name}', `).length - 1, times, `step('${name}', ...) in ${file}`);
 });
 test('STP-T6 §1 collector.mjs has its marks, and the server hands it the note', () => {
   const c = text('collector.mjs'); for (const part of ['note?.(`collect ${phaseName}`, ', "note('last part', ", "note('checkpoint', "]) assert.equal(c.split(part).length - 1, 1, part);
-  assert.match(text('server.mjs'), /collect\(\{[^\n]*\bnote\b[^\n]*\}\)/);
+  assert.match(startText(), /collect\(\{[^\n]*\bnote\b[^\n]*\}\)/);
 });
 test('STP-T6 §2 each name is fixed text of small letters', () => {
-  const users = files.filter((f) => /from '\.\/stop-marks\.mjs'/.test(text(f))).sort(); for (const f of ['branches.mjs', 'flowapi.mjs', 'loop-lag.mjs', 'server.mjs']) assert.ok(users.includes(f), `${f} imports the marks`);
+  const users = files.filter((f) => /from '\.{1,2}\/(?:\.\.\/)?stop-marks\.mjs'/.test(text(f))).sort(); for (const f of ['branches.mjs', 'flowapi.mjs', 'loop-lag.mjs', 'server.mjs']) assert.ok(users.includes(f), `${f} imports the marks`);
   let calls = 0;
   for (const f of [...users, 'collector.mjs']) for (const [, name] of text(f).replace(/^\s*\/\/.*$/gm, '').matchAll(/(?<![\w$])(?:step|note)(?:\?\.)?\(\s*([^,)]*)/g)) {
     calls++; assert.ok(/^'[a-z][a-z -]{1,23}'$/.test(name) || (f === 'collector.mjs' && name === '`collect ${phaseName}`'), `${f}: the name ${name} is not fixed text`);
