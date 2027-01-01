@@ -4,6 +4,7 @@
 // NAV-T2 s1 each listed address: the page, byte for byte the one of `/`. s2 an odd or unknown address, sent as raw text: refused, never the page, never a way back.
 // NAV-T2 s3 only a GET gets the page. s4 the API, the page files and `/` answer as before. s5 an agent's token opens no page.
 // Mutants: the page for every non-API GET (s2); no test that the raw text is the path (s2); a rule row that is not tied (s2).
+import { PRODUCT } from '../src/connectors-contract.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { createDeskServer } from '../src/server.mjs';
 import { doorsDesk, signInConfig, wire } from './fixtures/signin-doors.mjs';
 import { BR, loadAddress, NOT_PAGES, PAGES } from './helpers/nav-kit.mjs';
 
-const PAGE = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const PAGE = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').replaceAll('{{title}}', PRODUCT); // the server writes the name of the desk in
 const LISTED = [...PAGES.map(([p]) => p), '/board/T-0304', '/board/T-1', '/activity?ticket=T-7', '/board?x=1', `/branches/${BR}?ticket=T-7`];
 // what new URL() turns into, or near, a listed path
 const RAW = ['//x/board', '/\\x/board', '/x/../board', '/./board', '/x/%2e%2e/board', '/board/../board', '/docs/map/../../board'];

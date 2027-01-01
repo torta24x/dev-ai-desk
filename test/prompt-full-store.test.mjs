@@ -33,7 +33,7 @@ function board() {
   const db = new DatabaseSync(join(root, 'desk.sqlite'));
   const putPlain = (agents) => { const f = join(inbox, 'mac.json'); writeFileSync(f, JSON.stringify({ machine: 'mac', at: NOW, agents })); touchAt(f, NOW, 20); return f; };
   const putFile = (name, body) => { const f = join(inbox, name); writeFileSync(f, typeof body === 'string' ? body : JSON.stringify(body)); return f; };
-  const run = () => K.collect({ db, claudeProjectsDir: projects, procRoot: join(root, 'proc'), now: NOW, config: {}, runGit: async () => null, inboxDir: inbox, boardTickets: [] });
+  const run = () => K.collect({ db, claudeProjectsDir: projects, procRoot: join(root, 'proc'), now: NOW, config: PINS, runGit: async () => null, inboxDir: inbox, boardTickets: [] });
   const get = (id) => K.getAgent(db, `mac-${id}`);
   return { root, projects, inbox, db, putPlain, putFile, run, get };
 }
@@ -164,7 +164,7 @@ test('DDN-T42 e: bad batch names or bodies are skipped with a warning; their fil
     b.putFile('mac.bf-x-1.json', batchBody(['q2'])),
     b.putFile('mac.extra.json', batchBody(['q3'])),
   ];
-  const r = K.readInbox(b.inbox, NOW);
+  const r = K.readInbox(b.inbox, NOW, { here: K.hereNames(PINS) }); // T-0425: the names of this machine come from the config
   assert.equal(r.agents.length, 0, 'no agents from any of the four');
   assert.ok(r.warnings.length >= 4, `a warning each (${r.warnings.length})`);
   assert.deepEqual(r.consumed ?? null, [], 'A5: readInbox reports consumed, and none of these count');
