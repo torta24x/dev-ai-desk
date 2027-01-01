@@ -57,9 +57,9 @@
 
 /* The detail of a row: its parts at the left, the group itself at the right. */
 .mt-detail{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(var(--sp-8) * 15),1fr));gap:var(--sp-3) var(--sp-8);margin:0 var(--sp-3) var(--sp-3);padding-left:var(--sp-4);border-left:1px solid var(--border-strong)}
-.mt-part{display:grid;align-items:center;gap:var(--sp-3);height:var(--ctl);grid-template-columns:calc(var(--sp-8) * 2) minmax(0,1fr) calc(var(--sp-8) * 1.5) calc(var(--sp-8) * 3.5) calc(var(--sp-8) * 4) auto;white-space:nowrap}
+.mt-part{display:grid;align-items:center;gap:var(--sp-3);height:var(--ctl);grid-template-columns:calc(var(--sp-8) * 1.25) calc(var(--sp-8) * 2) minmax(0,1fr) calc(var(--sp-8) * 1.5) calc(var(--sp-8) * 3.5) calc(var(--sp-8) * 4) auto;white-space:nowrap}
 .mt-row[data-group="other"] .mt-detail{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
-.mt-row[data-group="other"] .mt-part{grid-template-columns:calc(var(--sp-8) * 2) minmax(0,1fr) calc(var(--sp-8) * 1.5) calc(var(--sp-8) * 3.5) calc(var(--sp-8) * 4) calc(var(--sp-8) * 4.5)}
+.mt-row[data-group="other"] .mt-part{grid-template-columns:calc(var(--sp-8) * 1.25) calc(var(--sp-8) * 2) minmax(0,1fr) calc(var(--sp-8) * 1.5) calc(var(--sp-8) * 3.5) calc(var(--sp-8) * 4) calc(var(--sp-8) * 4.5)}
 .mt-none{line-height:var(--ctl);color:var(--text-muted)}
 #myTimeMain .mt-partname{justify-content:flex-start;height:auto;padding:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .mt-n{text-align:right}
