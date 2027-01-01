@@ -104,7 +104,7 @@ This part is about the Accounts page: which Claude account the sessions use. It 
 - Press **Sign in again** on the row, open the link, sign in to that same account, paste the code, press **Save account**.
 - On the live account the new sign-in is live at once. On another row, **Use now** decides. It is off: the sign-in is only saved.
   Tick it to switch this machine to that account at once.
-- Each row says when its sign-in ends, for example "Sign-in ends 28 January 2027". The desk reads the date from the saved file; it renews nothing.
+- Each row says when its sign-in ends, for example "Sign-in ends 28 January 2027". The desk reads the date from the saved file.
   With 10 days or less it also says how many days are left. Sign in again before that day: about once a month for each account.
 - "Sign in again before a handover" on a row: the short part of that saved sign-in is over, so the machine cannot switch to it now.
 - The old sign-in goes to the history of that name. A switch on the desk does not bring it back.
@@ -115,6 +115,45 @@ This part is about the Accounts page: which Claude account the sessions use. It 
 - To repair it, press **Sign in again** once more.
 - One page has one waiting sign-in: a new press ends the one before.
 - "Saved ..., not live": the desk could not tell whose the live sign-in is, or a handover is open. The box says what to do.
+
+### The life of a saved sign-in
+
+A sign-in has two parts. The short part works for some hours; the long part renews it. Claude renews the live account by itself.
+Nobody renews a saved account that is not live, so its short part ends, and a handover to it then needs a new sign-in.
+
+With `accounts.renew.enabled` the desk keeps the saved one ready. It is off by default. The Claude module has it on its page too; the program (`accounts.renew.command`) is set in `config.json` only.
+While a renewal runs, the Claude module cannot be disconnected: the page says "a saved sign-in is being renewed". What happens, every 4 hours:
+
+1. The desk makes a copy of the saved sign-in in a folder of its own: `.renew/<name>` in the accounts folder.
+2. It starts Claude Code once with that folder, no tools and one short question. Claude Code renews the copy.
+3. When the program has ended, the desk asks Anthropic whose the copy is, keeps the old one in the history and saves the new one.
+
+- The live account is never renewed here. In doubt about which one is live, nothing starts.
+- Nothing starts while a handover is open, in the first 30 minutes after a switch, or while a Claude runs that is older than the last switch: it may still hold that sign-in.
+  A long session of a version in `accounts.renew.rereads` does not count: it reads the live sign-in again by itself.
+- During a renewal **Use** on that row is refused: "is being renewed now". Try again in a minute. **Sign in again** works, and the newer sign-in wins.
+- The row says "Ready until" and a date, "Renewing now", "Not ready yet. Next try at" and a time, or "Not ready. Press Sign in again."
+- After a failure the desk waits 15, then 30 minutes. After 3 failures it stops for that account until you sign in again.
+- When a program breaks off in the middle (it hangs, something else ends it, or the machine stops), nobody can say whether the saved sign-in still counts. **Use**, the dry run and a handover then refuse it: press **Sign in again** on that row. A later renewal that works clears it too.
+- The long part ends too, about a month after the sign-in. So: sign in again on each account **once a month**. From 10 days before that day the row, the dry run and `noticeFile` say it.
+
+Killed in the middle: a mark, `.renew/<name>.mark`, stands from before the copy until the new one is saved.
+
+| When the desk was killed | What its next start does |
+|---|---|
+| before the program ran | takes the folder and the mark away; the saved sign-in was not touched |
+| while the program runs | waits for it, then saves what it renewed |
+| while the new sign-in was saved | does the same step again; the folder goes only after the new one is on the disk |
+
+- A stop of the desk does not end the program: it is not a child of the window. A desk that runs as a service with `KillMode=control-group` (the default of systemd) does end it. Use `KillMode=process` there.
+- What can still be lost: the machine stops in the moment between the answer of Anthropic and the file of the program. Then that account, never the live one, needs one **Sign in again**.
+- A program of your own that switches accounts must take `.switch.lock` in the accounts folder, and must do nothing while a `.renew/*.mark` is there.
+- The first time, do one renewal by hand with `scripts/accounts-renew-once.mjs`; its first lines say how. Switch `enabled` on after that.
+  - `--keep` puts a copy of the saved sign-in in `.renew-keep/` in the accounts folder. These copies are whole sign-ins, and the desk never removes them.
+    `node scripts/accounts-renew-once.mjs --kept` lists them; `--kept --remove-older 7` removes those of 7 days and older.
+  - `--restore` refuses a copy that is older than the last renewal: its tokens are used up. `--used-up-copy` puts it back all the same.
+- Another desk with the same home folder: `--look` names it (pid and port), and `--go` needs the extra word `--other-desk-known`. An older desk does not know the mark of a renewal, so its **Use** button must not be pressed during one.
+  The desk says it once in its log, and `GET /api/accounts/live` has `otherDesk: true`. The timer does not stop for it.
 
 ## If you cannot get in
 

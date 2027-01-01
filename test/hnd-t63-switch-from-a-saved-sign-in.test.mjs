@@ -9,10 +9,12 @@ import { HOUR, aged, box, bytes, cred, json, outcome, tokenIn } from './hnd-t60-
 const late = { expiresAt: Date.now() - HOUR };
 
 test('HND-T63 the saved sign-in is live: switched without a question, nothing filed twice', async (t) => {
-  const e = await box(t); const a = bytes(e.slot('a')); const meta = JSON.stringify(e.meta('a'));
-  const r = await e.acc.use('b', { savedFrom: 'a' });
+  const e = await box(t); const a = bytes(e.slot('a')); const meta = JSON.stringify(e.meta('a')); const from = Date.now();
+  const r = await e.acc.use('b', { savedFrom: 'a' }); const to = Date.now(), { renew, ...facts } = e.meta('a');
   assert.deepEqual([r.name, r.active, e.current(), bytes(e.live) === bytes(e.slot('b'))], ['b', true, 'b', true]);
-  assert.deepEqual([e.profile.asked, bytes(e.slot('a')), JSON.stringify(e.meta('a')), e.history('a'), e.names()], [[], a, meta, [], ['a', 'b']]);
+  assert.deepEqual([e.profile.asked, bytes(e.slot('a')), JSON.stringify(facts), e.history('a'), e.names()], [[], a, meta, [], ['a', 'b']]);
+  // 2027-01-01 (T-0431, D4): the one new fact is when it stopped being live.
+  assert.deepEqual(Object.keys(renew), ['leftLiveAt']); const at = Date.parse(renew.leftLiveAt); assert.ok(at >= from && at <= to, renew.leftLiveAt);
 });
 
 test('HND-T63 an expired live sign-in that was saved no longer blocks the switch', async (t) => {

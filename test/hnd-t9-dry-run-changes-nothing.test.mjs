@@ -34,6 +34,6 @@ test('HND-T9 §3 doctor answers in plain words when the accounts folder cannot b
 });
 // 1 January 2027 (lead, after the owner's dry run): it also asks whether the sign-in of the other account works (probeSlot, HND-T95 s4); still no switch, no save.
 test('HND-T9 §4 the engine only asks: list, who is live, and whether the other one works', async (t) => {
-  const { touched, calls } = await dryRun(t, tempDir(t)); assert.ok(touched.includes('liveNow')); assert.deepEqual([...new Set(touched)].filter((k) => !['list', 'liveNow', 'current', 'probeSlot'].includes(k)), []);
+  const { touched, calls } = await dryRun(t, tempDir(t)); assert.ok(touched.includes('liveNow')); assert.deepEqual([...new Set(touched)].filter((k) => !['list', 'liveNow', 'current', 'probeSlot', 'renewals'].includes(k)), []); // 2027-01-01 (T-0431 part B): the engine may also ask which Claude programs are renewals; it never settles or starts one (HND-T97 s3)
   for (const c of calls) { assert.ok(!c[0].endsWith('systemd-run')); if (c[0] === 'tmux') assert.ok(TMUX_READS.has(tmuxWord(c.slice(1))), c.join(' ')); }
 });

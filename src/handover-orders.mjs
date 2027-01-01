@@ -43,9 +43,9 @@ const signIn = (to, cli) => [`1. On the Accounts page press Add account and type
 const byHand = (cli) => ['1. In any shell of this machine type: claude /login', '2. Sign in to an account that works.', '3. Type /usage: it shows the limits when this account works. Then type /exit. No Claude may run when you go on.', `4. Run: ${cli} continue --as-live`,
   'Every conversation is on this disk and belongs to no account: one sign-in that works brings all of them back.'];
 // The next step of the owner, in the same words on the page, in the shell and in CARD.txt.
-export function ownerCard({ row, f, sessions, checks, cli = cliOf() }) {
+export function ownerCard({ row, f, sessions, checks, cli = cliOf(), toEnds = null }) { // toEnds = until when the saved sign-in of To works by itself (T-0431)
   const w = f.waiting; if (row.closedAt || !w?.owner) return null; const from = f.actualFrom ?? row.from, to = f.actualTo ?? row.to;
-  if (w.code === 'owner_continue') return { title: 'Ready to switch', lines: [`1. All ${sessions.length} sessions are parked. ${from} is saved${checks.some((c) => c.code === 'from_unproven') ? ', not confirmed' : ''}.`, `2. Press Switch and continue, or run: ${cli} continue`,
+  if (w.code === 'owner_continue') return { title: 'Ready to switch', lines: [`1. All ${sessions.length} sessions are parked. ${from} is saved${checks.some((c) => c.code === 'from_unproven') ? ', not confirmed' : ''}.`, `2. Press Switch and continue, or run: ${cli} continue`, ...(toEnds ? [`Press Switch and continue before ${toEnds}. After that ${to} needs a new sign-in.`] : []),
     `3. When it is done, the page line "Live account: ${to}, asked Anthropic at ..." and ${cli} status are the proof. /status inside a session can still show the old name; ignore it.`, 'Not now? Back out starts every session again under the old account.'] };
   if (w.code === 'to_dead' || w.code === 'switch_failed') return { title: `Sign in to ${to} again`, lines: [`${w.words}.`, ...signIn(to, cli), 'Or press Back out: every session comes back under the old account.',
     `Does neither account work? In any shell type: claude /login, sign in to one that works, type /exit, then run: ${cli} continue --as-live`] };

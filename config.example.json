@@ -254,5 +254,18 @@
   },
   "signIn": {
     "enabled": false
+  },
+  "accounts": {
+    "renew": {
+      "enabled": false,
+      "command": ["claude"],
+      "model": "haiku",
+      "everyHours": 4,
+      "timeoutSec": 120,
+      "afterSwitchMin": 30,
+      "warnDays": 10,
+      "noticeFile": null,
+      "rereads": []
+    }
   }
 }

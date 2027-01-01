@@ -68,6 +68,11 @@ export const auditRows = async (dir) => {
 };
 
 // ---- ports ----
+// Different ones for sure: all are held open at the same time. One after the other can give the same number twice.
+export async function freePorts(n) {
+  const held = await Promise.all(Array.from({ length: n }, () => new Promise((ok, no) => { const s = createServer(); s.on('error', no); s.listen(0, '127.0.0.1', () => ok(s)); })));
+  const ports = held.map((s) => s.address().port); await Promise.all(held.map((s) => new Promise((ok) => { s.close(ok); }))); return ports;
+}
 export const freePort = () => new Promise((ok, no) => { const s = createServer(); s.on('error', no); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
 // ---- the fake programs ----
@@ -121,7 +126,7 @@ export const call = (port, method, path, { headers = {}, body = null, host = `12
 export async function startConnectorDesk({ signIn = false, people = ['owner1', 'owner2', 'viewer1'], config: more = {}, env = {}, fakes = true, connectorsFile = null, withPublic = true, startIt = true } = {}) {
   const dir = realTmp(); const board = join(dir, 'board'), home = join(dir, 'home'), keyDir = join(dir, 'keys'), fakeDir = join(dir, 'fake');
   mkdirSync(board, { mode: 0o700 }); mkdirSync(home, { mode: 0o700 });
-  const L = await freePort(), P = await freePort(); const configFile = join(dir, 'config.json');
+  const [L, P] = await freePorts(2); const configFile = join(dir, 'config.json');
   // 2027-01-01 (T-0425): a tmux folder of its own: no desk of a test sees, or types into, a window of this machine.
   const tmuxDir = join(dir, 'tmux'); mkdirSync(tmuxDir, { mode: 0o700 });
   const fake = fakes ? fakeTools(fakeDir) : null;

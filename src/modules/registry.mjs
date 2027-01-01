@@ -151,7 +151,7 @@ export function openModules({ defs, base = {}, want = {}, values = {}, secrets =
     for (const [key, raw] of Object.entries(given)) {
       const f = d.fields.find((x) => x.key === key); if (!f) return no('values: no such field'); if (FILE_ONLY.has(d.kind)) return no(`${f.label}: set ${f.configKey ?? f.key} in config.json, then start the desk again`); if (raw === null || raw === '') { delete page[key]; continue; }
       const v = ['port', 'number'].includes(f.type) && typeof raw === 'string' && /^-?\d+(?:\.\d+)?$/.test(raw.trim()) ? Number(raw) : raw;
-      if (looksSecret(v)) return no(`${f.label}: this looks like a secret`, 'secret_here'); if (!FITS[f.type](v, f)) return no(`${f.label}: not a right value`); page[key] = structuredClone(v);
+      if (looksSecret(v)) return no(`${f.label}: this looks like a secret`, 'secret_here'); if (!FITS[f.type](v, f)) return no(`${f.label}: not a right value`); const wrong = f.check?.(v); if (wrong) return no(`${f.label}: ${wrong}`); page[key] = structuredClone(v);
     }
     return { page };
   }

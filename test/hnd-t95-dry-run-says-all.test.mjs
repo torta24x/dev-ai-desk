@@ -35,6 +35,15 @@ test('HND-T95 s4 the other account is asked', async (t) => {
     if (want[1] === 'FAIL') { assert.match(c[0].words, /beta/); assert.match(c[0].fix, /Accounts page/); assert.equal(v.run.result, 'FAIL'); }
   }
 });
+// 2027-01-01 (T-0431 part B): the words of the other account with renewal on and off (the full table is HND-T97 s1); here one of each, with the same probe answer.
+test('HND-T95 s4b the other account is asked: renewal off keeps the words of part A, renewal on says ready', async (t) => {
+  const long = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), end = new Date(Date.now() + 27.5 * 86_400_000).toISOString();
+  for (const [state, code, words] of [['off', 'to_works', `beta works now; its sign-in ends ${long(end)}`], ['ready', 'to_ready', `beta is ready until ${long(end)}`]]) {
+    const checks = [{ code: 'ok', level: 'PASS', words: 'fine', fix: 'nothing to do', about: 'tmux' }, { code: 'to_not_proven', level: 'SKIP', words: 'not asked', fix: 'x', about: 'the other account' }], p = parts(tempDir(t), { checks });
+    p.opts.accounts = { list: () => [{ name: 'alpha' }, { name: 'beta', renew: { state, lastOkAt: null, nextAt: null, reason: null } }], current: () => 'alpha', liveNow: async () => ({ verified: true, slot: 'alpha' }), renewals: () => [], probeSlot: async () => ({ verified: true, minutesLeft: 300, code: null, signInEndsAt: end }) };
+    const e = await engine(p.opts); t.after(() => e.end()); const run = await e.begin(ASK), v = await e.run(run.id), c = v.checks.filter((x) => x.about === 'the other account'); assert.deepEqual(c.map((x) => [x.code, x.words]), [[code, words]], state);
+  }
+});
 test('HND-T95 s6 every typer gets the guard', async (t) => {
   const home = tempDir(t, 'hnd-t95-'), put = (p, text, mode = 0o755) => { const f = join(home, p); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); chmodSync(f, mode); return f; }, log = put('calls', '', 0o600), tab = join(home, 'tab');
   for (const n of ['tmux', 'claude']) put(`.local/bin/${n}`, `#!/bin/bash\necho "${n} $*" >> ${log}\n`); put('.local/bin/crontab', `#!/bin/bash\n[ "$1" = -l ] && exec cat ${tab}\ncat "$1" > ${tab}.n && mv ${tab}.n ${tab}\n`);

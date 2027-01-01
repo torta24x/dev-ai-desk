@@ -350,7 +350,7 @@ export function openSnapshot({ box, config, scan, statusDirs = [join(dirname(box
       const live = accounts?.live; if (!live?.verified) row('accounts', 'live_unknown', { names: live?.code ?? 'no answer' });
       else if (live.slot !== from && !none.includes(from)) row('accounts', 'from_not_live', { names: live.slot ?? 'one that is not saved' });
     });
-    row('the other account', 'to_not_proven');
+    row('the other account', accounts?.renewing?.includes(to) ? 'renewing' : 'to_not_proven'); // 2027-01-01 (T-0431): names whose saved sign-in is being renewed
     const open = s.sessions.filter((x) => x.dialog).map((x) => x.name), loose = s.typers.filter((t) => !t.held);
     about('dialogs', ['sessions', 'process', 'screen of', 'session file of'], () => { if (open.length) row('dialogs', 'dialog_open', { names: open }); });
     const typer = (t) => `${t.what} (${t.where === 'crontab' ? `crontab line ${t.line}` : 'file'})`;

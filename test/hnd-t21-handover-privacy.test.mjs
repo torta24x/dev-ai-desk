@@ -3,6 +3,7 @@
 // HND-T21 s1 the real engine over a made-up box with planted secrets (screen, transcripts, prompts, crontab, a process, an agent name, the accounts): no answer has one of them.
 // HND-T21 s2 the same when every read fails with a secret in its message. s3 a fault inside the engine is a plain 500, without its text.
 // HND-T21 s4 the page draws the fields it knows, not what else an answer may hold, and keeps nothing in the browser.
+// HND-T21 s5 (T-0431 part B) the mark of a renewal, the meta of the account and the log line of a renewal hold no token, refresh part or address.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -48,4 +49,10 @@ test('HND-T21 s4 the page draws the fields it knows and nothing else of an answe
   assert.equal(P.missing, undefined, 'public/handover.js exists and loads'); const v = PASSED(); Object.assign(v, { screen: PLANTED.screen }); Object.assign(v.run, { email: PLANTED.email, token: PLANTED.token }); Object.assign(v.sessions[0], { paneText: PLANTED.screen, lastReply: PLANTED.talk }); v.sessions[0].agents[0].prompt = PLANTED.prompt; v.checks[0].output = PLANTED.talk; v.snapshot.capture = PLANTED.screen;
   const w = await handoverWorld(t, P, { list: answer([v]) }); await w.open(); for (const tab of ['sessions', 'checks', 'card', 'history']) { await w.go(tab); const marks = [w.root.textContent]; const down = (n) => { marks.push(n.title, JSON.stringify(n.dataset), n.getAttribute('aria-label') ?? ''); n.kids.forEach(down); }; down(w.root); assert.deepEqual(leaks(marks.join(' ')), [], tab); } await w.go('sessions'); assert.ok(w.text().includes('crane'));
   assert.ok(!/localStorage|sessionStorage|indexedDB|document\.cookie/.test(readFileSync(new URL('../public/handover.js', import.meta.url), 'utf8')), 'nothing is kept in the browser');
+});
+
+test('HND-T21 s5 the mark, the meta and the log line of a renewal hold no secret', async (t) => {
+  const { renewBox, need, hanging, endProgram } = await import('./helpers/renew-box.mjs'); const e = await renewBox(t); const acc = e.renewer(); await hanging(e, acc); t.after(() => endProgram(e)); const text = [e.rfiles().filter((f) => f.endsWith('.mark')).map((f) => readFileSync(join(e.rdir, f), 'utf8')), readFileSync(e.metaFile('b'), 'utf8')].join('\n'); const logs = [];
+  await endProgram(e); const tick = need('openRenewer')({ accounts: acc, cfg: e.cfg(), log: (l) => logs.push(l), notice: (l) => logs.push(l), now: e.now, every: () => ({ unref() {} }) }); await tick.tick();
+  for (const re of [/tok-/, /ref-/, /(?<!\*\*\*@)example\.com/]) assert.doesNotMatch(text, re, String(re)); /* a meta holds the masked address, as before */ for (const re of [/tok-/, /ref-/, /example\.com/]) assert.doesNotMatch(logs.join('\n'), re, String(re)); assert.ok(logs.length >= 1 && logs.every((l) => /^renew \S+ [a-z_]+ \d+s$/.test(l) || !/tok-/.test(l)), logs.join('|'));
 });

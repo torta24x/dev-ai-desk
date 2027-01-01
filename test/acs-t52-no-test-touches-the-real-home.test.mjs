@@ -45,10 +45,11 @@ test('ACS-T52 §3 HOME is not the home of this user account; nothing outside thi
 });
 
 test('ACS-T52 §4 each new accounts test starts with the wall and names no real place', () => {
-  const files = readdirSync(HERE).filter((f) => /^acs-(t4[6-9]|t5\d|p1[1-9])-.*\.test\.mjs$/.test(f));
-  assert.deepEqual([46, 47, 48, 49, 50, 51, 52].filter((n) => !files.some((f) => f.startsWith(`acs-t${n}-`))), []); assert.ok(files.some((f) => f.startsWith('acs-p11-')));
+  // 2027-01-01 (T-0431 part B): ACS-T57 to T66 start and end sign-in renewals with a stand-in program; they are in the list, so the wall and the checks below hold for them too.
+  const files = readdirSync(HERE).filter((f) => /^acs-(t4[6-9]|t5\d|t6[0-6]|p1[1-9])-.*\.test\.mjs$/.test(f));
+  assert.deepEqual([46, 47, 48, 49, 50, 51, 52, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66].filter((n) => !files.some((f) => f.startsWith(`acs-t${n}-`))), []); assert.ok(files.some((f) => f.startsWith('acs-p11-')));
   for (const f of [...files.map((x) => join(HERE, x)), join(HERE, 'helpers/desk-two.mjs'), join(HERE, '../e2e/accounts-two-page.mjs')]) { const text = readFileSync(f, 'utf8'); if (/'src\/server\.mjs'\]/.test(text) && !f.includes('acs-t52')) assert.match(text, /guardEnv\(\{/, `${f}: a desk with an env of its own`); if (!f.includes('acs-t52')) assert.equal(/\.\.\.process\.env|\.\.\.E\b/.test(text), false, `${f}: the env of the shell is passed on`); }
-  const at = '@'; for (const f of [...files, 'helpers/accounts-two-box.mjs', 'helpers/accounts-page-harness.mjs']) {
+  const at = '@'; for (const f of [...files, 'helpers/accounts-two-box.mjs', 'helpers/accounts-page-harness.mjs', 'helpers/renew-box.mjs', 'helpers/renew-run-world.mjs']) {
     const text = readFileSync(join(HERE, f), 'utf8'); const first = /^import .*$/m.exec(text)?.[0] ?? '';
     if (f !== 'helpers/accounts-page-harness.mjs') assert.match(first, /'\.\/(helpers\/)?no-real-home\.mjs';$/, f);
     if (!f.startsWith('acs-t52')) for (const bad of ['homedir(', 'userInfo(', '/home/', `~/.cla${'ude'}`]) assert.equal(text.includes(bad), false, `${f}: ${bad}`);

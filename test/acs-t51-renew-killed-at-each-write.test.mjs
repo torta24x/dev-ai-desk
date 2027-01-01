@@ -1,6 +1,6 @@
 // ACS-T51 [sev:critical] Dev Desk T-0334: the desk is killed (kill -9) just before each write of a renew. No sign-in is lost, no name is added, the next press ends it.
 // Owner words (2026-12-29, verbatim): "we would rather have just 2 accounts switching back and forth rather than creating new accounts every single time."
-// §1 the order of the writes: what is replaced is kept first, then the slot, the live file, the mark. Each is a whole new file put in place.
+// §1 the order of the writes: what is replaced is kept first, then the slot, the live file; the mark only when its name changes. Each is a whole new file put in place.
 // §2 killed at each write, for: a renew, the same bytes live and saved, an expired live sign-in, the other account live, Replace and use now.
 // §3 killed at each write of the switch after a save without "use now".
 // §4 a stop or a disk error at any write of a renew, then to the other account and back with no press in between: once the new sign-in is saved it is the live one.
@@ -29,7 +29,7 @@ const CASES = {
 for (const [what, c] of Object.entries(CASES).slice(0, 3)) test(`ACS-T51 §1 the order of the writes: ${what}`, async (t) => {
   const e = await pair(t); c.set(e); const live = e.live.split('/').pop(); const { ino } = statSync(e.live); const r = await other(t, e, `${WATCH} ${c.press('n1')} tell({ to });`).end; const to = r.lines.find((l) => l.to)?.to; assert.ok(to, r.text);
   const at = (x) => { const i = to.indexOf(x); assert.ok(i >= 0, `${x} is written: ${to}`); assert.equal(to.lastIndexOf(x), i, `${x} is written once`); return i; }; const kept = to.map((x, i) => (/\.json\.prev-|^before-desk-/.test(x) ? i : -1)).filter((i) => i >= 0);
-  const order = ['a.json', live, '.current'].map(at); assert.ok(to.includes('a.meta')); // where the ids go is held by §2 to §5, by what is on the disk after a stop
+  const order = ['a.json', live].map(at); assert.equal(to.includes('.current'), false, 'its name is the same, so it stays: its time is the one of the last switch (T-0431)'); assert.ok(to.includes('a.meta')); // where the ids go is held by §2 to §5, by what is on the disk after a stop
   assert.deepEqual(order, [...order].sort((x, y) => x - y), String(to)); assert.ok(Math.max(...kept) < order[0], String(to)); assert.equal(kept.length, { 'a renew': 2, 'the same bytes live and saved': 1, 'an expired live sign-in': 3 }[what], String(to)); assert.ok(to.filter((x) => x === 'a.meta').length <= 2 && to.length <= kept.length + 5, String(to)); assert.notEqual(statSync(e.live).ino, ino, 'a new file, not written in place');
 });
 
@@ -40,7 +40,7 @@ function whole(e, before, who, at) {
   if (tokenIn(e.slot('b')) !== 'tok-b-slot') assert.equal(tokenIn(e.slot('b')), 'tok-b-live', at);
 }
 for (const [what, c] of Object.entries(CASES)) test(`ACS-T51 §2 killed before each write, then the same press again: ${what}`, async (t) => {
-  const clean = await pair(t); c.set(clean); const end = (await other(t, clean, c.press('n1')).end).lines.at(-1); assert.equal(end.done, true, JSON.stringify(end)); assert.equal(tokenIn(clean.live), `tok-${c.who}-n1`, 'a run that nobody stops puts it live'); assert.ok(end.renames >= 5, String(end.renames));
+  const clean = await pair(t); c.set(clean); const end = (await other(t, clean, c.press('n1')).end).lines.at(-1); assert.equal(end.done, true, JSON.stringify(end)); assert.equal(tokenIn(clean.live), `tok-${c.who}-n1`, 'a run that nobody stops puts it live'); assert.ok(end.renames >= 4, String(end.renames));
   for (let n = 1; n <= end.renames; n += 1) {
     const e = await pair(t); c.set(e); const before = e.tokens(); const at = `killed before write ${n} of ${end.renames}`; const r = await other(t, e, c.press('n1'), { dieAtRename: n }).end; assert.equal(r.signal, 'SIGKILL', `${at}: ${r.text}`); whole(e, before, c.who, at);
     const again = await other(t, e, c.press('n2')).end; const fin = again.lines.at(-1); assert.equal(fin.done, true, `${at}, then again: ${again.text}`);
@@ -65,7 +65,7 @@ for (const [what, c] of RENEWS) for (const [stop, go] of Object.entries(STOPS)) 
     const there = tokenIn(e.slot('a')) === 'tok-a-n1'; const old = tokenIn(e.live); for (const to of ['b', 'a', 'b', 'a']) { assert.equal((await e.acc.useVerified(to)).verified, true, at); assert.equal(tokenIn(e.live).startsWith(`tok-${to}-`), true, at); }
     if (there) { saved += 1; assert.equal(tokenIn(e.live), 'tok-a-n1', `${at}: the new sign-in was saved (live was ${old}), so it is the live one`); assert.equal(tokenIn(e.slot('a')), 'tok-a-n1', at); } assert.deepEqual([e.lost(before), e.shown()], [[], ['a', 'b']], at);
   }
-  assert.ok(saved >= 2, `only ${saved} stops after the slot was written`);
+  assert.ok(saved >= (what === 'the other account live' ? 2 : 1), `only ${saved} stops after the slot was written`); // .current is no write when its name stays (T-0431)
 });
 for (const [what, c] of RENEWS) for (const late of [false, true]) test(`ACS-T51 §5 a disk error ${late ? 'after' : 'instead of'} each write, then the same press: ${what}`, async (t) => {
   const clean = await pair(t); c.set(clean); const end = (await other(t, clean, PRESS('n1')).end).lines.at(-1); assert.equal(end.done, true);

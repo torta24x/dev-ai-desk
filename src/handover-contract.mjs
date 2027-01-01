@@ -53,7 +53,11 @@ export const CODES = {
   from_not_live: ['FAIL', 'the live account is {names}, not {from}', 'choose the live account as from'],
   live_unknown: ['WARN', 'could not ask who is signed in now ({names})', 'wait a minute and look again; if it stays, open Claude once'],
   to_works: ['PASS', '{to} works now; {names}', 'nothing to do'],
-  to_ends_soon: ['WARN', '{to} works now; {names}', 'press Sign in again on the row of {to} on the Accounts page, any day before then'],
+  // 2027-01-01 (T-0431): with accounts.renew on
+  to_ready: ['PASS', '{to} is ready{names}', 'nothing to do'],
+  renewing: ['WAIT', 'the saved sign-in of {to} is being renewed now', 'look again in a minute'],
+  to_renew_failed: ['WAIT', 'the saved sign-in of {to} could not be renewed yet ({names})', 'the desk tries again at {at}'],
+  to_ends_soon: ['WARN', '{to} {names}', 'press Sign in again on the row of {to} on the Accounts page, any day before then'],
   to_not_proven: ['SKIP', 'whether {to} still works was not asked', 'sign in to {to} again on the Accounts page before a real run'],
   live_expiring: ['WAIT', 'the live sign-in ends soon', 'wait until Claude renews it'],
   from_no_ids: ['WARN', '{from} is saved without its account id', 'sign in to {from} again with Add account'],
@@ -178,7 +182,7 @@ export const CODES = {
 export const LEVELS = ['PASS', 'WARN', 'SKIP', 'WAIT', 'FAIL'];
 // What a text says when the caller gives nothing for it. tmuxStart and keeperStart come from the config: each machine starts them in its own way.
 const DEFAULTS = { cli: cliOf, tmuxStart: () => 'systemd-run --user --scope tmux new-session -d -s keeper', keeperStart: () => 'tmux attach in a terminal of its own, and leave it open', dir: () => 'the folder of the run', hold: () => 'the file HOLD in the folder of all runs',
-  do: () => 'look at that session', why: () => 'see its row', session: () => 'its name', line: () => 'its line B' };
+  at: () => 'its next look', do: () => 'look at that session', why: () => 'see its row', session: () => 'its name', line: () => 'its line B' };
 // say('two_claudes', { names: ['a', 'b'] }) -> { code, level, words, fix }
 export function say(code, vars = {}) {
   const c = CODES[code]; if (!c) throw new Error(`handover: unknown code ${code}`);
@@ -260,6 +264,7 @@ export const SESSION_ACTIONS = ['snapshot_only', 'send_again', 'accept'];
  * @typedef {object} Accounts     made by the engine from accounts.list() and liveNow({fresh:true}); holds no e-mail
  * @property {string[]} slots
  * @property {{slot:string|null,verified:boolean,code:string|null,checkedAt:string}|null} live
+ * @property {string[]} [renewing]  slots whose saved sign-in is being renewed now (T-0431)
  *
  * @typedef {object} Check         {code, level, words, fix, about:string}  about = 'tmux', 'sessions', 'accounts', 'typers', 'proof', 'load', ...
  *

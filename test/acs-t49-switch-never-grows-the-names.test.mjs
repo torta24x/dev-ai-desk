@@ -2,12 +2,12 @@
 // Owner words (2026-12-29, verbatim): "we would rather have just 2 accounts switching back and forth rather than creating new accounts every single time."
 // §1 ten switches with a refresh in between. §2 a live account that no name has is kept, hidden, and the answer says where. §3 the same unreadable live file is
 // kept once. §4 a listed and a hidden name hold one account: the listed one gets the live sign-in. §5 a hidden name never blocks a sign-in to a listed one.
-// §6 nobody can say who is live, or Claude refreshes the file while Anthropic is asked: nothing changes. §7 a hidden account that is live is filed under its own name. §8 two switches at once.
+// §6 nobody can say who is live, or Claude refreshes the file while Anthropic is asked: nothing changes. §7 a hidden account that is live is filed under its own name. §8 two switches at once. §9 (T-0431 part B) each switch writes when the account that left the live place left it, with no renewal on.
 import './helpers/no-real-home.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
-import { bytes, codeOf, cred, json, pair, tokenIn } from './helpers/accounts-two-box.mjs';
+import { bytes, codeOf, cred, json, pair, tokenHash, tokenIn } from './helpers/accounts-two-box.mjs';
 import { other, until } from './hnd-t60-signin-box.mjs';
 
 test('ACS-T49 §1 a to b to a, ten times, Claude refreshes in between: two names, and the last tokens of each', async (t) => {
@@ -59,4 +59,11 @@ test('ACS-T49 §8 two switches at once from two processes, five times: one of th
     const now = e.current(); assert.ok(['a', 'b'].includes(now)); assert.equal(bytes(e.live), bytes(e.slot(now))); assert.deepEqual([e.shown(), e.kept(), e.lost(before), e.litter()], [['a', 'b'], [], [], []]); for (const n of ['a', 'b']) assert.match(tokenIn(e.slot(n)), new RegExp(`^tok-${n}-`));
   }
   writeFileSync(e.live, bytes(e.live)); assert.ok(json(e.live));
+});
+
+// 2027-01-01 (T-0431 part B): renew.leftLiveAt is written by each switch of an opener that has no renewal, and the rest of the meta is not lost.
+test('ACS-T49 §9 each switch says when the account that left the live place left it', async (t) => {
+  const e = await pair(t); const before = e.meta('a'); const t0 = Date.now(); await e.acc.useVerified('b'); const left = e.meta('a').renew?.leftLiveAt; const at = typeof left === 'number' ? left : Date.parse(left);
+  assert.ok(at >= t0 - 2000 && at <= Date.now() + 2000, `a left at ${left}`); assert.deepEqual([e.meta('a').ids, e.meta('a').token], [before.ids, tokenHash('tok-a-live')], 'the other facts stay, and the token is the one that was live'); assert.equal(e.meta('b').renew?.leftLiveAt ?? null, null);
+  await e.acc.useVerified('a'); assert.ok(e.meta('b').renew?.leftLiveAt); assert.deepEqual(e.names(), ['a', 'b']); assert.deepEqual(e.lost(e.tokens()), []);
 });

@@ -605,10 +605,23 @@ says "text hidden". The mask works by pattern and can miss a secret.
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
 | accounts.only | string[] | none = all names | The only account names this desk shows, signs in to and switches to. Hides the others, changes no file. | ["work", "home"] |
+| accounts.renew.enabled | boolean | false | Keeps each saved sign-in that is not live renewed. Off = no timer, no program, no folder. | true |
+| accounts.renew.command | string[] | ["claude"] | The program that renews, and its first arguments. The desk adds its own. No shell reads it. Must begin with an absolute path when the renewal is on. | ["/opt/claude/bin/claude"] |
+| accounts.renew.model | string | "haiku" | The model that gives the one short answer. | "haiku" |
+| accounts.renew.everyHours | number over 0 | 4 | Hours between two renewals of one account. It is also renewed when its short part has ended. | 4 |
+| accounts.renew.timeoutSec | number over 0 | 120 | After this time the desk ends a program that hangs. Must be less than `handover.strayWaitMin`. | 120 |
+| accounts.renew.afterSwitchMin | number | 30 | An account that was live a moment ago rests this long first. | 30 |
+| accounts.renew.warnDays | number | 10 | From this many days before the end of a sign-in, one line goes to `noticeFile`. | 10 |
+| accounts.renew.noticeFile | string or null | null | A file that gets one line for each finding: a sign-in that ends soon, one that could not be renewed 3 times, one of another account. null = no line. It must be a plain file, no link, outside the Claude folder and the accounts folder; else the row of the Claude module says so and no line is written. | "~/notes/desk.md" |
+| accounts.renew.rereads | string[] | [] | Versions of Claude Code whose long sessions read the live sign-in again after a switch. Such a session does not hold up a renewal. List only a version that you tried. | ["1.2.3"] |
 
 - Each name: letters, digits, `-` and `_`, 40 at most, once. A bad list stops the start of the desk with `bad_config`.
 - An account handover that is already open can still end with a bad list; only a new one is refused.
-- See "Only these accounts" in [sign-in.md](sign-in.md).
+- A bad value under `accounts.renew`, or a key that is not in the table, stops the start too.
+- With the renewal on, `accounts.renew.command` must begin with the absolute path of the program itself. If not, the desk starts, says so in one line, and the renewal is off.
+  Find it with `readlink -f "$(command -v claude)"`. If that answer is a small script, take the program that the script starts: the script can need your real home folder, and a renewal has an empty one.
+  After an update of Claude Code, look whether the path is still right.
+- See "Only these accounts" and "The life of a saved sign-in" in [sign-in.md](sign-in.md).
 
 ## prompt
 

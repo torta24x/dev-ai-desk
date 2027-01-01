@@ -10,6 +10,7 @@ import { DeskError, STATUSES, MOVES, openStore, isPerson, withTransitions } from
 import { testingSummary, stuckOf } from './test-loop.mjs'; // Delta 2026-12-29 (T-0391)
 import { onlyOf } from './accounts.mjs';
 import { accountsRoute } from './accounts-api.mjs';
+import { renewOrOff } from './accounts-renew.mjs'; // 2027-01-01 (T-0431)
 import { realExec } from './sessions.mjs';
 import { openAccess, httpsJson } from './access.mjs'; // Δ 2026-12-13 (T-0128): Cloudflare Access gate
 import { inlineReader } from './activity-reader.mjs'; // Δ 2026-12-22 (T-0215): the session logs are read in a worker
@@ -597,6 +598,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // database or listener: a bad map stops the start with "config key emails must ...".
   checkEmails(config);
   onlyOf(config); // Δ 2026-12-29 (T-0334): a bad list of account names stops the start here too
+  renewOrOff(config); // 2027-01-01 (T-0431): a bad value of accounts.renew too; the Claude module reads it and runs the renewal
   checkClosers(config); // Δ 2026-12-29 (T-0393): closers name people, never an agent
   console.log(`${PRODUCT} transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
   // Pause files (data/pause/<key>-<time>.md) sit in the board's own data folder; the store checks a linked file is there.

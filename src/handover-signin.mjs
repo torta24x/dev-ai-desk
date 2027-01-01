@@ -6,14 +6,20 @@ import { STEPS, say } from './handover-contract.mjs';
 import { ended, stop, sumsOf, whoIsLive, zeroClaude } from './handover-rest.mjs';
 
 const TRIES = 6; // for an account store that another program uses, each a pause apart
-const AGAIN = ['switch_busy', 'profile_unavailable'];
+const AGAIN = ['switch_busy', 'profile_unavailable', 'renewing'];
+// 2027-01-01 (T-0431): does the saved sign-in work? One that is being renewed is waited for (outside the lock of the accounts), filed, and asked once more.
+const RENEW_WAIT_MS = 150_000;
+async function asked(accounts, name) {
+  const p = await accounts.probeSlot(name); if (p.code !== 'renewing') return p;
+  await accounts.settleRenewals({ wait: RENEW_WAIT_MS }); return accounts.probeSlot(name);
+}
 
 // Before anything is touched: can this machine save the old sign-in, does the new one work, are they two accounts?
 // clear = nothing else stands in the way, so the sign-in may be filed now: that proves the way, and writes the ids of a slot without them.
 export async function signinChecks({ accounts, row: { from, to }, config, clear }) {
   const out = [], add = (code, names = [], level = null) => { const c = { ...say(code, { from, to, names }), about: 'accounts' }; out.push(level ? { ...c, level } : c); };
   const none = ['saveLive', 'liveIs', 'probeSlot', 'use', 'useVerified', 'liveNow'].filter((k) => typeof accounts?.[k] !== 'function'); if (none.length) { add('signin_missing', none); return out; }
-  const p = await accounts.probeSlot(to); if (!p.verified) { add('to_not_proven', [], 'FAIL'); add('to_dead', [p.code]); }
+  const p = await asked(accounts, to); if (p.code === 'renewing') add('renewing', [], 'FAIL'); else if (!p.verified) { add('to_not_proven', [], 'FAIL'); add('to_dead', [p.code]); }
   if (!clear || out.some((c) => c.level === 'FAIL')) return out;
   // Two names, one account? Only accounts.mjs reads the ids, and saveLive goes by them. The live sign-in is FROM's (checked before);
   // expected as TO's it goes to TO only when both are one account, else to its own slot, where it belongs anyway.
@@ -62,11 +68,12 @@ export async function save(r) {
 // The owner said go. The account to go to is asked again now: hours may have passed.
 export async function ready(r) {
   const f = r.facts(); if (!f.go) throw stop('owner_continue');
-  const p = await r.accounts.probeSlot(r.to()); if (!p.verified) { r.state('TO_DEAD'); throw stop('to_dead', p.code); }
+  const p = await asked(r.accounts, r.to()); if (p.code === 'renewing') throw stop('renewing'); // nothing is known against it: the state stays
+  if (!p.verified) { r.state('TO_DEAD'); throw stop('to_dead', p.code); }
   return swap(r);
 }
 async function put(r, name, savedFrom) {
-  for (let i = 0; ; i++) try { return await r.accounts.useVerified(name, { savedFrom }); } catch (e) { if (!AGAIN.includes(e?.code) || i >= TRIES) throw e; await zeroClaude(r); }
+  for (let i = 0; ; i++) try { return await r.accounts.useVerified(name, { savedFrom }); } catch (e) { if (!AGAIN.includes(e?.code) || i >= TRIES) throw e; if (e.code === 'renewing') await r.accounts.settleRenewals(); await zeroClaude(r); }
 }
 export async function swap(r) {
   const to = r.to(), from = r.from();
@@ -76,7 +83,7 @@ export async function swap(r) {
     await r.effect(STEPS.SWAP, null, () => (r.last(STEPS.SWAP)?.what === 'done' && r.accounts.liveIs(to) ? 'done' : 'not_done'), async () => { const a = await put(r, to, home); if (!r.accounts.liveIs(to)) code = 'the live file is another one'; else if (!a.verified) code = a.problem?.code ?? 'not confirmed'; });
   } catch (e) {
     if (!e?.reason || e.code === 'run_taken' || e.code === 'store_busy') throw e;
-    if (AGAIN.includes(e.code)) throw stop('save_failed', e.code);
+    if (e.code === 'renewing') throw stop('renewing'); if (AGAIN.includes(e.code)) throw stop('save_failed', e.code);
     if (!r.accounts.liveIs(to)) { r.state('TO_DEAD'); throw stop('to_dead', e.code); } code = e.code;
   }
   await zeroClaude(r); // one that lived across the switch could write the old sign-in back

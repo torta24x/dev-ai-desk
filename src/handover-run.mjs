@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onlyOf, openAccounts } from './accounts.mjs';
+import { renewConfig, renewOf } from './accounts-renew.mjs';
 import { openPasscodes } from './auth.mjs';
 import { readFlowWord } from './chain-flow.mjs';
 import { openDeskChainFlow } from './chainflow-api.mjs';
@@ -36,7 +37,10 @@ export async function openFromEnv({ env: raw = process.env, exec = realExec, onL
   // A folder that cannot be read is no reason to break: the checks then say that there is no account, and a real run does not begin.
   // Δ 2026-12-29 (T-0334): a bad list of names (accounts.only) stops a new run only: one that is open must be able to end.
   let only = null, badList = null; try { only = onlyOf(desk); } catch (e) { badList = e; }
-  let accounts = null; if (existsSync(slotsDir)) try { accounts = openAccounts({ slotsDir, only, liveFile: site.credentialsFile, profileUrl: 'https://api.anthropic.com/api/oauth/profile' }); } catch { /* said by the checks */ }
+  // 2027-01-01 (T-0431): the engine files a renewal that has ended and never starts or ends one: no starter. On or off is the word of the Modules page too.
+  // A bad value = the words of a renewal that is off.
+  let renew = null; try { renew = renewOf(renewConfig(desk, pageOf(data, 'claude').values)); } catch { /* the start of the desk says it */ }
+  let accounts = null; if (existsSync(slotsDir)) try { accounts = openAccounts({ slotsDir, only, renew, held: openHolds({ runsDir: box.runsDir }).heldBy, liveFile: site.credentialsFile, profileUrl: 'https://api.anthropic.com/api/oauth/profile' }); } catch { /* said by the checks */ }
   const { scan } = openRestarter({ exec, projectsDir: site.projectsDir, sessionsDir: site.sessionsDir });
   const flowFile = desk.chainFlowFile ?? desk.paths?.chainFlowFile ?? join(box.claudeDir, 'hooks', 'chain-flow');
   const sha = async () => (await exec('git', ['-C', ROOT, 'rev-parse', 'HEAD'])).stdout.trim() || null; // asked by a run only

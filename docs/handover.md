@@ -122,6 +122,8 @@ Never force a session to end. While a run is open do not start Claude in a close
 A dry run reads the sessions, their branches and helpers, what else types into tmux, a running proof or push, the load, and who is
 signed in. It sends nothing and stops, starts and switches nothing. The desk never chooses To for you.
 It also asks whether the saved sign-in of To works now, and says the day it ends. With 10 days or less left that line is a WARN. It renews nothing.
+With `accounts.renew` on (see "The life of a saved sign-in" in [sign-in.md](sign-in.md)) it says "is ready until" and the date. It is WAIT while To is being renewed: look again in a minute.
+A run waits for such a renewal, 3 minutes at most, and never ends it. It starts none while it is open, so the card says before which time you must press **Switch and continue**.
 
 ## The folder of a run
 
@@ -167,6 +169,7 @@ and fails when a file is missing here. "asks" = it looks for `HOLD` right before
 | `src/chat-pane.mjs` | pastes a chat prompt, presses Enter or Escape | asks | Stop asks here; a prompt is asked for by the sender, src/chat-send.mjs, before its first byte. |
 | `src/sessions.mjs` | Restart sessions; types the line of a prompt for src/prompts.mjs | asks | Asked before the first key of each window; looks at the pane mode before each key. After `/exit` it goes on to the start, so no session is left without its Claude. |
 | `src/accounts.mjs` | starts and ends the program of a sign-in | no need | It is no session and has a folder of its own. The run itself may ask you for a sign-in. The change of the live account does ask. |
+| `src/accounts-renew.mjs` | starts the program that renews a saved sign-in | no need | It is no session, types nothing and has a folder of its own. src/accounts.mjs looks for `HOLD` right before it starts one. |
 | `src/handover.mjs` | gives you the start line of a session | no need | Text for a person; the keys are pressed by src/handover-keys.mjs. |
 | `src/handover-keys.mjs` | presses the keys of the run | the run itself | It holds the sessions, and looks at the window before each key. |
 | `src/handover-talk.mjs` | pastes the messages of the run | the run itself | It holds the sessions. |

@@ -64,5 +64,5 @@ test('ACS-T56 §6 the words of each case', () => {
   assert.equal(line(on(10)), `Sign-in ends ${D(10)}, 10 days left. Sign in again before then.`); assert.equal(line(on(0, 3)), `Sign-in ends ${dayWords(on(0, 3))}, 1 day left. Sign in again before then.`);
   assert.equal(line(on(27), on(0, -1)), `Sign-in ends ${D(27)}. Sign in again before a handover.`); assert.equal(line(on(5), on(0, -1)), `Sign-in ends ${D(5)}. Sign in again before a handover.`); assert.equal(line(on(-1), on(-2)), 'Not ready. Press Sign in again.');
   assert.equal(line(on(27), on(0, -1), { live: true }), `Sign-in ends ${D(27)}`, 'Claude renews the live one by itself'); assert.equal(rowLine({ signedIn: false, accessEndsAt: null, signInEndsAt: null }, { now }), null);
-  for (const f of ['accounts.js', 'accounts-ends.js']) assert.doesNotMatch(readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8'), /ready until|can be renewed|Renewing now|Next try at/i, f);
+  for (const f of ['accounts.js', 'accounts-ends.js']) assert.doesNotMatch(readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8'), /can be renewed/i, f); // 2027-01-01 (T-0431 part B): "Ready until", "Renewing now" and "Next try at" are words of ACS-T66 now; only the promise that Claude can renew a saved sign-in stays out
 });

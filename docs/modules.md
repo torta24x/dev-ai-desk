@@ -50,6 +50,7 @@ The name in the code, its fields on the page, and where `config.json` holds the 
 | `sessions` | always on | activityDir | `activityDir` |
 | `sessions` | | flowDir, credentialsFile, refreshMs | `flow.projectsDir`, `flow.credentialsFile`, `flow.refreshMs` |
 | `claude` | `loginCommand`, `system.claudeUsage` or `limits.on` | claudeDir, accountsDir, usage, limits | `paths.claudeDir`, `paths.accountsDir`, `system.claudeUsage`, `limits.on` |
+| `claude` | | renew, renewHours, renewWarnDays | `accounts.renew.enabled`, `accounts.renew.everyHours`, `accounts.renew.warnDays` |
 | `chat` | always on | prompts, window, chat | `prompt.enabled`, `prompt.targets` (the first one), `chat.enabled` |
 | `handover` | `handover.enabled` | none | |
 | `machines` | `inbox.tokenHashes` has a machine | perMinute, address | `inbox.perMinute`, `public.url` |
@@ -66,7 +67,7 @@ The name in the code, its fields on the page, and where `config.json` holds the 
 
 "Always on" is the rule for a desk that had a `config.json` before modules. On a new desk only `system` is on.
 `handover` needs `sessions` and `claude`; `chat` needs `sessions`. The Claude folder is a field of `claude` alone; `sessions`, `chat` and `mytime` read the same one.
-The fields of `public` and `signin` are set in `config.json` only. So is `branches.gh`, for it names a program.
+The fields of `public` and `signin` are set in `config.json` only. So is `branches.gh`, for it names a program, and so are the other keys of `accounts.renew`: its `command` names one too.
 
 What each key does: [config.md](config.md).
 
@@ -102,7 +103,7 @@ The example borrows the kind `mytime`. For a link of your own, first add its nam
 | `kind`, `label`, `about` | the name in the code, the name on the page, one line of text; `about` may be left out |
 | `needs` | kinds that must be on before this one starts |
 | `uses` | kinds that it asks when they are there. `ctx.part(kind)` gives `null` when one is off. The desk starts your module again when one of them goes on or off |
-| `fields` | the settings. `type` is one of `text`, `path`, `host`, `port`, `user`, `url`, `number`, `bool`, `list`, `choice`. `configKey` is its place in `config.json` |
+| `fields` | the settings. `type` is one of `text`, `path`, `host`, `port`, `user`, `url`, `number`, `bool`, `list`, `choice`. `configKey` is its place in `config.json`. `check(value)` may be left out: it gives the words of a refusal, or `null`, before the value is saved |
 | `secrets` | `{ key, label }`. A person types the value on the page. Your module reads it with `ctx.secret(key)` |
 | `legacy(config)` | what an old `config.json` says: `{ on, values }`. It reads no file |
 | `test(values, ctx)` | the button Test: `{ ok: true }`, or `{ ok: false, why, fix }`. It changes nothing and ends in 10 seconds |

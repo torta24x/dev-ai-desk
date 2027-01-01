@@ -9,6 +9,7 @@ import { join, dirname, basename } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { DeskError } from './store.mjs';
 import { parseStat, procStat } from './proc-stat.mjs';
+import { RENEW_DEFAULTS, backoffMin, dueOf } from './accounts-renew.mjs'; // 2027-01-01 (T-0431)
 
 // What to do next, per refusal code: the page and the API show it as the reason line.
 export const FIX = {
@@ -159,7 +160,8 @@ function removeLoginDir(dir, until = Infinity) {
 // token belongs to, so the desk never has to guess whose sign-in is live.
 export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs = 20_000, finishTimeoutMs = 90_000, whoTimeoutMs = 30_000, pendingTtlMs = 15 * 60_000,
   profileUrl, profileTimeoutMs = 10_000, liveTtlMs = 60_000, lockWaitMs = 25_000,
-  loginRoot = tmpdir(), killWaitMs = 2000, procRoot = '/proc', only = null, signal = null }) {
+  loginRoot = tmpdir(), killWaitMs = 2000, procRoot = '/proc', only = null, signal = null,
+  renew = null, starter = null, held = () => null, oldClaudes = async () => 0, otherDesk = () => false, now = Date.now }) { // 2027-01-01 (T-0431): see "the renewal" below
   const fix = only ? FIX_LISTED : FIX;
   const fail = failWith(fix);
   if (!profileUrl) throw new Error('openAccounts needs profileUrl: the server passes Anthropic\'s; tests pass a stub on 127.0.0.1');
@@ -173,6 +175,8 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   const meta = (name) => join(slotsDir, `${name}.meta`);
   const currentFile = join(slotsDir, '.current');
   const current = () => (existsSync(currentFile) ? readFileSync(currentFile, 'utf8').trim() : '');
+  // Written only when the name changes: its time says when the last switch was, and a renewal goes by that (T-0431).
+  const setCurrent = (name) => { if (current() !== name) putFile(currentFile, `${name}\n`); };
   const check = (name) => { if (!NAME.test(String(name ?? ''))) fail('bad_name', 'account name: letters, digits, - and _ only'); return name; };
   const putSecret = (from, to) => putFile(to, readFileSync(from));
   // 2027-01-01 (T-0431): when a sign-in ends, as dates only. The file says it in milliseconds, in seconds or as text; anything else = not known.
@@ -391,8 +395,233 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     return n;
   }
 
+  // ---- the renewal (T-0431) ----------------------------------------------------------------------------------------------
+  // A saved sign-in that is not live ends by itself when nobody uses it. So Claude Code is started once with a COPY of it, in a folder
+  // of its own under .renew, and the copy that it renewed is filed. Three laws hold here:
+  // 1. The live file and .current are never written. A name that is live, or may be, is never renewed.
+  // 2. From the start of the program until its copy is filed, the slot may hold used-up tokens: a mark stands for that time, and no door puts
+  //    that name live. The program is ended only when it is overdue, and the copy goes only after the slot is on the disk.
+  // 3. No token and no address in a mark, a meta, an answer or an error: reads give codes only.
+  // Every step is under .switch.lock; every wait is outside it.
+  function isoNow() { return new Date(now()).toISOString(); }
+  function renewDir() { return join(slotsDir, '.renew'); }
+  function markFile(name) { return join(renewDir(), `${name}.mark`); }
+  function workOf(name) { return join(renewDir(), name); }
+  function timeOf(v) { const ms = typeof v === 'number' ? v : typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(ms) ? ms : null; }
+  function renewOn() { return renew?.enabled === true; }
+  // The only place that writes meta.renew: dates, a count and codes. The rest of the notes stays.
+  function setRenew(name, patch) { const raw = readJson(meta(name)); setMeta(name, { renew: { ...notesOf(name), ...patch }, ...(raw?.next ? { next: { ...raw.next, renew: undefined } } : {}) }); }
+  // The notes of a name that count now. Failures, a stop and the word "may be used up" belong to the tokens they were said of: `of` holds their hash, and
+  // with other tokens in the slot (cc-account writes a slot and no note) only the two notes about the account itself stay.
+  function notesOf(name) { const r = metaOf(name)?.renew ?? {}; return r.of && r.of !== tokenHash(slot(name)) ? newNotes(name) : r; }
+  // New tokens in a slot: what was noted about the old ones (failures, a stop, a copy that may be used up) is over.
+  function newNotes(name) { const { leftLiveAt, told } = metaOf(name)?.renew ?? {}; return { ...(leftLiveAt ? { leftLiveAt } : {}), ...(told ? { told } : {}) }; }
+  function usedUp(name) { return notesOf(name).maybeUsed === true; }
+  function partsOf(bytes) { let o; try { o = JSON.parse(String(bytes))?.claudeAiOauth; } catch { /* no whole file */ } const text = (v) => typeof v === 'string' && v !== ''; return text(o?.accessToken) && text(o?.refreshToken) ? o : null; }
+  function bytesOf(file) { try { return readFileSync(file, { flag: FS.O_RDONLY | FS.O_NOFOLLOW }); } catch { return null; } }
+  function samePair(a, b) { return a.accessToken === b.accessToken && a.refreshToken === b.refreshToken; }
+  function marks() {
+    let names; try { names = lstatSync(renewDir()).isDirectory() ? readdirSync(renewDir()) : []; } catch { return []; }
+    return names.filter((f) => f.endsWith('.mark') && NAME.test(f.slice(0, -5))).sort().map((f) => { const m = readJson(join(renewDir(), f)) ?? {};
+      return { ...m, name: f.slice(0, -5), pid: Number.isInteger(m.pid) && m.pid > 1 ? m.pid : null, failedStart: m.pid === -1, atMs: timeOf(m.at) ?? 0 }; });
+  }
+  // The programs of a mark: the one it names and all below it, and each process of this user that works in its folder or was given it. Found by
+  // /proc alone; an environment is compared and nothing of it is kept. null = cannot tell, and then it counts as running.
+  // own = only those that the desk may end: a stranger can stand in the folder by chance, so the folder alone is no reason for a signal.
+  function programsOf(m, { own = false } = {}) {
+    if (!procThere()) return null; if (m.ns && m.ns !== ns && now() - m.atMs < 3_600_000) return null; // another container: its processes are not to be seen here
+    const work = workOf(m.name), works = [work]; try { works.push(join(realpathSync(renewDir()), m.name)); } catch { /* gone */ }
+    const list = m.pid && m.start ? family([{ pid: m.pid, start: m.start }]) : [], known = new Set(list.map((x) => x.pid));
+    let pids; try { pids = readdirSync(procRoot).filter((n) => /^\d+$/.test(n)).map(Number); } catch { return null; }
+    for (const pid of pids) {
+      if (known.has(pid) || pid === process.pid) continue; let mine = false;
+      if (!own) try { mine = works.includes(readlinkSync(join(procRoot, String(pid), 'cwd')).replace(/ \(deleted\)$/, '').replace(/\/cwd$/, '')); } catch { /* not ours to see */ }
+      if (!mine) try { const env = readFileSync(join(procRoot, String(pid), 'environ')); mine = works.some((w) => { const want = Buffer.from(`CLAUDE_CONFIG_DIR=${w}\0`), at = env.indexOf(want); return at === 0 || (at > 0 && env[at - 1] === 0); }); } catch { /* not ours to see */ }
+      const st = mine ? statOf(pid) : null; if (st) { known.add(pid); list.push({ pid, start: st.start }); }
+    }
+    return (own ? list : family(list)).filter(alive);
+  }
+  function renewals() { try { return marks().map((m) => ({ name: m.name, pids: (programsOf(m) ?? []).map((x) => x.pid), since: m.at ?? null })); } catch { return []; } }
+
+  const refusals = new Map(); // why the last start of a name was refused; in memory only, because a refusal writes nothing
+  function renewRow(a) {
+    const r = notesOf(a.name), iso = (ms) => (ms === null ? null : new Date(ms).toISOString()), last = iso(timeOf(r.lastOkAt));
+    const row = (state, nextAt = null, reason = null) => ({ state, lastOkAt: last, nextAt: iso(nextAt), reason });
+    if (!renewOn() || a.name.startsWith('before-desk-')) return row('off'); if (isThere(markFile(a.name))) return row('renewing'); if (!a.signedIn) return row('stopped', null, 'no_account'); if (r.stopped) return row('stopped', null, r.stopped);
+    const t = now(), rest = leftAt(a.name) + renew.afterSwitchMin * 60_000, no = refusals.get(a.name), access = timeOf(a.accessEndsAt);
+    const later = [rest, timeOf(r.nextAt), no?.nextAt ?? null].filter((x) => x !== null && x > t), next = later.length ? Math.max(...later) : null;
+    if (r.fails > 0 || (access !== null && access <= t)) return row('retry', next, r.reason ?? no?.code ?? null);
+    if (rest > t) return row('rest', next, 'rest'); if (no) return row('rest', next, no.code); return row('ready');
+  }
+
+  // Removes a work folder and no more: a link in it goes, its target stays. The copy goes last, so that what a stop leaves behind still says what it is.
+  function clearWork(name) {
+    const dir = workOf(name), copy = '.credentials.json';
+    try { if (!lstatSync(dir).isDirectory()) { unlinkSync(dir); return true; } } catch (e) { return missing(e); }
+    try { if (!emptyDir(dir, copy, Infinity)) return false; rmSync(join(dir, copy), { force: true }); rmdirSync(dir); return true; } catch { return false; }
+  }
+  function touchedLock(name) { try { return Date.now() - lstatSync(join(workOf(name), '.oauth_refresh.lock')).mtimeMs < 10_000; } catch { return false; } } // Claude Code asks for new tokens right now
+  // Whole JSON that holds no refresh part: Anthropic refused the old one, and Claude Code emptied its copy.
+  function emptied(bytes) { let o; try { o = JSON.parse(String(bytes)); } catch { return false; } const r = o?.claudeAiOauth?.refreshToken; return Boolean(o) && typeof o === 'object' && (r === undefined || r === null || r === ''); }
+  // What a stop inside putFile left beside the marks. Only under the lock, so it is never a file that is being written.
+  function litter() { try { return lstatSync(renewDir()).isDirectory() ? readdirSync(renewDir()).filter((f) => f.startsWith('.tmp-')) : []; } catch { return []; } }
+  function sweep() { for (const f of litter()) rmSync(join(renewDir(), f), { force: true }); }
+  // F5 and F6. false = something refused, and the mark stays, so the next look goes on.
+  function clearRenewal(name) {
+    if (!clearWork(name)) return false; try { sweep(); rmSync(markFile(name), { force: true }); return true; } catch { return false; }
+  }
+  function inHistory(name, bytes) { return readdirSync(slotsDir).some((f) => f.startsWith(`${name}.json.prev-`) && bytesOf(join(slotsDir, f))?.equals(bytes) === true); }
+  // A late copy of a name whose slot went on without it: into the history, once.
+  function keepLate(name, bytes) {
+    if (inHistory(name, bytes)) return; putFile(join(slotsDir, `${name}.json.prev-${when()}`), bytes);
+  }
+  // Two sign-ins that share a part are one sign-in: renewing one uses up the other.
+  function shares(file, o) { const p = readJson(file)?.claudeAiOauth; return Boolean(p) && ((p.accessToken && p.accessToken === o.accessToken) || (p.refreshToken && p.refreshToken === o.refreshToken)); }
+  // When the account of a name can have been live last: the later one of its own note and of the last change of .current, because cc-account writes no note. 0 = not known.
+  function leftAt(name) { let mark = 0; try { mark = statSync(currentFile).mtimeMs; } catch { /* no mark */ } return Math.max(timeOf(metaOf(name)?.renew?.leftLiveAt) ?? 0, mark); }
+
+  // S0 to S6: see the table in docs/sign-in.md ("Killed in the middle").
+  async function start(name) {
+    const isHeld = () => { try { return held() !== null; } catch { return true; } }, no = (code) => ({ code });
+    if (!starter || !renewOn() || signal?.aborted) return no('off');
+    if (!NAME.test(String(name ?? '')) || name.startsWith('before-desk-') || (only ? !only.includes(name) : !isThere(slot(name)))) return no('not_listed');
+    if (marks().length) return no('busy');
+    const slotBytes = plain(name) ? bytesOf(slot(name)) : null, o = slotBytes && partsOf(slotBytes); if (!o) return no('no_account');
+    const end = timeOf(isoOf(o.refreshTokenExpiresAt)); if (end !== null && end <= now()) return no('ended');
+    if (isHeld()) return no('held'); if (!ns || !procThere()) return no('no_proc');
+    let target; try { target = liveTarget(); } catch { return no('live'); }
+    const liveBytes = bytesOf(target), liveNowIs = liveBytes && partsOf(liveBytes), mark = current(); // one that is not whole is not known
+    if (!liveNowIs || mark === name || liveIs(name) || shares(target, o)) return no('live');
+    if (slotNames().some((n) => n !== name && shares(slot(n), o))) return no('twin');
+    let old; try { old = await oldClaudes(leftAt(name), []); } catch { old = null; } if (old !== 0) return no('old_sessions');
+    const ids = idsOf(name), who = await askProfile(liveNowIs); if (!who.ok || !ids.length || sameAccount(ids, who.ids)) return no('live');
+    const due = dueOf({ now: now(), cfg: renew, row: { ...summary(name), renew: { ...notesOf(name), leftLiveAt: leftAt(name) } } }); if (!due.due) return no(due.why);
+    const sameBytes = (file, was) => bytesOf(file)?.equals(was) === true;
+    const work = workOf(name), slotHash = hashOfText(slotBytes), m = { v: 1, name, id: randomUUID(), pid: null, start: null, ns, home: homeId, slotHash, at: isoNow() };
+    try {
+      mkdirSync(renewDir(), { recursive: true, mode: 0o700 }); if (!lstatSync(renewDir()).isDirectory()) return no('disk');
+      const lost = isThere(work) ? bytesOf(join(work, '.credentials.json')) : null; if (lost && partsOf(lost) && !samePair(partsOf(lost), o)) keepLate(name, lost); // its mark was taken away by hand
+      if (!clearWork(name)) return no('disk');
+      putFile(markFile(name), JSON.stringify(m)); // S1
+      mkdirSync(work, { mode: 0o700 }); mkdirSync(join(work, 'cwd'), { mode: 0o700 }); // S2, with a write that shows there is room for the answer
+      const probeFile = join(work, '.room'), fd = openSync(probeFile, 'wx', 0o600); try { writeFileSync(fd, Buffer.alloc(8192)); fsyncSync(fd); } finally { closeSync(fd); } unlinkSync(probeFile);
+      const all = JSON.parse(slotBytes.toString('utf8')); putFile(join(work, '.credentials.json'), JSON.stringify({ ...all, claudeAiOauth: { ...all.claudeAiOauth, expiresAt: 1 } })); // S3
+    } catch { clearRenewal(name); return no('disk'); }
+    // S4: the handover writes HOLD and then reads the marks; the mark is there, so one of the two always sees the other.
+    const stop = signal?.aborted ? 'off' : isHeld() ? 'held' : !sameBytes(target, liveBytes) || current() !== mark || !sameBytes(slot(name), slotBytes) ? 'live' : null;
+    if (stop) { clearRenewal(name); return no(stop); }
+    // How it ended is written beside the copy: only a program that ended by itself, with a code, says that the saved tokens were not used up on the way.
+    const onExit = ({ code, signal: by }) => { const normal = by === null && Number.isInteger(code) && code < 126; exits.set(m.id, normal); try { putFile(join(work, EXIT), JSON.stringify({ id: m.id, normal })); } catch { /* it is filed already, or the disk is full: then it counts as no proof */ } };
+    here.add(m.id); let pid = null; try { pid = starter({ cfg: renew, workDir: work, env: process.env, spawn, onExit })?.pid ?? null; } catch { /* not started: the next look files it as unchanged */ } // S5
+    try { putFile(markFile(name), JSON.stringify({ ...m, pid: pid ?? -1, start: pid ? statOf(pid)?.start ?? null : null, at: isoNow() })); } catch { /* the program is found by its folder */ } // S6
+    return { code: 'started' };
+  }
+  async function startRenewal(name) {
+    let r; try { r = await inTurn(() => start(name)); } catch (e) { if (!(e instanceof DeskError)) throw e; r = { code: e.code === 'switch_busy' ? 'busy' : e.code }; }
+    if (['live', 'twin', 'old_sessions', 'held'].includes(r.code)) refusals.set(name, { code: r.code, nextAt: now() + (r.code === 'live' ? 300_000 : 60_000) }); else refusals.delete(name); // live asks Anthropic, so not each minute
+    return r;
+  }
+
+  const askedCopy = new Map(); // whose a copy is, by the hash of its bytes: a disk that stays full does not ask again at each look
+  const EXIT = '.desk-exit', EXIT_WAIT_MS = 3000, exits = new Map(), gone = new Map(), here = new Set(); // here: ids of the programs that this opener started. mark id -> did it end normally ; mark id -> since when nobody has seen it, with no word of its end
+  // true = a normal exit ; false = ended from outside, or nobody knows (a stop of the machine) ; null = the word may still come: the desk that started it writes it a moment after the end
+  function endedWell(m) {
+    const told = exits.get(m.id) ?? ((x) => (x?.id === m.id ? x.normal === true : undefined))(readJson(join(workOf(m.name), EXIT))); if (told !== undefined) return told;
+    if (!gone.has(m.id)) gone.set(m.id, Date.now()); return Date.now() - gone.get(m.id) < EXIT_WAIT_MS ? null : false;
+  }
+  const ending = new Map(); // mark id -> { at }: overdue programs that were told to end
+  const looked = new Set(); // mark ids of overdue programs whose copy was not whole at the first look
+  // F0 to F6, with no program of the mark alive. -> code ; null = not filed now, for this opener ends
+  async function file(m) {
+    const { name } = m, copyFile = join(workOf(name), '.credentials.json'), bytes = bytesOf(copyFile), copy = bytes && partsOf(bytes), ours = m.signalled === true;
+    // used = the program may have got new tokens that nobody has: the saved ones are then worth nothing, and no door may call them good. Written down first.
+    const began = m.pid !== null || m.failedStart, missed = (code, { used = false, refused = false } = {}) => { // the slot was never written
+      const of = tokenHash(slot(name)); if (used) setRenew(name, { maybeUsed: true, of }); if (!clearRenewal(name)) return 'disk'; if (!began && code === 'unchanged') return code;
+      const fails = (notesOf(name).fails ?? 0) + 1; setRenew(name, { of, fails, nextAt: new Date(now() + backoffMin(fails) * 60_000).toISOString(), reason: code, ...(refused ? { stopped: 'refused' } : fails >= 3 ? { stopped: 'failed' } : {}) }); return code;
+    };
+    const filed = () => { const code = metaOf(name)?.unverified ? 'renewed_unverified' : 'renewed'; return clearRenewal(name) ? code : 'disk'; };
+    const moved = () => tokenHash(slot(name)) !== m.slotHash, wasFiled = () => (timeOf(metaOf(name)?.renew?.lastOkAt) ?? 0) >= m.atMs;
+    if (!copy) { // no copy at all: killed before S3, or in F5 after the filing
+      if (!isThere(copyFile)) { if (moved()) return wasFiled() ? filed() : clearRenewal(name) ? 'superseded' : 'disk'; if (!began) return missed('unchanged');
+        if (!isThere(join(workOf(name), 'cwd'))) return missed(ours ? 'timeout' : 'unchanged', { used: ours }); } // our own removal was cut off: the copy goes last
+      return missed('copy_cut', { used: true, refused: bytes !== null && emptied(bytes) });
+    }
+    const slotNow = plain(name) ? bytesOf(slot(name)) : null, have = slotNow && partsOf(slotNow);
+    if (have && samePair(have, copy)) {
+      if (moved()) return filed(); if (ours) return missed('timeout', { used: true }); if (m.pid === null) return missed('unchanged'); // it was never started
+      const well = endedWell(m); return well === null ? null : missed('unchanged', { used: !well });
+    }
+    const late = () => { keepLate(name, bytes); return clearRenewal(name) ? 'superseded' : 'disk'; }; if (moved() || !plain(name)) return late();
+    const key = hash(bytes.toString('latin1')); let who = askedCopy.get(key); if (!who) { who = await askProfile(copy); if (!who.ok && signal?.aborted) return null; /* cut by the end of this opener, so it is no answer: the next one files it */ askedCopy.clear(); askedCopy.set(key, who); }
+    if (moved() || !plain(name)) return late(); const ids = idsOf(name), token = hashOfText(bytes);
+    if (who.ok && ids.length && !sameAccount(ids, who.ids)) { keepUnknown(bytes); setRenew(name, { stopped: 'other_account', reason: 'other_account', nextAt: null, maybeUsed: true, of: m.slotHash }); return clearRenewal(name) ? 'other_account' : 'disk'; }
+    if (!inHistory(name, slotNow)) keepHistory(name); // F2; a second try finds the copy of the first
+    setMeta(name, { ...metaOf(name), next: undefined, token, unverified: who.ok ? undefined : true }, true); setRenew(name, { lastOkAt: isoNow(), fails: 0, nextAt: null, reason: null, stopped: undefined, maybeUsed: undefined, of: undefined }); // F3
+    putFile(slot(name), bytes); return filed(); // F4, F5, F6
+  }
+  // One look at one mark, under the lock. -> { code } when it is filed ; { state: 'living' | 'ending' }
+  async function look(m) {
+    const list = programsOf(m); if (list && !list.length) { const code = await file(m); if (code === null) return { state: here.has(m.id) && gone.has(m.id) && !signal?.aborted ? 'word' : 'living' }; if (code !== 'disk') { for (const x of [ending, looked, exits, gone, here]) x.delete(m.id); } return { code }; }
+    const over = now() - m.atMs - (renew ?? RENEW_DEFAULTS).timeoutSec * 1000; if (!list || !starter || over <= 0) return { state: 'living' };
+    const targets = programsOf(m, { own: true }); if (!targets?.length || (over <= 45_000 && touchedLock(m.name))) return { state: 'living' };
+    const told = ending.get(m.id);
+    if (!told) {
+      const bytes = bytesOf(join(workOf(m.name), '.credentials.json')); if (!(bytes && partsOf(bytes)) && !looked.has(m.id)) { looked.add(m.id); return { state: 'living' }; } // it may be writing right now
+      // Written down before the signal: a desk that is killed right after it must still know that the copy can be a used-up one.
+      putFile(markFile(m.name), JSON.stringify({ ...readJson(markFile(m.name)), signalled: true })); ending.set(m.id, { at: Date.now() }); send(targets, 'SIGTERM'); return { state: 'ending' };
+    }
+    if (Date.now() - told.at < 5000) return { state: 'ending' }; send(targets, 'SIGKILL'); return { state: Date.now() - told.at < 10_000 ? 'ending' : 'living' };
+  }
+  // Files every renewal whose program has ended; waits up to `wait` ms for one that runs. Any opener may file; only one with a starter may end a program.
+  async function settleRenewals({ wait = 0 } = {}) {
+    const out = [], until = Date.now() + wait;
+    const pause = (ms) => new Promise((r) => { const end = () => { clearTimeout(t); signal?.removeEventListener('abort', end); r(); }, t = setTimeout(end, ms); if (signal?.aborted) end(); else signal?.addEventListener('abort', end); });
+    for (;;) {
+      if (signal?.aborted) return out; // the mark stays, and the next opener goes on
+      if (!marks().length) { if (litter().length) await answer({}, sweep); return out; } let living = false, soon = false, word = false;
+      const code = await answer({}, async () => {
+        for (const m of marks()) {
+          let r; try { r = await look(m); } catch (e) { if (typeof e?.code !== 'string') throw e; r = { code: 'disk' }; } // the copy and the mark stay; the next look tries again
+          if (r.code) out.push({ name: m.name, code: r.code, seconds: Math.max(0, Math.round((now() - m.atMs) / 1000)) }); else if (r.state === 'word') word = true; else if (r.state === 'ending') soon = true; else living = true;
+        }
+        return {};
+      });
+      if (code.code) living = true; // another program has the lock: as good as running
+      if (word) { await pause(25); continue; } // our own program has ended, and the word of how comes in the next turns of the loop: 3 s at most
+      if (soon) { const end = Date.now() + 5000; while (Date.now() < end && !signal?.aborted && marks().some((m) => ending.has(m.id) && programsOf(m, { own: true })?.length)) await pause(50); continue; }
+      if (!living || Date.now() >= until) return out; await pause(Math.max(1, Math.min(1000, until - Date.now())));
+    }
+  }
+  // Was this already said? true = not before, and now it is written down. key holds a name, a code and a date.
+  function tellOnce(name, key) { return inTurn(() => { if (!plain(name)) return false; const told = metaOf(name)?.renew?.told ?? []; if (told.includes(key)) return false; setRenew(name, { told: [...told, key].slice(-10) }); return true; }); }
+
+  // The copies that a person kept: <slotsDir>/.renew-keep/<name>-<time>-<tail>. They hold whole sign-ins and are removed only by hand.
+  function keptAt(folder) { const d = /-(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d{3})-[0-9a-f]{8}$/.exec(basename(String(folder)))?.slice(1); return d ? Date.UTC(d[0], d[1] - 1, d[2], d[3], d[4], d[5], d[6]) : 0; }
+  function kept() {
+    const dir = join(slotsDir, '.renew-keep'); let names; try { names = lstatSync(dir).isDirectory() ? readdirSync(dir) : []; } catch { return []; }
+    return names.filter((f) => keptAt(f) && !isLink(join(dir, f))).sort((a, b) => keptAt(a) - keptAt(b)).map((folder) => ({ folder, at: new Date(keptAt(folder)).toISOString(), days: Math.max(0, Math.floor((Date.now() - keptAt(folder)) / 86_400_000)) }));
+  }
+  async function removeKept(days) {
+    if (typeof days !== 'number' || !Number.isFinite(days) || days < 0) throw new DeskError('bad_query', 'the age must be a number of days, 0 or more');
+    return inTurn(() => kept().filter((k) => Date.now() - keptAt(k.folder) >= days * 86_400_000).map((k) => k.folder).filter((f) => { const dir = join(slotsDir, '.renew-keep', f); if (!emptyDir(dir, null, Infinity)) return false; try { rmdirSync(dir); return true; } catch { return false; } }));
+  }
+
+  // For scripts/accounts-renew-once.mjs, a person's first renewal. Hashes stay in that program; it prints yes or no.
+  function byHand(name) {
+    check(name); const keepDir = join(slotsDir, '.renew-keep');
+    const see = () => { const o = partsOf(bytesOf(slot(name)) ?? ''), b = bytesOf(liveTarget()); return { listed: only ? only.includes(name) : plain(name), signedIn: Boolean(o), live: current() === name || liveIs(name), ...endsOf(o), mark: isThere(markFile(name)), leftAt: leftAt(name), slotHash: o ? hash(`${o.accessToken} ${o.refreshToken}`) : null, liveHash: b ? hash(b.toString('latin1')) : null }; };
+    return { look: see,
+      keep: () => inTurn(() => { refuse(name, { used: true }); const at = `${name}-${when()}`, dir = join(keepDir, at); mkdirSync(dir, { recursive: true, mode: 0o700 }); putSecret(slot(name), join(dir, 'slot.json')); if (existsSync(meta(name))) putSecret(meta(name), join(dir, 'slot.meta')); return at; }),
+      restore: (at, { usedUp: known = false } = {}) => inTurn(() => {
+        const dir = join(keepDir, basename(String(at))), bytes = basename(String(at)).startsWith(`${name}-`) ? bytesOf(join(dir, 'slot.json')) : null; if (!bytes || !partsOf(bytes)) fail('no_account', 'there is no kept sign-in of that name; nothing was changed');
+        refuse(name, { used: true }); if (current() === name || liveIs(name)) fail('bad_slot', `${name} is live; nothing was changed`);
+        const notes = metaOf(name)?.renew ?? {}, of = hashOfText(bytes), before = (timeOf(notes.lastOkAt) ?? 0) > keptAt(at), spent = before || (notes.maybeUsed === true && (!notes.of || notes.of === of));
+        if (known !== true && spent) throw new DeskError('used_up', `${before ? `${name} was renewed after this copy was kept, so the copy is used up` : `a renewal of ${name} broke off with the tokens of this copy, so it may be used up`}; nothing was changed`, 'Press Sign in again on that row. To put the copy back all the same, add the word --used-up-copy.');
+        keepHistory(name); putFile(slot(name), bytes); const facts = bytesOf(join(dir, 'slot.meta')); if (facts) putFile(meta(name), facts); if (spent) setRenew(name, { maybeUsed: true, of }); return true; }) };
+  }
+
   return {
-    list: shown, // a slot that is a link is not an account
+    list: () => shown().map((a) => (a.signedIn || renewOn() ? { ...a, renew: renewRow(a) } : a)), // a slot that is a link is not an account
     allNames, // file names only
     currentName: () => { const n = current(); return NAME.test(n) && plain(n) ? n : null; }, // the mark, also when its name is hidden
 
@@ -479,7 +708,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
           writing = true; // from here on a thrown error is a broken disk: the sign-in stays, and the same press ends it
           // .current names the slot of the live account at each moment: another slot before this one changes, this one
           // after, but before its meta: with the old ids a stopped replace is refused and asked for again, never half done.
-          if (live && live !== p.name) putFile(currentFile, live + '\n');
+          if (live && live !== p.name) setCurrent(live);
           const old = existsSync(slot(p.name)) ? readFileSync(slot(p.name)) : null;
           const filed = old !== null && hashOfText(old) !== token; if (filed) keepHistory(p.name); // signing in again keeps the old copy
           // A renew of the live account, in this order: old slot kept, live kept, meta, slot, live, mark. A stop after any of them leaves each
@@ -489,14 +718,15 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
             if (r.kind === 'same') putFile(join(slotsDir, `${p.name}.json.prev-${when()}`), liveBytes); else kept = keepUnknown(liveBytes);
           }
           const who = readJson(join(p.dir, '.claude.json'))?.oauthAccount ?? {};
-          const facts = { ids: now, token, over: over && over !== token ? over : undefined, email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString() };
+          const left = metaOf(p.name)?.renew?.leftLiveAt; // 2027-01-01 (T-0431): the rest of the renewal notes starts again with a new sign-in
+          const facts = { ids: now, token, over: over && over !== token ? over : undefined, email: maskEmail(who.emailAddress), plan: who.planDisplayName ?? null, addedAt: new Date().toISOString(), ...(left ? { renew: { leftLiveAt: left } } : {}) };
           // The slot held another account, or nobody knows whose: the old facts stay true until the slot is written (metaOf). When the live account is
           // already the one of this sign-in, the older live one is never filed over this slot, and a stopped replace is asked for again.
           const same = had.length ? sameAccount(had, now) : !has;
-          if (same) setMeta(p.name, facts, true); else if (live !== p.name) setMeta(p.name, { next: facts });
+          if (same) setMeta(p.name, facts, true); else if (live !== p.name) setMeta(p.name, { next: { renew: {}, ...facts } });
           putFile(slot(p.name), fresh);
           if (renew) { mkdirSync(dirname(r.target), { recursive: true }); putFile(r.target, fresh); }
-          if (renew || live === p.name) putFile(currentFile, p.name + '\n');
+          if (renew || live === p.name) setCurrent(p.name);
           if (!same) setMeta(p.name, facts, true);
           if (!wanted) return summary(p.name);
           let use; // the sign-in is saved now, so a trouble from here on is an answer, not a refusal
@@ -517,6 +747,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     waiting: () => pending.size, // 2027-01-01 (T-0425): sign-ins that wait for their code; while there is one nobody switches this module off
     loginIsLive: (id) => { const p = pending.get(id); return Boolean(p) && (p.name === current() || liveIs(p.name)); },
     liveIs,
+    renewals, startRenewal, settleRenewals, tellOnce, byHand, kept, removeKept, // 2027-01-01 (T-0431)
 
     // Files the live sign-in into its slot and puts nothing live. expect = the account that should be live; another one
     // is filed under its own name. unverifiedOk: when Anthropic cannot say whose it is, file it under expect with a mark.
@@ -536,7 +767,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     use: (name, { savedFrom = null, guard = () => {} } = {}) => inTurn(() => { guard(); return switchTo(name, { savedFrom }); }),
 
     // Δ 2026-12-25 (T-0247): only the mark of the live account (.current); no sign-in is read or written. null = nobody knows which one.
-    markLive: (name = null) => inTurn(() => { if (name !== null && existsSync(slot(check(name)))) putFile(currentFile, `${name}\n`); else rmSync(currentFile, { force: true }); }),
+    markLive: (name = null) => inTurn(() => { if (name !== null && existsSync(slot(check(name)))) setCurrent(name); else rmSync(currentFile, { force: true }); }),
 
     // Like use, then asks Anthropic whose sign-in is live now. The switch stands either way; a doubt is a problem field.
     // listed: the caller is a door for a person, so a name that is not on the list is refused; a handover never gives it.
@@ -547,7 +778,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
 
     // Who is live right now, from one profile call (cached a little). Read only: never writes, never throws for profile trouble.
     async liveNow({ fresh = false } = {}) {
-      const o = readJson(liveFile)?.claudeAiOauth; const more = () => ({ current: current(), ...endsOf(readJson(liveFile)?.claudeAiOauth), ...(only ? { only: [...only], hidden: hidden() } : {}) });
+      const o = readJson(liveFile)?.claudeAiOauth; const more = () => ({ current: current(), ...endsOf(readJson(liveFile)?.claudeAiOauth), ...(renewOn() && otherDesk() ? { otherDesk: true } : {}), ...(only ? { only: [...only], hidden: hidden() } : {}) });
       const key = tokenHash(liveFile);
       if (!fresh && key && liveCache?.key === key && Date.now() - liveCache.at < (liveCache.value.verified ? liveTtlMs : Math.min(10_000, liveTtlMs))) return { ...liveCache.value, ...more() };
       const checkedAt = new Date().toISOString(); let value;
@@ -562,12 +793,14 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     },
   };
   // Refuses, before anything changes, a switch that cannot work; returns the live file's real place.
-  function refuse(name) {
+  function refuse(name, { used = false } = {}) { // used: the caller puts nothing live, so a used-up copy is no matter
       check(name);
       const target = liveTarget(); // checked before anything changes
+      if (isThere(markFile(name))) throw new DeskError('renewing', `${name} is being renewed now; nothing was changed`, 'Try again in a minute.'); // 2027-01-01 (T-0431): its slot may be the used-up copy by now
       if (isLink(slot(name)) || isLink(meta(name))) fail('bad_slot', `${name} is a link, not a saved sign-in; remove it and sign in to ${name} again`, name);
       if (!existsSync(slot(name))) fail('no_account', `no saved account ${name}`, name);
       if (!hasTokens(slot(name))) fail('no_account', `${name} holds no usable sign-in; it is kept only so nothing is lost`, name);
+      if (!used && usedUp(name)) throw new DeskError('used_up', `the saved sign-in of ${name} may be used up; nothing was changed`, `Press Sign in again on the row of ${name}.`); // 2027-01-01 (T-0431)
       // A slot whose tokens were filed for another account is never put live under this name.
       const mine = tokenHash(slot(name)); const ids = idsOf(name);
       const holder = slotNames().find((n) => n !== name && readJson(meta(n))?.token === mine);
@@ -631,7 +864,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     const home = `before-desk-${when()}`; putFile(slot(home), bytes); setMeta(home, { ids: [], email: null, plan: null, addedAt: new Date().toISOString() }); return home;
   }
   // The filing half of a switch: the live bytes go into the slot `home`, or where `who` belongs. Nothing is put live.
-  function fileLive({ target, asked, who, home = null, unverified = false, slotMayBeNewer = false }) {
+  function fileLive({ target, asked, who, home = null, unverified = false, slotMayBeNewer = false, next = null }) { // next: the name that goes live now, so `home` stops being live (T-0431)
     if (liveTarget() !== target) badLive('changed while Anthropic was asked; switch again'); // a running Claude replaced it meanwhile
     // Read the live file once: the copy that is checked is the copy that is filed, whatever writes the file next.
     const liveBytes = readFileSync(liveFile); const liveHash = hashOfText(liveBytes);
@@ -641,12 +874,13 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     // Δ 2026-12-29 (T-0334): the slot holds a sign-in that was finished while exactly this one was live, so the slot is the newer one: the live one
     // goes to the history and the slot stays. After a refresh by Claude the live token is another one, and live wins as always.
     if (slotMayBeNewer && !fresh) { const m = metaOf(home);
-      if (liveHash && m?.over === liveHash && m.token !== liveHash && m.token === tokenHash(slot(home))) { putFile(join(slotsDir, `${home}.json.prev-${when()}`), liveBytes); return home; } }
+      if (liveHash && m?.over === liveHash && m.token !== liveHash && m.token === tokenHash(slot(home))) { putFile(join(slotsDir, `${home}.json.prev-${when()}`), liveBytes); if (next !== null && next !== home) setRenew(home, { leftLiveAt: isoNow() }); return home; } }
     if (unverified) setMeta(home, { unverified: true }); // before the bytes: a crash in between never leaves them without the mark
-    if (!fresh && tokenHash(slot(home)) !== liveHash) keepHistory(home);
+    const other = !fresh && tokenHash(slot(home)) !== liveHash; if (other) keepHistory(home);
+    const noted = metaOf(home)?.renew, rests = next !== null && next !== home ? { leftLiveAt: isoNow() } : {}, notes = other ? { ...newNotes(home), ...rests } : { ...notesOf(home), ...rests };
     putFile(slot(home), liveBytes); // the meta is written only once the copy is safe
     setMeta(home, { ...(fresh ? { email: maskEmail(who.email), plan: null, addedAt: new Date().toISOString() } : {}),
-      ids: [...new Set([...idsOf(home), ...who.ids])], token: liveHash, unverified: unverified || undefined });
+      ids: [...new Set([...idsOf(home), ...who.ids])], token: liveHash, unverified: unverified || undefined, ...(noted || next !== null ? { renew: Object.keys(notes).length ? notes : undefined } : {}) }); // one write with the rest
     return home;
   }
   async function saveLiveAs(expect, unverifiedOk) {
@@ -670,6 +904,8 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   async function probe(name) {
     check(name); if (isLink(slot(name)) || isLink(meta(name))) fail('bad_slot', `${name} is a link, not a saved sign-in`, name);
     const o = readJson(slot(name))?.claudeAiOauth; if (!o?.accessToken) fail('no_account', `no saved account ${name}`, name);
+    if (isThere(markFile(name))) return { verified: false, minutesLeft: null, signInEndsAt: endsOf(o).signInEndsAt, code: 'renewing' }; // 2027-01-01 (T-0431)
+    if (usedUp(name)) return { verified: false, minutesLeft: null, signInEndsAt: endsOf(o).signInEndsAt, code: 'used_up' };
     const minutesLeft = Number.isFinite(o.expiresAt) ? Math.max(0, Math.floor((o.expiresAt - Date.now()) / 60_000)) : null;
     const { signInEndsAt } = endsOf(o); const held = tokenHash(slot(name)); const r = await askProfile(o); const no = (code) => ({ verified: false, minutesLeft, signInEndsAt, code });
     if (!r.ok) return { ...no(r.code), ...(r.refused === true ? { refused: true } : {}) };
@@ -685,14 +921,14 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
       if (existsSync(liveFile) && !(savedFrom !== null && liveIs(savedFrom))) {
         if (hasTokens(liveFile)) {
           const asked = tokenHash(liveFile); const who = await whoIsLive(); // may refuse; nothing has been changed yet
-          const home = fileLive({ target, asked, who, slotMayBeNewer: true });
+          const home = fileLive({ target, asked, who, slotMayBeNewer: true, next: name });
           if (seen) { seen.who = who; seen.home = home; if (home !== name && home.startsWith('before-desk-')) seen.kept = home; }
         } else { // a file the desk cannot read: kept as it is, never put live again
           const home = keepUnknown(readFileSync(liveFile)); if (seen) seen.kept = home;
         }
-      }
+      } else if (savedFrom !== null && savedFrom !== name && liveIs(savedFrom)) setRenew(savedFrom, { leftLiveAt: isoNow() }); // 2027-01-01 (T-0431): filed before this call; sessions of before the switch may still hold it, so it rests first
       mkdirSync(dirname(target), { recursive: true }); putSecret(slot(name), target);
-      putFile(currentFile, name + '\n');
+      setCurrent(name);
       return summary(name);
   }
 }

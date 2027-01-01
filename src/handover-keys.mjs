@@ -38,7 +38,7 @@ export function withoutHelperList(raw, frame) {
 // ---------------------------------------------------------------- the one list of processes
 const RUNTIME = /^(?:node|bun|bunx|deno)$/, SCRIPT = /(?:^|\/)claude$|\/claude-code\/(?:.*\/)?cli\.[cm]?js$/;
 const VALUE = /^(?:-r|--require|--import|--loader|--experimental-loader|--env-file|-C|--conditions|--title|--preload|--cwd|--config)$/;
-const EXE = /(?:^|\/)claude(?:\.exe)?$|\/claude\/versions\/[^/]+$/, TOOL = /^(?:ugrep|grep|rg|bfs|find)$/; // Claude runs its own file as these search tools
+const EXE = /(?:^|\/)claude(?:\.exe)?$|\/claude\/versions\/[^/]+$|\/ccd-cli\/\d[^/]*(?:\/.+)?$/, TOOL = /^(?:ugrep|grep|rg|bfs|find)$/; // Claude runs its own file as these search tools
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, UUID = new RegExp(`^${ID.source}$`, 'i');
 const WORD = /(?:^|[\s"'`=;&|(])(?:[\w.~$@{}+-]*\/)*claude(?=$|[\s"'`;&|)])/g, AGAIN = /(?:^|\s)(?:--resume|--continue|-[rc])(?=$|[\s=;"'`])/;
 const FIRST = /(?:^|[;&|({]|\b(?:exec|do|then|eval|env))\s*["'`]?\s*(?:\w+=\S*\s+)*$/; // a command begins here
@@ -46,7 +46,7 @@ const FIRST = /(?:^|[;&|({]|\b(?:exec|do|then|eval|env))\s*["'`]?\s*(?:\w+=\S*\s
 function script(t) { let i = 1; while (t[i] === 'run' || t[i]?.startsWith('-')) i += VALUE.test(t[i]) ? 2 : 1; return t[i] ?? ''; }
 export const isClaude = (t, exe = null) => {
   const name = basename(t[0] ?? ''), file = exe?.replace(/ \(deleted\)$/, '') ?? '';
-  if (/^claude(?:\.exe)?$/.test(name) || (EXE.test(file) && !TOOL.test(name))) return true;
+  if (/^claude(?:\.exe)?$/.test(name) || /\/ccd-cli\/\d[^/]*$/.test(t[0] ?? '') || (EXE.test(file) && !TOOL.test(name))) return true;
   return (RUNTIME.test(name) || RUNTIME.test(basename(file))) && SCRIPT.test(script(t));
 };
 // A shell: { asks } = it waits for a person; else text = what it was told to run: a line, or a script with its words.

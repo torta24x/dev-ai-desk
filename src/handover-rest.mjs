@@ -27,9 +27,12 @@ async function nameOf(r, left) {
 }
 export async function zeroClaude(r) {
   for (const from = r.box.now(); ;) {
-    const z = await r.tools.park.zeroClaude(); if (z.none) { r.goOn(); return; }
-    const names = z.unknown ? ['the list of programs cannot be read'] : await nameOf(r, z.left);
-    if (r.box.now() - from >= r.config.strayWaitMin * 60_000) throw stop('stray_claude', names);
+    // 2027-01-01 (T-0431): the program that renews the saved sign-in is waited for, never ended; what it left is filed here.
+    const own = () => r.accounts?.renewals?.() ?? [], before = own(), z = await r.tools.park.zeroClaude(); if (z.none) { if (own().length) await r.accounts.settleRenewals(); r.goOn(); return; }
+    const pids = new Set([...before, ...own()].flatMap((x) => x.pids)), left = z.left.filter((p) => !pids.has(p.pid)), renewing = !z.unknown && !left.length, late = r.box.now() - from >= r.config.strayWaitMin * 60_000;
+    if (renewing) { if (late) throw stop('renewing'); r.wait('renewing'); await r.nap(); continue; }
+    const names = z.unknown ? ['the list of programs cannot be read'] : await nameOf(r, left);
+    if (late) throw stop('stray_claude', names);
     r.wait('stray_claude', names); await r.nap();
   }
 }

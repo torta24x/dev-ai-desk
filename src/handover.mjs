@@ -7,7 +7,7 @@ import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { notListed } from './accounts.mjs';
-import { dayWords, daysLeftWords, endState } from '../public/accounts-ends.js';
+import { dayWords, daysLeftWords, endState, timeWords } from '../public/accounts-ends.js';
 import { canSetFlow, SET_FLOWS } from '../public/chainflow.js';
 import { cardText, localTime, quote, resumeScript, sessionsTsv } from './handover-card.mjs';
 import { CONTRACT, FILES, LEVELS, NAME, PHASES, STEPS, UNIT, mask, refuse, say } from './handover-contract.mjs';
@@ -70,6 +70,10 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
 
   // What these parts say when they break may quote a file, so it goes no further.
   const slotNames = () => { try { return accounts ? accounts.list().map((a) => a.name) : []; } catch { return []; } };
+  // 2027-01-01 (T-0431): the program that renews a saved sign-in is a Claude, but no stray: it is left out of the look. Any other Claude stays one.
+  const renewals = () => { try { return accounts?.renewals?.() ?? []; } catch { return []; } };
+  const takeLook = async (read) => { const before = renewals(), s = await read.take(), pids = new Set([...before, ...renewals()].flatMap((x) => x.pids)); return cleanSnapshot(pids.size ? { ...s, strays: s.strays.filter((x) => !pids.has(x.pid)) } : s); };
+  const rowOf = (name) => { try { return accounts?.list?.().find((a) => a.name === name) ?? null; } catch { return null; } };
   const flow = () => { try { return flowWord(); } catch { return null; } };
   async function whoIsLive() {
     if (!accounts) return { slots: [], live: null };
@@ -110,10 +114,11 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
     const phases = PHASES.map(({ n, name, label }, i) => ({ n, name, label, state: i > at ? 'next' : i < at ? 'done' : bad ? 'fail' : row.closedAt ? 'done' : 'now' }));
     return { run: row, cli, phases, alive: alive(row), sessions, snapshot: snapshot ? rest : null, checks: shown(checks ?? []), steps,
       options: { fromAtLimit: f.fromAtLimit === true, parkLast: f.parkLast ?? [], ending: f.ending ?? null, actualFrom: f.actualFrom ?? row.from, actualTo: f.actualTo ?? row.to, asLive: f.usedLive === true, liveAt: f.liveAt ? new Date(f.liveAt).toISOString() : null, startedAgain: f.startedAgain ?? [], notBack: f.notBack ?? [], endLive: f.endLive ?? null, names },
-      waiting: shown(waits), card: shown(ownerCard({ row, f, sessions, checks: checks ?? [], cli })), actions: row.kind === 'real' ? orders.actions(row, alive(row)) : [],
+      waiting: shown(waits), card: shown(ownerCard({ toEnds: waits?.code === 'owner_continue' ? readyUntil(f.actualTo ?? row.to) : null, row, f, sessions, checks: checks ?? [], cli })), actions: row.kind === 'real' ? orders.actions(row, alive(row)) : [],
       progress: row.kind !== 'real' ? [] : progressOf({ row, f, steps, sessions, own: (n) => store.facts(row.id, n), up: upNow }).map((p) => { if (!p.code) return p; const s = sessions.find((x) => x.name === p.name), w = say(p.code, { from: row.from, to: row.to, names: p.name, dir: row.dir, cli, line: typeLine(s), session: p.name.split(':')[0] }); return { ...p, words: w.words, fix: w.fix }; }) };
   }
 
+  const readyUntil = (name) => { const a = rowOf(name); return a?.renew && a.renew.state !== 'off' && a.accessEndsAt ? timeWords(a.accessEndsAt) : null; }; // while the run holds, nothing renews it
   const worst = (checks) => { const top = Math.max(0, ...checks.map((c) => LEVELS.indexOf(c.level))); return top >= LEVELS.indexOf('WAIT') ? LEVELS[top] : 'PASS'; };
   const wordOf = (c) => `${c.level} ${c.code}: ${c.words}. Fix: ${c.fix}`;
 
@@ -142,18 +147,22 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
   }
   // The checks of the look, and one of the keys: a window in which nothing can be typed is named here, before anything is held.
   async function checksOf(read, snapshot, row) {
-    const all = await read.checks({ snapshot, accounts: await whoIsLive(), from: row.from, to: row.to }), odd = []; for (const s of snapshot.sessions) if (!s.why && (windowShape(box.procDir, s.claudePid) || await alone(s) === false)) odd.push(s.name); all.push(...setupChecks(config).filter((c) => row.kind === 'dry' || !c.words.includes('proofLock'))); // a real run says that one itself, as a refusal
+    const all = await read.checks({ snapshot, accounts: { ...await whoIsLive(), renewing: renewals().map((x) => x.name) }, from: row.from, to: row.to }), odd = []; for (const s of snapshot.sessions) if (!s.why && (windowShape(box.procDir, s.claudePid) || await alone(s) === false)) odd.push(s.name); all.push(...setupChecks(config).filter((c) => row.kind === 'dry' || !c.words.includes('proofLock'))); // a real run says that one itself, as a refusal
     return hidden(odd.length ? [...all.filter((c) => !(c.about === 'sessions' && c.level === 'PASS')), { ...say('window_shape', { names: odd }), about: 'sessions' }] : all);
   }
   // 2027-01-01: a dry run asks too whether the saved sign-in of the other account works. The question renews no sign-in and switches nothing.
   async function askTo(row, checks) {
     if (typeof accounts?.probeSlot !== 'function' || !checks.some((c) => c.code === 'to_not_proven')) return checks; let p; try { p = await accounts.probeSlot(row.to); } catch { return checks; }
-    // 2027-01-01 (T-0431): the day its sign-in ends, read from the file; nothing is renewed.
+    // 2027-01-01 (T-0431): the day its sign-in ends, read from the file; nothing is renewed here.
     const end = p?.signInEndsAt ?? null, { code, daysLeft } = endState({ signedIn: true, signInEndsAt: end }), ends = end ? `its sign-in ends ${dayWords(end)}` : 'the end of its sign-in is not known';
-    const why = code === 'ended' ? `its sign-in ended ${dayWords(end)}` : p?.code !== 'token_expired' ? p?.code ?? 'no answer' : end ? `its access part ended; the sign-in itself ends ${dayWords(end)}` : 'its access part ended';
-    const told = (k, names) => say(k, { from: row.from, to: row.to, names: [names] });
-    const c = p?.verified ? (code === 'soon' || code === 'ended' ? told('to_ends_soon', `${ends}, ${daysLeftWords(daysLeft)}`) : told('to_works', ends))
-      : { ...told('to_dead', why), fix: code === 'ended' ? `press Sign in again on the row of ${row.to} on the Accounts page` : `sign in to ${row.to} again on the Accounts page, a few hours before the real run at most` };
+    const gone = p?.code === 'used_up'; // 2027-01-01 (T-0431): a renewal broke off, and nobody can say whether the saved tokens still count
+    const why = gone ? 'it may be used up' : code === 'ended' ? `its sign-in ended ${dayWords(end)}` : p?.code !== 'token_expired' ? p?.code ?? 'no answer' : end ? `its access part ended; the sign-in itself ends ${dayWords(end)}` : 'its access part ended';
+    const told = (k, names, at) => say(k, { from: row.from, to: row.to, names: [names], ...(at ? { at } : {}) });
+    const renew = rowOf(row.to)?.renew, on = Boolean(renew) && renew.state !== 'off'; // with the renewal on, a date is a promise: until then the desk keeps it ready
+    const c = p?.code === 'renewing' ? told('renewing', '')
+      : p?.verified ? (code === 'soon' || code === 'ended' ? told('to_ends_soon', on && code === 'soon' ? `is ready until ${dayWords(end)}, ${daysLeftWords(daysLeft)}` : `works now; ${ends}, ${daysLeftWords(daysLeft)}`) : on ? told('to_ready', end ? ` until ${dayWords(end)}` : '; the end of its sign-in is not known') : told('to_works', ends))
+      : on && code !== 'ended' && renew.state !== 'stopped' && p?.code === 'token_expired' ? told('to_renew_failed', renew.reason ?? 'its access part ended', renew.nextAt ? timeWords(renew.nextAt) : null)
+      : { ...told('to_dead', why), fix: code === 'ended' || gone ? `press Sign in again on the row of ${row.to} on the Accounts page` : `sign in to ${row.to} again on the Accounts page, a few hours before the real run at most` };
     return checks.map((x) => (x.code === 'to_not_proven' ? { ...c, about: x.about } : x));
   }
   // Safe to run twice: each finished step is taken from the store. Ends with a closed row, whatever happens.
@@ -170,7 +179,7 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
       line(row, `RUN ${id} dry run from ${row.from} to ${row.to}`);
       const read = await readers(); mine.patch({ state: 'PREFLIGHT', ...(typeof sha === 'function' ? { engineSha: await sha() } : {}) });
       await journal.step({ phase, step: STEPS.LOOK, probe: () => (store.look(id)?.snapshot ? 'done' : 'not_done'), act: async () => {
-        const snapshot = cleanSnapshot(await read.take()); mine.putLook({ snapshot });
+        const snapshot = await takeLook(read); mine.putLook({ snapshot });
         mine.patch({ counts: countsOf(snapshot) });
       } });
       await journal.step({ phase, step: STEPS.CHECK, probe: () => (store.look(id)?.checks ? 'done' : 'not_done'), act: async () => {
@@ -198,10 +207,10 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
     if (row.state !== 'SNAPSHOT') {
       line(row, `RUN ${id} from ${row.from} to ${row.to}${row.backOf ? `, hands back ${row.backOf}` : ''}`); r.mine.patch({ state: 'PREFLIGHT', ...(typeof sha === 'function' ? { engineSha: await sha() } : {}) });
       await journal.step({ phase, step: STEPS.LOOK, probe: () => (known()?.snapshot ? 'done' : 'not_done'), act: async () => {
-        const snapshot = cleanSnapshot(await read.take()); r.mine.putLook({ snapshot }); r.mine.patch({ counts: countsOf(snapshot) }); } });
+        const snapshot = await takeLook(read); r.mine.putLook({ snapshot }); r.mine.patch({ counts: countsOf(snapshot) }); } });
       await journal.step({ phase, step: STEPS.CHECK, probe: () => (known()?.checks ? 'done' : 'not_done'), act: async () => {
         const { snapshot } = known(), blind = snapshot.notLooked.some((n) => MUST_SEE.test(n)), must = ['typer_unheld', 'live_unknown', ...(blind ? ['not_looked'] : [])];
-        const checks = (await checksOf(read, snapshot, row)).filter((c) => c.code !== 'to_not_proven').map((c) => (must.includes(c.code) ? { ...c, level: 'FAIL' } : c));
+        const checks = (await checksOf(read, snapshot, row)).filter((c) => !['to_not_proven', 'renewing'].includes(c.code)).map((c) => (must.includes(c.code) ? { ...c, level: 'FAIL' } : c));
         const add = (about, code, names = []) => checks.push({ ...say(code, { from: row.from, to: row.to, names, run: names, dir: row.dir }), about });
         if (r.unset) add('config', 'not_set_up', [r.unset]); if (!config.proofLock || !existsSync(dirname(config.proofLock))) { const at = checks.findIndex((c) => c.about === 'proof'), c = { ...say('proof_not_set'), about: 'proof' }; if (at >= 0) checks.splice(at, 1); checks.unshift(c); } if (!setFlow) add('flow', 'not_set_up', ['the flow word']);
         const by = holds.heldBy(); if (by !== null && by !== id) if (by !== 'unknown') add('hold', 'hold_taken', [by]); // one that names no run is written again as ours
