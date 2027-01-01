@@ -1120,7 +1120,9 @@ let lastFigures = null;
 const cpuMs = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000; };
 // Δ 2026-12-24 (T-0245): note(name, from, to) is told each stretch of a round; the desk hands it in. No new import here:
 // scripts/mac-reporter-update.sh copies this file with a fixed list of others.
-function newWork(note = null) {
+// 2027-01-01 (T-0425): signal cuts a round where the event loop turns, so never inside a transaction: the parts before it stay, as after a fault.
+function newWork(note = null, signal = null) {
+  const cutNow = () => { if (signal?.aborted) throw new Error('the round was cut'); };
   const fig = { read: 0, masked: 0, metas: 0, inboxRead: 0, ticketIndexes: 0, txns: 0, maxRowsPerTxn: 0, longestMs: 0, longestCpuMs: 0,
     rowsWritten: 0, longestCommitMs: 0, checkpoints: 0, checkpointMs: 0, longestCheckpointMs: 0, walBytes: 0, phases: Object.fromEntries(PHASES.map((p) => [p, { ms: 0, longest: 0 }])) };
   const masks0 = masks; let phase = null, phaseName = null, from = performance.now(), cpu = cpuMs(), phaseFrom = from, phaseStart = from;
@@ -1135,9 +1137,9 @@ function newWork(note = null) {
   return { fig, note: note ?? (() => {}),
     phase(name) { endPhase(); phase = fig.phases[name]; phaseName = name; },
     due: () => performance.now() - from >= SLICE_MS,
-    async turn() { cutHere(); await new Promise(setImmediate); go(); }, // always lets the event loop turn
+    async turn() { cutHere(); await new Promise(setImmediate); go(); cutNow(); }, // always lets the event loop turn
     async breath() { if (performance.now() - from >= SLICE_MS) await this.turn(); },
-    async wait(p) { cutHere(); try { return await p; } finally { go(); } }, // waiting for something else is not our slice
+    async wait(p) { cutHere(); try { return await p; } finally { go(); cutNow(); } }, // waiting for something else is not our slice
     end() { cutHere(); endPhase(); phase = null; fig.masked = masks - masks0; lastFigures = fig; } };
 }
 // The figures of the last parse() or collect() that ended (a collect counts its own parse): for tests and scripts/t0237-round.mjs.
@@ -1416,8 +1418,8 @@ function memoryOf(procs, leads) {
 }
 
 // ---- git and tickets ----
-const defaultRunGit = (cwd) => new Promise((resolve) => {
-  execFile('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 3000, windowsHide: true }, (err, out) => resolve(err ? null : String(out).trim() || null)); // 'HEAD' (detached) is dropped by the caller
+const defaultRunGit = (cwd, signal = null) => new Promise((resolve) => {
+  execFile('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 3000, windowsHide: true, ...(signal ? { signal } : {}) }, (err, out) => resolve(err ? null : String(out).trim() || null)); // 'HEAD' (detached) is dropped by the caller
 });
 const KEY = /\bT-(\d{4,})\b/i;
 // T-0043 item 1: a default branch every repo has links no agent to a ticket (T-0001 on main took every agent on main, in any repo).
@@ -1655,11 +1657,11 @@ const QUIET_DONE_MS = 30 * 60_000; // a helper with no finished mark may be wait
 
 // One collection: read, enrich, store. Returns counts; never throws on a bad transcript or a gone process.
 async function collect({ db, claudeProjectsDir, now = Date.now(), config = {}, procRoot = '/proc', runGit = defaultRunGit, boardTickets = [],
-  activeMs = config.flow?.activeMs ?? 90_000, maxFileBytes, repos = null, inboxDir = null, remoteStaleMs = REMOTE_STALE_MS, note = null } = {}) {
-  const w = newWork(note);
-  try { return await round({ db, claudeProjectsDir, now, config, procRoot, runGit, boardTickets, activeMs, maxFileBytes, repos, inboxDir, remoteStaleMs }, w); } finally { w.end(); }
+  activeMs = config.flow?.activeMs ?? 90_000, maxFileBytes, repos = null, inboxDir = null, remoteStaleMs = REMOTE_STALE_MS, note = null, signal = null } = {}) {
+  const w = newWork(note, signal);
+  try { return await round({ db, claudeProjectsDir, now, config, procRoot, runGit, boardTickets, activeMs, maxFileBytes, repos, inboxDir, remoteStaleMs, signal }, w); } finally { w.end(); }
 }
-async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boardTickets, activeMs, maxFileBytes, repos, inboxDir, remoteStaleMs }, w) {
+async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boardTickets, activeMs, maxFileBytes, repos, inboxDir, remoteStaleMs, signal }, w) {
   const t0 = Date.now(); w.phase('sweep');
   ensureTables(db);
   const parsed = await sweep(claudeProjectsDir, now, { activeMs, maxFileBytes }, w); const { warnings } = parsed;
@@ -1672,7 +1674,7 @@ async function round({ db, claudeProjectsDir, now, config, procRoot, runGit, boa
   w.phase('tickets');
   const branches = new Map();
   for (const a of agents) if (a.state === 'active' && a.cwd && !branches.has(a.cwd)) branches.set(a.cwd, null);
-  await w.wait(Promise.all([...branches.keys()].map(async (cwd) => { try { branches.set(cwd, await runGit(cwd)); } catch { /* no branch */ } })));
+  await w.wait(Promise.all([...branches.keys()].map(async (cwd) => { try { branches.set(cwd, await runGit(cwd, signal)); } catch { /* no branch */ } })));
 
   const prev = db.prepare('SELECT state, peak_mem_kb FROM flow_agent WHERE id = ?');
   const upsert = upsertAgent(db, same(['id', ...ALL_COLS, 'seen_at'], () => '?'), same(ALL_COLS, (c) => `excluded.${c}`));
