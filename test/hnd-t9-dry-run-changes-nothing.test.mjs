@@ -32,7 +32,8 @@ test('HND-T9 §3 status, card and doctor look and change nothing', async (t) => 
 test('HND-T9 §3 doctor answers in plain words when the accounts folder cannot be read', { skip: process.getuid?.() === 0 && 'root reads all' }, async (t) => {
   const b = cliBox(t); chmodSync(b.slots, 0o000); const r = await b.cli('doctor'); chmodSync(b.slots, 0o700); assert.doesNotMatch(r.err, /\n\s+at /, 'a stack trace is no answer'); assert.match(r.out + r.err, /fix: /); assert.equal(r.code, 3);
 });
-test('HND-T9 §4 the engine only asks: list and who is live', async (t) => {
-  const { touched, calls } = await dryRun(t, tempDir(t)); assert.ok(touched.includes('liveNow')); assert.deepEqual([...new Set(touched)].filter((k) => !['list', 'liveNow', 'current'].includes(k)), []);
+// 1 January 2027 (lead, after the owner's dry run): it also asks whether the sign-in of the other account works (probeSlot, HND-T95 s4); still no switch, no save.
+test('HND-T9 §4 the engine only asks: list, who is live, and whether the other one works', async (t) => {
+  const { touched, calls } = await dryRun(t, tempDir(t)); assert.ok(touched.includes('liveNow')); assert.deepEqual([...new Set(touched)].filter((k) => !['list', 'liveNow', 'current', 'probeSlot'].includes(k)), []);
   for (const c of calls) { assert.ok(!c[0].endsWith('systemd-run')); if (c[0] === 'tmux') assert.ok(TMUX_READS.has(tmuxWord(c.slice(1))), c.join(' ')); }
 });

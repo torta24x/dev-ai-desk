@@ -137,6 +137,12 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
     const all = await read.checks({ snapshot, accounts: await whoIsLive(), from: row.from, to: row.to }), odd = snapshot.sessions.filter((s) => !s.why && windowShape(box.procDir, s.claudePid)).map((s) => s.name); all.push(...setupChecks(config).filter((c) => row.kind === 'dry' || !c.words.includes('proofLock'))); // a real run says that one itself, as a refusal
     return hidden(odd.length ? [...all.filter((c) => !(c.about === 'sessions' && c.level === 'PASS')), { ...say('window_shape', { names: odd }), about: 'sessions' }] : all);
   }
+  // 2027-01-01: a dry run asks too whether the saved sign-in of the other account works. The question renews no sign-in and switches nothing.
+  async function askTo(row, checks) {
+    if (typeof accounts?.probeSlot !== 'function' || !checks.some((c) => c.code === 'to_not_proven')) return checks; let p; try { p = await accounts.probeSlot(row.to); } catch { return checks; }
+    const c = p?.verified ? say('ok') : { ...say('to_dead', { from: row.from, to: row.to, names: [p?.code === 'token_expired' ? 'its time is over, it lasts about 8 hours' : p?.code ?? 'no answer'] }), fix: `sign in to ${row.to} again on the Accounts page, a few hours before the real run at most` };
+    return checks.map((x) => (x.code === 'to_not_proven' ? { ...c, about: x.about } : x));
+  }
   // Safe to run twice: each finished step is taken from the store. Ends with a closed row, whatever happens.
   async function run(id) {
     let row = store.run(id); if (!row) throw refuse('no_run');
@@ -155,7 +161,7 @@ export function openHandover({ file, config: raw, box, accounts = null, scan, fl
         mine.patch({ counts: countsOf(snapshot) });
       } });
       await journal.step({ phase, step: STEPS.CHECK, probe: () => (store.look(id)?.checks ? 'done' : 'not_done'), act: async () => {
-        const { snapshot } = store.look(id); mine.putLook({ checks: await checksOf(read, snapshot, row) });
+        const { snapshot } = store.look(id); mine.putLook({ checks: await askTo(row, await checksOf(read, snapshot, row)) });
       } });
       const { checks } = store.look(id); row = mine.patch({ state: 'SNAPSHOT', result: worst(checks) });
       await journal.step({ phase, step: STEPS.WRITE, probe: () => (existsSync(join(row.dir, FILES.run)) ? 'done' : 'not_done'), act: () => write(row, read) });

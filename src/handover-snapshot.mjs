@@ -78,6 +78,16 @@ async function tailOf(file, size, TAIL = MAIN_TAIL) {
   } catch { return null; } finally { await fd?.close(); }
 }
 
+// The folders that the last tool calls name, the newest first: where the work goes on, which is often not the folder the session was started in.
+const WORKS_MAX = 12;
+function placesIn(lines) {
+  const out = []; for (const l of lines.toReversed()) {
+    if (!l.includes('"tool_use"')) continue; let j; try { j = JSON.parse(l); } catch { continue; } if (j.isSidechain || !Array.isArray(j.message?.content)) continue;
+    for (const c of j.message.content.toReversed()) { if (c?.type !== 'tool_use') continue; const i = c.input ?? {}, file = i.file_path ?? i.notebook_path, cmd = typeof i.command === 'string' ? i.command.slice(0, 4000) : '';
+      for (const p of [...(typeof file === 'string' ? [dirname(file)] : []), ...[...cmd.matchAll(/(?:\bcd|\bgit\s+-C)\s+["']?((?:~|\$HOME)?\/[\w.@+/-]+)/g)].map((m) => m[1]).reverse()]) { if (!out.includes(p)) out.push(p); if (out.length >= WORKS_MAX) return out; } }
+  } return out;
+}
+
 // The model of the last answer, and the crons this Claude made and did not delete. Prompts are not looked at.
 function readTail(lines, since) {
   let model = null; const made = new Map(), gone = new Set();
@@ -157,6 +167,18 @@ export function openSnapshot({ box, config, scan, statusDirs = [join(dirname(box
     const file = await json(join(box.claudeDir, 'sessions', `${p.pid}.json`)); if (file?.pid === p.pid && (file.procStart == null || String(file.procStart) === p.start) && UUID.test(file.sessionId ?? '')) return file.sessionId;
     const argv = (await text(join(box.procDir, String(p.pid), 'cmdline')))?.replace(/\0+$/, '').split('\0'); return argv ? readFlags(argv).id : null;
   }
+  // The lines of a big conversation that made or deleted a cron, and the answers that give their ids. grep reads it, so this process does not hold hundreds of MB. null = it could not be read.
+  async function cronLines(file) {
+    const find = async (words) => { try { const r = await box.exec('grep', ['-a', '-h', '-F', ...words.flatMap((w) => ['-e', w]), '--', file]); return r.code === 0 ? r.stdout.split('\n') : r.code === 1 && !r.stderr?.trim() ? [] : null; } catch { return null; } };
+    const made = await find(['"name":"CronCreate"', '"name":"CronDelete"']); if (!made?.length) return made; const ids = [...made.join('\n').matchAll(/"id":"([\w-]{4,80})","name":"CronCreate"/g)].map((m) => m[1]); if (!ids.length) return made;
+    const told = await find(ids.map((id) => `"tool_use_id":"${id}"`)); return told && [...made, ...told];
+  }
+  // 2027-01-01 (T-0247): the newest of these folders that is a git checkout -> { dir, branch }; null = none, or the one it was started in.
+  async function workPlace(places, cwd) {
+    for (const p of places) { const dir = home(p); if (!(await info(dir))?.isDirectory()) continue; const top = (await run('git', '-C', dir, 'rev-parse', '--show-toplevel'))?.trim(); if (!top) continue;
+      const own = (await run('git', '-C', cwd, 'rev-parse', '--show-toplevel'))?.trim(); if (top === own) continue; const branch = (await run('git', '-C', top, 'rev-parse', '--abbrev-ref', 'HEAD'))?.trim(); if (branch) return { dir: top, branch }; } return null;
+  }
+
   async function sessionRow(p, name, { procs, kids }, git, missed) {
     const file = await json(join(box.claudeDir, 'sessions', `${p.claudePid}.json`)), main = await fill(procs.get(p.claudePid));
     const own = file?.pid === p.claudePid && (file.procStart == null || String(file.procStart) === main?.start) ? file : null;
@@ -172,7 +194,9 @@ export function openSnapshot({ box, config, scan, statusDirs = [join(dirname(box
     const size = (await info(`${base}.jsonl`))?.size ?? null;
     const since = Number(own?.startedAt) || 0, lines = size === null ? null : await tailOf(`${base}.jsonl`, size); await breath();
     const seen = readTail(lines ?? [], since); if (size !== null && !lines) missed.add(`transcript of ${name}`);
-    if (size > MAIN_TAIL) missed.add('session crons that are older than the end of the transcript');
+    // 2027-01-01: the crons of the whole conversation, not of its end only
+    if (size > MAIN_TAIL) { const all = await cronLines(`${base}.jsonl`); if (all) seen.crons = readTail(all, since).crons; else missed.add(`older session crons of ${name}`); }
+    const worksIn = await workPlace(placesIn(lines ?? []), p.cwd);
     const agents = await agentsOf(join(base, 'subagents'), since), asks = await screenAsks(p.pane); if (asks === null) missed.add(`screen of ${name}`);
     if (!own) missed.add(`session file of ${name}`);
     if (!git.has(p.cwd)) git.set(p.cwd, Promise.all([run('git', '-C', p.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), run('git', '-C', p.cwd, 'rev-parse', 'HEAD')]));
@@ -191,7 +215,7 @@ export function openSnapshot({ box, config, scan, statusDirs = [join(dirname(box
     return { name, pane: p.pane, panePid: p.pid, claudePid: p.claudePid, procStart: main?.start ?? null, sessionId,
       why: doubt ?? (p.rootIsClaude ? 'root_claude' : size === null ? 'no_session' : hidden ? 'args_hidden' : null), cwd: p.cwd,
       args: hidden ? [] : p.args, argsHidden: hidden,
-      model: seen.model, branch, sha, ticket: /\bT-\d{4,}\b/.exec([...agents.map((a) => a.description), branch?.toUpperCase()].join(' '))?.[0] ?? null,
+      model: seen.model, branch, sha, worksIn, ticket: /\bT-\d{4,}\b/.exec([...agents.map((a) => a.description), branch?.toUpperCase()].join(' '))?.[0] ?? null,
       status: WORDS.includes(own?.status) ? own.status : null, dialog: Boolean(own?.waitingFor) || own?.status === 'waiting' || asks === true, children, agents,
       workflows: [...new Set(flows)].sort(), crons: [...seen.crons.filter((c) => !durable.some((d) => d.id === c.id)), ...durable],
       statusFile,
@@ -362,7 +386,7 @@ export function openSnapshot({ box, config, scan, statusDirs = [join(dirname(box
     for (const root of config.sumRoots ?? []) await walk(home(root));
     return { files, leftOut };
   }
-  return { take, checks, manifest };
+  return { take, checks, manifest, typers };
 }
 
 // snapshot/<name>.md: what a session needs to find its way back. Rows only, no text of a conversation.

@@ -100,10 +100,11 @@ export function mountHandover({ document, root, tab, api, there = async () => fa
   const resultOf = (r) => { if (r.kind !== 'real') return level(r.failed ? 'FAIL' : r.result); const s = level(r.closedAt ? { CLOSED: r.result === 'PASS' ? 'Done' : 'Ended', BACKED_OUT: 'Backed out' }[r.state] ?? 'Stopped' : 'Open'); s.dataset.level = r.closedAt ? (r.state === 'CLOSED' && r.result === 'PASS' ? 'PASS' : 'WARN') : 'WAIT'; return s; };
   const DRAW = {
     sessions() {
+      const whereOf = (s) => { const at = s.worksIn; if (!at?.branch) return s.branch; const b = el('span', '', at.branch); b.title = `Works in ${at.dir}\nStarted in ${s.cwd ?? '-'}${s.branch ? ` (${s.branch})` : ''}`; return b; }; // 2027-01-01: where it works, not where it was started
       if (view?.progress?.length) return [progress()];
       if (!view) return [say('No dry run yet. Choose the two accounts, then press Dry run.')];
       const rows = (view.sessions ?? []).map((s) => { const name = el('b', '', s.name), agents = s.agents ?? [], n = el('span', '', String(agents.length)); name.title = s.cwd ?? ''; n.title = agents.map((a) => a.description).join('\n');
-        return [name, s.dialog ? 'question open' : s.status ?? 'not read', s.ticket, s.branch, n, String(s.children?.length ?? 0), s.model, s.sessionId?.slice(0, 8), s.why ? WHY[s.why] ?? s.why : 'fine']; });
+        return [name, s.dialog ? 'question open' : s.status ?? 'not read', s.ticket, whereOf(s), n, String(s.children?.length ?? 0), s.model, s.sessionId?.slice(0, 8), s.why ? WHY[s.why] ?? s.why : 'fine']; });
       const others = view.snapshot?.others ?? [];
       return [rows.length ? table('handover-sessions', ['Session', 'Status', 'Ticket', 'Branch', 'Agents', 'Programs', 'Model', 'Conversation', 'Can come back'], rows) : say(goes(view) ? 'Looking at the sessions' : 'No sessions in this run.'),
         ...(others.length ? [el('p', 'homore', `Not touched ${others.length}: ${others.map((o) => o.name).join(', ')}`, 'handover-others')] : [])];

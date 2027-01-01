@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Account handover (T-0247): puts the hold guard into the things that would wake a parked session: cc-watchdog, the crontab
-// line that types into a session (07:00), and the my_llm start at boot. The guard ends them while the HOLD file is there.
+// Account handover (T-0247): puts the hold guard into the things that would wake a parked session: cc-watchdog, the my_llm start at boot, and (1 January 2027) every crontab line
+// and every script of handover.typerFiles that the dry run calls a typer: it asks the same look, so the two never disagree. The guard ends them while the HOLD file is there; the run sets and removes it.
 //   node scripts/handover-holds-install.mjs                  print the change, change nothing
 //   node scripts/handover-holds-install.mjs --apply          make it; what it changes is copied first
 //   node scripts/handover-holds-install.mjs --undo [--apply] the way back: takes out only the guard, other later changes stay
@@ -11,12 +11,14 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { quote } from '../src/handover-card.mjs';
 import { RUN_ID } from '../src/handover-contract.mjs';
 import { HOLD_FILE } from '../src/handover-holds.mjs';
+import { realBox } from '../src/handover.mjs';
+import { openSnapshot } from '../src/handover-snapshot.mjs';
 
 const ME = fileURLToPath(import.meta.url), ROOT = join(dirname(ME), '..'), HOME = process.env.HOME || homedir();
 const CRON_MAX = 998; // man 5 crontab: a longer command is not taken
@@ -28,11 +30,12 @@ const stop = (code, s) => { process.stderr.write(`${s}\n`); process.exit(code); 
 let o; try { o = parseArgs({ options: { apply: { type: 'boolean' }, undo: { type: 'boolean' }, 'runs-dir': { type: 'string' } } }).values; }
 catch (e) { stop(2, `${e.message}\nusage: handover-holds-install.mjs [--undo] [--apply] [--runs-dir <folder>]`); }
 
+let conf = {};
 function runsFolder() {
   const read = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')).handover ?? {}; } catch { return stop(3, `cannot read ${f}: make it readable, valid JSON`); } };
   const own = process.env.DESK_CONFIG || join(process.env.DESK_HOME || ROOT, 'config.json');
   if (process.env.DESK_CONFIG && !existsSync(own)) stop(3, `cannot read ${own}: DESK_CONFIG names a file that is not there`);
-  const dir = o['runs-dir'] ?? { ...read(join(ROOT, 'config.example.json')), ...(existsSync(own) ? read(own) : {}) }.runsDir;
+  conf = { ...read(join(ROOT, 'config.example.json')), ...(existsSync(own) ? read(own) : {}) }; const dir = o['runs-dir'] ?? conf.runsDir;
   return dir.startsWith('~/') ? join(HOME, dir.slice(2)) : dir;
 }
 const runsDir = runsFolder(), hold = join(runsDir, HOLD_FILE);
@@ -40,6 +43,12 @@ if (!/^\/[\w.@+/ -]+$/.test(hold)) stop(3, `the folder ${runsDir} cannot be writ
 
 const cronGuard = `[ -e "${hold}" ] && exit 0; `; // "exit" also stops a line of several commands, with && or with ;
 const fileGuard = `[ -e "${hold}" ] && exit 0 # account handover: nothing may type into a parked session (T-0247)`;
+
+// What the dry run would name now: crontab lines (by number) and scripts that type into tmux or start Claude with no guard before it.
+async function loose() {
+  const config = { ...conf, runsDir }, missed = new Set(), all = await openSnapshot({ box: realBox({ home: HOME, config }), config, scan: async () => ({ panes: [] }) }).typers(missed); return all.filter((x) => !x.held);
+}
+const open = o.undo ? [] : await loose(), lineOf = (n) => open.filter((x) => x.where === 'crontab' && x.line === n && x.what !== 'cc-watchdog');
 
 // One hold folder at a time: a second guard before the first would need two ways back.
 function oneFolder(cmd) {
@@ -51,9 +60,10 @@ function oneFolder(cmd) {
 function cronAfter(text) {
   const notes = [], lines = text.split('\n').map((l, i) => {
     const [, when, cmd] = /^(\s*(?:@\w+|(?:[^\s#=]+\s+){4}[^\s#=]+)\s+)(\S.*)$/.exec(l) ?? [];
-    if (!cmd || /^\s*#/.test(l) || !(TYPES.test(cmd) || BOOT.test(cmd))) return l;
+    const calls = cmd ? lineOf(i + 1).map((x) => x.what) : [], has = cmd?.startsWith(cronGuard);
+    if (!cmd || /^\s*#/.test(l) || !(TYPES.test(cmd) || BOOT.test(cmd) || calls.length || has)) return l;
     oneFolder(cmd);
-    const what = `crontab line ${i + 1} (${when.trim()}, ${BOOT.test(cmd) ? 'starts sessions at boot' : 'types into a session'})`, has = cmd.startsWith(cronGuard);
+    const what = `crontab line ${i + 1} (${when.trim()}, ${BOOT.test(cmd) ? 'starts sessions at boot' : TYPES.test(cmd) ? 'types into a session' : calls.length ? `calls ${[...new Set(calls)].join(', ')}` : 'guarded'})`;
     if (o.undo) { notes.push(`${what}: ${has ? 'guard out' : 'no guard, nothing to do'}`); return has ? when + cmd.slice(cronGuard.length) : l; }
     if (has) { notes.push(`${what}: has the guard`); return l; }
     if ((cronGuard + cmd).length > CRON_MAX) stop(3, `${what}: too long for cron with the guard; put its command into a script first. Nothing was changed.`);
@@ -62,11 +72,11 @@ function cronAfter(text) {
   if (!notes.length) notes.push('crontab: no line types into a session or starts sessions at boot');
   return { text: lines.join('\n'), notes };
 }
-function fileAfter(text) {
+function fileAfter(text, name = 'cc-watchdog') {
   const lines = text.split('\n'), at = lines.indexOf(fileGuard); lines.forEach(oneFolder);
   if (o.undo) return at < 0 ? { text, note: 'no guard, nothing to do' } : { text: lines.filter((_, i) => i !== at).join('\n'), note: 'guard out' };
   if (at >= 0) return { text, note: 'has the guard' };
-  if (!/^#!.*\b(?:ba|da|z)?sh\b/.test(lines[0])) return stop(3, 'cc-watchdog is not a shell script any more: look at it first. Nothing was changed.');
+  if (!/^#!.*\b(?:ba|da|z)?sh\b/.test(lines[0])) return name === 'cc-watchdog' ? stop(3, 'cc-watchdog is not a shell script any more: look at it first. Nothing was changed.') : { text, note: 'not a shell script: hold it by hand' };
   return { text: [lines[0], fileGuard, ...lines.slice(1)].join('\n'), note: 'guard in, as its first line' };
 }
 
@@ -87,13 +97,17 @@ function diff(name, before, after) {
 
 const cron = readCron(), nextCron = cronAfter(cron), link = join(HOME, '.local', 'bin', 'cc-watchdog');
 const dog = existsSync(link) ? realpathSync(link) : null, script = dog && readFileSync(dog, 'utf8'), nextDog = dog && fileAfter(script);
+// The scripts of handover.typerFiles that nothing holds: a guard of their own. Only files of this home; on the way back, each of them that has the guard.
+const named = [...new Set((conf.typerFiles ?? []).map((f) => (f.startsWith('~/') ? join(HOME, f.slice(2)) : f)))].filter((f) => f.startsWith(`${HOME}/`) && existsSync(f)).map((f) => realpathSync(f)).filter((f) => f !== dog);
+const files = named.filter((f) => (o.undo ? readFileSync(f, 'utf8').split('\n').includes(fileGuard) : open.some((x) => x.where !== 'crontab' && existsSync(x.where) && realpathSync(x.where) === f))).map((path) => { const before = readFileSync(path, 'utf8'); return { path, before, ...fileAfter(before, basename(path)) }; });
 print(`hold file: ${hold}`);
 for (const n of nextCron.notes) print(n);
-print(`cc-watchdog: ${dog ? nextDog.note : 'not there'}`);
+print(`cc-watchdog: ${dog ? nextDog.note : 'not there'}`); for (const f of files) print(`${basename(f.path)}: ${f.note}`);
 const cronChanges = nextCron.text !== cron, dogChanges = Boolean(dog) && nextDog.text !== script;
 if (cronChanges) diff('crontab', cron, nextCron.text);
 if (dogChanges) diff(dog, script, nextDog.text);
-if (!cronChanges && !dogChanges) { print('\nNothing to change.'); process.exit(0); }
+const changed = files.filter((f) => f.text !== f.before); for (const f of changed) diff(f.path, f.before, f.text);
+if (!cronChanges && !dogChanges && !changed.length) { print('\nNothing to change.'); process.exit(0); }
 if (!o.apply) { print('\nNothing was changed. Add --apply to make this change.'); process.exit(0); }
 // A run looks at the typers before it holds, so the HOLD file alone does not say that none is open. Read only.
 function openRun() {
@@ -121,14 +135,15 @@ const stamp = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${t
 const backup = join(runsDir, 'backup', stamp), keep = (name, text) => writeFileSync(join(backup, name), text, { flag: 'wx', mode: 0o600 });
 mkdirSync(backup, { recursive: true, mode: 0o700 });
 if (cronChanges) { keep('crontab.txt', cron); keep('crontab.new', nextCron.text); }
-if (dogChanges) keep('cc-watchdog', script);
-const back = [...(dogChanges ? [`cat "${backup}/cc-watchdog" > "${dog}"`] : []), ...(cronChanges ? [`crontab "${backup}/crontab.txt"`] : [])];
+if (dogChanges) keep('cc-watchdog', script); changed.forEach((f, i) => keep(`${i + 1}-${basename(f.path)}`, f.before));
+const back = [...changed.map((f, i) => `cat "${backup}/${i + 1}-${basename(f.path)}" > "${f.path}"`), ...(dogChanges ? [`cat "${backup}/cc-watchdog" > "${dog}"`] : []), ...(cronChanges ? [`crontab "${backup}/crontab.txt"`] : [])];
 const broken = (what) => stop(3, `${what}\nThe way back:\n  ${back.join('\n  ')}`);
 print(`\ncopies: ${backup}`);
 if (cronChanges && readCron() !== cron) stop(3, 'Somebody changed the crontab just now. Nothing was changed: run this again.');
 if (dogChanges) try { // a new file in its place: a watchdog that runs now goes on reading the old one
   const part = `${dog}.${process.pid}.part`; writeFileSync(part, nextDog.text, { flag: 'wx' }); chmodSync(part, statSync(dog).mode & 0o777); renameSync(part, dog);
 } catch (e) { broken(`cc-watchdog was not written (${e.code}).`); }
+for (const f of changed) try { const part = `${f.path}.${process.pid}.part`; writeFileSync(part, f.text, { flag: 'wx' }); chmodSync(part, statSync(f.path).mode & 0o777); renameSync(part, f.path); } catch (e) { broken(`${f.path} was not written (${e.code}).`); }
 if (cronChanges) {
   try { execFileSync('crontab', [join(backup, 'crontab.new')], { stdio: 'ignore' }); } catch { broken('crontab did not take the new text.'); }
   if (readCron() !== nextCron.text) broken('The crontab does not read back as it was written.');
