@@ -707,7 +707,7 @@
     const F = Object.fromEntries(FIELDS.map((x) => [x.key, x]));
 
     // T-0406: the issue of the ticket on GitHub; Done there waits for the owner here
-    const githubRow = (key) => { const g = guest() ? null : github(key); return g && /^https:\/\/github\.com\//.test(g.url) ? row('GitHub', el('a', { href: g.url, target: '_blank', rel: 'noopener', textContent: `Issue ${g.number}`, dataset: { k: 'github' } }), g.ask ? ' GitHub says Done: close or move the ticket here' : '') : null; };
+    const githubRow = (key) => { const g = guest() ? null : github(key); return g && /^https:\/\/github\.com\//.test(g.url) ? row('GitHub', el('a', { href: g.url, target: '_blank', rel: 'noopener', textContent: g.number ? `Issue ${g.number}` : 'Card on the board', dataset: { k: 'github' } }), g.ask ? ' GitHub says Done: close or move the ticket here' : '') : null; };
 
     function sections(t) {
       const f = t.fields ?? {}; const old = guest(); const now = liveOf(t.key); // old: a guest reads what the panel showed before, and no more

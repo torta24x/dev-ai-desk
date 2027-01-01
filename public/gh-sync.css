@@ -5,3 +5,5 @@
 .ghbox p{margin:0 0 var(--sp-2)}
 .ghbox a{color:var(--brand)}
 .ghask{margin:0 var(--sp-1) var(--sp-1) 0}
+.ghlink{font-size:var(--fs-xs);color:var(--brand);text-decoration:none;white-space:nowrap} .ghlink:hover,.ghlink:focus-visible{text-decoration:underline}
+.fchips .ghlink{margin-right:var(--sp-2)} .card .id + .ghlink{margin-left:var(--sp-2)}

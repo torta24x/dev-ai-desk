@@ -262,7 +262,7 @@ function render() {
     }
     return col;
   }));
-  bar?.sync?.();
+  bar?.sync?.(); globalThis.DeskGh?.paint?.(); // the GitHub link of each repo and card
 }
 // Delta 2026-12-29 (T-0328): the Board's part of a beat. One read at a time: a call during a read shares it, and one more read follows. Resolves
 // false when there is no new board (the clock then draws nothing of this beat). The same answer again draws nothing: no card is made new.
@@ -691,7 +691,7 @@ brPage = mountBranches({ address: addressOf('branches'), document, root: documen
 const reports = mountReports({ document, root: document.getElementById('reportsMain'), count: document.getElementById('repN'), api: deskApi, storage, who: () => meSel().value, schedule: beatSchedule }); // Δ 2026-12-31 (T-0412): schedule: the clock of the page, for the state of a run; // Δ 2026-12-22 (T-0205); Δ 2026-12-29 (T-0332): the view each person chose
 document.getElementById('me').addEventListener('change', () => reports.person?.()); // Δ 2026-12-29 (T-0332): another person, their own view
 // T-0406: the GitHub button of the Board, asked for each minute; owners only, and hidden while the sync is off
-globalThis.DeskGh = mountGhSync({ document, bar: document.querySelector('#boardMain .bbar'), api: deskApi, openTicket: (key) => openTicket(key), schedule: B.clock?.schedule, mayAsk: () => B.isOwner?.() === true }); DeskGh.poll(); document.getElementById('me').addEventListener('change', () => DeskGh.poll());
+globalThis.DeskGh = mountGhSync({ document, bar: document.querySelector('#boardMain .bbar'), board: [document.getElementById('filters'), document.getElementById('boardMain')], api: deskApi, openTicket: (key) => openTicket(key), schedule: B.clock?.schedule, mayAsk: () => B.isOwner?.() === true }); DeskGh.poll(); document.getElementById('me').addEventListener('change', () => DeskGh.poll());
 docs = mountDocs({ document, root: document.getElementById('docsMain'), tab: document.getElementById('docsTab'), count: document.getElementById('docsN'), api: deskApi, watching, storage, win: window, onAddress: (tail, o) => addressOf('docs').set(tail.split('/').filter(Boolean), { replace: o?.replace === true }) }); // Δ 2026-12-24 (T-0241); Delta 2026-12-29 (T-0326)
 // Δ 2026-12-24 (T-0247): the board says if the tab is there, so no other address or person asks for a route that is closed to them
 const handover = mountHandover({ document, root: document.getElementById('handoverMain'), tab: document.getElementById('hoTab'), api: deskApi, watching, win: window, there: asks.watch(async () => (await B.get('/api/board')).handover?.on === true, () => true) });

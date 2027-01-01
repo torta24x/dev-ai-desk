@@ -15,6 +15,8 @@ export function chosen(list, { repos = [], notRepos = [], newAfter = null }) {
   return list.filter((r) => !r.archived && r.issues && !never.has(r.name.toLowerCase()) && (named.has(r.name.toLowerCase()) || (!r.fork && Date.parse(r.at) >= from)));
 }
 export const titleOf = (t) => maskDoc(String(t.name ?? '')).replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX) || t.key;
+export const textsOf = (t) => ({ repo: bare(t.repo), agent: maskDoc(String(t.agent ?? '')).replace(/\s+/g, ' ').trim().slice(0, 100) }); // the two text fields of a card (1 Jan 2027)
+const bare = (r) => { const s = String(r ?? '').trim(); return s.toLowerCase() === 'none' ? '' : s.slice(0, 100); };
 export const deskSide = (t) => ({ title: titleOf(t), state: Object.hasOwn(WORDS, t.status) ? t.status : 'inbox' });
 export const markOf = (body) => /<!-- desk:(T-\d{4,}) -->/.exec(String(body ?? ''))?.[1] ?? null;
 export function bodyOf(t, { open }) { // open = a public repo
@@ -31,6 +33,7 @@ export function decide({ desk, gh, base }) {
   const out = { toGh: {}, toDesk: {}, clash: [] };
   for (const f of ['title', 'state']) {
     if (desk[f] === gh[f]) continue; if (gh[f] == null) { out.toGh[f] = desk[f]; continue; }
+    if (f === 'state' && ENDED.has(desk[f]) && ENDED.has(gh[f])) { out.toGh[f] = desk[f]; continue; } // GitHub moves each closed issue to Done, a Duplicate too: the desk says which
     const mine = desk[f] !== base.desk[f], theirs = gh[f] !== base.gh[f]; if (!mine && !theirs) continue;
     if (!mine) out.toDesk[f] = gh[f]; else { out.toGh[f] = desk[f]; if (theirs) out.clash.push({ field: f, lost: gh[f] }); }
   }

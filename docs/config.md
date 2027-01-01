@@ -648,7 +648,7 @@ what the session gets. Answers are stored masked, and everything shown in the pa
 
 ## githubSync
 
-The two-way sync of the tickets with one GitHub board (off by default). Named repos and every repo made after `newAfter` take part. Title, state, key and acceptance go out; a public repo gets no acceptance. GitHub never closes a ticket: Done there waits for the owner.
+The two-way sync of the tickets with one GitHub board (off by default). Named repos and every repo made after `newAfter` take part. Title, state, key and acceptance go out; a public repo gets no acceptance. GitHub never closes a ticket: Done there waits for the owner. Tickets that ended go out too, closed. A card also has the repo and the agent (fields `Desk repo` and `Agent`); a new board opens as a Board with the columns of the desk. On the Board of the desk, each repo filter and each card has a link to GitHub.
 
 | Key | Type | Default | What it does | Example |
 |---|---|---|---|---|
@@ -658,6 +658,7 @@ The two-way sync of the tickets with one GitHub board (off by default). Named re
 | githubSync.accounts | object[] | none | `{ login, dir }`. `dir` = the gh folder that holds the sign-in of that account; none = the usual one. | [{ "login": "ann" }, { "login": "bob", "dir": "~/.config/gh-bob" }] |
 | githubSync.repos | string[] | none | The repos that take part from the start. | ["ann/one"] |
 | githubSync.notRepos | string[] | [] | Repos that never take part, also when they are new or named above. Put each public repo here: no ticket goes out and no issue of a stranger comes in. | ["ann/open"] |
+| githubSync.noRepo | string | "skip" | A ticket whose repo is on none of the accounts: `skip` leaves it out, `draft` gives it a draft card (a card without an issue) on the board of the first account. None is made while an account cannot be read or the board is public. | "draft" |
 | githubSync.newAfter | date | none | A repo or an issue made after this moment joins by itself; a fork does not. | "2026-12-31T00:00:00Z" |
 | githubSync.user | string | "manager" | The agent user that a move from GitHub acts as. | "manager" |
 | githubSync.pollSeconds | integer | 60 | The rest between two rounds. 30 to 3600. | 60 |
