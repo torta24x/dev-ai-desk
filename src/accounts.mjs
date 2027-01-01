@@ -159,7 +159,7 @@ function removeLoginDir(dir, until = Infinity) {
 // token belongs to, so the desk never has to guess whose sign-in is live.
 export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs = 20_000, finishTimeoutMs = 90_000, whoTimeoutMs = 30_000, pendingTtlMs = 15 * 60_000,
   profileUrl, profileTimeoutMs = 10_000, liveTtlMs = 60_000, lockWaitMs = 25_000,
-  loginRoot = tmpdir(), killWaitMs = 2000, procRoot = '/proc', only = null }) {
+  loginRoot = tmpdir(), killWaitMs = 2000, procRoot = '/proc', only = null, signal = null }) {
   const fix = only ? FIX_LISTED : FIX;
   const fail = failWith(fix);
   if (!profileUrl) throw new Error('openAccounts needs profileUrl: the server passes Anthropic\'s; tests pass a stub on 127.0.0.1');
@@ -225,7 +225,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     const bad = (why) => ({ ok: false, code: 'profile_failed', why });
     let res; try {
       res = await fetch(profileUrl, { headers: { Authorization: `Bearer ${o.accessToken}`, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
-        redirect: 'error', signal: AbortSignal.timeout(profileTimeoutMs) }); // a redirect is refused, so the token never reaches another host
+        redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(profileTimeoutMs), signal].filter(Boolean)) }); // a redirect is refused, so the token never reaches another host
     } catch (e) { return bad(e?.name === 'TimeoutError' ? 'Anthropic did not answer in time' : `Anthropic could not be reached or redirected (${e?.cause?.code ?? e?.name ?? 'error'})`); }
     if (!res.ok) return { ...bad(`Anthropic answered ${res.status}`), refused: res.status === 401 }; // Δ 2026-12-25 (T-0247 rework7): a mark for the words; it can be a passing trouble, so nothing acts on it by itself. Δ 2026-12-29 (T-0334): only a person's own Sign in again goes on after it, with the live bytes kept first (renewCase)
     const a = (await res.json().catch(() => null))?.account;
@@ -263,7 +263,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   const locked = async (fn) => {
     const until = Date.now() + lockWaitMs; let free;
     while (!(free = tryLock(lockFile, fail))) {
-      if (Date.now() >= until) throw new DeskError('switch_busy', 'another program is changing the accounts now; nothing was changed', 'Wait a minute, then try again.');
+      if (Date.now() >= until || signal?.aborted) throw new DeskError('switch_busy', 'another program is changing the accounts now; nothing was changed', 'Wait a minute, then try again.');
       await new Promise((r) => setTimeout(r, 50));
     }
     try { return await fn(); } finally { free(); }

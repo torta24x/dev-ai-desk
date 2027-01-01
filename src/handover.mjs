@@ -16,6 +16,7 @@ import { readStat, windowShape } from './handover-keys.mjs';
 import { wrapped } from './proc-stat.mjs';
 import { openOrders, ownerCard, progressOf } from './handover-orders.mjs';
 import { signinChecks } from './handover-signin.mjs';
+import { FOLDER } from './modules/claude/folder.mjs';
 import { DEFAULTS, drive, openReal, openTools, paperNames } from './handover-steps.mjs';
 import { openHandoverStore, openJournal } from './handover-store.mjs';
 import { setupChecks } from './handover-setup.mjs';
@@ -36,9 +37,9 @@ export function serviceEnv(env = process.env, uid = process.getuid?.(), there = 
   const dir = `/run/user/${uid}`; return env.XDG_RUNTIME_DIR || uid === undefined || !there(`${dir}/bus`) ? { ...env } : { ...env, XDG_RUNTIME_DIR: dir };
 }
 const SERVICES = new Set(['systemd-run', 'systemctl']);
-export function realBox({ home, config, exec: run = realExec }) {
+// claudeDir: the Claude folder of the desk; none given = the one of Claude Code in this home.
+export function realBox({ home, config, exec: run = realExec, claudeDir = join(home, FOLDER) }) {
   const exec = (cmd, args) => (SERVICES.has(cmd) ? run(cmd, args, { env: serviceEnv() }) : run(cmd, args));
-  const claudeDir = join(home, '.claude');
   return { exec, home, claudeDir, procDir: '/proc', runsDir: tilde(config.runsDir, home), now: Date.now, load: () => loadavg()[0],
     crontab: async () => { const r = await exec('crontab', ['-l']); if (r.code === 0) return r.stdout;
       if (/no crontab for/i.test(r.stderr)) return ''; throw new Error('crontab: not read'); } };
