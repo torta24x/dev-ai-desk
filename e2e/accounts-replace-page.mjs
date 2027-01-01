@@ -99,7 +99,7 @@ let login = null, last = null;
 async function signIn() {
   if (BOOT) { login = (await ask('POST', '/api/accounts/login', { name: 'home' })).body; last = await ask('POST', `/api/accounts/login/${login.id}/code`, { code: 'studio' }); return; }
   await page.goto('about:blank'); await page.goto(`${BASE}/`, { waitUntil: 'load' }); await page.locator('#accBtn').click(); await page.locator('#accLive', { hasText: 'work@example.com' }).waitFor();
-  await page.locator('#accName').fill('home'); await page.locator('#accUseNow').uncheck(); await page.getByRole('button', { name: 'Add account' }).click();
+  await page.locator('#accName').fill('home'); await page.getByRole('button', { name: 'Add account' }).click();
   await page.locator('#accCode').fill('studio'); await page.getByRole('button', { name: 'Save account' }).click(); await page.locator('#accErr, #accNote').first().waitFor();
 }
 const picture = async (name) => {

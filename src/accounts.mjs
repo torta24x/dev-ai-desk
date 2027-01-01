@@ -175,10 +175,14 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   const current = () => (existsSync(currentFile) ? readFileSync(currentFile, 'utf8').trim() : '');
   const check = (name) => { if (!NAME.test(String(name ?? ''))) fail('bad_name', 'account name: letters, digits, - and _ only'); return name; };
   const putSecret = (from, to) => putFile(to, readFileSync(from));
+  // 2027-01-01 (T-0431): when a sign-in ends, as dates only. The file says it in milliseconds, in seconds or as text; anything else = not known.
+  const endMs = (v) => { const n = typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v; if (typeof n !== 'number' || !(n > 0)) return null; const ms = n < 1e11 ? n * 1000 : n; return ms <= 8.64e15 ? ms : null; };
+  const isoOf = (v) => { const ms = endMs(v); return ms === null ? null : new Date(ms).toISOString(); };
+  const endsOf = (o) => ({ accessEndsAt: isoOf(o?.expiresAt), signInEndsAt: isoOf(o?.refreshTokenExpiresAt) });
   const summary = (name) => {
     const m = readJson(meta(name)) ?? {}; const c = readJson(slot(name))?.claudeAiOauth ?? {};
     return { name, active: current() === name, plan: m.plan ?? c.subscriptionType ?? null, email: m.email ?? null,
-      addedAt: m.addedAt ?? null, signedIn: Boolean(c.accessToken) };
+      addedAt: m.addedAt ?? null, signedIn: Boolean(c.accessToken), ...endsOf(c) };
   };
   // Time plus a random tail: names that never collide, so no history or kept sign-in is ever written over.
   const when = () => `${new Date().toISOString().replace(/\D/g, '').slice(0, 17)}-${randomUUID().slice(0, 8)}`;
@@ -212,7 +216,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
   const plain = (n) => existsSync(slot(n)) && !isLink(slot(n)) && !isLink(meta(n));
   const allNames = () => slotNames().sort();
   const hidden = () => allNames().filter((n) => !only.includes(n));
-  const shown = () => (only ? [...only].sort().map((n) => (plain(n) ? summary(n) : { name: n, active: false, plan: null, email: null, addedAt: null, signedIn: false })) : allNames().map(summary));
+  const shown = () => (only ? [...only].sort().map((n) => (plain(n) ? summary(n) : { name: n, active: false, plan: null, email: null, addedAt: null, signedIn: false, ...endsOf(null) })) : allNames().map(summary));
   const unavailable = (why) => fail('profile_unavailable', `cannot tell whose sign-in is live: ${why}; nothing was changed`);
 
   // Who the live sign-in belongs to, from one profile call with its access token. The token is sent only there,
@@ -519,7 +523,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     saveLive: ({ expect, unverifiedOk = false } = {}) => answer({ slot: null, verified: false }, () => saveLiveAs(expect, unverifiedOk)),
 
     // Does the saved sign-in of this slot still work, and is it that account's? Clears the mark of saveLive when it is.
-    probeSlot: (name) => answer({ verified: false, minutesLeft: null }, () => probe(name)),
+    probeSlot: (name) => answer({ verified: false, minutesLeft: null, signInEndsAt: null }, () => probe(name)),
 
     // Make an account the one new Claude sessions use. Running sessions keep theirs until restarted.
     // The live sign-in is first filed under the account the profile says it belongs to (a new before-desk slot
@@ -542,7 +546,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
 
     // Who is live right now, from one profile call (cached a little). Read only: never writes, never throws for profile trouble.
     async liveNow({ fresh = false } = {}) {
-      const o = readJson(liveFile)?.claudeAiOauth; const more = () => ({ current: current(), ...(only ? { only: [...only], hidden: hidden() } : {}) });
+      const o = readJson(liveFile)?.claudeAiOauth; const more = () => ({ current: current(), ...endsOf(readJson(liveFile)?.claudeAiOauth), ...(only ? { only: [...only], hidden: hidden() } : {}) });
       const key = tokenHash(liveFile);
       if (!fresh && key && liveCache?.key === key && Date.now() - liveCache.at < (liveCache.value.verified ? liveTtlMs : Math.min(10_000, liveTtlMs))) return { ...liveCache.value, ...more() };
       const checkedAt = new Date().toISOString(); let value;
@@ -666,13 +670,13 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     check(name); if (isLink(slot(name)) || isLink(meta(name))) fail('bad_slot', `${name} is a link, not a saved sign-in`, name);
     const o = readJson(slot(name))?.claudeAiOauth; if (!o?.accessToken) fail('no_account', `no saved account ${name}`, name);
     const minutesLeft = Number.isFinite(o.expiresAt) ? Math.max(0, Math.floor((o.expiresAt - Date.now()) / 60_000)) : null;
-    const held = tokenHash(slot(name)); const r = await askProfile(o); const no = (code) => ({ verified: false, minutesLeft, code });
+    const { signInEndsAt } = endsOf(o); const held = tokenHash(slot(name)); const r = await askProfile(o); const no = (code) => ({ verified: false, minutesLeft, signInEndsAt, code });
     if (!r.ok) return { ...no(r.code), ...(r.refused === true ? { refused: true } : {}) };
     const m = readJson(meta(name)) ?? {}; const ids = idsOf(name);
     if (ids.length && !sameAccount(ids, r.ids)) return no(m.unverified ? 'from_mismatch' : 'mismatch');
     if (tokenHash(slot(name)) !== held) return no('profile_failed'); // cc-account wrote the slot meanwhile: the answer is about other tokens
     if (m.unverified || !ids.length) setMeta(name, { ids: [...new Set([...ids, ...r.ids])], unverified: undefined });
-    return { verified: true, minutesLeft, code: null };
+    return { verified: true, minutesLeft, signInEndsAt, code: null };
   }
   async function switchTo(name, { savedFrom = null, seen = null } = {}) {
       const target = refuse(name);

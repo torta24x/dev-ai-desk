@@ -38,9 +38,10 @@ test('ACS-P11 §3 the live row: one call saves and puts live; no tick, no Use af
   }
 });
 
-test('ACS-P11 §4 another row: the tick is on, and puts it live; tick off only saves', async () => {
+// 2027-01-01 (T-0431): the tick is off from the start. The owner's words of that day on a better fix replace the default of 2026-12-29.
+test('ACS-P11 §4 another row: the tick is off and only saves; tick on puts it live', async () => {
   for (const live of [LIST, LIVE]) for (const tick of [true, false]) {
-    const h = await page(live, { [`POST ${CODE}`]: { name: 'b', ...(tick ? { use: { done: true, kept: null } } : {}) } }); await again(h, 'b'); assert.equal(h.$('accUseNow').checked, true); h.$('accUseNow').checked = tick; await save(h);
+    const h = await page(live, { [`POST ${CODE}`]: { name: 'b', ...(tick ? { use: { done: true, kept: null } } : {}) } }); await again(h, 'b'); assert.equal(h.$('accUseNow').checked, false); h.$('accUseNow').checked = tick; await save(h);
     assert.deepEqual(h.posts().slice(1), [[CODE, tick ? { code: 'made-up-code', useNow: true } : { code: 'made-up-code' }]]); assert.equal(h.text('accNote'), tick ? 'Live now: b' : 'Saved b.');
   }
 });
@@ -79,9 +80,9 @@ test('ACS-P11 §11 a refusal that keeps the sign-in keeps the code field: the sa
   const lost = await page(LIST, { [`POST ${CODE}`]: refusal('did not complete', 'login_failed', 'x') }); await again(lost, 'a'); await save(lost); assert.equal(lost.has('accCode'), false); assert.equal(lost.has('accAgain-a'), true, 'it can be started again');
 });
 
-test('ACS-P11 §4 one tick on the page at most: with no list the tick of Add account hides while a sign-in of a row is open, and is back after it', async () => {
+test('ACS-P11 §4 one tick on the page at most: it stands only in the steps of a sign-in that is open', async () => {
   const ticks = (h) => h.doc.querySelectorAll('input').filter((i) => i.getAttribute('id') === 'accUseNow').length;
-  for (const [name, open] of [['a', 0], ['b', 1]]) { const h = await page(LIVE, { [`POST ${CODE}`]: refusal('did not complete', 'login_failed', 'x') }); assert.equal(ticks(h), 1); await again(h, name); assert.equal(ticks(h), open, name); await save(h); assert.deepEqual([h.has('accCode'), ticks(h)], [false, 1], `${name}: back after it`); }
+  for (const [name, open] of [['a', 0], ['b', 1]]) { const h = await page(LIVE, { [`POST ${CODE}`]: refusal('did not complete', 'login_failed', 'x') }); assert.equal(ticks(h), 0); await again(h, name); assert.equal(ticks(h), open, name); await save(h); assert.deepEqual([h.has('accCode'), ticks(h)], [false, 0], `${name}: gone with its steps`); }
 });
 
 // The page over the real server and the real accounts of a made-up box. said = the text of each answer.
@@ -97,7 +98,7 @@ const settle = async (test) => { for (const end = Date.now() + 8000; !test() && 
 test('ACS-P11 §12 Sign in again on the rows in turn, eight times: never too many sign-ins, and the last one works', async (t) => {
   const e = await pair(t); const { h } = await over(t, e); const starts = () => h.log.filter(([, p]) => p === '/api/accounts/login').length;
   for (let i = 0; i < 8; i += 1) { const link = h.$('accCode'); await h.click(h.$(`accAgain-${i % 2 ? 'b' : 'a'}`)); await settle(() => h.has('accErr') || (h.has('accCode') && h.$('accCode') !== link)); assert.equal(h.text('accErr'), null, `press ${i + 1}`); assert.equal(starts(), i + 1); }
-  assert.ok(e.logins().length <= 2, `${e.logins().length} sign-ins wait`); h.$('accCode').value = 'b/b'; await save(h); await settle(() => h.has('accNote')); assert.equal(h.text('accNote'), 'Live now: b'); assert.deepEqual(e.shown(), ['a', 'b']);
+  assert.ok(e.logins().length <= 2, `${e.logins().length} sign-ins wait`); h.$('accCode').value = 'b/b'; h.$('accUseNow').checked = true; await save(h); await settle(() => h.has('accNote')); assert.equal(h.text('accNote'), 'Live now: b'); assert.deepEqual(e.shown(), ['a', 'b']);
 });
 
 test('ACS-P11 §13 a hidden account is live: a view user reads its name in no answer and nowhere on the page; an owner does', async (t) => {
@@ -109,7 +110,7 @@ test('ACS-P11 §13 a hidden account is live: a view user reads its name in no an
 
 const nameOf = (h) => { const n = h.$('accUseNow'); const labels = h.doc.querySelectorAll('label'); const mine = labels.find((l) => (l.htmlFor ?? l.getAttribute('for')) === 'accUseNow' || l.contains(n)); return n['ariaLabel'] ?? n.getAttribute('aria-label') ?? mine?.textContent.trim() ?? null; };
 test('ACS-P11 §14 the tick has a name that is read out, on a row and beside Add account', async () => {
-  const h = await page(); await again(h, 'b'); assert.equal(nameOf(h), 'Use now'); assert.equal(nameOf(await page(LIVE)), 'Use now');
+  const h = await page(); await again(h, 'b'); assert.equal(nameOf(h), 'Use now: switch this machine to b'); const free = await page(LIVE); free.$('accName').value = 'c'; await free.click(free.buttons('Add account')[0]); assert.equal(nameOf(free), 'Use now: switch this machine to this account');
 });
 test('ACS-P11 §14 after a refused Save the focus is on the step that is still there, not lost', async () => {
   for (const [code, name] of [['wrong_account', 'a'], ['profile_unavailable', 'a'], ['switch_busy', 'b'], ['bad_live', 'a']]) for (const from of ['the code', 'Save']) {

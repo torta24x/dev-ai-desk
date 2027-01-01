@@ -151,12 +151,14 @@ test('ACS-P05 Add account: Use now decides whether the saved account is switched
       'POST /api/accounts/login/00000000-0000-0000-0000-000000000000/code': { name: 'newone' },
       'POST /api/accounts/newone/use': { name: 'newone', active: true, verified: true, live: { ...LIVE_B, email: 'n@example.com', slot: 'newone' }, problem: null } }));
     await accountsPage(h);
-    assert.equal(h.$('accUseNow').checked, true, 'checked by default');
-    assert.equal(h.$('accUseNow').type, 'checkbox');
+    assert.equal(has(h, 'accUseNow'), false, 'the tick is a part of the steps');
     h.$('accName').value = 'newone';
     const add = h.doc.querySelectorAll('button').find((b) => b.textContent === 'Add account'); assert.ok(add !== undefined);
     await click(add);
     h.$('accCode').value = 'abc';
+    // 2027-01-01 (T-0431): the tick is off from the start. The owner's words of that day on a better fix replace the default of 2026-12-29.
+    assert.equal(h.$('accUseNow').checked, false, 'off by default');
+    assert.equal(h.$('accUseNow').type, 'checkbox');
     h.$('accUseNow').checked = useNow;
     const save = h.doc.querySelectorAll('button').find((b) => b.textContent === 'Save account'); assert.ok(save !== undefined);
     await click(save);
@@ -243,7 +245,7 @@ const ID = '00000000-0000-0000-0000-000000000000'; const CODE = `/api/accounts/l
 const button = (h, label) => h.doc.querySelectorAll('button').find((b) => b.textContent === label);
 async function upToCode(answer, name) {
   const { accountsPage } = await page(); const h = harness(std({ 'POST /api/accounts/login': { id: ID, url: 'https://claude.example/x' }, [`POST ${CODE}`]: answer }));
-  await accountsPage(h); h.$('accName').value = name; h.$('accUseNow').checked = false; await click(button(h, 'Add account')); h.$('accCode').value = 'abc';
+  await accountsPage(h); h.$('accName').value = name; await click(button(h, 'Add account')); h.$('accCode').value = 'abc';
   await click(button(h, 'Save account')); return h;
 }
 const codes = (h) => h.log.filter(([m, p]) => m === 'POST' && p === CODE).map(([, , b]) => b);

@@ -38,7 +38,7 @@ export function progressOf({ row, f, steps, sessions, own, up: lives = () => tru
   });
 }
 
-const signIn = (to, cli) => [`1. On the Accounts page press Add account and type the name ${to}. Untick Use now: the run does the switch.`, `2. Open the link in a browser where ${to} is the signed-in Claude account. Check the name at the top right first: a name saved without its account id takes whichever account signs in.`,
+const signIn = (to, cli) => [`1. On the Accounts page press Add account and type the name ${to}. Leave Use now unticked: the run does the switch.`, `2. Open the link in a browser where ${to} is the signed-in Claude account. Check the name at the top right first: a name saved without its account id takes whichever account signs in.`,
   '3. Paste the code and press Save account.', `If it says that the browser was at another account, sign in there to ${to} and begin again. Use "Replace what is saved as ${to}" only when that other account is the right one for this name.`, `4. Wait until the page shows ${to}. Then press Continue, or run: ${cli} continue`];
 const byHand = (cli) => ['1. In any shell of this machine type: claude /login', '2. Sign in to an account that works.', '3. Type /usage: it shows the limits when this account works. Then type /exit. No Claude may run when you go on.', `4. Run: ${cli} continue --as-live`,
   'Every conversation is on this disk and belongs to no account: one sign-in that works brings all of them back.'];

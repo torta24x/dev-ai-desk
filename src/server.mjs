@@ -103,6 +103,7 @@ Object.assign(ASSETS, { '/docs.js': 'text/javascript', '/docs-panel.js': 'text/j
 Object.assign(ASSETS, { '/docs-graphs.js': 'text/javascript', '/docs-graphs-layout.js': 'text/javascript', '/docs-graphs.css': 'text/css' }); // Δ 2026-12-25 (T-0252): the diagrams of the Docs tab
 Object.assign(ASSETS, { '/docs-tree.js': 'text/javascript', '/docs-md.js': 'text/javascript', '/docs-chart.js': 'text/javascript', '/docs-persona.js': 'text/javascript', '/docs-file.js': 'text/javascript', '/docs-edit.js': 'text/javascript', '/docs-tree.css': 'text/css' }); // D23 (T-0404): the Atlas tree
 Object.assign(ASSETS, { '/close-many.js': 'text/javascript', '/close-many.css': 'text/css', '/view-projects.js': 'text/javascript' }); // 2027-01-01 (T-0393, T-0269)
+Object.assign(ASSETS, { '/accounts-ends.js': 'text/javascript' }); // 2027-01-01 (T-0431): when a sign-in ends, in words
 Object.assign(ASSETS, { '/gh-sync.js': 'text/javascript', '/gh-sync.css': 'text/css' }); // T-0406: the GitHub board sync
 Object.assign(HTTP_FOR, { bad_name: 400 }); // D24 (T-0405)
 Object.assign(HTTP_FOR, { docs_off: 404, docs_busy: 429, docs_slow: 503, not_saved: 500 }); // Δ 2026-12-24 (T-0241)
