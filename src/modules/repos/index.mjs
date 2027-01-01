@@ -5,11 +5,12 @@ import { openBranchSteps } from '../../branch-steps.mjs';
 import { childEnv, findGh, makeRun } from '../../branch-read.mjs';
 import { secretRun, tildeOf } from '../../connectors.mjs';
 
-const KEYS = ['refreshMs', 'stuckMs', 'windowDays', 'mergedHours', 'doneHours', 'gh', 'preflightDir', 'replayHome'], REOPEN_WAIT_MS = 2000;
+const KEYS = ['refreshMs', 'stuckMs', 'windowDays', 'mergedHours', 'doneHours', 'preflightDir', 'replayHome'], REOPEN_WAIT_MS = 2000;
 const given = (o, keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined && o[k] !== null).map((k) => [k, o[k]]));
 const route = (path) => ({ method: 'GET', path, off: 'pass' });
 const reposOf = (ctx) => { const list = ctx.config.branches?.repos ?? ctx.example?.branches?.repos; return Array.isArray(list) ? list : []; };
 
+// branches.gh names a program that the desk runs, so it comes from config.json only and is no field of the page.
 // The config that the reader gets: this module is on, whatever branches.enabled says; a value of the page stands under one of config.json.
 const configOf = (ctx) => ({ ...ctx.config, branches: { ...given(ctx.values, KEYS), ...(ctx.config.branches ?? {}), enabled: true } });
 async function openReader(ctx) {
@@ -63,7 +64,6 @@ export default defineModule({
     { key: 'windowDays', label: 'Days on the page', type: 'number', fallback: 7, configKey: 'branches.windowDays' },
     { key: 'mergedHours', label: 'Hours a merged branch stays', type: 'number', fallback: 24, configKey: 'branches.mergedHours' },
     { key: 'doneHours', label: 'Hours a done branch stays', type: 'number', fallback: 48, configKey: 'branches.doneHours' },
-    { key: 'gh', label: 'GitHub program', type: 'text', fallback: 'gh', configKey: 'branches.gh' },
     { key: 'preflightDir', label: 'Folder of local proof logs', type: 'path', configKey: 'branches.preflightDir' },
     { key: 'replayHome', label: 'Folder of replay stamps', type: 'path', configKey: 'branches.replayHome' }],
   routes: [route(/^\/api\/branches$/), route(/^\/api\/branches\/shot$/), route(/^\/api\/branches\/events$/), route(/^\/api\/branches\/run$/)],

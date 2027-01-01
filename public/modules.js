@@ -100,7 +100,7 @@ export function mountModules({ document, root, connectors, connectorsBox, api, i
   }
 
   /* ---- the rows ---- */
-  const next = (m) => m.live === false || m.onSeed === true;
+  const next = (m) => m.live === false;
   // What is kept for the next start, when it is not what runs now: the answer says it (want), so it is still there after a reload.
   const keptOf = (m) => (!next(m) ? undefined : typeof m.want !== 'boolean' ? again.get(m.kind) : ['on', 'off'].includes(m.state) && m.want !== (m.state === 'on') ? (m.want ? 'connect' : 'disconnect') : undefined);
   function look(m) {

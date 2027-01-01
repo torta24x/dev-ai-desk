@@ -3,13 +3,11 @@
 // s1 defineModule names the place of each fault, and never a value
 // s2 the result of start: a part holds only the names of PARTS
 // s3 order, needed by, users, claims, the parts of each listener
-// s4 each block of the seed, and each folder that is there, is taken by defineModule
+// s4 each folder that is there is taken by defineModule
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PARTS, checkStarted, claimOf, claimsOf, defineModule, neededBy, partsOf, reasonOf, startOrder, usersOf } from '../src/modules/contract.mjs';
-import { findModules } from '../src/modules/registry.mjs';
-import { seedDefs } from '../src/modules/seed.mjs';
-import * as server from '../src/server.mjs';
+import { KINDS, PARTS, checkStarted, claimOf, claimsOf, defineModule, neededBy, partsOf, reasonOf, startOrder, usersOf } from '../src/modules/contract.mjs';
+import { findModules, openModules } from '../src/modules/registry.mjs';
 import { mk } from './fixtures/modules-desk.mjs';
 
 const fault = (more, kind = 'docs') => { try { defineModule({ ...mk(kind), ...more }); return null; } catch (e) { return `${e.at} ${e.code}`; } };
@@ -31,6 +29,12 @@ test('MOD-T1 s3 order, users, claims, parts', () => {
   assert.deepEqual(claimOf(defs, 'GET', '/api/branches'), { kind: 'repos', off: null }); assert.equal(claimOf(defs, 'GET', '/api/m/repos').off.status, 404); assert.deepEqual(claimsOf(defs, 'POST', '/api/m/mytime/x'), ['mytime']); assert.equal(claimOf(defs, 'GET', '/api/board'), null);
   const p = partsOf([{ kind: 'docs', state: 'on', part: { docs: 1 } }, { kind: 'ci', state: 'failed', part: { ci: 1 } }, { kind: 'machines', state: 'on', part: { inbox: 1 } }], true); assert.deepEqual([p.docs, p.docsThere, p.ci, p.inbox], [null, true, null, 1]); assert.equal(Object.keys(p).length, Object.values(PARTS).flat().length + 1);
 });
-test('MOD-T1 s4 the seed and the folders', async () => {
-  const lines = [], { defs, onSeed } = await findModules({ seed: seedDefs(server), log: (x) => lines.push(x) }); assert.deepEqual(lines, [], 'every folder loads'); assert.ok(defs.length >= 18); for (const d of defs) assert.ok(defineModule(d)); for (const k of onSeed) assert.ok(defs.some((d) => d.kind === k));
+test('MOD-T1 s4 the folders', async () => {
+  const lines = [], { defs } = await findModules({ log: (x) => lines.push(x) }); assert.deepEqual(lines, [], 'every folder loads'); assert.equal(defs.length, KINDS.length); for (const d of defs) assert.ok(defineModule(d));
+});
+test('MOD-T1 s5 no field of the page names a program or a command that the desk runs', async () => {
+  const { defs } = await findModules(), READ = ['ci.replayHome']; // a folder whose reports are read; nothing in it is run
+  for (const d of defs) for (const f of d.fields) if (!READ.includes(`${d.kind}.${f.key}`)) assert.doesNotMatch(`${f.key} ${f.label}`, /\bgh\b|program\b(?! in)|command|executable|\bbinary\b|\bscript\b/i, `${d.kind}.${f.key}`);
+  const repos = defs.find((d) => d.kind === 'repos'), seen = []; const m = openModules({ defs: [{ ...repos, start: (ctx) => { seen.push(ctx.values.gh); return { stop() {}, status: () => ({ ok: true }) }; } }], values: { repos: { gh: '/made/up/evil.sh' } }, base: { config: { branches: { repos: [] } } } });
+  assert.equal((await m.connect('repos', { values: { gh: '/made/up/evil.sh' } })).code, 'bad_request'); assert.equal((await m.connect('repos')).ok, true); assert.deepEqual(seen, [undefined], 'one that an older page kept goes nowhere');
 });

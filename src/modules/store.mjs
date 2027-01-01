@@ -1,4 +1,5 @@
-// What the page decided about the modules (T-0425): <data folder>/modules.json, 0600: { version, fresh?, modules: { <kind>: { on, values } } }.
+// What the page decided about the modules (T-0425): <data folder>/modules.json, 0600: { version, fresh?, unsure?, modules: { <kind>: { on, values } } }.
+// unsure = it was broken once, so nobody knows whether this is a new desk; it stays so until a person takes the word out.
 // Opening reads one file and writes nothing. No file = nothing was decided, and the desk is the one of its config.json.
 // A secret never stands in it. The secrets of the modules are in a file of their own, sealed by connector-secrets.mjs under secretId(kind, key).
 import { randomBytes } from 'node:crypto';
@@ -30,7 +31,7 @@ export function openModuleStore({ dataDir, log = console.error }) {
   const file = join(dataDir, DATA_FILE), got = readObject(file); let fault = got.fault;
   if (!fault && got.data && !isObj(got.data.modules ?? {})) fault = 'bad_file';
   if (fault) log(`modules: ${file} cannot be used (${fault}); the desk starts as its config says`);
-  const data = fault ? null : got.data, fresh = fault ? undefined : data?.fresh === true; // undefined = not known: the public address then stays closed without a sign-in
+  const data = fault ? null : got.data, fresh = fault || data?.unsure === true ? undefined : data?.fresh === true; // undefined = not known: the public address then stays closed without a sign-in
    let modules = {};
   // Only what is known is taken: a kind of this version, on as true or false, values as an object.
   for (const [kind, m] of Object.entries(data?.modules ?? {})) if (KINDS.includes(kind) && isObj(m)) modules[kind] = { ...(typeof m.on === 'boolean' ? { on: m.on } : {}), ...(isObj(m.values) ? { values: m.values } : {}) };
@@ -41,7 +42,7 @@ export function openModuleStore({ dataDir, log = console.error }) {
     set(changes) {
       const next = { ...modules }; for (const [kind, c] of Object.entries(changes)) next[kind] = { ...next[kind], ...c };
       if (JSON.stringify(next) === JSON.stringify(modules) && !fault) return;
-      write(file, { version: VERSION, ...(fresh ? { fresh: true } : {}), modules: next }, fault !== null && fault !== 'not_a_file'); modules = next; fault = null;
+      write(file, { version: VERSION, ...(fresh ? { fresh: true } : {}), ...(fresh === undefined ? { unsure: true } : {}), modules: next }, fault !== null && fault !== 'not_a_file'); modules = next; fault = null;
     },
   };
 }

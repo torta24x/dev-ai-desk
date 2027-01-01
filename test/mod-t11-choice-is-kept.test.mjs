@@ -47,3 +47,8 @@ test('MOD-T11 s4 what is not saved does not count', { skip: process.getuid?.() =
   const dir = folder(), m = openModules({ defs: defs(), dataDir: dir }); await m.startAll(); chmodSync(dir, 0o500); t.after(() => chmodSync(dir, 0o700)); await assert.rejects(m.disconnect('docs'), (e) => e.code === 'not_saved'); assert.equal(m.state('docs'), 'on'); assert.equal(existsSync(join(dir, FILE)), false);
   chmodSync(dir, 0o700); assert.equal((await m.disconnect('docs')).ok, true, 'the lock is free again');
 });
+test('MOD-T11 s5 a file that was broken does not say "not new" after the next change', async () => {
+  const dir = folder(); writeFileSync(join(dir, FILE), '{"version":1,"fresh":true,"modules":{}'); let s = openModuleStore({ dataDir: dir, log: () => {} }); assert.equal(s.fresh, undefined); s.set({ docs: { on: false } }); s.set({ ci: { on: true } });
+  s = openModuleStore({ dataDir: dir, log: (x) => assert.fail(x) }); assert.equal(s.fresh, undefined, 'the public address stays shut without a sign-in'); assert.equal(s.on('docs'), false); assert.equal(JSON.parse(readFileSync(join(dir, FILE), 'utf8')).unsure, true);
+  const { default: pub } = await import('../src/modules/public/index.mjs'); await assert.rejects(pub.start({ config: { public: { port: 9 } }, fresh: undefined, values: {} }), (e) => /sign-in/.test(e.fix) && /modules\.json/.test(e.fix)); await assert.rejects(pub.start({ config: { public: { port: 9 } }, fresh: true, values: {} }), (e) => !/modules\.json/.test(e.fix));
+});

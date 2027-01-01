@@ -21,6 +21,8 @@ async function answersHere(port) {
   try { const r = await fetch(`http://127.0.0.1:${port}/login`, { redirect: 'manual', signal: AbortSignal.timeout(LIMITS.testMs - 1000) }); r.body?.cancel?.()?.catch?.(() => {}); if ([200, 302, 401, 403].includes(r.status)) return { ok: true }; } catch { /* said below */ }
   return { ok: false, why: 'no answer', fix: 'Start the desk again: the public listener opens at the start' };
 }
+// A modules.json that was broken does not say whether this desk is new, so it counts as new; then there are two ways out.
+const shutOf = (ctx) => { const shut = publicDoor(ctx.config, { fresh: ctx.fresh }); return shut && ctx.fresh === undefined ? { ...shut, fix: `${shut.fix}, or mend modules.json in the data folder: it was broken, take the word unsure out` } : shut; };
 const KEYS = ['port', 'host', 'url', 'secureCookie', 'sessionHours'];
 
 export default defineModule({
@@ -31,7 +33,7 @@ export default defineModule({
   // An address with a name, a password or a query in it is not shown: a secret hides there.
   legacy(config) { const p = isObj(config?.public) ? config.public : {}; return { on: Boolean(config?.public), values: Object.fromEntries(KEYS.filter((k) => there(p[k]) && (k !== 'url' || TYPES.url(p[k]))).map((k) => [k, p[k]])) }; },
   async test(values, ctx) {
-    const shut = publicDoor(ctx.config, { fresh: ctx.fresh }); if (shut) return { ok: false, ...shut };
+    const shut = shutOf(ctx); if (shut) return { ok: false, ...shut };
     const port = ctx.config?.public?.port ?? values?.port, bad = portFault(port, ctx.config); if (bad) return { ok: false, ...bad };
     const { url, host } = values ?? {};
     if (!there(url)) return !there(host) || HERE.has(host) ? answersHere(Number(port)) : { ok: false, why: 'no address', fix: 'Give the https address of the desk' };
@@ -40,7 +42,7 @@ export default defineModule({
     return r.ok ? { ok: true } : { ok: false, why: r.why, fix: r.fix };
   },
   async start(ctx) {
-    const shut = publicDoor(ctx.config, { fresh: ctx.fresh }); if (shut) throw Object.assign(new Error(shut.why), { fix: shut.fix });
+    const shut = shutOf(ctx); if (shut) throw Object.assign(new Error(shut.why), { fix: shut.fix });
     return { stop: async () => {}, status: () => { const port = ctx.config?.public?.port ?? ctx.values?.port, bad = portFault(port, ctx.config); return bad ? { ok: false, ...bad } : { ok: true, note: `port ${Number(port)}; a change takes effect at the next start` }; } };
   },
 });

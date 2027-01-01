@@ -16,7 +16,7 @@ function wrong(v) {
 const route = (method, path) => ({ method, path, off: 'pass' });
 
 export default defineModule({
-  kind: 'system', label: 'This machine', about: 'Processor, memory and disk of this machine and of those that report to it', uses: ['ci'], byDefault: 'on',
+  kind: 'system', label: 'This machine', about: 'Processor, memory and disk of this machine and of those that report to it', byDefault: 'on',
   fields: [
     { key: 'name', label: 'Name on the page', type: 'text', configKey: 'system.name' },
     { key: 'refreshMs', label: 'Time between two samples, in ms', type: 'number', configKey: 'system.refreshMs', fallback: 30000 },
@@ -27,8 +27,9 @@ export default defineModule({
   async test(values) { const bad = wrong(values ?? {}); return bad ? { ok: false, why: bad[0], fix: bad[1] } : { ok: true }; },
   async start(ctx) {
     const { config = {}, store } = ctx, typed = pick(ctx.values);
-    const system = openSystem({ config: Object.keys(typed).length ? { ...config, system: { ...(config.system ?? {}), ...typed } } : config, inboxDir: ctx.inboxDir,
-      pending: createPending({ ci: ctx.part('ci')?.ci ?? null, tickets: () => store?.kept() ?? [] }) });
+    // The CI of now, asked at each call, so a switch of CI starts nothing here again. Another CI gets another count, for a count is kept for a while.
+    let seen = null, count = null; const now = () => { const ci = ctx.part('ci')?.ci ?? null; if (!count || ci !== seen) { seen = ci; count = createPending({ ci, tickets: () => store?.kept() ?? [] }); } return count; }, pending = { view: () => now().view(), refresh: () => now().refresh() };
+    const system = openSystem({ config: Object.keys(typed).length ? { ...config, system: { ...(config.system ?? {}), ...typed } } : config, inboxDir: ctx.inboxDir, pending });
     return { stop: () => system.stop(), part: { system }, status: () => { const all = system.view().machines; return { ok: true, note: `${all.length} ${all.length === 1 ? 'machine' : 'machines'}` }; } };
   },
   routes: [route('GET', /^\/api\/system$/), route('POST', /^\/api\/system\/refresh$/)],

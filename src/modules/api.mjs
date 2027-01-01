@@ -69,7 +69,7 @@ export function openModulesDoor({ modules, config, passcodes, dbFile, dataDir, n
     write({ ...row, ok: done.ok === true, reason: done.ok ? null : done.code }); return settled(done);
   }
   // An answer of the registry: a refusal becomes one of the fixed words, with the names that the page needs.
-  const settled = (r) => { if (r.ok || !Object.hasOwn(STATUS, r.code ?? '')) return r; throw Object.assign(new DeskError(r.code, WORDS[r.code] ?? r.code, r.reason ?? null), { more: { ...(r.needs ? { needs: r.needs } : {}), ...(r.neededBy ? { neededBy: r.neededBy } : {}) } }); };
+  const settled = (r) => { if (r.ok || !Object.hasOwn(STATUS, r.code ?? '')) return r; throw Object.assign(new DeskError(r.code, ['busy', 'not_off'].includes(r.code) && r.reason ? r.reason : WORDS[r.code] ?? r.code, r.reason ?? null), { more: { ...(r.needs ? { needs: r.needs } : {}), ...(r.neededBy ? { neededBy: r.neededBy } : {}) } }); };
   // -> { status, body }, always. readBody(max) is called only after the first three checks.
   async function route(call) {
     try { return { status: 200, body: await steps(call) }; } catch (e) {

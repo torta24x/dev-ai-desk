@@ -514,6 +514,7 @@ export function openAccounts({ slotsDir, liveFile, loginCommand, linkTimeoutMs =
     cancelLogin: drop,
     sweepLogins, stopLogins, // Δ 2026-12-25 (T-0258): for the start and the stop of the desk
     // Would finishing this sign-in write the slot of the account that is live?
+    waiting: () => pending.size, // 2027-01-01 (T-0425): sign-ins that wait for their code; while there is one nobody switches this module off
     loginIsLive: (id) => { const p = pending.get(id); return Boolean(p) && (p.name === current() || liveIs(p.name)); },
     liveIs,
 

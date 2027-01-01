@@ -90,10 +90,10 @@ test('MOD-T2 s6 values: the file, the page, the fallback; what is refused', asyn
   assert.equal((await m.connect('docs', { values: { root: '/other' } })).ok, true); assert.equal(seen.root, '/other', 'new values on a module that is on: it starts again');
   const n = openModules({ defs: [def], base: { config: { docs: { root: '/file' } } }, dataDir: dir }); await n.startAll(); assert.equal(seen.root, '/file'); assert.equal(row(n, 'docs').fields[0].from, 'config.json'); assert.equal(row(n, 'docs').fields[0].configKey, 'docs.root');
 });
-test('MOD-T2 s7 live false and the seed: the choice is kept, nothing changes now', async () => {
+test('MOD-T2 s7 live false: the choice is kept, nothing changes now', async () => {
   const dir = folder(); let starts = 0; const defs = () => [mk('public', { live: false, legacy: () => ({ on: true }), start: () => { starts++; return { stop() {}, status: () => ({ ok: true }) }; } }), mk('ci', { legacy: () => ({ on: true }) })];
-  const m = openModules({ defs: defs(), dataDir: dir, onSeed: ['ci'] }); await m.startAll(); assert.equal(row(m, 'ci').onSeed, true); assert.equal(row(m, 'ci').live, false); assert.equal(row(m, 'public').onSeed, false);
-  assert.equal((await m.disconnect('public')).ok, true); assert.equal((await m.disconnect('ci')).ok, true); assert.equal(m.state('public'), 'on'); assert.equal(m.state('ci'), 'on');
+  const m = openModules({ defs: defs(), dataDir: dir}); await m.startAll(); assert.equal(row(m, 'ci').live, true); assert.equal(row(m, 'public').live, false);
+  assert.equal((await m.disconnect('public')).ok, true); assert.equal((await m.disconnect('ci')).ok, true); assert.equal(m.state('public'), 'on'); assert.equal(m.state('ci'), 'off');
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'modules.json'), 'utf8')).modules, { public: { on: false }, ci: { on: false } });
   const n = openModules({ defs: defs(), dataDir: dir }); await n.startAll(); assert.equal(n.state('public'), 'off'); assert.equal(n.state('ci'), 'off'); assert.equal(starts, 1);
   const fixed = openModules({ defs: [mk('signin', { fixed: true })] }); await fixed.startAll(); assert.deepEqual(await fixed.disconnect('signin'), { ok: false, code: 'fixed' });
@@ -103,4 +103,43 @@ test('MOD-T2 s8 a value that only config.json can give', async () => {
   writeFileSync(join(dir, 'modules.json'), JSON.stringify({ version: 1, modules: { public: { values: { port: 9 } } } })); const m = openModules({ defs: [def('public', { live: false }), def('signin', { fixed: true }), def('docs')], dataDir: dir, base: { config: { signin: { port: 7 } } } });
   for (const kind of ['public', 'signin']) { const r = await m.connect(kind, { values: { port: 99 } }); assert.deepEqual([r.ok, r.code], [false, 'bad_request']); assert.match(r.reason, new RegExp(`${kind}\\.port in config\\.json`)); } assert.equal((await m.connect('docs', { values: { port: 99 } })).ok, true);
   assert.deepEqual(m.list().map((r) => [r.kind, r.fields[0].value, r.fields[0].from]), [['public', 8, 'config.json'], ['signin', 7, 'config.json'], ['docs', 99, 'page']]);
+});
+
+// Rework 2 (review of the joined head)
+const slow = (kind, more = {}) => { const s = { live: 0, most: 0, hold: gate() }; s.def = mk(kind, { ...more, start: () => { s.live++; s.most = Math.max(s.most, s.live); return { stop: async () => { await s.hold.p; s.live--; }, status: () => ({ ok: true }) }; } }); return s; };
+const turn = () => new Promise((r) => setImmediate(r)), past = async (t, p) => { let done = false; p.then(() => { done = true; }, () => { done = true; }); for (let i = 0; i < 400 && !done; i++) { await turn(); t.mock.timers.tick(LIMITS.stopMs + 1); } return p; };
+test('MOD-T2 s9 a stop that hangs: never two copies, and the mark stays until the old run has ended', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = slow('sessions', { uses: ['repos'] }), m = openModules({ defs: [mk('repos'), s.def], want: { repos: true, sessions: true } }); await m.startAll();
+  await past(t, m.disconnect('repos')); assert.equal(s.live, 1); assert.equal(s.most, 1, 'the user is not started beside its old run'); assert.equal(m.state('sessions'), 'failed'); assert.match(row(m, 'sessions').reason, /did not stop clean/);
+  const no = await m.connect('sessions'); assert.deepEqual(no, { ok: false, code: 'not_off', reason: 'its old run still ends' }); assert.equal(s.live, 1);
+  s.hold.go(); for (let i = 0; i < 20 && s.live; i++) await turn(); await turn(); assert.equal(m.state('sessions'), 'failed'); assert.equal(row(m, 'sessions').fix, 'connect it again'); assert.equal((await m.connect('sessions')).ok, true); assert.equal(s.live, 1);
+});
+test('MOD-T2 s9 disconnect, disconnect, connect', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = slow('chat'), m = openModules({ defs: [s.def] }); await m.connect('chat'); await past(t, m.disconnect('chat')); await past(t, m.disconnect('chat')); assert.match(row(m, 'chat').reason, /did not stop clean/, 'a second Disconnect does not wipe the mark');
+  assert.equal((await m.connect('chat')).code, 'not_off'); assert.equal((await m.deleteData('chat')).code, 'not_off'); assert.equal(s.live, 1); s.hold.go(); for (let i = 0; i < 20 && m.state('chat') !== 'off'; i++) await turn(); assert.equal(m.state('chat'), 'off', 'its end makes it off'); assert.equal((await m.connect('chat')).ok, true); assert.equal(s.most, 1);
+});
+test('MOD-T2 s9 a start that still runs after its limit: no second one beside it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); let starts = 0; const hold = gate(), m = openModules({ defs: [mk('docs', { start: async () => { starts++; await hold.p; return { stop() {}, status: () => ({ ok: true }) }; } })] });
+  const p = m.connect('docs'); while (!starts) await turn(); t.mock.timers.tick(LIMITS.startMs + 1); await p; assert.equal((await m.connect('docs')).code, 'not_off'); assert.equal(starts, 1); hold.go(); for (let i = 0; i < 20; i++) await turn(); assert.equal((await m.connect('docs')).ok, true); assert.equal(starts, 2);
+});
+test('MOD-T2 s10 work that must not be cut: each act that would stop it is refused; renew waits', async (t) => {
+  let word = null; const log = []; const claude = mk('claude', { uses: ['sessions'], secrets: [{ key: 'k', label: 'K' }], start: () => { log.push('+claude'); return { stop: () => { log.push('-claude'); }, status: () => ({ ok: true }), busy: () => word }; } });
+  const m = openModules({ defs: [mk('repos'), mk('sessions', { uses: ['repos'] }), claude, mk('docs')], want: { repos: true, sessions: true, claude: true } }); await m.startAll(); t.after(() => m.stopAll()); word = 'a sign-in waits for its code'; const no = { ok: false, code: 'busy', reason: word }; log.length = 0;
+  for (const act of [() => m.disconnect('claude'), () => m.disconnect('sessions'), () => m.disconnect('repos'), () => m.setSecret('claude', 'k', 'made up')]) assert.deepEqual(await act(), no); assert.equal((await m.connect('docs')).ok, true, 'one apart goes'); assert.deepEqual(m.list().map((r) => r.state), ['on', 'on', 'on', 'on']);
+  assert.deepEqual(await m.renew('repos'), []); assert.deepEqual(log, []); word = null; await until(() => log.length === 2, 'the renew runs when it is over'); assert.deepEqual(log, ['-claude', '+claude']);
+});
+test('MOD-T2 s11 under a run the handover alone may be connected', async () => {
+  let held = null, bad = true; const starts = []; const on = (kind, more) => mk(kind, { legacy: () => ({ on: true }), start: () => { starts.push(kind); if (kind === 'handover' && bad) throw new Error('database is locked'); return { stop() { starts.push(`-${kind}`); }, status: () => ({ ok: true }) }; }, ...more });
+  const m = openModules({ defs: [on('sessions'), on('claude', { uses: ['sessions'] }), on('handover', { needs: ['sessions', 'claude'] })], base: { held: () => held } }); await m.startAll(); held = 'H-1'; bad = false; starts.length = 0;
+  assert.equal((await m.connect('handover')).ok, true); assert.deepEqual(starts, ['handover'], 'nobody else is touched'); assert.equal((await m.disconnect('handover')).code, 'held'); assert.equal((await m.connect('handover')).code, 'held', 'it is on already');
+  const off = openModules({ defs: [on('sessions', { legacy: () => ({ on: false }) }), on('claude'), on('handover', { needs: ['sessions', 'claude'] })], base: { held: () => 'H-1' } }); await off.startAll(); assert.equal((await off.connect('handover')).code, 'held', 'not while a need is off');
+});
+test('MOD-T2 s12 one Claude folder for all: a folder kept on the page reaches every module, and they start again', async () => {
+  const seen = []; const look = (kind, more) => mk(kind, { ...more, start: (ctx) => { seen.push(`${kind} ${ctx.site.projectsDir}`); return { stop() {}, status: () => ({ ok: true }) }; } }), site = { claudeDir: '/h/one', accountsDir: '/h/acc', projectsDir: '/h/one/projects', sessionsDir: '/h/one/sessions', credentialsFile: '/h/one/.credentials.json', timeZone: 'UTC' };
+  const fields = [{ key: 'claudeDir', label: 'Folder', type: 'path', configKey: 'paths.claudeDir' }, { key: 'accountsDir', label: 'Accounts', type: 'path', configKey: 'paths.accountsDir' }], dir = folder(), legacy = (c) => ({ on: true, values: { claudeDir: c.paths?.claudeDir } });
+  const open = (config = {}) => openModules({ defs: [look('sessions'), look('claude', { fields, uses: ['sessions'], legacy }), look('chat', { needs: ['sessions'] }), look('docs')], dataDir: dir, base: { config, home: '/h', site }, want: {} });
+  const m = open(); for (const k of ['sessions', 'claude', 'chat', 'docs']) await m.connect(k); seen.length = 0; const r = await m.connect('claude', { values: { claudeDir: '~/two' } }); assert.equal(r.ok, true); assert.deepEqual(seen.sort(), ['chat /h/two/projects', 'claude /h/two/projects', 'sessions /h/two/projects'], 'docs does not read it');
+  seen.length = 0; await open().startAll(); assert.ok(seen.includes('sessions /h/two/projects'), 'after a start too'); seen.length = 0; await open({ paths: { claudeDir: '/h/one' } }).startAll(); assert.ok(seen.includes('sessions /h/one/projects'), 'the file wins');
 });

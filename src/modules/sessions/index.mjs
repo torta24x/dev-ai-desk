@@ -8,7 +8,6 @@ import { defineModule } from '../contract.mjs';
 import { createActivityReader } from '../../activity-reader.mjs';
 import { configReader, openAutoMove } from '../../auto-move.mjs';
 import { collect, homeless, listAgents } from '../../collector.mjs';
-import { siteOf } from '../../connectors-contract.mjs';
 import { foldersOf, tildeOf } from '../../connectors.mjs';
 import { flowRefresher, openFlowCache } from '../../flowapi.mjs';
 import { openRestarter } from '../../sessions.mjs';
@@ -18,8 +17,7 @@ const ROUND_MS = 30_000;
 // A stop lets the round in flight come to its end for this long, then cuts it between two parts: the registry gives a stop 5 s in all.
 const CUT_MS = 2500;
 const FIELDS = [
-  // the folder name of Claude Code stands in siteOf() only
-  { key: 'claudeDir', label: 'Folder of Claude Code', type: 'path', configKey: 'paths.claudeDir', fallback: siteOf({}, { home: '~' }).claudeDir },
+  // the folder of Claude Code is a field of the module claude; ctx.site holds it, whoever gave it
   { key: 'activityDir', label: 'Session logs, if they are elsewhere', type: 'path', configKey: 'activityDir' },
   { key: 'flowDir', label: 'Session logs of the agents, if they are elsewhere', type: 'path', configKey: 'flow.projectsDir' },
   { key: 'credentialsFile', label: 'Sign-in file, for the name of the plan', type: 'path', configKey: 'flow.credentialsFile' },
@@ -28,10 +26,9 @@ const FIELDS = [
 const valueAt = (config, path) => path.split('.').reduce((o, k) => o?.[k], config);
 const positive = (v, other) => (Number(v) > 0 ? Number(v) : other);
 
-// The folders by the values: the folder of Claude Code gives all of them, a folder of its own wins.
-function foldersBy(values, config, home) {
-  const given = (v) => (typeof v === 'string' && v ? tildeOf(v, home) : null), claudeDir = given(values.claudeDir);
-  const site = siteOf(claudeDir ? { ...config, paths: { ...config.paths, claudeDir } } : config, { home }), logs = given(values.activityDir) ?? site.projectsDir;
+// The folders: the one of Claude Code gives all of them (site), a folder of its own wins.
+function foldersBy(values, site, home) {
+  const given = (v) => (typeof v === 'string' && v ? tildeOf(v, home) : null), logs = given(values.activityDir) ?? site.projectsDir;
   return { projectsDir: site.projectsDir, sessionsDir: site.sessionsDir, activityDir: logs, flowDir: given(values.flowDir) ?? logs, credentialsFile: given(values.credentialsFile) ?? site.credentialsFile };
 }
 
@@ -39,7 +36,7 @@ async function start(ctx) {
   const { config = {}, example = {}, values = {}, store, flowDb, inboxDir, chainFlow, today = {} } = ctx, home = ctx.home ?? '';
   if (!flowDb || !store) throw new Error('the database of the desk is not open');
   for (const name of ['flowTickets', 'autoMoveStep', 'fileState']) if (typeof today[name] !== 'function') throw new Error(`the desk gives no ${name}`);
-  const at = foldersBy(values, config, home), activityRepos = foldersOf(config.repos, home), cut = new AbortController();
+  const at = foldersBy(values, ctx.site, home), activityRepos = foldersOf(config.repos, home), cut = new AbortController();
   let closed = false, refresher = null; ctx.onStop(() => { closed = true; refresher?.stop(); });
 
   const restarter = openRestarter({ exec: ctx.exec, projectsDir: at.projectsDir, sessionsDir: at.sessionsDir, held: ctx.held ?? undefined });
@@ -54,16 +51,16 @@ async function start(ctx) {
   // the registry gave this start up while the list was read: nothing may begin any more
   if (closed) { await activityReader.stop(); throw new Error('stopped while it started'); }
 
-  // The Branches reader of now, asked at each call; null when there was none at the start, as before.
-  const hold = ctx.part('repos')?.branchesHold ?? null, branchesNow = () => hold?.now()?.branches ?? null, branches = branchesNow();
+  // The Branches reader of now, asked at each call, so a switch of Repos or of CI starts nothing here again. null = there is none.
+  const branchesNow = () => ctx.part('repos')?.branchesHold?.now()?.branches ?? null;
   const autoMoveConfig = { ...(example.autoMove ?? {}), ...(config.autoMove ?? {}) }; let autoMove = null, afterCollect = () => {};
   try {
     // the mode is read again from the config file before each round, so a switch needs no restart
     const configFile = ctx.configFile ?? process.env.DESK_CONFIG ?? join(process.env.DESK_HOME ?? ctx.root, 'config.json');
     autoMove = openAutoMove({ store, config: autoMoveConfig, state: today.fileState(join(ctx.dataDir, 'auto-move.json')), reload: configReader(configFile, example.autoMove), log: ctx.log,
-      merged: branches ? () => branchesNow()?.merged() ?? null : null, worktrees: branches ? () => branchesNow()?.worktrees() ?? null : null,
+      merged: () => branchesNow()?.merged() ?? null, worktrees: () => branchesNow()?.worktrees() ?? null,
       listActive: () => listAgents(flowDb, { state: 'active', config: flowConfig }), listAll: (q = {}) => listAgents(flowDb, { ...q, state: 'all', config: flowConfig }) });
-    afterCollect = today.autoMoveStep({ autoMove, branches: branches?.look ? { look: () => branchesNow()?.look() } : null, tickets: () => store.kept(), lookMs: positive(autoMoveConfig.mergeLookMs, 600_000), log: ctx.log });
+    afterCollect = today.autoMoveStep({ autoMove, branches: { get look() { const b = branchesNow(); return b?.look ? () => b.look() : null; } }, tickets: () => store.kept(), lookMs: positive(autoMoveConfig.mergeLookMs, 600_000), log: ctx.log });
   } catch (e) { ctx.log(`auto-move is off: ${e?.message ?? e}`); }
 
   // One round. After a stop began, the collector may end its rows (or is cut); the chain flow and the auto-move do not run any more.
@@ -85,6 +82,7 @@ async function start(ctx) {
       closed = true; const late = setTimeout(() => cut.abort(), CUT_MS);
       try { await Promise.all([refresher.stop(), activityReader.stop(), restarter.stop()]); } finally { clearTimeout(late); }
     },
+    busy: () => (restarter.running() ? 'sessions are being restarted' : null),
     status() {
       const s = refresher.status(), reader = activityReader.status();
       if (s.lastError) return { ok: false, why: `the last round failed: ${homeless(s.lastError).slice(0, 120)}`, fix: 'look at the folder of Claude Code and the log of the desk' };
@@ -97,12 +95,12 @@ async function start(ctx) {
 
 const route = (method, path) => ({ method, path, off: 'pass' });
 export default defineModule({
-  kind: 'sessions', label: 'Claude sessions', about: 'The agents that run on this machine, from the session logs of Claude Code', uses: ['repos'], fields: FIELDS,
+  kind: 'sessions', label: 'Claude sessions', about: 'The agents that run on this machine, from the session logs of Claude Code', fields: FIELDS,
   // No config of today switches this off, so it is on for each old desk. A new desk (fresh) waits for the click.
   legacy: (config) => ({ on: true, values: Object.fromEntries(FIELDS.map((f) => [f.key, valueAt(config, f.configKey)]).filter(([, v]) => v != null)) }),
   // Looks at the names in the folders of the logs; no log is opened.
   async test(values, ctx) {
-    const at = foldersBy(values ?? {}, ctx.config ?? {}, ctx.home ?? '');
+    const at = foldersBy(values ?? {}, ctx.site, ctx.home ?? '');
     for (const dir of new Set([at.activityDir, at.flowDir])) try { await readdir(dir); } catch (e) {
       return e?.code === 'ENOENT' ? { ok: false, why: 'there are no session logs in this folder', fix: 'start Claude Code once on this machine, or give the folder that it uses' }
         : { ok: false, why: `the folder of the session logs cannot be read (${e?.code ?? 'error'})`, fix: 'give a folder that the user of the desk can read' };

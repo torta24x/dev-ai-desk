@@ -16,7 +16,7 @@ const ALL = { loginCommand: ['true'], limits: { on: true }, system: { claudeUsag
 const open = (base, more = {}) => openModules({ defs: [sessions({}), system({}), def], base, ...more });
 
 test('MOD-T50 s1 the def is taken, and says what it uses', () => {
-  const d = defineModule(def); assert.equal(d.kind, 'claude'); assert.deepEqual([d.uses, d.needs, d.instances], [['sessions', 'system'], [], 'many']);
+  const d = defineModule(def); assert.equal(d.kind, 'claude'); assert.deepEqual([d.uses, d.needs, d.instances], [['sessions'], [], 'many']);
   assert.ok(d.routes.length && d.routes.every((r) => r.off === 'pass')); assert.deepEqual(d.tabs.map((x) => x.id), ['accBtn']);
 });
 test('MOD-T50 s2 legacy: absent, off, on', () => {

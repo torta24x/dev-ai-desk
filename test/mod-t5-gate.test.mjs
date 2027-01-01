@@ -11,8 +11,6 @@ import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findModules, openModules } from '../src/modules/registry.mjs';
-import { seedDefs } from '../src/modules/seed.mjs';
-import * as server from '../src/server.mjs';
 import { ROOT, call } from './fixtures/connectors-desk.mjs';
 import { mk, modulesDesk } from './fixtures/modules-desk.mjs';
 import { ROUTES } from './sgn-t2-routes.mjs';
@@ -36,7 +34,7 @@ test('MOD-T5 s2 off, on, off: a new route and one of today', async (t) => {
   await d.act('mytime', 'disconnect'); await d.act('docs', 'disconnect'); assert.deepEqual((await week()).json, { off: true }); assert.deepEqual((await d.ask('GET', '/api/docs')).json, { on: false }); assert.equal(seen.length, 1);
 });
 test('MOD-T5 s3 one owner for each address of today', async () => {
-  const { defs } = await findModules({ seed: seedDefs(server) }), m = openModules({ defs }), none = [], core = /^\/(?:$|index|board|log)|^\/api\/(?:health|people|board|tickets|similar|layout|view-projects|connectors|modules|m)(?:\/|$)/;
+  const { defs } = await findModules(), m = openModules({ defs }), none = [], core = /^\/(?:$|index|board|log)|^\/api\/(?:health|people|board|tickets|similar|layout|view-projects|connectors|modules|m)(?:\/|$)/;
   for (const r of ROUTES) { const own = m.claims(r.method, r.path); assert.ok(own.length <= 1, `${r.method} ${r.path}: ${own.join(', ')}`); if (!own.length && !core.test(r.path)) none.push(`${r.method} ${r.path}`); if (own.length && !r.path.startsWith('/api/m/')) assert.equal(m.gate(r.method, r.path), null, `${r.path} says pass`); }
   assert.deepEqual(none, [], 'an address of a module that no module claims');
 });

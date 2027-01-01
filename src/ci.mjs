@@ -1,4 +1,4 @@
-// CI tab collector (T-0112, plan sections 3 and 7): reads the files QServer's CI runners already write and turns
+// CI tab collector (T-0112, plan sections 3 and 7): reads the files the CI runners of this machine already write and turns
 // them into run records of schema v1 (src/ci-schema.mjs). No store, no timer: the index is rebuilt on demand at most
 // every 5 s (rescanMs), each file parsed once per size:mtime. Read-only by design: files are only ever opened for
 // reading, nothing is created, renamed or deleted (DCI-T9 pins the tree byte-equal after every route).

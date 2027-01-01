@@ -10,8 +10,8 @@ import { leftAfter, nothingLeft } from './mod-kit.mjs';
 import { desk, serve } from './helpers/mod-sessions-kit.mjs';
 
 const ci = (asked = { n: 0 }) => ({ asked, def: { kind: 'ci', label: 'CI', legacy: () => ({ on: true, values: {} }), test: async () => ({ ok: true }), start: async () => ({ stop: async () => {}, status: () => ({ ok: true }), part: { ci: { list: async () => { asked.n++; return { runs: [{ state: 'queued' }, { state: 'queued' }, { state: 'passed' }] }; } } } }) } });
-test('MOD-T44 §1 the def: uses ci, on by itself, two addresses, not the one of the Claude usage', () => {
-  const d = defineModule(def); assert.equal(d.kind, 'system'); assert.deepEqual(d.uses, ['ci']); assert.equal(d.byDefault, 'on'); assert.deepEqual(d.tabs.map((x) => x.id), ['sysTab']); assert.deepEqual(d.jobs, []);
+test('MOD-T44 §1 the def: on by itself, two addresses, not the one of the Claude usage', () => {
+  const d = defineModule(def); assert.equal(d.kind, 'system'); assert.deepEqual(d.uses, [], 'the CI is asked at each call'); assert.equal(d.byDefault, 'on'); assert.deepEqual(d.tabs.map((x) => x.id), ['sysTab']); assert.deepEqual(d.jobs, []);
   assert.deepEqual(claimOf([d], 'GET', '/api/system'), { kind: 'system', off: null }); assert.deepEqual(claimOf([d], 'POST', '/api/system/refresh'), { kind: 'system', off: null }); assert.equal(claimOf([d], 'GET', '/api/system/usage'), null);
 });
 test('MOD-T44 §2 legacy: on for each config of today; values only from the config', () => {
@@ -33,7 +33,7 @@ test('MOD-T44 §4 after stop() nobody samples, whoever still holds it', async ()
 test('MOD-T44 §5 §6 the part is system only; pending counts the queued runs while the CI is on and the tickets always', async (t) => {
   const d = desk(t), c = ci(), m = d.modules([def, c.def], { want: { ci: false } }); d.store.createTicket({ version: 'V', category: 'C', feature: 'F', name: 'Made-up ticket', ownerWords: 'made-up words', fields: { blocker: 'waits for load' } }, 'owner1');
   await m.startAll(); assert.deepEqual(Object.keys(m.part('system')), ['system']); const was = m.part('system').system; assert.deepEqual([(await was.watch()).pending.ci, (await was.watch()).pending.ticketN], [null, 1]); assert.equal(c.asked.n, 0);
-  assert.deepEqual((await m.connect('ci')).again, ['system']); const now = m.part('system').system; assert.notEqual(now, was, 'started again with the CI'); assert.deepEqual((await now.watch()).pending.ci, { queued: 2 });
+  assert.deepEqual((await m.connect('ci')).again, []); const now = m.part('system').system; assert.equal(now, was, 'not started again'); assert.deepEqual((await now.watch()).pending.ci, { queued: 2 });
   await m.disconnect('ci'); const asked = c.asked.n; assert.equal((await m.part('system').system.watch()).pending.ci, null); assert.equal(c.asked.n, asked);
 });
 test('MOD-T44 §5 a value of the page is used, the file wins over it', async (t) => {

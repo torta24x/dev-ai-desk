@@ -305,5 +305,5 @@ export function openRestarter({ exec, projectsDir, sessionsDir = null, held = ()
     } finally { running = false; }
   }
 
-  return { scan: counted(scan), restart: counted(restart), stop: async () => { ended = true; await Promise.allSettled([...live]); } };
+  return { scan: counted(scan), restart: counted(restart), running: () => running, stop: async () => { ended = true; await Promise.allSettled([...live]); } };
 }

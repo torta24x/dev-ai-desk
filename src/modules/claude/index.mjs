@@ -20,7 +20,7 @@ const isFolder = (dir) => { try { return statSync(dir).isDirectory(); } catch { 
 const route = (method, path) => ({ method, path, off: 'pass' });
 
 export default defineModule({
-  kind: 'claude', label: LABEL, about: 'Saved accounts, usage of the live one, and what to do at a usage limit.', uses: ['sessions', 'system'], instances: 'many',
+  kind: 'claude', label: LABEL, about: 'Saved accounts, usage of the live one, and what to do at a usage limit.', uses: ['sessions'], instances: 'many',
   fields: [
     { key: 'claudeDir', label: 'Claude folder', type: 'path', fallback: `~/${FOLDER}`, configKey: 'paths.claudeDir' },
     { key: 'accountsDir', label: 'Saved accounts folder', type: 'path', configKey: 'paths.accountsDir' },
@@ -38,7 +38,8 @@ export default defineModule({
     return r.code === 0 ? { ok: true } : { ok: false, why: 'the program claude does not answer', fix: 'Install Claude Code for this user, then start the desk from a shell that finds it.' };
   },
   async start(ctx) {
-    const { config, example, today, exec, held, flowDb, store, home, values } = ctx, site = foldersNow(ctx), sessions = ctx.part('sessions'), system = ctx.part('system')?.system ?? null;
+    const { config, example, today, exec, held, flowDb, store, home, values } = ctx, site = foldersNow(ctx), sessions = ctx.part('sessions');
+    const system = { accounts: () => ctx.part('system')?.system?.accounts?.() ?? [] }; // asked at each call, so a switch of System or of CI starts nothing here again
     const ending = new AbortController(), only = onlyOf(config);
     // Connected on the page: the command of the example. On by the file for its usage or limits only: no accounts, as before.
     const loginCommand = config.loginCommand || (usageOn(config) || limitsEnabled(config) ? null : example.loginCommand) || null;
@@ -56,6 +57,7 @@ export default defineModule({
     const gates = Object.fromEntries(Object.entries({ accounts, limits, claudeUsage: usage }).filter(([, v]) => v).map(([k, v]) => [k, closable(v, LABEL)]));
     return {
       part: { accounts: null, limits: null, claudeUsage: null, ...Object.fromEntries(Object.entries(gates).map(([k, g]) => [k, g.door])) },
+      busy: () => (opened?.waiting() ? 'a sign-in waits for its code' : null),
       status: () => (accounts && !opened ? { ok: false, why: `the accounts folder cannot be read: ${site.accountsDir}`, fix: 'Make it a folder that this user can read and write (mode 700).' } : { ok: true }),
       // No new call, no wait for an answer from outside, no sign-in; then what is being written gets to its end. Twice: one that ended on its own leaves a look for later.
       async stop() {

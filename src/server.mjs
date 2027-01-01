@@ -50,7 +50,6 @@ import { CONNECTORS_PAGE, connectorsHere, openConnectorsDoor } from './connector
 import { CLAUDE_HOME, overlay, siteOf } from './connectors-contract.mjs';
 import { MODULES_PAGE, openModulesDoor } from './modules/api.mjs'; // 2027-01-01 (T-0425): every outside link is a module
 import { findModules, openModules } from './modules/registry.mjs';
-import { seedDefs } from './modules/seed.mjs';
 import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -469,7 +468,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
       if (req.method === 'GET' && path === '/api/board') {
         const { summary, byBranch, sessions: _sessions, ...read } = activity(reader); // Δ 2026-12-22 (T-0215): read = reading, failed, stale, at
         // Δ 2026-12-04 (owner "fix header count"): the header's "Agents running" is the Activity Summary's own number
-        // (/api/flow summary.active, the Flow collector, both machines), not the QServer-only transcript scan it read before.
+        // (/api/flow summary.active, the Flow collector, both machines), not the transcript scan of this machine only it read before.
         // Delta 2026-12-29 (T-0328): the figure and the tickets are of one ticket list; round says of which agent list; ?pictures=1 is the answer of before: pictures, no round.
         const all = step('board list', () => store.kept()), full = url.searchParams.get('pictures') === '1';
         const fb = flow ? await flowRoute({ ...flow, tickets: () => flowTickets(store, all) }, '/api/flow', new URLSearchParams(), { see, stamp: true, ...(flow.cache ? { turn } : {}) }) : null, seen = fb?.summary ?? null; if (flow?.cache) await turn(); // Δ 2026-12-24 (T-0237): the build may be the round's first
@@ -611,9 +610,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const passcodes = openPasscodes(join(dataDir, 'passcodes.json'));
   // Δ 2026-12-25 (T-0269): null unless config.signIn.enabled is true (DESK_SIGNIN=off switches it off for one start). kindOf says what a name is, for the three below.
   const signIn = signInParts(config, { dataDir, passcodes, alive: () => store.kept(), port }), kindOf = signIn?.kindOf;
-  // 2027-01-01 (T-0425): every outside link is a module: its folder in src/modules, or its block in the seed. What is on: modules.json (the page), else config.json.
+  // 2027-01-01 (T-0425): every outside link is a module: its folder in src/modules. What is on: modules.json (the page), else config.json.
   const today = { limitsFromConfig, usageFromConfig, autoMoveStep, fileState, accountsOrWords, ciEnabled, branchesEnabled, chatEnabled, docsEnabled, handoverEnabled, flowTickets };
-  const found = await findModules({ seed: seedDefs(today) });
+  const found = await findModules();
   modules = openModules({ ...found, dataDir, base: { config, example, dataDir, home, root: ROOT, keyDir: keyDirOf(process.env, home), site, store, dbFile, flowDb, inboxDir, chainFlow, connectors, passcodes, exec: realExec, held, kindOf, today, configFile, log: console.error } });
   await modules.startAll();
   // A Repo connector came, changed or went: the config takes it in place (the store and both listeners hold this object), then the module reads with a new reader.

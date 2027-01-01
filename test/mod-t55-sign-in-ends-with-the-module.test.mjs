@@ -15,12 +15,12 @@ function box(more) { const base = world(); base.config = { loginCommand: command
 
 test('MOD-T55 s1 a sign-in that waits is gone with the module', async () => {
   const base = box(), m = open(base), was = loginFolders();
-  const left = await leftAfter(async () => { await m.startAll(); const r = await m.part('claude').accounts.startLogin('gamma'); assert.match(r.url, /^https/); assert.equal(loginFolders().length, was.length + 1); assert.ok(lives(pids(base.root)[0])); await m.disconnect('claude'); });
+  const left = await leftAfter(async () => { await m.startAll(); const r = await m.part('claude').accounts.startLogin('gamma'); assert.match(r.url, /^https/); assert.equal(loginFolders().length, was.length + 1); assert.ok(lives(pids(base.root)[0])); assert.equal(m.part('claude').accounts.waiting(), 1); await m.stopAll(); }); // 2027-01-01 (T-0425): the end of the desk; a Disconnect is refused then, MOD-T56
   assert.equal(nothingLeft(left), null); assert.deepEqual(loginFolders(), was); assert.ok(!lives(pids(base.root)[0])); assert.equal(m.state('claude'), 'off');
 });
 test('MOD-T55 s2 one with no link yet: the caller is told and nothing is left', async () => {
   const base = box({ slow: true }), m = open(base), was = loginFolders();
-  const left = await leftAfter(async () => { await m.startAll(); const wait = m.part('claude').accounts.startLogin('gamma').then(() => null, (e) => e.code); await until('the command', () => pids(base.root).length); await m.disconnect('claude'); assert.equal(await wait, 'no_link'); });
+  const left = await leftAfter(async () => { await m.startAll(); const wait = m.part('claude').accounts.startLogin('gamma').then(() => null, (e) => e.code); await until('the command', () => pids(base.root).length); await m.stopAll(); assert.equal(await wait, 'no_link'); });
   assert.equal(nothingLeft(left), null); assert.deepEqual(loginFolders(), was); assert.ok(!lives(pids(base.root)[0])); assert.equal(m.state('claude'), 'off');
 });
 test('MOD-T55 s3 a call that comes after the stop starts nothing', async () => {

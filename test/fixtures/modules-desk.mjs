@@ -13,11 +13,11 @@ import { PASS, PEOPLE, ROOT, call } from './connectors-desk.mjs';
 export const mk = (kind, more = {}) => ({ kind, label: kind, test: async () => ({ ok: true }), start: () => ({ stop() {}, status: () => ({ ok: true }) }), ...more });
 export const row = (list, kind) => list.find((r) => r.kind === kind);
 // opts: defs, config (more keys), base (more of the ctx), signIn (signInParts), secure (the public listener stands behind https), server (more for createDeskServer)
-export async function modulesDesk(t, { defs, config: more = {}, base = {}, onSeed = [], secure = true, server = {}, start = true } = {}) {
+export async function modulesDesk(t, { defs, config: more = {}, base = {}, secure = true, server = {}, start = true } = {}) {
   const top = mkdtempSync(join(tmpdir(), 'mod-desk-')), dataDir = join(top, 'data'), home = join(top, 'home'), inboxDir = join(dataDir, 'inbox'); for (const d of [inboxDir, home]) mkdirSync(d, { recursive: true });
   const config = { ...PEOPLE, maxBuilding: 8, similarAt: 0.5, models: {}, public: { port: 1, secureCookie: secure }, ...more }, dbFile = join(dataDir, 'desk.sqlite'), store = openStore(dbFile, config), passcodes = openPasscodes(join(dataDir, 'passcodes.json')), lines = [], log = (x) => lines.push(String(x));
   for (const who of ['owner1', 'viewer1']) passcodes.set(who, PASS(who));
-  const open = () => openModules({ defs, onSeed, dataDir, base: { config, example: {}, dataDir, home, root: ROOT, keyDir: join(top, 'keys'), site: {}, store, dbFile, inboxDir, held: () => null, log, ...base } });
+  const open = () => openModules({ defs, dataDir, base: { config, example: {}, dataDir, home, root: ROOT, keyDir: join(top, 'keys'), site: {}, store, dbFile, inboxDir, held: () => null, log, ...base } });
   const modules = open(); if (start) await modules.startAll(); const modulesDoor = openModulesDoor({ modules, config, passcodes, dbFile, dataDir, log });
   const both = { modules, modulesDoor, dataDir, inboxDir, passcodes, ...server }, listeners = {};
   for (const [name, publicMode] of [['local', false], ['public', true]]) { const s = createDeskServer(store, { ...both, publicMode, secureCookie: false }); await new Promise((r) => { s.listen(0, '127.0.0.1', r); }); listeners[name] = s; }

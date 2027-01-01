@@ -31,7 +31,8 @@ const KEY = /^[a-z][A-Za-z0-9]{0,39}$/;
 // def -> the same def, checked and frozen. Throws ModuleFault(at, code); at is a place, never a value.
 //   kind, label, about          one of KINDS; the name on the page; one line (max 120)
 //   needs [], uses []           kinds. needs: cannot start without. uses: start() reads ctx.part(kind) and takes null; the registry starts
-//                               this module after those it uses, and again each time one of them goes on or off (usersOf)
+//                               this module after those it uses, and again each time one of them goes on or off (usersOf).
+//                               A module that asks ctx.part(kind) at each call, and keeps nothing of it, does not name that kind here
 //   instances 'one'|'many'      many = its rows are connectors (Server, Repo, GitHub, Claude account, Public, Notify)
 //   live true|false             false = connect and disconnect are kept and take effect at the next start; the page says so
 //   fixed true                  a setting: shown with its status, never disconnected (signin)
@@ -40,7 +41,8 @@ const KEY = /^[a-z][A-Za-z0-9]{0,39}$/;
 //   secrets [{ key, label }]    entered in the browser only; start reads one with ctx.secret(key)
 //   legacy(config, example)     -> { on, values }: what a config.json of today says. Pure.
 //   test(values, ctx)           -> { ok: true } or { ok: false, why, fix }. Changes nothing. Ends within LIMITS.testMs.
-//   start(ctx)                  -> { stop, status, part }. Throws = failed, with the reason.
+//   start(ctx)                  -> { stop, status, part, busy? }. Throws = failed, with the reason. busy() -> words of a work that a stop would cut, or null:
+//                               while it says words, no act of the page stops this module
 //   routes [{ method, path, off }]  the addresses it owns; path a RegExp anchored at both ends. off, when the module is not on:
 //                               'pass' = the gate lets it through and the null path of today answers (EVERY route of today says pass);
 //                               { status, body } = this answer; none = 404 not_found (a new route)
@@ -89,7 +91,7 @@ export function defineModule(def) {
 export function checkStarted(kind, got) {
   if (!isObj(got) || !fn(got.stop) || !fn(got.status)) fail(`module ${kind}.start`, 'bad_result');
   if (PARTS[kind] && got.part != null && !(isObj(got.part) && Object.keys(got.part).every((k) => PARTS[kind].includes(k)))) fail(`module ${kind}.start`, 'bad_part');
-  return { stop: got.stop, status: got.status, part: got.part ?? null };
+  return { stop: got.stop, status: got.status, part: got.part ?? null, busy: fn(got.busy) ? got.busy : null };
 }
 // The text of a fault for the page and the log: one line, no more than LIMITS.reason, never a stack.
 export const reasonOf = (e) => String(e?.code && e?.at ? `${e.at}: ${e.code}` : e?.message ?? e ?? 'failed').split('\n')[0].slice(0, LIMITS.reason);

@@ -9,8 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineModule, neededBy } from '../src/modules/contract.mjs';
-import { openModules } from '../src/modules/registry.mjs';
-import { seedDefs } from '../src/modules/seed.mjs';
+import { findModules, openModules } from '../src/modules/registry.mjs';
 import * as server from '../src/server.mjs';
 import { openStore } from '../src/store.mjs';
 import { call, startConnectorDesk } from './fixtures/connectors-desk.mjs';
@@ -40,9 +39,9 @@ test('MOD-T3 s2 each kind off', { timeout: 600000 }, async (t) => {
   await d.start(); await settled(); const full = await asked(d.L), list = (await d.get('/api/modules')).json.modules; for (const k of OFF_KINDS) assert.ok(list.some((r) => r.kind === k), k); assert.deepEqual(list.filter((r) => r.state === 'failed'), [], d.log); await d.halt();
   for (const k of ['ci', 'claude', 'repos', 'sessions', 'chat', 'docs', 'handover', 'reports', 'deploy']) assert.equal(list.find((r) => r.kind === k).state, 'on', k);
   // the desk that never had a part: the same store and config, and nothing handed in
-  const none = server.createDeskServer(openStore(join(d.board, 'desk.sqlite'), d.config), { dataDir: d.board, modules: openModules({ defs: seedDefs(server), want: Object.fromEntries(seedDefs(server).map((x) => [x.kind, false])) }) }); await new Promise((r) => { none.listen(0, '127.0.0.1', r); }); t.after(() => { none.closeAllConnections(); none.close(); }); const empty = await asked(none.address().port);
+  const found = (await findModules()).defs; const none = server.createDeskServer(openStore(join(d.board, 'desk.sqlite'), d.config), { dataDir: d.board, modules: openModules({ defs: found, want: Object.fromEntries(found.map((x) => [x.kind, false])) }) }); await new Promise((r) => { none.listen(0, '127.0.0.1', r); }); t.after(() => { none.closeAllConnections(); none.close(); }); const empty = await asked(none.address().port);
   const { pipelineGraphFile: _graph, ...noLine } = d.config; /* no Deploy line = a config that names no graph */ const bare = server.createDeskServer(openStore(join(d.board, 'desk.sqlite'), noLine), { dataDir: d.board }); await new Promise((r) => { bare.listen(0, '127.0.0.1', r); }); t.after(() => { bare.closeAllConnections(); bare.close(); }); assert.deepEqual(await asked(bare.address().port), empty, 'all modules off = a desk that is handed nothing');
-  const defs = seedDefs(server).map(defineModule), claims = openModules({ defs: seedDefs(server) }); let looked = 0;
+  const defs = found.map(defineModule), claims = openModules({ defs: found }); let looked = 0;
   for (const kind of OFF_KINDS) {
     const gone = [kind, ...neededBy(defs, kind)]; writeFileSync(join(d.board, 'modules.json'), JSON.stringify({ version: 1, modules: { [kind]: { on: false } } })); await d.start(); await settled(); const got = await asked(d.L), states = (await d.get('/api/modules')).json.modules; await d.halt(); rmSync(join(d.board, 'modules.json'));
     for (const r of states) assert.equal(r.state, gone.includes(r.kind) ? 'off' : list.find((x) => x.kind === r.kind).state, `${kind} off: ${r.kind}`);

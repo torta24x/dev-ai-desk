@@ -396,7 +396,7 @@ function ensureTables(db) {
     CREATE INDEX IF NOT EXISTS flow_task_finished ON flow_task (finished);
     CREATE TABLE IF NOT EXISTS flow_name (id TEXT PRIMARY KEY, ticket TEXT NOT NULL, letter TEXT NOT NULL,
       n INTEGER NOT NULL, role TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (ticket, letter, n));`);
-  // machine: null is this machine (QServer); another machine's rows come from its snapshot in the inbox.
+  // machine: null is this machine; another machine's rows come from its snapshot in the inbox.
   const cols = new Set(db.prepare('PRAGMA table_info(flow_agent)').all().map((c) => c.name));
   if (!cols.has('machine')) db.exec('ALTER TABLE flow_agent ADD COLUMN machine TEXT');
   // Δ 2026-12-14 (T-0105 r14): prompt_full 1 = a whole prompt was sent; NULL = not known whole (old rows are never rewritten).

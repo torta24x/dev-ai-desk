@@ -11,14 +11,14 @@ import assert from 'node:assert/strict';
 import { browserPage } from './helpers/bab-dom.mjs';
 import { mountModules } from '../public/modules.js';
 
-const mod = (kind, label, state, more = {}) => ({ kind, label, about: `About ${label}`, state, reason: null, fix: null, status: state === 'on' ? { ok: true } : null, needs: [], uses: [], neededBy: [], live: true, fixed: false, instances: 'one', onSeed: false, found: false, tabs: [], jobs: [], data: [], fields: [], secrets: [], ...more });
+const mod = (kind, label, state, more = {}) => ({ kind, label, about: `About ${label}`, state, reason: null, fix: null, status: state === 'on' ? { ok: true } : null, needs: [], uses: [], neededBy: [], live: true, fixed: false, instances: 'one', found: false, tabs: [], jobs: [], data: [], fields: [], secrets: [], ...more });
 const ANSWER = () => ({ fresh: false, modules: [
   mod('sessions', 'Sessions', 'on', { neededBy: ['chat', 'handover'], data: ['sessions-kept'] }),
   mod('ci', 'CI', 'off', { found: true, data: ['ci-kept'], fields: [{ key: 'runsDir', label: 'Runs folder', type: 'path', required: true, configKey: 'ci.runsDir', value: '/srv/made-up/runs', from: 'config.json' }, { key: 'repo', label: 'Repo', type: 'text', required: false, configKey: 'ci.repo', value: 'someone/app', from: 'page' }, { key: 'keep', label: 'Keep days', type: 'number', value: 14, from: 'fallback' }] }),
   mod('chat', 'Chat', 'failed', { needs: ['sessions'], reason: 'the key cannot be read', fix: 'set the key again', secrets: [{ key: 'chatKey', label: 'Chat key', set: true }, { key: 'hook', label: 'Hook', set: false }] }),
   mod('handover', 'Handover', 'off', { needs: ['sessions', 'claude'] }),
   mod('claude', 'Claude accounts', 'starting'),
-  mod('system', 'Machines', 'on', { status: { ok: false, why: 'one machine does not answer', fix: 'look at its key' }, onSeed: true }),
+  mod('system', 'Machines', 'on', { status: { ok: false, why: 'one machine does not answer', fix: 'look at its key' } }),
   mod('public', 'Public address', 'off', { live: false, instances: 'many' }),
   mod('signin', 'Sign-in', 'on', { fixed: true }),
   mod('deploy', 'Deploy', 'off', { fields: [{ key: 'stateFile', label: 'State file', type: 'path', required: true, value: null, from: 'fallback' }] }),
@@ -81,7 +81,7 @@ test('MOD-T10 s4 disconnect names who needs it; the tick takes them along; held 
 });
 test('MOD-T10 s5 the next start, a setting, many, and the test', async () => {
   const d = await open({ replies: { '/api/modules/ci/test': { ok: false, why: 'the folder is not there', fix: 'make the folder' }, '/api/modules/sessions/test': { ok: true } } });
-  for (const k of ['system', 'public']) assert.match(d.text(d.has(k, 'mod-next')), /takes effect at the next start/); assert.equal(d.has('ci', 'mod-next'), null); assert.equal(d.has('signin', 'mod-disconnect'), null);
+  assert.match(d.text(d.has('public', 'mod-next')), /takes effect at the next start/); for (const k of ['ci', 'system']) assert.equal(d.has(k, 'mod-next'), null); assert.equal(d.has('signin', 'mod-disconnect'), null);
   await d.press(d.has('ci', 'mod-open')); d.type(d.has('ci', 'mod-f-keep').querySelector('input'), '30'); await d.press(d.has('ci', 'mod-test')); assert.deepEqual(d.posts(), [{ method: 'POST', path: '/api/modules/ci/test', body: { values: { keep: 30 } } }], 'only what is typed, and no passcode for a test');
   assert.match(d.text(d.has('ci', 'mod-why')), /the folder is not there/); assert.match(d.text(d.has('ci', 'mod-fix')), /Make the folder/); assert.equal(d.has('ci', 'mod-f-keep').querySelector('input').value, '30', 'what was typed stays'); await d.press(d.has('sessions', 'mod-test')); assert.match(d.text(d.has('sessions', 'mod-tested')), /works/);
   await d.press(d.has('public', 'mod-connect')); await d.pass(); assert.ok(d.has('public', 'mod-disconnect') && !d.has('public', 'mod-connect'), 'the choice is kept for the next start and can be taken back');
