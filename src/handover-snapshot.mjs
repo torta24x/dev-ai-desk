@@ -167,11 +167,11 @@ export function openSnapshot({ box, config, scan, statusDirs = [join(dirname(box
     const file = await json(join(box.claudeDir, 'sessions', `${p.pid}.json`)); if (file?.pid === p.pid && (file.procStart == null || String(file.procStart) === p.start) && UUID.test(file.sessionId ?? '')) return file.sessionId;
     const argv = (await text(join(box.procDir, String(p.pid), 'cmdline')))?.replace(/\0+$/, '').split('\0'); return argv ? readFlags(argv).id : null;
   }
-  // The lines of a big conversation that made or deleted a cron, and the answers that give their ids. grep reads it, so this process does not hold hundreds of MB. null = it could not be read.
+  // The lines of a big conversation that made or deleted a cron, and the answers that give their ids. sed reads it, so this process does not hold hundreds of MB, and it ends with 0 when it read all, also with nothing found. null = it could not be read.
   async function cronLines(file) {
-    const find = async (words) => { try { const r = await box.exec('grep', ['-a', '-h', '-F', ...words.flatMap((w) => ['-e', w]), '--', file]); return r.code === 0 ? r.stdout.split('\n') : r.code === 1 && !r.stderr?.trim() ? [] : null; } catch { return null; } };
-    const made = await find(['"name":"CronCreate"', '"name":"CronDelete"']); if (!made?.length) return made; const ids = [...made.join('\n').matchAll(/"id":"([\w-]{4,80})","name":"CronCreate"/g)].map((m) => m[1]); if (!ids.length) return made;
-    const told = await find(ids.map((id) => `"tool_use_id":"${id}"`)); return told && [...made, ...told];
+    const find = async (what) => { try { const r = await box.exec('sed', ['-nE', `/${what}/p`, '--', file]); return r.code === 0 ? r.stdout.split('\n') : null; } catch { return null; } };
+    const made = (await find('"name":"Cron(Create|Delete)"'))?.filter(Boolean); if (!made?.length) return made ?? null; const ids = [...made.join('\n').matchAll(/"id":"([\w-]{4,80})","name":"CronCreate"/g)].map((m) => m[1]); if (!ids.length) return made;
+    const told = await find(`"tool_use_id":"(${ids.join('|')})"`); return told && [...made, ...told];
   }
   // 2027-01-01 (T-0247): the newest of these folders that is a git checkout -> { dir, branch }; null = none, or the one it was started in.
   async function workPlace(places, cwd) {

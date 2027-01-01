@@ -134,7 +134,8 @@ export function makeBox({ root = 'desk-hnd-' } = {}) {
     if (cmd === 'claude') return args[0] === '--version' || args[0] === '-v' ? ok('2.1.329 (Claude Code)\n') : (refused.push([cmd, ...args]), no(1, 'refused'));
     if (cmd === 'crontab') return args[0] === '-l' ? ok(b.cron) : (refused.push([cmd, ...args]), no(1, 'refused'));
     const a = args.map((x) => (typeof x === 'string' && x.startsWith('/proc/') ? procDir + x.slice(5) : x));
-    if (!READ_REAL.has(cmd)) { refused.push([cmd, ...args]); return no(127, 'not found'); }
+    // sed only prints lines here: no -i, no w
+    if (!(READ_REAL.has(cmd) || (cmd === 'sed' && a.length === 4 && a[0] === '-nE' && /^\/[^/]+\/p$/.test(a[1]) && a[2] === '--'))) { refused.push([cmd, ...args]); return no(127, 'not found'); }
     if (cmd === 'git') { let i = 0; while (a[i]?.startsWith('-')) i += a[i] === '-C' || a[i] === '-c' ? 2 : 1; if (!READ_GIT.has(a[i])) { refused.push([cmd, ...args]); return no(1, 'refused'); } }
     if (cmd === 'cat') { try { return ok(a.filter((x) => !x.startsWith('-')).map((x) => readFileSync(x, 'utf8')).join('')); } catch { return no(1, 'no such file'); } }
     if (!a.some((x) => x.startsWith(top))) { refused.push([cmd, ...args]); return no(1, 'outside the made-up box'); }
