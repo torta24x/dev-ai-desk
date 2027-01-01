@@ -62,7 +62,10 @@ function checkRepo(r, home) {
 const naOf = (r) => STAGES.map((s) => s.id).filter((id) => ({ proof: !r.proof, pushed: !r.remote, pr: !r.github, ci: !r.github || !r.ci.length,
   review: !r.github, dev: !r.dev, deployed: r.deploy.kind === 'none', main: !r.main || Boolean(r.dev) })[id]); // a project with dev ends there
 
-export function openBranches({ config = {}, example = {}, dataDir, home, tickets = () => [], steps = null, run = rd.makeRun(), now = Date.now, env = process.env } = {}) {
+export function openBranches({ config = {}, example = {}, dataDir, home, tickets = () => [], steps = null, run: runGiven = rd.makeRun(), now = Date.now, env = process.env } = {}) {
+  // 2027-01-01 (T-0425): after stop() no child starts, neither here nor by the tools that hub() and the sources gave away; those that run are killed.
+  const ender = new AbortController(), ended = () => ender.signal.aborted;
+  const run = async (file, args, opts = {}) => { if (ended()) throw Object.assign(new Error('stopped'), { why: 'stopped' }); return runGiven(file, args, { ...opts, signal: ender.signal }); };
   const c = { ...(example?.branches ?? {}), ...(config.branches ?? {}) };
   const enabled = c.enabled === true;
   const refreshMs = num(c.refreshMs, MIN, 30_000), stuckMs = num(c.stuckMs, 120 * MIN);
@@ -73,10 +76,10 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   const site = siteOf(config, { home, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }), machine = site.machine, others = machinesOf(config);
   const kidEnv = rd.childEnv(env, home), envOf = (repo) => (repo.ghDir ? { ...kidEnv, GH_CONFIG_DIR: repo.ghDir } : kidEnv), gh = rd.findGh(typeof c.gh === 'string' && c.gh && !c.gh.startsWith('-') ? c.gh : 'gh', { env, home });
   const shotSet = shotSettings(c.shots, { home, warn: () => {} }), shots = shotSet.roots.length > 0; // the server says what it refused
-  let roundAt = 0; const late = () => now() - roundAt > READ_MAX_MS; // one round of reads ends after this long
+  let roundAt = 0; const late = () => ended() || now() - roundAt > READ_MAX_MS; // one round of reads ends after this long, or with the stop
   let calls = 0, startedAt = null, endedAt = null, busy = null, first = true;
   const counted = (...a) => { calls += 1; return run(...a); };
-  const complain = (where, why, e) => console.error(`branches: ${where}: ${why}${e?.stderr ? ` (${e.stderr.replace(/\/\/[^@\s/]*@/g, '//').replace(/\s+/g, ' ').slice(0, 200)})` : ''}`);
+  const complain = (where, why, e) => ended() || console.error(`branches: ${where}: ${why}${e?.stderr ? ` (${e.stderr.replace(/\/\/[^@\s/]*@/g, '//').replace(/\s+/g, ' ').slice(0, 200)})` : ''}`);
 
   const unread = (has) => (has ? { ok: false, at: null, why: 'not read yet' } : { ok: true, at: null, why: null }); // a source a project does not have is not a failure
   const projects = [], names = new Set();
@@ -602,7 +605,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     } }
     wanted.clear();
     counting = (async () => {
-      for (const [id, at] of due) walked.set(id, { dir: at.dir, at: now(), count: await countShots({ ...shotSet, ...at }) });
+      for (const [id, at] of due) if (!ended()) walked.set(id, { dir: at.dir, at: now(), count: await countShots({ ...shotSet, ...at }) });
     })().catch((e) => complain('screenshots', e?.message ?? 'failed')).finally(() => { counting = null; });
   }
   async function endCount() {
@@ -634,7 +637,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
       if (!p.git) continue;
       await readDeploy(p, took); await buildAll(p); await readTrails(p); }
     await endCount();
-    step('branches save', save);
+    if (!ended()) step('branches save', save); // a round that was cut off is not kept
   }
 
   // ---- Delta 2026-12-30 (T-0397, D19): the ledger and the window answer ----
@@ -857,7 +860,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   }
   async function kick() {
     const due = startedAt === null || now() - startedAt >= everyMs() - slackOf(everyMs());
-    if (enabled && !busy && due && (endedAt === null || now() - endedAt >= MIN_GAP_MS)) {
+    if (enabled && !ended() && !busy && due && (endedAt === null || now() - endedAt >= MIN_GAP_MS)) {
       startedAt = now();
       busy = read().catch((e) => complain('read', e?.message ?? 'failed')).finally(() => { busy = null; endedAt = now(); winCache.clear(); });
       if (first) { // the first viewer of this process waits a little, so the page does not open empty
@@ -880,7 +883,7 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
     } catch { return []; } });
   });
   function look() {
-    if (!enabled || busy || (startedAt !== null && now() - startedAt < everyMs() - slackOf(everyMs())) || (endedAt !== null && now() - endedAt < MIN_GAP_MS)) return;
+    if (!enabled || ended() || busy || (startedAt !== null && now() - startedAt < everyMs() - slackOf(everyMs())) || (endedAt !== null && now() - endedAt < MIN_GAP_MS)) return;
     startedAt = now(); busy = read().catch((e) => complain('read', e?.message ?? 'failed')).finally(() => { busy = null; endedAt = now(); winCache.clear(); });
   }
   // What src/branch-events.mjs needs to tell the story of one row, or null for a row this desk does not have.
@@ -899,5 +902,9 @@ export function openBranches({ config = {}, example = {}, dataDir, home, tickets
   }
   const hub = () => (enabled ? { repos: projects.filter(({ repo }) => !repo.bad).map(({ repo }) => ({ name: repo.name, github: repo.github, dir: repo.dir, ...(repo.ghDir ? { env: { ...envOf(repo) } } : {}) })), run, gh, env: { ...kidEnv }, prOf: prKnown } : null);
   const idle = async () => { while (busy) await busy; }; // T-0425: ends when no round runs, so another reader may take over the state file
-  return { merged, worktrees, look, idle, enabled, watch, view, windowed, fresh: async () => { await steps?.fresh?.(); }, calls: () => calls, hub, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
+  // 2027-01-01 (T-0425): the end of this reader: its children are killed, the round and the count in flight come to rest, no new one starts. view() still says what was known.
+  const stop = async () => { ender.abort(); await idle(); await counting; };
+  // One line for each project: why its git could not be read, or null. It starts nothing.
+  const health = () => projects.map((p) => ({ name: p.repo.name, why: p.read.git.ok || p.read.git.at === null && p.read.git.why === 'not read yet' ? null : p.read.git.why }));
+  return { merged, worktrees, look, idle, stop, health, enabled, watch, view, windowed, fresh: async () => { await steps?.fresh?.(); }, calls: () => calls, hub, eventSource, runSource, shotSource: (id) => { for (const p of projects) if (p.dirs.has(id)) return { ...p.dirs.get(id) }; return null; } };
 }
