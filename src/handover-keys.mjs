@@ -44,7 +44,10 @@ const WORD = /(?:^|[\s"'`=;&|(])(?:[\w.~$@{}+-]*\/)*claude(?=$|[\s"'`;&|)])/g, A
 const FIRST = /(?:^|[;&|({]|\b(?:exec|do|then|eval|env))\s*["'`]?\s*(?:\w+=\S*\s+)*$/; // a command begins here
 // The script behind node or bun: the first word that is no flag of theirs.
 function script(t) { let i = 1; while (t[i] === 'run' || t[i]?.startsWith('-')) i += VALUE.test(t[i]) ? 2 : 1; return t[i] ?? ''; }
+// 2027-01-02: Chrome starts Claude's own file with this one word as a bridge to its extension. It holds no conversation.
+const isBridge = (t) => t[1] === '--chrome-native-host' || (RUNTIME.test(basename(t[0] ?? '')) && t[2] === '--chrome-native-host');
 export const isClaude = (t, exe = null) => {
+  if (isBridge(t)) return false;
   const name = basename(t[0] ?? ''), file = exe?.replace(/ \(deleted\)$/, '') ?? '';
   if (/^claude(?:\.exe)?$/.test(name) || /\/ccd-cli\/\d[^/]*$/.test(t[0] ?? '') || (EXE.test(file) && !TOOL.test(name))) return true;
   return (RUNTIME.test(name) || RUNTIME.test(basename(file))) && SCRIPT.test(script(t));
