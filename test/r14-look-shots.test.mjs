@@ -42,7 +42,7 @@ const BUILD = 'zz41-bW1', RUN = 'zz41-rnW1';
 const STEP_KINDS = ['plan', 'reprompt', 'check', 'context', 'build', 'testwrite', 'testrun', 'review', 'final', 'rework'];
 
 let pw = null;
-try { pw = createRequire('/home/person/code/personal/career-ops-desk/')('@playwright/test'); } catch { pw = null; }
+try { pw = createRequire((process.env.DD_PLAYWRIGHT_ROOT ?? process.cwd()) + '/')('@playwright/test'); } catch { pw = null; } // T-0447: DD_PLAYWRIGHT_ROOT as the other browser tests
 
 function seedStore(dir) {
   const file = join(dir, 'desk.db'); const store = openStore(file, CONFIG);
@@ -105,6 +105,7 @@ async function openGraph(page, base) {
   if (await page.$('#cards .dcard.narrow[data-card="activity"]')) await page.click('#stripR'); // Delta 2026-12-29 (T-0336): the narrow card is not pressed any more; the side tab on the right opens Activity (as wire-browser does)
   await page.waitForSelector('[data-show="all"]', { state: 'attached', timeout: 15_000 });
   await page.click('[data-show="all"]');
+  await page.waitForSelector('[data-open="ask:T-9401"]', { state: 'attached', timeout: 15_000 }); await page.click('[data-open="ask:T-9401"]', { position: { x: 24, y: 10 } }); // T-0447: All chains is a grid; open the chain first, by a click on its words (under them may be the helpers)
   await page.waitForSelector('[data-node]', { state: 'attached', timeout: 15_000 });
   await page.$eval('[data-past-active]', (c) => { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }).catch(() => {}); // no card folded
   await settle(page);

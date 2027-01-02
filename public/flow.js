@@ -795,6 +795,8 @@ const groupIdOf = (t) => t?.closest?.('[data-group]')?.dataset.group ?? null;
 // opts.groups: true or false wins; default = the svg has class fgraph (the Activity graph), so a bare svg draws every card.
 export function drawFlow(svg, layout, opts = {}) {
   const doc = opts.document ?? svg.ownerDocument;
+  if (layout.grid) return paintGrid(svg, layout, { ...opts, document: doc }); // Delta 2027-01-02 (T-0447): All chains is a grid
+  leaveGrid(svg);
   const on = opts.groups ?? Boolean(svg.classList?.contains('fgraph'));
   if (!on || !layout.source) return paintFlow(svg, layout, opts);
   let st = GROUPED.get(svg);
@@ -928,9 +930,8 @@ function wireHover(svg, doc) {
   };
   return st;
 }
-function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = null, matches = null } = {}) {
-  const graph = layout.source?.graph ?? null; const look = CF.lookOf(graph); const ctx = { look, graph }; // Δ 2026-12-15 (T-0137): config flow.look r14
-  if (look) svg.classList?.add('look-r14'); else svg.classList?.remove('look-r14');
+// the arrow heads and the camera layer, made once per svg
+function ensureCam(svg, doc) {
   if (!svg.querySelector?.('defs')) {
     const defs = mk(doc, 'defs');
     const m = mk(doc, 'marker', { id: 'flow-arrow', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
@@ -941,6 +942,11 @@ function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = nul
     mr.append(mk(doc, 'path', { class: 'farrow rework', d: 'M0 0 L10 5 L0 10 z' }));
     defs.append(m, mb, mr); svg.append(defs, mk(doc, 'g', { class: 'fcam' }));
   }
+}
+function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = null, matches = null } = {}) {
+  const graph = layout.source?.graph ?? null; const look = CF.lookOf(graph); const ctx = { look, graph }; // Δ 2026-12-15 (T-0137): config flow.look r14
+  if (look) svg.classList?.add('look-r14'); else svg.classList?.remove('look-r14');
+  ensureCam(svg, doc);
   const bands = layer(svg, doc, 'fbands'), strips = layer(svg, doc, 'fstrips'), heads = layer(svg, doc, 'fheads'), edges = layer(svg, doc, 'fedges'), nodes = layer(svg, doc, 'fnodes');
   bands.replaceChildren(...layout.bands.flatMap((b) => [mk(doc, 'rect', { class: 'fband', x: 4, y: b.y, width: layout.width - 8, height: b.h, rx: 12 }),
     mk(doc, 'text', { class: 'fbandlabel', x: 12, y: b.y + b.h - 6 }, '')]));
@@ -981,6 +987,86 @@ function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = nul
   drawGroups(svg, doc, layout.groups);
   (HOVERS.get(svg) ?? wireHover(svg, doc)).repaint(layout); // Δ 2026-12-15 (T-0139)
   svg.setAttribute('aria-label', `Flow graph, ${layout.nodes.length} steps in ${layout.bands.length} chains`);
+  return layout;
+}
+// ---- the grid of "All chains" (T-0447) ----
+// Delta 2027-01-02 (T-0447): paints flowpick's layoutGrid. Nothing here carries data-node: an item says what a press does by data-open (its
+// chain), data-cell (its agents) or data-agent (one agent). Texts are cut by count; the two clips hold a text of wide letters in its column.
+const GRID_KEYS = ['agent', 'cell', 'open'];
+// Delta 2027-01-02 (T-0447 rework 1): what the grid on an svg shows, whole. The same again is not painted: the element under a pressed pointer stays.
+const GRID_SHOWN = new WeakMap();
+function leaveGrid(svg) {
+  GRID_SHOWN.delete(svg);
+  if (!svg.classList?.contains('grid-on')) return;
+  svg.classList.remove('grid-on');
+  for (const sel of ['.ggrid', '[id="grid-prompt-clip"]', '[id="grid-repo-clip"]']) svg.querySelector(sel)?.remove();
+}
+function gridClips(svg, doc, layout) {
+  const defs = svg.querySelector('defs'); const r = layout.repos[0], p = layout.rows[0]?.prompt;
+  for (const [id, box] of [['grid-prompt-clip', p], ['grid-repo-clip', r]]) {
+    defs.querySelector(`[id="${id}"]`)?.remove(); if (!box) continue;
+    const c = mk(doc, 'clipPath', { id, clipPathUnits: 'userSpaceOnUse' });
+    c.append(mk(doc, 'rect', { x: box.x, y: 0, width: layout.mode === 'wide' ? box.w : layout.width - box.x, height: layout.height })); defs.append(c);
+  }
+}
+function paintGrid(svg, layout, { document: doc, focus = null, matches = null }) {
+  const shown = JSON.stringify([{ ...layout, nodes: null }, focus, Boolean(matches)]); if (GRID_SHOWN.get(svg) === shown) return layout; // nodes: the same items as in rows
+  GRID_SHOWN.set(svg, shown);
+  const held = doc.activeElement; const key = held?.dataset && svg.contains?.(held) ? GRID_KEYS.find((k) => held.dataset[k] !== undefined) : null; const value = key && held.dataset[key];
+  // a one-chain graph that was on this svg is over: its groups never draw again by themselves and its hover card shuts
+  const st = GROUPED.get(svg); if (st) { st.last = null; st.groups = []; }
+  HOVERS.get(svg)?.repaint({ nodes: [], source: null });
+  ensureCam(svg, doc); svg.classList?.add('grid-on');
+  for (const l of Array.from(svg.querySelector('.fcam').children)) if (!l.classList.contains('ggrid')) l.replaceChildren();
+  const grid = layer(svg, doc, 'ggrid'); grid.dataset.testid = 'act-grid';
+  gridClips(svg, doc, layout);
+  const wide = layout.mode === 'wide'; const g = (cls, ...kids) => { const n = mk(doc, 'g', { class: cls }); n.append(...kids); return n; };
+  const text = (cls, x, y, words, extra = {}) => mk(doc, 'text', { class: cls, x: r1(x), y: r1(y), ...extra }, words);
+  const title = (words) => (words ? [mk(doc, 'title', {}, words)] : []);
+  const hit = (n) => mk(doc, 'rect', { class: 'ghit', x: n.x, y: n.y, width: n.w, height: n.h, rx: 6 });
+  const press = (n, cls, data, ...kids) => {
+    const el = g(`${cls}${n.running ? ' active' : ''}${n.blocked ? ' blocked' : ''}${matches ? (n.lit ? ' match' : ' dim') : ''}${focus === n.id ? ' focus' : ''}`, ...title(n.title), hit(n), ...kids);
+    Object.assign(el.dataset, data); el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', n.aria); return el;
+  };
+  const live = (x, y) => mk(doc, 'circle', { class: 'glive', cx: r1(x), cy: r1(y), r: 4 });
+  const lines = g('glines');
+  const from = layout.rows[0]?.prompt.x ?? 0; const to = layout.width - (wide ? 12 : from);
+  for (const r of layout.rows) {
+    const end = r.y + r.h + (wide ? 0 : 4);
+    lines.append(mk(doc, 'path', { class: 'ghair', d: `M${from} ${end} H${to}` }));
+    if (r.line) lines.append(mk(doc, 'path', { class: 'gline', d: `M${r1(r.line.x1)} ${r.line.y} H${r1(r.line.x2)}` }));
+  }
+  const repos = g('grepos', ...layout.repos.map((b) => {
+    const mid = b.y + b.h / 2;
+    const count = text('grcount', wide ? b.x + b.w / 2 : b.x + b.w - 10, wide ? mid + 14 : mid + 4, String(b.count), { 'text-anchor': wide ? 'middle' : 'end' }); count.dataset.testid = 'grid-repo-count';
+    const el = g('grepo', ...title(b.title), mk(doc, 'rect', { class: 'grbox', x: b.x, y: b.y, width: b.w, height: b.h, rx: 6 }),
+      text('grname', wide ? b.x + b.w / 2 : b.x + 10, wide ? mid - 2 : mid + 4, b.label, wide ? { 'text-anchor': 'middle' } : {}), count);
+    Object.assign(el.dataset, { repo: b.name ?? '', testid: 'grid-repo' }); el.setAttribute('role', 'img'); el.setAttribute('aria-label', `Repo ${b.title}, ${b.count} chains`);
+    el.setAttribute('clip-path', 'url(#grid-repo-clip)'); return el;
+  }));
+  const rows = g('grows', ...layout.rows.map((r) => {
+    const p = r.prompt; const el = g('grow'); el.dataset.row = r.id;
+    const prompt = press(p, 'gprompt', { open: r.id }, text('gp1', p.x + 8, p.y + 19, p.label), text('gp2', p.x + 8, p.y + 35, p.sub)); prompt.setAttribute('clip-path', 'url(#grid-prompt-clip)');
+    el.append(prompt);
+    if (r.extra) el.append(press(r.extra, 'gextrabox', { cell: r.extra.id }, ...(r.extra.running ? [live(r.extra.x + 8, wide ? p.y + 31 : p.y + 22)] : []), text('gextra', r.extra.x + (r.extra.running ? 16 : 4), wide ? p.y + 35 : p.y + 26, r.extra.label)));
+    if (r.lead) el.append(press(r.lead, `gleadbox${r.lead.running ? '' : ' ended'}`, { agent: r.lead.agentId }, ...(r.lead.running ? [live(r.lead.x + 12, r.lead.y + 22)] : []), text('glead', r.lead.x + (r.lead.running ? 24 : 8), r.lead.y + 26, r.lead.label)));
+    for (const c of r.cells) {
+      const w = wide ? 30 : c.w, h = wide ? 24 : 36, x = c.x + (c.w - w) / 2, y = c.y + (c.h - h) / 2;
+      const words = wide ? [text('gnum', c.x + c.w / 2, c.y + 26, c.label, { 'text-anchor': 'middle' })]
+        : [text('gstage', x + 8, c.y + 26, c.stage.toUpperCase()), text('gnum', x + w - 8, c.y + 26, c.label, { 'text-anchor': 'end' })];
+      el.append(press(c, `gcell ${colourClass(c.colour)}${c.mismatch ? ' mismatch' : ''}`, { cell: c.id, n: c.n, ids: c.ids.join(' '), testid: 'grid-cell' },
+        mk(doc, 'rect', { class: 'gbox', x: r1(x), y: r1(y), width: w, height: h, rx: 5 }), ...words, ...(c.running ? [live(x + w, y)] : [])));
+    }
+    return el;
+  }));
+  const heads = g('gheads');
+  if (wide) {
+    heads.append(mk(doc, 'rect', { class: 'gheadbg', x: 0, y: 0, width: layout.width, height: 44, style: 'fill:var(--stage)' }), mk(doc, 'path', { class: 'ghair', d: `M${from} 44 H${to}` }),
+      ...layout.heads.map((c) => { const t = text('ghead', c.x + 6, 28, c.text); t.dataset.testid = 'grid-head'; return t; }));
+  }
+  grid.replaceChildren(lines, repos, rows, heads);
+  if (key) Array.from(grid.querySelectorAll(`[data-${key}]`)).find((x) => x.dataset[key] === value)?.focus?.({ preventScroll: true });
+  svg.setAttribute('aria-label', `Activity grid, ${layout.rows.length} chains in ${layout.repos.length} repos`);
   return layout;
 }
 export function setCamera(svg, v) {

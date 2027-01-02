@@ -282,6 +282,7 @@ test('DDN-T26 flow.css: the prompt box in the panel is taller than the result bo
 const doc = makeDocument();
 globalThis.document = doc;
 const { wireCards } = await import('../public/cards.js');
+const { openChain } = await import('./helpers/grid.mjs'); // T-0447: All chains is a grid; the pill is on a card of the one-chain graph
 const PROMPT = 'You are the builder.\n' + 'w'.repeat(1200) + '\nlast line';
 const AGENTS = [
   { id: 'L1', session: 's1', kind: 'lead', name: 'manager', model: 'claude-opus-5-5', colour: 'green', state: 'active', doing: 'Bash desk', started: NOW3 - 3600e3, last: NOW3 - 5e3, ticket: 'T-0105' },
@@ -318,12 +319,13 @@ function setup() {
   const node = (id) => find('[data-node]').find((n) => n.dataset.node === id);
   const panels = () => cardEl.querySelectorAll('.apanel');
   const close = async () => { await doc.fire(doc.body, 'keydown', { key: 'Escape' }); await settle(); };
-  return { cards, find, node, panels, close, done: () => { cards.destroy(); root.remove(); filters.remove(); main.remove(); } };
+  return { cards, find, node, panels, close, el: cardEl, doc, done: () => { cards.destroy(); root.remove(); filters.remove(); main.remove(); } };
 }
 const settle = (ms = 10) => new Promise((r) => setTimeout(r, ms));
 
 test('DDN-T26 a click on the PROMPT pill opens the panel at once; a click elsewhere on the card still waits for the double click window', async () => {
   const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  await openChain(p, 'ask:T-0105'); // T-0447
   const pill = p.node('H1').querySelectorAll('[data-prompt]')[0];
   assert.ok(pill, 'the live card shows the pill');
   await doc.fire(pill, 'click', { detail: 1 }); await settle(20);
@@ -341,6 +343,7 @@ test('DDN-T26 a click on the PROMPT pill opens the panel at once; a click elsewh
 
 test('DDN-T26 the panel leads with the whole prompt and its size; the cut line only at the cap; the no-prompt wording', async () => {
   const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  await openChain(p, 'ask:T-0105'); // T-0447
   const open = async (id) => { await doc.fire(p.node(id).querySelectorAll('[data-prompt]')[0] ?? p.node(id), 'click', { detail: 1 }); await settle(300); return p.panels()[0]; };
   const first = (panel) => panel.querySelector('.pbody').querySelectorAll('.asec')[0];
   let panel = await open('H1');

@@ -1,4 +1,5 @@
 // ORD-T1..ORD-T6 [sev:high] Dev Desk T-0065: active chains on top, order frozen until reload
+// T-0447 (Activity grid): the boxes are read as [data-row] ids and the lead mark; the no-shuffle rule of T-0065 is the same, unchanged
 // Owner words (T-0065): "Also the dev dash, we need to keep the active task chain on top and dont shuffel untill reload, other wise it wiuld become jittery"
 // ORD-T1: first order puts chains with a running agent first, the rest in server order
 // ORD-T2: later calls keep the kept order; new chain last, gone chain dropped, input not mutated
@@ -11,6 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';
 import * as A from '../public/activity.js';
+import { all, dat } from './helpers/grid.mjs';
 
 const lead = (g, state) => ({ id: `L-${g}`, agentId: `L-${g}`, kind: 'lead', label: `${g} lead`, model: 'claude-opus-5-5', colour: 'green', state });
 const chain = (g, state) => ({ nodes: [{ id: `ask:${g}`, kind: 'ask', label: `asked ${g}` }, lead(g, state), { id: `next:${g}`, kind: 'next', label: state === 'active' ? 'running' : 'ended' }],
@@ -58,10 +60,12 @@ function card(ref) {
   };
   const a = A.createActivity({ document: doc, api, openPanel: () => true, now: () => 0, schedule: () => () => {}, overlay: null });
   const el = doc.createElement('div'); doc.body.append(el);
-  const boxes = () => el.querySelectorAll('[data-node]');
-  const y = (n) => Number(/translate\(\S+ (\S+)\)/.exec(n.getAttribute('transform'))[1]);
-  const bands = () => boxes().filter((n) => n.dataset.node.startsWith('ask:')).sort((p, q) => y(p) - y(q)).map((n) => n.dataset.node.slice(4));
-  const cls = (id) => boxes().find((n) => n.dataset.node === id)?.getAttribute('class') ?? '';
+  // T-0447: All chains is a grid. The order of the chains is the order of the [data-row] ids (the ask ids, the same T-0065 rule); a lead with no stage
+  // is a .gleadbox; its class says active or ended, as the class of its box did
+  const rowEls = () => all(el, (n) => n.tagName === 'g' && dat(n, 'row') !== null);
+  const y = (n) => { const v = Number(all(n, (x) => x.classList.contains('ghit'))[0].getAttribute('y')); assert.ok(Number.isFinite(v)); return v; };
+  const bands = () => rowEls().sort((p, q) => y(p) - y(q)).map((n) => dat(n, 'row').slice(4));
+  const cls = (id) => all(el, (n) => n.classList.contains('gleadbox') && dat(n, 'agent') === id)[0]?.getAttribute('class') ?? '';
   const show = (v) => doc.fire(doc.querySelectorAll('[data-show]').find((b) => b.dataset.show === v), 'click');
   return { a, el, bands, cls, show, ready: a.render(el) };
 }

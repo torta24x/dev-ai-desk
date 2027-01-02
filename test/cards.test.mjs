@@ -9,6 +9,7 @@ globalThis.DeskSite = PINNED_SITE; // as index.html does with the board answer o
 const doc = makeDocument();
 globalThis.document = doc; // overlay.js binds to the page it finds, as in the browser
 const { wireCards } = await import('../public/cards.js');
+const { openChain } = await import('./helpers/grid.mjs'); // T-0447: All chains is a grid; a test that reads or presses a box opens its chain first (after the page globals above)
 
 const NOW = Date.parse('2026-11-21T10:00:00Z');
 const AGENTS = [
@@ -71,6 +72,7 @@ test('one card stands in front and the other is not drawn: no mini view, no time
 test('the Activity card holds one options bar, no summary row, the graph, the agents list, done tasks and usage: no second chain or agent section, no help text (owner 12-04)', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   assert.equal(p.find('svg').length, 1);
+  await openChain(p, 'ask:T-0042'); // T-0447
   assert.equal(p.find('[data-node]').length, FLOW.nodes.length - 1, 'Active now (round 4): the ended helper H2 is hidden by default');
   assert.equal(p.find('.fsum').length, 0);
   assert.equal(p.find('.fwin').length, 0); // Δ 2026-12-22 (T-0211, owner "remove summary from dev desk activity seciot")
@@ -136,6 +138,7 @@ test('not running now looks inactive: ended nodes and rows are marked ended, and
   const act = p.find('.act')[0]; const toggle = p.find('[data-past-active]')[0];
   assert.equal(toggle.checked, false); assert.ok(!act.classList.contains('pastlive'));
   await p.find('[data-show]').find((c) => c.dataset.show === 'all').click(); // round 4: ended agents show only under All
+  await openChain(p, 'ask:T-0042'); // T-0447
   assert.match(p.find('[data-node]').find((g) => g.dataset.node === 'H2').getAttribute('class'), /\bended\b/);
   assert.match(p.find('[data-agent-row]').find((r) => r.dataset.agentRow === 'H2').className, /\bended\b/);
   assert.doesNotMatch(p.find('[data-agent-row]').find((r) => r.dataset.agentRow === 'L1').className, /\bended\b/);
@@ -148,6 +151,7 @@ test('a window with nothing in it still shows the newest chain, marked as the ne
   const quiet = (path) => ({ ...windowed(path), nodes: FLOW.nodes.map((n) => (n.kind === 'lead' || n.kind === 'helper' ? { ...n, newest: true, state: 'ended' } : n)),
     newest: { outside: true, last: NOW - 3 * 3600e3 } });
   const p = setup({ flow: quiet }); await p.cards.dual.focus('activity'); await settle();
+  await openChain(p, 'ask:T-0042'); // T-0447
   assert.match(p.find('[data-node]').find((g) => g.dataset.node === 'L1').getAttribute('class'), /\bnewest\b/);
   p.done();
 });
@@ -155,6 +159,7 @@ test('a window with nothing in it still shows the newest chain, marked as the ne
 test('graph search: debounced ?q=, matches highlighted and the rest dimmed, n of m, Enter jumps to the next, Esc clears', async () => {
   const p = setup({ flow: windowed }); await p.cards.dual.focus('activity'); await settle();
   await p.find('[data-show]').find((c) => c.dataset.show === 'all').click(); // round 4: the ended H2 shows only under All
+  await openChain(p, 'ask:T-0042'); // T-0447: search inside one chain reads as before
   const box = p.find('[data-search]')[0];
   box.value = 'bu'; await doc.fire(box, 'input'); box.value = 'build'; await doc.fire(box, 'input');
   await new Promise((r) => setTimeout(r, 350));
@@ -202,6 +207,7 @@ test('a click on an agent row opens the side panel in the Activity card with the
 
 test('graph: a click on an agent node focuses it and opens its panel, double click zooms in, right click backs out without the browser menu', async () => {
   const p = setup(); await p.cards.dual.focus('activity'); await settle();
+  await openChain(p, 'ask:T-0042'); // T-0447
   const svg = p.find('svg')[0]; const node = p.find('[data-node]').find((n) => n.dataset.node === 'H1');
   const cam = () => p.find('.fcam')[0].getAttribute('transform');
   await doc.fire(node, 'click'); await new Promise((r) => setTimeout(r, 300));
@@ -213,7 +219,8 @@ test('graph: a click on an agent node focuses it and opens its panel, double cli
   assert.equal(p.card('activity').querySelectorAll('.apanel').length, 0, 'a double click zooms and opens no panel');
   assert.notEqual(cam(), before, 'double click zooms in');
   assert.match(p.find('.fcrumbs')[0].textContent, /builder/);
-  const menu = await doc.fire(svg, 'contextmenu'); assert.equal(menu.defaultPrevented, true);
+  // T-0447 (plan-r1 section 5: resetAll clears S.chain): a right click on the EMPTY graph now resets to All chains, so the one-step-back is pressed on the box (activity.js: on a box it steps back one level)
+  const menu = await doc.fire(node, 'contextmenu'); assert.equal(menu.defaultPrevented, true);
   assert.equal(cam(), before, 'right click backs out');
   // owner 12-04 (second word): the wheel inside the graph scrolls the graph (up and down, Shift sideways); outside it the page scrolls; Ctrl/Cmd + wheel or pinch zooms
   const parse = (t) => { const m = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(t); return { x: +m[1], y: +m[2], k: +m[3] }; };
@@ -310,6 +317,7 @@ test('DDR4-T4 default view is Active now: only running agents in the graph and t
   const sections = () => p.find('[data-agent-section]').map((s) => s.dataset.agentSection);
   const rows = () => p.find('[data-agent-row]').map((r) => r.dataset.agentRow);
   const show = (v) => p.find('[data-show]').find((b) => b.dataset.show === v);
+  await openChain(p, 'ask:T-0042'); // T-0447
   assert.equal(show('active').getAttribute('aria-pressed'), 'true');
   assert.ok(!nodes().includes('H2'), 'the ended helper is hidden'); assert.ok(nodes().includes('L1') && nodes().includes('H1'));
   assert.deepEqual(sections(), ['active']); assert.deepEqual(rows(), ['L1', 'H1']);

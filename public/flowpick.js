@@ -47,6 +47,27 @@ export function narrowGraph(flow, { repo = null, look = null, model = null } = {
   }
   return { ...flow, nodes: nodes.filter((n) => keep.has(n.id)), edges: out };
 }
+// Delta 2027-01-02 (T-0447 rework 1): a filter may take the ask of a chain and keep an agent of it; cut "from ask to ask", that agent then
+// falls into the chain before it. This puts the ask back, and only the ask, in the order of full (the graph before the filters), with an edge to
+// each kept box of its chain that has none into it. The boxes before the first ask of the answer (flow) belong to no ask: they go first,
+// because the order of the chains may have put them behind a running one. Nothing to change: the narrowed graph itself. Writes on no node.
+export function putAsksBack(full, narrowed, flow = full) {
+  const kept = new Map((narrowed?.nodes ?? []).map((n) => [n.id, n])); const head = new Set();
+  for (const n of flow?.nodes ?? []) { if (n.kind === 'ask') break; head.add(n.id); }
+  const lone = [], nodes = [], back = new Map(), askOf = new Map(); let ask = null;
+  for (const n of full?.nodes ?? []) {
+    if (head.has(n.id)) { if (kept.has(n.id)) lone.push(kept.get(n.id)); continue; }
+    if (n.kind === 'ask') ask = n;
+    if (!kept.has(n.id)) continue;
+    if (ask && !kept.has(ask.id) && !back.has(ask.id)) { back.set(ask.id, []); nodes.push(ask); }
+    if (ask) { askOf.set(n.id, ask.id); back.get(ask.id)?.push(n.id); }
+    nodes.push(kept.get(n.id));
+  }
+  const all = [...lone, ...nodes]; if (!back.size && all.every((n, i) => n === narrowed.nodes[i])) return narrowed;
+  const into = new Set(narrowed.edges.filter((e) => e.from !== e.to && askOf.get(e.from) === askOf.get(e.to)).map((e) => e.to)); const edges = [];
+  for (const [id, boxes] of back) { const open = boxes.filter((b) => !into.has(b)); for (const to of open.length ? open : boxes.slice(0, 1)) edges.push({ from: id, to }); }
+  return { ...narrowed, nodes: all, edges: [...narrowed.edges, ...edges] };
+}
 // An agent's look: blocked first (a reason string or true), then a stored done or dead look, then running or done.
 const LOOKS = new Set(['done', 'dead']);
 export function lookOf(agent) {
@@ -67,4 +88,126 @@ export function legendEntries(flow) {
     colour: l.colour, count: agents.filter((a) => colourClass(a.colour) === colourClass(l.colour)).length }));
   return [...models, ...LEGEND_KEYS.map(([value, label]) => ({ kind: 'key', value, label, colour: null, count: null })),
     { kind: 'look', value: 'blocked', label: 'Blocked', colour: null, count: agents.filter((a) => lookOf(a) === 'blocked').length }];
+}
+
+// ---- the grid of "All chains" ----
+// Delta 2027-01-02 (T-0447, owner: "Rather than owner as, it should be the repo ... one box as repo and then spanning into all 10 chain",
+// "let's make the stages ... more columnar"): one row for each chain, one box for each repo, one column for each stage.
+export const GRID_STAGES = ['rewrite', 'plan', 'check', 'context', 'build', 'test', 'run', 'review', 'final', 'rework'];
+export const GRID_HEADS = ['REPO', 'FIRST PROMPT', ...GRID_STAGES.map((s) => s.toUpperCase())];
+const STAGE_AT = new Map(GRID_STAGES.map((s, i) => [s, i]));
+// The graph as rows. detail: the answer's times per agentId (a view user may have none). repoOrder: the order of an earlier call, so a
+// refresh moves nothing: a known repo keeps its place (also one that is out of view now), a new one goes below, no repo is always last.
+// One pass over the nodes; the edges are not read and no node is written on.
+export function chainRows(graph, detail = {}, { repoOrder = null } = {}) {
+  const times = detail ?? {}; const chains = []; const repos = new Map(); let c = null;
+  const begin = (id, ask) => {
+    c = { id, repo: ask?.repo || null, prompt: String(ask?.label ?? '').trim() || 'no prompt found', ticket: ask?.ticket ?? null, lead: null, cells: GRID_STAGES.map(() => null),
+      last: -1, extra: [], leads: [], leadOnly: false, ids: { prompt: ask ? [ask.id] : [] }, lone: !ask, newest: 0 };
+    chains.push(c);
+  };
+  let i = -1;
+  for (const n of graph?.nodes ?? []) {
+    i += 1;
+    if (n.kind === 'ask') { begin(n.id, n); continue; }
+    if (!c) begin(`lone:${n.id}`, null);
+    const agent = isAgentNode(n) && n.agentId; const at = agent ? STAGE_AT.get(n.loop?.role) : undefined;
+    if (at === undefined) c.ids.prompt.push(n.id);
+    if (n.kind === 'lead') c.leads.push({ n, i, started: Number(times[n.agentId]?.started) || 0 });
+    if (!agent) continue;
+    if (c.lone && !c.repo) c.repo = n.repo || null;
+    const t = times[n.agentId]; c.newest = Math.max(c.newest, Number(t?.last) || 0);
+    const a = { id: n.id, agentId: n.agentId, label: n.label, model: n.model, colour: n.colour, state: n.state, blocked: n.blocked };
+    if (at === undefined) { if (n.kind === 'helper') c.extra.push(a); continue; }
+    const cell = c.cells[at] ??= { stage: GRID_STAGES[at], n: 0, colour: null, running: false, blocked: false, mismatch: false, agents: [] };
+    cell.agents.push({ a, i, started: Number(t?.started) || 0 });
+    cell.running ||= n.state === 'active'; cell.blocked ||= Boolean(n.blocked); cell.mismatch ||= Boolean(n.mismatch);
+  }
+  for (const r of chains) {
+    r.cells.forEach((cell, at) => {
+      if (!cell) return;
+      cell.agents = cell.agents.sort((p, q) => q.started - p.started || q.i - p.i).map((x) => x.a);
+      cell.n = cell.agents.length; cell.colour = cell.agents[0].colour; r.last = at;
+    });
+    if (r.leads.length) { // the lead that runs, else the newest; the marks speak for all of them
+      const runs = (x) => Number(x.n.state === 'active'); const [{ n }] = r.leads.sort((p, q) => runs(q) - runs(p) || q.started - p.started || q.i - p.i);
+      r.lead = { id: n.id, agentId: n.agentId, name: n.label, running: n.state === 'active', blocked: r.leads.some((x) => Boolean(x.n.blocked)), more: r.leads.length - 1, ids: r.leads.map((x) => x.n.id) };
+    }
+    r.leadOnly = r.last === -1 && Boolean(r.lead);
+    const k = r.repo; if (!repos.has(k)) repos.set(k, { name: k, label: k ?? 'no repo', rows: 0, newest: 0, chains: [] });
+    const g = repos.get(k); g.rows += 1; g.newest = Math.max(g.newest, r.newest); g.chains.push(r);
+    delete r.lone; delete r.newest; delete r.leads;
+  }
+  const known = new Set(repoOrder ?? []);
+  const fresh = [...repos.values()].filter((g) => g.name !== null && !known.has(g.name)).sort((p, q) => q.newest - p.newest).map((g) => g.name);
+  const order = [...known, ...fresh]; const shown = [...order, null].filter((k) => repos.has(k)).map((k) => repos.get(k));
+  return { rows: shown.flatMap((g) => g.chains), repos: shown.map(({ chains: _, ...g }) => g), repoOrder: order };
+}
+
+// The grid's places, from the width of the stage. Wide: 12 columns, no sideways scroll. Narrow (a phone): the repo as a heading, the
+// prompt, then only the stages that had an agent. nodes: each thing a person can press; places: the cells and prompts a search lit, in reading order
+// (a lit lead or helper item lights its prompt too, and that is one place, not two).
+export const GRID = { wide: 900, pad: 12, head: 32, row: 44, gap: 8, boxW: 30, boxH: 24, chipW: 84 };
+const PX_13 = 7.2, PX_11 = 6.2;
+// how wide a letter is, as a share of a plain small letter: an estimate on the safe side, so a text of wide letters ends in its column too
+const charW = (c) => (c.codePointAt(0) > 0x2e7f ? 1.9 : /[WM@%]/.test(c) ? 1.75 : /[mw]/.test(c) ? 1.5 : /\p{Lu}/u.test(c) ? 1.3 : 1);
+const textW = (s, ch) => Array.from(s).reduce((w, c) => w + charW(c), 0) * ch;
+const cutAt = (s, px, ch) => {
+  const x = String(s ?? ''); const most = Math.max(4, Math.floor(px / ch)); if (textW(x, 1) <= most) return x;
+  let out = '', w = 0; for (const c of x) { w += charW(c); if (w > most - 3) break; out += c; }
+  return `${out}...`;
+};
+const marksOf = (x) => `${x.running ? ', running' : ''}${x.blocked ? ', blocked' : ''}`;
+// bump: the page's own step of the letter size (--fs-bump), so a cut text still fits its column.
+export function layoutGrid(data, { w, matches = null, bump = 0 } = {}) {
+  const px13 = PX_13 * (13 + bump) / 13, px11 = PX_11 * (11 + bump) / 11;
+  const G = GRID; const wide = w >= G.wide; const lit = matches ? new Set(matches) : null;
+  const heads = [], repos = [], rows = [], nodes = [], places = [];
+  const put = (item) => { item.lit = Boolean(lit && item.ids.some((id) => lit.has(id))); nodes.push(item); if (item.lit && (item.kind === 'cell' || item.kind === 'prompt')) places.push(item.id); return item; };
+  const pad = wide ? G.pad : G.gap; const wR = wide ? (w >= 1500 ? 96 : 84) : w - 2 * pad;
+  const wP = wide ? Math.round(Math.min(330, Math.max(220, 0.17 * w))) : w - 2 * pad;
+  const wS = wide ? Math.floor((w - 24 - wR - wP - 16) / GRID_STAGES.length) : G.chipW;
+  const xP = wide ? pad + wR + G.gap : pad; const x0 = xP + wP + G.gap;
+  const perLine = Math.max(1, Math.floor((w - 2 * pad) / (G.chipW + G.gap)));
+  if (wide) [[pad, wR], [xP, wP], ...GRID_STAGES.map((_, i) => [x0 + i * wS, wS])].forEach(([x, hw], i) => heads.push({ text: GRID_HEADS[i], x, w: hw }));
+  let y = wide ? pad + G.head : G.gap; let at = 0;
+  const tail = (r, label) => `${r.ticket ?? 'no ticket'}, ${label}`;
+  for (const g of data.repos) {
+    const box = { name: g.name, label: cutAt(g.label, wide ? wR - 6 : wR - 60, px13), title: g.label, count: g.rows, x: pad, y: wide ? y + 3 : y, w: wR, h: wide ? g.rows * G.row - 6 : 28 };
+    repos.push(box); if (!wide) y += box.h;
+    for (let k = 0; k < g.rows; k += 1) {
+      const r = data.rows[at]; at += 1; const top = y; const mid = y + G.row / 2; const base = { row: r.id, ticket: r.ticket, y, h: G.row };
+      const more = r.extra.length ? `+ ${r.extra.length} helper${r.extra.length === 1 ? '' : 's'}` : '';
+      const helps = { running: r.extra.some((a) => a.state === 'active'), blocked: r.extra.some((a) => Boolean(a.blocked)) }; const moreW = more ? Math.ceil(more.length * px11) + 8 + (helps.running ? 12 : 0) : 0;
+      const sub = r.ticket ?? 'no ticket'; const subW = wide ? wP - 8 - moreW : wP - 8 - moreW - G.gap;
+      const prompt = put({ ...base, id: `${r.id}|prompt`, kind: 'prompt', ids: r.ids.prompt, x: xP, w: wide || !more ? wP : wP - moreW - G.gap,
+        label: cutAt(r.prompt, (wide || !more ? wP : wP - moreW - G.gap) - 12, px13), sub: cutAt(sub, subW, px11), title: r.prompt, aria: `Open chain ${sub}: ${r.prompt}` });
+      const cells = []; const row = { id: r.id, y: top, h: G.row, prompt, lead: null, extra: null, line: null, cells };
+      if (more) {
+        // wide: behind the ticket on the second line; narrow: a target of its own at the right end
+        const place = wide ? { x: xP + 8 + Math.ceil(textW(prompt.sub, px11)) + 4, y: y + 22, h: 20 } : { x: pad + wP - moreW };
+        row.extra = put({ ...base, id: `${r.id}|extra`, kind: 'extra', ids: r.extra.map((a) => a.id), w: moreW, ...place, label: more, n: r.extra.length, agents: r.extra, ...helps,
+          aria: `${r.extra.length} helper${r.extra.length === 1 ? '' : 's'}${marksOf(helps)}, ${tail(r, g.label)}` });
+      }
+      if (r.leadOnly) {
+        if (!wide) y += G.row;
+        const lw = wide ? GRID_STAGES.length * wS : wP; const { running, blocked, more: rest } = r.lead; const plus = rest ? ` + ${rest}` : '';
+        row.lead = put({ ...base, y, id: `${r.id}|lead`, kind: 'lead', ids: r.lead.ids, x: wide ? x0 : pad, w: Math.min(lw, 420), label: cutAt(r.lead.name || 'lead', Math.min(lw, 420) - 32 - textW(plus, px13), px13) + plus,
+          title: r.lead.name || 'lead', running, blocked, agentId: r.lead.agentId ?? r.lead.id, aria: `Lead ${r.lead.name || ''}${marksOf(r.lead)}${rest ? `, ${rest} more lead${rest === 1 ? '' : 's'}` : ''}, ${tail(r, g.label)}` });
+      }
+      if (wide && !r.leadOnly && r.last >= 0) row.line = { x1: x0, x2: x0 + r.last * wS + wS / 2 + G.boxW / 2, y: mid };
+      let chip = 0; if (!wide && r.last >= 0) y += G.row;
+      r.cells.forEach((c, i) => {
+        if (!c) return;
+        const place = wide ? { x: x0 + i * wS, w: wS } : { x: pad + (chip % perLine) * (G.chipW + G.gap), y: y + Math.floor(chip / perLine) * (G.row + G.gap), w: G.chipW };
+        chip += 1; const stage = c.stage.toUpperCase(); const marks = `${marksOf(c)}${c.mismatch ? ', wrong model' : ''}`;
+        cells.push(put({ ...base, id: `${r.id}|${c.stage}`, kind: 'cell', ids: c.agents.map((a) => a.id), ...place, stage: c.stage, n: c.n, label: c.n > 99 ? '99+' : String(c.n),
+          title: c.n > 99 ? String(c.n) : '', colour: c.colour, running: c.running, blocked: c.blocked, mismatch: c.mismatch, agents: c.agents, aria: `${stage}, ${c.n} agent${c.n === 1 ? '' : 's'}${marks}, ${tail(r, g.label)}` }));
+      });
+      if (wide) y += G.row;
+      else { if (chip) y += Math.ceil(chip / perLine) * (G.row + G.gap) - G.gap; else y += G.row; y += G.gap; row.h = y - top - G.gap; }
+      rows.push(row);
+    }
+  }
+  return { grid: true, mode: wide ? 'wide' : 'narrow', width: w, height: y + (wide ? G.pad : 0), heads, repos, rows, nodes, places };
 }

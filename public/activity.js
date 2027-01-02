@@ -53,9 +53,11 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   const badge = (model, colour) => h('span', { className: `mbadge ${F.colourClass(colour)}`, text: F.modelLabel(model) });
   const dot = (colour, extra = '') => h('span', { className: `mdot ${F.colourClass(colour)} ${extra}`.trim(), attrs: { 'aria-hidden': 'true' } });
 
+  let repoOrder = null; // Delta 2027-01-02 (T-0447): the repos of the grid keep their places, as the chains do
   let chainOrder = null; // per card, never stored: a new card (reload) orders again
   const S = { flow: { nodes: [], edges: [], summary: {} }, agents: [], tasks: [], usage: null, at: null, error: '', round: null, listKey: null, beat: null,
-    window: null, repo: null, pick: null, q: '', matchQ: '', matchIdx: 0, show: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null };
+    window: null, repo: null, pick: null, q: '', matchQ: '', matchIdx: 0, show: 'active', agentMachine: null, taskTicket: null, taskModel: null, focus: null, crumbs: [], view: null, touched: false, layout: null, panel: null,
+    chain: null, chainIds: null, chainLabel: '', gridView: null }; // T-0447: the one chain that is open, its word in the crumbs, where the grid stood
 
   // ---- the card's parts, built once and refilled on each update ----
   const upd = h('span', { className: 'fupd' });
@@ -111,7 +113,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     return list.filter((a) => keep.has(a.id));
   };
   const svg = doc.createElementNS(F.SVG, 'svg'); svg.setAttribute('class', 'fgraph'); svg.setAttribute('role', 'group'); svg.setAttribute('tabindex', '0');
-  const zoomBy = (f) => { const r = size(); setView(F.zoomAt(view(), f, r.w / 2, r.h / 2)); };
+  const zoomBy = (f) => { if (inGrid()) return; const r = size(); setView(F.zoomAt(view(), f, r.w / 2, r.h / 2)); };
   const zoom = h('div', { className: 'fzoom' },
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom in', title: 'Zoom in' }, on: { click: () => zoomBy(1.25) } }, h('span', { className: 'iplus', attrs: { 'aria-hidden': 'true' } })),
     h('button', { className: 'zbtn', attrs: { type: 'button', 'aria-label': 'Zoom out', title: 'Zoom out' }, on: { click: () => zoomBy(0.8) } }, h('span', { className: 'iminus', attrs: { 'aria-hidden': 'true' } })),
@@ -182,20 +184,33 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   // ---- camera ----
   const size = () => { const r = svg.getBoundingClientRect?.(); return { w: r?.width || 1000, h: r?.height || 460, left: r?.left ?? 0, top: r?.top ?? 0 }; };
   const view = () => S.view ?? { x: 0, y: 0, k: 1 };
-  const setView = (v, touched = true) => { if (touched) v = F.clampView(v, S.layout, size()); S.view = v; if (touched) S.touched = true; F.setCamera(svg, v); const cam = svg.querySelector?.('.fcam'); if (cam) cam.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`; };
+  const inGrid = () => Boolean(S.layout?.grid);
+  const setView = (v, touched = true) => { if (touched) v = F.clampView(v, S.layout, size());
+    if (inGrid()) { v = { x: 0, y: Math.min(0, v.y), k: 1 }; svg.querySelector?.('.gheads')?.setAttribute('transform', `translate(0 ${-v.y})`); } // T-0447: the grid only moves up and down, its heads stay
+    S.view = v; if (touched) S.touched = true; F.setCamera(svg, v); const cam = svg.querySelector?.('.fcam'); if (cam) cam.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`; };
   const fit = () => {
     if (!S.layout) return;
-    setView(F.fitView(S.layout, size()), false);
+    setView(inGrid() ? { x: 0, y: 0, k: 1 } : F.fitView(S.layout, size()), false);
   };
   const nodeById = (id) => S.layout?.nodes.find((n) => n.id === id) ?? null;
   function drawCrumbs() {
-    const parts = [{ label: 'All chains', depth: 0 }, ...S.crumbs.map((c, i) => ({ label: c.label, depth: i + 1 }))];
+    const parts = [{ label: 'All chains' }, ...(S.chain ? [{ label: S.chainLabel }] : []), ...S.crumbs].map((c, depth) => ({ label: c.label, depth }));
     crumbs.replaceChildren(...parts.flatMap((p, i) => [
       i ? h('span', { className: 'fsep', attrs: { 'aria-hidden': 'true' } }) : '',
       h('button', { className: 'crumb' + (i === parts.length - 1 ? ' here' : ''), text: p.label, title: p.label, attrs: { type: 'button', 'aria-current': i === parts.length - 1 ? 'location' : null },
         on: { click: () => backTo(p.depth) } })]));
   }
+  // Delta 2027-01-02 (T-0447): 0 = the grid, where it was; 1 = the open chain, whole; then the boxes zoomed into, one by one
+  function leaveChain() { Object.assign(S, { chain: null, crumbs: [], focus: null, matchIdx: 0, view: S.gridView, touched: Boolean(S.gridView) }); }
+  function openChain(id) {
+    const r = S.layout.rows.find((x) => x.id === id); if (!r) return;
+    const name = r.prompt.ticket ?? r.prompt.title;
+    Object.assign(S, { gridView: view(), chain: id, chainLabel: name.length > 24 ? `${name.slice(0, 21)}...` : name, crumbs: [], focus: null, matchIdx: 0, touched: false });
+    redraw(); drawCrumbs(); drawSearch();
+  }
   function backTo(depth) {
+    if (depth === 0) { if (S.chain) { leaveChain(); redraw(); drawCrumbs(); } return; }
+    depth -= 1;
     if (depth >= S.crumbs.length) return;
     const back = S.crumbs[depth]; S.crumbs = S.crumbs.slice(0, depth);
     if (depth === 0) { S.touched = false; S.focus = null; fit(); } else setView(back.before);
@@ -209,10 +224,11 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   }
   // a pick that hides the chain the view is zoomed into drops that zoom
   function dropHiddenZoom() {
+    if (inGrid()) return;
     if (!S.crumbs.some((c) => !nodeById(c.id)) && (!S.focus || nodeById(S.focus))) return;
     S.crumbs = []; S.focus = null; S.touched = false; fit(); redraw(); drawCrumbs();
   }
-  function backOut() { if (S.crumbs.length) backTo(S.crumbs.length - 1); else { S.focus = null; S.touched = false; fit(); redraw(); } }
+  function backOut() { if (inGrid()) return; if (S.chain) backTo(S.crumbs.length); else { S.focus = null; S.touched = false; fit(); redraw(); } }
 
   // T-0043 item 4 (owner: "Even clicking on agents should show the details"): an agent box opens its panel; the next box
   // (end of a chain) opens its ticket's panel, or on a chain with no ticket the panel of the agent that hands off to it
@@ -229,8 +245,35 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   // owner 12-04: "scroll was supposed to scroll the page": a plain wheel is left to the page. A trackpad pinch arrives as a wheel with ctrlKey.
   let clickTimer = null; let drag = null; let dragged = false;
   const nodeOf = (t) => t?.closest?.('[data-node]')?.dataset.node ?? null;
+  // Delta 2027-01-02 (T-0447): what a press on the grid means. Three reads, the innermost thing first.
+  const gridItem = (t) => {
+    const agent = t?.closest?.('[data-agent]'); if (agent) return { el: agent, go: () => openAgent(agent.dataset.agent) };
+    const cell = t?.closest?.('[data-cell]'); if (cell) return { el: cell, go: () => openCell(cell.dataset.cell) };
+    const open = t?.closest?.('[data-open]'); return open ? { el: open, go: () => openChain(open.dataset.open) } : null;
+  };
+  const openCell = (key) => {
+    const c = nodeById(key); if (!c) return undefined;
+    return c.agents.length === 1 ? openAgent(c.agents[0].agentId ?? c.agents[0].id) : openCellList(c);
+  };
+  // the whole row of an item comes into the stage, under the heads
+  function reveal(n) {
+    const row = S.layout.mode === 'wide' ? S.layout.rows.find((r) => r.id === n.row) : n; const top = S.layout.mode === 'wide' ? 44 : 0;
+    const { h: height } = size(); const { y } = view();
+    if (row.y + y < top) setView({ x: 0, y: top - row.y, k: 1 }); else if (row.y + row.h + y > height) setView({ x: 0, y: height - F.PAN_MARGIN - row.y - row.h, k: 1 });
+  }
+  let painting = false; let pressedAt = -Infinity; let opened = false; // opened: the click that opened a chain; the rest of its double click does nothing
+  svg.addEventListener('pointerdown', () => { pressedAt = Date.now(); }, true);
+  svg.addEventListener('focusin', (ev) => {
+    // the keyboard only: a row that moves under a pressed pointer would lose the click
+    if (!inGrid() || painting || Date.now() - pressedAt < 600) return;
+    const d = gridItem(ev.target)?.el; if (!d) return;
+    const n = S.layout.nodes.find((x) => (d.dataset.cell !== undefined ? x.id === d.dataset.cell : d.dataset.open !== undefined ? x.kind === 'prompt' && x.row === d.dataset.open : x.kind === 'lead' && x.agentId === d.dataset.agent));
+    if (n) reveal(n);
+  });
   svg.addEventListener('click', (ev) => {
     if (dragged) { dragged = false; return; }
+    if ((ev.detail ?? 1) <= 1) opened = false; else if (opened) return;
+    if (inGrid()) { const it = gridItem(ev.target); if (it && (ev.detail ?? 1) <= 1) { opened = it.el.dataset.open !== undefined; it.go(); } return; }
     const id = nodeOf(ev.target);
     if (!id) { S.focus = null; redraw(); return; }
     S.focus = id; redraw();
@@ -241,7 +284,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     if (isAgentBox(n) && ev.target?.closest?.('[data-prompt]')) { openAgent(n.agentId ?? n.id, null, { toPrompt: true }); return; }
     clickTimer = setTimeout(() => openNode(n), CLICK_MS);
   });
-  svg.addEventListener('dblclick', (ev) => { clearTimeout(clickTimer); const id = nodeOf(ev.target); if (id) zoomInto(id); else zoomBy(1.5); });
+  svg.addEventListener('dblclick', (ev) => { clearTimeout(clickTimer); if (inGrid() || opened) { opened = false; return; } const id = nodeOf(ev.target); if (id) zoomInto(id); else zoomBy(1.5); });
   // Δ 2026-12-07 (T-0043 Q4, owner: "right click on the graph area, it should reset every view"): a mouse right click on the
   // empty graph resets every view; on a box it steps back one level. A touch long press also sends contextmenu: it only
   // steps back, it never resets (review rightclick-reset-on-touch-longpress).
@@ -252,33 +295,38 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   let wheelEnd = null;
   svg.addEventListener('wheel', (ev) => {
     ev.preventDefault(); const r = size();
-    if (ev.ctrlKey || ev.metaKey) { setView(F.zoomAt(view(), ev.deltaY < 0 ? 1.12 : 1 / 1.12, (ev.clientX ?? 0) - r.left, (ev.clientY ?? 0) - r.top)); return; }
+    if (ev.ctrlKey || ev.metaKey) { if (inGrid()) return; setView(F.zoomAt(view(), ev.deltaY < 0 ? 1.12 : 1 / 1.12, (ev.clientX ?? 0) - r.left, (ev.clientY ?? 0) - r.top)); return; }
     const dx = ev.shiftKey ? (ev.deltaY ?? 0) : (ev.deltaX ?? 0), dy = ev.shiftKey ? 0 : (ev.deltaY ?? 0);
     svg.classList.add('panning'); clearTimeout(wheelEnd); wheelEnd = setTimeout(() => svg.classList.remove('panning'), 160); // no easing lag while scrolling
     const v = view(); setView({ ...v, x: v.x - dx, y: v.y - dy });
   }, { passive: false });
   svg.addEventListener('keydown', (ev) => {
+    const it = inGrid() && (ev.key === 'Enter' || ev.key === ' ') ? gridItem(ev.target) : null;
+    if (it) { ev.preventDefault?.(); it.go(); if (!inGrid()) svg.focus?.({ preventScroll: true }); return; } // the pressed prompt is gone: the focus stays in the graph
     const id = nodeOf(ev.target);
     if ((ev.key === 'Enter' || ev.key === ' ') && id) { ev.preventDefault?.(); const n = nodeById(id); S.focus = id; redraw(); if (opens(n)) openNode(n); }
     else if (ev.key === '+' || ev.key === '=') zoomBy(1.25); else if (ev.key === '-') zoomBy(0.8); else if (ev.key === 'Backspace') { ev.preventDefault(); backOut(); }
   });
-  svg.addEventListener('pointerdown', (ev) => { if (ev.button !== 0 || nodeOf(ev.target)) return; drag = { x: ev.clientX, y: ev.clientY, v: view() }; dragged = false; svg.setPointerCapture?.(ev.pointerId); });
+  svg.addEventListener('pointerdown', (ev) => { if (ev.button !== 0 || nodeOf(ev.target)) return; drag = { x: ev.clientX, y: ev.clientY, v: view() }; dragged = false; if (!inGrid()) svg.setPointerCapture?.(ev.pointerId); }); // T-0447: in the grid a capture at once would take the click from the cell
   svg.addEventListener('pointermove', (ev) => {
     if (!drag) return; const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) { dragged = true; svg.classList.add('panning'); setView({ ...drag.v, x: drag.v.x + dx, y: drag.v.y + dy }); }
+    if (Math.abs(dx) + Math.abs(dy) > 3) { if (!dragged && inGrid()) svg.setPointerCapture?.(ev.pointerId); dragged = true; svg.classList.add('panning'); setView({ ...drag.v, x: drag.v.x + dx, y: drag.v.y + dy }); }
   });
   const endDrag = () => { drag = null; svg.classList.remove('panning'); };
   svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
 
   const matches = () => (S.q && S.flow.matches ? S.flow.matches : null);
+  // T-0447: in the grid a place is a lit cell or prompt, not each agent in it
+  // in one open chain: the matches that are a box of it, also one in a folded run
+  const found = () => (matches() && inGrid() ? S.layout.places : S.chainIds ? matches()?.filter((id) => S.chainIds.has(id)) ?? null : matches());
   function stepMatch(by) {
-    const m = matches(); if (!m?.length) return;
+    const m = found(); if (!m?.length) return;
     S.matchIdx = (S.matchIdx + by + m.length) % m.length; S.focus = m[S.matchIdx];
-    const n = nodeById(S.focus); if (n) setView(F.focusOn(n, size(), Math.max(1, view().k)));
+    const n = nodeById(S.focus); if (n && inGrid()) reveal(n); else if (n) setView(F.focusOn(n, size(), Math.max(1, view().k)));
     redraw(); drawSearch();
   }
   function drawSearch() {
-    const m = matches();
+    const m = found();
     searchN.textContent = !m ? '' : m.length ? `${S.matchIdx + 1} of ${m.length}` : 'No match';
   }
   function drawWindow() {
@@ -288,16 +336,37 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   }
 
   // ---- drawing ----
+  // the boxes of one chain (its ask to the next ask) and the lines between them; every other key of the answer rides along. null = not in view
+  function chainGraph(g, id) {
+    const from = g.nodes.findIndex((n) => n.id === id || `lone:${n.id}` === id); if (from < 0) return null;
+    const next = g.nodes.findIndex((n, i) => i > from && n.kind === 'ask'); const nodes = g.nodes.slice(from, next < 0 ? undefined : next); const ids = new Set(nodes.map((n) => n.id));
+    return { ...g, nodes, edges: g.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) };
+  }
   function redraw() {
     const kept = keepChainOrder(S.flow, chainOrder); chainOrder = kept.memory;
-    S.layout = F.layoutFlow(F.narrowGraph(S.show === 'active' ? F.activeOnly(kept.graph) : kept.graph, narrowArgs())); // T-0043: repo and legend picks
-    F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: matches() ? new Set(matches()) : null });
+    // T-0043: repo and legend picks. T-0447: a chain that keeps a box keeps its ask, for the grid and for the one open chain
+    const g = F.putAsksBack(kept.graph, F.narrowGraph(S.show === 'active' ? F.activeOnly(kept.graph) : kept.graph, narrowArgs()), S.flow);
+    // Delta 2027-01-02 (T-0447): All chains is a grid; one chain is today's graph of that chain only
+    const sub = S.chain ? chainGraph(g, S.chain) : null; const lost = S.chain && !sub; if (lost) leaveChain();
+    const lit = matches(); S.chainIds = sub ? new Set(sub.nodes.map((n) => n.id)) : null;
+    if (sub) S.layout = F.layoutFlow(sub);
+    else {
+      const r = F.chainRows(g, S.flow.detail ?? {}, { repoOrder }); repoOrder = r.repoOrder; S.layout = F.layoutGrid(r, { w: size().w, matches: lit && new Set(lit), bump: parseFloat(browser.getComputedStyle?.(rootEl)?.getPropertyValue?.('--fs-bump')) || 0 });
+    }
+    const m = found(); if (m && S.matchIdx >= m.length) S.matchIdx = 0;
+    if (sub ? lit && S.focus && !S.chainIds.has(S.focus) : !S.layout.nodes.some((n) => n.id === S.focus)) S.focus = (sub ? m : S.layout.places)[S.matchIdx] ?? null;
+    stage.classList.toggle('as-grid', !sub); // not the word grid: board.css gives that class two columns
+    const held = doc.activeElement; const inside = held && held !== svg && svg.contains(held);
+    painting = true; try { F.drawFlow(svg, S.layout, { document: doc, focus: S.focus, matches: lit ? new Set(lit) : null });
+      if (inside && !svg.contains(doc.activeElement)) svg.focus({ preventScroll: true }); } finally { painting = false; } // the focused item is gone: the focus stays in the graph
     empty.hidden = S.layout.nodes.length > 0;
     empty.textContent = S.show === 'active' ? 'No agent is running now.' : 'No agent ran in this window.';
     exportBtn.disabled = !S.layout.nodes.length;
     exportBtn.title = exportBtn.disabled ? 'Nothing to export: the graph has no boxes' : 'Save the whole graph as a PNG image';
     if (exportBtn.disabled) exportBtn.setAttribute('aria-describedby', 'fempty-why'); else exportBtn.removeAttribute('aria-describedby');
     if (!S.touched) fit(); else setView(view());
+    drawSearch();
+    if (lost) drawCrumbs();
   }
   const chip = (label, count, on, dataKey, value, click, colour = null) => h('button', { className: 'chip' + (on ? ' on' : ''), attrs: { type: 'button', 'aria-pressed': String(on) },
     data: { [dataKey]: value }, on: { click } }, colour ? dot(colour) : '', h('span', { text: label }), h('span', { className: 'n', text: String(count) }));
@@ -398,7 +467,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     const refetch = S.repo != null || S.window != null || Boolean(S.q);
     clearTimeout(typing); searchBox.value = '';
     Object.assign(S, { pick: null, repo: null, agentMachine: null, show: 'active', window: null, q: '', matchQ: '', matchIdx: 0, taskTicket: null, taskModel: null,
-      focus: null, crumbs: [], touched: false });
+      focus: null, crumbs: [], touched: false, chain: null, gridView: null });
     drawAll(); drawCrumbs();
     if (refetch) refresh();
   }
@@ -493,6 +562,28 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
     return true;
   }
+  // Delta 2027-01-02 (T-0447): the agents of one cell of the grid, newest first, in the panel of the agents; nothing is asked from the server
+  const LOOK_WORD = { blocked: 'Blocked', active: 'Active' };
+  async function openCellList(c) {
+    const mine = ++openSeq; const from = panelId;
+    if (S.panel && overlay?.isOpen(S.panel)) { if (!(await hushed(() => overlay.close(S.panel)))) return false; }
+    if (mine !== openSeq) return true;
+    if (from && !panelId) address?.set([]);
+    const name = `${c.stage ? c.stage.toUpperCase() : 'HELPERS'}, ${c.ticket ?? 'no ticket'}: ${c.agents.length} agents`;
+    const panel = h('aside', { className: 'panel apanel', attrs: { role: 'dialog', 'aria-label': name } },
+      h('header', { className: 'phead' }, h('div', { className: 'prow' }, h('h3', { className: 'ptitle', text: name }),
+        h('button', { className: 'x', text: 'Close', attrs: { type: 'button' }, on: { click: () => overlay?.close(panel) } }))),
+      h('div', { className: 'pbody' }, h('div', { className: 'gagents', data: { testid: 'grid-agents' } }, ...c.agents.map((a) => {
+        const look = F.lookOf(a);
+        return h('button', { className: 'frow gagent', attrs: { type: 'button', title: a.label ?? '' }, data: { agent: a.agentId ?? a.id }, on: { click: () => openAgent(a.agentId ?? a.id) } },
+          dot(a.colour, look === 'active' ? 'live' : ''), h('b', { text: a.label ?? a.id }), badge(a.model, a.colour), h('span', { className: 'fstate' + (look === 'blocked' ? ' warn' : ''), text: LOOK_WORD[look] ?? 'Ended' }));
+      }))));
+    S.panel = panel;
+    if (!(await openPanel(panel, { close: () => { panel.remove(); if (S.panel === panel) S.panel = null; } }))) { if (S.panel === panel) S.panel = null; return false; }
+    const show = () => panel.classList.add('open');
+    if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
+    return true;
+  }
   // NAV asks for a place: [] = the first screen, the panel shut; [id] = that agent, the done task of that id as the fallback. False = not there for this person.
   async function openPlace(parts) {
     const shutNow = async () => { if (S.panel && overlay?.isOpen(S.panel)) await hushed(() => overlay.close(S.panel)); };
@@ -534,7 +625,6 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     const same = !fresh && !veiled && S.q === S.matchQ && flow.at != null && (flow.at === S.flow.at || bare(flow) === bare(S.flow));
     Object.assign(S, { flow }, lists, { at: now(), beat: beatAt?.() ?? now(), error: '' }); S.window ??= flow.window ?? null; err.textContent = '';
     if (S.q !== S.matchQ) { S.matchQ = S.q; S.matchIdx = 0; S.focus = S.q && flow.matches?.length ? flow.matches[0] : null; }
-    else if (S.matchIdx >= (flow.matches?.length ?? 0)) S.matchIdx = 0;
     if (mounted) { if (same) drawStamp(); else drawAll(); }
   }
   // A change made while a refresh runs (a new window or search) runs one more refresh after it, so the last choice always wins.
@@ -560,7 +650,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   let mounted = null;
   // The card widens over the swap animation and with the window: an untouched view refits to the new width.
   let lastW = 0;
-  const resized = globalThis.ResizeObserver ? new globalThis.ResizeObserver(() => { if (veiled && mounted && isFocused()) refresh(); /* back in front, from a page under the tabs */ const w = size().w; if (Math.abs(w - lastW) > 4) { lastW = w; if (!S.touched) fit(); } }) : null;
+  const resized = globalThis.ResizeObserver ? new globalThis.ResizeObserver(() => { if (veiled && mounted && isFocused()) refresh(); /* back in front, from a page under the tabs */ const w = size().w; if (Math.abs(w - lastW) > 4) { lastW = w; if (inGrid()) { if (mounted) redraw(); } else if (!S.touched) fit(); } }) : null;
   resized?.observe(stage);
   // Δ 2026-12-16 (T-0043 on r14): the stage height takes the options bar's own height (flow.css .fstage reads --fbar-h), so a bar
   // that wraps or is hidden by the header Filters button never pushes the zoom buttons below the window or leaves a gap

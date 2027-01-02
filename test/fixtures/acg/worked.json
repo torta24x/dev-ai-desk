@@ -1,0 +1,25 @@
+{
+  "nodes": [
+    { "id": "A1", "kind": "ask", "repo": "AG_ERP", "ticket": "T-0419", "label": "Make the site demo" },
+    { "id": "L1", "kind": "lead", "agentId": "L1", "repo": "AG_ERP", "ticket": "T-0419", "label": "demo lead", "model": "claude-opus-5-5", "colour": "green", "state": "ended", "blocked": false },
+    { "id": "p1", "kind": "helper", "agentId": "p1", "repo": "AG_ERP", "ticket": "T-0419", "label": "plan one", "model": "claude-fable-5-2", "colour": "orange", "state": "ended", "blocked": false, "loop": { "role": "plan" } },
+    { "id": "p2", "kind": "helper", "agentId": "p2", "repo": "AG_ERP", "ticket": "T-0419", "label": "plan two", "model": "claude-opus-5-5", "colour": "green", "state": "ended", "blocked": false, "loop": { "role": "plan" } },
+    { "id": "c1", "kind": "helper", "agentId": "c1", "repo": "AG_ERP", "ticket": "T-0419", "label": "check one", "model": "claude-fable-5-2", "colour": "orange", "state": "active", "blocked": false, "loop": { "role": "check" } },
+    { "id": "b1", "kind": "helper", "agentId": "b1", "repo": "AG_ERP", "ticket": "T-0419", "label": "build one", "model": "claude-opus-5-5", "colour": "green", "state": "ended", "blocked": false, "loop": { "role": "build" } },
+    { "id": "h9", "kind": "helper", "agentId": "h9", "repo": "AG_ERP", "ticket": "T-0419", "label": "side helper", "model": "claude-opus-5-5", "colour": "green", "state": "ended", "blocked": false },
+    { "id": "A2", "kind": "ask", "repo": "dev-desk", "ticket": "T-0437", "label": "" },
+    { "id": "r1", "kind": "helper", "agentId": "r1", "repo": "dev-desk", "ticket": "T-0437", "label": "rewrite one", "model": "claude-opus-5-5", "colour": "green", "state": "ended", "blocked": false, "loop": { "role": "rewrite" } },
+    { "id": "A3", "kind": "ask", "repo": null, "label": "Move the kit" },
+    { "id": "L3", "kind": "lead", "agentId": "L3", "repo": null, "label": "kit lead", "model": "claude-opus-5-5", "colour": "green", "state": "ended", "blocked": false },
+    { "id": "h3", "kind": "helper", "agentId": "h3", "repo": null, "label": "kit helper", "model": "claude-opus-5-5", "colour": "green", "state": "ended", "blocked": false },
+    { "id": "A4", "kind": "ask", "repo": "AG_ERP", "ticket": "T-0302", "label": "Fix the grid" },
+    { "id": "t1", "kind": "helper", "agentId": "t1", "repo": "AG_ERP", "ticket": "T-0302", "label": "test one", "model": "claude-sonnet-5-5", "colour": "purple", "state": "ended", "blocked": false, "loop": { "role": "test" } }
+  ],
+  "edges": [],
+  "detail": {
+    "L1": { "started": 10, "last": 800 }, "p1": { "started": 100, "last": 200 }, "p2": { "started": 300, "last": 400 },
+    "c1": { "started": 400, "last": 850 }, "b1": { "started": 500, "last": 900 }, "h9": { "started": 20, "last": 30 },
+    "r1": { "started": 50, "last": 700 }, "L3": { "started": 900, "last": 950 }, "h3": { "started": 910, "last": 940 },
+    "t1": { "started": 600, "last": 650 }
+  }
+}

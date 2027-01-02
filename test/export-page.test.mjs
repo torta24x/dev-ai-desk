@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeDocument } from './fake-dom.mjs';
 import { createActivity } from '../public/activity.js';
+import { openChain } from './helpers/grid.mjs'; // T-0447: All chains is a grid
 
 const NOW = new Date(2026, 10, 22, 21, 50).getTime();
 const TIME = '2026-11-22-2150';
@@ -157,6 +158,7 @@ test('EXP-T7t name and title: the ticket only when every drawn box belongs to it
 
 test('EXP-T8p a graph past the 2x limit before any render is drawn once, with the scaled-down note in it', async () => {
   const p = page({ flow: huge() }); await p.ready;
+  await openChain(p, 'ask:T-1000'); // T-0447: 110 helpers are one cell of the grid; the big picture is the one-chain graph
   await tap(p, 120);
   assert.equal(p.shown.length, 1, 'renderPng called once');
   assert.match(p.shown[0], SCALED);

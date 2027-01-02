@@ -13,6 +13,9 @@ import assert from 'node:assert/strict';
 import { makeDocument } from './fake-dom.mjs';
 import { createActivity } from '../public/activity.js';
 import * as F from '../public/flow.js';
+import { openChain } from './helpers/grid.mjs'; // T-0447: All chains is a grid; a test that reads or presses a card opens its chain first
+// T-0447: two chains side by side, each with its own ask, as the server sends them. The page shows one at a time, so what the old graph showed
+// at once is read by turn(p, ask): All chains, then that chain.
 
 const NOW = new Date(2026, 11, 8, 9, 0).getTime();
 const deepFreeze = (o) => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
@@ -41,7 +44,7 @@ function flowOf(helpers, { t2 = true } = {}) {
 const BASE = [['A1', 'ended'], ['A2', 'ended'], ['A3', 'ended'], ['R', 'active']];
 const PLANNED = 'group:stage:T-2:test:W1';
 
-function page(first = flowOf(BASE), { matches = [] } = {}) {
+function page(first = flowOf(BASE), { matches = [], chain = true } = {}) {
   const doc = makeDocument(); const asked = []; const opened = []; const given = [];
   let cur = first;
   const api = async (path) => { asked.push(path);
@@ -70,24 +73,35 @@ function page(first = flowOf(BASE), { matches = [] } = {}) {
   const settle = (ms = 15) => new Promise((r) => setTimeout(r, ms));
   const refresh = async (next) => { if (next) cur = next; await a.refresh(); await settle(); };
   const unchanged = () => { for (const [ans, copy] of given) assert.deepEqual(ans, copy, 'the page never changes an answer it was given'); };
-  return { doc, a, el, find, svg, cards, card, drawn, groupCards, groupCard, tabs, tab, tabWords, cam, crumbs, settle, refresh, unchanged, asked, opened, ready: a.render(el).then(() => settle()).then(async () => { const c = find('[data-show]').find((b) => b.dataset.show === 'all'); if (c) { await doc.fire(c, 'click'); await settle(); } }) };
+  return { doc, a, el, find, svg, cards, card, drawn, groupCards, groupCard, tabs, tab, tabWords, cam, crumbs, settle, refresh, unchanged, asked, opened, ready: a.render(el).then(() => settle()).then(async () => { const c = find('[data-show]').find((b) => b.dataset.show === 'all'); if (c) { await doc.fire(c, 'click'); await settle(); } if (chain) await openChain({ el, doc }, 'ask:T-1'); }) };
 }
 const key = (p, target, k) => p.doc.fire(target, 'keydown', { key: k });
+const turn = async (p, id) => { await p.doc.fire(p.find('.crumb')[0], 'click'); await p.settle(); await openChain(p, id); };
 const focused = (p) => p.cards().filter((g) => g.classList.contains('focus')).length;
 
 // T-0094 W1 notes: ported from the unmerged T-0113 branch (test/group-page.test.mjs). activity.js is NOT changed in this round, so cases
 // that needed T-0113's activity.js code are dropped: the legend pick (GRP-T36 x3: no data-legend, no "Ended agent" key in live), right click
 // on empty graph folds groups (GRP-T35), the crumb drop on fold (GRP-T37 second case), Recent default (D16 activeOnly not ported, P1).
 // The page selects Show = All first (live default Active now keeps only running chains). GRP-T59 is new (below).
+// T-0447 (plan-r1 section 9): no group card in All chains; the folded runs belong to the one-chain graph
+test('GRP-T30 T-0447 All chains has no .k-group and no group tab; the chain press brings them', async () => {
+  const p = page(flowOf(BASE), { chain: false }); await p.ready;
+  assert.equal(p.find('.k-group').length, 0); assert.equal(p.find('[data-group]').length, 0);
+  await openChain(p, 'ask:T-1'); assert.equal(p.groupCards().length, 1); await turn(p, 'ask:T-2'); assert.equal(p.groupCards().length, 1);
+  p.a.destroy();
+});
+
 // ---- GRP-T30 ----
 test('GRP-T30 a "3 done" run and a "2 planned" run are two group cards; a click shows the 3 cards in a frame with one tab; a click on the tab folds them; no panel, no agents call, no focus', async () => {
   const p = page(); await p.ready;
-  assert.equal(p.groupCards().length, 2, 'two group cards');
-  const done = p.groupCard('3 done'); const planned = p.groupCard('2 planned');
+  await turn(p, 'ask:T-2'); const planned = p.groupCard('2 planned'); assert.equal(p.groupCards().length, 1, 'one group card in the second chain');
+  for (const id of ['stage:T-2:test:W1', 'stage:T-2:test:W2']) assert.equal(Boolean(p.card(id)), false, `${id} is folded away`);
+  assert.ok(p.card('bW1'), 'a running card is drawn'); assert.equal(p.tabs().length, 0);
+  await turn(p, 'ask:T-1'); const done = p.groupCard('3 done'); assert.equal(p.groupCards().length, 1, 'and one in the first: two group cards');
   assert.equal(done.length, 1, 'one "3 done" card'); assert.equal(planned.length, 1, 'one "2 planned" card');
   assert.equal(done[0].dataset.node, 'group:A1'); assert.equal(planned[0].dataset.node, PLANNED);
-  for (const id of ['A1', 'A2', 'A3', 'stage:T-2:test:W1', 'stage:T-2:test:W2']) assert.equal(Boolean(p.card(id)), false, `${id} is folded away`);
-  assert.ok(p.card('R') && p.card('L1') && p.card('bW1'), 'running cards are drawn');
+  for (const id of ['A1', 'A2', 'A3']) assert.equal(Boolean(p.card(id)), false, `${id} is folded away`);
+  assert.ok(p.card('R') && p.card('L1'), 'running cards are drawn');
   assert.equal(p.tabs().length, 0, 'no tab while everything is folded');
   const before = p.asked.length;
   await p.doc.fire(done[0], 'click', { detail: 1 }); await p.settle(300);
@@ -95,7 +109,8 @@ test('GRP-T30 a "3 done" run and a "2 planned" run are two group cards; a click 
   assert.equal(Boolean(p.card('group:A1')), false, 'the group card gives way to its cards');
   assert.equal(p.tabs().length, 1, 'one tab'); assert.deepEqual(p.tabWords(), ['3 done']);
   assert.equal(p.tab('group:A1')?.getAttribute('aria-expanded'), 'true');
-  assert.equal(p.groupCard('2 planned').length, 1, 'the planned group stays folded');
+  await turn(p, 'ask:T-2'); assert.equal(p.groupCard('2 planned').length, 1, 'the planned group stays folded'); await turn(p, 'ask:T-1');
+  assert.deepEqual(p.tabWords(), ['3 done'], 'the opened group is still open when its chain is back');
   assert.equal(p.opened.length, 0, 'no panel opens for a group');
   assert.ok(!p.asked.slice(before).some((x) => x.startsWith('/api/flow/agents/')), 'the agents API is never asked for a group');
   assert.equal(focused(p), 0, 'no card took the focus class');
@@ -166,22 +181,25 @@ test('GRP-T33 "Show past as active" on draws every card and no group; off again 
   past.checked = true; await p.doc.fire(past, 'change'); await p.settle();
   assert.ok(p.find('.act')[0].classList.contains('pastlive'), '.act.pastlive set');
   assert.equal(p.groupCards().length, 0, 'no k-group card'); assert.equal(p.tabs().length, 0, 'no frame or tab');
-  for (const id of ['A1', 'A2', 'A3', 'R', 'stage:T-2:test:W1', 'stage:T-2:test:W2']) assert.ok(p.card(id), `${id} drawn`);
+  for (const id of ['A1', 'A2', 'A3', 'R']) assert.ok(p.card(id), `${id} drawn`);
+  await turn(p, 'ask:T-2'); assert.equal(p.groupCards().length, 0); for (const id of ['stage:T-2:test:W1', 'stage:T-2:test:W2']) assert.ok(p.card(id), `${id} drawn`);
   past.checked = false; await p.doc.fire(past, 'change'); await p.settle();
   assert.ok(!p.find('.act')[0].classList.contains('pastlive'));
-  assert.equal(p.groupCard('2 planned').length, 1, 'the planned group is back, folded');
+  assert.equal(p.groupCard('2 planned').length, 1, 'the planned group is back, folded'); assert.equal(Boolean(p.card('stage:T-2:test:W1')), false);
+  await turn(p, 'ask:T-1');
   assert.deepEqual(p.tabWords(), ['3 done'], 'the group opened before is still open');
-  assert.ok(p.card('A1')); assert.equal(Boolean(p.card('stage:T-2:test:W1')), false);
+  assert.ok(p.card('A1'));
   p.unchanged();
 });
 
 // ---- GRP-T37 ----
 test('GRP-T37 a selected card that ends next to a folded run keeps its group open while selected; a click on empty graph folds it', async () => {
-  const p = page(); await p.ready;
+  // Q runs on in the same column: an untouched view follows the right-most running card of the chain that is shown (fitView), as in the old graph the second chain held it
+  const Q = ['Q', 'active']; const p = page(flowOf([...BASE, Q])); await p.ready;
   await p.doc.fire(p.card('R'), 'click', { detail: 1 }); await p.settle(300);
   assert.ok(p.card('R').classList.contains('focus'));
   const cam = p.cam(); const crumbs = p.crumbs();
-  await p.refresh(flowOf([['A1', 'ended'], ['A2', 'ended'], ['A3', 'ended'], ['R', 'ended']]));
+  await p.refresh(flowOf([['A1', 'ended'], ['A2', 'ended'], ['A3', 'ended'], ['R', 'ended'], Q]));
   for (const id of ['A1', 'A2', 'A3', 'R']) assert.ok(p.card(id), `${id} drawn: the selected card's group is open`);
   assert.ok(p.card('R').classList.contains('focus'), 'R keeps focus');
   assert.deepEqual(p.tabWords(), ['4 done']);
@@ -195,9 +213,9 @@ test('GRP-T37 a selected card that ends next to a folded run keeps its group ope
 
 // ---- GRP-T34 ----
 test('GRP-T34 a Find match in a folded group opens it with the match marked; Enter steps to it; clearing the query folds it and keeps the opened groups', async () => {
-  const p = page(flowOf(BASE), { matches: ['A2'] }); await p.ready;
+  const p = page(flowOf(BASE), { matches: ['A2'] }); await p.ready; await turn(p, 'ask:T-2');
   await p.doc.fire(p.groupCard('2 planned')[0], 'click', { detail: 1 }); await p.settle(300);
-  assert.ok(p.card('stage:T-2:test:W1'), 'planned group opened by the person');
+  assert.ok(p.card('stage:T-2:test:W1'), 'planned group opened by the person'); await turn(p, 'ask:T-1');
   const box = p.find('[data-search]')[0];
   box.value = 'A2'; await p.doc.fire(box, 'input'); await p.settle(40);
   assert.ok(p.card('A2'), 'the match is drawn'); assert.ok(p.card('A2').classList.contains('match'));
@@ -206,7 +224,7 @@ test('GRP-T34 a Find match in a folded group opens it with the match marked; Ent
   assert.ok(p.card('A2')?.classList.contains('focus'), 'Enter stepped to the match');
   await key(p, box, 'Escape'); await p.settle(40);
   assert.equal(Boolean(p.card('A2')), false, 'query cleared: folded again'); assert.equal(p.groupCard('3 done').length, 1);
-  assert.deepEqual(p.tabWords(), ['2 planned'], 'the group the person opened stays open');
+  await turn(p, 'ask:T-2'); assert.deepEqual(p.tabWords(), ['2 planned'], 'the group the person opened stays open');
   p.unchanged();
 });
 

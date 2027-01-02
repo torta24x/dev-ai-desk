@@ -256,6 +256,10 @@
 /* Δ 2026-12-15 (T-0133): the extra strokes drawn over a card's outline (final inner border, test-cases fold) */
 .fmark{fill:none;stroke:var(--mc,var(--line));stroke-width:1.2;pointer-events:none}
 
+/* the list of the agents behind a number of the grid (T-0447) */
+.gagents{display:flex;flex-direction:column;gap:2px} .frow.gagent{grid-template-columns:12px minmax(0,1fr) auto 56px;min-height:44px} .gagent > b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:700px){.frow.gagent{grid-template-columns:12px auto 1fr} .frow.gagent > b{grid-column:2 / -1;white-space:normal} .frow.gagent > .mbadge{grid-column:2} .frow.gagent > .fstate{display:inline}}
+
 /* Δ 2026-12-15 (T-0137, owner 12-15: "icons for nodes can be still more creative ... 2 lines ... hover ... highlight more details in simple language"):
    a role icon, a two line sentence and a hover card. Tokens already on .act; no new colour, so dark mode and reduced motion (the .act * rule above) carry over. */
 .fnode .ficon{fill:none;stroke:var(--ink);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
@@ -283,3 +287,24 @@
 .hsnow{font:600 calc(12px + var(--fs-bump)) var(--f);color:var(--ink);overflow-wrap:anywhere} .hsnow.warn{color:var(--status-critical)}
 @keyframes fsteppulse{0%,100%{stroke-opacity:1}50%{stroke-opacity:.3}}
 @media (prefers-reduced-motion:reduce){.s-current .fspill{animation:none;stroke-width:3.4}}
+
+/* T-0447 grid: All chains as a grid, one repo box over its rows, one column for each stage (flow.js paintGrid). Only tokens of .act, so day and night and
+   reduced motion (the .act * rule above) carry over. The heads are moved against the camera by activity.js, so the camera has no easing here. */
+.fgraph.grid-on{cursor:default} .fgraph.grid-on.panning{cursor:grabbing} .fgraph.grid-on .fcam{transition:none} .fstage.as-grid .fzoom{display:none}
+.ggrid{font-family:var(--f)}
+.ghead{font:600 calc(11px + var(--fs-bump)) var(--f);letter-spacing:.04em;fill:var(--muted)}
+.ghair{fill:none;stroke:var(--line);stroke-width:1} .gline{fill:none;stroke:var(--edge);stroke-width:1.4}
+.grbox{fill:var(--qs);fill-opacity:.16;stroke:var(--qs);stroke-width:1.2}
+.grname{font:600 calc(13px + var(--fs-bump)) var(--f);fill:var(--ink)} .grcount{font:calc(11px + var(--fs-bump)) var(--f);fill:var(--muted);font-variant-numeric:tabular-nums}
+.ghit{fill:transparent;stroke:none} .gprompt,.gcell,.gextrabox,.gleadbox{cursor:pointer}
+.gp1,.glead{font:600 calc(13px + var(--fs-bump)) var(--f);fill:var(--ink)} .gp2{font:calc(11px + var(--fs-bump)) var(--f);fill:var(--muted)}
+.gextra{font:calc(11px + var(--fs-bump)) var(--f);fill:var(--qs);text-decoration:underline} .glead{font-weight:500;text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:3px}
+.gbox{fill:var(--node);stroke:var(--mc,var(--muted));stroke-width:2} .gnum{font:700 calc(13px + var(--fs-bump)) var(--f);fill:var(--ink);font-variant-numeric:tabular-nums}
+.gstage{font:600 calc(9.5px + var(--fs-bump)) var(--f);fill:var(--muted)}
+.gcell.active .gbox{animation:fglow 2.8s ease-in-out infinite} .glive{fill:var(--mc,var(--qs));stroke:var(--node);stroke-width:1.5;animation:fbreath 1.8s ease-in-out infinite}
+.gcell.blocked .gbox{stroke:var(--status-critical,var(--warn));stroke-width:2.4;stroke-dasharray:6 3} .gcell.mismatch:not(.blocked) .gbox{stroke:var(--status-critical,var(--warn));stroke-width:2.4;stroke-dasharray:2 3}
+.gprompt:hover .ghit,.gleadbox:hover .ghit,.gextrabox:hover .ghit{fill:color-mix(in srgb,var(--ink) 7%,transparent)} .gcell:hover .gbox{fill:color-mix(in srgb,var(--mc) 18%,var(--node))}
+.ggrid .dim > *{opacity:.22} .ggrid .dim > .gbox{opacity:1;stroke-opacity:.22} .gcell.match .gbox{stroke:var(--star);stroke-width:3} .ggrid .match .gp1,.ggrid .match .glead{fill:var(--star)}
+.gleadbox.blocked .ghit,.gextrabox.blocked .ghit{stroke:var(--status-critical,var(--warn));stroke-width:1.6;stroke-dasharray:6 3}
+.gprompt.match .ghit,.gleadbox.match .ghit,.gextrabox.match .ghit{stroke:var(--star);stroke-width:1.5} .ggrid .focus .ghit{stroke:var(--qs);stroke-width:2}
+.ggrid [tabindex]:focus,.ggrid [tabindex]:focus-visible{outline:none} .ggrid [tabindex]:focus-visible .ghit{stroke:var(--qs);stroke-width:2}

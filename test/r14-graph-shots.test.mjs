@@ -45,7 +45,7 @@ const T1 = 'T-9201', T2 = 'T-9202';
 const MODEL = { rewrite: OPUS, plan1: FABLE, plan2: OPUS, check: OPUS, context: SONNET, build: SONNET, test: SONNET, run: HAIKU, review: OPUS, final: OPUS, rework: SONNET };
 
 let pw = null;
-try { pw = createRequire('/home/person/code/personal/career-ops-desk/')('@playwright/test'); } catch { pw = null; }
+try { pw = createRequire((process.env.DD_PLAYWRIGHT_ROOT ?? process.cwd()) + '/')('@playwright/test'); } catch { pw = null; } // T-0447: DD_PLAYWRIGHT_ROOT as the other browser tests
 
 // ---- seed ----
 function seedStore(dir, keys) {
@@ -120,13 +120,14 @@ async function settle(page, ms = 700) {
   }
   await page.waitForTimeout(ms);
 }
-async function openGraph(page, base, { past = false } = {}) {
+async function openGraph(page, base, { past = false, chain = 'ask:T-9201' } = {}) {
   await page.goto(base + '/', { waitUntil: 'load' });
   await page.waitForSelector('#cards .dcard[data-card="activity"]', { state: 'attached' });
   // the Activity card in front: when it is the narrow one, a click on it swaps the cards
   if (await page.$('#cards .dcard.narrow[data-card="activity"]')) await page.click('#stripR'); // Delta 2026-12-29 (T-0336): the narrow card is not pressed any more; the side tab on the right opens Activity (as wire-browser does)
   await page.waitForSelector('[data-show="all"]', { state: 'attached', timeout: 15_000 });
   await page.click('[data-show="all"]'); // Show = All (the default shows running agents only)
+  await page.waitForSelector(`[data-open="${chain}"]`, { state: 'attached', timeout: 15_000 }); await page.click(`[data-open="${chain}"]`, { position: { x: 24, y: 10 } }); // T-0447: All chains is a grid; open the chain first, by a click on its words (under them may be the helpers)
   await page.waitForSelector('[data-node]', { state: 'attached', timeout: 15_000 });
   if (past) await setPast(page, true);
   await settle(page);
@@ -212,11 +213,13 @@ test('R14-T1 to T7: the graph at 1920 in a real browser, 6 shots', { skip: !pw &
   // ---------- R14-T2 and T3: groups, chain A ----------
   const G = { buildUp: 'group:zz21-bW1', buildDown: 'group:zz21-bW4', helpUp: 'group:zz22-h1', helpDown: 'group:zz22-h5', testDone: 'group:zz21-tW1' };
   {
-    const { ctx, page, base } = await mk(A.base); await openGraph(page, base);
+    const { ctx, page, base } = await mk(A.base); await openGraph(page, base); const one = page;
+    const two = await mk(A.base); await openGraph(two.page, base, { chain: 'ask:T-9202' }); // T-0447: the grid opens one chain at a time; the helper runs belong to T-9202
     await t.test('R14-T2 folded: "2 done" above and below the running build, "3 done" and "2 done" around the running helper, a planned group, no member in the DOM', async () => {
       const runs = [[G.buildUp, '2 done', 'zz21-bW3', 'above', ['zz21-bW1', 'zz21-bW2']], [G.buildDown, '2 done', 'zz21-bW3', 'below', ['zz21-bW4', 'zz21-bW5']],
         [G.helpUp, '3 done', 'zz22-h4', 'above', ['zz22-h1', 'zz22-h2', 'zz22-h3']], [G.helpDown, '2 done', 'zz22-h4', 'below', ['zz22-h5', 'zz22-h6']]];
       for (const [gid, label, run, side, members] of runs) {
+        const page = gid === G.helpUp || gid === G.helpDown ? two.page : one; // T-0447
         assert.equal(await exists(page, gid), 1, `${gid} is one card`); assert.equal(await countText(page, gid), label, `${gid} says ${label}`);
         const g = await rect(page, sel(gid)), r = await rect(page, sel(run));
         assert.ok(Math.abs(g.x - r.x) < 2, `${gid} is in the column of ${run}`); assert.ok(side === 'above' ? g.y < r.y : g.y > r.y, `${gid} is ${side} ${run}`);
@@ -238,7 +241,7 @@ test('R14-T1 to T7: the graph at 1920 in a real browser, 6 shots', { skip: !pw &
       await page.dblclick(`${sel(G.buildUp)} .fbox`); await page.waitForTimeout(500);
       assert.equal(await exists(page, 'zz21-bW1'), 1, 'a double click opened it once (it did not toggle twice)'); assert.equal(await camOf(page), cam, 'no zoom from a double click');
     });
-    await ctx.close();
+    await ctx.close(); await two.ctx.close();
   }
 
   // ---------- R14-T4: shapes legend, chain B (past shown as active so no card is folded) ----------
