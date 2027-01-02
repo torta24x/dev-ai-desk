@@ -5,6 +5,7 @@
 // §2 the answers of the three runs have the same byte length (no length leaks); a row shows only "set", "not set" or "again"; no sealed, store, key path or length key
 // §3 sealed texts: 1 and 20 bytes give files of the same size (blocks of 256), 4096 gives a larger one, and the file holds no marker
 // §4 the page source: a password input with autocomplete off, no name, not in a form; no localStorage, sessionStorage or console call
+// Dev Desk T-0448 (changed ask; owner words verbatim: "connect and have a sub window and a sub window that keeps the process sequential. Rather than showing it like this. And even if you want to show it like this after it has been connected, I would want it to be side by side, not one on the left corner and the other on the right corner. That doesn't make a lot of sense. It's very difficult to correlate whether a module has been linked or not."): §4 holds public/connectors.js AND public/connect-walk.js (C11: storage, console and form: each file alone; password and autocomplete: the two together).
 // Red first: no route (404), so the first status check of §1 fails; §4 fails on a missing public/connectors.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,9 +48,8 @@ test('CON-T13 §1: a row of the list shows "set" / "not set" and the secret answ
   assert.equal((await d.secret(id, 'name', m)).json.error, 'no_field'); assert.equal((await d.secret('c_ffffffffffff', 'token', m)).json.error, 'no_connector');
 });
 
-test('CON-T13 §4: the page holds no copy of a secret: password input, autocomplete off, no form, no storage, no console', () => {
-  const f = join(ROOT, 'public/connectors.js'); assert.ok(existsSync(f), 'public/connectors.js must exist'); const src = readFileSync(f, 'utf8');
-  assert.match(src, /type\s*[:=]\s*['"]password['"]|type=["']password["']/); assert.match(src, /autocomplete\s*[:=]\s*['"]off['"]|autocomplete=["']off["']/);
-  assert.ok(!/localStorage|sessionStorage|indexedDB|document\.cookie/.test(src), 'no page storage'); assert.ok(!/console\.(log|info|warn|error|debug)/.test(src), 'no console call');
-  assert.ok(!/<form[\s>]|createElement\(['"]form['"]\)/.test(src), 'the secret input is not in a form');
+test('CON-T13 §4: the page holds no copy of a secret: password input, autocomplete off, no form, no storage, no console (connectors.js and connect-walk.js)', () => {
+  const files = ['public/connectors.js', 'public/connect-walk.js'].map((p) => join(ROOT, p)); for (const f of files) assert.ok(existsSync(f), `${f} must exist`); const srcs = files.map((f) => readFileSync(f, 'utf8')), both = srcs.join('\n');
+  assert.match(both, /type\s*[:=]\s*['"]password['"]|type=["']password["']/); assert.match(both, /autocomplete\s*[:=]\s*['"]off['"]|autocomplete=["']off["']/);
+  for (const [i, src] of srcs.entries()) { const name = files[i].split('/').at(-1); assert.ok(!/localStorage|sessionStorage|indexedDB|document\.cookie/.test(src), `${name}: no page storage`); assert.ok(!/console\.(log|info|warn|error|debug)/.test(src), `${name}: no console call`); assert.ok(!/<form[\s>]|createElement\(['"]form['"]\)/.test(src), `${name}: the secret input is not in a form`); }
 });

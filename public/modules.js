@@ -2,6 +2,7 @@
 //   mountModuleTabs({ document, strip, before, load, api, add, drop, changed, leave }) -> { apply(modules or null) }
 //   mountModules({ document, root, connectors, connectorsBox, api, isOwner, address, tabs, later, win }) -> { prime(), draw(), page: { show(), hide(), open(parts) } }
 // A new module's page file is /mod-<kind>.js with `export function mountTab({ document, root, api }) -> { show(), hide() }`.
+import { connectWalk } from './connect-walk.js';
 import { passcodeDialog } from './connectors.js';
 
 /* ---- the tabs ---- */
@@ -42,8 +43,8 @@ const upper = (t) => (t ? t[0].toUpperCase() + t.slice(1) : '');
 const plain = (v) => (Array.isArray(v) ? (v.some((x) => x !== null && typeof x === 'object') ? `${v.length} entries` : v.join(', ')) : typeof v === 'boolean' ? (v ? 'yes' : 'no') : v === null || v === undefined ? '' : typeof v === 'object' ? `${Object.keys(v).length} entries` : String(v));
 const isBig = (v) => v !== null && typeof v === 'object' && !(Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object'));
 
-export function mountModules({ document, root, connectors, connectorsBox, api, isOwner = () => false, address = { set() {} }, tabs = { apply() {} }, later = (fn, ms) => setTimeout(fn, ms), win = globalThis }) {
-  const { el, button, hidden, take, ask, closeDialog, now } = passcodeDialog({ document, root });
+export function mountModules({ document, root, connectors, connectorsBox, api, isOwner = () => false, address = { set() {} }, tabs = { apply() {} }, later = (fn, ms) => { const t = setTimeout(fn, ms); t?.unref?.(); return t; }, win = globalThis }) {
+  const kit = passcodeDialog({ document, root }), { el, button, hidden, icon, take, ask, closeDialog, now } = kit, walk = connectWalk({ kit, document, win, later });
   let data = null, open = false, seg = null, filter = 'all', waits = false; // seg: the screen of Settings that is open
   const opened = new Set(), busy = new Set(), tests = new Map(), drafts = new Map(), again = new Map(); // by kind. drafts: what is typed in the fields, never a secret; again: connect or disconnect, kept for the next start
   const bar = el('div', 'setbar'), chips = el('div', 'modchips', undefined, { role: 'group', 'aria-label': 'Show' }), strip = el('div', 'setseg', undefined, { role: 'tablist', 'aria-label': 'Settings', 'data-testid': 'set-seg' }), box = el('div', 'modbox', undefined, { 'data-testid': 'mod-list' });
@@ -72,12 +73,31 @@ export function mountModules({ document, root, connectors, connectorsBox, api, i
   }
   const wire = (f, v) => (f.type === 'list' ? String(v).split(',').map((x) => x.trim()).filter(Boolean) : ['number', 'port'].includes(f.type) && /^-?\d+$/.test(String(v).trim()) ? Number(v) : typeof v === 'string' ? v.trim() : v);
   // Only what was typed goes out, and an empty one takes the value of the page away. A value of the file has no box, so it is never sent.
-  function withValues(m) {
-    const typed = drafts.get(m.kind) ?? {}, values = {}; for (const f of m.fields ?? []) if (Object.hasOwn(typed, f.key)) { const v = wire(f, typed[f.key]); values[f.key] = Array.isArray(v) && !v.length ? '' : v; }
+  function withValues(m, typed = drafts.get(m.kind) ?? {}) {
+    const values = {}; for (const f of m.fields ?? []) if (Object.hasOwn(typed, f.key)) { const v = wire(f, typed[f.key]); values[f.key] = Array.isArray(v) && !v.length ? '' : v; }
     return Object.keys(values).length ? { values } : {};
   }
   const after = (m, act = null) => async () => { if (act && next(m)) again.set(m.kind, act); await read(); };
-  function connect(m, go = 'Connect') {
+  const canType = (f) => f.from !== 'config.json' && !isBig(f.value), isOff = (k) => by(k)?.state !== 'on';
+  // T-0448: a module as the Connect window wants it. The values start as they are typed in the row; what the window holds is never written back there.
+  function subjectOf(m) {
+    const kind = m.kind, needs = m.needs ?? [], send = (vals) => withValues(m, vals);
+    return { type: 'module', kind, title: `Connect ${m.label}`, label: m.label, go: 'Connect', gapMs: 2000, next: next(m), about: m.about, needs: needs.length ? `Needs ${names(needs)}` : '', blocked: needs.filter(isOff).map(nameOf), vals: { ...drafts.get(kind) },
+      fields: (m.fields ?? []).filter(canType).map((f) => ({ key: f.key, label: f.label, required: f.required === true, type: f.type === 'bool' ? 'flag' : f.type === 'choice' ? 'choice' : 'text', options: (f.options ?? []).map(String), value: f.type === 'bool' ? f.value === true : plain(f.value) })),
+      fixed: (m.fields ?? []).filter((f) => !canType(f) && plain(f.value) !== '').map((f) => ({ label: f.label, value: plain(f.value), from: fromOf(f) })), secrets: (m.secrets ?? []).map((s) => ({ key: s.key, label: s.label, state: s.set ? 'set' : 'not set' })),
+      async save({ vals, passcode }) { const out = await post(kind, 'connect', { passcode, ...send(vals) }); drafts.delete(kind); if (next(m)) again.set(kind, 'connect'); await read(); return out?.ok === false ? { failed: true, why: out.reason ?? by(kind)?.reason, fix: by(kind)?.fix ?? null } : { next: next(m) }; },
+      async secret({ key, value, passcode }) { await post(kind, 'secret', { passcode, key, value }); await read(); },
+      async test() { const t = await post(kind, 'test', {}); tests.set(kind, t); draw(); return t; },
+      refresh: read, back: () => (at(kind, 'mod-connect') ?? at(kind, 'mod-open'))?.focus?.() };
+  }
+  // A module of many with no row yet: its first connector comes with it. "Connect without one" takes the module alone, as config.json can feed it too.
+  function openWalk(m) {
+    tests.delete(m.kind); const mine = subjectOf(m), kind = MANY[m.kind], first = m.instances === 'many' && kind && connectors.subject && connectors.rows?.(kind)?.length === 0;
+    walk.open(first ? { ...connectors.subject(kind), title: mine.title, label: m.label, go: 'Connect', module: () => moduleOf(kind), blocked: mine.blocked, skip: () => mine, back: mine.back } : mine);
+  }
+  const ofMany = Object.fromEntries(Object.entries(MANY).map(([module, kind]) => [kind, module]));
+  function moduleOf(connectorKind) { const m = by(ofMany[connectorKind]); if (!m) return null; const kept = keptOf(m); return { kind: m.kind, label: m.label, on: kept ? kept === 'connect' : m.state === 'on', next: next(m), blocked: (m.needs ?? []).filter(isOff).map(nameOf) }; }
+  function connect(m, go) {
     const { values = {} } = withValues(m), lacks = (m.fields ?? []).find((f) => f.required && f.from !== 'config.json' && plain(Object.hasOwn(values, f.key) ? values[f.key] : f.value) === '');
     if (lacks) { opened.add(m.kind); draw(); at(m.kind, `mod-f-${lacks.key}`)?.querySelector('input,select')?.focus(); return; }
     tests.delete(m.kind); ask({ title: `${go} ${m.label}`, go, say: later1(m), done: async () => { drafts.delete(m.kind); await after(m, 'connect')(); }, send: (passcode) => post(m.kind, 'connect', { passcode, ...withValues(m) }) });
@@ -105,12 +125,15 @@ export function mountModules({ document, root, connectors, connectorsBox, api, i
   const keptOf = (m) => (!next(m) ? undefined : typeof m.want !== 'boolean' ? again.get(m.kind) : ['on', 'off'].includes(m.state) && m.want !== (m.state === 'on') ? (m.want ? 'connect' : 'disconnect') : undefined);
   function look(m) {
     const t = tests.get(m.kind), bad = (why, fix) => ({ why, fix });
-    const [word, tone, said] = m.state === 'failed' ? ['failed', 'bad', bad(m.reason, m.fix)] : m.state === 'starting' ? ['starting', 'run', null] : m.state === 'on' ? (m.status?.ok === false ? ['on', 'warn', bad(m.status.why, m.status.fix)] : ['on', 'ok', null]) : m.found ? ['found', 'found', null] : ['off', 'none', null];
-    return { word, tone, said: t && !t.ok ? bad(t.why, t.fix) : said, works: t?.ok === true };
+    const [raw, tone, said] = m.state === 'failed' ? ['failed', 'bad', bad(m.reason, m.fix)] : m.state === 'starting' ? ['starting', 'run', null] : m.state === 'on' ? (m.status?.ok === false ? ['on', 'warn', bad(m.status.why, m.status.fix)] : ['on', 'ok', null]) : m.found ? ['found', 'found', null] : ['off', 'none', null];
+    const kept = keptOf(m), lost = () => (connectors.rows?.(MANY[m.kind]) ?? []).some((c) => Object.values(c.secrets ?? {}).includes('again')); // T-0448: the word for a person; the first line that fits. A Test of the row does not change it
+    const [word, shape] = kept ? [`${kept}s ${NEXT.replace('takes effect ', '')}`, 'dots'] : tone === 'bad' || tone === 'warn' ? ['fails', 'cross'] : raw === 'starting' ? ['connecting', 'dots'] : raw === 'on' ? (MANY[m.kind] && lost() ? ['must be entered again', 'key'] : ['connected', 'check']) : ['not connected', 'ring'];
+    return { raw, word, shape, tone, said: t && !t.ok ? bad(t.why, t.fix) : said, works: t?.ok === true };
   }
+  const fromOf = (f) => (f.from === 'config.json' ? `from config.json: ${f.configKey ?? f.key}` : 'set on another screen');
   function fieldOf(m, f) {
     const line = el(f.from === 'config.json' ? 'div' : 'label', 'modfield', undefined, { 'data-testid': `mod-f-${f.key}` }); line.append(el('span', 'modkey', `${f.label}${f.required ? ' *' : ''}`));
-    if (f.from === 'config.json' || isBig(f.value)) { const v = el('span', 'modfixed'); v.append(el('b', '', plain(f.value)), el('span', 'modfrom', f.from === 'config.json' ? `from config.json: ${f.configKey ?? f.key}` : 'set on another screen')); line.append(v); return line; }
+    if (!canType(f)) { const v = el('span', 'modfixed'); v.append(el('b', '', plain(f.value)), el('span', 'modfrom', fromOf(f))); line.append(v); return line; }
     const typed = drafts.get(m.kind) ?? {}, has = Object.hasOwn(typed, f.key), v = has ? typed[f.key] : f.value, n = f.type === 'choice' ? el('select') : el('input', '', undefined, { type: f.type === 'bool' ? 'checkbox' : 'text', autocomplete: 'off', spellcheck: 'false' });
     if (f.type === 'choice') for (const o of f.options ?? []) n.append(el('option', '', String(o), { value: String(o) }));
     if (f.type === 'bool') n.checked = v === true; else n.value = has ? v : plain(v);
@@ -125,21 +148,22 @@ export function mountModules({ document, root, connectors, connectorsBox, api, i
     const grid = el('div', 'modfields'); for (const f of m.fields ?? []) grid.append(fieldOf(m, f)); for (const s of m.secrets ?? []) grid.append(secretOf(m, s)); if (grid.children.length) b.append(grid);
     const facts = [['Needs', names(m.needs ?? [])], ['Uses', names(m.uses ?? [])], ['Needed by', names(m.neededBy ?? [])], ['Runs', (m.jobs ?? []).map((j) => `${j.name} every ${j.everyMs % 60000 === 0 ? `${j.everyMs / 60000} min` : `${j.everyMs / 1000} s`}`).join(', ')], ['Data', (m.data ?? []).join(', ')], ['Note', m.status?.note]].filter(([, v]) => v);
     if (facts.length) { const dl = el('dl', 'modfacts'); for (const [k, v] of facts) { const d = el('div'); d.append(el('dt', '', k), el('dd', '', v)); dl.append(d); } b.append(dl); }
-    const acts = el('div', 'modacts'); if (m.state === 'on' && !m.fixed && (m.fields ?? []).some((f) => f.from !== 'config.json' && !isBig(f.value))) acts.append(button('Save', 'mod-save', () => connect(m, 'Save')));
+    const acts = el('div', 'modacts'); if (m.state === 'on' && !m.fixed && (m.fields ?? []).some(canType)) acts.append(button('Save', 'mod-save', () => connect(m, 'Save')));
     if (m.state === 'off' && m.data?.length) acts.append(button('Delete data', 'mod-delete', () => deleteData(m), 'bad')); if (acts.children.length) b.append(acts); return b;
   }
   function rowOf(m) {
-    const { word, tone, said, works } = look(m), isOpen = opened.has(m.kind), row = el('li', 'modrow', undefined, { 'data-kind': m.kind, 'data-testid': 'mod-row' }), head = el('div', 'modhead'), acts = el('div', 'modacts');
+    const { raw, word, shape, tone, said, works } = look(m), isOpen = opened.has(m.kind), row = el('li', 'modrow', undefined, { 'data-kind': m.kind, 'data-testid': 'mod-row' }), head = el('div', 'modhead'), acts = el('div', 'modacts');
     const flip = () => { if (opened.has(m.kind)) opened.delete(m.kind); else opened.add(m.kind); draw(); }, name = button(m.label, 'mod-open', flip, 'modname'); name.setAttribute('aria-expanded', String(isOpen));
     const mid = el('div', 'modmid'), off = (m.needs ?? []).filter((k) => by(k)?.state !== 'on');
     if (said?.why) mid.append(el('span', 'modwhy', said.why, { 'data-testid': 'mod-why', 'data-tone': tone === 'warn' ? 'warn' : 'bad' })); if (said?.fix) mid.append(el('span', 'modfix', upper(said.fix), { 'data-testid': 'mod-fix' }));
     if (works) mid.append(el('span', 'modworks', 'test works', { 'data-testid': 'mod-tested' })); if (off.length) mid.append(el('span', 'modnote', `${String(m.reason ?? '').startsWith('waits for') ? 'waits for' : 'needs'} ${names(off)}`, { 'data-testid': 'mod-needs' }));
     if (m.state === 'off' && m.reason && !String(m.reason).startsWith('waits for')) mid.append(el('span', 'modnote', m.reason, { 'data-testid': 'mod-hint' }));
-    if (next(m) && !m.fixed) mid.append(el('span', keptOf(m) ? 'modnote now' : 'modnote', NEXT, { 'data-testid': 'mod-next' }));
-    if (m.instances === 'many' && MANY[m.kind]) acts.append(button('Open list', 'mod-many', () => turn('connectors', { card: MANY[m.kind] })));
+    if (next(m) && !m.fixed && !keptOf(m)) mid.append(el('span', 'modnote', NEXT, { 'data-testid': 'mod-next' }));
     const t = button(busy.has(m.kind) ? 'Testing' : 'Test', 'mod-test', () => test(m)); t.disabled = busy.has(m.kind); acts.append(t);
-    const kept = keptOf(m); if (!m.fixed && (kept ? kept === 'disconnect' : ['off', 'failed'].includes(m.state))) acts.append(button('Connect', 'mod-connect', () => connect(m), 'go')); if (!m.fixed && (kept ? kept === 'connect' : ['on', 'failed'].includes(m.state))) acts.append(button('Disconnect', 'mod-disconnect', () => disconnect(m)));
-    head.append(name, el('span', 'modstate', word, { 'data-tone': tone, 'data-testid': 'mod-state' }), mid, acts); head.addEventListener('click', (ev) => { if (!ev.target?.closest?.('button') && !String(win.getSelection?.() ?? '')) flip(); });
+    const kept = keptOf(m); if (!m.fixed && (kept ? kept === 'disconnect' : ['off', 'failed'].includes(m.state))) acts.append(button('Connect', 'mod-connect', () => openWalk(m), 'go')); if (!m.fixed && (kept ? kept === 'connect' : ['on', 'failed'].includes(m.state))) acts.append(button('Disconnect', 'mod-disconnect', () => disconnect(m)));
+    if (m.instances === 'many' && MANY[m.kind]) acts.append(button('Open list', 'mod-many', () => turn('connectors', { card: MANY[m.kind] })));
+    const state = el('span', `modstate${kept ? ' later' : shape === 'key' ? ' again' : ''}`, undefined, { 'data-tone': tone, 'data-state': raw, 'data-testid': 'mod-state' }); state.append(icon(shape), word);
+    head.append(name, state, acts, mid); head.addEventListener('click', (ev) => { if (!ev.target?.closest?.('button') && !String(win.getSelection?.() ?? '')) flip(); });
     row.append(head); if (isOpen) row.append(bodyOf(m)); return row;
   }
   const at = (kind, id) => root.querySelector(`.modrow[data-kind="${kind}"] [data-testid="${id}"]`);
@@ -150,7 +174,7 @@ export function mountModules({ document, root, connectors, connectorsBox, api, i
     for (const [key, label, fits] of FILTERS) { const n = data.modules.filter(fits).length; if (key === 'failed' && !n) { if (filter === 'failed') filter = 'all'; continue; } const b = button('', `mod-show-${key}`, () => { filter = key; draw(); }); b.append(el('span', '', `${label} `), el('span', 'tabn', String(n))); b.setAttribute('data-show', key); shows.push(b); }
     for (const b of shows) b.setAttribute('aria-pressed', String(b.getAttribute('data-show') === filter));
     const list = el('ul', 'modrows'), fits = FILTERS.find(([k]) => k === filter)[2]; for (const m of data.modules.filter(fits)) list.append(rowOf(m)); chips.replaceChildren(...shows); box.replaceChildren(list);
-    if (!now() && id) { const n = kind ? at(kind, id) : root.querySelector(`[data-testid="${id}"]`); (inField ? n?.querySelector('input,select') : n)?.focus?.(); }
+    if (!now() && id) { const n = kind ? at(kind, id) ?? at(kind, 'mod-open') : root.querySelector(`[data-testid="${id}"]`); (inField ? n?.querySelector('input,select') : n)?.focus?.(); }
     if (data.modules.some((m) => m.state === 'starting') && !waits) { waits = true; later(() => { waits = false; if (open && seg === 'modules') read(); }, 2000); }
   }
   async function read() {
@@ -158,7 +182,7 @@ export function mountModules({ document, root, connectors, connectorsBox, api, i
     if (!Array.isArray(out?.modules)) return false; data = out; tabs.apply(data.modules); draw(); return true;
   }
   return {
-    draw: drawStrip,
+    draw, moduleOf,
     refresh: async () => (data ? read() : false),
     // One GET at load: which tabs are there. Only an owner asks; any other person and place has the tabs of today.
     async prime() { data = null; opened.clear(); drafts.clear(); tests.clear(); again.clear(); tabs.apply(null); if (!isOwner()) { drawStrip(); return false; } try { const out = await api('GET', '/api/modules'); data = Array.isArray(out?.modules) ? out : null; } catch (e) { drawStrip(); throw e; } tabs.apply(data?.modules ?? null); if (open && !data) turn('connectors'); drawStrip(); draw(); return Boolean(data); },

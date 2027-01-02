@@ -6,6 +6,10 @@
 // s4 connect, disconnect, delete data ask for the passcode; the tick "and those that need it"; held, needs, a start that fails
 // s5 "takes effect at the next start"; fixed has no Disconnect; many opens the Connectors list; found waits for Connect; the test sends what is typed
 // s6 no answer of the route (not this place, not an owner): the Connectors page of today stands alone
+// Dev Desk T-0448 (changed ask; owner words verbatim: "connect and have a sub window and a sub window that keeps the process sequential. Rather than showing it like this. And even if you want to show it like this after it has been connected, I would want it to be side by side, not one on the left corner and the other on the right corner. That doesn't make a lot of sense. It's very difficult to correlate whether a module has been linked or not."):
+//   s1 the word is the C9 line (connected, not connected, fails, connecting), the raw state moves to data-state; s2 Connect goes through the steps, an empty required box stays in the window at fields (it opened the row);
+//   s4 "Connect Claude accounts first" is read at the about step with no Next and 0 POST, a start that fails is read in the window; s5 a next-start module ends with data-result next;
+//   s7 mod-next shows only when no choice is kept (C9: the word says the kept choice). s3, s6 and s8 are as before.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { browserPage } from './helpers/bab-dom.mjs';
@@ -44,7 +48,8 @@ async function open({ answer = ANSWER(), replies = {}, owner = true } = {}) {
 test('MOD-T10 s1 the word, the reason, the fix and the buttons of each state', async () => {
   const d = await open(); const word = (k) => d.text(d.has(k, 'mod-state'));
   assert.deepEqual(d.root.querySelectorAll('.modrow').map((r) => r.getAttribute('data-kind')), ANSWER().modules.map((m) => m.kind), 'one row per module, in the order of the answer');
-  assert.deepEqual(['sessions', 'ci', 'chat', 'handover', 'claude', 'system', 'signin'].map(word), ['on', 'found', 'failed', 'off', 'starting', 'on', 'on']);
+  assert.deepEqual(['sessions', 'ci', 'chat', 'handover', 'claude', 'system', 'signin'].map((k) => d.has(k, 'mod-state').getAttribute('data-state')), ['on', 'found', 'failed', 'off', 'starting', 'on', 'on'], 'the raw state is data-state');
+  assert.deepEqual(['sessions', 'ci', 'chat', 'claude', 'system', 'signin'].map(word), ['connected', 'not connected', 'fails', 'connecting', 'fails', 'connected'], 'T-0448 C9: the word');
   assert.deepEqual(['sessions', 'ci', 'chat', 'handover', 'claude', 'system'].map((k) => d.has(k, 'mod-state').getAttribute('data-tone')), ['ok', 'found', 'bad', 'none', 'run', 'warn']);
   assert.match(d.text(d.has('chat', 'mod-why')), /the key cannot be read/); assert.match(d.text(d.has('chat', 'mod-fix')), /Set the key again/); assert.match(d.text(d.has('system', 'mod-why')), /one machine does not answer/); assert.equal(d.has('sessions', 'mod-why'), null);
   const buttons = (k) => ['mod-connect', 'mod-test', 'mod-disconnect'].filter((x) => d.has(k, x)).map((x) => x.slice(4)).join(' ');
@@ -55,9 +60,10 @@ test('MOD-T10 s1 the word, the reason, the fix and the buttons of each state', a
 test('MOD-T10 s2 fields open on a click; the value of the file wins and says so', async () => {
   const d = await open(); assert.equal(d.has('ci', 'mod-body'), null); await d.press(d.has('ci', 'mod-open')); assert.equal(d.has('ci', 'mod-open').getAttribute('aria-expanded'), 'true');
   const file = d.has('ci', 'mod-f-runsDir'), page = d.has('ci', 'mod-f-repo'); assert.match(d.text(file), /\/srv\/made-up\/runs/); assert.match(d.text(file), /from config\.json: ci\.runsDir/); assert.equal(file.querySelector('input'), null, 'not typed over here');
-  assert.equal(page.querySelector('input').value, 'someone/app'); d.type(page.querySelector('input'), 'someone/other'); await d.press(d.has('ci', 'mod-connect')); assert.equal(d.posts().length, 0, 'nothing is sent before the passcode'); await d.pass();
-  assert.deepEqual(d.posts(), [{ method: 'POST', path: '/api/modules/ci/connect', body: { passcode: 'made up words', values: { repo: 'someone/other' } } }]);
-  await d.press(d.has('deploy', 'mod-connect')); assert.ok(d.has('deploy', 'mod-body'), 'a field that must be filled opens the row'); assert.equal(d.q(d.id('con-dlg')), null); assert.equal(d.p.doc.activeElement, d.has('deploy', 'mod-f-stateFile').querySelector('input'));
+  assert.equal(page.querySelector('input').value, 'someone/app'); d.type(page.querySelector('input'), 'someone/other'); await d.press(d.has('ci', 'mod-connect')); assert.equal(d.posts().length, 0, 'nothing is sent before the passcode');
+  assert.equal(d.q(d.id('walk-step')).getAttribute('data-step'), 'about', 'T-0448: Connect opens the steps'); await d.press(d.q(d.id('walk-next'))); assert.equal(d.q(d.id('con-f-repo')).value, 'someone/other', 'the walk starts from what the row holds'); await d.press(d.q(d.id('walk-next'))); assert.equal(d.posts().length, 0, 'Next sends nothing'); await d.pass();
+  assert.deepEqual(d.posts(), [{ method: 'POST', path: '/api/modules/ci/connect', body: { passcode: 'made up words', values: { repo: 'someone/other' } } }, { method: 'POST', path: '/api/modules/ci/test', body: {} }]); await d.press(d.q(d.id('con-cancel')));
+  await d.press(d.has('deploy', 'mod-connect')); assert.equal(d.q(d.id('walk-step')).getAttribute('data-step'), 'about'); await d.press(d.q(d.id('walk-next'))); await d.press(d.q(d.id('walk-next'))); assert.ok(d.q(d.id('con-dlg')), 'T-0448: a field that must be filled stays in the window, at fields'); assert.equal(d.q(d.id('walk-step')).getAttribute('data-step'), 'fields'); assert.match(d.text(d.q(d.id('con-fault'))), /State file is missing/); assert.equal(d.p.doc.activeElement, d.q(d.id('con-f-stateFile'))); assert.equal(d.has('deploy', 'mod-body'), null, 'the row is not opened');
 });
 test('MOD-T10 s3 a secret is set or not set, and a typed one is in one request and then nowhere', async () => {
   const mark = ['zz', 'mark-', 'qwertyuiop'].join(''); const d = await open({ replies: { '/api/modules/chat/secret': { ok: true, set: true } } }); await d.press(d.has('chat', 'mod-open'));
@@ -75,8 +81,9 @@ test('MOD-T10 s4 disconnect names who needs it; the tick takes them along; held 
   assert.match(d.text(d.q(d.id('con-fault'))), /Chat needs it/); const tick = d.q(d.id('mod-with')); tick.checked = true; await d.pass(); assert.equal(dlg(), null);
   assert.deepEqual(d.posts().map((c) => c.body), [{ passcode: 'made up words' }, { passcode: 'made up words', withDependents: true }]);
   await d.press(d.has('system', 'mod-disconnect')); assert.ok(!/those that need it/.test(d.text(dlg()))); await d.pass(); assert.match(d.text(d.q(d.id('con-fault'))), /Finish or stop the handover run first/); await d.press(d.q(d.id('con-cancel')));
-  await d.press(d.has('handover', 'mod-connect')); await d.pass(); assert.match(d.text(d.q(d.id('con-fault'))), /Connect Claude accounts first/); await d.press(d.q(d.id('con-cancel')));
-  const gets = d.sent.filter((c) => c.method === 'GET').length; await d.press(d.has('chat', 'mod-connect')); await d.pass(); assert.equal(dlg(), null, 'the row says it'); assert.ok(d.sent.filter((c) => c.method === 'GET').length > gets, 'the list is read again after a change');
+  const posted = d.posts().length; await d.press(d.has('handover', 'mod-connect')); assert.equal(d.q(d.id('walk-step')).getAttribute('data-step'), 'about'); assert.match(d.text(dlg()), /Connect Claude accounts first/, 'T-0448: read at the about step'); assert.equal(d.q(d.id('walk-next')), null, 'no Next'); assert.equal(d.posts().length, posted, '0 POST'); await d.press(d.q(d.id('con-cancel')));
+  const gets = d.sent.filter((c) => c.method === 'GET').length; await d.press(d.has('chat', 'mod-connect')); await d.press(d.q(d.id('walk-next'))); assert.equal(d.q(d.id('walk-step')).getAttribute('data-step'), 'secret'); await d.press(d.q(d.id('walk-next'))); await d.pass(); assert.ok(dlg(), 'T-0448: a start that fails is read in the window'); assert.equal(d.q(d.id('walk-result')).getAttribute('data-result'), 'fails'); assert.match(d.text(d.q(d.id('walk-why'))), /the key cannot be read/); assert.equal(d.posts().at(-1).path, '/api/modules/chat/connect', 'nothing after the failed start');
+  await d.press(d.q(d.id('con-cancel'))); assert.equal(dlg(), null); assert.ok(d.sent.filter((c) => c.method === 'GET').length > gets, 'the list is read again after a change');
   await d.press(d.has('ci', 'mod-open')); await d.press(d.has('ci', 'mod-delete')); assert.match(d.text(dlg()), /ci-kept/); await d.pass(); assert.deepEqual(d.posts().at(-1), { method: 'POST', path: '/api/modules/ci/delete-data', body: { passcode: 'made up words' } }); await d.press(d.has('sessions', 'mod-open')); assert.equal(d.has('sessions', 'mod-delete'), null, 'only while off, and only where there is data');
 });
 test('MOD-T10 s5 the next start, a setting, many, and the test', async () => {
@@ -84,7 +91,8 @@ test('MOD-T10 s5 the next start, a setting, many, and the test', async () => {
   assert.match(d.text(d.has('public', 'mod-next')), /takes effect at the next start/); for (const k of ['ci', 'system']) assert.equal(d.has(k, 'mod-next'), null); assert.equal(d.has('signin', 'mod-disconnect'), null);
   await d.press(d.has('ci', 'mod-open')); d.type(d.has('ci', 'mod-f-keep').querySelector('input'), '30'); await d.press(d.has('ci', 'mod-test')); assert.deepEqual(d.posts(), [{ method: 'POST', path: '/api/modules/ci/test', body: { values: { keep: 30 } } }], 'only what is typed, and no passcode for a test');
   assert.match(d.text(d.has('ci', 'mod-why')), /the folder is not there/); assert.match(d.text(d.has('ci', 'mod-fix')), /Make the folder/); assert.equal(d.has('ci', 'mod-f-keep').querySelector('input').value, '30', 'what was typed stays'); await d.press(d.has('sessions', 'mod-test')); assert.match(d.text(d.has('sessions', 'mod-tested')), /works/);
-  await d.press(d.has('public', 'mod-connect')); await d.pass(); assert.ok(d.has('public', 'mod-disconnect') && !d.has('public', 'mod-connect'), 'the choice is kept for the next start and can be taken back');
+  await d.press(d.has('public', 'mod-connect')); await d.pass(); assert.equal(d.q(d.id('walk-result')).getAttribute('data-result'), 'next', 'T-0448 C8'); assert.match(d.text(d.q(d.id('walk-result'))), /Takes effect at the next start/i); await d.press(d.q(d.id('con-cancel')));
+  assert.ok(d.has('public', 'mod-disconnect') && !d.has('public', 'mod-connect'), 'the choice is kept for the next start and can be taken back'); assert.equal(d.text(d.has('public', 'mod-state')), 'connects at the next start');
   await d.press(d.has('public', 'mod-many')); assert.equal(d.calls.at(-1), 'connectors show'); assert.equal(d.addresses.at(-1), 'connectors'); assert.equal(d.box.hidden, false); assert.equal(await d.m.page.open(['modules']), true); await settle(); assert.equal(d.box.hidden, true); assert.equal(d.addresses.at(-1), 'modules');
   assert.equal(await d.m.page.open(['made-up']), false);
 });
@@ -93,7 +101,7 @@ test('MOD-T10 s6 no answer: the Connectors page of today, with no strip above it
 });
 test('MOD-T10 s7 after a reload the row still says what the next start brings (want)', async () => {
   const at = async (state, want, live = false) => { const d = await open({ answer: { fresh: false, modules: [mod('public', 'Public address', state, { live, want })] } }); return [['mod-connect', 'mod-disconnect'].filter((x) => d.has('public', x)).map((x) => x.slice(4)).join(' '), d.has('public', 'mod-next')?.className ?? null]; };
-  assert.deepEqual(await at('on', false), ['connect', 'modnote now']); assert.deepEqual(await at('off', true), ['disconnect', 'modnote now']); assert.deepEqual(await at('on', true), ['disconnect', 'modnote']); assert.deepEqual(await at('off', false), ['connect', 'modnote']);
+  assert.deepEqual(await at('on', false), ['connect', null], 'T-0448 C9: a kept choice shows no mod-next'); assert.deepEqual(await at('off', true), ['disconnect', null]); assert.deepEqual(await at('on', true), ['disconnect', 'modnote']); assert.deepEqual(await at('off', false), ['connect', 'modnote']);
   assert.deepEqual(await at('failed', true), ['connect disconnect', 'modnote']); assert.deepEqual(await at('off', true, true), ['connect', null], 'a live one waits for what it needs');
 });
 test('MOD-T10 s8 an off row shows its reason', async () => {

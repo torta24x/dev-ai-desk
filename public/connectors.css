@@ -12,7 +12,6 @@
 .concard h2,.confirst h2,.condlg h2{margin:0;font-size:var(--fs-base);font-weight:600}
 .conopt{font-size:var(--fs-xs);font-weight:400;color:var(--text-muted)}
 .contop{display:flex;align-items:center;gap:var(--sp-2)}
-.contop button{margin-left:auto}
 .concard ul,.conlog ul{list-style:none;margin:0;padding:0}
 .conrow{display:flex;flex-direction:column;gap:var(--sp-2);margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--border)}
 .conrow p{margin:0}
@@ -42,5 +41,35 @@
 #setMain .condlg button.go,#setMain .condlg button.go:hover:not(:disabled){background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
 .consay{margin:0;overflow-wrap:anywhere}
 .confield{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:center;gap:var(--sp-3)}
-.confield input:not([type="checkbox"]){width:100%;height:var(--ctl)}
+.confield input:not([type="checkbox"]),.confield select{width:100%;height:var(--ctl)}
 .confield input[type="checkbox"]{justify-self:start}
+/* T-0448: the Connect window: count, steps, one step, its buttons. */
+.walkhead{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-3)}
+.walkn{flex:none;font-size:var(--fs-sm);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.walksteps{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-3);margin:0;padding:0 0 var(--sp-2);border-bottom:1px solid var(--border);list-style:none;counter-reset:step;font-size:var(--fs-sm);color:var(--text-muted)}
+.walksteps li{counter-increment:step}
+.walksteps li::before{content:counter(step) " "}
+.walksteps li.done{color:var(--status-good)}
+.walksteps li[aria-current]{font-weight:600;color:var(--brand)}
+.walkstep{display:flex;flex-direction:column;gap:var(--sp-3)}
+.walkstep p{margin:0;overflow-wrap:anywhere}
+.walkabout{display:flex;flex-direction:column;gap:var(--sp-1)}
+.walkfixed{font-size:var(--fs-sm)}
+.walkdlg .consay{color:var(--text-muted)}
+.walksecret{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
+.walksecret input{flex:1;min-width:0}
+.walksecret b{flex:none;font-size:var(--fs-sm);font-weight:600;color:var(--text-muted)}
+.walksecret b[data-state="set"],.walksecret b[data-state="typed"]{color:var(--status-good)}
+.walkresult{display:flex;align-items:center;gap:var(--sp-2);font-weight:600}
+.walkresult[data-result="works"],.walkresult[data-result="next"]{color:var(--status-good)}
+.walkresult[data-result="fails"]{color:var(--status-critical)}
+.walkresult[data-result="run"]{color:var(--brand)}
+.walkout{margin-right:auto}
+@media (max-width:700px){
+  .condlg{box-sizing:border-box;width:calc(100vw - 2 * var(--sp-3));max-width:none;max-height:100dvh}
+  .condlg>.conacts{position:sticky;bottom:calc(-1 * var(--sp-4));margin:var(--sp-3) calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));padding:var(--sp-3) var(--sp-4);border-top:1px solid var(--border);background:var(--surface-raised)}
+  #setMain .condlg button{height:var(--touch)}
+  .walksteps li:not([aria-current]){display:none}
+  .walksteps li[aria-current]::before{content:""}
+  .confield{grid-template-columns:minmax(0,1fr);gap:var(--sp-1)}
+}

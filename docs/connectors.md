@@ -23,8 +23,17 @@ A connector is one thing that you own: this repo, that server. A module is the p
 - A repo needs a folder. With a git URL only, the page says: clone it, then give the folder.
 - The GitHub board sync keeps its own setting (`githubSync`). A connector does not switch it on.
 
+## Add one
+
+- Add opens one window with numbered steps: About, Fields, Secret (GitHub and Notify only), Passcode, Test.
+- You type the desk passcode once. The window then saves the connector, sets its secret, connects its module when that one is off, and tests it.
+- A step that fails says why. What is saved stays saved: a new try sends only the rest and never adds a second connector.
+- Close before the passcode sends nothing. [Modules](modules.md#connect-step-by-step) says how long the page keeps the passcode.
+- Connect on the page Settings, Modules opens the same window when the module has no connector yet.
+
 ## Each change asks for the desk passcode
 
+- Edit, Set, Take out, Remove and Import ask for it each time; Add asks once for all its steps.
 - Make the first one in a terminal, in the folder of the desk: `node src/passcode.mjs <name>`.
 - Five wrong passcodes close the door for 15 minutes.
 - While sign-in is off, a program on this machine can use your name and hold that lock shut.

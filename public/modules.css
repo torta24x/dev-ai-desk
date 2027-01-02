@@ -10,31 +10,34 @@
 .modchips{display:flex;gap:var(--sp-1)}
 #setMain .modchips button{height:var(--ctl-sm);border-radius:999px;color:var(--text-muted)}
 #setMain .modchips button[aria-pressed="true"]{border-color:var(--brand);background:var(--sel-tint);color:var(--text);font-weight:600}
-.modrows{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);overflow:hidden}
+/* T-0448: name, state and buttons stand side by side. The list is one grid, so each of them starts at one place in every row, right after the widest before it. */
+.modrows{display:grid;grid-template-columns:max-content max-content max-content minmax(0,1fr);column-gap:var(--sp-4);list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);overflow:hidden}
+.modrow{display:grid;grid-template-columns:subgrid;grid-column:1 / -1;min-width:0}
 .modrow+.modrow{border-top:1px solid var(--border)}
-.modhead{display:grid;grid-template-columns:clamp(calc(var(--sp-8) * 5),16vw,calc(var(--sp-8) * 10)) calc(var(--sp-8) * 3) minmax(0,1fr) auto;align-items:center;gap:var(--sp-3);min-height:var(--row);padding:3px var(--sp-3);cursor:pointer}
+.modhead>.modacts{flex-wrap:nowrap}
+.modhead{display:grid;grid-template-columns:subgrid;grid-column:1 / -1;align-items:center;row-gap:var(--sp-1);min-height:var(--row);padding:3px var(--sp-3);cursor:pointer}
 .modhead:hover{background:var(--hover-tint)}
-#setMain .modname{display:flex;justify-content:flex-start;align-items:center;gap:var(--sp-2);min-width:0;padding:0;border:0;background:none;font-size:var(--fs-base);font-weight:600;text-align:left}
+#setMain .modname{display:flex;justify-self:start;justify-content:flex-start;white-space:nowrap;align-items:center;gap:var(--sp-2);min-width:0;padding:0;border:0;background:none;font-size:var(--fs-base);font-weight:600;text-align:left}
 #setMain .modname:hover{background:none}
 .modname::before{content:"";flex:none;width:6px;height:6px;border:solid var(--text-muted);border-width:0 1.75px 1.75px 0;transform:rotate(-45deg);transition:transform var(--t-fast)}
 .modname[aria-expanded="true"]::before{transform:rotate(45deg)}
-.modstate{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-sm);font-weight:600;color:var(--text-muted)}
-.modstate::before{content:"";flex:none;width:8px;aspect-ratio:1;border-radius:50%;background:currentColor}
-.modstate[data-tone="none"]::before,.modstate[data-tone="found"]::before{background:none;border:1.5px solid currentColor}
+.modstate{display:inline-flex;align-items:center;white-space:nowrap;gap:var(--sp-2);font-size:var(--fs-sm);font-weight:600;color:var(--text-muted)}
+.modstate svg,.walkresult svg{flex:none}
 .modstate[data-tone="ok"]{color:var(--status-good)}
-.modstate[data-tone="warn"]{color:var(--status-warn)}
 .modstate[data-tone="bad"]{color:var(--status-critical)}
-.modstate[data-tone="run"],.modstate[data-tone="found"]{color:var(--brand)}
+.modstate[data-tone="run"]{color:var(--brand)}
+.modstate[data-tone="warn"],.modstate.later,.modstate.again{color:var(--status-warn)}
 .modmid{display:flex;flex-wrap:wrap;gap:2px var(--sp-3);min-width:0;font-size:var(--fs-sm);color:var(--text-muted);overflow-wrap:anywhere}
 .modwhy{font-weight:600;color:var(--status-critical)}
-.modwhy[data-tone="warn"],.modnote.now{color:var(--status-warn)}
+.modwhy[data-tone="warn"]{color:var(--status-warn)}
 .modfix{color:var(--text)}
 .modworks{font-weight:600;color:var(--status-good)}
-.modacts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2)}
+.modmid:empty{display:none}
+.modacts{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
 #setMain .modacts button{height:var(--ctl-sm)}
 #setMain .modacts button.go{border-color:var(--brand);color:var(--brand)}
 #setMain .modacts button.bad{border-color:var(--status-critical);color:var(--status-critical)}
-.modbody{display:flex;flex-direction:column;gap:var(--sp-3);padding:var(--sp-2) var(--sp-3) var(--sp-4) calc(var(--sp-3) + var(--sp-4))}
+.modbody{grid-column:1 / -1;min-width:0;display:flex;flex-direction:column;gap:var(--sp-3);padding:var(--sp-2) var(--sp-3) var(--sp-4) calc(var(--sp-3) + var(--sp-4))}
 .modabout{margin:0;color:var(--text-muted)}
 .modfields{display:grid;gap:var(--sp-2) var(--sp-6);grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--sp-8) * 15)),1fr))}
 .modfield{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,5fr);align-items:center;gap:var(--sp-3);min-width:0}
@@ -52,7 +55,8 @@
 .modfacts dt{color:var(--text-muted)}
 .modfacts dd{margin:0;overflow-wrap:anywhere}
 .modwith{display:flex;align-items:center;gap:var(--sp-2)}
-@media (max-width:900px){.modmid:empty{display:none} .modhead{grid-template-columns:minmax(0,1fr) auto} .modmid{grid-column:1 / -1;grid-row:2} .modhead>.modacts{grid-column:1 / -1;justify-content:flex-start}}
+@media (max-width:1100px){.modmid{grid-column:1 / -1}}
+@media (max-width:700px){.modrows,.modrow{display:block} .modhead{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);padding-block:var(--sp-2)} .modhead>.modacts,.modmid{flex:1 0 100%} .modhead>.modacts{flex-wrap:wrap} #setMain .modrow button{height:var(--touch)}}
 /* The Board with no ticket */
 .starthere{max-width:calc(var(--sp-8) * 14);margin-bottom:var(--sp-3);padding:var(--sp-3) var(--sp-4);border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface)}
 .starthere[hidden]{display:none}

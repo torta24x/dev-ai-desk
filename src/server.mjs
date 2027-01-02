@@ -118,7 +118,7 @@ Object.assign(HTTP_FOR, { bad_request: 400, no_run: 404 }); // Δ 2026-12-24 (T-
 // Δ 2026-12-25 (T-0269): the refusals of the sign-in (its rules are in signin.mjs and signin-roles.mjs) and the page file that hides what a view user may not use.
 Object.assign(HTTP_FOR, { not_signed_in: 401, bad_token: 401, view_only: 403, agent_scope: 403, no_rule: 403, passcodes_unreadable: 503 });
 Object.assign(ASSETS, { '/viewer.js': 'text/javascript' });
-Object.assign(ASSETS, { '/connectors.js': 'text/javascript', '/connectors.css': 'text/css' }); // 2027-01-01 (T-0425)
+Object.assign(ASSETS, { '/connectors.js': 'text/javascript', '/connect-walk.js': 'text/javascript', '/connectors.css': 'text/css' }); // 2027-01-01 (T-0425)
 Object.assign(ASSETS, { '/my-time.js': 'text/javascript', '/my-time.css': 'text/css' }); Object.assign(HTTP_FOR, HTTP_NEW); // T-0429
 Object.assign(ASSETS, { '/modules.js': 'text/javascript', '/modules.css': 'text/css' }); // 2027-01-01 (T-0425): Settings > Modules
 Object.assign(ASSETS, { '/keepers.js': 'text/javascript', '/keepers.css': 'text/css' }); // T-0432 NH: the Keepers block of the System page

@@ -6,13 +6,19 @@ modules: they always run.
 
 ## What you see on the page
 
-| State | Means | Its tab and its addresses |
-|---|---|---|
-| `off` | nobody asked for it, or it waits for another module | the tab is away, the addresses give a quiet "off" answer |
-| `starting` | Connect was pressed; it takes at most 90 seconds | closed, like off |
-| `on` | it works. When its own check fails, the row says why | open |
-| `failed` | it did not start, or did not stop clean. The row gives the reason and the fix | closed, like off |
+A row reads from the left: name, state, buttons (Test, Connect or Disconnect, Open list), then the reason and the fix.
 
+| State | Words and meaning | Its tab and its addresses |
+|---|---|---|
+| `off` | "not connected": nobody asked for it, or it waits for another module | the tab is away, the addresses give a quiet "off" answer |
+| `starting` | "connecting": Connect was pressed; it takes at most 90 seconds | closed, like off |
+| `on` | "connected": it works. "fails": its own check fails, and the row says why | open |
+| `failed` | "fails": it did not start, or did not stop clean. The row gives the reason and the fix | closed, like off |
+
+- "must be entered again": the module is on, but a secret of one of its connectors cannot be read any more. Set it on the Connectors page.
+- "connects at the next start" and "disconnects at the next start": your choice is kept and waits for a start of the desk.
+
+- The words come from the desk. Test shows its result after the buttons and does not change the words.
 - Connect starts a module at once. Disconnect stops it at once: its timers, its programs and its tab go.
 - Some rows say "takes effect at the next start". Then start the desk again.
 - Disconnect keeps the data. "Delete data" is a button of its own, only there while the module is off.
@@ -20,6 +26,28 @@ modules: they always run.
 - While a handover runs, no module can be connected or disconnected.
 - A module that did not stop clean cannot be connected before its old run has ended. The row says so.
 - One module that fails never stops the desk or a module that does not need it.
+
+## Connect, step by step
+
+Connect opens one window. It shows only the steps that the module needs, and the title counts them ("Step 2 of 4").
+
+| Step | What you do |
+|---|---|
+| About | read what it is and what it needs. When a module that it needs is off, the window says "Connect X first" and ends here |
+| Fields | type the values. A value of `config.json` is shown in About and cannot be typed here |
+| Secret | type the token or the address, or leave the box empty |
+| Passcode | type your desk passcode once. Nothing is sent before you press Connect here |
+| Test | it runs by itself and says "Connected", "Saved. Takes effect at the next start", or why it fails and how to fix it |
+
+- A module with no field and no secret has two steps: Passcode and Test.
+- Server, Repos, GitHub, Claude, Public address and Notify work with connectors. With none there, the window adds the first one too.
+  "Connect without one" takes the module alone, for a desk that has these things in `config.json`.
+- A failed step keeps what you typed. "Back to fields" and "Test again" send only what is still to do.
+- Close stops after the call that runs now. What was saved stays, and the row shows it.
+- One passcode serves the whole window. The page forgets it when the work ends well, at Close, when you leave the page or go to
+  another tab of the browser, after a refused passcode, when the desk does not answer, and after 5 minutes with no key and no press.
+  A secret that was typed and not sent goes too, but not when you only go to another tab.
+- Save, Set, Take out, Disconnect and Delete data keep a small window of their own, with the passcode each time.
 
 ## Where a setting comes from
 
