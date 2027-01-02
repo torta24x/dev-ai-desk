@@ -30,7 +30,7 @@ async function stack(name, tree, { word, until = null }) {
   const file = join(HOME, '.claude', 'hooks', 'chain-flow'); mkdirSync(dirname(file), { recursive: true }); mkdirSync(DESK, { recursive: true });
   writeFileSync(file, word + '\n'); if (until) writeFileSync(file + '-until', `${until}\n`);
   const cfg = JSON.parse(readFileSync(join(tree, 'config.example.json'), 'utf8'));
-  Object.assign(cfg, { users: ['owner', 'manager'], owners: ['owner'], agents: ['manager'], host: '127.0.0.1', chainFlowFile: file, paths: { ...(cfg.paths ?? {}), claudeDir: join(HOME, '.claude'), chainFlowFile: file } });
+  Object.assign(cfg, { users: ['owner', 'manager', 'person2'], owners: ['owner'], agents: ['manager'], host: '127.0.0.1', chainFlowFile: file, paths: { ...(cfg.paths ?? {}), claudeDir: join(HOME, '.claude'), chainFlowFile: file } });
   delete cfg.loginCommand; delete cfg.repos;
   writeFileSync(join(DESK, 'config.json'), JSON.stringify(cfg, null, 2));
   const port = await freePort(); if ([4780, 4800].includes(port)) throw new Error('live port');
@@ -49,6 +49,7 @@ async function open(s, user, viewport = { width: 1920, height: 1080 }) {
   const p = await (await browser.newContext({ viewport })).newPage(); p.asked = 0; p.on('dialog', (d) => { p.asked++; d.dismiss(); });
   await p.goto(s.base + '/', { waitUntil: 'load' }); await p.waitForSelector('#me option', { state: 'attached' });
   // /api/people hides the manager (config.agents), so the non-owner is added to "I am" first
+  // Δ 2027-01-02 (T-0449 slice 2): this desk has a second person (person2), so the "I am" picker is still there and acting as manager still works; with one person the page would swap the name back to the owner
   await p.evaluate((u) => { const me = document.getElementById('me'); if (![...me.options].some((o) => o.value === u)) me.add(new Option(u, u)); me.value = u; me.dispatchEvent(new Event('change')); }, user);
   await p.waitForSelector('#flowSw:not([hidden]) [aria-pressed="true"]'); await p.waitForTimeout(800); return p;
 }

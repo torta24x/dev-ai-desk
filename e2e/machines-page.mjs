@@ -32,6 +32,8 @@ import http from 'node:http';
 import os from 'node:os';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { resetLayout } from '../test/helpers/top-bar.mjs'; // T-0449
+import { theme as topTheme } from '../test/helpers/top-bar.mjs'; // T-0449: one theme button, pressed by its test id
 
 for (const k of ['PLAYWRIGHT_DIR', 'DESK_E2E_SCRATCH', 'DESK_E2E_PORT', 'DESK_E2E_SHOTS']) if (!process.env[k]) { console.log(`need env ${k}`); process.exit(2); }
 const { chromium } = createRequire(process.env.PLAYWRIGHT_DIR.replace(/\/?$/, '/'))('@playwright/test');
@@ -242,7 +244,7 @@ try {
   await step('09 night and day shots', async () => {
     eq(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'night by default');
     await shot('machines-1920.png');
-    await page.click('#themeDay'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    await topTheme(page, 'light'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     await page.waitForTimeout(300); await shot('machines-1920-day.png');
   });
   // Δ 2026-12-22 (T-0171): SYS-T16 s7 to s12.
@@ -339,9 +341,9 @@ try {
     if (await pane(1).locator('.sysnoans').count()) throw new Error('"no answer" after the Mac answered');
   });
   await step('15 handoff shots night and day, no console error, no Anthropic request', async () => {
-    await page.click('#themeNight'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    await topTheme(page, 'dark'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     await page.waitForTimeout(300); await shot('system-1920.png');
-    await page.click('#themeDay'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    await topTheme(page, 'light'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     await page.waitForTimeout(300); await shot('system-1920-day.png');
     for (const f of ['system-1920.png', 'system-1920-day.png']) if (!existsSync(join(SHOTS, f))) throw new Error(`${f} not written`);
     if (consoleErrors.length) throw new Error(`console errors: ${consoleErrors.slice(0, 3).join(' | ')}`);
@@ -352,8 +354,8 @@ try {
   const sizes = [[1920, 1080], [1366, 768]];
   const threePlaces = async (name) => { // night and day at both sizes; the 1920 ones also where the Branches page reads them
     for (const [width, height] of sizes) { await page.setViewportSize({ width, height }); await page.waitForTimeout(300);
-      for (const [btn, t] of [['#themeNight', ''], ['#themeDay', '-day']]) { await page.click(btn); await page.mouse.move(5, 5); await page.waitForTimeout(250); await shot(`t0171-${name}${t}-${width}.png`); if (width === 1920) await page.screenshot({ path: join(WT, '.playwright-mcp', `t0171-${name}${t}-1920.png`) }); } }
-    await page.setViewportSize({ width: 1920, height: 1080 }); await page.click('#themeNight'); await page.waitForTimeout(300); };
+      for (const [btn, t] of [['#themeNight', ''], ['#themeDay', '-day']]) { await topTheme(page, btn === '#themeNight' ? 'dark' : 'light'); await page.mouse.move(5, 5); await page.waitForTimeout(250); await shot(`t0171-${name}${t}-${width}.png`); if (width === 1920) await page.screenshot({ path: join(WT, '.playwright-mcp', `t0171-${name}${t}-1920.png`) }); } }
+    await page.setViewportSize({ width: 1920, height: 1080 }); await topTheme(page, 'dark'); await page.waitForTimeout(300); };
   const cardsNow = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#systemMain [data-card]')].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.card, { l: r.left, t: r.top, r: r.right, b: r.bottom }]; })));
   const inside = () => page.evaluate(() => [...document.querySelectorAll('#systemMain .syscores')].map((e) => getComputedStyle(e).gridTemplateColumns.split(' ').length).join());
   const far = (a, b, but = []) => Math.max(...Object.keys(a).filter((k) => !but.includes(k)).flatMap((k) => ['l', 't', 'r', 'b'].map((e) => Math.abs(a[k][e] - b[k][e]))));
@@ -377,7 +379,7 @@ try {
     await page.setViewportSize({ width: 1290, height: 800 }); await page.waitForTimeout(300); await headOk('narrowest at 1290'); await page.setViewportSize({ width: 1920, height: 1080 }); await page.waitForTimeout(300);
   });
   await step('19 Reset layout goes back to the compact layout, also after a reload; under 1280 and 800 px it fits', async () => {
-    await page.click('#layoutReset'); await page.locator('#layoutMenu button', { hasText: 'This page' }).click(); await page.waitForTimeout(700); eq(await isGrid(), 0, 'grid after the reset'); let off = far(first, await cardsNow()); if (off > 1) throw new Error(`after the reset ${off.toFixed(1)} px off`); await threePlaces('after-reset');
+    await resetLayout(page); await page.waitForTimeout(700); eq(await isGrid(), 0, 'grid after the reset'); let off = far(first, await cardsNow()); if (off > 1) throw new Error(`after the reset ${off.toFixed(1)} px off`); await threePlaces('after-reset');
     await page.reload(); await page.waitForSelector('#systemMain [data-machine="mac"] .syscore'); await page.waitForTimeout(600); eq(await isGrid(), 0, 'grid after the reload'); off = far(first, await cardsNow()); if (off > 1) throw new Error(`after the reload ${off.toFixed(1)} px off`);
     for (const [width, height] of [[1024, 768], [700, 900]]) { await page.setViewportSize({ width, height }); await page.waitForTimeout(400); const c = Object.entries(await cardsNow()); await shot(`t0171-start-${width}.png`);
       for (const [k, r] of c) { if (r.l < 0 || r.r > width || r.b - r.t < 100) throw new Error(`${width}: ${k} ${JSON.stringify(r)}`); for (const [j, q] of c) if (j !== k && r.l < q.r - 1 && q.l < r.r - 1 && r.t < q.b - 1 && q.t < r.b - 1) throw new Error(`${width}: ${k} on ${j}`); } }

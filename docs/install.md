@@ -53,7 +53,7 @@ Dev-orch is made and tested on Linux. macOS is not fully tried. Windows is not t
 
    One of its lines is `saved for owner`.
 
-5. Open http://127.0.0.1:4780/settings/connectors in your browser. At the top right, next to "I am", choose owner. You see zero connectors and a checklist. Add your first connection there. Tokens go into that page only.
+5. Open http://127.0.0.1:4780/settings/connectors in your browser. If "I am" shows at the top right, choose owner. It shows only on a desk with more than one person. You see zero connectors and a checklist. Add your first connection there. Tokens go into that page only.
 
 ## What the installer says
 

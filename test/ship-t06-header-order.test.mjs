@@ -8,14 +8,12 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'ui.css'), 'utf8');
-const orderOf = (sel) => {
-  const esc = sel.replace(/[.#]/g, (c) => `\\${c}`);
-  const m = [...css.matchAll(new RegExp(`(?:^|[},])\\s*body > header ${esc}\\s*[,{][^}]*?order:\\s*(-?\\d+(?:\\.\\d+)?)`, 'gm'))];
-  return m.length ? Number(m.at(-1)[1]) : 0;
-};
+// Δ 2027-01-02 (T-0449, C1): "ui.css "Header: one row": drop the `order` numbers that the DOM order now says". The question stays (does .hright sit after the spacer, on the right); the answer is now the DOM order of index.html, not two numbers.
+const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'index.html'), 'utf8');
+const head = /<header>([\s\S]*?)<\/header>/.exec(html)?.[1] ?? '';
 
-test('SHIP-T06 §1 .hright sits after the spacer', () => {
-  assert.ok(orderOf('.hright') > orderOf('.spacer'), `.hright order ${orderOf('.hright')} > spacer ${orderOf('.spacer')}`);
+test('SHIP-T06 §1 .hright sits after the spacer, and the spacer after the views row', () => {
+  const sp = head.indexOf('class="spacer"'), hr = head.indexOf('class="hright"'), views = head.indexOf('aria-label="Views"');
+  assert.ok(views >= 0 && views < sp && sp < hr, `views ${views} < spacer ${sp} < hright ${hr}`);
   // Δ 2026-12-16: the #tabs CI row is gone (one tab bar, SHIP-T09)
 });

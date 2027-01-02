@@ -109,7 +109,7 @@ const until = async (k, want) => { for (let i = 0; i < 80; i++) { if (await stat
 const tabs = () => p.$$eval('nav.tabs button', (l) => l.filter((x) => x.offsetWidth).map((x) => x.id));
 const say = (x) => console.log('NOTE ' + x);
 try {
-await p.goto(URL + '/'); await p.selectOption('#me', 'owner'); await p.waitForTimeout(1200); if (!/Start here/i.test(await p.locator('#startHere').innerText())) throw new Error('no Start here card'); say('tabs at the first start: ' + (await tabs()).join(' ')); await shot('01-first-start');
+await p.goto(URL + '/'); /* Δ 2027-01-02 (T-0449 slice 2): a clean install has one person, so no "I am" picker: the page is the owner, the press is gone */ await p.waitForTimeout(1200); if (!/Start here/i.test(await p.locator('#startHere').innerText())) throw new Error('no Start here card'); say('tabs at the first start: ' + (await tabs()).join(' ')); await shot('01-first-start');
 await p.locator('#setBtn').click(); await p.getByTestId('set-modules').click(); await row('sessions').waitFor(); await shot('02-modules-first-start');
 await press('sessions', 'connect'); await pass(); await until('sessions', 'on');
 await p.getByTestId('set-connectors').click(); await p.getByTestId('con-add-repo').click(); await p.getByTestId('walk-next').click(); await p.getByTestId('con-f-name').fill('my-app'); await p.getByTestId('con-f-path').fill('${HOME}/my-app'); await pass(); await p.getByTestId('con-row').getByText('my-app').first().waitFor();

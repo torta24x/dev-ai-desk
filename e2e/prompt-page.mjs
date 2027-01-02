@@ -150,7 +150,7 @@ await step('08 local listener: /api/people slow (800 ms), owner picked, the Prom
   const c = await ctx(); const p = await c.newPage();
   await p.route('**/api/people', async (route) => { await new Promise((r) => setTimeout(r, 800)); await route.continue(); });
   await p.goto(LOCAL + '/', { waitUntil: 'load' }); await p.waitForSelector('#me option', { state: 'attached', timeout: 8000 });
-  await p.selectOption('#me', 'owner1');
+  // Δ 2027-01-02 (T-0449 slice 2): a desk with one person has no "I am" picker: the page takes owner1 itself once /api/people answers (the 800 ms delay above still holds the first board), so the press is gone, not the wait for the tab
   await p.waitForFunction(() => document.getElementById('promptTab')?.hidden === false, null, { timeout: 5000 });
   eq(await p.isVisible('#promptTab'), true, 'tab visible for the owner'); await shot(p, '08-local-owner-tab.png'); await c.close();
 });

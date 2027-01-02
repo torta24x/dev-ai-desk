@@ -75,7 +75,7 @@ it('§5 "Now here": the branch is a mark with a tab stop, the sha is text beside
 
 // ---- 6 ----
 function boardScript() { // the page's own script, with a board that never answers
-  const p = browserPage(); const byId = new Map(); const byIdOf = (id) => byId.get(id) ?? byId.set(id, p.el(id === 'me' ? 'select' : 'div', { id })).get(id); const page = { document: p.doc, location: { href: '/' }, console, setInterval: () => 0, setTimeout: () => 0, clearTimeout() {}, clearInterval() {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, fetch: () => new Promise(() => {}) };
+  const p = browserPage(); const byId = new Map(); const byIdOf = (id) => byId.get(id) ?? byId.set(id, (id === 'me' ? p.el('label', {}).appendChild(p.el('select', { id })) /* T-0449: its label is hidden for a sole person */ : p.el('div', { id }))).get(id); const page = { document: p.doc, location: { href: '/' }, console, setInterval: () => 0, setTimeout: () => 0, clearTimeout() {}, clearInterval() {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, fetch: () => new Promise(() => {}) };
   Object.defineProperty(p.doc, 'getElementById', { value: byIdOf }); vm.createContext(page); for (const f of ['filters.js', 'overlay.js', 'panel.js', 'condget.js']) vm.runInContext(read(f), page); vm.runInContext(/<script>([\s\S]*?)<\/script>/.exec(read('index.html'))[1], page); return { ...p, page };
 }
 it('§6 Latest sessions: the Branch cell holds a mark with a tab stop; a session with no branch has an empty cell', () => {

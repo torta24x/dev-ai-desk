@@ -86,4 +86,16 @@ Runs on another machine, reads that machine's transcripts with the same parser a
 
 Static modules under `public/`: board, ticket panel, activity, flow graph, accounts and usage. Each page calls the JSON API and holds no business rules; the server is the authority.
 
+The top bar:
+
+| Place | What stands there |
+|---|---|
+| Left | Board, Activity, Machines, Branches, CI, Ship, Handover, the tabs of new modules, Trial usage |
+| Right | the age of the numbers, Flow, the person, My time, Settings, Accounts, Day or Night, New ticket, Sign out |
+
+- Ship holds Deploy, Reports and Docs as sub-tabs in a strip under the bar. Each one keeps its address. A press on Ship opens the one you used last.
+- Flow is a menu: an owner picks a level in it. For other persons it is a word.
+- One button turns Day to Night and back.
+- The bar is one row from 641 px up. Where it is short, words become icons; then the tabs scroll sideways. On a phone it has two rows.
+
 One clock (`public/clock.js`) starts the regular reads of an open page, each `clock.rateMs`. Board and Activity are read on the same beat and drawn together, when their `round` is the same. A hidden tab asks nothing.

@@ -28,7 +28,8 @@ const KEY = {};
 async function desk(name, root, port) {
   const tree = join(SCR, `tree-${name}`); for (const d of ['src', 'public', 'bin', 'package.json']) cpSync(join(root, d), join(tree, d), { recursive: true });
   const from = (f) => import(pathToFileURL(join(tree, f)).href); const { openStore } = await from('src/store.mjs'); const { createDeskServer } = await from('src/server.mjs');
-  const config = { title: 'Made-up Desk', host: '127.0.0.1', users: ['owner1', 'agent1', 'auto'], owners: ['owner1'], agents: ['agent1', 'auto'], maxBuilding: 8, similarAt: 0.5, models: {}, closers: [] };
+  // Δ 2027-01-02 (T-0449 slice 2): person2 is a second person, so the "I am" picker stays on this desk and a test may act as another name
+  const config = { title: 'Made-up Desk', host: '127.0.0.1', users: ['owner1', 'agent1', 'auto', 'person2'], owners: ['owner1'], agents: ['agent1', 'auto'], maxBuilding: 8, similarAt: 0.5, models: {}, closers: [] };
   const file = join(SCR, `${name}.sqlite`); const store = openStore(file, config);
   const make = (label, status, fields, over = {}, who = 'owner1') => {
     const t = store.createTicket({ version: 'R1', category: 'Junior issue', feature: 'Lamps', name: `${label}: the lamp is dim`, ownerWords: 'The lamp is dim', prompt: 'Check the lamp.', repo: 'lamp-repo', ...over,

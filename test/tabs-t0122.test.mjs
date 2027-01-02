@@ -23,10 +23,10 @@ try { T = await import('../public/tabs.js'); } catch { /* red until W2 */ }
 const tabs = () => { assert.ok(T, 'public/tabs.js exists'); return T; };
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
-test('FLW-T52 index.html: header order Board < Activity < System < Threads < Accounts < Trial usage < Flow < spacer < New ticket (T-0135); counts inside the labels', () => {
+test('FLW-T52 index.html: header order Board < Activity < System < Ship < Threads < Trial usage < spacer < Flow < Accounts < New ticket (T-0135, T-0449); counts inside the labels', () => {
   const head = /<header>([\s\S]*?)<\/header>/.exec(HTML)[1];
   const at = (s) => { const i = head.indexOf(s); assert.ok(i >= 0, `header lacks ${s}`); return i; };
-  const order = ['id="deskTab"', 'id="flowTab"', 'id="sysTab"', 'id="actBtn"', 'id="accBtn"', 'id="usageTab"', 'id="flowSw"', 'class="spacer"', 'id="newBtn"'].map(at); // Δ 2026-12-14 (T-0135) re-pinned by owner ask, owner words 12-14: "Everything else can be on the left side, and ticket can be on the right side again"
+  const order = ['id="deskTab"', 'id="flowTab"', 'id="sysTab"', 'id="shipTab"', 'id="actBtn"', 'id="usageTab"', 'class="spacer"', 'id="flowSw"', 'id="accBtn"', 'id="newBtn"'].map(at); // Δ 2027-01-02 (T-0449, C1): Ship where Deploy stood; right of the spacer: #flowSw, then #accBtn, then #newBtn // Δ 2026-12-14 (T-0135) re-pinned by owner ask, owner words 12-14: "Everything else can be on the left side, and ticket can be on the right side again"
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'header order');
   const btn = (id) => new RegExp(`<button[^>]*id="${id}"[^>]*>([\\s\\S]*?)</button>`).exec(head)?.[1] ?? '';
   assert.match(btn('deskTab'), /id="boardN"/); assert.match(btn('flowTab'), /id="flowN"/);

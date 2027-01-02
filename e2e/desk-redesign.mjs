@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { theme as topTheme } from '../test/helpers/top-bar.mjs'; // T-0449: one theme button, pressed by its test id
 const require = createRequire('/home/person/code/AC_ERP/node_modules/@playwright/test/');
 const { chromium } = require('@playwright/test');
 
@@ -214,8 +215,9 @@ const L = {};
     await lp.waitForSelector('.fstage'); await lp.waitForSelector('[data-show="all"]'); await lp.click('[data-show="all"]'); await lp.waitForSelector('.mbadge', { timeout: 15000 });
     L.mbadge = await lp.evaluate(() => getComputedStyle(document.querySelector('.mbadge')).color);
     await showDesk(lp);
-    if ((await lp.getAttribute('#themeNight', 'aria-pressed')) !== 'true') (R.errors ??= []).push('light: #themeNight is not aria-pressed="true" before the click');
-    await lp.click('#themeDay', { timeout: 5000 }); await lp.waitForTimeout(500);
+    // T-0449 C4: the button has no aria-pressed; the state is data-theme (same question: was it night before the click)
+    if ((await lp.evaluate(() => document.documentElement.dataset.theme)) !== 'dark') (R.errors ??= []).push('light: the page is not dark before the click');
+    await topTheme(lp, 'light'); await lp.waitForTimeout(500);
     L.attr = await lp.evaluate(() => document.documentElement.getAttribute('data-theme'));
     L.lightBg = await lp.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await lp.reload({ waitUntil: 'load' }); await lp.waitForSelector('#board .card'); await lp.waitForTimeout(900);

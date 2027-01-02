@@ -140,3 +140,10 @@ button.docskey-btn{height:var(--sp-5);min-height:0;padding:0 var(--sp-2);font-si
 .docs-panel-list{margin:0;padding:0;list-style:none}
 .docs-panel-item{padding:var(--sp-2) 0;border-bottom:1px solid var(--border);font-size:var(--fs-row);overflow-wrap:anywhere}
 @media (max-width:640px){.docsbar{gap:var(--sp-2);padding:0 var(--page-x, var(--sp-3))} .docsbody{margin:0 var(--page-x, var(--sp-3));--docs-panel-w:100%} .docsseg button,button.docsswap{padding:0 var(--sp-2)}}
+/* 2027-01-03 (T-0449, owner: "the 70% is where the person should be working"): on a wide window the row of Docs stands in the empty right part of the Ship strip,
+   so the work starts one row higher (not while a warning of My time stands between them). The page itself moves up (it clips what is outside it); presses on the strip go through to it. */
+@media (min-width:1200px){
+  #shipStrip:not([hidden]) ~ #mtBar[hidden] ~ #docsMain{position:relative;z-index:1;margin-top:-38px;background:none;pointer-events:none}
+  #shipStrip:not([hidden]) ~ #mtBar[hidden] ~ #docsMain > *,#shipStrip:not([hidden]) ~ #mtBar[hidden] ~ #docsMain > .docsbar > *{pointer-events:auto}
+  #shipStrip:not([hidden]) ~ #mtBar[hidden] ~ #docsMain > .docsbar{margin-left:280px;pointer-events:none}
+}

@@ -46,7 +46,7 @@ A step found a fault. The work goes to an earlier step.
 
 ## How to read the page
 
-- Level: a press only shows a level here. Change it in the top bar. The green dot marks the level in use.
+- Level: a press only shows a level here. Change it in the top bar: press Flow, then a level. The green dot marks the level in use.
 - The line under the levels: which model does which steps at the level on show.
 - A step: press it. The side panel says what it does, its model on each level, and where the work goes next. Esc closes it.
 - Arrows: a solid line goes on. A dashed line goes back, or comes after a fix.

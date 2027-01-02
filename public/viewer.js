@@ -1,6 +1,6 @@
 // What a view user does not see (T-0269). Convenience only: the server refuses every one of these calls by itself.
 // A rule, not a walk over the elements: the board draws its cards again at each refresh.
-const HIDDEN = ['[data-change]', '[data-private]', '#accBtn', '#setBtn', '#docsTab', '#promptTab', '#hoTab', '#usageTab', '#sysTab', '#brTab', '#ciTab', '#depTab', '[data-mod-new]', '#mtTab', '#mtBar'] /* the owner, 2027-01-01: Board, tickets, Activity and Reports only */;
+export const HIDDEN = ['[data-change]', '[data-private]', '#accBtn', '#setBtn', '#docsTab', '#promptTab', '#hoTab', '#usageTab', '#sysTab', '#brTab', '#ciTab', '#depTab', '[data-mod-new]', '#mtTab', '#mtBar'] /* the owner, 2027-01-01: Board, tickets, Activity and Reports only */;
 
 // viewer: { name, kind, guest } of the board answer, or undefined while sign-in is off (then nothing changes).
 export function applyViewer(viewer, doc) {

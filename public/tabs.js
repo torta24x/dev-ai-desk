@@ -3,6 +3,8 @@
 // the two cards and shows the CI view (ci.js) full width. The address hash names the view: #board, #activity, #ci,
 // #ci/<runId>, #ci/<runId>/<jobKey>. The CI tab stays hidden until GET /api/ci/runs answers 200 (404 = off on this board).
 
+import { HIDDEN } from './viewer.js';
+
 // Copies of src/ci-schema.mjs ID_RE and KEY_RE (the page cannot import src/); DCI-T15 pins that both agree.
 export const ID_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 export const KEY_RE = /^[A-Za-z0-9._-]{1,120}$/;
@@ -221,6 +223,37 @@ export function mountTabs({ document, storage, dual, usage, system, Observer = g
     await show(view); return true;
   }
   return Object.assign(handle, { show, current: () => cur, leave, add, drop, restore: restoreView });
+}
+
+// T-0449: Ship, one tab for Deploy, Reports and Docs. The three keep their ids, pages and addresses; they stand in a strip under the header.
+// A sub-tab shows when it is there, its module is on, and a view user may see it (viewer.js hides by a CSS rule, so the list is read here).
+const SHIP = [['deploy', 'depTab'], ['reports', 'repTab'], ['docs', 'docsTab']];
+export function mountShip({ document, storage = null, Observer = globalThis.MutationObserver }) {
+  const $ = (id) => document.getElementById(id), root = document.documentElement;
+  const tab = $('shipTab'), strip = $('shipStrip'), subs = SHIP.map(([view, id]) => ({ view, b: $(id) })).filter((x) => x.b);
+  const closed = (b) => root?.getAttribute?.('data-viewer') === 'view' && HIDDEN.some((s) => s === `#${b.getAttribute('id')}` || b.matches?.(s) === true);
+  const shows = ({ b }) => !b.hidden && !b.classList.contains('modoff') && !closed(b);
+  const isOpen = ({ b }) => b.getAttribute('aria-selected') === 'true';
+  const put = (n, k, v) => { if (n.getAttribute(k) !== v) n.setAttribute(k, v); };
+  let kept = null; try { kept = storage?.getItem('desk-ship') ?? null; } catch { /* storage may be blocked */ }
+  function sync() {
+    const now = subs.find(isOpen) ?? null, on = String(Boolean(now));
+    tab.hidden = !subs.some(shows); strip.hidden = !now; put(tab, 'aria-selected', on); put(tab, 'aria-pressed', on);
+    for (const x of subs) put(x.b, 'tabindex', x === now ? '0' : '-1');
+    if (now && now.view !== kept) { kept = now.view; try { storage?.setItem('desk-ship', kept); } catch { /* this visit only */ } }
+  }
+  const onPress = () => { if (subs.some(isOpen)) return undefined; const there = subs.filter(shows); return (there.find((x) => x.view === kept) ?? there[0])?.b.click(); };
+  // A ring of its own: the arrows move among the sub-tabs that show, a press opens one.
+  const onKey = (ev) => {
+    const list = subs.filter(shows).map((x) => x.b), i = list.indexOf(ev.target), n = list.length; if (i < 0) return;
+    const to = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[ev.key]; if (to === undefined) return;
+    ev.preventDefault?.(); list[to].focus();
+  };
+  tab.addEventListener('click', onPress); strip.addEventListener('keydown', onKey);
+  const eye = Observer ? new Observer(sync) : null;
+  if (eye) { for (const { b } of subs) eye.observe(b, { attributes: true, attributeFilter: ['aria-selected', 'hidden', 'class'] }); if (root) eye.observe(root, { attributes: true, attributeFilter: ['data-viewer'] }); }
+  sync();
+  return { sync, destroy() { eye?.disconnect(); tab.removeEventListener('click', onPress); strip.removeEventListener('keydown', onKey); } };
 }
 
 // Delta 2026-12-29 (T-0336): the side tabs. Owner 12-29 "once I click on activity, activity shows up, and then there should be another

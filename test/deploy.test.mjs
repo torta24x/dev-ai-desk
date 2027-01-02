@@ -151,8 +151,11 @@ test('DG-12 the board page carries the segment: its files, a Deploy tab in the t
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(html, /<link rel="stylesheet" href="\/deploy\.css">/); assert.match(html, /<script src="\/deploy\.js"><\/script>/);
   const views = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
-  assert.match(views, /<button id="depTab"[^>]*aria-selected="false"[^>]*>Deploy<\/button>/);
-  assert.ok(views.indexOf('id="sysTab"') < views.indexOf('id="depTab"'), 'Deploy sits after System');
+  // T-0449 C3: Deploy moved into the Ship strip under the header; Ship stands in the Views row where Deploy stood.
+  const strip = /<nav id="shipStrip"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
+  assert.match(strip, /<button id="depTab"[^>]*aria-selected="false"[^>]*>Deploy<\/button>/);
+  assert.match(views, /<button id="shipTab"[^>]*>Ship<\/button>/); assert.ok(!views.includes('id="depTab"'), 'Deploy is no longer in the Views row');
+  assert.ok(views.indexOf('id="sysTab"') < views.indexOf('id="shipTab"'), 'Ship (where Deploy stood) sits after System');
   assert.match(html, /<main class="g-page" id="deployMain" hidden data-testid="deploy-main"><\/main>/); // Δ 2026-12-16 (T-0072 on main 6b59776): GRID-T01 g-page
   assert.match(html, /showInGraph: \(key\) => globalThis\.DeskBoard\.deployOpen\?\.\(key\)/);
   assert.match(html, /pages\.add\('deploy', \{ tab: 'depTab', main: 'deployMain', page: deployPage \}\)/);

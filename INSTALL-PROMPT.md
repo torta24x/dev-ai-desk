@@ -111,7 +111,7 @@ B6. "Open a second terminal window, the same way as the first." On a server: the
     One of its lines must be `saved for owner`. "they differ": the two were not the same. Run it again.
 B7. Is the desk on their own computer, or in Ubuntu on Windows? "Open http://127.0.0.1:<port> in your browser."
     Is it on a server? "Open a terminal on your own computer. Type `ssh -L <port>:127.0.0.1:<port> <user>@<server>` and keep it open. Then open http://127.0.0.1:<port> in the browser of your own computer."
-    Then: "At the top right, next to 'I am', choose owner."
+    Then: "If 'I am' shows at the top right, choose owner. It shows only on a desk with more than one person."
     They must see an empty board with columns and no tickets.
     "This site can't be reached": look at the first window. The desk must still run there, and the number in the address must be the same.
 

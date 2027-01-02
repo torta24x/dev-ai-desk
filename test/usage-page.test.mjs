@@ -70,8 +70,9 @@ test('§5 slim tab bar: Desk, Threads, Accounts, Trial usage on the left; New ti
   const html = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
   const header = /<header>([\s\S]*?)<\/header>/.exec(html)[1];
   const at = (s) => header.indexOf(s);
-  assert.ok(at('id="deskTab"') > 0 && at('id="deskTab"') < at('id="actBtn"') && at('id="actBtn"') < at('id="accBtn"'));
-  assert.ok(at('id="accBtn"') < at('class="spacer"'), 'view tabs before the spacer');
+  assert.ok(at('id="deskTab"') > 0 && at('id="deskTab"') < at('id="actBtn"') && at('id="actBtn"') < at('id="usageTab"'));
+  assert.ok(at('id="actBtn"') < at('class="spacer"'), 'view tabs before the spacer');
+  assert.ok(at('class="spacer"') < at('id="accBtn"') && at('id="accBtn"') < at('id="newBtn"'), 'T-0449 C1: Accounts moved to the right corner, before New ticket'); // was: Accounts before the spacer
   assert.ok(at('id="usageTab"') < at('class="spacer"') && at('class="spacer"') < at('id="newBtn"'), 'Trial usage on the left, New ticket on the right'); // Δ 2026-12-14 (T-0135) re-pinned by owner ask, owner words 12-14: "Everything else can be on the left side, and ticket can be on the right side again"
   const css = readFileSync(join(PUBLIC, 'usage.css'), 'utf8');
   assert.match(css, /header\{padding:5px 16px/, 'compact header');

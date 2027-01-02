@@ -14,6 +14,7 @@ import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node
 import { join } from 'node:path';
 import { ROOT, startDesk } from '../test/sgn-t9-kept.mjs';
 import { line } from '../test/fixtures/my-time/lines.mjs';
+import { theme as topTheme } from '../test/helpers/top-bar.mjs'; // T-0449: one theme button, pressed by its test id
 
 const E = process.env; const stop = (why) => { console.log(why); process.exit(2); };
 if (!E.PLAYWRIGHT_DIR) stop('PLAYWRIGHT_DIR is not set');
@@ -72,7 +73,7 @@ try {
     // this desk lists one person in the I am box here: the same change through the kept name and a new load
     const c = await context(undefined, 'owner2'); const p = watch(await c.newPage()); const from = asked.length; await p.goto(`${on.url}/board`); await p.waitForSelector('header'); await wait(2000); eq(await p.locator('#me').inputValue(), 'owner2', 'the I am box says owner2'); must(!(await tabShown(p)), 'the tab shows for owner2'); must(!(await p.locator('#mtBar').isVisible()), 'the bar shows for owner2'); eq(asked.slice(from).filter((x) => x.startsWith('/api/my-time')), [], 'requests of owner2'); await c.close();
   });
-  await step('08 dark and light', async () => { await page.click('#mtTab'); await page.waitForURL(/\/my-time$/); await T('mt-planned').waitFor(); await page.click('#themeNight'); await shot('my-time-dark.png'); await page.click('#themeDay'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light'); await shot('my-time-light.png'); await page.click('#themeNight'); });
+  await step('08 dark and light', async () => { await page.click('#mtTab'); await page.waitForURL(/\/my-time$/); await T('mt-planned').waitFor(); await topTheme(page, 'dark'); await shot('my-time-dark.png'); await topTheme(page, 'light'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light'); await shot('my-time-light.png'); await topTheme(page, 'dark'); });
   await step('09 header pin at 1366x768 and 1920x1080, tab shown and hidden', async () => {
     const seen = {}; for (const [w, h] of [[1920, 1080], [1366, 768]]) for (const user of ['owner1', 'owner2']) { const c = await context({ width: w, height: h }, user); const p = watch(await c.newPage()); await p.goto(`${on.url}/board`); await p.waitForSelector('header'); await wait(1200);
       const box = await p.evaluate(() => { const r = (s) => { const b = document.querySelector(s)?.getBoundingClientRect(); return b && { l: b.left, t: b.top, r: b.right, b: b.bottom }; }; return { header: r('header'), me: r('#me'), nt: r('#newBtn'), w: innerWidth, h: innerHeight }; });

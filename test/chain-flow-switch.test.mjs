@@ -6,6 +6,8 @@
 // FLW-T19 Mac reporter: applyFlow, pushCommand, snapshot chainFlow, round trip through mac.json.
 // FLW-T20 mountFlowSwitch with the fake DOM. Δ 2026-12-22 (T-0206): four buttons, no timer. Owner: "Fable-only with timer : not needed , insted lets ahev 3 level in advance from current advance to 3rd level with fable only".
 // FLW-T21 static assets, index.html wiring, graph ticket flow hook.
+// Δ 2027-01-02 (T-0449, C5 and C1): the level buttons are rows of one drop-down (button[data-flow] role menuitemradio, aria-checked); the chip is one button with .fl and .fs; canSwitch false = a span, no button, no menu;
+//   the switch stands in .hright before Accounts ("#count, #upd, #flowSw, label I am + #me, #mtTab, #setBtn, #accBtn, ... #newBtn"). Full cases of the menu: TOP-T6, TOP-T7.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PINNED_SITE } from './fixtures/pins.mjs'; // T-0425: this test holds what OUR desk shows
@@ -174,49 +176,51 @@ function mount(first, { postError = null } = {}) {
   };
   const stops = []; const scheduled = [];
   const schedule = (fn, ms) => { scheduled.push({ fn, ms }); const stop = () => stops.push(1); return stop; };
-  const sw = mountFlowSwitch({ document, el, call, schedule });
-  const btn = (f) => el.querySelector(`[data-flow="${f}"]`);
-  const status = () => el.querySelector('[data-flow-mac]') ?? el.querySelector('[role="status"]'); // fake DOM matches data-* via dataset only
-  return { document, el, calls, state, stops, scheduled, sw, btn, status };
+  const sw = mountFlowSwitch({ document, el, call, schedule, overlay: { open() {}, forget() {} } });
+  const chip = () => el.querySelector('[data-flow-chip]'); const menu = () => document.getElementById('flowMenu');
+  const open = async () => { if (!menu() && chip()?.tagName.toUpperCase() === 'BUTTON') { await chip().click(); await settle(); } };
+  const btn = (f) => menu()?.querySelector(`[data-flow="${f}"]`);
+  const status = () => menu()?.querySelector('[data-flow-mac]') ?? el.querySelector('[data-flow-mac]') ?? el.querySelector('[role="status"]'); // fake DOM matches data-* via dataset only
+  return { document, el, calls, state, stops, scheduled, sw, btn, status, open, menu, chip };
 }
 const ANSWER = { flow: 'medium', canSwitch: true, pinned: false, mac: { flow: null } };
 
-test('FLW-T20 mountFlowSwitch draws Flow, four buttons with the flow in force pressed, and the Mac word', async () => {
-  const m = mount(ANSWER); await settle();
+test('FLW-T20 mountFlowSwitch draws Flow, four rows with the flow in force checked, and the Mac word', async () => {
+  const m = mount(ANSWER); await settle(); await m.open();
   assert.ok(m.el.textContent.includes('Flow'));
-  assert.equal(m.el.querySelectorAll('[data-flow]').length, 4); // Δ 2026-12-22 (T-0206): Medium, L1, L2, L3 (FLW-T83)
-  assert.equal(m.btn('medium').getAttribute('aria-pressed'), 'true'); assert.equal(m.btn('advanced').getAttribute('aria-pressed'), 'false');
+  assert.equal(m.menu().querySelectorAll('[data-flow]').length, 4); // Δ 2026-12-22 (T-0206): Medium, L1, L2, L3 (FLW-T83)
+  assert.equal(m.btn('medium').getAttribute('aria-checked'), 'true'); assert.equal(m.btn('advanced').getAttribute('aria-checked'), 'false');
   assert.equal(m.status().textContent, 'Mac not reporting');
   assert.equal(m.el.hidden, false);
   assert.equal(m.scheduled.length, 1);
 });
 
 test('FLW-T20 a click on the other button posts once and redraws; the pressed button sends nothing', async () => {
-  const m = mount(ANSWER); await settle();
+  const m = mount(ANSWER); await settle(); await m.open();
   await m.btn('advanced').click(); await settle();
   const posts = m.calls.filter((c) => c[0] === 'POST');
   assert.deepEqual(posts, [['POST', '/api/chainflow', { flow: 'advanced' }]]);
-  assert.equal(m.btn('advanced').getAttribute('aria-pressed'), 'true');
+  await m.open(); assert.equal(m.btn('advanced').getAttribute('aria-checked'), 'true');
   await m.btn('advanced').click(); await settle();
   assert.equal(m.calls.filter((c) => c[0] === 'POST').length, 1);
 });
 
 test('FLW-T20 a refused switch shows the message and keeps the buttons usable; canSwitch false disables all; pinned titles the box', async () => {
   const m = mount(ANSWER, { postError: 'only an owner switches the chain flow' }); await settle();
-  await m.btn('advanced').click(); await settle();
+  await m.open(); await m.btn('advanced').click(); await settle();
   assert.equal(m.status().textContent, 'only an owner switches the chain flow');
   assert.ok(!m.btn('medium').disabled && !m.btn('advanced').disabled);
   const ro = mount({ ...ANSWER, canSwitch: false }); await settle();
-  assert.equal(ro.btn('medium').disabled, true); assert.equal(ro.btn('advanced').disabled, true);
-  assert.equal(ro.btn('medium').getAttribute('aria-pressed'), 'true');
+  assert.equal(ro.el.querySelectorAll('button').length, 0, 'no button for a person who cannot switch'); assert.equal(ro.menu(), null);
+  assert.equal(ro.chip().dataset.flowNow, 'medium');
   const pin = mount({ ...ANSWER, pinned: true, canSwitch: false }); await settle();
   assert.equal(pin.el.title, 'Set in config');
 });
 
 test('FLW-T20 Mac words: synced, waiting; a failing GET hides the switch without throwing; destroy stops the timer', async () => {
-  const s = mount({ ...ANSWER, mac: { flow: 'medium', synced: true } }); await settle();
+  const s = mount({ ...ANSWER, mac: { flow: 'medium', synced: true } }); await settle(); await s.open(); // C5: the Mac word is the status row of the menu
   assert.equal(s.status().textContent, 'Mac synced');
-  const w = mount({ ...ANSWER, flow: 'advanced', mac: { flow: 'medium', synced: false } }); await settle();
+  const w = mount({ ...ANSWER, flow: 'advanced', mac: { flow: 'medium', synced: false } }); await settle(); await w.open();
   assert.equal(w.status().textContent, 'Mac waiting');
   const bad = mount(new Error('not found')); await settle();
   assert.equal(bad.el.hidden, true);
@@ -240,7 +244,7 @@ test('FLW-T21 the server serves the four assets, and index.html wires the switch
   assert.ok(html.includes('<link rel="stylesheet" href="/chainflow.css">'));
   assert.ok(html.includes('<link rel="stylesheet" href="/flowswitch.css">'));
   const acc = html.indexOf('id="accBtn"'), sw = html.indexOf('<span id="flowSw"'), nw = html.indexOf('id="newBtn"');
-  assert.ok(acc >= 0 && sw > acc && nw > sw, 'flowSw sits after accBtn and before newBtn');
+  assert.ok(acc >= 0 && sw >= 0 && nw > acc && sw < acc, 'flowSw sits before accBtn, and newBtn after it (T-0449 C1: .hright order)');
   assert.ok(html.includes('DeskBoard.call = api'));
   assert.ok(html.includes("import { mountFlowSwitch } from '/flowswitch.js'"));
 });

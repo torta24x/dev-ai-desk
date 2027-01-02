@@ -10,6 +10,7 @@ so the same person sees the same layout in each browser and at both addresses (l
 - A person reads and writes only their own record. The desk uses the name it checked (the session on the
   public address, `x-desk-user` on the local one). A name in the body is ignored. Agents have no layout.
 - File: `layout.sqlite` in the data folder of the board, table `layouts`. Only the user who runs the desk can read it.
+- To put back one window, press its handle two times. To put back all pages, press Settings, "Reset layout of all pages".
 - If the file cannot be opened, or cannot be closed to other users, the desk runs without it and says so once in its log.
 
 ## The route: /api/layout

@@ -61,11 +61,12 @@ test('MOD-T15 s6 one tab asks again, the others keep their answer', async () => 
 });
 
 const ALL = (off = []) => ({ fresh: false, modules: KINDS.map((k) => m(k, off.includes(k) ? 'off' : 'on')) });
-const TABS = ['deskTab', 'flowTab', 'sysTab', 'brTab', 'ciTab', 'depTab', 'repTab', 'docsTab', 'accBtn', 'setBtn', 'hoTab', 'usageTab'];
+// T-0449 C3: Ship stands in the row; its three sub-tabs show only in the strip, which is open on a Ship page, so the first part opens /reports.
+const TABS = ['deskTab', 'flowTab', 'sysTab', 'brTab', 'ciTab', 'shipTab', 'depTab', 'repTab', 'docsTab', 'accBtn', 'setBtn', 'hoTab', 'usageTab'];
 const there = { branches: true, ci: true, docs: true, handover: true, settings: true };
 test('MOD-T15 s7 the whole page', async (t) => {
   await t.test('every module on: the tabs of a desk with no answer, and one GET more', async (t) => {
-    const before = await openDesk(t, '/', { on: there }), was = TABS.filter(before.visible), d = await openDesk(t, '/', { on: there, modules: ALL() });
+    const before = await openDesk(t, '/reports', { on: there }), was = TABS.filter(before.visible), d = await openDesk(t, '/reports', { on: there, modules: ALL() });
     assert.ok(was.length >= 11, was.join(' ')); assert.deepEqual(TABS.filter(d.visible), was); assert.deepEqual(d.errors, []); assert.equal(d.asked.filter((x) => x === 'GET /api/modules').length, 1); assert.deepEqual(d.asked, before.asked);
   });
   await t.test('sessions, ci and docs off', async (t) => {

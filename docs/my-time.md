@@ -12,7 +12,7 @@ It never keeps message text, answer text, a title or a path.
 - A message from another machine (`<inbox>/<machine>.moments`).
 - An answer on a question page, handed in with `desk time answer T-0001 <iso time>`.
 - A look at a desk page, while the tab is in front and there is input.
-  A browser that a program drives sends none. A page where nobody chose a name in "I am" (or signed in) sends none.
+  A browser that a program drives sends none. A page where nobody chose a name in "I am" (or signed in) sends none. A desk with one person has no "I am": it counts that person.
 - A timer, and minutes added by hand.
 - The focus of another machine, and the time on our own pages. See "Focus and our own pages".
 

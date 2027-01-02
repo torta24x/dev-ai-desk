@@ -9,7 +9,9 @@ import { fakeWindow, settle as rest } from './nav-kit.mjs';
 
 const file = (f) => readFileSync(new URL(`../../public/${f}`, import.meta.url), 'utf8');
 const VOID = new Set(['link', 'meta', 'input', 'br', 'img']);
-const VIEW_HIDES = ['[data-change]', '[data-private]', '#accBtn', '#docsTab', '#promptTab', '#hoTab', '#usageTab', '#mtTab', '#mtBar']; // viewer.js, by its CSS
+import * as viewerFile from '../../public/viewer.js';
+// viewer.js, by its CSS. T-0449 C3: viewer.js exports its HIDDEN list; a tree without the export still has the list of before it (#depTab joins it: a view user gets Reports only of the Ship strip)
+const VIEW_HIDES = viewerFile.HIDDEN ?? ['[data-change]', '[data-private]', '#accBtn', '#docsTab', '#promptTab', '#hoTab', '#usageTab', '#mtTab', '#mtBar', '#depTab'];
 
 // The body of the page as nodes. The scripts are given back as text.
 function grow(p, html) {
@@ -25,7 +27,7 @@ function grow(p, html) {
 // board: over the made-up answer of /api/board. on: the tabs that are there. ci: { probe: ms the first answer takes, on }. storage: what the browser kept.
 // slowTicket, slowDeploy: ms that a ticket and an item of Deploy take to read.
 // words: { 'T-9': 'unknown' } of the ticket panel. gone: branch and agent ids that are not there.
-export async function openDesk(t, url = '/', { config = {}, viewer = null, storage = {}, on = {}, ciProbe = 0, words = {}, stay = false, gone = [], tickets = null, panelJs = false, late = 0, slowTicket = 0, slowDeploy = 0, modules: mods0 = null /* T-0425: the answer of GET /api/modules; none = 404 */, swap = {} /* T-0432 NH: other made-up scripts; null = none */ } = {}) {
+export async function openDesk(t, url = '/', { config = {}, viewer = null, storage = {}, on = {}, ciProbe = 0, words = {}, stay = false, gone = [], tickets = null, panelJs = false, late = 0, slowTicket = 0, slowDeploy = 0, modules: mods0 = null /* T-0425: the answer of GET /api/modules; none = 404 */, swap = {} /* T-0432 NH: other made-up scripts; null = none */, mutation = false /* T-0449: the real modules, run in the Node realm, read globalThis.MutationObserver: give them the made-up one */ } = {}) {
   const there = { branches: true, docs: true, handover: true, ci: true, ...on }; const p = browserPage({ width: 1920, height: 1080 }); const { doc, win, clock, fire } = p; const bar = fakeWindow(url); const w = {}; const kept = new Map(Object.entries({ 'desk-user': 'owner1', ...storage }));
   const list = tickets ?? [['T-7', 'inbox'], ['T-8', 'done'], ['T-9', 'building']].map(([key, status]) => ({ key, status, name: `Made up ${key}`, ownerWords: 'made up', fields: {}, version: 'V', category: 'C', feature: 'F', repo: 'alpha', priority: 'normal', createdAt: '2026-12-01T00:00:00Z' }));
   const asked = [], errors = [], calls = []; w.asked = asked; w.errors = errors; w.calls = calls; w.gone = gone; w.words = words; w.stay = stay; Object.assign(w, { slowTicket, slowDeploy });
@@ -42,7 +44,7 @@ export async function openDesk(t, url = '/', { config = {}, viewer = null, stora
   for (const h of [[$('cards'), [24, 52, 1872, 1000]], [doc.querySelector('header'), [0, 0, 1920, 44]]]) h[0].box = { left: h[1][0], top: h[1][1], width: h[1][2], height: h[1][3] };
   const computed = (n) => { let off = false; for (let x = n; x?.tagName; x = x.parentNode) if (x === n && (x.hidden || x.classList.contains('modoff') /* modules.css, T-0425 */ || (doc.documentElement.getAttribute('data-viewer') === 'view' && VIEW_HIDES.some((s) => x.matches(s))))) off = true; return { display: off ? 'none' : 'block', visibility: 'visible', position: 'static', overflowX: 'visible', getPropertyValue: () => '' }; };
   // An observer looks when the test settles: one call for all that changed since.
-  const eyes = new Set(); const look = (n, o) => { const names = o.attributeFilter; const out = []; const walk = (x, top) => { if (o.attributes) out.push((names ?? ['class', 'hidden', 'aria-selected', 'open', 'style']).map((k) => x.getAttribute?.(k)).join('|')); if (o.childList) out.push(String(x.kids.length)); if (o.subtree || top) for (const k of x.kids) if (k.tagName !== '#TEXT' && (o.subtree || o.childList)) walk(k, false); }; walk(n, true); return out.join('\n'); };
+  const eyes = new Set(); const look = (n, o) => { const names = o.attributeFilter; const out = []; const walk = (x, top) => { if (o.attributes) out.push((names ?? ['class', 'hidden', 'aria-selected', 'open', 'style']).map((k) => String(x.getAttribute?.(k))).join('|') /* T-0449: null and an empty attribute (hidden) read as one with a bare join */); if (o.childList) out.push(String(x.kids.length)); if (o.subtree || top) for (const k of x.kids) if (k.tagName !== '#TEXT' && (o.subtree || o.childList)) walk(k, false); }; walk(n, true); return out.join('\n'); };
   class MutationObserver { constructor(cb) { this.cb = cb; this.on = []; eyes.add(this); } observe(n, o) { this.on.push({ n, o, was: look(n, o) }); } disconnect() { this.on = []; eyes.delete(this); } see() { let hit = false; for (const x of this.on) { const now = look(x.n, x.o); if (now !== x.was) { x.was = now; hit = true; } } if (hit) this.cb([], this); } }
   class ResizeObserver { observe() {} unobserve() {} disconnect() {} }
   for (const [name, fn] of Object.entries({ addEventListener: bar.win.addEventListener, removeEventListener: bar.win.removeEventListener })) { const was = win[name]; Object.defineProperty(win, name, { configurable: true, value: (type, f, o) => (['popstate', 'hashchange'].includes(type) ? fn(type, f) : was(type, f, o)) }); }
@@ -84,7 +86,7 @@ export async function openDesk(t, url = '/', { config = {}, viewer = null, stora
   const DEPLOY = { mount: () => ({ el: doc.createElement('div'), start() { calls.push('deploy show'); }, show: async (k) => { if (w.slowDeploy) await new Promise((r) => setTimeout(r, w.slowDeploy)); calls.push(`deploy ${k}`); }, stopPolling() { calls.push('deploy hide'); } }) };
 
   // ---- the page's own scripts ----
-  const G = globalThis; const was = { ResizeObserver: G.ResizeObserver, MutationObserver: G.MutationObserver, DeskOverlay: G.DeskOverlay, setInterval: G.setInterval, clearInterval: G.clearInterval }; Object.assign(G, { ResizeObserver, setInterval: clock.timers.setInterval, clearInterval: clock.timers.clearInterval }); // the polls of the page's modules move with the test's clock
+  const G = globalThis; const was = { ResizeObserver: G.ResizeObserver, MutationObserver: G.MutationObserver, DeskOverlay: G.DeskOverlay, setInterval: G.setInterval, clearInterval: G.clearInterval }; Object.assign(G, { ResizeObserver, ...(mutation ? { MutationObserver } : {}), setInterval: clock.timers.setInterval, clearInterval: clock.timers.clearInterval }); // the polls of the page's modules move with the test's clock
   const off = (e) => errors.push(String(e?.stack ?? e).split('\n').slice(0, 2).join(' ')); process.on('unhandledRejection', off);
   t.after(() => { process.off('unhandledRejection', off); for (const [k, v] of Object.entries(was)) if (v === undefined) delete G[k]; else G[k] = v; });
   vm.createContext(win); for (const f of ['filters.js', 'overlay.js', 'panel.js']) vm.runInContext(file(f), win); win.DeskDeploy = DEPLOY;

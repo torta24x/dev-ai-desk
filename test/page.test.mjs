@@ -70,9 +70,11 @@ test('a signed-in visitor on the public board never asks /api/people and sees th
   assert.match(p.byId.get('count').textContent, /Tasks done: 0 of 0/);
 });
 
-test('a returning local visitor boots on the stored name: one board call, no people call, no refusal', async (t) => {
+// Δ 2027-01-02 (T-0449 slice 2): this desk has one owner who is its one person (manager is an agent), so the page asks /api/people once, right after the first board, to know
+// that the "I am" picker is not needed. Before: no people call. The board ask is still one call as the stored name, and there is no refusal. Nothing else in the list changed.
+test('a returning local visitor boots on the stored name: one board call, one people call after it (T-0449), no refusal', async (t) => {
   const p = await runPage(t, createDeskServer(openStore(':memory:', CONFIG)), { stored: 'owner' });
-  assert.deepEqual(p.sent.filter(([path]) => path === '/api/people' || path === '/api/board'), [['/api/board', 'owner']]);
+  assert.deepEqual(p.sent.filter(([path]) => path === '/api/people' || path === '/api/board'), [['/api/board', 'owner'], ['/api/people', null]]);
 });
 
 test('a stored name the desk no longer knows falls back to picking a person', async (t) => {

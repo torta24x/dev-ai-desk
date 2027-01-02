@@ -20,9 +20,11 @@ const tokenIn = (block, name) => new RegExp(`${name}\\s*:\\s*(#[0-9a-fA-F]{6})`)
 const blocks = [...theme.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
 
 test('SHIP-T08 §1 ui.css colours #flowSw .fswchip after .fswlabel, with a pair that passes 4.5:1 in both themes', () => {
+  // Δ 2027-01-02 (T-0449, C5): the chip is the one button [data-flow-chip] ("`<button ... data-flow-chip ...>`"); its rule names #flowSw and data-flow-chip. Same contrast question.
+  const chipSel = (s) => s.includes('#flowSw') && (s.includes('.fswchip') || s.includes('data-flow-chip')) && /* C5 names no class: the button keeps .fswchip */ !s.includes(':hover');
   const label = rules.filter((r) => r.sel.split(',').some((s) => s.trim() === '#flowSw .fswlabel')).at(-1);
-  const chip = rules.filter((r) => r.sel.split(',').some((s) => s.trim() === '#flowSw .fswchip')).at(-1);
-  assert.ok(chip, '#flowSw .fswchip rule in ui.css');
+  const chip = rules.filter((r) => r.sel.split(',').some((s) => chipSel(s.trim())) && /color\s*:/.test(r.body)).at(-1);
+  assert.ok(chip, 'a #flowSw [data-flow-chip] rule with a colour in ui.css');
   assert.ok(!label || chip.at > label.at, 'chip rule after the label rule');
   const fg = /^var\((--[\w-]+)\)$/.exec(decl(chip.body, 'color') ?? '')?.[1];
   const bg = /^var\((--[\w-]+)\)$/.exec(decl(chip.body, 'background') ?? decl(chip.body, 'background-color') ?? '')?.[1];

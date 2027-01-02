@@ -111,8 +111,7 @@ try {
   if (who) await page.addInitScript((u) => { try { localStorage.setItem('desk-user', u); } catch { /* none */ } }, who);
   await page.goto(BASE + '/', { waitUntil: 'load' });
   await page.waitForSelector('#me option', { state: 'attached' });
-  const first = await page.locator('#me option').first().getAttribute('value');
-  await page.selectOption('#me', first);
+  // Δ 2027-01-02 (T-0449 slice 2): the example desk has one person, so no "I am" picker: the page boots as the remembered user above and there is nothing to select
   const calls = () => (existsSync(CALLS) ? readFileSync(CALLS, 'utf8') : '');
   const callCount = () => (calls().match(/begin transaction read only/g) || []).length;
   const step = async (name, fn) => { try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); } };

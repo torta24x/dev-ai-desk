@@ -15,6 +15,8 @@ import http from 'node:http';
 import os from 'node:os';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { resetLayout } from '../test/helpers/top-bar.mjs'; // T-0449
+import { theme as topTheme } from '../test/helpers/top-bar.mjs'; // T-0449: one theme button, pressed by its test id
 
 const WT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { chromium } = createRequire((process.env.PLAYWRIGHT_DIR ?? '/tmp/jd-demo/repo').replace(/\/?$/, '/'))('@playwright/test');
@@ -178,10 +180,10 @@ try {
     const forged = await p.evaluate(async () => { const h = { 'content-type': 'application/json', 'x-desk-user': 'owner1' }; const g = await (await fetch('/api/layout', { headers: h })).json(); const s = await (await fetch('/api/layout', { method: 'POST', headers: h, body: JSON.stringify({ reset: 'all', who: 'owner1', user: 'owner1' }) })).json(); return [g.who, s.who]; }); must(forged.join() === 'person2,person2', `answered as ${forged}`);
     must(JSON.stringify(await layout()) === JSON.stringify(mine), 'the layout of owner1 changed'); must((await fetch(`${PUBLIC}/api/layout`, { headers: { 'x-desk-user': 'owner1' } })).status === 401, 'answered without a sign-in'); await p.context().close();
   });
-  await step('13 day look with moved cards', async () => { await page.click('#themeDay'); await page.waitForTimeout(300); await shot('machines-day'); await page.click('#themeNight'); });
+  await step('13 day look with moved cards', async () => { await topTheme(page, 'light'); await page.waitForTimeout(300); await shot('machines-day'); await topTheme(page, 'dark'); });
   await step('14 the reset menu brings back the start layout, also after a reload; then a first drag at 1366', async () => {
-    await page.locator('#systemMain').evaluate((e) => { e.scrollTop = 0; }); await page.click('#layoutReset'); await page.waitForSelector('#layoutMenu'); must((await page.locator('#layoutMenu button').allTextContents()).join() === 'This page,All pages', 'menu rows'); await shot('reset-menu');
-    await saved(page, () => page.locator('#layoutMenu button', { hasText: 'This page' }).click()); await page.waitForTimeout(200); same(first, await rects(), 'after the reset'); await page.reload(); await ready(); same(first, await rects(), 'after the reload'); must(!Object.keys((await layout()).pages.system ?? {}).length, 'cells are still saved');
+    await page.locator('#systemMain').evaluate((e) => { e.scrollTop = 0; }); await page.click('#setBtn'); await page.waitForSelector('[data-testid="set-layout-reset"]'); must(((await page.locator('[data-testid="set-layout-reset"]').textContent()) ?? '').trim() === 'Reset layout of all pages', 'the Settings row (T-0449 C6: no menu, no This page)'); await page.goBack(); await shot('reset-row');
+    await saved(page, () => resetLayout(page)); await page.waitForTimeout(200); same(first, await rects(), 'after the reset'); await page.reload(); await ready(); same(first, await rects(), 'after the reload'); must(!Object.keys((await layout()).pages.system ?? {}).length, 'cells are still saved');
     await page.setViewportSize({ width: 1366, height: 768 }); await page.waitForTimeout(400); const small = await rects(); await saved(page, () => drag(head('tokens'), 0, 192)); const r = await rects(), off = far(small, r, ['tokens']); must(off <= 32.01, `the first drag at 1366 moved another card ${off} px`); must(over(r).length === 0, over(r).join());
   });
   await step('15 no error on the page in any step', async () => { must(errors.length === 0, errors.slice(0, 3).join(' | ')); });

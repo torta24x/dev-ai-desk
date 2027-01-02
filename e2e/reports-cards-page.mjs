@@ -16,6 +16,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { theme as topTheme } from '../test/helpers/top-bar.mjs'; // T-0449: one theme button, pressed by its test id
+import { ship as topShip } from '../test/helpers/top-bar.mjs';
+// T-0449 C3: Reports and Docs are sub-tabs of Ship. A press on the tab opens the Ship strip first (topShip); every other call goes to the real tab.
+const viaShip = (real, sub) => new Proxy(real, { get: (t, k) => (k === 'click' ? () => topShip(page, sub) : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) });
 
 for (const k of ['PLAYWRIGHT_DIR', 'DESK_E2E_SCRATCH', 'DESK_E2E_PORT', 'DESK_E2E_SHOTS']) if (!process.env[k]) { console.log(`need env ${k}`); process.exit(2); }
 const PORT = Number(process.env.DESK_E2E_PORT), SHOTS = process.env.DESK_E2E_SHOTS, BASE = `http://127.0.0.1:${PORT}`;
@@ -52,7 +56,7 @@ try {
   await ctx.addInitScript(() => { try { if (location.hostname === '127.0.0.1' && !localStorage.getItem('t8-nobody')) localStorage.setItem('desk-user', 'owner1'); } catch { /* none */ } }); page = await ctx.newPage();
   page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/reports') reads++; });
   page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)\.com/.test(m.location()?.url ?? '')) errors.push(`${m.text()} ${m.location()?.url ?? ''}`); }); page.on('pageerror', (e) => errors.push(e.message));
-  const M = '#reportsMain', tab = page.locator('#repTab'), cards = page.locator(`${M} .repcard`), rows = page.locator(`${M} tr[data-report]`), button = (v) => page.locator(`${M} button[data-view="${v}"]`);
+  const M = '#reportsMain', tab = viaShip(page.locator('#repTab'), 'reports'), cards = page.locator(`${M} .repcard`), rows = page.locator(`${M} tr[data-report]`), button = (v) => page.locator(`${M} button[data-view="${v}"]`);
   const load = async () => { await page.goto('about:blank'); await page.goto(`${BASE}/`, { waitUntil: 'load' }); await page.waitForFunction(() => document.getElementById('repN').textContent !== '' && document.querySelector('#cards .dcard'), null, { timeout: 15_000 }); };
   const viewIs = async (v, n = 4) => { await page.waitForFunction(([want, k]) => { const q = (s) => document.querySelectorAll(`#reportsMain ${s}`).length; return want === 'cards' ? q('.repcard') === k && q('table') === 0 : q('tr[data-report]') === k && q('.repcard') === 0; }, [v, n], { timeout: 8000 }).catch(async () => { throw new Error(`want the ${v} view of ${n}: ${await cards.count()} cards, ${await rows.count()} rows`); });
     eq(await page.locator(`${M} button[data-view]`).evaluateAll((b) => b.map((x) => [x.textContent, x.getAttribute('aria-pressed')])), [['Cards', String(v === 'cards')], ['List', String(v === 'list')]], 'the switch'); };
@@ -102,7 +106,7 @@ try {
   });
   await step('07 day', async () => {
     const look = () => cards.first().evaluate((c) => { const s = getComputedStyle(c), n = getComputedStyle(c.querySelector('.repwhat')); return [s.backgroundColor, s.borderTopColor, n.color]; }); const rest = async () => { await page.mouse.move(900, 900); await page.waitForTimeout(300); };
-    await button('cards').click(); await viewIs('cards'); await rest(); eq(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'night first'); const night = await look(); await page.locator('#themeDay').click(); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light'); await rest(); const day = await look();
+    await button('cards').click(); await viewIs('cards'); await rest(); eq(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'night first'); const night = await look(); await topTheme(page, 'light'); await rest(); const day = await look();
     night.forEach((c, i) => must(c !== day[i], `${['background', 'border', 'text'][i]} is ${c} by night and by day`)); await button('list').click(); await viewIs('list'); await button('cards').click(); await viewIs('cards'); await rest(); await shot('cards-day-1920');
   });
   await step('08 sizes', async () => {

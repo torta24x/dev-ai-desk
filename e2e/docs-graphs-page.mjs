@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { theme as topTheme } from '../test/helpers/top-bar.mjs'; // T-0449: one theme button, pressed by its test id
 
 const BOOT = process.env.DESK_E2E_BOOT_ONLY === '1'; for (const k of ['PLAYWRIGHT_DIR', 'DESK_E2E_SCRATCH', 'DESK_E2E_PORT', 'DESK_E2E_SHOTS']) if (!process.env[k] && !(BOOT && k === 'PLAYWRIGHT_DIR')) { console.log(`need env ${k}`); process.exit(2); }
 const PORT = Number(process.env.DESK_E2E_PORT), OPEN = PORT + 1, SHOTS = process.env.DESK_E2E_SHOTS, OLD = process.env.DESK_E2E_OLD || null, BEFORE = process.env.DESK_E2E_OLD_SHA || '513d9d3', BASE = `http://127.0.0.1:${PORT}`, PUB = `http://127.0.0.1:${OPEN}`, STEPS = 13;
@@ -77,7 +78,8 @@ try {
     const T = (id, more = '') => page.locator(`#docsMain [data-testid="${id}"]${more}`), text = async (l) => (await l.textContent()).replace(/\s+/g, ' ').trim(), calm = async () => { await page.mouse.move(960, 1076); await page.waitForTimeout(400); }; const box = (id) => T('uml-box', `[data-id="${id}"]`), row = (b, id) => box(b).locator(`[data-row="${id}"]`), item = (id) => T('graphs-item', `[data-id="${id}"]`);
     const view = (want) => page.waitForFunction((v) => { const m = document.getElementById('docsMain'); return !m.hidden && m.dataset.view === v; }, want, { timeout: 15_000 }).catch(async () => { throw new Error(`the page shows ${await page.locator('#docsMain').getAttribute('data-view')}, want ${want}`); });
     const stands = async (id) => { await view('graphs'); await until(`${id} is chosen`, async () => await item(id).getAttribute('aria-pressed') === 'true', 10_000); await until(`the ${show.counts[id]} boxes of ${id}`, async () => await T('uml-box').count() === show.counts[id], 10_000); must(page.url().endsWith(`/docs/graphs/${id}`), `the address ${page.url()}`); await calm(); };
-    const go = async (id) => { await load(`#docs=graphs/${id}`); await stands(id); }; const setTheme = async (id, name) => { await page.locator(id).click(); await page.waitForFunction((n) => document.documentElement.dataset.theme === n, name); await calm(); };
+    const go = async (id) => { await load(`#docs=graphs/${id}`); await stands(id); }; // T-0449: one theme button (top-theme). Warm has no button any more: a kept desk-theme=warm is set before a reload, which is how a person still has it.
+const setTheme = async (id, name) => { if (name === 'warm') { await page.evaluate(() => localStorage.setItem('desk-theme', 'warm')); await page.reload(); await page.waitForSelector('header'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'warm'); } else await topTheme(page, name); await calm(); };
     // The drawing as it stands on the screen: boxes over boxes, lines through boxes, labels on boxes, labels or foreign lines, and what is out of sight.
     const measure = () => page.evaluate(() => {
       const q = (s) => [...document.querySelectorAll(`#docsMain ${s}`)], R = (n) => { const b = n.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; }, hit = (a, b, m = 1) => a.l < b.r - m && b.l < a.r - m && a.t < b.b - m && b.t < a.b - m;

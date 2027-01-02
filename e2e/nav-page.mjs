@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ROOT, startDesk } from '../test/sgn-t9-kept.mjs';
 import { PASS } from '../test/fixtures/signin-desk.mjs';
+import { theme as topTheme } from '../test/helpers/top-bar.mjs'; // T-0449
 
 const E = process.env; const stop = (why) => { console.log(why); process.exit(2); };
 if (!E.PLAYWRIGHT_DIR) stop('PLAYWRIGHT_DIR is not set'); const PORT = Number(E.DESK_E2E_PORT); if (!Number.isInteger(PORT) || PORT <= 48100 || PORT > 65000) stop('DESK_E2E_PORT must be the first of six free ports over 48100');
@@ -135,7 +136,7 @@ try {
   });
   await step('13 Day, Night, Warm, less motion, the Tab key', async () => {
     const c = await context(undefined, { 'desk-user': 'owner1' }, { reducedMotion: 'reduce' }); const p = watch(await c.newPage()); await load('/board', p); const lum = (s) => { const [r, g, b] = s.match(/[\d.]+/g).slice(0, 3).map(Number).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-    for (const [id, theme] of [['themeNight', 'dark'], ['themeWarm', 'warm'], ['themeDay', 'light']]) { await p.click(`#${id}`); await p.waitForFunction((t) => document.documentElement.dataset.theme === t, theme); await p.mouse.move(900, 900); await p.waitForTimeout(250); const q = await p.evaluate(() => { const s = getComputedStyle(document.getElementById('stripR')); return [s.color, s.backgroundColor]; }); const [a, b] = q.map(lum).sort((x, y) => y - x); must((a + 0.05) / (b + 0.05) >= 4.5, `${theme}: the words of the side tab have ${((a + 0.05) / (b + 0.05)).toFixed(1)} to 1`); if (theme === 'light') await shot('t0336-strips-day', p); }
+    for (const [id, theme] of [['themeNight', 'dark'], ['themeWarm', 'warm'], ['themeDay', 'light']]) { /* T-0449: one theme button and no Warm button: Warm is a kept desk-theme, set before a reload */ if (theme === 'warm') { await p.evaluate(() => localStorage.setItem('desk-theme', 'warm')); await p.reload({ waitUntil: 'load' }); await ready(p); } else await topTheme(p, theme); await p.waitForFunction((t) => document.documentElement.dataset.theme === t, theme); await p.mouse.move(900, 900); await p.waitForTimeout(250); const q = await p.evaluate(() => { const s = getComputedStyle(document.getElementById('stripR')); return [s.color, s.backgroundColor]; }); const [a, b] = q.map(lum).sort((x, y) => y - x); must((a + 0.05) / (b + 0.05) >= 4.5, `${theme}: the words of the side tab have ${((a + 0.05) / (b + 0.05)).toFixed(1)} to 1`); if (theme === 'light') await shot('t0336-strips-day', p); }
     await p.focus('#outBtn').catch(() => {}); await p.evaluate(() => document.getElementById('newBtn').focus()); const order = []; for (let i = 0; i < 14; i++) { await p.keyboard.press('Tab'); order.push(await p.evaluate(() => document.activeElement.id || document.activeElement.className)); } const i = (x) => order.findIndex((o) => String(o).split(' ')[0] === x); must(i('stripR') >= 0 && i('filtBtn') > i('stripR') && i('card') > i('filtBtn'), `the Tab key goes ${order.join(', ')}`); await c.close();
   });
   await step('14 no fault, no other host', async () => { eq(errors.slice(0, 4), [], 'console'); eq(outside.slice(0, 3), [], 'other hosts'); });

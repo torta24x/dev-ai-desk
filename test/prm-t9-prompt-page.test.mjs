@@ -222,7 +222,8 @@ const HTML = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
 // sits right after #depTab (main put CI and Deploy after System); #promptMain carries main's g-page grid class.
 test('PRM-T9 §7 index.html: #promptTab (hidden, data-testid prompt-tab, "Prompts" + #promptN) right after #depTab in the Views nav; #promptMain hidden g-page beside systemMain', () => {
   const nav = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(HTML)?.[1]; assert.ok(nav, 'the Views nav');
-  const sys = nav.indexOf('id="depTab"'), prm = nav.indexOf('id="promptTab"'); assert.ok(sys >= 0 && prm > sys, 'promptTab after depTab');
+  // T-0449 C1/C3: Deploy went into the Ship strip; the Ship button stands where Deploy stood, so Prompts keeps its place right after it.
+  const sys = nav.indexOf('id="shipTab"'), prm = nav.indexOf('id="promptTab"'); assert.ok(sys >= 0 && prm > sys, 'promptTab after shipTab (where depTab stood)'); assert.ok(!nav.includes('id="depTab"'), 'depTab is in the Ship strip');
   const btn = /<button[^>]*id="promptTab"[^>]*>([\s\S]*?)<\/button>/.exec(nav); assert.ok(btn, 'a button');
   assert.match(btn[0], /\bhidden\b/); assert.match(btn[0], /data-testid="prompt-tab"/); assert.match(btn[1], /Prompts\s*<span[^>]*id="promptN"/);
   const between = nav.slice(nav.indexOf('</button>', sys) + '</button>'.length, nav.lastIndexOf('<button', prm)); assert.ok(!/<button/.test(between), 'nothing between depTab and promptTab');

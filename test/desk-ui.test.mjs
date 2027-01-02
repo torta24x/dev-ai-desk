@@ -79,7 +79,7 @@ test('DSK-T03 font shorthand only font:inherit, font-size only var(--fs-*) or in
   });
 });
 
-const CTL_NAMES = ['.zbtn', '.fchip', '.chip', '.crumb', '.x', '.link', '.pill', '.go', '.urefresh', '.ffail', '.mok', '.mno', '#themeDay', '#themeNight', '.th-sort', '#filtBtn', '#newBtn', '#outBtn'];
+const CTL_NAMES = ['.zbtn', '.fchip', '.chip', '.crumb', '.x', '.link', '.pill', '.go', '.urefresh', '.ffail', '.mok', '.mno', '#themeFlip', '.th-sort', '#filtBtn', '#newBtn', '#outBtn'];
 const namesControl = (sel) => {
   if (/checkbox|radio|textarea/.test(sel)) return false;
   if (/(^|[^\w-])(button|select|input)\b/.test(sel)) return true;
@@ -195,7 +195,7 @@ test('DSK-T04 retired ids gone, .tabs bare, flow switch segmented', () => {
   const fs = rs.filter((r) => selectors(r).some((s) => normSel(s) === '#flowSw button'));
   assert.ok(fs.length >= 1, '#flowSw button rule');
   assert.ok(fs.some((r) => decls(r.body).some((d) => d.prop === 'height' && d.value === 'var(--ctl-sm)')), '#flowSw button height var(--ctl-sm)');
-  assert.ok(rs.some((r) => selectors(r).some((s) => normSel(s) === '#flowSw button[aria-pressed="true"]')), '#flowSw pressed rule');
+  assert.ok(rs.some((r) => selectors(r).some((s) => s.includes('#flowSw') || s.includes('#flowMenu') ? /aria-checked="true"/.test(s) : false)), 'the checked row of the flow menu has a rule (T-0449 C5: the pressed button became the checked row)');
 });
 
 const hides = (rs, sel) => rs.some((r) => selectors(r).some((s) => normSel(s) === sel) && decls(r.body).some((d) => d.prop === 'display' && /^none\b/.test(d.value)));
@@ -280,8 +280,8 @@ test('DSK-T18 ui.css: pane handle, resizing, sort, grip and theme pair rules', (
   assert.ok(sels(rs, '.col-grip').length, '.col-grip');
   assert.ok(sels(rs, '#themeSw').length, '#themeSw');
   assert.ok(hasDecl(rs, '#themeSw button', 'height', /^var\(--ctl-sm\)$/), '#themeSw button height var(--ctl-sm)');
-  assert.ok(sels(rs, '#themeSw button[aria-pressed="true"]').length, 'pressed rule');
-  assert.ok(hasDecl(rs, '#themeSw button[aria-pressed="true"]', 'box-shadow'), 'pressed has box-shadow (C18)');
+  // T-0449 C4: one button, no aria-pressed: the "pressed" look and its box-shadow (C18) have nothing to mark. The absence is asserted; TOP-T5 holds the label that says what the press gives.
+  assert.equal(sels(rs, '#themeSw button[aria-pressed="true"]').length, 0, 'no pressed rule for the one theme button');
   assert.ok(!raw.includes('#themeBtn'), 'no #themeBtn in ui.css');
   assert.ok(!/#themeSw button svg/.test(raw) && !/\.th-sort \.sort-ar/.test(raw), 'C16 selectors');
 });
@@ -338,7 +338,7 @@ test('DSK-T19 ui.css: header labels and the Mac note never wrap; only the summar
   const nowrap = (body) => /white-space\s*:\s*nowrap/.test(body);
   assert.ok(nowrap(find(/^body > header label$/)), 'header label (I am) white-space:nowrap');
   assert.ok(/flex\s*:\s*none/.test(find(/^body > header label$/)), 'header label flex:none');
-  const mac = find(/^#flowSw \[data-flow-mac\]$/);
+  const mac = find(/^#flowMenu \[data-flow-mac\]$/); // T-0449 C5: the Mac word is the status row of the menu; the owner's "never wraps, ellipsizes" is kept on it
   assert.ok(nowrap(mac), 'Mac note white-space:nowrap');
   assert.ok(/overflow\s*:\s*hidden/.test(mac) && /text-overflow\s*:\s*ellipsis/.test(mac), 'Mac note ellipsizes');
   assert.ok(/min-width\s*:\s*0/.test(mac), 'Mac note can shrink (min-width:0)');

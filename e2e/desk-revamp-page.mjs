@@ -35,7 +35,8 @@ rmSync(DESK, { recursive: true, force: true }); rmSync(HOME, { recursive: true, 
 mkdirSync(join(HOME, '.claude', 'hooks'), { recursive: true }); mkdirSync(join(DESK, 'inbox'), { recursive: true }); mkdirSync(SHOTS, { recursive: true });
 writeFileSync(FLOWFILE, 'medium\n');
 const cfg = JSON.parse(readFileSync(join(WT, 'config.example.json'), 'utf8'));
-Object.assign(cfg, { tabs: { prompts: true, threads: true }, users: ['owner1', 'agent1'], owners: ['owner1'], agents: ['agent1'], host: HOST, allowedHosts: ALLOWED,
+// Δ 2027-01-02 (T-0449 slice 2): person2 is a second person, so the "I am" picker stays on this desk and open('agent1') still acts as that name
+Object.assign(cfg, { tabs: { prompts: true, threads: true }, users: ['owner1', 'agent1', 'person2'], owners: ['owner1'], agents: ['agent1'], host: HOST, allowedHosts: ALLOWED,
   system: { refreshMs: 2000, topN: 10, staleMs: 90000, name: 'QServer' } });
 delete cfg.loginCommand; delete cfg.repos;
 writeFileSync(join(DESK, 'config.json'), JSON.stringify(cfg, null, 2));

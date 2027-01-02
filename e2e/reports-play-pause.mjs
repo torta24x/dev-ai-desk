@@ -7,6 +7,7 @@
 // Needs the server side of B1 (GET /api/reports with the owner keys, POST /api/reports/switch). Run by hand by the lead after the merge: node e2e/reports-play-pause.mjs
 // Env: PLAYWRIGHT_DIR (folder holding @playwright/test), DESK_E2E_SCRATCH (scratch folder), DESK_E2E_PORT (free port), DESK_E2E_SHOTS (folder for the screenshots).
 // Own HOME and desk folder, removed at the end; each picture is also kept in .playwright-mcp of this checkout. Exit 1 on any failed step, 2 when it cannot start.
+import { ship } from '../test/helpers/top-bar.mjs'; // T-0449: the tab stands in the Ship strip
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -93,7 +94,7 @@ try {
     await page.locator(`${M} button[data-tab="live"]`).click(); await card('weekly').waitFor({ timeout: 8000 }); eq(await state('weekly'), 'Paused', 'back and still Paused');
   });
   await step('08 view-user', async () => {
-    const other = await session('viewer3'); const v = other.p; await v.goto(`${BASE}/`, { waitUntil: 'load' }); await v.waitForFunction(() => document.getElementById('repN').textContent !== '', null, { timeout: 15_000 }); await v.locator('#repTab').click(); await v.waitForSelector(`${M} .repcard`, { timeout: 8000 });
+    const other = await session('viewer3'); const v = other.p; await v.goto(`${BASE}/`, { waitUntil: 'load' }); await v.waitForFunction(() => document.getElementById('repN').textContent !== '', null, { timeout: 15_000 }); await ship(v, 'reports'); await v.waitForSelector(`${M} .repcard`, { timeout: 8000 });
     eq(await v.locator(`${M} [data-tab], ${M} [data-act], ${M} .repstate`).count(), 0, 'tabs, buttons or state lines'); eq(await v.locator(`${M} .repcard[data-report="linkonly"]`).count(), 0, 'an archived row'); await v.mouse.move(900, 900); await v.screenshot({ path: join(SHOTS, 't0412-view-user.png') }); copyFileSync(join(SHOTS, 't0412-view-user.png'), join(KEEP, 't0412-view-user.png'));
     const before = readFileSync(SWITCH); const r = await fetch(`${BASE}/api/reports/switch`, { method: 'POST', headers: { 'x-desk-user': 'viewer3', 'content-type': 'application/json' }, body: JSON.stringify({ id: 'daily', action: 'pause' }) }); must(r.status >= 400, `a view user POST got ${r.status}`); must(Buffer.compare(before, readFileSync(SWITCH)) === 0, 'the file changed'); await other.ctx.close();
   });

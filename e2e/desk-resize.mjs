@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { theme as topTheme } from '../test/helpers/top-bar.mjs'; // T-0449: one theme button, pressed by its test id
 const require = createRequire('/home/person/code/AC_ERP/node_modules/@playwright/test/');
 const { chromium } = require('@playwright/test');
 
@@ -175,7 +176,7 @@ const WA = {}; // WA[`w${W}-${scheme}-${view}`] = { top, H, sw, hh }
 const hair = {};
 for (const [W, H] of SIZES) for (const scheme of SCHEMES) {
   const ctx = await mk({ viewport: { width: W, height: H } }); const p = await openPage(ctx);
-  if (scheme === 'light') { try { await p.click('#themeDay', { timeout: 3000 }); await p.waitForTimeout(500); } catch (e) { (R.errors ??= []).push(`w${W} light: #themeDay: ${err(e)}`); } }
+  if (scheme === 'light') { try { await topTheme(p, 'light'); await p.waitForTimeout(500); } catch (e) { (R.errors ??= []).push(`w${W} light: #themeDay: ${err(e)}`); } }
   for (const [view, sel, go] of VIEWS) {
     const name = `w${W}-${scheme}-${view}`;
     try {
@@ -385,22 +386,20 @@ try {
     const m = await p.evaluate(() => { const vis = (e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility === 'visible' && cs.display !== 'none'; };
       const sw = document.getElementById('themeSw'); if (!sw || !vis(sw)) return { missing: true };
       const rs = sw.getBoundingClientRect(); const others = [...document.querySelectorAll('body > header button, body > header select, body > header input, body > header a, body > header #flowSw')].filter((e) => !sw.contains(e) && vis(e) && e.id !== 'themeSw' && !e.closest('#flowSw:empty'));
-      const far = others.filter((e) => e.getBoundingClientRect().right > rs.right + 0.5).map((e) => (e.id || e.className || e.tagName) + '@' + Math.round(e.getBoundingClientRect().right));
-      return { right: rs.right, vw: innerWidth, far, btns: [...sw.querySelectorAll('button')].map((b) => ({ id: b.id, w: b.getBoundingClientRect().width, h: b.getBoundingClientRect().height, pressed: b.getAttribute('aria-pressed') })) }; });
+      const far = others.filter((e) => e.getBoundingClientRect().right > rs.right + 0.5).map((e) => e.id || e.className || e.tagName); const edge = Math.max(rs.right, ...others.map((e) => e.getBoundingClientRect().right)); // T-0449 C1: after the theme group stand New ticket and Sign out (#newBtn, #outBtn), nothing else
+      return { right: rs.right, edge, vw: innerWidth, far, btns: [...sw.querySelectorAll('button')].map((b) => ({ id: b.id, w: b.getBoundingClientRect().width, h: b.getBoundingClientRect().height, pressed: b.getAttribute('aria-pressed') })) }; });
     if (m.missing) { e21.push(`w${W}: #themeSw missing`); await c.close(); continue; }
-    if (m.vw - m.right > 16 || m.vw - m.right < -0.5) e21.push(`w${W}: #themeSw right edge ${Math.round(m.right)} of ${m.vw} (want within 16 px)`);
-    if (m.far.length) e21.push(`w${W}: controls right of #themeSw: ${m.far.join(', ')}`);
-    if (m.btns.length !== 3 || m.btns.some((b) => Math.abs(b.w - 24) > 0.5 || Math.abs(b.h - 28) > 0.5)) e21.push(`w${W}: buttons ${JSON.stringify(m.btns)}, want 3 x 24x28`); // Δ 2026-12-22 (T-0218): Warm is the third (T-0140), 24 px wide since the reset button stands beside them
+    if (m.vw - m.edge > 16 || m.vw - m.edge < -0.5) e21.push(`w${W}: the last control of the bar ends at ${Math.round(m.edge)} of ${m.vw} (want within 16 px)`); // T-0449: the edge moved from the theme group to the last control
+    if (m.far.some((id) => !['newBtn', 'outBtn'].includes(id))) e21.push(`w${W}: controls right of #themeSw: ${m.far.join(', ')} (T-0449 C1: only newBtn and outBtn)`);
+    if (m.btns.length !== 1 || m.btns[0].id !== 'themeFlip' || m.btns[0].pressed !== null || m.btns[0].w < 24 || m.btns[0].h < 24) e21.push(`w${W}: buttons ${JSON.stringify(m.btns)}, want one themeFlip, no aria-pressed, 24 px or more (T-0449 C4: one button, no aria-pressed)`); // Δ 2026-12-22 (T-0218): Warm is the third (T-0140), 24 px wide since the reset button stands beside them
     if (W === 1920) {
       // Δ 2026-12-22 (T-0218): the ground is the one of the shared grid (grid.css, T-0140)
-      const cs = () => p.evaluate(() => ({ attr: document.documentElement.getAttribute('data-theme'), bg: getComputedStyle(document.body).backgroundColor, day: document.getElementById('themeDay')?.getAttribute('aria-pressed'), night: document.getElementById('themeNight')?.getAttribute('aria-pressed') }));
-      const look = (id) => p.evaluate((i) => { const s = getComputedStyle(document.getElementById(i)); return { bg: s.backgroundColor, sh: s.boxShadow }; }, id);
-      let s = await cs(); if (s.night !== 'true' || s.day === 'true') e21.push(`default: night=${s.night} day=${s.day}`);
-      const pn = await look('themeNight'), pd = await look('themeDay'); if (pn.bg === pd.bg || pn.sh === pd.sh) e21.push(`pressed vs unpressed look: night ${pn.bg} / ${pn.sh}, day ${pd.bg} / ${pd.sh} (want bg and box-shadow to differ)`);
-      await p.click('#themeDay'); await p.waitForTimeout(450); s = await cs();
-      if (s.attr !== 'light' || rgbs(s.bg) !== 'rgb(251,252,253)' || s.day !== 'true' || s.night === 'true') e21.push(`day: ${JSON.stringify(s)}`);
+      const cs = () => p.evaluate(() => ({ attr: document.documentElement.getAttribute('data-theme'), bg: getComputedStyle(document.body).backgroundColor, label: document.querySelector('[data-testid="top-theme"]')?.getAttribute('aria-label') }));
+      let s = await cs(); if (s.attr !== 'dark' || s.label !== 'Day') e21.push(`default: ${JSON.stringify(s)} (night, and the button offers Day)`);
+      await topTheme(p, 'light'); await p.waitForTimeout(450); s = await cs();
+      if (s.attr !== 'light' || rgbs(s.bg) !== 'rgb(251,252,253)' || s.label !== 'Night') e21.push(`day: ${JSON.stringify(s)}`);
       await p.reload({ waitUntil: 'load' }); await p.waitForSelector('#board .card', { state: 'attached' }); await p.waitForTimeout(700); s = await cs(); if (s.attr !== 'light' || rgbs(s.bg) !== 'rgb(251,252,253)') e21.push(`reload keeps light: ${JSON.stringify(s)}`);
-      await p.click('#themeNight'); await p.waitForTimeout(450); s = await cs(); if (s.attr === 'light' || rgbs(s.bg) !== 'rgb(16,20,24)' || s.night !== 'true' || s.day === 'true') e21.push(`night: ${JSON.stringify(s)}`);
+      await topTheme(p, 'dark'); await p.waitForTimeout(450); s = await cs(); if (s.attr === 'light' || rgbs(s.bg) !== 'rgb(16,20,24)' || s.label !== 'Day') e21.push(`night: ${JSON.stringify(s)}`);
     }
     await c.close();
   }

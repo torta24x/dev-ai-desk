@@ -23,7 +23,7 @@ test('BAB-T5 §1 the panel is given the names of the module, asked late', () => 
   const create = /DeskPanel\.create\(\{[\s\S]*?\}\);/.exec(html)?.[0] ?? ''; assert.ok(create.includes('branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? []'), create);
 });
 test('BAB-T5 §1 isGuest: a signed-in person who is not an owner; nobody on the machine itself', () => {
-  const p = browserPage(); const byId = new Map(); Object.defineProperty(p.doc, 'getElementById', { value: (id) => byId.get(id) ?? byId.set(id, p.el(id === 'me' ? 'select' : 'div', { id })).get(id) });
+  const p = browserPage(); const byId = new Map(); Object.defineProperty(p.doc, 'getElementById', { value: (id) => byId.get(id) ?? byId.set(id, (id === 'me' ? p.el('label', {}).appendChild(p.el('select', { id })) /* T-0449: its label is hidden for a sole person */ : p.el('div', { id }))).get(id) });
   const page = { document: p.doc, location: { href: '/' }, console, setInterval: () => 0, setTimeout: () => 0, clearTimeout() {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, fetch: () => new Promise(() => {}) }; vm.createContext(page); for (const f of ['filters.js', 'overlay.js', 'panel.js', 'condget.js']) vm.runInContext(read(f), page); vm.runInContext(/<script>([\s\S]*?)<\/script>/.exec(html)[1], page);
   const is = (me, owners) => { vm.runInContext(`data = { ...data, me: ${JSON.stringify(me)}, config: ${JSON.stringify({ owners })} }`, page); return page.DeskBoard.card.isGuest(); }; assert.equal(typeof page.DeskBoard.card.isGuest, 'function', 'DeskBoard.card.isGuest'); assert.deepEqual([is(null, ['owner1']), is('owner1', ['owner1']), is('person2', ['owner1']), is('person2', undefined)], [false, false, true, true]);
 });

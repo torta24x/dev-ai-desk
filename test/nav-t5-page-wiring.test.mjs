@@ -58,7 +58,8 @@ test('NAV-T5 s6 public/address.js alone writes the address', async () => {
 test('NAV-T5 s7 the parts of the other teams that run on this code are in; the stand-in goes with the new ticket panel', async (t) => {
   await loadAddress(); const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'); for (const [part, what] of [[/mountReports\(\{[^\n]*storage[^\n]*\}\)/, 'REPORTS: the kept view'], [/reports\.person\?\.\(\)/, 'REPORTS: another person'], [/onAddress:/, 'DOCS: its seam'], [/onLevels:[^\n]*nav\??\.go\('docs', \['flows'\]\)/, 'DOCS: the Flow chip'], [/canLevels:/, 'DOCS: the chip where Docs is closed'], [/navigate/, 'CI: its moves']]) assert.match(html, part, what);
   assert.equal(/stand-in until CARD/.test(html), !/DeskPanel\.tile\(/.test(html), 'the stand-in is there until the new panel is, and no longer');
-  const w = await openDesk(t, '/board'); await w.press(w.doc.querySelector('.fswchip')); assert.deepEqual([w.bar.urls, w.shown()], [['/board', '/docs/flows'], 'docs'], 'the Flow chip');
+  const w = await openDesk(t, '/board'); await w.press(w.doc.querySelector('[data-flow-chip]')); await w.press(w.doc.getElementById('flowMenu')?.querySelector('[data-testid="top-flow-levels"]')); // T-0449 C5: the chip opens the menu; its last row "About the levels" goes to /docs/flows
+  assert.deepEqual([w.bar.urls, w.shown()], [['/board', '/docs/flows'], 'docs'], 'the Flow chip, then the levels row');
 });
 test('NAV-T5 s8 a branch, an agent, Deploy on an item, a place in Docs, a job and Accounts: one entry each; Back shows each again', async (t) => {
   await loadAddress(); const w = await openDesk(t, '/board'); w.noisy = true; const want = ['/board']; const step = async (path, fn) => { await fn(); await w.settle(); want.push(path); assert.deepEqual(w.bar.urls, want, path); };

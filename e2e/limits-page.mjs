@@ -23,6 +23,7 @@ import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { theme as topTheme } from '../test/helpers/top-bar.mjs'; // T-0449: one theme button, pressed by its test id
 
 for (const k of ['PLAYWRIGHT_DIR', 'DESK_E2E_SCRATCH', 'DESK_E2E_PORT', 'DESK_E2E_DATA_SRC', 'DESK_E2E_CONFIG_SRC']) if (!process.env[k]) { console.log(`need env ${k}`); process.exit(2); }
 const WANT = Number(process.env.DESK_E2E_PORT);
@@ -237,11 +238,11 @@ try {
   });
   await step('07 day and night 1920 shots', async () => {
     await page.mouse.move(5, 5);
-    await page.click('#themeDay'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light'); await sleep(300);
+    await topTheme(page, 'light'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'light'); await sleep(300);
     await shot('limits-1920.png', [SHOTS, MCP]);
-    await page.click('#themeNight'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark'); await sleep(300);
+    await topTheme(page, 'dark'); await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark'); await sleep(300);
     await shot('limits-1920-night.png', [SHOTS, MCP]);
-    await page.click('#themeDay');
+    await topTheme(page, 'light');
   });
   await step('08 clean run: no errors, no other host, no switch, no keys typed', async () => {
     if (pageErrors.length) throw new Error(`page errors: ${pageErrors[0]}`);

@@ -13,12 +13,18 @@ const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'pu
 const media = (q) => [...css.matchAll(/@media\s*\(([^)]*)\)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/g)].filter((m) => m[1].replace(/\s/g, '') === q).map((m) => m[2]).join('');
 
 test('SHIP-T10 §1 from 641 px up the views row never shrinks or wraps', () => {
-  const body = /body > header nav\.tabs\s*\{([^}]*)\}/.exec(media('min-width:641px'))?.[1] ?? '';
-  assert.match(body, /flex:\s*none/); assert.match(body, /flex-wrap:\s*nowrap/);
+  // T-0449 C2: the rule is no longer inside a 641 px query (the header never wraps from 641 up, TOP-T2 s1); it is read where it stands. A tab row wraps only by a rule, and none sets wrap.
+  const body = /(?:^|\})\s*body > header nav\.tabs\s*\{([^}]*)\}/.exec(css.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, (m) => (/min-width:\s*641px/.test(m) ? m.slice(m.indexOf('{') + 1, -1) : '')))?.[1] ?? '';
+  assert.match(body, /flex:\s*none/); assert.ok(!/flex-wrap\s*:\s*wrap/.test(css.replace(/@media\s*\(max-width:\s*640px\)\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '').split('}').filter((r) => /nav\.tabs|\.tabs\b/.test(r.split('{')[0])).join('}')), 'no rule wraps a tab row above 640 px');
 });
 
+// Δ 2027-01-02 (T-0449, C2, "SHIP-T10 (one row at 1366) gets stronger: no wrap down to 641"): §3 holds at every width from 641 to 1279, where the old rule wrapped the header.
+test('SHIP-T10 §3 no media rule wraps the header between 641 and 1279 px', () => {
+  for (const m of [...css.matchAll(/@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*body > header\s*\{([^}]*)\}/g)]) assert.ok(Number(m[1]) <= 640 || !/flex-wrap\s*:\s*wrap/.test(m[2]), `max-width:${m[1]}px wraps the header`);
+});
 test('SHIP-T10 §2 under 1500 px the Mac note is at most 8ch', () => {
-  const body = /#flowSw \[data-flow-mac\]\s*\{([^}]*)\}/.exec(media('max-width:1499px'))?.[1] ?? '';
-  const ch = Number(/max-width:\s*(\d+)ch/.exec(body)?.[1]);
-  assert.ok(ch > 0 && ch <= 8, `max-width ${ch}ch`);
+  // T-0449 C5: the Mac word stands in the status row of the flow menu, not in the bar. The bar has no note to narrow: no #flowSw rule names it, and the menu row is capped.
+  assert.ok(!/#flowSw\s+\[data-flow-mac\]/.test(css), 'the bar holds no Mac note');
+  const row = /#flowMenu \[data-flow-mac\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''; const ch = Number(/max-width:\s*(\d+)ch/.exec(row)?.[1]);
+  assert.ok(ch > 0 && ch <= 32, `the menu row is capped: max-width ${ch}ch`);
 });

@@ -26,9 +26,10 @@ import { BURIED, data, docsWorld, F, flowModel, HUB, PKG, TOTAL } from './fixtur
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'); const text = (f) => { try { return readFileSync(join(ROOT, f), 'utf8'); } catch { return ''; } }; const HTML = text('public/index.html');
 const M = await import('../public/docs.js').catch((e) => ({ missing: e.message })); const world = (t, o) => { assert.equal(M.missing, undefined, 'public/docs.js exists and loads'); return docsWorld(t, M, o); };
 
-test('DOC-T12 s1 index.html: the tab after Reports and before Threads, hidden, no number typed', () => {
-  const nav = /<nav class="tabs" aria-label="Views">([\s\S]*?)<\/nav>/.exec(HTML)?.[1] ?? ''; const ids = [...nav.matchAll(/<button[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(ids.includes('docsTab'), 'docsTab is in the Views row'); assert.equal(ids[ids.indexOf('docsTab') - 1], 'repTab'); assert.equal(ids[ids.indexOf('docsTab') + 1], 'actBtn');
+// Δ 2027-01-02 (T-0449, C3): Docs stands in the Ship strip `<nav id="shipStrip" class="tabs" aria-label="Ship">` after Reports ("It holds #depTab, #repTab, #docsTab as they are today (ids, data-mod, test ids, titles, #repN, #docsN)"); it is no longer in the Views row, so "before Threads" is gone. Hidden, no number typed, its test id, its count span: unchanged.
+test('DOC-T12 s1 index.html: the tab after Reports in the Ship strip, hidden, no number typed', () => {
+  const nav = /<nav id="shipStrip"[^>]*>([\s\S]*?)<\/nav>/.exec(HTML)?.[1] ?? ''; const ids = [...nav.matchAll(/<button[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(ids.includes('docsTab'), 'docsTab is in the Ship strip'); assert.equal(ids[ids.indexOf('docsTab') - 1], 'repTab'); assert.equal(ids.at(-1), 'docsTab');
   const [whole, label] = /<button[^>]*id="docsTab"[^>]*>([\s\S]*?)<\/button>/.exec(nav); assert.match(whole, /data-testid="docs-tab"/); assert.match(/^<button[^>]*>/.exec(whole)[0], /\shidden\b/); assert.match(whole, /aria-pressed="false"/); assert.match(whole, /aria-selected="false"/);
   assert.match(label, /^Docs\s*<span[^>]*id="docsN"[^>]*><\/span>$/); assert.ok(!/\d/.test(label)); assert.ok(!/\btitle=/.test(whole));
 });

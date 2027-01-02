@@ -3,6 +3,7 @@
 // TBR-T2 §1 one side: controls left of the one spacer; only I am, New ticket, Sign out right of it (red at 4fd43a7)
 // TBR-T2 §2 mount contract for the System page (green by design; guards team 9's mount)
 // TBR-T2 §3 IBM Plex font link for the System page, page font --f stays Inter (red at 4fd43a7)
+// Δ 2027-01-02 (T-0449, C1): right of the one spacer stands .hright: #count, #upd, #flowSw, I am + #me, My time, Settings, Accounts, New ticket, Sign out; left: title, Views (Board, Activity, Machines, Ship ...), Tools. "It need to be on one side only" holds: one spacer, one right group.
 // Seams: text of public/index.html and public/tabs.js
 // Delta 2026-12-29 (T-0335, T-0333; owner 12-29 "board need to have its own filter ... rather than filter as a top tab", "We don't need threads for now"): §1 Filters is not in the header, Threads is hidden there. "It need to be on one side only" (T-0135) holds.
 import { test } from 'node:test';
@@ -20,17 +21,18 @@ const at = (s, from = 0) => head.indexOf(s, from);
 test('TBR-T2 §1 header: controls left, only I am + New ticket + Sign out right', () => {
   assert.equal(head.split('class="spacer"').length - 1, 1, 'exactly one spacer');
   const sp = at('class="spacer"');
-  const order = ['id="title"', 'id="deskTab"', 'id="flowTab"', 'id="sysTab"', 'id="actBtn"', 'id="accBtn"', 'id="usageTab"', 'id="flowSw"', 'id="count"'];
+  const order = ['id="title"', 'id="deskTab"', 'id="flowTab"', 'id="sysTab"', 'id="shipTab"', 'id="actBtn"', 'id="usageTab"']; // T-0449 C1: Accounts, #flowSw and #count moved right of the spacer; Ship stands where Deploy stood
   let prev = -1;
   for (const k of order) { const i = at(k); assert.ok(i > prev && i < sp, `${k} left of the spacer, in order`); prev = i; }
   assert.equal(at('id="filtBtn"'), -1, 'Filters stands in the Board'); assert.match(/<button[^>]*id="actBtn"[^>]*>/.exec(head)?.[0] ?? '', /\shidden\b/, 'Threads keeps its place, off');
   const right = head.slice(sp);
-  assert.deepEqual([...right.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ['me', 'newBtn', 'outBtn']);
+  assert.deepEqual([...right.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]), ['count', 'upd', 'flowSw', 'me', 'mtTab', 'mtN', 'setBtn', 'accBtn', 'newBtn', 'outBtn'], 'T-0449 C1: the order of .hright');
   assert.ok(right.indexOf('I am') > -1 && right.indexOf('I am') < right.indexOf('id="me"'), 'I am label before the select');
   assert.match(/<button[^>]*id="outBtn"[^>]*>/.exec(right)?.[0] ?? '', /hidden/);
   const hr = right.indexOf('class="hright"');
-  assert.ok(hr > -1 && hr < right.indexOf('id="me"'), 'right group wrapper before #me');
-  assert.match(HTML, /\.hright\{[^}]*margin-left:auto/);
+  assert.ok(hr > -1 && hr < right.indexOf('id="count"'), 'right group wrapper before its first child #count');
+  // T-0449 C2: .hright is no box from 641 px up (display:contents); the spacer takes the free room and so pushes the right group to the right edge (was: .hright{margin-left:auto})
+  const UI = readFileSync(join(PUBLIC, 'ui.css'), 'utf8'); assert.match(UI, /body > header \.spacer\{[^}]*flex:\s*1 1 0/); assert.match(UI, /body > header \.hright\{[^}]*display:\s*contents/);
 });
 
 test('TBR-T2 §2 System mount contract', () => {

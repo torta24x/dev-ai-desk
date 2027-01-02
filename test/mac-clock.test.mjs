@@ -42,7 +42,9 @@ async function word(mac, flow = 'medium') {
   const document = makeDocument(); const el = document.createElement('span'); document.body.append(el);
   mountFlowSwitch({ document, el, call: async () => ({ flow, canSwitch: true, pinned: false, mac }), schedule: () => () => {} });
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
-  return (el.querySelector('[data-flow-mac]') ?? el.querySelector('[role="status"]')).textContent;
+  // T-0449 C5: the Mac word is the status row of the menu; one press on the button opens it
+  await el.querySelector('[data-flow-chip]').click(); for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+  const menu = document.getElementById('flowMenu'); return (menu.querySelector('[data-flow-mac]') ?? menu.querySelector('[role="status"]')).textContent;
 }
 test('FLW-T60 header words: stale or no word is not reporting, fresh with another word is waiting, equal is synced', async () => {
   assert.equal(await word({ flow: 'medium', stale: true, synced: false }, 'medium'), 'Mac not reporting');

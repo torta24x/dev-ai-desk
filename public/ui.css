@@ -7,27 +7,28 @@
 body{margin:0;font-family:var(--font-sans);font-size:var(--fs-base);line-height:22px;background:var(--bg);color:var(--text)}
 a{color:var(--brand)}
 
-/* Header: one row, the first row of the page. DOM order is fixed; order puts "I am" on the right. */
+/* Header (T-0449): one row from 641 px up, the order of the screen is the order of the page. .hright is no box there: its parts stand in the row, so the red
+   words take the room that is free and the views strip, last of all, scrolls inside itself. Two rows at 640 px and under. */
 body > header{display:flex;flex-wrap:nowrap;align-items:center;gap:var(--sp-2);min-height:44px;padding:0;
   background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2}
-@media (max-width:1279px){body > header{flex-wrap:wrap}}
-body > header h1{margin:0;font-size:var(--fs-lg);line-height:24px;font-weight:600;color:var(--text);order:0;white-space:nowrap;flex:none}
-body > header nav.tabs{order:1}
-body > header .spacer{order:3;flex:1 1 auto}
-body > header #count{order:4;min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
-body > header nav.tabs + #flowSw,body > header #flowSw{order:6}
-body > header .tabs:last-of-type{order:5}
-body > header label{order:7;flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:var(--sp-1);font-size:var(--fs-sm);line-height:18px;color:var(--text-muted)}
-body > header #newBtn{order:8}
-body > header #themeSw{order:9}
-body > header #outBtn{order:10}
-body > header #layoutReset{order:9}
-/* Δ 2026-12-16 (ship, SHIP-T06): .hright (T-0135) on the right */
-body > header .hright{order:7;display:inline-flex;align-items:center;gap:var(--sp-2);flex:none}
-body > header button,body > header select{height:var(--ctl);padding:0 var(--sp-3)}
+body > header h1{margin:0;font-size:var(--fs-lg);line-height:24px;font-weight:600;color:var(--text);white-space:nowrap;flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+body > header .hright{display:contents}
+body > header .spacer{flex:1 1 0;min-width:0;margin-left:calc(-1 * var(--sp-2))}
+body > header #count{min-width:0;overflow:hidden;text-overflow:ellipsis}
+body > header #count:not(.quiet){flex:1000 1 0;min-width:12ch;color:var(--warn)}
+body > header .upd{flex:none}
+body > header .upd.late{flex:0 1 auto;min-width:12ch}
+body > header label{flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:var(--sp-1);font-size:var(--fs-sm);line-height:18px;color:var(--text-muted)}
+body > header :is(button,select){height:var(--ctl);padding:0 var(--sp-2);flex:none}
+body > header label select{font-size:var(--fs-sm);color:var(--text)}
 #count,.count{font-family:var(--font-sans);font-size:var(--fs-sm);line-height:18px;color:var(--text-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .spacer{flex:1 1 auto}
-body > header label select{color:var(--text)}
+/* The controls on the right: a word, or its icon where the row is short. */
+body > header .hright > button{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-1);white-space:nowrap}
+body > header .hright > button svg{display:none;flex:none}
+body > header .hright > :is(#mtTab,#setBtn,[data-mod="claude"]){border-color:transparent;background:transparent;font-size:var(--fs-row);font-weight:500;color:var(--text-muted)}
+body > header .hright > button:not(.go):hover,body > header .hright > :is(#mtTab,#setBtn,[data-mod="claude"]):hover{background:var(--hover-tint);color:var(--text)}
+body > header .hright > :is(#mtTab,#setBtn,[data-mod="claude"]):is([aria-selected="true"],[data-open="true"]){color:var(--text);font-weight:600;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--border)}
 
 /* The one tab style. */
 .tabs{display:flex;gap:2px;border:0;background:none;padding:0}
@@ -37,16 +38,30 @@ body > header label select{color:var(--text)}
 .tabs button[aria-selected="true"],.tabs button[data-open="true"]{color:var(--text);font-weight:600;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--border)}
 .tabn{margin-left:2px;font-size:var(--fs-xs);line-height:16px;font-weight:400;color:var(--text-muted);font-variant-numeric:tabular-nums}
 
-/* Segmented flow switch. */
-#flowSw{display:inline-flex;flex:0 1 auto;min-width:0;white-space:nowrap;align-items:center;gap:var(--sp-1);height:var(--ctl-sm);padding:0 2px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius)}
-#flowSw .fswlabel{font-size:var(--fs-sm);line-height:18px;color:var(--text-muted);padding:0 var(--sp-1)}
-#flowSw .fswchip{background:var(--violet);color:var(--brand-ink);border-radius:999px;padding:0 var(--sp-2);font-weight:600} /* Δ 2026-12-16 (ship, SHIP-T08): r14 flow chip readable over .fswlabel */
-#flowSw .fswchip[role="link"]{cursor:pointer} /* Delta 2026-12-29 (T-0330): the chip opens Docs, Flows */
-#flowSw button:disabled:not([aria-pressed="true"]){opacity:.5;cursor:not-allowed} /* Δ 2026-12-16 (ship, DSK-E05): one disabled look */
-#flowSw button{height:var(--ctl-sm);padding:0 var(--sp-2);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-muted);font-size:var(--fs-sm);font-weight:500}
-#flowSw button:hover{background:var(--hover-tint);color:var(--text)}
-#flowSw button[aria-pressed="true"]{background:var(--surface-raised);color:var(--text);font-weight:600;border:0}
-#flowSw [data-flow-mac]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:14ch;font-size:var(--fs-xs);color:var(--text-muted);font-weight:400}
+/* The flow: the level in force on one button (a word for who cannot switch), and its menu. */
+#flowSw{display:inline-flex;flex:none;min-width:0;align-items:center;white-space:nowrap}
+#flowSw .fswlabel{font-size:var(--fs-sm);line-height:18px;color:var(--text-muted)}
+#flowSw .fswchip{display:inline-flex;align-items:center;gap:var(--sp-1);background:var(--violet);color:var(--brand-ink);border-radius:999px;padding:0 var(--sp-2);font-weight:600} /* SHIP-T08: readable over .fswlabel */
+#flowSw button{height:var(--ctl-sm);border:0}
+#flowSw button:hover{filter:brightness(1.08)}
+#flowSw button::after{content:"";width:6px;aspect-ratio:1;flex:none;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+#flowSw :is(.fl,.fs){font:inherit;color:inherit;white-space:inherit} /* activity has an .fl of its own */
+#flowSw .fs{display:none}
+#flowMenu{display:flex;flex-direction:column;min-width:160px}
+#flowMenu button{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl);font-size:var(--fs-row)}
+#flowMenu button[role="menuitemradio"]::before{content:"";width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--border-strong)}
+#flowMenu button[aria-checked="true"]{font-weight:600}
+#flowMenu button[aria-checked="true"]::before{background:var(--brand);box-shadow:none}
+#flowMenu button:disabled{opacity:.5;cursor:default}
+#flowMenu button[role="menuitem"]{margin-top:var(--sp-1);border-top:1px solid var(--border);border-radius:0 0 var(--radius-sm) var(--radius-sm)}
+#flowMenu [data-flow-mac]{padding:var(--sp-1) var(--sp-2);max-width:32ch;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-xs);line-height:16px;color:var(--text-muted)}
+#flowMenu [data-flow-mac]:empty{display:none}
+/* The strip of Ship (T-0449): on its three pages only, under the header; it scrolls away with the page. */
+#shipStrip{align-items:center;border-radius:0;min-height:36px;padding-inline:var(--page-x);border-bottom:1px solid var(--border);background:var(--surface)}
+#shipStrip button{height:var(--ctl-sm);padding:0 var(--sp-2);flex:none}
+/* Settings, Layout: one row. */
+#setMine{display:flex;align-items:center;gap:var(--sp-3);margin-bottom:var(--sp-3)}
+#setMine h2{margin:0;font-size:var(--fs-base);font-weight:600}
 
 /* Button system: secondary is the default; primary and quiet below. */
 button,select,input:not([type=checkbox]):not([type=radio]),textarea{font-family:inherit;font-size:var(--fs-row);line-height:20px;color:var(--text)}
@@ -303,9 +318,9 @@ body.resizing .pane-handle:is([data-edge="se"],[data-edge="sw"]):focus::before{b
 /* While a card is on the move (panes.js sets data-moving on it, moving on body). */
 body.moving,body.moving [data-grid] [data-card] :is(.syshead,.sysu-head){cursor:grabbing}
 [data-grid] [data-card][data-moving]{outline:2px solid var(--brand);outline-offset:-1px;box-shadow:var(--elev-2);z-index:2}
-body.panes-off .pane-handle,body.panes-off #layoutReset{display:none}
+body.panes-off .pane-handle{display:none}
 body.panes-off [data-grid] [data-card] :is(.syshead,.sysu-head){cursor:auto;touch-action:auto;user-select:auto}
-@media (max-width:799px){.pane-handle,body > header #layoutReset{display:none!important}}
+@media (max-width:799px){.pane-handle{display:none!important}}
 /* Δ 2026-12-22 (T-0171): the start layout of the Machines cards at the two widths where the grid changes (panes.js colsFor): 6 columns =
    two halves, usage and top token use under the machines; no columns = one card under the other. From 1280 px: system.css. */
 @media (max-width:1279px){
@@ -366,29 +381,33 @@ th,.fhdr > *{position:relative}
 .col-grip{z-index:2;position:absolute;top:0;right:-3px;bottom:0;width:6px;cursor:col-resize;touch-action:none}
 .col-grip::before{content:"";position:absolute;top:0;bottom:0;left:0;right:0;margin:auto;width:1px;background:var(--border);transition:background-color var(--t-fast) var(--ease)}
 .col-grip:hover::before,.col-grip:focus-visible::before{background:var(--brand)}
-#themeSw{display:inline-flex;align-items:center;gap:2px;height:var(--ctl-sm);padding:0 2px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius)}
-#themeSw button{display:inline-flex;align-items:center;justify-content:center;height:var(--ctl-sm);width:var(--ctl-sm);padding:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-muted)}
+#themeSw{display:inline-flex;flex:none}
+#themeSw button{display:inline-flex;align-items:center;justify-content:center;height:var(--ctl-sm);width:var(--ctl);padding:0;border-color:transparent;background:transparent;color:var(--text-muted)}
 #themeSw button:hover{background:var(--hover-tint);color:var(--text)}
-#themeSw button[aria-pressed="true"]{background:var(--surface-raised);color:var(--text);box-shadow:inset 0 0 0 1px var(--border-strong)}
 #themeSw svg{width:16px;height:16px}
-/* Δ 2026-12-22 (T-0218): the reset button lives in the room of the theme group (3 x 24 px in place of 3 x 28 px and gaps): the pair is 12 px wider than the group was */
-/* and the header gives the room back: no second gap after the title, one gap at the empty middle, 8 px (was 12) beside the words of the tabs and the two quiet buttons */
-body > header .spacer{margin-left:calc(-1 * var(--sp-2))}
-body > header .tabs button{padding:0 var(--sp-2)}
-body > header #outBtn{padding:0 var(--sp-2)}
-#themeSw{gap:0;padding:0 2px}
-#themeSw button{width:24px}
-body > header #layoutReset{position:relative;flex:none;width:24px;height:var(--ctl-sm);padding:0;margin-right:-4px;background:transparent;border-color:transparent;color:var(--text-muted)}
-body > header #layoutReset:hover,#layoutReset[aria-expanded="true"]{background:var(--hover-tint);color:var(--text)}
-#layoutReset[data-changed]{color:var(--text)}
-#layoutReset[data-changed]::after{content:"";position:absolute;top:2px;right:0;width:8px;height:8px;border-radius:50%;background:var(--brand);border:1px solid var(--surface)}
-#layoutMenu{min-width:120px}
-/* Δ 2026-12-16 (ship, SHIP-T10, lead "one tab bar"): one header row at 1366. The views row keeps its width from 641 px up
-   (phones keep the r14 wrap); under 1500 px the Mac note ellipsizes at 8ch so the CI tab still fits. */
-@media (min-width:641px){body > header nav.tabs{flex:none;flex-wrap:nowrap}}
-@media (max-width:1499px){#flowSw [data-flow-mac]{max-width:8ch}}
-/* Δ 2026-12-22 (T-0205, lead): in a narrow header the flow switch gives way first, down to its chip (--flow-chip, set by index.html), and scrolls
-   inside itself; only then the views strip scrolls sideways */
-@media (min-width:641px){body > header nav.tabs[aria-label="Views"]{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:thin} body > header nav.tabs[aria-label="Views"] button{flex:none;outline-offset:-2px} body > header #flowSw{flex:0 100000 auto;min-width:var(--flow-chip,14em);overflow-x:auto;scrollbar-width:none} body > header #flowSw > *{flex:none} body > header #flowSw button{outline-offset:-2px}}
-/* Δ 2026-12-22 (T-0208): the Branches tab joins the row; under 1500 px the header controls give back their side padding, the title goes, and the flow switch scrolls inside its own box */
-@media (max-width:1499px){body > header button,body > header select{padding:0 var(--sp-2)} body > header h1{display:none}}
+/* T-0449: how the one row gives way, in this order: the title, the word "I am", the long flow word, the word "My time", then Accounts, Settings, New ticket
+   and Sign out to their icons (measured with every module on). What is still too much scrolls inside the views strip. */
+body > header nav.tabs{flex:none}
+body > header nav.tabs[aria-label="Views"]{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+body > header nav.tabs button{flex:none;padding:0 var(--sp-2);outline-offset:-2px}
+@media (max-width:1499px){body > header h1{display:none}}
+@media (max-width:1599px){body > header label{display:inline-grid;grid-template-columns:0 auto;gap:0}}
+/* the word lies in a column of no width, under the picker: it stays the name of the picker */
+@media (max-width:1559px){#flowSw .fl{display:none} #flowSw .fs{display:inline}}
+@media (max-width:1439px){#mtTab svg{display:block!important} #mtTab .w{display:none}}
+@media (max-width:1399px){[data-mod="claude"] svg{display:block!important} [data-mod="claude"] .w{display:none}}
+@media (max-width:1379px){#setBtn svg{display:block!important} #setBtn .w{display:none}}
+@media (max-width:1299px){:is(#newBtn,#outBtn) svg{display:block!important} :is(#newBtn,#outBtn) .w{display:none}}
+@media (max-width:999px){body > header .upd:not(.late){display:none}}
+@media (max-width:799px){body > header label select{width:56px}}
+@media (max-width:640px){
+  body > header{flex-wrap:wrap;gap:0 var(--sp-1)}
+  body > header .spacer{display:none}
+  body > header nav.tabs[aria-label="Views"]{flex:1 1 0}
+  body > header .hright{display:flex;flex:1 0 100%;min-width:0;align-items:center;justify-content:space-between;overflow-x:auto;scrollbar-width:none}
+  body > header :is(nav.tabs,.hright) :is(button,select),#shipStrip button,#flowSw button,#themeSw button{height:var(--touch);min-width:var(--touch)}
+  body > header label{flex:0 1 auto;min-width:var(--touch);grid-template-columns:0 minmax(0,1fr)} body > header label select{width:100%}
+  #mtTab{flex-direction:column;gap:0!important;padding:0 2px!important} #mtTab .tabn{margin:0;line-height:14px}
+  #flowSw{white-space:normal;text-align:center} #flowSw .fswchip{border-radius:var(--radius);white-space:normal;width:min-content;justify-content:center;padding:0 var(--sp-1);line-height:15px} #flowSw button::after{display:none}
+  #shipStrip,#flowMenu button{min-height:var(--touch)}
+}

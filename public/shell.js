@@ -29,24 +29,14 @@ const defaultObserve = (el, cb) => {
   const mo = new MutationObserver(cb); mo.observe(el, { childList: true }); return mo;
 };
 
-// Looks again, at most 8 times a second, after a page switch, a redraw or a change of a size.
-const defaultWatch = (cb, document) => {
-  if (typeof MutationObserver !== 'function') return null;
-  let t = null; const later = () => { t ??= setTimeout(() => { t = null; cb(); }, 125); };
-  const sizes = new MutationObserver(later), pages = new MutationObserver(later);
-  sizes.observe(document.body, { attributes: true, attributeFilter: ['style'] });
-  pages.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-grid-on', 'open'] });
-  return { disconnect() { clearTimeout(t); sizes.disconnect(); pages.disconnect(); } };
-};
-
 export function mountShell({ document, storage, root = document.documentElement, board = globalThis.DeskBoard?.card,
-  filters = globalThis.DeskFilters, overlay = globalThis.DeskOverlay, observe = defaultObserve, watch = defaultWatch, win = globalThis, panes = mountPanes, tables = mountTables }) {
+  filters = globalThis.DeskFilters, overlay = globalThis.DeskOverlay, observe = defaultObserve, win = globalThis, panes = mountPanes, tables = mountTables }) {
   const off = []; // undo functions
   const listen = (target, type, fn) => { if (!target) return; target.addEventListener(type, fn); off.push(() => target.removeEventListener(type, fn)); };
   const $ = (id) => document.getElementById(id);
   const bareLabel = (el) => (el ? String(el.textContent).replace(/\s*\d+$/, '').trim() : '');
 
-  // 1. theme: a sun / moon pair
+  // 1. theme: one button that says what the press gives (T-0449). A kept Warm stays until the first press, which gives Day.
   let theme = readTheme(storage);
   root.dataset.theme = theme;
   $('themeSw')?.remove(); $('themeBtn')?.remove();
@@ -64,80 +54,30 @@ export function mountShell({ document, storage, root = document.documentElement,
   const rays = ['M12 2v2', 'M12 20v2', 'm4.93 4.93 1.41 1.41', 'm17.66 17.66 1.41 1.41', 'M2 12h2', 'M20 12h2', 'm6.34 17.66-1.41 1.41', 'm19.07 4.93-1.41 1.41'];
   const sunSvg = icon([['circle', { cx: '12', cy: '12', r: '4' }], ...rays.map((d) => ['path', { d }])]);
   const moonSvg = icon([['path', { d: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z' }]]);
-  const warmSvg = icon([['path', { d: 'M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8Z' }], ['path', { d: 'M14 3v5h5' }]]);
   const themeSw = document.createElement('span');
   themeSw.setAttribute('id', 'themeSw'); themeSw.setAttribute('role', 'group'); themeSw.setAttribute('aria-label', 'Theme');
-  const mkBtn = (id, label, svg) => {
-    const b = document.createElement('button');
-    b.setAttribute('id', id); b.setAttribute('type', 'button'); b.setAttribute('aria-label', label); b.setAttribute('title', label);
-    b.append(svg); return b;
+  const flip = document.createElement('button');
+  for (const [k, v] of [['id', 'themeFlip'], ['type', 'button']]) flip.setAttribute(k, v);
+  flip.dataset.testid = 'top-theme';
+  const syncTheme = () => {
+    const word = theme === 'light' ? 'Night' : 'Day';
+    flip.replaceChildren(theme === 'light' ? moonSvg : sunSvg); flip.setAttribute('aria-label', word); flip.setAttribute('title', word);
   };
-  const dayBtn = mkBtn('themeDay', 'Day', sunSvg);
-  const nightBtn = mkBtn('themeNight', 'Night', moonSvg);
-  const warmBtn = mkBtn('themeWarm', 'Warm', warmSvg);
-  themeSw.append(dayBtn, nightBtn, warmBtn);
-  const syncTheme = () => { dayBtn.setAttribute('aria-pressed', String(theme === 'light')); nightBtn.setAttribute('aria-pressed', String(theme === 'dark')); warmBtn.setAttribute('aria-pressed', String(theme === 'warm')); };
-  syncTheme();
-  const outBtn = $('outBtn');
-  if (outBtn?.parentNode) outBtn.parentNode.insertBefore(themeSw, outBtn);
-  const setTheme = (t) => {
-    if (t === theme) return;
-    theme = t; root.dataset.theme = t; syncTheme(); writeTheme(storage, t);
-  };
-  listen(dayBtn, 'click', () => setTheme('light'));
-  listen(nightBtn, 'click', () => setTheme('dark'));
-  listen(warmBtn, 'click', () => setTheme('warm'));
+  syncTheme(); themeSw.append(flip);
+  const beside = $('newBtn') ?? $('outBtn');
+  if (beside?.parentNode) beside.parentNode.insertBefore(themeSw, beside);
+  listen(flip, 'click', () => { theme = theme === 'light' ? 'dark' : 'light'; root.dataset.theme = theme; syncTheme(); writeTheme(storage, theme); });
   const ph = panes ? panes({ document, storage, win, fetch: win.fetch?.bind(win), user: () => $('me')?.value ?? '' }) : null;
   const th = tables ? tables({ document, storage }) : null;
 
-  // 1b. Δ 2026-12-22 (T-0218): reset the layout; one icon, a menu with two rows, a mark when the open page is changed
-  $('layoutReset')?.remove(); $('layoutMenu')?.remove();
-  const resetBtn = mkBtn('layoutReset', 'Reset layout', icon([['path', { d: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }], ['path', { d: 'M3 3v5h5' }]]));
-  resetBtn.setAttribute('aria-haspopup', 'menu'); resetBtn.setAttribute('aria-expanded', 'false');
-  if (themeSw.parentNode) themeSw.parentNode.insertBefore(resetBtn, themeSw); // the theme group stays right before Sign out (DSK-T17)
-  let menu = null;
-  const closeMenu = () => {
-    if (!menu) return;
-    const m = menu; menu = null; const back = m.contains(document.activeElement);
-    overlay?.forget?.(m); m.remove(); resetBtn.setAttribute('aria-expanded', 'false'); if (back) resetBtn.focus();
-  };
-  const openMenu = () => {
-    menu = document.createElement('div'); menu.className = 'menu floating';
-    for (const [k, v] of [['id', 'layoutMenu'], ['role', 'menu'], ['aria-label', 'Reset layout']]) menu.setAttribute(k, v);
-    const rows = [['page', 'This page'], ['all', 'All pages']].map(([scope, words]) => {
-      const b = document.createElement('button'); b.setAttribute('type', 'button'); b.setAttribute('role', 'menuitem'); b.setAttribute('tabindex', '-1'); b.textContent = words;
-      b.addEventListener('click', () => { closeMenu(); ph?.reset?.(scope); syncReset(); });
-      return b;
-    });
-    menu.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Tab') { closeMenu(); return; }
-      const i = rows.indexOf(document.activeElement);
-      const to = { ArrowDown: (i + 1) % rows.length, ArrowUp: (i <= 0 ? rows.length : i) - 1, Home: 0, End: rows.length - 1 }[ev.key];
-      if (to === undefined) return;
-      ev.preventDefault?.(); rows[to].focus();
-    });
-    menu.append(...rows); document.body.append(menu);
-    const r = resetBtn.getBoundingClientRect(), wide = menu.getBoundingClientRect().width;
-    menu.style.setProperty('top', `${r.bottom + 4}px`); menu.style.setProperty('left', `${Math.max(8, Math.min(r.right - wide, (win.innerWidth || 1920) - wide - 8))}px`);
-    overlay?.open?.(menu, { close: closeMenu, anchor: resetBtn });
-    resetBtn.setAttribute('aria-expanded', 'true'); rows[0].focus();
-  };
-  const syncReset = () => {
-    const on = Boolean(ph?.changed('page'));
-    if (on === resetBtn.hasAttribute('data-changed')) return;
-    const words = on ? 'Reset layout (changed on this page)' : 'Reset layout';
-    if (on) resetBtn.setAttribute('data-changed', ''); else resetBtn.removeAttribute('data-changed');
-    resetBtn.setAttribute('title', words); resetBtn.setAttribute('aria-label', words);
-  };
-  listen(resetBtn, 'click', () => { if (menu) closeMenu(); else openMenu(); });
-  listen(resetBtn, 'keydown', (ev) => { if (ev.key === 'ArrowDown' && !menu) { ev.preventDefault?.(); openMenu(); } });
-  syncReset();
-  const looker = watch ? watch(syncReset, document) : null;
+  // 1b. Settings, Layout: one press puts back the windows and cards of every page (T-0449). One window alone: a double click on its handle.
+  listen(document.querySelector('[data-testid="set-layout-reset"]'), 'click', () => ph?.reset?.('all'));
 
   // 2. tabs: roving tabindex and arrow keys
+  const inHeader = (bar) => bar.parentNode?.tagName?.toUpperCase() === 'HEADER' && bar.parentNode.parentNode === document.body; // the strip of Ship is a ring of its own (tabs.js)
   const tabButtons = () => {
     const out = [];
-    for (const bar of document.querySelectorAll('.tabs')) for (const b of bar.children) if (String(b.tagName).toUpperCase() === 'BUTTON' && !b.hidden && !b.classList?.contains('modoff')) out.push(b); // Δ 2026-12-16 (ship, SHIP-T09): skip the hidden CI tab
+    for (const bar of document.querySelectorAll('.tabs')) if (inHeader(bar)) for (const b of bar.children) if (String(b.tagName).toUpperCase() === 'BUTTON' && !b.hidden && !b.classList?.contains('modoff')) out.push(b); // Δ 2026-12-16 (ship, SHIP-T09): skip the hidden CI tab
     return out;
   };
   const rove = () => {
@@ -226,8 +166,7 @@ export function mountShell({ document, storage, root = document.documentElement,
     for (const u of off.splice(0)) u();
     watcher?.disconnect?.();
     ph?.destroy?.(); th?.destroy?.();
-    looker?.disconnect?.(); closeMenu();
-    $('themeSw')?.remove(); $('layoutReset')?.remove();
+    $('themeSw')?.remove();
   };
   return { refresh, destroy };
 }
