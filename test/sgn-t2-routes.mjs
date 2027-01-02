@@ -23,6 +23,11 @@ export const ROUTES = T(`
   POST  /logout                                 both   own  change
   POST  /login/forgot                           public own  change
   POST  /login/reset                            public own  change
+  GET   /app.webmanifest                        both   own
+  GET   /app-180.png                            both   own
+  GET   /app-192.png                            both   own
+  GET   /app-512.png                            both   own
+  GET   /app-maskable-512.png                   both   own
   GET   /api/health                             local  own
   POST  /api/inbox/x                            public own  change
   GET   /api/people                             local  a

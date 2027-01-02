@@ -26,7 +26,12 @@ export const ALLOW = {
   ssh: new RegExp('(?<![A-Za-z0-9._%+-])git@github\\.com' + HOST_END, 'g'),
   ip: /(?<![\d.])(?:192\.168\.1\.50|10\.1\.1\.1|10\.9\.8\.7)(?![\d.])/g,
   code: new RegExp('^(?:' + NAME.slice(3, -1) + '|dev-ai-desk)$'),
-  pictures: [{ path: 'public/apple-touch-icon.png', blob: 'daf2bd7dcfc61b46af1564cccd50fb3ba9be2f6d' }],
+  pictures: [
+    { path: 'public/apple-touch-icon.png', blob: 'daf2bd7dcfc61b46af1564cccd50fb3ba9be2f6d' },
+    { path: 'public/app-192.png', blob: 'e1a5300e156f8b2d08780aab3a765956b488fb9e' }, // 2027-01-02 (T-0446): drawn by scripts/make-app-icons.mjs
+    { path: 'public/app-512.png', blob: '495d7fec5f5a4b335679c851a96b32953ca4a203' },
+    { path: 'public/app-maskable-512.png', blob: '414af50d3f8d969120f8799bf873aab5e715407f' },
+  ],
 };
 const TOKEN2 = /(?:gho_|ghu_|ghs_|ghr_)[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30}/;
 const ARTIFACT = /claude\.ai\/(?:artifact|code)\/[A-Za-z0-9_-]{8,}/;

@@ -23,6 +23,15 @@ The sign-in page shows **Forgot passcode?** when `public.reset.command` names a 
 - An ask and a reset must come from the desk's own page. Does the proxy or tunnel rewrite the Host? Then put the address that the browser shows in `public.origins`. Without it both answer `bad_origin`.
 - It works the same with the sign-in on and off.
 
+## Install as an app
+
+From either address, this machine's own or the public one, the desk installs with its own icon and window.
+
+- iPhone: open it in Safari, press Share, then Add to Home Screen.
+- Android, and Chrome on a Mac: press Install. Safari on a Mac: File, then Add to Dock.
+- The app opens on the Board and asks for the sign-in when nobody is signed in.
+- An installed app belongs to one address. When the address changes, delete the icon and add it again from the new address.
+
 ## Keepers on the phone
 
 The Machines tab has a Keepers block when `keepers` is in the config ([config.md](config.md#keepers)).

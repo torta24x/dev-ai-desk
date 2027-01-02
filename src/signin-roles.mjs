@@ -35,6 +35,8 @@ export const RULES = Object.freeze([
   // Pages. The files go by shape: the server serves only the names on its own list, any other stays a 404.
   row('page', 'GET', /^\/(?:index\.html)?$/, PEOPLE),
   row('page-view', 'GET', PAGE_RE, PEOPLE), // Delta 2026-12-29 (T-0326): the addresses of tabs and tickets give the same page file
+  row('app-manifest', 'GET', /^\/app\.webmanifest$/, [], { own: true }), // 2027-01-02 (T-0446): what an install asks for, before any sign-in
+  row('app-icon', 'GET', /^\/app-(?:180|192|512|maskable-512)\.png$/, [], { own: true }),
   row('asset', 'GET', /^\/[A-Za-z0-9-]+\.(?:js|mjs|css|svg|ico|png|txt)$/, PEOPLE),
 
   // Board reads.

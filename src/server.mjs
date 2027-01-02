@@ -52,6 +52,7 @@ import { openViewProjects } from './view-projects.mjs'; // 2027-01-01 (T-0269)
 import { foldersOf, ghNameOf, openConnectors, keyDirOf } from './connectors.mjs'; // 2027-01-01 (T-0425): Settings > Connectors
 import { CONNECTORS_PAGE, connectorsHere, openConnectorsDoor } from './connectors-api.mjs';
 import { PRODUCT, CLAUDE_HOME, overlay, siteOf } from './connectors-contract.mjs';
+import { openApp } from './app-install.mjs'; // 2027-01-02 (T-0446): the desk as an app
 import { MODULES_PAGE, openModulesDoor } from './modules/api.mjs'; // 2027-01-01 (T-0425): every outside link is a module
 import { findModules, openModules } from './modules/registry.mjs';
 import { boardConfig } from './board-config.mjs'; // Delta 2026-12-25 (T-0194): the config keys the board answer may send
@@ -263,6 +264,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     const origin = req.headers.origin; if (origin === undefined) return true; // the desk command sends none
     try { return LOCAL.has(hostName(new URL(origin).host)); } catch { return false; }
   };
+  const app = openApp({ config: store.config, publicDir });
   // Each board's own name (config.title) replaces the name of the product on the page and on the sign-in page.
   const named = (html) => namedPage(html, store.config);
   const withTickets = (f) => ({ ...f, tickets: () => flowTickets(store, store.kept()) });
@@ -352,6 +354,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
     try {
       if (!publicMode && INBOX_PATH.test(path)) return send(res, 404, { error: 'not_found' }); // Δ 2026-12-19 (T-0143): public listener only
       if (!publicMode && !addressedHere(req)) throw new DeskError('bad_host', 'this listener answers only requests addressed to this machine');
+      if (!publicMode && app.has(req.method, path)) return app.write(req, res, path);
       if (signIn && !publicMode) { // Δ 2026-12-25 (T-0269): the local door: health, the sign-in page, sign-in, sign-out, a token, a session
         const r = await signIn.enter(req, { path, page, search: url.search, method: req.method, readBody: () => readBody(req) });
         if (r.answer) return sendSignIn(res, r);
@@ -379,6 +382,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
           if (!v.ok) return deny(v.reason);
           jwtUser = v.user;
         }
+        if (app.has(req.method, path)) return app.write(req, res, path);
         if (path === '/logout' && req.method === 'POST') { sessions.end(req.headers.cookie); res.setHeader('set-cookie', publicCookie(null)); return send(res, 200, { ok: true }); }
         if (path === '/login' && req.method === 'GET') return writeAnswer(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...(reset ? RESET_HEADERS : {}) }, (reset?.page ?? String)(named(await readFile(join(publicDir, 'login.html'), 'utf8'))));
         // 2027-01-01 (T-0437): a forgotten passcode: ask for a link, then set a new one with it. Each is one line, so that the readers of the routes see its method and its calls.
