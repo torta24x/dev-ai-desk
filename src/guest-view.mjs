@@ -193,6 +193,7 @@ export const GUEST_ROUTES = Object.freeze([
   row('GET', /^\/api\/flow\/tasks$/, guestFlowTasks),
   row('GET', /^\/api\/flow\/agents\/[^/]+$/, guestFlowAgent, { gone: Object.freeze({ error: 'not_found', message: 'no such agent', reason: 'No such ticket' }) }),
   row('GET', /^\/api\/flow\/usage$/, guestFlowUsage),
+  row('GET', /^\/api\/flow\/later$/, 'refuse'), // Delta 2027-01-02 (T-0447): one owner's own messages
   row('GET', /^\/api\/system$/, guestSystem),
   row('POST', /^\/api\/system\/refresh$/, 'refuse'), // it writes a stamp file, and its answer tells whether a machine name is right
   row('GET', /^\/api\/system\/usage$/, guestSystemUsage),

@@ -93,7 +93,8 @@
       "fable": 1000000
     },
     "steps": ["Brief", "Plan", "Build", "Test", "Review", "Push", "PR", "CI", "Merge", "Deploy"],
-    "activeMs": 90000
+    "activeMs": 90000,
+    "ownerPrompts": { "dir": null, "days": 60, "person": null }
   },
   "activity": {
     "workerMaxMb": 1536

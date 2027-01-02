@@ -54,6 +54,7 @@ export const RULES = Object.freeze([
   row('flow-tasks', 'GET', /^\/api\/flow\/tasks$/, ALL),
   row('flow-usage', 'GET', /^\/api\/flow\/usage$/, ALL),
   row('flow-agent', 'GET', /^\/api\/flow\/agents\/[^/\s]+$/, ALL),
+  row('flow-later', 'GET', /^\/api\/flow\/later$/, ADMIN), // Delta 2027-01-02 (T-0447): one owner's own messages; to others as an address that is not there
   row('system', 'GET', /^\/api\/system$/, WORK),
   row('chainflow', 'GET', /^\/api\/chainflow$/, ALL),
   row('layout', 'GET', /^\/api\/layout$/, PEOPLE),

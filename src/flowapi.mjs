@@ -189,7 +189,9 @@ function detailOf(nodes, inWin, all, runCounts = (a) => runCountsOf(a.result)) {
 // Delta 2026-12-25 (T-0256): see (src/guest-view.mjs) of a guest: hidden agents go before a list is cut, words and machines a guest does not read are no
 // filter, and the body has its facts beside it (flowFacts). It is not yet a guest's answer: see.answer makes that. For everybody else nothing changes.
 // Delta 2026-12-29 (T-0328): stamp puts the round of the list in the /api/flow body, null before the first list and after a failed reading; a desk with no collector has none.
-export function flowRoute(flow, path, params, { turn = null, see = null, stamp = false } = {}) {
+// Delta 2027-01-02 (T-0447): later (src/owner-words.mjs) is given for the one person whose messages they are; a count, never a text. It is in the part that
+// the tag covers, not in the kept one: everybody else gets the body and the tag of before.
+export function flowRoute(flow, path, params, { turn = null, see = null, stamp = false, later = null } = {}) {
   const guest = see?.guest ? see : null;
   const db = flow?.db ?? null; const config = flow?.config ?? {};
   let ticketList = null; // read once per request (flow-route-rereads-tickets-and-agents)
@@ -246,11 +248,12 @@ export function flowRoute(flow, path, params, { turn = null, see = null, stamp =
     };
     const collector = flow?.status ? flow.status() : null; // with the list: a round that ends during the build is in the next answer
     const light = { round, figureAt: collector?.lastAt ?? null, machines: flow?.inboxDir ? inboxMachines(flow.inboxDir, now, { here: hereNames(config) }) : [], // Δ 2026-12-19 (T-0143): reporting machines, for "last seen"
+      later: later ? { later: { counts: later.counts(tickets()), blocks: later.stats().good } } : {},
       look: isLook(config.flow?.look) ? { look: config.flow.look } : {}, // Δ 2026-12-15 (T-0139): look switch
       chainFlow: flow?.chainFlow ? { chainFlow: { ...(table?.word ?? flow.chainFlow.current()), models: allStageModels() } } : {} }; // Δ 2026-12-12 (T-0119): chain flow block. Δ 2026-12-21 (T-0172): every flow's map (fable too)
     const finish = (kept) => { const { graph, summary, parts, detail } = kept;
       const body = { ...graph, summary: { ...summary, figure: summary.figure && { ...summary.figure, at: light.figureAt } }, ...parts, ...light.round, collector, at: Date.now(),
-        machines: light.machines, ...light.look, ...(detail ? { detail } : {}), ...light.chainFlow };
+        machines: light.machines, ...light.look, ...(detail ? { detail } : {}), ...light.chainFlow, ...light.later };
       if (guest) return guestBody(body);
       return rows ? cache.mark(body, kept, light) : body; };
     const guestBody = (body) => { // no mark: a guest's tag is worked out from his own answer

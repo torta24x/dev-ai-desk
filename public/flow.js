@@ -991,8 +991,8 @@ function paintFlow(svg, layout, { document: doc = svg.ownerDocument, focus = nul
 }
 // ---- the grid of "All chains" (T-0447) ----
 // Delta 2027-01-02 (T-0447): paints flowpick's layoutGrid. Nothing here carries data-node: an item says what a press does by data-open (its
-// chain), data-cell (its agents) or data-agent (one agent). Texts are cut by count; the two clips hold a text of wide letters in its column.
-const GRID_KEYS = ['agent', 'cell', 'open'];
+// chain), data-cell (its agents), data-later (the later messages of its ticket) or data-agent (one agent). Texts are cut by count; the two clips hold a text of wide letters in its column.
+const GRID_KEYS = ['agent', 'cell', 'later', 'open'];
 // Delta 2027-01-02 (T-0447 rework 1): what the grid on an svg shows, whole. The same again is not painted: the element under a pressed pointer stays.
 const GRID_SHOWN = new WeakMap();
 function leaveGrid(svg) {
@@ -1049,6 +1049,9 @@ function paintGrid(svg, layout, { document: doc, focus = null, matches = null })
     const prompt = press(p, 'gprompt', { open: r.id }, text('gp1', p.x + 8, p.y + 19, p.label), text('gp2', p.x + 8, p.y + 35, p.sub)); prompt.setAttribute('clip-path', 'url(#grid-prompt-clip)');
     el.append(prompt);
     if (r.extra) el.append(press(r.extra, 'gextrabox', { cell: r.extra.id }, ...(r.extra.running ? [live(r.extra.x + 8, wide ? p.y + 31 : p.y + 22)] : []), text('gextra', r.extra.x + (r.extra.running ? 16 : 4), wide ? p.y + 35 : p.y + 26, r.extra.label)));
+    // Delta 2027-01-02 (T-0447): the short form says the full words in its title
+    if (r.later) el.append(press({ ...r.later, title: r.later.short ? r.later.title : '' }, 'glaterbox', { later: r.id, testid: 'grid-later' },
+      wide ? text('glater', r.later.x + 4, p.y + 35, r.later.label) : text('glater', r.later.x + r.later.w / 2, p.y + 26, r.later.label, { 'text-anchor': 'middle' })));
     if (r.lead) el.append(press(r.lead, `gleadbox${r.lead.running ? '' : ' ended'}`, { agent: r.lead.agentId }, ...(r.lead.running ? [live(r.lead.x + 12, r.lead.y + 22)] : []), text('glead', r.lead.x + (r.lead.running ? 24 : 8), r.lead.y + 26, r.lead.label)));
     for (const c of r.cells) {
       const w = wide ? 30 : c.w, h = wide ? 24 : 36, x = c.x + (c.w - w) / 2, y = c.y + (c.h - h) / 2;

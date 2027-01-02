@@ -44,6 +44,7 @@ export const ROUTES = T(`
   GET   /api/flow/agents/x                      both   avg
   GET   /api/flow/tasks                         both   avg
   GET   /api/flow/usage                         both   avg
+  GET   /api/flow/later                         both   a      T-0447
   GET   /api/system                             both   ag
   GET   /api/chainflow                          both   avg
   GET   /api/layout                             both   av

@@ -96,7 +96,7 @@ test('DDI-T9: board and flow polls are gzip on first load, 304 under 1 KB on a r
     await page.goto(base + '/', { waitUntil: 'load' });
     await page.waitForSelector('#board .card');
     await page.click('#stripR'); // Delta 2026-12-29 (T-0336): was the narrow card; the side tab opens Activity (the Activity card in front): its graph polls /api/flow/*
-    await page.waitForSelector('[data-open]', { state: 'attached', timeout: 15_000 }); await page.click('[data-open]'); // T-0447: All chains is a grid; open the first chain
+    await page.waitForSelector('[data-open]', { state: 'attached', timeout: 15_000 }); await page.click('[data-open]', { position: { x: 24, y: 10 } }); // a click on its words; T-0447: All chains is a grid; open the first chain
     await page.waitForSelector('[data-node]', { state: 'attached', timeout: 15_000 }).catch((e) => { throw new Error(`no graph card: ${log.map(see).join(' | ')}`, { cause: e }); });
     await quiet(page, log);
 

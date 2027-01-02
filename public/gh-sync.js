@@ -24,7 +24,7 @@ export function mountGhSync({ document, bar, board = null, api, openTicket = () 
     for (const card of all('.card')) { const l = s.links?.[card.dataset.key]; if (l) put(card.querySelector('.id'), l.url, `${card.dataset.key}: open it on GitHub`); }
   }
   function draw() {
-    paint(); const on = s && !s.off; btn.hidden = !on; if (!on) { show(false); return; } const out = s.accounts.filter((a) => a.state !== 'ok').length;
+    paint(); const on = s && !s.off; btn.hidden = !on; if (!on) { show(false); return; } const out = s.accounts.filter((a) => a.state !== 'ok' && a.state !== 'not read').length; // not read yet = no answer, not a missing sign-in
     btn.textContent = `GitHub ${s.linked}${s.asks.length ? `, ${s.asks.length} waits` : ''}${out ? ', sign-in needed' : ''}`; btn.dataset.tone = s.asks.length || out || s.lost.length ? 'warn' : s.ok ? 'ok' : 'warn'; if (!box.hidden) fill();
   }
   const poll = async () => { if (!mayAsk()) { s = null; draw(); return; } try { s = await api('GET', '/api/gh-sync'); } catch { return; } draw(); }; schedule?.(poll, 60_000);

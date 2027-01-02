@@ -67,7 +67,7 @@ const EXTRA = [['HEAD', '/'], ['GET', '/board.css'], ['GET', '/panes.js'], ['GET
 // Delta 2027-01-01 (T-0437, owner "Forgot the password , please add forgot password option on the page"): /login/forgot and /login/reset did not exist when the
 // answers were kept; with no public.reset they answer as an unknown address, which FGT-T1 holds byte for byte. No kept answer is recorded again.
 // Delta 2027-01-02 (T-0446, owner "Prefer to have an internal app"): the five addresses of the app are new; APP-T3 holds them on each door. No kept answer is recorded again.
-const SINCE = ['/board', '/board/T-1', '/login/forgot', '/login/reset', '/app.webmanifest', '/app-180.png', '/app-192.png', '/app-512.png', '/app-maskable-512.png'];
+const SINCE = ['/board', '/board/T-1', '/login/forgot', '/login/reset', '/app.webmanifest', '/app-180.png', '/app-192.png', '/app-512.png', '/app-maskable-512.png', '/api/flow/later' /* T-0447: a route of after the record; OWM-T6 holds its answers */];
 export const callList = () => [...ROUTES.filter((r) => !SINCE.includes(r.path) && !(r.method === 'POST' && (r.path === '/login' || r.path === '/logout'))).map((r) => [r.method, r.path]), ...EXTRA];
 
 // What the caller sends on each door, while the sign-in is off: local = the x-desk-user header; public = the session cookie of a person

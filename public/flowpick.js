@@ -99,11 +99,13 @@ const STAGE_AT = new Map(GRID_STAGES.map((s, i) => [s, i]));
 // The graph as rows. detail: the answer's times per agentId (a view user may have none). repoOrder: the order of an earlier call, so a
 // refresh moves nothing: a known repo keeps its place (also one that is out of view now), a new one goes below, no repo is always last.
 // One pass over the nodes; the edges are not read and no node is written on.
-export function chainRows(graph, detail = {}, { repoOrder = null } = {}) {
+// Delta 2027-01-02 (T-0447): later: { 'T-0447': 6 }, how many later messages name a ticket. A row has the key only when it has some.
+export function chainRows(graph, detail = {}, { repoOrder = null, later = null } = {}) {
   const times = detail ?? {}; const chains = []; const repos = new Map(); let c = null;
   const begin = (id, ask) => {
     c = { id, repo: ask?.repo || null, prompt: String(ask?.label ?? '').trim() || 'no prompt found', ticket: ask?.ticket ?? null, lead: null, cells: GRID_STAGES.map(() => null),
       last: -1, extra: [], leads: [], leadOnly: false, ids: { prompt: ask ? [ask.id] : [] }, lone: !ask, newest: 0 };
+    const n = ask?.ticket ? Number(later?.[ask.ticket]) || 0 : 0; if (n > 0) c.later = n;
     chains.push(c);
   };
   let i = -1;
@@ -179,16 +181,28 @@ export function layoutGrid(data, { w, matches = null, bump = 0 } = {}) {
       const r = data.rows[at]; at += 1; const top = y; const mid = y + G.row / 2; const base = { row: r.id, ticket: r.ticket, y, h: G.row };
       const more = r.extra.length ? `+ ${r.extra.length} helper${r.extra.length === 1 ? '' : 's'}` : '';
       const helps = { running: r.extra.some((a) => a.state === 'active'), blocked: r.extra.some((a) => Boolean(a.blocked)) }; const moreW = more ? Math.ceil(more.length * px11) + 8 + (helps.running ? 12 : 0) : 0;
-      const sub = r.ticket ?? 'no ticket'; const subW = wide ? wP - 8 - moreW : wP - 8 - moreW - G.gap;
-      const prompt = put({ ...base, id: `${r.id}|prompt`, kind: 'prompt', ids: r.ids.prompt, x: xP, w: wide || !more ? wP : wP - moreW - G.gap,
-        label: cutAt(r.prompt, (wide || !more ? wP : wP - moreW - G.gap) - 12, px13), sub: cutAt(sub, subW, px11), title: r.prompt, aria: `Open chain ${sub}: ${r.prompt}` });
+      // Delta 2027-01-02 (T-0447): "+ 6 later" behind the ticket and the helpers. Wide: the ticket text comes first, then the full words, then "+6", and only then the
+      // ticket text gives way. Narrow: always "+6", a target of its own left of the helpers.
+      const n = r.later ?? 0, words = (t) => ({ label: t, w: Math.ceil(t.length * px11) + 8 }); const full = words(n > 99 ? '+ 99+ later' : `+ ${n} later`), brief = words(n > 99 ? '+99+' : `+${n}`);
+      const taken = wide || !n ? 0 : 44 + G.gap, promptW = (wide || !more ? wP : wP - moreW - G.gap) - taken;
+      const sub = r.ticket ?? 'no ticket'; const subW = (wide ? wP - 8 - moreW : wP - 8 - moreW - G.gap) - taken;
+      const moreX = (t) => xP + 8 + Math.ceil(textW(t, px11)) + 4, laterX = (t) => (more ? moreX(t) + moreW : xP + 8 + Math.ceil(textW(t, px11))) + 6;
+      let subText = cutAt(sub, subW, px11), mark = null;
+      if (n && !wide) mark = { ...brief, w: 44, h: 44, x: pad + wP - moreW - (more ? G.gap : 0) - 44, short: true };
+      else if (n) {
+        const fits = (x) => laterX(subText) + x.w <= xP + wP - 4; const long = fits(full); if (!long && !fits(brief)) subText = cutAt(sub, subW - brief.w - 6, px11);
+        mark = { ...(long ? full : brief), h: 20, x: laterX(subText), y: y + 22, short: !long };
+      }
+      const prompt = put({ ...base, id: `${r.id}|prompt`, kind: 'prompt', ids: r.ids.prompt, x: xP, w: promptW,
+        label: cutAt(r.prompt, promptW - 12, px13), sub: subText, title: r.prompt, aria: `Open chain ${sub}: ${r.prompt}` });
       const cells = []; const row = { id: r.id, y: top, h: G.row, prompt, lead: null, extra: null, line: null, cells };
       if (more) {
         // wide: behind the ticket on the second line; narrow: a target of its own at the right end
-        const place = wide ? { x: xP + 8 + Math.ceil(textW(prompt.sub, px11)) + 4, y: y + 22, h: 20 } : { x: pad + wP - moreW };
+        const place = wide ? { x: moreX(prompt.sub), y: y + 22, h: 20 } : { x: pad + wP - moreW };
         row.extra = put({ ...base, id: `${r.id}|extra`, kind: 'extra', ids: r.extra.map((a) => a.id), w: moreW, ...place, label: more, n: r.extra.length, agents: r.extra, ...helps,
           aria: `${r.extra.length} helper${r.extra.length === 1 ? '' : 's'}${marksOf(helps)}, ${tail(r, g.label)}` });
       }
+      if (mark) { const said = `${n} later message${n === 1 ? '' : 's'} of yours`; row.later = put({ ...base, id: `${r.id}|later`, kind: 'later', ids: r.ids.prompt, n, ...mark, title: said, aria: `${said}, ${tail(r, g.label)}` }); }
       if (r.leadOnly) {
         if (!wide) y += G.row;
         const lw = wide ? GRID_STAGES.length * wS : wP; const { running, blocked, more: rest } = r.lead; const plus = rest ? ` + ${rest}` : '';

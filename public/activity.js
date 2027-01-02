@@ -245,10 +245,11 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   // owner 12-04: "scroll was supposed to scroll the page": a plain wheel is left to the page. A trackpad pinch arrives as a wheel with ctrlKey.
   let clickTimer = null; let drag = null; let dragged = false;
   const nodeOf = (t) => t?.closest?.('[data-node]')?.dataset.node ?? null;
-  // Delta 2027-01-02 (T-0447): what a press on the grid means. Three reads, the innermost thing first.
+  // Delta 2027-01-02 (T-0447): what a press on the grid means. Four reads, the innermost thing first.
   const gridItem = (t) => {
     const agent = t?.closest?.('[data-agent]'); if (agent) return { el: agent, go: () => openAgent(agent.dataset.agent) };
     const cell = t?.closest?.('[data-cell]'); if (cell) return { el: cell, go: () => openCell(cell.dataset.cell) };
+    const more = t?.closest?.('[data-later]'); if (more) return { el: more, go: () => openLater(more.dataset.later) };
     const open = t?.closest?.('[data-open]'); return open ? { el: open, go: () => openChain(open.dataset.open) } : null;
   };
   const openCell = (key) => {
@@ -267,7 +268,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     // the keyboard only: a row that moves under a pressed pointer would lose the click
     if (!inGrid() || painting || Date.now() - pressedAt < 600) return;
     const d = gridItem(ev.target)?.el; if (!d) return;
-    const n = S.layout.nodes.find((x) => (d.dataset.cell !== undefined ? x.id === d.dataset.cell : d.dataset.open !== undefined ? x.kind === 'prompt' && x.row === d.dataset.open : x.kind === 'lead' && x.agentId === d.dataset.agent));
+    const n = S.layout.nodes.find((x) => (d.dataset.cell !== undefined ? x.id === d.dataset.cell : d.dataset.later !== undefined ? x.kind === 'later' && x.row === d.dataset.later : d.dataset.open !== undefined ? x.kind === 'prompt' && x.row === d.dataset.open : x.kind === 'lead' && x.agentId === d.dataset.agent));
     if (n) reveal(n);
   });
   svg.addEventListener('click', (ev) => {
@@ -351,7 +352,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
     const lit = matches(); S.chainIds = sub ? new Set(sub.nodes.map((n) => n.id)) : null;
     if (sub) S.layout = F.layoutFlow(sub);
     else {
-      const r = F.chainRows(g, S.flow.detail ?? {}, { repoOrder }); repoOrder = r.repoOrder; S.layout = F.layoutGrid(r, { w: size().w, matches: lit && new Set(lit), bump: parseFloat(browser.getComputedStyle?.(rootEl)?.getPropertyValue?.('--fs-bump')) || 0 });
+      const laterCounts = S.flow.later?.counts ?? null; const r = F.chainRows(g, S.flow.detail ?? {}, { repoOrder, later: laterCounts }); repoOrder = r.repoOrder; S.layout = F.layoutGrid(r, { w: size().w, matches: lit && new Set(lit), bump: parseFloat(browser.getComputedStyle?.(rootEl)?.getPropertyValue?.('--fs-bump')) || 0 });
     }
     const m = found(); if (m && S.matchIdx >= m.length) S.matchIdx = 0;
     if (sub ? lit && S.focus && !S.chainIds.has(S.focus) : !S.layout.nodes.some((n) => n.id === S.focus)) S.focus = (sub ? m : S.layout.places)[S.matchIdx] ?? null;
@@ -447,7 +448,7 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
   function drawStamp() {
     const text = !beatAt ? `Updated ${S.at ? new Date(S.at).toLocaleTimeString() : 'not yet'}, every ${Math.round(refreshMs / 1000)} s`
       : S.at === null ? 'Reading' : stale() ? `Not updated since ${hms(S.beat)}` : `Updated ${hms(beatAt() ?? S.beat)}`;
-    upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), text);
+    upd.replaceChildren(h('span', { className: 'livedot', attrs: { 'aria-hidden': 'true' } }), S.flow.later?.blocks === 0 ? `${text}, no messages from your other machine yet` : text); // T-0447: the one person only; gone with the first message
   }
   // Numbers of an older round than the header's are never shown beside it: the card stands empty from the moment it comes to the front
   // until its own read lands. A read that fails takes the veil away: the old numbers, and the word that they are old.
@@ -580,6 +581,39 @@ export function createActivity({ document: doc, api, openPanel, openTicket = () 
       }))));
     S.panel = panel;
     if (!(await openPanel(panel, { close: () => { panel.remove(); if (S.panel === panel) S.panel = null; } }))) { if (S.panel === panel) S.panel = null; return false; }
+    const show = () => panel.classList.add('open');
+    if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
+    return true;
+  }
+  // Delta 2027-01-02 (T-0447): the later messages of the ticket of one row, old to new, under its first prompt. Their texts are asked for here and nowhere
+  // else, and go in as textContent only: none is in the address, a title or the console.
+  const timeWord = (at) => { const d = new Date(at ?? NaN); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(); };
+  async function openLater(rowId) {
+    const row = S.layout.rows?.find((r) => r.id === rowId); if (!row?.prompt.ticket) return false;
+    const mine = ++openSeq; const from = panelId;
+    let a = null; try { a = await api(`/api/flow/later?ticket=${encodeURIComponent(row.prompt.ticket)}`); } catch { a = null; }
+    if (mine !== openSeq) return true;
+    if (S.panel && overlay?.isOpen(S.panel)) { if (!(await hushed(() => overlay.close(S.panel)))) return false; }
+    if (mine !== openSeq) return true;
+    if (from && !panelId) address?.set([]);
+    const name = a ? `Your messages (${a.total + 1})` : 'Your messages';
+    const msg = (m) => h('div', { className: 'lmsg', data: { testid: 'later-msg' } },
+      h('div', { className: 'lhead' }, h('span', { text: timeWord(m.at), data: { testid: 'later-at' } }), m.images ? h('span', { text: `[image] ${m.images}` }) : '', m.cut ? h('span', { text: 'cut' }) : ''),
+      h('div', { className: 'ltext', text: m.text, data: { testid: 'later-text' } }));
+    const notes = [a ? '' : 'No messages found', a?.older ? `${a.older} older not shown` : '', a?.gone ? `${a.gone} no longer on this disk` : '', a?.bad ? `${a.bad} blocks could not be read` : '', 'Messages typed on this machine are not shown'].filter(Boolean);
+    const panel = h('aside', { className: 'panel apanel', attrs: { role: 'dialog', 'aria-label': name } },
+      h('header', { className: 'phead' }, h('div', { className: 'prow' }, h('h3', { className: 'ptitle', text: name }),
+        h('button', { className: 'x', text: 'Close', attrs: { type: 'button' }, on: { click: () => overlay?.close(panel) } }))),
+      h('div', { className: 'pbody' }, a ? h('div', { className: 'lmsgs', data: { testid: 'later-list' } }, ...[{ at: a.madeAt, text: row.prompt.title }, ...a.messages].map(msg)) : '',
+        h('div', { className: 'lnotes' }, ...notes.map((text) => h('div', { text, data: { testid: 'later-note' } })))));
+    S.panel = panel;
+    // The focus goes back to the item of the row, found now: a refresh may have painted a new one. A press on something else keeps its own focus.
+    const shut = () => {
+      const held = doc.activeElement; const ours = !held || held === doc.body || panel.contains(held) || svg.contains(held);
+      panel.remove(); if (S.panel === panel) S.panel = null;
+      if (ours) Array.from(svg.querySelectorAll('[data-later]')).find((x) => x.dataset.later === rowId)?.focus?.({ preventScroll: true });
+    };
+    if (!(await openPanel(panel, { close: shut }))) { if (S.panel === panel) S.panel = null; return false; }
     const show = () => panel.classList.add('open');
     if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
     return true;

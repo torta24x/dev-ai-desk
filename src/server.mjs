@@ -18,6 +18,7 @@ import { isPage, loginFor, safeNext } from '../public/address.js'; // Delta 2026
 import { startLoopLag } from './loop-lag.mjs';
 import { decisionsFor } from './decide-rule.mjs';
 import { pagesReader } from './decisions.mjs';
+import { openOwnerWords } from './owner-words.mjs'; // Delta 2027-01-02 (T-0447)
 import { step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRoute } from './flowapi.mjs';
@@ -232,6 +233,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   };
   const handoverHere = (req, handover) => Boolean(handover) && LOOPBACK.has(req.socket.server?.address()?.address) && !RELAYED.some((h) => h in req.headers);
   const held = arguments[1]?.held ?? null; // Δ 2026-12-25 (T-0247): held() -> the id of the handover run that holds the accounts, or null; on both listeners, for both change the same sign-in
+  const ownerWords = given.ownerWords ?? null, wordsOwner = store.config.flow?.ownerPrompts?.person ?? store.config.owners?.[0]; // Delta 2027-01-02 (T-0447): openOwnerWords(...) or null, and the one owner whose messages they are
   const layouts = arguments[1]?.layouts ?? null; // Δ 2026-12-22 (T-0218): openLayouts(...) or null (sizes are not kept)
   const ticketShots = shotSettings(store.config.tickets?.shots, { home: process.env.HOME, warn: (m) => console.warn(m.replace('branches.', 'tickets.')) }); // Delta 2026-12-29 (T-0324): no root = off
   // Δ 2026-12-22 (T-0208): the reader with its shots and events of this listener, made again only when the reader is another one.
@@ -527,11 +529,14 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const r = reportsSwitch(reportsFile, await readBody(req)); return send(res, r.status, r.body); // '/api/reports/switch'
       }
       if (req.method === 'GET' && path === '/api/pipeline') return send(res, 200, pipeline ? pipeline.answer() : { off: true });
+      // Delta 2027-01-02 (T-0447): the later messages of a ticket go to their one person. For anybody else, and for a ticket with none, this line does nothing: the answer is the 404 below.
+      const later = ownerWords && who === wordsOwner && store.config.owners.includes(who) && !see.guest ? ownerWords : null, laterOf = url.searchParams.get('ticket') ?? '';
+      if (later && req.method === 'GET' && path === '/api/flow/later' && /^T-\d{1,6}$/.test(laterOf)) { const answer = await later.read(laterOf, store.kept()); if (answer) return send(res, 200, answer); }
       // The Flow card: agents, tasks, the graph and usage, from the collector's tables (prompts only past the check above).
       if (req.method === 'GET' && (path === '/api/flow' || path.startsWith('/api/flow/')))
         { const lists = flow?.cache && !see.guest && url.searchParams.get('stamp') === '1' && (path === '/api/flow/agents' || path === '/api/flow/tasks'); // Delta 2026-12-29 (T-0328): the lists read the tables, so settled is false while a round writes them
           const of = lists ? { round: flow.cache.round(), settled: !flow.status?.().running } : null, wrap = of && ((rows) => ({ ...of, rows })); // read before the rows, in the same turn
-          const body = await flowRoute(flow && withTickets(flow), path, url.searchParams, { see, stamp: true, ...(flow?.cache ? { turn } : {}) }); return flow?.cache ? await sendFlow(res, flow.cache, body, wrap) : send(res, 200, body); }
+          const body = await flowRoute(flow && withTickets(flow), path, url.searchParams, { see, stamp: true, later, ...(flow?.cache ? { turn } : {}) }); return flow?.cache ? await sendFlow(res, flow.cache, body, wrap) : send(res, 200, body); }
       // Δ 2026-12-21 (T-0171, owner: "manual refresh option on dev desk"): POST /api/system/refresh. The sign-in check above covers it;
       // Δ 2026-12-22 (T-0171 review r2): the Origin check is here, on both listeners, the same as POST /api/layout and before the body is read.
       if (path === '/api/system/refresh' && req.method === 'POST' && !fromOwnPage(req.headers)) throw new DeskError('bad_origin', 'refused');
@@ -626,7 +631,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const host = config.host ?? '127.0.0.1'; const port = Number(process.env.DESK_PORT ?? config.port ?? 4780);
   if ((host === '0.0.0.0' || host === '::') && !config.allowedHosts?.length)
     console.warn(`${PRODUCT} listens on ${host}, but the local listener trusts x-desk-user and is not for the network: set host to 127.0.0.1 and use the SSH tunnel or the public listener`);
-  let modules = null; stopBySignal(() => accountsBehind(modules?.part('claude')?.accounts)); // 2027-01-01 (T-0425): the accounts of that moment
+  let modules = null, ownerWords = null; stopBySignal(() => { ownerWords?.stop(); return accountsBehind(modules?.part('claude')?.accounts); }); // 2027-01-01 (T-0425): the accounts of that moment
   // Δ 2026-12-25 (T-0247): asked at each account door and before each prompt, whatever handover.enabled says: the shell can start a run without the tab.
   const runsDir = [config.handover?.runsDir, example.handover?.runsDir, join(dataDir, 'handover')].find((d) => typeof d === 'string' && d), held = openHolds({ runsDir: runsDir.startsWith('~/') ? join(home, runsDir.slice(2)) : runsDir }).heldBy;
   startLoopLag({ log: console.error });
@@ -662,8 +667,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   };
   const connectorsDoor = openConnectorsDoor({ connectors, config, fileConfig: () => fileConfig, passcodes, dbFile, dataDir, root: ROOT, home, gh: () => ghNameOf(config, example, home), deskPort: port, reposOn: () => modules.state('repos') === 'on', onChange }); // 2027-01-01 (T-0425): one for both listeners; it makes no file before the first change
   const modulesDoor = openModulesDoor({ modules, config, passcodes, dbFile, dataDir });
+  ownerWords = openOwnerWords({ dir: config.flow?.ownerPrompts?.dir, days: config.flow?.ownerPrompts?.days }); ownerWords?.start(); // Delta 2027-01-02 (T-0447): one for both listeners
   const layouts = openLayouts({ file: join(dataDir, 'layout.sqlite'), config, kindOf }); // Δ 2026-12-22 (T-0218): one store for both listeners
-  const both = { modules, modulesDoor, dataDir, inboxDir, logsDir: config.activityDir ?? site.projectsDir, viewProjects, passcodes, connectors: connectorsDoor, layouts, held };
+  const both = { modules, modulesDoor, dataDir, inboxDir, logsDir: config.activityDir ?? site.projectsDir, viewProjects, passcodes, connectors: connectorsDoor, layouts, held, ownerWords };
   // Optional second listener for outside access: login required, header ignored. Off unless config.public is set, and its module is on at this moment.
   const publicOn = publicOpens(config, modules);
   const reset = openReset({ config, dataDir, dbFile, passcodes, signInOn: Boolean(signIn), publicOpens: publicOn }); // 2027-01-01 (T-0437): for the public listener only

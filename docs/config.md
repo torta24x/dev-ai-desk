@@ -97,6 +97,9 @@ Prompts off (tabs.prompts):
 | flow.localMachine | object | { "id": "local", "label": "This machine" } | Id (a-z, 0-9, dash, 1-40 chars) and label of this machine in the graph. | {"id": "laptop", "label": "Laptop"} |
 | flow.oldNames | object | none | Only for a desk that is older than these ids: the names that its stored rows carry. `local` = this machine, `reporter` = the machine that pushes over ssh. Rows with the `local` name count as this machine; the inbox door refuses both. | {"local": "box", "reporter": "laptop"} |
 | flow.machines | object[] | [] | The other machines that report to this desk, { id, label }, in the order of the page. The first one is also the machine whose chain flow word is read. No label: the id with a capital. | [{"id": "laptop", "label": "Laptop"}] |
+| flow.ownerPrompts.dir | string | null | Folder with the day files (YYYY-MM-DD.md) that a hook of another machine writes: the messages a person typed there. Absolute path. The Activity page then shows "+ n later" beside the first prompt of a ticket. null, or no folder: off. Needs a restart. | "/path/to/day-files" |
+| flow.ownerPrompts.days | integer | 60 | How many days of these files are read. Needs a restart. | 60 |
+| flow.ownerPrompts.person | string | first of `owners` | The one owner whose messages they are. Nobody else sees them or their count; a name that is not in `owners` turns the part off. Needs a restart. | "owner" |
 | flow.modelExceptions | object[] | [] | Tickets allowed to use other models: flow (medium, advanced, advanced2 or advanced3; fable only for old history), role, tickets, models. | [{"flow": "medium", "role": "build", "tickets": ["T-0001"], "models": ["sonnet"]}] |
 
 ## public

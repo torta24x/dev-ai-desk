@@ -24,6 +24,9 @@ const LIMITS = { firstBytes: MB, maxBytes: 4 * MB, maxRows: 400 };
 const TOKEN_TEXT = /(?<![A-Za-z0-9])(?:gh[opsur]_|github_pat_|sk-ant-)[\w-]{4,}/g;
 // Keys of well-known services, by their own shape.
 const VENDOR = /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|AIza[\w-]{20,}|ASIA[0-9A-Z]{12,}|AGE-SECRET-KEY-1[A-Z0-9]{8,}|hooks\.slack\.com\/services\/[\w/-]{8,})/gi;
+// Delta 2027-01-02 (T-0447): the one-time token of a password link goes, in a link only: a folder named reset, "?reset=true" and "[hidden]" stay.
+// The folder or word may also be reset-password or password_reset, and one or two short parts ("confirm/MQ") may stand before the token.
+const RESET_TEXT = /(https?:\/\/[^\s"'`<>)]{1,2000}?[/?&#](?:(?:password|passcode)[_-]?)?reset(?:[_-]?(?:password|passcode))?(?:[=#]|\/(?:[A-Za-z0-9_-]{1,12}\/){0,2}))[A-Za-z0-9_.~%+=-]{16,}/gi;
 const PATH_TEXT = /https:\/\/[^\s"'`<>)]+|\/(?:home|Users|root)\/[^\s"'`)]*|(?<![\w./:-])(?:~|\/(?:tmp|var|etc|opt|mnt|srv))\/[^\s"'`)]*/g;
 // The CI filter hides from a word like "token" to the end of the line. In a chat that takes too much, so only the value
 // goes when it can be told apart: in quotes, one word after = or a --flag, or a word that looks made up. Else (a
@@ -119,12 +122,12 @@ export function maskText(text) {
     return maskLine(l, st, cells && !isRule(l) && !isRule(lines[i + 1]) ? cells : [], i > 0 && GOES_ON.test(lines[i - 1].slice(-200)));
   });
   return homeless(redact(out.join('\n')).replace(VENDOR, '[token]'))
-    .replace(TOKEN_TEXT, '[token]').replace(PATH_TEXT, (m) => (m.startsWith('https://') ? m : '[path]'));
+    .replace(TOKEN_TEXT, '[token]').replace(RESET_TEXT, '$1[token]').replace(PATH_TEXT, (m) => (m.startsWith('https://') ? m : '[path]'));
 }
 export const cutText = (s, max) => (s.length > max ? s.slice(0, max).replace(/[\ud800-\udbff]$/, '') : s);
 // The mask runs on twice the length that is shown, so a long text cannot hold up the desk. The last word of that piece
 // may be half a secret and is dropped; one word without an end is not shown at all.
-function maskedTo(text, max) {
+export function maskedTo(text, max) {
   let s = text;
   if (s.length > 2 * max) { let end = 2 * max; while (end > 0 && !/\s/.test(s[end - 1])) end -= 1; s = end ? s.slice(0, end) : '[hidden]'; }
   const all = maskText(s).trim();

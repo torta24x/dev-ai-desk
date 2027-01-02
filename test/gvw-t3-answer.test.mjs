@@ -33,7 +33,7 @@ const OWN = [['GET', '/api/modules'], ['POST', '/api/modules/ci/connect'], ['GET
   ['GET', '/api/chat/rows'], ['GET', '/api/chat/history'], ['GET', '/api/chat/audit'], ['POST', '/api/chat/pick'], ['POST', '/api/chat/stop'], ['POST', '/api/chat/switch'], ['POST', '/api/chat/cancel'],
   ['GET', '/api/docs/file'], ['GET', '/api/docs/flows'], ['GET', '/api/prompts/P-0001'], ['POST', '/api/prompts/P-0001/messages'], ['POST', '/api/prompts/P-0001/reply'],
   ['GET', '/api/ci/runs/zz-1'], ['GET', '/api/ci/runs/zz-1/log'], ['GET', '/api/ci/runs/zz-1/log/download'], ['GET', '/api/ci/runs']]; // CI: filtered inside its own route (K5), proven by GVW-T8
-const REFUSED = [['POST', '/api/usage/refresh'], ['POST', '/api/system/refresh'], ['POST', '/api/tickets/T-0001/claim']]; // the claim: its clash answer reads hidden tickets; the second would tell a machine name by its answer
+const REFUSED = [['POST', '/api/usage/refresh'], ['POST', '/api/system/refresh'], ['POST', '/api/tickets/T-0001/claim'], ['GET', '/api/flow/later']]; // T-0447: the owner's own messages; // the claim: its clash answer reads hidden tickets; the second would tell a machine name by its answer
 const UNKNOWN = [['GET', '/api/zz-new'], ['GET', '/api/boardx'], ['GET', '/zz/api/board'], ['GET', '/api/board/zz'], ['GET', '/api/board\n'], ['POST', '/api/board'], ['GET', '/api/systemx'], ['GET', '/api/system/zz'],
   ['GET', '/api/tickets'], ['GET', '/api/tickets/T-0001/zz'], ['GET', '/api/tickets/T-0001/move'], ['DELETE', '/api/tickets/T-0001'], ['GET', '/api/flow/zz'], ['GET', '/api/system/refresh'], ['POST', '/api/zz-new'], ['POST', '/api/accounts/login'], ['POST', '/api/accounts/zz/use'], ['GET', '/'],
   // a new address under a route that has its own guard is not guarded yet
