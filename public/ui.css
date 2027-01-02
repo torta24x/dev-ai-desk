@@ -219,6 +219,15 @@ dd{color:var(--text)}
 .quick .quote{border-left:3px solid var(--status-warn)}
 .quick .qtext{color:var(--text)}
 .quick .qblock{color:var(--status-critical);font-weight:600}
+/* Delta 2027-01-02 (T-0450): the way to the page where the owner decides: a card, a tile, the quick look, the first line of a ticket. */
+.decide{flex:none;font-size:var(--fs-sm);font-weight:600;white-space:nowrap}
+a.decide{display:inline-flex;align-items:center;padding:0 var(--sp-2);border:1px solid var(--brand);border-radius:var(--radius-sm);color:var(--brand);text-decoration:none}
+a.decide:hover{background:var(--hover-tint)}
+span.decide{color:var(--text-muted);font-weight:500}
+.quick > .decide{align-self:flex-start}
+.pdecide{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);padding:var(--sp-2) var(--sp-3);border:1px solid var(--brand);border-radius:var(--radius)}
+.pdecide > span{min-width:0;overflow-wrap:anywhere;font-weight:600}
+@media (max-width:640px){.pdecide > a.decide{min-height:44px}}
 .toast{background:var(--surface-raised);color:var(--text);border:1px solid var(--border-strong);box-shadow:var(--elev-2);padding:var(--sp-2) var(--sp-3);border-radius:var(--radius);font-size:var(--fs-row)}
 
 /* Dialog, sheet, New ticket form. */

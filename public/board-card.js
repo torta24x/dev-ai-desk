@@ -60,8 +60,8 @@
     return { name: s, tone: h % 6 };
   };
   const PIC = /\.(png|jpe?g|webp)$/i;
-  function view(t, { now = Date.now(), guest = false, column = '', agents = null } = {}) {
-    const D = panel(); const v = D.tileView(t, now, guest);
+  function view(t, { now = Date.now(), guest = false, column = '', agents = null, decide = null } = {}) {
+    const D = panel(); const v = D.tileView(t, now, guest, decide);
     const status = [];
     if (v.blocked) status.push({ kind: 'blocked', text: v.blockTitle, title: v.blockTitle });
     else if (t.status === 'waiting_owner') status.push({ kind: 'waiting', text: 'Waiting on you', title: 'Waiting on you' });
@@ -91,7 +91,7 @@
   function build(document, t, opts = {}) {
     const { now = Date.now(), column = '', agents = null, branchHover = false, branchNames = () => [] } = opts; const guest = Boolean(typeof opts.guest === 'function' ? opts.guest() : opts.guest);
     const fields = Array.isArray(opts.fields) ? opts.fields : [...DEFAULTS.fields]; const has = (k) => fields.includes(k) && !(guest && GUEST_NO.includes(k));
-    const v = view(t, { now, guest, column, agents }); const el = mk(document);
+    const v = view(t, { now, guest, column, agents, decide: opts.decide }); const el = mk(document);
     const chips = [];
     const chip = (cls, text, title, data) => { const c = el('span', { className: `jchip ${cls}`, textContent: text, title }); for (const [k, x] of Object.entries(data ?? {})) c.dataset[k] = x; return c; };
     if (v.foreign) chips.push(chip('cstate jforeign', v.foreign, v.foreign));
@@ -108,6 +108,8 @@
       if (s.kind === 'waiting') return el('div', { className: 'jstat jwait', title: s.title }, el('span', { className: 'jwaiticon' }), el('span', { className: 'jtext', textContent: s.text }));
       return el('div', { className: 'jstat jauto' }, el('span', { className: 'cauto' + (s.hold ? ' hold' : ''), textContent: s.text, title: s.title }));
     });
+    // Delta 2027-01-02 (T-0450): the way to the decision page, the last status line
+    const mark = panel().decideMark?.(document, v.decide, t.key); if (mark) lines.push(el('div', { className: 'jstat jdecide' }, mark));
     const right = [];
     if (v.running) right.push(el('span', { className: 'crun', textContent: `running ${v.running}`, title: `${v.running} running` }));
     if (has('agent')) { const a = v.avatar; right.push(el('span', { className: 'jwho' + (a?.you ? ' you' : ''), textContent: a ? a.text : '', title: a ? a.title : '', hidden: !a })); }

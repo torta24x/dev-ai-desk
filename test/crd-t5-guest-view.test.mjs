@@ -41,5 +41,5 @@ test('CRD-T5 s3 a view user: nothing to edit, no + button, asks that cannot be t
   const o = await shown(t); assert.ok(byClass(o.el, 'addrow').length > 0); assert.ok(all(o.el, (n) => n.dataset?.editable === 'yes').length > 5);
 });
 test('CRD-T5 s4 the page hands the person to the tile, the drawer and the quick look', () => {
-  const html = page(); assert.match(html, /DeskPanel\.tile\(document, t, \{ guest: isGuest\(\)/); assert.match(html, /DeskPanel\.create\(\{[^\n]*readOnly: viewOnly[^\n]*guest: isGuest,/); assert.match(html, /DeskPanel\.quickLook\(document, t, \{ guest: isGuest\(\) \}\)/); assert.match(html, /const isGuest = \(\) =>/);
+  const html = page(); assert.match(html, /DeskPanel\.tile\(document, t, \{ guest: isGuest\(\)/); assert.match(html, /DeskPanel\.create\(\{[^\n]*readOnly: viewOnly[^\n]*guest: isGuest,/); assert.match(html, /DeskPanel\.quickLook\(document, t, \{ guest: isGuest\(\), decide: [^\n]*\}\)/); assert.match(html, /const isGuest = \(\) =>/);
 });

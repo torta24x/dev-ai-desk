@@ -1,5 +1,6 @@
 // Ticket store: the one place every rule of the board lives. The API, the CLI and the manager
 // agent all go through these functions, so a rule enforced here cannot be skipped from the UI.
+import { decideError } from './decide-rule.mjs';
 import { validSteps, STEP_MAX, STEPS_MAX } from './stage.mjs'; // T-0007
 import { DatabaseSync } from 'node:sqlite';
 import { posix, join as joinPath, dirname as dirOf } from 'node:path';
@@ -222,6 +223,11 @@ export function openStore(file, config) {
   const ownerFields = (who, patch) => {
     const touched = [...OWNER_ONLY.core.filter((k) => k in patch), ...OWNER_ONLY.fields.filter((k) => plainObject(patch.fields) && k in patch.fields).map((k) => 'fields.' + k)];
     if (touched.length && !config.owners.includes(who)) fail('owner_only', `only an owner sets ${touched.join(' and ')}, not ${who}`);
+  };
+  // Delta 2027-01-02 (T-0450): the page where an owner decides, { url, question? } or null.
+  const checkDecide = (fields) => {
+    if (!plainObject(fields) || fields.decide === undefined) return;
+    const why = decideError(fields.decide, config.decisions?.hosts ?? ['claude.ai']); if (why) fail('bad_value', `fields.decide ${why}`, 'Page address not allowed');
   };
   const known = (who) => { if (!config.users.includes(who)) fail('unknown_user', `unknown user: ${who}`); };
   const log = (id, who, action, detail = {}) =>
@@ -523,6 +529,7 @@ export function openStore(file, config) {
       if (plainObject(input.fields)) for (const k of LOOP_KEYS) if (k in input.fields) // Delta 2026-12-29 (T-0391)
         fail('bad_value', `fields.${k}: write the sheet with desk set after the ticket is made`, 'After the ticket is made');
       if (plainObject(input.fields) && input.fields.asks != null) checkAsks(input.fields.asks);
+      checkDecide(input.fields);
       const fields = Object.fromEntries(Object.entries(input.fields ?? {}).filter(([k]) => !deskKept(k))); // a new ticket starts with no pause and no marks it did not earn
       if (auto.length) fields.auto = auto; if (autoPending.length) fields.autoPending = autoPending;
       return tx(() => {
@@ -570,6 +577,7 @@ export function openStore(file, config) {
       known(who); checkValues(patch); ownerFields(who, patch);
       // Delta 2026-12-29 (T-0391): the runs and the verdict are the desk's; a sheet write or a run write stands alone and has its own path
       if (plainObject(patch.fields)) for (const k of LOOP_DESK) if (k in patch.fields) fail('bad_value', `fields.${k} is set by the desk`, 'Set by the desk');
+      checkDecide(patch.fields);
       if (loopWrite(patch)) {
         const keys = Object.keys(patch);
         const alone = 'addRuns' in patch ? keys.length === 1

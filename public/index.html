@@ -146,6 +146,8 @@ let boardIn = null; const boardReady = new Promise((r) => { boardIn = r; }); // 
 const me = () => $('me').value;
 const viewOnly = () => data.viewer?.kind === 'view'; // Delta 2026-12-25 (T-0269): a view user changes nothing: no drag, no move menu, a drawer to read
 const isGuest = () => Boolean(data.me) && !(data.config.owners || []).includes(data.me); // Delta 2026-12-24 (T-0240): me is a name on the public listener, or with the sign-in on
+// Delta 2027-01-02 (T-0450): what the desk says of the ticket's decision page; a view user gets none
+const decisionOf = (key) => (isGuest() ? null : data.decisions?.[key] ?? null);
 // Δ 2026-12-06 (T-0099): every GET goes through the conditional GET, so an unchanged poll is a bodiless 304 and the kept answer.
 // Δ 2026-12-16 (ship): plain fetch when condget.js is absent (r14 page tests run this script without it; FLW-T52/T53)
 const cond = globalThis.DeskCondGet ? DeskCondGet.create({ fetch: (path, opts) => fetch(path, opts) }) : { fetch: (path, opts) => fetch(path, opts) };
@@ -245,7 +247,7 @@ function render() {
     col.ondrop = (e) => { e.preventDefault(); if (drag && grab?.key === drag.t.key && dropOk(status) && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) letGo = { key: drag.t.key, left: e.clientX - grab.dx, top: e.clientY - grab.dy, at: Date.now() }; return dropOn(status); };
     if (!mine.length) col.append(el('div', { className: 'empty', textContent: 'Nothing here.' }));
     for (const t of mine) {
-      const card = roomy ? D.card(document, t, { guest: isGuest(), column: status, agents: agentsBy, fields: look.fields, branchHover: true, branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [] }) : DeskPanel.tile(document, t, { guest: isGuest(), branchHover: true, branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [] }); // Delta 2026-12-29 (T-0324): three lines, built in panel.js
+      const card = roomy ? D.card(document, t, { guest: isGuest(), column: status, agents: agentsBy, fields: look.fields, branchHover: true, branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [], decide: decisionOf(t.key) }) : DeskPanel.tile(document, t, { guest: isGuest(), branchHover: true, branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [], decide: decisionOf(t.key) }); // Delta 2026-12-29 (T-0324): three lines, built in panel.js
       { const m = moving.get(t.key); if (m && t.status !== m.to && Date.now() - m.at < 20000 && typeof card.className === 'string') card.className += ' sent'; } // its move is under way: faint, also after a draw
       card.onclick = () => openTicket(t.key);
       card.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); return quickLook(t.key, card); }
@@ -327,7 +329,7 @@ async function readBoard() {
   return true;
 }
 // The side panel on the left; the board stays in view behind it.
-const panel = DeskPanel.create({ document, api, moves: () => data.moves || {}, onOpen: () => globalThis.DeskBoard?.ticketIn?.(), onClose: () => globalThis.DeskBoard?.nav?.ticket(), readOnly: viewOnly, guest: isGuest, shot: (key, n) => fetch(`/api/tickets/${key}/shot?n=${n}`, { headers: { 'x-desk-user': me() } }), live: (key) => data.tickets.find((x) => x.key === key) ?? null, isOwner: () => (data.config.owners || []).includes(viewer()),
+const panel = DeskPanel.create({ document, api, decide: decisionOf, moves: () => data.moves || {}, onOpen: () => globalThis.DeskBoard?.ticketIn?.(), onClose: () => globalThis.DeskBoard?.nav?.ticket(), readOnly: viewOnly, guest: isGuest, shot: (key, n) => fetch(`/api/tickets/${key}/shot?n=${n}`, { headers: { 'x-desk-user': me() } }), live: (key) => data.tickets.find((x) => x.key === key) ?? null, isOwner: () => (data.config.owners || []).includes(viewer()),
   onChange: () => load(), confirm: (q) => confirm(q), requestPause: (t) => pauseSheetFor(t),
   github: (key) => globalThis.DeskGh?.of(key) ?? null, // T-0406
   branchNames: (v) => globalThis.DeskBoard?.branchNames?.(v) ?? [], // Delta 2026-12-24 (T-0240): asked late, the rule comes with a module that loads after this script
@@ -424,7 +426,7 @@ async function quickLook(key, anchor, byHover = false) {
   if (lookFor === key && !lookBox.hidden) { if (!byHover) DeskOverlay.close(lookBox); return; }
   lookFor = key; let t; try { t = await api('GET', '/api/tickets/' + key); } catch { return; }
   if (lookFor !== key) return;
-  lookBox.replaceChildren(DeskPanel.quickLook(document, t, { guest: isGuest() })); lookBox.hidden = false;
+  lookBox.replaceChildren(DeskPanel.quickLook(document, t, { guest: isGuest(), decide: decisionOf(t.key) })); lookBox.hidden = false;
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
   if (r) { const left = Math.min(r.right + 8, window.innerWidth - 340); lookBox.style.left = Math.max(8, left) + 'px'; lookBox.style.top = Math.max(8, Math.min(r.top, window.innerHeight - 320)) + 'px'; }
   DeskOverlay.open(lookBox, { close: () => { lookBox.hidden = true; lookFor = null; lookHover = lookSized = false; }, anchor });

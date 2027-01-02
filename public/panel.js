@@ -55,9 +55,12 @@
     if (typeof t.name === 'string' && t.name.trim() && sum) { const a = norm(sum), b = norm(t.name); if (a === b || b.startsWith(a)) return ''; }
     return sum;
   }
+  // Delta 2027-01-02 (T-0450): an open junior issue keeps its own words in fields.blocker. A text there is a reported problem, no stop. A view user sees what he saw before.
+  const quiet = (t, guest) => !guest && !['done', 'duplicate'].includes(t?.status) && t?.category === 'Junior issue' && typeof t.fields?.blocker === 'string';
+  const stopOf = (t, guest) => (quiet(t, guest) ? null : t.fields?.blocker);
   // What a card says, in plain words: whose move is next, how old it is, and the blocker when there is one.
-  function cardView(t, now = Date.now()) {
-    const b = t.fields?.blocker; const hours = Math.max(0, Math.floor((now - Date.parse(t.createdAt)) / 3_600_000));
+  function cardView(t, now = Date.now(), guest = false) {
+    const b = stopOf(t, guest); const hours = Math.max(0, Math.floor((now - Date.parse(t.createdAt)) / 3_600_000));
     const age = !Number.isFinite(hours) ? '' : hours < 1 ? 'new' : hours < 24 ? `${hours} hour${hours === 1 ? '' : 's'} old` : `${Math.floor(hours / 24)} day${hours < 48 ? '' : 's'} old`;
     const pause = t.status === 'building' && t.fields?.pauseRequested ? 'Pause requested' : '';
     const next = ['done', 'duplicate'].includes(t.status) ? ''
@@ -82,7 +85,7 @@
     history: 'receivedFrom receivedVia createdAt createdBy history',
   });
   const INNER = mapOf({ // the keys of t.fields
-    needs: 'blocker ownerNeeds ownerQuestion openQuestion question',
+    needs: 'blocker decide ownerNeeds ownerQuestion openQuestion question',
     status: 'pauseRequested pauseFile autoMove eta sensitive state hold waitsFor waitingOn dependsOn deployed live mergeSha mergedSha mergedPR',
     what: 'summary goal objective branchDescription scope taskType relatedTo asks promptFrom',
     result: 'expectedSheet testRuns testVerdict whatIDid result tryLink url artifact checks tests testOutput review handoff screenshots liveShots screenshotFiles shots designShots beforeAfter', // Delta 2026-12-29 (T-0391): the test loop keys
@@ -123,7 +126,7 @@
   }
   function needsOf(t, guest = false) {
     if (isClosed(t)) return null;
-    const items = needsItems(t, guest); const waiting = t.status === 'waiting_owner' && !items.length;
+    const items = needsItems(t, guest).filter((x) => x.k !== 'blocker' || !quiet(t, guest)); const waiting = t.status === 'waiting_owner' && !items.length;
     const asks = [].concat(t.fields?.asks ?? []).filter((a) => a?.who === 'owner' && a.state !== 'done').length;
     return items.length || waiting || asks ? { tone: items.some((x) => x.tone === 'critical') ? 'critical' : 'warn', items, asks, waiting } : null;
   }
@@ -170,19 +173,45 @@
     return here ? { reason: String(am.reason), hold: am.code === 'person_hold', title: `${am.reason}, since ${clock(am.at, now)}` } : null;
   }
   const whoOf = (next) => (!next ? '' : next.startsWith('Next: you') ? 'You' : next.startsWith('Next: manager') ? 'Manager' : 'Agent');
-  function tileView(t, now = Date.now(), guest = false) {
-    const v = cardView(t, now); const b = t.fields?.blocker; const stuck = !guest && !isClosed(t) && Boolean(testingOf(t)?.stuck); const blocked = !isClosed(t) && (Boolean(b) || stuck);
+  // Delta 2027-01-02 (T-0450): the way to the page where the owner decides, drawn from the entry the desk made (board answer, decisions), never from a field of the ticket.
+  const openOf = (e) => (Number.isInteger(e?.count) && e.count > 0 ? e.count : 0);
+  function pageLink(document, e, text) {
+    if (typeof e?.url !== 'string' || !e.url.startsWith('https://')) return '';
+    const a = mk(document)('a', { className: 'decide', href: e.url, target: '_blank', rel: 'noopener noreferrer', textContent: text }); a.dataset.testid = 'decide'; return a;
+  }
+  // It stands inside a card that opens, drags and takes keys: its own events end at it.
+  function decideMark(document, entry, key) {
+    if (entry?.state === 'missing' || entry?.state === 'answered') {
+      const s = mk(document)('span', { className: 'decide', textContent: entry.state === 'missing' ? 'page missing' : 'answered' }); s.dataset.testid = `decide-${entry.state}`; return s;
+    }
+    const n = openOf(entry); const a = entry?.state === 'link' ? pageLink(document, entry, n ? `Decide ${n}` : 'Decide') : ''; if (!a) return '';
+    if (n) a.title = `${n} open on this page`; a.setAttribute('aria-label', `Decide, ${key}, opens the page`);
+    a.onclick = (e) => e.stopPropagation();
+    a.onkeydown = (e) => { e.stopPropagation(); if (e.key === ' ') e.preventDefault(); };
+    a.ondragstart = (e) => { e.stopPropagation(); e.preventDefault(); };
+    return a;
+  }
+  // The first line of an open ticket.
+  function decideLine(document, entry) {
+    const n = openOf(entry); const link = entry?.state === 'link' ? pageLink(document, entry, 'Open the page') : '';
+    const text = link ? `Decide${n ? ` (${n} open)` : ''}${entry.question ? `: ${entry.question}` : ''}` : entry?.state === 'missing' ? 'Waits on you. Page missing.' : entry?.state === 'answered' ? 'Answered on the page. Move the ticket.' : '';
+    if (!text) return null;
+    const el = mk(document); const box = el('div', { className: 'pdecide' }, el('span', { textContent: text }), link); box.dataset.testid = 'decide-line'; return box;
+  }
+  function tileView(t, now = Date.now(), guest = false, entry = null) {
+    const v = cardView(t, now, guest); const b = stopOf(t, guest); const stuck = !guest && !isClosed(t) && Boolean(testingOf(t)?.stuck); const blocked = !isClosed(t) && (Boolean(b) || stuck);
     const blockTitle = stuck && !b ? `Testing: ${testingOf(t).stuckLine.replace(/^R/, 'r')}` : !blocked ? '' : isObj(b) ? `Blocked: ${some(b.what) ? say(b.what) : 'yes'}` : guest ? 'Blocked' : `Blocked: ${say(b)}`;
     const inner = !guest && typeof t.fields?.branch === 'string' ? t.fields.branch : ''; const full = String(t.branch || inner).trim();
     const age = guest ? { text: v.age, title: '' } : { text: agoOf(t.updatedAt, now), title: `Last change ${when(t.updatedAt)}` };
     const title = t.name == null ? '' : String(t.name); const lone = stuck && !b; const who = lone ? 'You' : whoOf(v.next); const whoTitle = lone ? 'testing needs you' : v.next.replace(/^Next: /, ''); const running = t.running > 0 ? t.running : 0;
     return { key: t.key, title, state: v.status, pause: Boolean(v.pause), who, whoTitle, blocked, blockTitle, running, auto: autoOf(t, now),
+      ...(entry && !guest ? { decide: entry } : {}),
       branch: full ? { short: full.replace(/^(feature|work)\//, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || full, full } : null, age: age.text ? age : null,
       label: [t.key, title, v.status, v.pause ? 'pause requested' : '', whoTitle ? `next: ${whoTitle}` : '', blocked ? (lone ? blockTitle.replace(/^T/, 't') : blockTitle.replace(/^Blocked/, 'blocked')) : '', running ? `${running} running` : ''].filter(Boolean).join(', ') };
   }
   // branchNames(full) -> the names the page knows; only a branch that is exactly one of them gets the hover mark.
-  function tile(document, t, { now = Date.now(), guest = false, branchNames = () => [], branchHover = false } = {}) {
-    const v = tileView(t, now, guest); const el = mk(document);
+  function tile(document, t, { now = Date.now(), guest = false, branchNames = () => [], branchHover = false, decide = null } = {}) {
+    const v = tileView(t, now, guest, decide); const el = mk(document);
     const state = el('span', { className: 'cstate', textContent: v.state, title: v.pause ? `${v.state}. Pause requested` : v.state }); if (v.pause) state.dataset.pause = '';
     const mark = v.blocked ? el('span', { className: 'cmark', title: v.blockTitle }) : ''; if (mark) mark.dataset.mark = 'blocked';
     const branch = v.branch ? el('span', { className: 'cbranch', textContent: v.branch.short, title: v.branch.full }) : '';
@@ -194,7 +223,7 @@
     const why = v.auto ? el('span', { className: 'cauto' + (v.auto.hold ? ' hold' : ''), textContent: v.auto.reason, title: v.auto.title }) : '';
     const card = el('div', { className: 'card' + (v.blocked ? ' blocked' : t.status === 'waiting_owner' ? ' you' : '') + (v.running ? ' running' : ''), tabIndex: 0, role: 'button', title: 'Click to open. Hover or press Space for a quick look.' },
       line('c1', el('span', { className: 'id', textContent: v.key }), v.title ? el('span', { className: 'ctitle', textContent: v.title, title: v.title }) : ''),
-      line('c2', state, v.who ? el('span', { className: 'cwho' + (v.who === 'You' ? ' you' : ''), textContent: v.who, title: v.whoTitle }) : '', mark, run, v.auto?.hold ? why : ''),
+      line('c2', state, v.who ? el('span', { className: 'cwho' + (v.who === 'You' ? ' you' : ''), textContent: v.who, title: v.whoTitle }) : '', mark, decideMark(document, v.decide, t.key), run, v.auto?.hold ? why : ''),
       v.auto && !v.auto.hold ? line('c2b', why) : '', // a red reason is read whole
       line('c3', branch, v.age ? el('span', { className: 'cage', textContent: v.age.text, title: v.age.title }) : ''));
     card.setAttribute('aria-label', v.label); return card;
@@ -225,14 +254,14 @@
   const OLD_COPY = 'Older copy. Open the ticket again.';
   const NO_WORD = 'Waiting on you. No word recorded.';
   // The quick look: enough to know a ticket without opening it. The same order as the drawer: what waits on you, the state, the words, the history.
-  function quickLook(document, t, { guest = false } = {}) {
+  function quickLook(document, t, { guest = false, decide = null } = {}) {
     const el = mk(document); const v = tileView(t, Date.now(), guest); const needs = needsOf(t, guest);
     const first = String(t.ownerWords ?? '').split('\n').find((l) => l.trim()) ?? ''; const prompt = String(t.prompt ?? '');
     const top = needs?.items.find((x) => x.tone === 'critical') ?? needs?.items[0];
     const line = top?.k === 'testVerdict' ? `Testing: ${top.what.replace(/^R/, 'r')}` : top ? `${top.tone === 'critical' ? 'Blocked' : 'Needs you'}: ${top.what}${top.word ? `. Say: ${top.word}` : ''}` : needs?.waiting ? NO_WORD : needs?.asks ? asksLine(needs.asks) : '';
     const block = line ? el('div', { className: 'qblock', textContent: line }) : ''; if (block) block.dataset.tone = needs.tone;
     return el('div', { className: 'quick' },
-      el('div', { className: 'qhead' }, el('span', { className: 'key', textContent: t.key }), ' ', el('b', { textContent: t.name ?? '' })), block,
+      el('div', { className: 'qhead' }, el('span', { className: 'key', textContent: t.key }), ' ', el('b', { textContent: t.name ?? '' })), block, guest ? '' : decideMark(document, decide, t.key),
       el('div', { className: 'qstat', textContent: [v.state, v.who, guest ? '' : v.age?.text].filter(Boolean).join(' | ') }),
       first ? el('div', { className: 'quote', textContent: first }) : '',
       prompt ? el('div', { className: 'qtext', textContent: prompt.length > 160 ? prompt.slice(0, 157).trimEnd() + '...' : prompt }) : el('div', { className: 'muted', textContent: 'No prompt yet' }),
@@ -305,7 +334,7 @@
   // onOpen(key): a ticket was put on screen; onClose(): the drawer went away. The panel never asks the desk by itself for newer data:
   // the page hands it over with update().
   function create({ document, api, moves, isOwner, readOnly = () => false, onChange = () => {}, confirm = (q) => root.confirm(q), requestPause = null, showInGraph = null, branchNames = () => [],
-    guest = () => false, live = () => null, github = () => null, shot = null, onOpen = () => {}, onClose = () => {} }) {
+    guest = () => false, live = () => null, github = () => null, shot = null, decide = () => null, onOpen = () => {}, onClose = () => {} }) {
     const el = (tag, props = {}, ...kids) => {
       const n = document.createElement(tag); const { dataset, ...rest } = props; Object.assign(n, rest);
       if (dataset) Object.assign(n.dataset, dataset); for (const k of kids) if (k !== '' && k != null) n.append(k); return n;
@@ -329,7 +358,7 @@
     // held: the newest copy that may not land yet. notice: a refusal (or "reloaded") line nobody has acted after yet.
     let held = null; let notice = null; let moveMsg = ''; let moveErr = null; let menu = null; let pill = null; let drawnLive = '';
     let behind = false; // the last copy came without a history (a board ticket): history and claims are of an older one, and the drawer says so
-    const liveOf = (key) => { const x = live(key); return { running: x?.running > 0 ? x.running : 0, tokensSpent: x?.tokensSpent > 0 ? x.tokensSpent : 0 }; };
+    const liveOf = (key) => { const x = live(key); return { running: x?.running > 0 ? x.running : 0, tokensSpent: x?.tokensSpent > 0 ? x.tokensSpent : 0, decide: guest() ? null : decide(key) ?? null }; };
     const busy = () => editing.size > 0 || asksDraft !== null || asksRefused || Boolean(focusKey?.startsWith('ask:')) || Boolean(newAsk?.value) || menu !== null || notice !== null || pressing;
     const land = (t) => { if (t.history) behind = false; else if (older(ticket, t)) behind = true; ticket = mergeNewer(ticket, t); };
     // At the end of each act of the person: what was held lands now, unless something else is still open. draw: the act itself changed the picture.
@@ -716,7 +745,7 @@
       const needs = needsOf(t, old); const loop = f.promptLoop; const newest = Array.isArray(loop) ? loop.at(-1) : some(loop) ? say(loop).trim().split('\n')[0] : null;
       const goalKey = ['summary', ...mine('goal', 'objective', 'branchDescription')].find((k) => some(f[k])); const goal = goalKey ? val(`f.${goalKey}`, f[goalKey], { cls: 'psum' }) : []; if (goal[0]) goal[0].dataset.role = 'summary';
       const asks = asksCard(t); const pr = f.pauseRequested; const am = f.autoMove;
-      const words = val('ownerWords', t.ownerWords, { cls: 'quote' }); const next = cardView(t).next.replace(/^Next: /, '');
+      const words = val('ownerWords', t.ownerWords, { cls: 'quote' }); const next = cardView(t, Date.now(), old).next.replace(/^Next: /, '');
       const text = (k, title, ...kids) => (some(t[k]) ? fold(k, title, ...kids, el('div', { className: 'text', textContent: say(t[k]), dataset: { k } })) : null);
       const top = section('needs', needs?.items.map(needBox) ?? [], needs?.waiting ? el('div', { className: 'text', textContent: NO_WORD }) : null,
         needs?.asks ? ctl('to asks', el('button', { className: 'link', textContent: asksLine(needs.asks), onclick: () => asks?.scrollIntoView?.() })) : null);
@@ -727,7 +756,7 @@
       const timeline = (t.history ?? []).slice().reverse().map((h) => el('li', {},
         el('span', { className: 'who', textContent: h.who }), ' ', el('span', { className: 'muted', textContent: when(h.at) }), el('br'),
         historyLine(h), h.detail?.prompt ? el('div', { className: 'code prompt', textContent: h.detail.prompt }) : ''));
-      return [top,
+      return [decideLine(document, now.decide), top,
         section('status', githubRow(t.key), row('State', mark('status', LABEL[t.status] ?? t.status), pr ? mark('f.pauseRequested', `Pause requested by ${pr.by ?? 'someone'}${pr.at ? ', ' + when(pr.at) : ''}`) : ''),
           next ? row('Next', el('span', { textContent: next })) : null,
           mine(line('Stage', 'f.promptLoop', newest == null ? null : hop(newest), { id: 'stage' }), now.running ? row('Agents', mark('running', `${now.running} running`)) : null,
@@ -740,7 +769,7 @@
           // T-0072: the deploy graph opens with this ticket's marker picked out
           showInGraph ? ctl('pipeline', el('button', { className: 'link pgraph', textContent: 'Where in the pipeline', dataset: { role: 'pipeline' }, title: 'Open the deployment graph on this ticket',
             onclick: async () => { const key = t.key; if (await root.DeskOverlay.close(panel)) showInGraph(key); } })) : null),
-        section('what', goal, some(t.ownerWords) ? el('div', { className: 'kv' }, el('b', { textContent: 'Owner words' }), ...words) : null,
+        section('what', goal, quiet(t, old) ? line('Reported problem', 'f.blocker', f.blocker) : null, some(t.ownerWords) ? el('div', { className: 'kv' }, el('b', { textContent: 'Owner words' }), ...words) : null,
           [F.version, F.category, F.feature, F.taskType, F.relatedTo].map(field),
           mine(...[['Scope', 'scope'], ['Goal', 'goal'], ['Objective', 'objective'], ['About the branch', 'branchDescription']].filter(([, k]) => k !== goalKey).map(([label, k]) => line(label, `f.${k}`, f[k]))),
           asks, text('prompt', 'Prompt', promptFrom(t)), text('acceptance', 'Acceptance'), addRow([F.taskType, F.relatedTo], asks || readOnly() ? null : plusAsk())),
@@ -828,5 +857,5 @@
       get ticket() { return ticket; },
     };
   }
-  root.DeskPanel = { CATS, catOf, isClosed, needsOf, testingOf, tileView, tile, shotList, create, cardView, summaryOf, quickLook, moveMenu, doorHint, doorLine, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
+  root.DeskPanel = { CATS, catOf, isClosed, needsOf, testingOf, tileView, tile, decideMark, shotList, create, cardView, summaryOf, quickLook, moveMenu, doorHint, doorLine, pauseSheet, autoBadge, whereParts, LABEL, FIELDS, ORDER };
 })(globalThis);

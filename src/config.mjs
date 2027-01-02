@@ -29,6 +29,8 @@ export function applyDefaults(raw, { home = homedir() } = {}) {
     else p.chainFlowFile ??= typeof p.claudeDir === 'string' ? join(p.claudeDir, 'hooks', 'chain-flow') : undefined;
     p.chainFlowFile = tilde(p.chainFlowFile, home);
   }
+  if (c.decisions === undefined) c.decisions = {};
+  if (isObj(c.decisions) && c.decisions.hosts === undefined) c.decisions.hosts = ['claude.ai'];
   return c;
 }
 
@@ -67,6 +69,18 @@ export function checkClosers(cfg) {
   return cfg;
 }
 
+// Delta 2027-01-02 (T-0450): config.decisions, the register of decision pages and the hosts a page may stand on.
+const HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
+export function checkDecisions(cfg) {
+  const d = cfg?.decisions; if (d === undefined) return cfg;
+  const bad = (what) => { throw fail('bad_config', `config key decisions${what}`); };
+  if (!isObj(d)) bad(' must be an object with pagesFile and hosts');
+  for (const k of Object.keys(d)) if (k !== 'pagesFile' && k !== 'hosts') bad(` must not hold ${k}`);
+  if (d.pagesFile !== undefined && !(typeof d.pagesFile === 'string' && d.pagesFile.startsWith('/'))) bad('.pagesFile must be a full path');
+  if (d.hosts !== undefined && !(Array.isArray(d.hosts) && d.hosts.length >= 1 && d.hosts.length <= 20 && d.hosts.every((h) => typeof h === 'string' && HOST.test(h)))) bad('.hosts must be a list of 1 to 20 host names in small letters');
+  return cfg;
+}
+
 export function validateConfig(cfg) {
   const bad = (key, what) => { throw fail('bad_config', `config key ${key} must ${what}`); };
   if (typeof cfg.title !== 'string') bad('title', 'be text');
@@ -91,6 +105,7 @@ export function validateConfig(cfg) {
   for (const k of ['claudeDir', 'accountsDir', 'chainFlowFile']) if (typeof cfg.paths[k] !== 'string') bad(`paths.${k}`, 'be text');
   checkEmails(cfg); // Δ 2026-12-21 (T-0193): the sign-in email map
   checkClosers(cfg); // Δ 2026-12-29 (T-0393)
+  checkDecisions(cfg);
   return cfg;
 }
 

@@ -125,12 +125,14 @@ const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) =
 const PAUSE_FILES = ['pauseFile', 'pauseFiles', 'lastPauseFile', 'pauseLine'];
 const LOOP_FIELDS = ['expectedSheet', 'testRuns', 'testVerdict']; // Delta 2026-12-29 (T-0391)
 const LOOP_ACTIONS = ['sheet', 'runs'];
+// Delta 2027-01-02 (T-0450): the name of the field that holds a decision page goes too.
+const bareDetail = (d) => { const out = without(d, ['prompt', ...PAUSE_FILES]); if (Array.isArray(out.fields)) out.fields = out.fields.filter((k) => k !== 'decide'); return out; };
 const bareTicket = (t) => {
   const out = { ...t };
   if (isObject(t.fields)) {
     // Delta 2026-12-29 (T-0391): the run pictures are taken out of beforeAfter BEFORE testRuns goes, then the 3 fields of the test loop; closedBy and closedAt go too (T-0393).
     const runShots = new Set(list(t.fields.testRuns).map((r) => r?.shot).filter((s) => typeof s === 'string'));
-    out.fields = without(t.fields, [...PAUSE_FILES, ...LOOP_FIELDS, 'closedBy', 'closedAt']);
+    out.fields = without(t.fields, [...PAUSE_FILES, ...LOOP_FIELDS, 'closedBy', 'closedAt', 'decide']);
     if (Array.isArray(t.fields.beforeAfter) && runShots.size) {
       const kept = t.fields.beforeAfter.filter((x) => !(typeof x === 'string' && runShots.has(x)));
       if (kept.length) out.fields.beforeAfter = kept; else delete out.fields.beforeAfter;
@@ -140,7 +142,7 @@ const bareTicket = (t) => {
   if (Array.isArray(t.history)) {
     // What was written before the ticket came to its project belongs to the project it was in.
     const from = t.history.findLastIndex((h) => isObject(h?.detail) && Object.hasOwn(h.detail, 'repo'));
-    out.history = t.history.slice(Math.max(from, 0)).filter((h) => !LOOP_ACTIONS.includes(h?.action)).map((h) => (isObject(h?.detail) ? { ...h, detail: without(h.detail, ['prompt', ...PAUSE_FILES]) } : h));
+    out.history = t.history.slice(Math.max(from, 0)).filter((h) => !LOOP_ACTIONS.includes(h?.action)).map((h) => (isObject(h?.detail) ? { ...h, detail: bareDetail(h.detail) } : h));
   }
   return out;
 };

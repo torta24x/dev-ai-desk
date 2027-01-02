@@ -94,9 +94,10 @@ test('JCL-T9 s8 a close: Done count up by one, Needs you gone, Closed blocker sh
   const count = () => { const m = /Tasks done: (\d+) of (\d+)/.exec(p.byId.get('count').textContent); assert.ok(m, p.byId.get('count').textContent); return [Number(m[1]), Number(m[2])]; };
   const { P } = panelJs(); need(P, 'needsOf'); const needs = () => P.needsOf(plain(store.get(k)))?.items?.length ?? 0;
   const text = async () => { const d = drawer({}); await d.open(plain(store.get(k))); await tick(5); return d.el.textContent; };
-  const [d0, n0] = count(); assert.ok(needs() > 0, 'Needs you before');
+  // T-0450: a junior's own text is no stop (owner 2027-01-02); the close path of JCL-T9 is as it was
+  const [d0, n0] = count(); assert.equal(needs(), 0, 'Needs you before');
   store.move(k, 'done', 'owner1', { door: 'close' }); await p.page.load(); await tick(50); // the move is the door's own (T1, T6 cover the press); the page reads the desk as it does on each beat await tick(150);
   const [d1, n1] = count(); assert.deepEqual([d1, n1], [d0 + 1, n0], 'Done count up by one'); assert.equal(needs(), 0, 'Needs you gone'); assert.ok((await text()).includes('Closed blocker'), 'the blocker reads Closed blocker');
   store.move(k, 'inbox', 'owner1', { door: 'reopen' }); await p.page.load(); await tick(50);
-  assert.deepEqual(count(), [d0, n0], 'Done count back'); assert.ok(needs() > 0, 'Needs you back'); assert.ok(!(await text()).includes('Closed blocker')); assert.equal(store.get(k).endedAt ?? null, null);
+  assert.deepEqual(count(), [d0, n0], 'Done count back'); assert.equal(needs(), 0, 'Needs you back'); assert.ok(!(await text()).includes('Closed blocker')); assert.equal(store.get(k).endedAt ?? null, null);
 });

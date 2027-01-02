@@ -14,6 +14,9 @@ Which outside links are on can also be chosen on the page Settings, Modules. Tha
 | users | string[] | [] | Names that may appear as the signed-in person. | ["owner", "manager"] |
 | owners | string[] | [] | Users who may approve and move tickets freely. | ["owner"] |
 | closers | string[] | [] | People who are not owners and may close and reopen an answered junior issue. Nothing else. Never an agent. | ["lead"] |
+| decisions | object | {"hosts": ["claude.ai"]} | The pages where an owner decides; its two keys follow. | see config.example.json |
+| decisions.pagesFile | string | none | Full path of the register of decision pages, a JSON list of { url, title, open, tickets, answered, archived, archivedAt }. The desk only reads it. A ticket that waits on an owner then shows a link to its page. | "/path/to/pages.json" |
+| decisions.hosts | string[] | ["claude.ai"] | Hosts a decision page may stand on, 1 to 20, small letters, compared whole. | ["claude.ai"] |
 | emails | object | {} | Sign-in email to person name; keys lower-case; value a user that is not an agent. | {"owner@example.com": "owner"} |
 | maxBuilding | integer | 8 | Most tickets allowed in the building column at once. | 8 |
 | similarAt | number 0-1 | 0.25 | Similarity above which a new ticket is flagged as a likely duplicate. | 0.25 |

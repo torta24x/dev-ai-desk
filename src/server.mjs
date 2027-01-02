@@ -16,6 +16,8 @@ import { openAccess, httpsJson } from './access.mjs'; // Δ 2026-12-13 (T-0128):
 import { inlineReader } from './activity-reader.mjs'; // Δ 2026-12-22 (T-0215): the session logs are read in a worker
 import { isPage, loginFor, safeNext } from '../public/address.js'; // Delta 2026-12-29 (T-0326): the closed list of page addresses, one copy for page and server
 import { startLoopLag } from './loop-lag.mjs';
+import { decisionsFor } from './decide-rule.mjs';
+import { pagesReader } from './decisions.mjs';
 import { step } from './stop-marks.mjs'; // Δ 2026-12-24 (T-0245): names the steps for the loop-lag line; log only
 import { openPasscodes, openSessions } from './auth.mjs';
 import { flowRoute } from './flowapi.mjs';
@@ -29,7 +31,7 @@ import { etagFor, tagOf, unchanged, writeAnswer, writeAnswerLater } from './comp
 import { chainFlowRoute, openDeskChainFlow } from './chainflow-api.mjs'; // Δ 2026-12-12 (T-0119): chain flow switch API
 import { keepersOf, keepersRoute } from './keepers.mjs'; // T-0432 NH: Pause and Play for the keepers (System module)
 import { INBOX_PATH } from './inbox-api.mjs'; // Δ 2026-12-19 (T-0143): the inbox door for machines the desk cannot reach
-import { checkEmails, checkClosers } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
+import { checkEmails, checkClosers, checkDecisions } from './config.mjs'; // Δ 2026-12-21 (T-0193): the email map check at start
 import { BRANCH_PATHS, branchesRoute } from './branches-api.mjs'; // Δ 2026-12-22 (T-0208): the Branches page API
 import { REPORTS_FILE, reportsAnswer, reportsSwitch } from './reports.mjs'; // Δ 2026-12-22 (T-0205): the Reports tab
 import { shotSettings } from './branch-shots.mjs'; // Δ 2026-12-22 (T-0208): its screenshots
@@ -267,6 +269,11 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
   const app = openApp({ config: store.config, publicDir });
   // Each board's own name (config.title) replaces the name of the product on the page and on the sign-in page.
   const named = (html) => namedPage(html, store.config);
+  // Delta 2027-01-02 (T-0450): the register of decision pages, read only. A desk with no register and no fields.decide answers as before.
+  const pages = pagesReader({ file: store.config.decisions?.pagesFile });
+  const decideOn = (all) => Boolean(store.config.decisions?.pagesFile) || all.some((t) => t.fields?.decide);
+  // The owner opens this address: a view user never sets it.
+  const noDecide = (see, body) => { if (see.guest && body?.fields && Object.hasOwn(Object(body.fields), 'decide')) throw new DeskError('bad_value', 'fields.decide is set by an owner or an agent', 'Not allowed'); return body; };
   const withTickets = (f) => ({ ...f, tickets: () => flowTickets(store, store.kept()) });
   // Δ 2026-12-22 (T-0215): the last finished result, never a scan inside a request. start() hands one worker reader to both
   // listeners; the inline one is for a server made without it (tests). No result yet = null sums and reading (or failed), never 0.
@@ -496,7 +503,8 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const tickets = all.map((t) => ({ ...(full ? t : leanTicket(t)), tokensSpent: summary ? (t.branch && byBranch[t.branch]?.total) || 0 : null, running: figure?.byTicket[t.key] ?? 0 }));
         // Delta 2026-12-25 (T-0194): the config goes out through the allow list of board-config.mjs; store.config keeps every key.
         const bases = basesOf(store.config, see.guest); // Delta 2026-12-24 (T-0240): only the names, for the card of a branch name
-        return await sendBoard(res, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config, { guest: see.guest }), activity: { ...summary, ...read, agentsRunning: live, figure, ...(full || fb?.round === undefined ? {} : { round: fb.round }) }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req, handover) && store.config.owners.includes(who) ? { handover: { on: true } } : {}), ...(myTime?.shows(who) && !see.guest ? { myTime: { on: true } } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
+        const decided = see.guest || !decideOn(all) ? null : decisionsFor(all, pages.rows(), { hosts: store.config.decisions?.hosts ?? ['claude.ai'], movedAt: store.movedAt?.() ?? {} });
+        return await sendBoard(res, { tickets, ...(bases.length ? { bases } : {}), levels: store.levels(), statuses: STATUSES, moves: MOVES, config: boardConfig(store.config, { guest: see.guest }), activity: { ...summary, ...read, agentsRunning: live, figure, ...(full || fb?.round === undefined ? {} : { round: fb.round }) }, me: publicMode || signIn ? who : null, ...(signIn ? { viewer: signIn.viewer(kind, who) } : {}), prompt: { on: Boolean(prompts && prompts.on(publicMode)) }, chat: chat ? chat.board(publicMode) : { on: false, send: false }, ...(handoverHere(req, handover) && store.config.owners.includes(who) ? { handover: { on: true } } : {}), ...(myTime?.shows(who) && !see.guest ? { myTime: { on: true } } : {}), ...(decided && Object.keys(decided).length ? { decisions: decided } : {}) }); // Δ 2026-12-24 (T-0247): the tab shows on this word
       }
       if (req.method === 'GET' && path === '/api/activity') return send(res, 200, withProjects(activity(reader)));
       if (req.method === 'GET' && path === '/api/auto-move' && !publicMode) { // Δ 2026-12-22 (T-0214): what the auto-move did or would do
@@ -539,7 +547,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         return send(res, 200, store.similar(url.searchParams.get('q') ?? '', url.searchParams.get('except') ?? undefined));
       if (path === '/api/chainflow') return send(res, 200, chainFlowRoute({ method: req.method, path, who, owners: store.config.owners, body: req.method === 'POST' ? await readBody(req) : null, chainFlow: flow?.chainFlow ?? null })); // Δ 2026-12-12 (T-0119): flow switch
       if (req.method === 'POST' && path === '/api/tickets')
-        return send(res, 201, store.createTicket(await sentBody(req, res, path), who));
+        return send(res, 201, store.createTicket(noDecide(see, await sentBody(req, res, path)), who));
 
       // Accounts page: anyone on the user list may see names and plans; only an owner adds or switches.
       if (accounts && path.startsWith('/api/accounts')) {
@@ -557,7 +565,7 @@ export function createDeskServer(store, { accounts = null, activityDir = null, p
         const [, key, verb] = m;
         if (see.guest && !see.keyOpen(key)) throw new DeskError('not_found', `no ticket ${key}`); // Delta 2026-12-25 (T-0256): a hidden ticket answers as one that is not there, before any verb
         if (req.method === 'GET' && !verb) return send(res, 200, store.get(key));
-        if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, await sentBody(req, res, path), who));
+        if (req.method === 'PATCH' && !verb) return send(res, 200, store.update(key, noDecide(see, await sentBody(req, res, path)), who));
         if (req.method === 'GET' && verb === 'moves') return send(res, 200, store.movesFor(key, who));
         if (req.method === 'POST' && verb === 'move') { const b = await sentBody(req, res, path), moved = store.move(key, b.to, who, b); if (notify && b.to === 'waiting_owner' && moved?.status === 'waiting_owner') void notify.waiting(moved); return send(res, 200, moved); }
         if (req.method === 'POST' && verb === 'autofill') return send(res, 200, store.autofill(key, await sentBody(req, res, path), who));
@@ -608,6 +616,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   renewOrOff(config); // 2027-01-01 (T-0431): a bad value of accounts.renew too; the Claude module reads it and runs the renewal
   keepersOf(config, { home }); // T-0432 NH: a bad value of keepers stops the start too; the System module opens them
   checkClosers(config); // Δ 2026-12-29 (T-0393): closers name people, never an agent
+  checkDecisions(config); // 2027-01-02 (T-0450): a bad value of decisions stops the start too
   console.log(`${PRODUCT} transitions: ${config.transitions.length} rows: ${config.transitions.map((r) => r.label ?? `${r.from} to ${r.to}`).join(', ')}`);
   // Pause files (data/pause/<key>-<time>.md) sit in the board's own data folder; the store checks a linked file is there.
   config.pauseDir = join(dataDir, 'pause'); mkdirSync(config.pauseDir, { recursive: true, mode: 0o700 });

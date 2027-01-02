@@ -8,6 +8,8 @@
 //                                           desk set T-0001 -  reads the JSON from stdin (a sheet write or a run write: no quoting trouble)
 //   desk move T-0001 <status> [T-original]  move a column; a repeat names its original
 //   desk close T-0001                       close an answered junior issue (owner only); desk reopen T-0001 undoes it
+//   desk decide                             tickets that wait on an owner, each with its decision page
+//   desk decide T-0001 <url> [question]     the page where the owner decides; desk decide T-0001 -  takes it away
 //   desk claim T-0001 <path> [path ...]     claim the files this ticket will edit
 //   desk autofill T-0001 '<json>'           fill a prompt-only ticket's empty fields (version, category, feature,
 //                                           repo, name, priority, taskType), marked auto; owner-set fields are refused
@@ -124,6 +126,12 @@ switch (cmd) {
       await call('POST', '/api/my-time/slots', { ticket: a[1], slots: a.slice(2).map((p) => p.split(':').map(Number)) }); break; }
     if (a[0] !== 'answer' || !/^T-\d{1,9}$/.test(a[1] ?? '') || a.length > 3 || (a[2] !== undefined && (!/^\d{4}-\d\d-\d\dT\S*(?:Z|[+-]\d\d:?\d\d)$/.test(a[2]) || Number.isNaN(Date.parse(a[2]))))) { console.error('usage: desk time | desk time answer T-n [iso time with its zone] | desk time page T-n <slot>:<beats> ...'); process.exit(2); }
     await call('POST', '/api/my-time/moment', { at: a[2] ?? new Date().toISOString(), kind: 'answer', ticket: a[1] }); break;
+  case 'decide': { const [key, url, ...words] = a, num = (k) => Number(k.slice(2));
+    if (!a.length) { const b = await ask('GET', '/api/board'), by = new Map(b.tickets.map((t) => [t.key, t]));
+      console.log(JSON.stringify(Object.entries(b.decisions ?? {}).sort(([x], [y]) => num(x) - num(y)).map(([k, e]) => ({ key: k, agent: by.get(k)?.agent ?? null, status: by.get(k)?.status ?? null, waits: e.waits, state: e.state, ...(e.url ? { url: e.url } : {}) })), null, 1)); break; }
+    if (!/^T-\d{1,9}$/.test(key) || !url || (url === '-' && words.length)) { console.error('usage: desk decide | desk decide T-n <url> [question ...] | desk decide T-n -'); process.exit(2); }
+    const question = words.join(' ').trim();
+    await call('PATCH', `/api/tickets/${key}`, { fields: { decide: url === '-' ? null : { url, ...(question ? { question } : {}) } } }); break; }
   case 'connector': await connector(a); break;
-  default: console.error('usage: desk connector|board|show|similar|new|set|autofill|move|close|reopen|claim|prompts|prompt|reply|time (see the top of src/cli.mjs)'); process.exit(2);
+  default: console.error('usage: desk connector|board|show|similar|new|set|autofill|move|close|reopen|decide|claim|prompts|prompt|reply|time (see the top of src/cli.mjs)'); process.exit(2);
 }

@@ -335,6 +335,7 @@ label.pick input[hidden]{display:none}
 
 /* the status rows: blocked (3 lines, the whole text in the tooltip), waiting, the reason of an auto-move (whole; a person's hold is one muted line) */
 .board[data-density="comfortable"] .card .jstatus{flex-direction:column;align-items:stretch;gap:var(--sp-1)}
+.board[data-density="comfortable"] .card .jdecide{align-self:flex-start;max-width:100%}
 .board[data-density="comfortable"] .card .jstat{display:flex;align-items:flex-start;gap:var(--sp-1);min-width:0;font-size:var(--fs-sm);line-height:calc(var(--sp-4) + var(--sp-1) / 2)}
 .board[data-density="comfortable"] .card .jblocked{color:var(--status-critical);font-weight:600}
 .board[data-density="comfortable"] .card .jblocked .jtext{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;min-width:0;overflow-wrap:anywhere}
